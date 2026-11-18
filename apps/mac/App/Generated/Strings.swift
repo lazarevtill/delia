@@ -1430,9 +1430,9 @@ enum S {
     }
 
     static func welcomePrivate() -> String {
-        let en = "Nothing leaves this computer."
-        let ru = "Ничего не покидает этот компьютер."
-        let es = "Nada sale de esta computadora."
+        let en = "Your recordings never leave this Mac."
+        let ru = "Ваши записи никогда не покидают этот Mac."
+        let es = "Tus grabaciones nunca salen de este Mac."
         return pick(en, ru, es)
     }
 
@@ -1569,6 +1569,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summarySettingsHeading() -> String {
+        let en = "Summaries"
+        let ru = "Резюме встреч"
+        let es = "Resúmenes"
+        return pick(en, ru, es)
+    }
+
     static func summaryEngineAnthropic() -> String {
         let en = "Claude (Anthropic)"
         let ru = "Claude (Anthropic)"
@@ -1616,6 +1623,76 @@ enum S {
         let ru = "Другой сервер, совместимый с OpenAI"
         let es = "Otro servidor compatible con OpenAI"
         return pick(en, ru, es)
+    }
+
+    static func summaryBaseUrl() -> String {
+        let en = "Address"
+        let ru = "Адрес"
+        let es = "Dirección"
+        return pick(en, ru, es)
+    }
+
+    static func summarySave() -> String {
+        let en = "Save"
+        let ru = "Сохранить"
+        let es = "Guardar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryKey() -> String {
+        let en = "Key"
+        let ru = "Ключ"
+        let es = "Clave"
+        return pick(en, ru, es)
+    }
+
+    static func summaryKeySaved() -> String {
+        let en = "A key is saved for this address."
+        let ru = "Ключ для этого адреса сохранён."
+        let es = "Hay una clave guardada para esta dirección."
+        return pick(en, ru, es)
+    }
+
+    static func summaryKeyNone() -> String {
+        let en = "No key saved."
+        let ru = "Ключ не сохранён."
+        let es = "No hay ninguna clave guardada."
+        return pick(en, ru, es)
+    }
+
+    static func summaryKeySave() -> String {
+        let en = "Save key"
+        let ru = "Сохранить ключ"
+        let es = "Guardar clave"
+        return pick(en, ru, es)
+    }
+
+    static func summaryKeyRemove() -> String {
+        let en = "Remove key"
+        let ru = "Удалить ключ"
+        let es = "Quitar clave"
+        return pick(en, ru, es)
+    }
+
+    static func summaryEndpoint(_ a0: String) -> String {
+        let en = "Requests go to {0}"
+        let ru = "Запросы идут на {0}"
+        let es = "Las solicitudes van a {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryCheck() -> String {
+        let en = "Check"
+        let ru = "Проверить"
+        let es = "Comprobar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryCheckOk(_ a0: String) -> String {
+        let en = "The engine answered: {0}"
+        let ru = "Сервис ответил: {0}"
+        let es = "El motor respondió: {0}"
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func summaryTemplateGeneral() -> String {
@@ -1686,6 +1763,90 @@ enum S {
         let ru = "Delia хранит не больше {0} ваших шаблонов; сначала удалите один."
         let es = "Delia guarda como máximo {0} plantillas propias; primero elimina una."
         return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryTemplatesHeading() -> String {
+        let en = "Templates"
+        let ru = "Шаблоны"
+        let es = "Plantillas"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesBuiltIn() -> String {
+        let en = "Built in"
+        let ru = "Встроенный"
+        let es = "Integrada"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesNone() -> String {
+        let en = "No templates of your own yet."
+        let ru = "Своих шаблонов пока нет."
+        let es = "Todavía no tienes plantillas propias."
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesAdd() -> String {
+        let en = "Add template"
+        let ru = "Добавить шаблон"
+        let es = "Agregar plantilla"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesEdit() -> String {
+        let en = "Edit"
+        let ru = "Изменить"
+        let es = "Editar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesDelete() -> String {
+        let en = "Delete"
+        let ru = "Удалить"
+        let es = "Eliminar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesName() -> String {
+        let en = "Name"
+        let ru = "Название"
+        let es = "Nombre"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesInstructions() -> String {
+        let en = "Instructions"
+        let ru = "Инструкция"
+        let es = "Instrucciones"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesHint() -> String {
+        let en = "A prompt, or a list of questions for the engine to answer."
+        let ru = "Запрос или список вопросов, на которые движок ответит."
+        let es = "Una instrucción o una lista de preguntas para que el motor las responda."
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesSave() -> String {
+        let en = "Save"
+        let ru = "Сохранить"
+        let es = "Guardar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesCancel() -> String {
+        let en = "Cancel"
+        let ru = "Отмена"
+        let es = "Cancelar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesDefault() -> String {
+        let en = "Default template"
+        let ru = "Шаблон по умолчанию"
+        let es = "Plantilla predeterminada"
+        return pick(en, ru, es)
     }
 
     static func insightsHeading() -> String {
@@ -2395,10 +2556,38 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryEngineMac() -> String {
+        let en = "Written by"
+        let ru = "Кто пишет"
+        let es = "Quién lo escribe"
+        return pick(en, ru, es)
+    }
+
     static func summaryEngineApple() -> String {
         let en = "Apple Intelligence"
         let ru = "Apple Intelligence"
         let es = "Apple Intelligence"
+        return pick(en, ru, es)
+    }
+
+    static func summaryAppleStays() -> String {
+        let en = "Apple Intelligence writes summaries on this Mac, and nothing is sent."
+        let ru = "Apple Intelligence пишет резюме на этом Mac, и ничего не отправляется."
+        let es = "Apple Intelligence escribe los resúmenes en este Mac y no se envía nada."
+        return pick(en, ru, es)
+    }
+
+    static func summarySettingsDetailMac() -> String {
+        let en = "Delia sends a note's title, your notes and its transcript only to the service you choose, and only when you click."
+        let ru = "Delia отправляет заголовок заметки, ваши заметки и расшифровку только выбранному сервису и только по нажатию."
+        let es = "Delia envía el título de una nota, tus notas y su transcripción solo al servicio que elijas, y solo cuando haces clic."
+        return pick(en, ru, es)
+    }
+
+    static func summaryModelMac() -> String {
+        let en = "AI to use"
+        let ru = "Какой ИИ использовать"
+        let es = "Qué IA usar"
         return pick(en, ru, es)
     }
 
@@ -2479,6 +2668,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryTemplatesDeleteConfirmMac(_ a0: String) -> String {
+        let en = "Delete {0} and keep the summaries written with it?"
+        let ru = "Удалить «{0}» и оставить резюме, написанные по нему?"
+        let es = "¿Eliminar {0} y conservar los resúmenes escritos con ella?"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func summaryTemplatesNoIdMac() -> String {
         let en = "Delia can't add another template to this list, so nothing changed."
         let ru = "Delia не может добавить ещё один шаблон в этот список, поэтому ничего не изменилось."
@@ -2497,6 +2693,13 @@ enum S {
         let en = "Apple Intelligence is turned off on this Mac, and Delia will write the summary once it is on."
         let ru = "Apple Intelligence выключен на этом Mac, и Delia напишет резюме, когда его включат."
         let es = "Apple Intelligence está desactivado en este Mac, y Delia escribirá el resumen cuando se active."
+        return pick(en, ru, es)
+    }
+
+    static func summaryAppleOpenSettings() -> String {
+        let en = "Open Apple Intelligence settings"
+        let ru = "Открыть настройки Apple Intelligence"
+        let es = "Abrir la configuración de Apple Intelligence"
         return pick(en, ru, es)
     }
 

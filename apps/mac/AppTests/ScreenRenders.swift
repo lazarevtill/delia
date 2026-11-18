@@ -268,6 +268,28 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     // Vocabulary with two saved rows (vocabulary R1).
     #expect(await rest.vocabulary.save([VocabularyEntry(heard: "konkord", written: "Concord"), VocabularyEntry(heard: "delia app", written: "Delia")]) == nil)
     try await shoot(SettingsPage(runtime: rest), "12b-settings-vocabulary", to: folder, settings: true)
+    // Summaries and Templates (summary R12, R13, R19, R20) alone: Apple Intelligence, then turned off, then Claude with a key
+    // saved and Check answered, then refused with the engine's message, and the user's own template with the default.
+    func summaries() -> some View {
+        Form { SummariesSection(runtime: rest); TemplatesSection(runtime: rest) }.formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true)
+    }
+    try await shoot(summaries(), "12c-settings-summaries", to: folder, settings: true)
+    let model = try #require(rest.engines.model as? FakeTextModel)
+    model.set(.off)
+    try await shoot(summaries(), "12d-settings-summaries-off", to: folder, settings: true)
+    model.set(.ready)
+    rest.engines.send = { _, _, _, _, _ in .success((200, Data(#"{"content": [{"type": "text", "text": "OK"}], "stop_reason": "end_turn"}"#.utf8))) }
+    await rest.engines.choose("anthropic")
+    #expect(await rest.engines.saveKey("anthropic", "screens-key", base: rest.engines.chosen.base, model: rest.engines.chosen.model))
+    await rest.engines.check("anthropic", base: rest.engines.chosen.base, model: rest.engines.chosen.model)
+    #expect(await rest.templates.change(.add(name: russian ? "Звонок с клиентом" : "Sales call",
+                                             instructions: russian ? "Перечисли следующие шаги." : "List the deal's next steps.")).value)
+    await rest.templates.chooseDefault("custom-1")
+    try await shoot(summaries(), "12e-settings-summaries-claude", to: folder, settings: true)
+    rest.engines.send = { _, _, _, _, _ in .success((401, Data(#"{"error": {"message": "invalid x-api-key"}}"#.utf8))) }
+    await rest.engines.check("anthropic", base: rest.engines.chosen.base, model: rest.engines.chosen.model)
+    try await shoot(summaries(), "12f-settings-summaries-refused", to: folder, settings: true)
+    await rest.engines.choose("apple")
     rest.setup.modelStart = { _ in true }
     rest.setup.start()
     rest.setup.modelAvailability("parakeet-ultra-coreml", state: .failed("model-load-or-download")) // a set lost after it was ready

@@ -38,6 +38,11 @@ enum UIRunCheckRules {
                                                    failed: (String) -> Void = { appLog.error("\($0, privacy: .public)") }) -> Bool {
         do { try data.write(to: url); return true } catch { failed("ui-check-artifact-write"); return false }
     }
+    /// The texts of `node` the plain-words rule reads: none of one marked external (`external.`), an answer's text, a
+    /// field's value or an engine's message, which are not Delia's own words.
+    static func ownTexts(_ node: AccessibilityNode) -> [String] {
+        node.identifier.hasPrefix("external.") ? [] : [node.label, node.value]
+    }
     /// Why a visible text is not plain (docs/development/strings.md, Plain words on the Mac): a technical word or
     /// word start, a code, or a second sentence. Empty when it is plain.
     static func problems(_ text: String, _ plain: PlainWords) -> [String] {

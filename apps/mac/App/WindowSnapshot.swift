@@ -5,12 +5,13 @@ import AppKit
 import ApplicationServices
 import Foundation
 
-/// One node of a window's accessibility tree: its role, its label (or title) and its value.
+/// One node of a window's accessibility tree: its role, its label (or title), its value and its identifier.
 struct AccessibilityNode: Equatable {
     let depth: Int
     let role: String
     let label: String
     let value: String
+    var identifier = ""
     var line: String { String(repeating: "  ", count: depth) + role + " \"" + label + "\"" + (value.isEmpty ? "" : " = " + value) }
 }
 
@@ -28,7 +29,7 @@ struct AccessibilityNode: Equatable {
     if node.responds(to: selector) { return node.perform(selector)?.takeUnretainedValue() }
     let legacy = NSSelectorFromString("accessibilityAttributeValue:")
     let names = ["accessibilityRole": "AXRole", "accessibilityLabel": "AXDescription", "accessibilityTitle": "AXTitle",
-                 "accessibilityValue": "AXValue", "accessibilityChildren": "AXChildren"]
+                 "accessibilityValue": "AXValue", "accessibilityChildren": "AXChildren", "accessibilityIdentifier": "AXIdentifier"]
     guard let old = names[name], node.responds(to: legacy) else { return nil }
     return node.perform(legacy, with: old)?.takeUnretainedValue()
 }
@@ -45,7 +46,8 @@ struct AccessibilityNode: Equatable {
         let label = [attribute(node, "accessibilityLabel") as? String, attribute(node, "accessibilityTitle") as? String, titled]
             .compactMap { $0 }.first { !$0.isEmpty } ?? ""
         let value = attribute(node, "accessibilityValue").map { String(describing: $0) } ?? ""
-        let found = AccessibilityNode(depth: depth, role: attribute(node, "accessibilityRole") as? String ?? "?", label: label, value: value)
+        let found = AccessibilityNode(depth: depth, role: attribute(node, "accessibilityRole") as? String ?? "?", label: label, value: value,
+                                      identifier: attribute(node, "accessibilityIdentifier") as? String ?? "")
         nodes.append(found)
         if stop(found, node) { done = true; return }
         guard descend(found) else { return }

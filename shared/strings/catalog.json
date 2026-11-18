@@ -2316,9 +2316,9 @@
       ]
     },
     "welcome.private": {
-      "en": "Nothing leaves this computer.",
-      "ru": "Ничего не покидает этот компьютер.",
-      "es": "Nada sale de esta computadora.",
+      "en": "Your recordings never leave this Mac.",
+      "ru": "Ваши записи никогда не покидают этот Mac.",
+      "es": "Tus grabaciones nunca salen de este Mac.",
       "platforms": [
         "mac"
       ]
@@ -2488,7 +2488,8 @@
       "ru": "Резюме встреч",
       "es": "Resúmenes",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.settings.detail": {
@@ -2583,7 +2584,8 @@
       "ru": "Адрес",
       "es": "Dirección",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.model": {
@@ -2599,7 +2601,8 @@
       "ru": "Сохранить",
       "es": "Guardar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.key": {
@@ -2607,7 +2610,8 @@
       "ru": "Ключ",
       "es": "Clave",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.key.saved": {
@@ -2615,7 +2619,8 @@
       "ru": "Ключ для этого адреса сохранён.",
       "es": "Hay una clave guardada para esta dirección.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.key.none": {
@@ -2623,7 +2628,8 @@
       "ru": "Ключ не сохранён.",
       "es": "No hay ninguna clave guardada.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.key.save": {
@@ -2631,7 +2637,8 @@
       "ru": "Сохранить ключ",
       "es": "Guardar clave",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.key.remove": {
@@ -2639,7 +2646,8 @@
       "ru": "Удалить ключ",
       "es": "Quitar clave",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.endpoint": {
@@ -2647,7 +2655,8 @@
       "ru": "Запросы идут на {0}",
       "es": "Las solicitudes van a {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.check": {
@@ -2655,7 +2664,8 @@
       "ru": "Проверить",
       "es": "Comprobar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.check.ok": {
@@ -2663,7 +2673,8 @@
       "ru": "Сервис ответил: {0}",
       "es": "El motor respondió: {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.write": {
@@ -3273,7 +3284,8 @@
       "ru": "Шаблоны",
       "es": "Plantillas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.templates.built-in": {
@@ -3281,7 +3293,8 @@
       "ru": "Встроенный",
       "es": "Integrada",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.templates.none": {
@@ -3289,7 +3302,8 @@
       "ru": "Своих шаблонов пока нет.",
       "es": "Todavía no tienes plantillas propias.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.templates.add": {
@@ -3297,7 +3311,8 @@
       "ru": "Добавить шаблон",
       "es": "Agregar plantilla",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.templates.edit": {
@@ -3305,7 +3320,8 @@
       "ru": "Изменить",
       "es": "Editar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.templates.delete": {
@@ -3313,7 +3329,8 @@
       "ru": "Удалить",
       "es": "Eliminar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.templates.delete-confirm": {
@@ -3329,7 +3346,8 @@
       "ru": "Название",
       "es": "Nombre",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.templates.instructions": {
@@ -3337,7 +3355,8 @@
       "ru": "Инструкция",
       "es": "Instrucciones",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.templates.hint": {
@@ -3345,7 +3364,8 @@
       "ru": "Запрос или список вопросов, на которые движок ответит.",
       "es": "Una instrucción o una lista de preguntas para que el motor las responda.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.templates.save": {
@@ -3353,7 +3373,8 @@
       "ru": "Сохранить",
       "es": "Guardar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.templates.cancel": {
@@ -3361,7 +3382,8 @@
       "ru": "Отмена",
       "es": "Cancelar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.templates.default": {
@@ -3369,7 +3391,8 @@
       "ru": "Шаблон по умолчанию",
       "es": "Plantilla predeterminada",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.recycle": {
@@ -4537,10 +4560,42 @@
         "windows"
       ]
     },
+    "summary.engine-mac": {
+      "en": "Written by",
+      "ru": "Кто пишет",
+      "es": "Quién lo escribe",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.engine.apple": {
       "en": "Apple Intelligence",
       "ru": "Apple Intelligence",
       "es": "Apple Intelligence",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.apple.stays": {
+      "en": "Apple Intelligence writes summaries on this Mac, and nothing is sent.",
+      "ru": "Apple Intelligence пишет резюме на этом Mac, и ничего не отправляется.",
+      "es": "Apple Intelligence escribe los resúmenes en este Mac y no se envía nada.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.settings.detail-mac": {
+      "en": "Delia sends a note's title, your notes and its transcript only to the service you choose, and only when you click.",
+      "ru": "Delia отправляет заголовок заметки, ваши заметки и расшифровку только выбранному сервису и только по нажатию.",
+      "es": "Delia envía el título de una nota, tus notas y su transcripción solo al servicio que elijas, y solo cuando haces clic.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.model-mac": {
+      "en": "AI to use",
+      "ru": "Какой ИИ использовать",
+      "es": "Qué IA usar",
       "platforms": [
         "mac"
       ]
@@ -4633,6 +4688,14 @@
         "mac"
       ]
     },
+    "summary.templates.delete-confirm-mac": {
+      "en": "Delete {0} and keep the summaries written with it?",
+      "ru": "Удалить «{0}» и оставить резюме, написанные по нему?",
+      "es": "¿Eliminar {0} y conservar los resúmenes escritos con ella?",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.templates.no-id-mac": {
       "en": "Delia can't add another template to this list, so nothing changed.",
       "ru": "Delia не может добавить ещё один шаблон в этот список, поэтому ничего не изменилось.",
@@ -4653,6 +4716,14 @@
       "en": "Apple Intelligence is turned off on this Mac, and Delia will write the summary once it is on.",
       "ru": "Apple Intelligence выключен на этом Mac, и Delia напишет резюме, когда его включат.",
       "es": "Apple Intelligence está desactivado en este Mac, y Delia escribirá el resumen cuando se active.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.apple.open-settings": {
+      "en": "Open Apple Intelligence settings",
+      "ru": "Открыть настройки Apple Intelligence",
+      "es": "Abrir la configuración de Apple Intelligence",
       "platforms": [
         "mac"
       ]

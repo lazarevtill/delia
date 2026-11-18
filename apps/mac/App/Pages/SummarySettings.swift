@@ -1,0 +1,104 @@
+// Spec: docs/specs/summary.md
+// Settings' Summaries (R12, R13, R16): who writes summaries, Apple Intelligence on this Mac first, then the seven engines;
+// for Apple's model, that nothing is sent and its state when it is not ready; for another, its address and AI, where its
+// requests go, its key, which is never shown back, Save key, Remove key; and Check. The address, the AI's name, the
+// endpoint, the engine's word and its message are external text (`external.`).
+
+import AppKit
+import DeliaCore
+import SwiftUI
+
+struct SummariesSection: View {
+    let runtime: AppRuntime
+    /// The address and AI as typed, for the engine they were typed for; nil shows what is saved.
+    @State private var typed: (id: String, base: String, model: String)?
+    /// A key typed and not saved, by the engine it was typed for: choosing another engine empties it (R16).
+    @State private var keys: [String: String] = [:]
+    /// Apple's model's state while Settings shows.
+    @State private var apple: TextModelState = .ready
+    var body: some View {
+        let engines = runtime.engines, chosen = engines.chosen
+        Section(S.summarySettingsHeading()) {
+            Picker(S.summaryEngineMac(), selection: Binding(get: { chosen.id }, set: { id in
+                typed = nil; keys = [:]
+                runtime.settingsWork.run { await engines.choose(id) }
+            })) {
+                ForEach(engines.list, id: \.id) { Text(engineName($0.id)).tag($0.id) }
+            }
+            .disabled(engines.busy)
+            if chosen.onDevice {
+                Text(S.summaryAppleStays()).fixedSize(horizontal: false, vertical: true)
+                switch apple {
+                case .ready: EmptyView()
+                case .off:
+                    Text(S.summaryAppleOff()).font(.caption).fixedSize(horizontal: false, vertical: true)
+                    Button(S.summaryAppleOpenSettings()) {
+                        if let url = URL(string: engines.appleSettingsURL) { NSWorkspace.shared.open(url) }
+                    }
+                case .downloading: Text(S.summaryAppleDownloading()).font(.caption).fixedSize(horizontal: false, vertical: true)
+                case .unsupportedMac: Text(S.summaryAppleUnsupportedMac()).font(.caption)
+                }
+            } else {
+                server(chosen)
+            }
+            Button(S.summaryCheck()) {
+                let shown = fields(chosen)
+                Task { await engines.check(chosen.id, base: shown.base, model: shown.model) }
+            }
+            .disabled(engines.busy)
+            if let answer = engines.answer {
+                Text(S.summaryCheckOk(answer)).accessibilityIdentifier("external.check-answer")
+            }
+            if !engines.message.isEmpty { Text(engines.message).font(.caption).fixedSize(horizontal: false, vertical: true) }
+            if let detail = engines.detail {
+                Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("external.check-detail")
+            }
+        }
+        .task(id: chosen.onDevice) {
+            // Apple's model's state, followed only while Settings shows Apple Intelligence.
+            guard chosen.onDevice else { return }
+            for await state in engines.model.states { apple = state }
+        }
+        .task { await engines.load() }
+    }
+
+    /// A server engine: its address and AI, where its requests go, and its key.
+    @ViewBuilder private func server(_ engine: EngineView) -> some View {
+        let engines = runtime.engines, shown = fields(engine)
+        Group {
+            Text(S.summarySettingsDetailMac()).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            TextField(S.summaryBaseUrl(), text: Binding(get: { fields(engine).base }, set: { typed = (engine.id, $0, fields(engine).model) }))
+                .textFieldStyle(.roundedBorder).accessibilityIdentifier("external.address")
+            TextField(S.summaryModelMac(), text: Binding(get: { fields(engine).model }, set: { typed = (engine.id, fields(engine).base, $0) }))
+                .textFieldStyle(.roundedBorder).accessibilityIdentifier("external.model")
+            if !engine.endpoint.isEmpty {
+                Text(S.summaryEndpoint(engine.endpoint)).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("external.endpoint")
+            }
+            Button(S.summarySave()) {
+                runtime.settingsWork.run { if await engines.save(engine.id, base: shown.base, model: shown.model) { typed = nil } }
+            }
+            .disabled(shown.base == engine.base && shown.model == engine.model)
+            // Never shows a saved key: the field is only what is typed now.
+            SecureField(S.summaryKey(), text: Binding(get: { keys[engine.id] ?? "" }, set: { keys[engine.id] = $0 }))
+                .textFieldStyle(.roundedBorder)
+            Text(engine.keySaved ? S.summaryKeySaved() : S.summaryKeyNone()).font(.caption)
+            HStack {
+                Button(S.summaryKeySave()) {
+                    let key = keys[engine.id] ?? ""
+                    runtime.settingsWork.run {
+                        if await engines.saveKey(engine.id, key, base: shown.base, model: shown.model) { typed = nil; keys[engine.id] = nil }
+                    }
+                }
+                .disabled(whiteSpaceTrimmed(keys[engine.id] ?? "").isEmpty)
+                if engine.keySaved { Button(S.summaryKeyRemove()) { runtime.settingsWork.run { await engines.removeKey(engine.id) } } }
+            }
+        }
+        .disabled(engines.busy)
+    }
+    /// The address and AI the page shows for `engine`: as typed for it, else as saved.
+    private func fields(_ engine: EngineView) -> (base: String, model: String) {
+        if let typed, typed.id == engine.id { (typed.base, typed.model) } else { (engine.base, engine.model) }
+    }
+}

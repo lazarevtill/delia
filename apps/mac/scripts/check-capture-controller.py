@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'apps/mac/App/TextModel.swift', 'apps/mac/App/AppleTextModel.swift', 'apps/mac/AppTests/TextModelTests.swift',
                      # The summary runs, who writes them, the user's templates and their Settings.
                      'apps/mac/App/SummaryEngines.swift', 'apps/mac/App/SummaryProblem.swift', 'apps/mac/App/SummaryRunner.swift',
-                     'apps/mac/App/NoteTemplates.swift',
+                     'apps/mac/App/NoteTemplates.swift', 'apps/mac/App/Pages/SummarySettings.swift', 'apps/mac/App/Pages/TemplateSettings.swift',
                      'apps/mac/AppTests/SummaryRunnerTests.swift', 'apps/mac/AppTests/SummaryEnginesTests.swift', 'apps/mac/AppTests/TemplatesTests.swift',
                      'apps/mac/AppTests/AppleModelLongCallTests.swift',
                      'apps/mac/AppTests/ControllerHardwareTests.swift']:

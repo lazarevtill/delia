@@ -32,6 +32,28 @@ import Testing
     }
 }
 
+// spec: summary R16: an address, an AI's name, an answer or an engine's message marked `external.` is not Delia's own text,
+// so the plain-words rule skips it
+@MainActor @Test func aTextMarkedExternalIsSkipped() throws {
+    let plain = try JSONDecoder().decode(PlainWords.self, from: Data(contentsOf: URL(filePath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().appending(path: "shared/config/plain-language.json")))
+    let field = AccessibilityNode(depth: 5, role: "AXTextField", label: "AI to use", value: "claude-opus-5-5", identifier: "external.model")
+    let answer = AccessibilityNode(depth: 5, role: "AXStaticText", label: "", value: "The model said no. Try again.", identifier: "external.check-detail")
+    #expect(UIRunCheckRules.ownTexts(field).isEmpty && UIRunCheckRules.ownTexts(answer).isEmpty)
+    #expect(UIRunCheckRules.ownTexts(AccessibilityNode(depth: 5, role: "AXStaticText", label: "", value: "Address", identifier: "address")) == ["", "Address"])
+    #expect(UIRunCheckRules.ownTexts(field).flatMap { UIRunCheckRules.problems($0, plain) }.isEmpty)
+}
+
+// spec: summary R16: the same texts unmarked are Delia's own, and fail the plain-words rule
+@MainActor @Test func theSameTextUnmarkedFails() throws {
+    let plain = try JSONDecoder().decode(PlainWords.self, from: Data(contentsOf: URL(filePath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().appending(path: "shared/config/plain-language.json")))
+    for node in [AccessibilityNode(depth: 5, role: "AXTextField", label: "AI to use", value: "claude-opus-5-5"),
+                 AccessibilityNode(depth: 5, role: "AXStaticText", label: "", value: "The model said no. Try again.", identifier: "external")] {
+        #expect(!UIRunCheckRules.ownTexts(node).flatMap { UIRunCheckRules.problems($0, plain) }.isEmpty, "\(node.value)")
+    }
+}
+
 // spec: recording R34: a diagnostic file the UI check cannot write is reported by its fixed code and never thrown, so
 // the check's own result, pass or fail, stays as it is
 @MainActor @Test func aDiagnosticThatCannotBeWrittenIsReportedNotThrown() throws {
