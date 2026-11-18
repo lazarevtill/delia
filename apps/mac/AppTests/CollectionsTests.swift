@@ -49,3 +49,17 @@ import Testing
     runtime.search.clear()
     #expect(runtime.search.collection == nil && runtime.search.query.isEmpty)
 }
+
+// spec: collections R1: a file that cannot be set aside is kept: Settings says so in plain words, and Add collection writes
+// nothing over it
+@MainActor @Test(.timeLimit(.minutes(1))) func aCollectionsFileThatCannotBeSetAsideIsKeptAndSettingsSaysSo() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let file = dir.root.appending(path: "collections.json"), original = Data("{\"version\": 1, \"next\": 0, \"collections\": [], \"notes\": {}}".utf8)
+    try original.write(to: file)
+    try FileManager.default.createDirectory(at: URL(filePath: file.path + ".bad/full"), withIntermediateDirectories: true)
+    let runtime = try AppRuntime(dir: dir), collections = runtime.collections
+    await collections.load().value
+    #expect(collections.unreadable && collections.read == nil && collections.list.isEmpty)
+    #expect(await !collections.change(.add(name: "Sales")).value && collections.message == S.noteChangeFailed())
+    #expect(try Data(contentsOf: file) == original)
+}

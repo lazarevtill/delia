@@ -55,3 +55,16 @@ private func store() throws -> (CollectionsStore, URL, () -> Void) {
     guard case .collections(let saved) = try await store.read() else { Issue.record("not read"); return }
     #expect(saved.notes == ["1": "collection-2", "2": none, "3": none])
 }
+
+// spec: collections R1: a file that cannot be set aside, as when a folder takes the `.bad` name, is kept: the read fails and
+// neither a change nor a sorting writes over it
+@Test func aCollectionsFileThatCannotBeSetAsideIsNeverWrittenOver() async throws {
+    let (store, file, done) = try store(); defer { done() }
+    let original = Data("{\"version\": 1, \"next\": 0, \"collections\": [], \"notes\": {}}".utf8)
+    try original.write(to: file)
+    try FileManager.default.createDirectory(at: URL(filePath: file.path + ".bad/full"), withIntermediateDirectories: true)
+    await #expect(throws: (any Error).self) { try await store.read() }
+    await #expect(throws: (any Error).self) { try await store.change(.add(name: "Sales")) }
+    await #expect(throws: (any Error).self) { try await store.sort(note: "1", title: "Sales", people: []) }
+    #expect(try Data(contentsOf: file) == original)
+}

@@ -61,3 +61,15 @@ private func readyNote() async throws -> (NoteStore, URL, () -> Void) {
     _ = try await store.update("1") { $0.header.status = .failed }
     await #expect(throws: MarkError.lineGone) { try await store.mark("1", line: "l2", startMs: 81000, marked: true, comment: nil, limits: limits) }
 }
+
+// spec: marks R1: a file that cannot be set aside, as when a folder takes the `.bad` name, is kept: the read fails and no
+// highlight or comment writes over it
+@Test func aMarksFileThatCannotBeSetAsideIsNeverWrittenOver() async throws {
+    let (store, file, done) = try await readyNote(); defer { done() }
+    let original = Data("{\"version\": 1, \"marks\": [{\"line\": \" \", \"startMs\": 1, \"comment\": null}]}".utf8)
+    try original.write(to: file)
+    try FileManager.default.createDirectory(at: URL(filePath: file.path + ".bad/full"), withIntermediateDirectories: true)
+    await #expect(throws: (any Error).self) { try await store.marks("1", limits: limits) }
+    await #expect(throws: (any Error).self) { try await store.mark("1", line: "l1", startMs: 75000, marked: true, comment: "x", limits: limits) }
+    #expect(try Data(contentsOf: file) == original)
+}

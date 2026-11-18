@@ -84,3 +84,18 @@ import Testing
         ## \(S.exportTranscript())
         """))
 }
+
+// spec: marks R1: a file that cannot be set aside is kept: the page shows no star and says so in plain words, and a star's
+// change writes nothing over it
+@MainActor @Test(.timeLimit(.minutes(1))) func aMarksFileThatCannotBeSetAsideIsKeptAndThePageSaysSo() async throws {
+    let (runtime, note, done) = try await shownNote(); defer { done() }
+    let marks = runtime.marks, id = note.header.id, file = try runtime.recording.store.folder(id).appending(path: "marks.json")
+    let original = Data("{\"version\": 1, \"marks\": 3}".utf8)
+    try original.write(to: file)
+    try FileManager.default.createDirectory(at: URL(filePath: file.path + ".bad/full"), withIntermediateDirectories: true)
+    await marks.open(id)
+    #expect(marks.notice(id) == S.marksUnreadable() && marks.starred(id) == nil)
+    marks.toggle(id, note.body.lines[0]); await runtime.settingsWork.settle()
+    #expect(marks.notice(id) == S.noteChangeFailed() && marks.starred(id) == nil)
+    #expect(try Data(contentsOf: file) == original)
+}

@@ -535,14 +535,14 @@ public enum MarksRead: Sendable, Equatable { case marks([Mark]), newer }
 // change at a time, each saved whole before it returns.
 extension NoteStore {
     /// R1: a missing file is no marks; one this version cannot read is renamed to `marks.json.bad` and is none; one a newer
-    /// version wrote is left as it is.
+    /// version wrote is left as it is. One that cannot be set aside throws, so no change ever writes over it.
     public func marks(_ id: String, limits: MarkLimits) throws -> MarksRead {
         let url = try folder(id).appending(path: "marks.json")
         let data: Data
         do { data = try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile { return .marks([]) }
         if let version = Marks.version(data), version > Marks.version { return .newer }
         if let marks = Marks.parse(data, limits: limits) { return .marks(marks) }
-        _ = Darwin.rename(url.path, url.path + ".bad") // the next save writes a whole new file whether or not this succeeds
+        guard Darwin.rename(url.path, url.path + ".bad") == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         return .marks([])
     }
     /// R2: highlights the line `line` starting at `startMs` of the ready note `id` with `comment`, or takes its highlight off,
