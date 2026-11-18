@@ -232,6 +232,13 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         try await settle(20)
         return []
     })
+    // Two lines highlighted, one with a comment (marks R2, R3): their stars, and Highlights under the transcript.
+    let shown = try #require(rest.library.selected)
+    rest.marks.toggle(shown.header.id, shown.body.lines[1]); rest.marks.toggle(shown.header.id, shown.body.lines[4])
+    rest.marks.type(shown.header.id, shown.body.lines[4], Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "Спросить Анну про тариф" : "Ask Anna about one plan")
+    rest.marks.save(shown.header.id, shown.body.lines[4], saved: nil)
+    await rest.settingsWork.settle()
+    try await shoot(window(rest), "11g-note-highlights", to: folder)
 
     try await shoot(SettingsPage(runtime: rest), "12-settings", to: folder, settings: true)
     rest.setup.modelStart = { _ in true }

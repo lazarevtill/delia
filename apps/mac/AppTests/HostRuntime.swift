@@ -32,6 +32,8 @@ import SwiftUI
     let fillerWords: [String]
     let insightLimits: InsightLimits
     let player: NotePlayer
+    let markLimits: MarkLimits
+    private(set) lazy var marks = NoteMarks(store: recording.store, limits: markLimits, work: settingsWork)
     private(set) lazy var hotKeys = HotKey.Registry { [weak self] in if let self { toggleRecording(self, library) } }
     /// Launch at login over stand-ins, so the host never registers with macOS.
     let login: LaunchAtLogin
@@ -61,6 +63,7 @@ import SwiftUI
         shortcuts = try json("config/shortcuts.json")
         fillerWords = try (json("config/fillers.json") as FillerWords).words
         insightLimits = try json("config/insights.json")
+        markLimits = try json("config/marks.json")
         retention = try json("config/retention.json")
         let steps: ModelStepConfig = try json("config/model-steps-mac.json")
         setup = try SetupController(dir: dir, config: json("config/setup.json"), modelSteps: steps.steps)

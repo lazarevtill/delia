@@ -4459,7 +4459,8 @@
       "ru": "Выделенное",
       "es": "Destacados",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.highlights": {
@@ -4467,7 +4468,8 @@
       "ru": "Выделенное",
       "es": "Destacados",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.highlight": {
@@ -4475,7 +4477,8 @@
       "ru": "Выделить эту строку",
       "es": "Destacar esta línea",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.unhighlight": {
@@ -4483,7 +4486,8 @@
       "ru": "Снять выделение",
       "es": "Quitar el destacado",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.highlight-comment": {
@@ -4491,7 +4495,8 @@
       "ru": "Комментарий",
       "es": "Comentario",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.highlight-save": {
@@ -4499,7 +4504,8 @@
       "ru": "Сохранить комментарий",
       "es": "Guardar comentario",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.highlight-show": {
@@ -4507,7 +4513,8 @@
       "ru": "Показать {0} в расшифровке",
       "es": "Mostrar {0} en la transcripción",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "marks.error.comment-long": {
@@ -4515,7 +4522,8 @@
       "ru": "Комментарий — не длиннее {0} символов.",
       "es": "Un comentario puede tener como máximo {0} caracteres.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "marks.error.full": {
@@ -4523,7 +4531,8 @@
       "ru": "В заметке может быть не больше {0} выделений.",
       "es": "Una nota puede tener como máximo {0} destacados.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "marks.error.newer": {
@@ -4531,7 +4540,8 @@
       "ru": "Выделения этой заметки сохранила более новая версия Delia, поэтому эта их не меняет.",
       "es": "Una versión más reciente de Delia guardó los destacados de esta nota, así que esta los deja como están.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "marks.error.save": {
@@ -4540,6 +4550,14 @@
       "es": "No se pudieron guardar ni leer los destacados: {0}",
       "platforms": [
         "windows"
+      ]
+    },
+    "marks.unreadable": {
+      "en": "Delia couldn't read this note's highlights, so it left their file as it is.",
+      "ru": "Delia не удалось прочитать выделения этой заметки, поэтому их файл остался как есть.",
+      "es": "Delia no pudo leer los destacados de esta nota, así que dejó su archivo tal como está.",
+      "platforms": [
+        "mac"
       ]
     }
   }

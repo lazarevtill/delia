@@ -1715,4 +1715,81 @@ enum S {
         let es = "Quitar del clip"
         return pick(en, ru, es)
     }
+
+    static func exportHighlights() -> String {
+        let en = "Highlights"
+        let ru = "Выделенное"
+        let es = "Destacados"
+        return pick(en, ru, es)
+    }
+
+    static func notesHighlights() -> String {
+        let en = "Highlights"
+        let ru = "Выделенное"
+        let es = "Destacados"
+        return pick(en, ru, es)
+    }
+
+    static func notesHighlight() -> String {
+        let en = "Highlight this line"
+        let ru = "Выделить эту строку"
+        let es = "Destacar esta línea"
+        return pick(en, ru, es)
+    }
+
+    static func notesUnhighlight() -> String {
+        let en = "Remove the highlight"
+        let ru = "Снять выделение"
+        let es = "Quitar el destacado"
+        return pick(en, ru, es)
+    }
+
+    static func notesHighlightComment() -> String {
+        let en = "Comment"
+        let ru = "Комментарий"
+        let es = "Comentario"
+        return pick(en, ru, es)
+    }
+
+    static func notesHighlightSave() -> String {
+        let en = "Save comment"
+        let ru = "Сохранить комментарий"
+        let es = "Guardar comentario"
+        return pick(en, ru, es)
+    }
+
+    static func notesHighlightShow(_ a0: String) -> String {
+        let en = "Show {0} in the transcript"
+        let ru = "Показать {0} в расшифровке"
+        let es = "Mostrar {0} en la transcripción"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func marksErrorCommentLong(_ a0: String) -> String {
+        let en = "A comment can be at most {0} characters."
+        let ru = "Комментарий — не длиннее {0} символов."
+        let es = "Un comentario puede tener como máximo {0} caracteres."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func marksErrorFull(_ a0: String) -> String {
+        let en = "A note can have at most {0} highlights."
+        let ru = "В заметке может быть не больше {0} выделений."
+        let es = "Una nota puede tener como máximo {0} destacados."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func marksErrorNewer() -> String {
+        let en = "A newer version of Delia saved this note's highlights, so this one leaves them as they are."
+        let ru = "Выделения этой заметки сохранила более новая версия Delia, поэтому эта их не меняет."
+        let es = "Una versión más reciente de Delia guardó los destacados de esta nota, así que esta los deja como están."
+        return pick(en, ru, es)
+    }
+
+    static func marksUnreadable() -> String {
+        let en = "Delia couldn't read this note's highlights, so it left their file as it is."
+        let ru = "Delia не удалось прочитать выделения этой заметки, поэтому их файл остался как есть."
+        let es = "Delia no pudo leer los destacados de esta nota, así que dejó su archivo tal como está."
+        return pick(en, ru, es)
+    }
 }
