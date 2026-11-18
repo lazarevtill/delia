@@ -19,10 +19,7 @@ struct SummariesSection: View {
     var body: some View {
         let engines = runtime.engines, chosen = engines.chosen
         Section(S.summarySettingsHeading()) {
-            Picker(S.summaryEngineMac(), selection: Binding(get: { chosen.id }, set: { id in
-                typed = nil; keys = [:]
-                runtime.settingsWork.run { await engines.choose(id) }
-            })) {
+            Picker(S.summaryEngineMac(), selection: Binding(get: { chosen.id }, set: { id in runtime.settingsWork.run { await engines.choose(id) } })) {
                 ForEach(engines.list, id: \.id) { Text(engineName($0.id)).tag($0.id) }
             }
             .disabled(engines.busy)
@@ -61,38 +58,44 @@ struct SummariesSection: View {
             for await state in engines.model.states { apple = state }
         }
         .task { await engines.load() }
+        // R16: a key typed for one engine is never saved for another, whether a switch is taken or not; the address and AI
+        // typed stay until a switch is saved, so a refused one keeps them to correct.
+        .onChange(of: engines.switches) { keys = [:] }
+        .onChange(of: chosen.id) { typed = nil }
     }
 
     /// A server engine: its address and AI, where its requests go, and its key.
     @ViewBuilder private func server(_ engine: EngineView) -> some View {
-        let engines = runtime.engines, shown = fields(engine)
+        // Where requests would go, and whether a key is saved, for the address and AI shown, typed or saved (R16).
+        let engines = runtime.engines, shown = fields(engine), preview = engines.view(engine.id, base: shown.base, model: shown.model)
         Group {
             Text(S.summarySettingsDetailMac()).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             TextField(S.summaryBaseUrl(), text: Binding(get: { fields(engine).base }, set: { typed = (engine.id, $0, fields(engine).model) }))
                 .textFieldStyle(.roundedBorder).accessibilityIdentifier("external.address")
             TextField(S.summaryModelMac(), text: Binding(get: { fields(engine).model }, set: { typed = (engine.id, fields(engine).base, $0) }))
                 .textFieldStyle(.roundedBorder).accessibilityIdentifier("external.model")
-            if !engine.endpoint.isEmpty {
-                Text(S.summaryEndpoint(engine.endpoint)).font(.caption).foregroundStyle(.secondary)
+            if !preview.endpoint.isEmpty {
+                Text(S.summaryEndpoint(preview.endpoint)).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("external.endpoint")
             }
             Button(S.summarySave()) {
-                runtime.settingsWork.run { if await engines.save(engine.id, base: shown.base, model: shown.model) { typed = nil } }
+                let now = fields(engine) // as typed at the click
+                runtime.settingsWork.run { if await engines.save(engine.id, base: now.base, model: now.model) { typed = nil } }
             }
             .disabled(shown.base == engine.base && shown.model == engine.model)
             // Never shows a saved key: the field is only what is typed now.
             SecureField(S.summaryKey(), text: Binding(get: { keys[engine.id] ?? "" }, set: { keys[engine.id] = $0 }))
                 .textFieldStyle(.roundedBorder)
-            Text(engine.keySaved ? S.summaryKeySaved() : S.summaryKeyNone()).font(.caption)
+            Text(preview.keySaved ? S.summaryKeySaved() : S.summaryKeyNone()).font(.caption)
             HStack {
                 Button(S.summaryKeySave()) {
-                    let key = keys[engine.id] ?? ""
+                    let key = keys[engine.id] ?? "", now = fields(engine) // as typed at the click
                     runtime.settingsWork.run {
-                        if await engines.saveKey(engine.id, key, base: shown.base, model: shown.model) { typed = nil; keys[engine.id] = nil }
+                        if await engines.saveKey(engine.id, key, base: now.base, model: now.model) { typed = nil; keys[engine.id] = nil }
                     }
                 }
                 .disabled(whiteSpaceTrimmed(keys[engine.id] ?? "").isEmpty)
-                if engine.keySaved { Button(S.summaryKeyRemove()) { runtime.settingsWork.run { await engines.removeKey(engine.id) } } }
+                if preview.keySaved { Button(S.summaryKeyRemove()) { runtime.settingsWork.run { await engines.removeKey(engine.id) } } }
             }
         }
         .disabled(engines.busy)

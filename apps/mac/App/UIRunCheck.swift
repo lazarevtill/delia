@@ -340,9 +340,10 @@ struct UICheckConfig: Decodable {
         try await until("settings-close") { settingsWindow() == nil }
     }
     /// Settings' Summaries and Templates against the check launch's stand-ins, so nothing leaves the Mac (summary R12, R13,
-    /// R16, R19, R20): Apple Intelligence first, with Check answered by the stand-in model and the card of a model turned
-    /// off; then Claude chosen, its key saved, Check answered by a stand-in engine, and the key removed; then a template
-    /// added, edited, made the default and deleted through its question.
+    /// R16, R19, R20), through their own fields and buttons: Apple Intelligence first, with Check answered by the stand-in
+    /// model and the card of a model turned off; then Claude chosen, its key typed and saved, Check answered by a stand-in
+    /// engine, and the key removed; then a template added, edited, made the default and deleted through its question. A
+    /// pop-up's choice is given as its selection gives it: opening its menu would run AppKit's menu tracking.
     private func summaries(_ settings: NSWindow) async throws {
         let engines = runtime.engines, templates = runtime.templates
         func all() -> [AccessibilityNode] { read(accessibilityNodes(settings)) }
@@ -363,17 +364,21 @@ struct UICheckConfig: Decodable {
         try await until("summaries-apple-ready") { !shows([S.summaryAppleOff()]) }
         // A stand-in engine answers Check in Claude's shape; nothing is sent.
         engines.send = { _, _, _, _, _ in .success((200, Data(#"{"content": [{"type": "text", "text": "OK"}], "stop_reason": "end_turn"}"#.utf8))) }
-        await engines.choose("anthropic")
+        runtime.settingsWork.run { await engines.choose("anthropic") }
         try await until("summaries-anthropic") {
             shows([S.summaryEngineAnthropic(), S.summarySettingsDetailMac(), S.summaryBaseUrl(), S.summaryModelMac(), S.summaryEndpoint(engines.chosen.endpoint), S.summaryKey(),
                    S.summaryKeyNone(), S.summaryKeySave(), S.summarySave()])
         }
         let fields = [("AXTextField", S.summaryBaseUrl()), ("AXTextField", S.summaryModelMac()), ("AXTextField", S.summaryKey())]
         try require(fields.allSatisfy { role, label in all().contains { $0.role == role && $0.label == label } }, "summaries-field-labels")
-        guard await engines.saveKey("anthropic", "ui-check-key", base: engines.chosen.base, model: engines.chosen.model) else {
-            throw UICheckFailure.step("summaries-save-key")
+        try await until("summaries-idle") { !engines.busy }
+        await frame(settings)
+        try require(typeIntoField(settings, label: S.summaryKey(), "ui-check-key"), "summaries-type-key")
+        await frame(settings)
+        try require(pressAccessibilityElement(settings, label: S.summaryKeySave()), "summaries-save-key")
+        try await until("summaries-key-saved") {
+            shows([S.summaryKeySaved(), S.summaryKeyRemove()]) && (try? engines.keys("anthropic").read())?.address == "ui-check-key"
         }
-        try await until("summaries-key-saved") { shows([S.summaryKeySaved(), S.summaryKeyRemove()]) }
         try require(!shows(["ui-check-key"]), "summaries-key-hidden")
         try require(pressAccessibilityElement(settings, label: S.summaryCheck()), "summaries-check")
         try await until("summaries-check-answer") { engines.answer == "OK" && shows([S.summaryCheckOk("OK")]) }
@@ -381,20 +386,41 @@ struct UICheckConfig: Decodable {
         try windowImage(settings).write(to: report.appending(path: "settings-summaries.png"))
         try require(pressAccessibilityElement(settings, label: S.summaryKeyRemove()), "summaries-remove-key")
         try await until("summaries-key-removed") { shows([S.summaryKeyNone()]) && (try? engines.keys("anthropic").read()) == nil }
-        await engines.choose("apple")
-        try await until("summaries-apple-again") { shows([S.summaryAppleStays()]) }
+        runtime.settingsWork.run { await engines.choose("apple") }
+        try await until("summaries-apple-again") { shows([S.summaryAppleStays()]) && !engines.busy }
         // Templates: one added, edited, made the default, then deleted through its question.
-        guard await templates.change(.add(name: "Sales call", instructions: "List the deal's next steps.")).value,
-              await templates.change(.edit(id: "custom-1", name: "Sales", instructions: "List the next steps.")).value else {
-            throw UICheckFailure.step("templates-change")
+        let heading = S.summaryTemplatesHeading()
+        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesAdd()), "templates-add")
+        try await until("templates-form") { all().contains { $0.role == "AXTextField" && $0.label == S.summaryTemplatesName() } }
+        try require(typeIntoField(settings, label: S.summaryTemplatesName(), after: heading, "Sales call"), "templates-type-name")
+        try require(typeIntoField(settings, label: S.summaryTemplatesInstructions(), after: heading, "List the deal's next steps."), "templates-type-instructions")
+        await frame(settings)
+        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesSave(), after: heading), "templates-save")
+        try await until("templates-added") { templates.mine.map(\.name) == ["Sales call"] }
+        runtime.settingsWork.run { await templates.chooseDefault("custom-1") }
+        try await until("templates-default") { templates.chosenDefault == "custom-1" }
+        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesEdit(), after: heading), "templates-edit")
+        try await until("templates-edit-form") { all().contains { $0.role == "AXTextField" && $0.label == S.summaryTemplatesName() && $0.value == "Sales call" } }
+        try require(typeIntoField(settings, label: S.summaryTemplatesName(), after: heading, "Sales"), "templates-type-rename")
+        await frame(settings)
+        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesSave(), after: heading), "templates-save-edit")
+        try await until("templates-mine") { templates.mine.map(\.name) == ["Sales"] && shows(["Sales", S.summaryTemplatesEdit(), S.summaryTemplatesDelete()]) }
+        func enabled(_ label: String) -> Bool {
+            var on = false, past = false
+            _ = accessibilityNodes(settings, stop: { node, object in
+                if !past { past = node.label == heading; return false }
+                guard node.role == "AXButton", node.label == label else { return false }
+                on = object.value(forKey: "accessibilityEnabled") as? Bool ?? false; return true
+            })
+            return on
         }
-        await templates.chooseDefault("custom-1")
-        try await until("templates-mine") { shows(["Sales", S.summaryTemplatesEdit(), S.summaryTemplatesDelete()]) && templates.chosenDefault == "custom-1" }
-        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesDelete()), "templates-delete")
+        try await until("templates-delete-enabled") { enabled(S.summaryTemplatesDelete()) }
+        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesDelete(), after: heading), "templates-delete")
         try await until("templates-delete-ask") { shows([S.summaryTemplatesDeleteConfirmMac("Sales"), S.summaryTemplatesCancel()]) }
         try accessibilityTree(settings).write(to: report.appending(path: "settings-templates-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(settings).write(to: report.appending(path: "settings-templates.png"))
-        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesDelete()), "templates-delete-answer")
+        try await until("templates-delete-answer-enabled") { enabled(S.summaryTemplatesDelete()) }
+        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesDelete(), after: heading), "templates-delete-answer")
         try await until("templates-deleted") { templates.mine.isEmpty && shows([S.summaryTemplatesNone()]) && templates.chosenDefault == "general" }
     }
     /// A setup step that fails: Home's one card says so with Try again, and Settings' Troubleshooting opens by itself and

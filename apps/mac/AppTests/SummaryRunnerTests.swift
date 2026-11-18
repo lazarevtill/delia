@@ -70,11 +70,13 @@ final class Shared<Value: Sendable>: Sendable {
         set { box.withLock { $0 = newValue } }
     }
 }
-/// Waits, a turn at a time, until `condition` holds.
-@MainActor func waitUntil(_ condition: () -> Bool) async throws {
+/// A wait that did not end, by the line that waited.
+struct WaitTimedOut: Error { let line: Int }
+/// Waits, a turn at a time, until `condition` holds; at most 10 s.
+@MainActor func waitUntil(line: Int = #line, _ condition: () -> Bool) async throws {
     let limit = ContinuousClock.now + .seconds(10)
     while !condition() {
-        guard ContinuousClock.now < limit else { throw CancellationError() }
+        guard ContinuousClock.now < limit else { throw WaitTimedOut(line: line) }
         try await Task.sleep(for: .milliseconds(2))
     }
 }

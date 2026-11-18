@@ -62,18 +62,39 @@ struct AccessibilityNode: Equatable {
     accessibilityNodes(window, descend: descend).map(\.line).joined(separator: "\n") + "\n"
 }
 
-/// Presses the first element labelled `label` through its own accessibility action, as VoiceOver would; false when
-/// there is none. No event is posted.
-@MainActor func pressAccessibilityElement(_ window: NSWindow, label: String) -> Bool {
-    var target: NSObject?
-    _ = accessibilityNodes(window, descend: { $0.role != "AXOutline" }, stop: { found, node in
-        guard found.label == label, node.responds(to: NSSelectorFromString("accessibilityPerformPress")) else { return false }
-        target = node; return true
-    })
-    guard let target else { return false }
+/// Presses the first element labelled `label`, after the first node labelled or reading `after` when one is given, through
+/// its own accessibility action, as VoiceOver would; false when there is none. No event is posted.
+@MainActor func pressAccessibilityElement(_ window: NSWindow, label: String, after: String? = nil) -> Bool {
+    guard let target = accessibilityElement(window, label: label, after: after, where: { $0.responds(to: NSSelectorFromString("accessibilityPerformPress")) }) else {
+        return false
+    }
     _ = target.perform(NSSelectorFromString("accessibilityPerformPress")) // it returns a BOOL, never an object to read
     return true
 }
+/// The first element labelled `label` that `take` accepts, after the first node labelled or reading `after` when one is given.
+@MainActor private func accessibilityElement(_ window: NSWindow, label: String, role: String? = nil, after: String?,
+                                             where take: (NSObject) -> Bool = { _ in true }) -> NSObject? {
+    var target: NSObject?, past = after == nil
+    _ = accessibilityNodes(window, descend: { $0.role != "AXOutline" }, stop: { found, node in
+        if !past { past = found.label == after || found.value == after; return false }
+        guard found.label == label, role.map({ found.role == $0 }) ?? true, take(node) else { return false }
+        target = node; return true
+    })
+    return target
+}
+
+/// Types `text` into the text field labelled `label`, after the node labelled or reading `after` when one is given, as the
+/// keyboard does: the field takes the cursor, and its own editor takes the text through its text input in place of what it
+/// held. No event is posted. False when there is no such field.
+@MainActor func typeIntoField(_ window: NSWindow, label: String, after: String? = nil, _ text: String) -> Bool {
+    guard let cell = accessibilityElement(window, label: label, role: "AXTextField", after: after) else { return false }
+    func fields(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
+    guard let field = window.contentView.map(fields)?.first(where: { $0 === cell || $0.cell === cell }), window.makeFirstResponder(field),
+          let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { return false }
+    editor.selectAll(nil); editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+    return true
+}
+
 
 /// Runs the action named `action` of the first element whose label, or value when it has none, is `label` or starts with
 /// `label` and a comma, through the element's own accessibility action, as VoiceOver's Actions menu does; false when there

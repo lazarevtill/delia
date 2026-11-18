@@ -27,7 +27,7 @@ struct TemplatesSection: View {
                 }
                 ForEach(templates.mine, id: \.id) { row($0) }
                 if templates.mine.isEmpty { Text(S.summaryTemplatesNone()).foregroundStyle(.secondary) }
-                if let form { editor(form) } else {
+                if form != nil { editor() } else {
                     Button(S.summaryTemplatesAdd()) { form = (nil, "", ""); deleting = nil }
                 }
             case nil: if templates.unreadable { Text(S.summaryTemplatesUnreadableMac()).font(.caption).fixedSize(horizontal: false, vertical: true) }
@@ -63,7 +63,7 @@ struct TemplatesSection: View {
         }
     }
     /// The form: the name, the instructions with their hint, Save and Cancel.
-    @ViewBuilder private func editor(_ shown: (id: String?, name: String, instructions: String)) -> some View {
+    @ViewBuilder private func editor() -> some View {
         VStack(alignment: .leading, spacing: 6) {
             TextField(S.summaryTemplatesName(), text: Binding(get: { form?.name ?? "" }, set: { form?.name = $0 }))
                 .textFieldStyle(.roundedBorder)
@@ -72,8 +72,9 @@ struct TemplatesSection: View {
             Text(S.summaryTemplatesHint()).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button(S.summaryTemplatesSave()) {
-                    let change: TemplateChange = shown.id.map { .edit(id: $0, name: shown.name, instructions: shown.instructions) }
-                        ?? .add(name: shown.name, instructions: shown.instructions)
+                    guard let typed = form else { return } // as typed at the click
+                    let change: TemplateChange = typed.id.map { .edit(id: $0, name: typed.name, instructions: typed.instructions) }
+                        ?? .add(name: typed.name, instructions: typed.instructions)
                     // What was typed stays when the change is refused, so it can be corrected.
                     run(runtime.templates.change(change)) { form = nil }
                 }

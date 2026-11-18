@@ -50,6 +50,8 @@ enum EngineSnapshot: Sendable {
     private(set) var answer: String?
     /// An action is saving or checking: one runs at a time, and Settings' fields wait for it.
     private(set) var busy = false
+    /// Counts each switch of engine asked for, taken or not, so the page empties a key typed and not saved (R16).
+    private(set) var switches = 0
     @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
     /// The host each engine's key was saved for, as last read; the key itself is never kept here.
     private var keyHosts: [String: String] = [:]
@@ -79,10 +81,15 @@ enum EngineSnapshot: Sendable {
     private var chosenID: String { settings.value.summaryEngine.flatMap { preset($0) == nil ? nil : $0 } ?? Self.apple }
     private func preset(_ id: String) -> SummaryConfig.Preset? { config.presets.first { $0.id == id } }
     private func view(_ id: String) -> EngineView {
+        let set = settings.value.summaryEngines[id], preset = preset(id)
+        return view(id, base: set?.baseUrl ?? preset?.baseUrl ?? "", model: set?.model ?? preset?.model ?? "")
+    }
+    /// R16: engine `id` as it would be with the address and AI `base` and `model`, as the page shows them before they are
+    /// saved: where its requests would go, and whether a key is saved for that address's host.
+    func view(_ id: String, base: String, model: String) -> EngineView {
         guard let preset = preset(id) else {
             return EngineView(id: Self.apple, base: "", model: "", endpoint: "", host: nil, needsKey: false, keySaved: false, onDevice: true)
         }
-        let set = settings.value.summaryEngines[id], base = set?.baseUrl ?? preset.baseUrl, model = set?.model ?? preset.model
         let host = engineHost(base)
         let endpoint = (try? engineBase(base).get()).map {
             wireRequest(EngineRequest(system: "", user: ""), engine: preset.protocol, base: $0, model: model, key: nil, config: config).url
@@ -94,14 +101,16 @@ enum EngineSnapshot: Sendable {
     /// Reads which host the chosen engine's key is for, off the main actor.
     func load() async { await readKeyHost(chosenID) }
 
-    /// R12: the engine, saved before it is taken; one that cannot be saved changes nothing and says so.
-    func choose(_ id: String) async {
-        guard id == Self.apple || preset(id) != nil else { return }
+    /// R12: the engine, saved before it is taken; one that cannot be saved changes nothing and says so. True once taken.
+    @discardableResult func choose(_ id: String) async -> Bool {
+        guard id == Self.apple || preset(id) != nil else { return false }
+        switches += 1
         await turn(); defer { done() }
         clear()
         do { try await settings.update { $0.summaryEngine = id == Self.apple ? nil : id } }
-        catch { appLog.error("settings-save-failed"); message = S.captureChoiceNotSaved(); return }
+        catch { appLog.error("settings-save-failed"); message = S.captureChoiceNotSaved(); return false }
         await readKeyHost(id)
+        return true
     }
     /// R12, R16: engine `id`'s address and AI as typed, saved; true once saved or when nothing changed.
     func save(_ id: String, base: String, model: String) async -> Bool {
