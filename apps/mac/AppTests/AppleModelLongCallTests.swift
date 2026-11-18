@@ -163,6 +163,15 @@ private func repetitiveHour() -> [(speaker: Int, text: String)] {
     return lines
 }
 
+/// A dense call: a line a second for 4,000 seconds, past the first hour, mostly short replies, with a decision every
+/// twelfth line, so a part holds hundreds of times.
+private func denseHour() -> [(speaker: Int, text: String)] {
+    let replies = ["Yes.", "Right.", "Okay.", "Sure.", "No.", "Mm-hm.", "Got it.", "Agreed.", "Fine.", "Good.", "Exactly."]
+    let decisions = ["We ship build 4.8.2 on Friday.", "Anna owns the release notes.", "The beta closes on May 3.",
+                     "Pricing stays at 12 euros a seat.", "Leo books the Berlin booth.", "Support gets two more people in June."]
+    return (0..<4000).map { i in (i % people.count, i % 12 == 11 ? decisions[i / 12 % decisions.count] : replies[i % replies.count]) }
+}
+
 // spec: summary R3: a realistic hour through the runner's requests on Apple's model, in the context this Mac's model has
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["DELIA_MODEL_TESTS"] == "1", "runs Apple's on-device model; DELIA_MODEL_TESTS=1"),
                  .timeLimit(.minutes(60)))
@@ -184,10 +193,15 @@ func aRepetitiveHourOnApplesModel() async throws { try await anHourLongCall(repe
                  .timeLimit(.minutes(60)))
 func aRepetitiveHourInA4096TokenContext() async throws { try await anHourLongCall(repetitiveHour(), context: 4096) }
 
-/// `lines`, a line every 6.5 s, through the runner on Apple's model with its context `context` tokens, or the model's own;
+// spec: summary R3: a dense call, a line a second, in a context of 4096 tokens: its parts' hundreds of times are thinned
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["DELIA_MODEL_TESTS"] == "1", "runs Apple's on-device model; DELIA_MODEL_TESTS=1"),
+                 .timeLimit(.minutes(60)))
+func aDenseHourInA4096TokenContext() async throws { try await anHourLongCall(denseHour(), context: 4096, everyMs: 1000) }
+
+/// `lines`, a line every `everyMs`, through the runner on Apple's model with its context `context` tokens, or the model's own;
 /// it prints each request, then the parts, the rounds, the time, the largest sum and whether it fit, and fails when no
 /// summary is saved or a request's tokens, its answer's included, are more than that context.
-@MainActor private func anHourLongCall(_ lines: [(speaker: Int, text: String)], context: Int?) async throws {
+@MainActor private func anHourLongCall(_ lines: [(speaker: Int, text: String)], context: Int?, everyMs: Int = 6500) async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     let mac = try JSONDecoder().decode(SummaryMacConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary-mac.json")))
@@ -203,7 +217,7 @@ func aRepetitiveHourInA4096TokenContext() async throws { try await anHourLongCal
     var note = try await store.create(startMs: 1, title: "Product sync", startLocal: "2026-11-18 09:00", status: .ready)
     note.body.speakers = people.enumerated().map { NoteSpeaker(id: "s\($0)", name: $1, color: $0, isMe: $0 == 0) }
     note.body.lines = lines.enumerated().map { i, line in
-        NoteLine(id: "l\(i)", speaker: "s\(line.speaker)", startMs: Int64(i * 6500), endMs: Int64(i * 6500 + 6000), text: line.text)
+        NoteLine(id: "l\(i)", speaker: "s\(line.speaker)", startMs: Int64(i * everyMs), endMs: Int64(i * everyMs + everyMs * 9 / 10), text: line.text)
     }
     note.body.myNotes = "Launch date?\nPricing for nonprofits"
     let id = try await store.save(note).header.id, chars = lines.reduce(0) { $0 + $1.text.count }
