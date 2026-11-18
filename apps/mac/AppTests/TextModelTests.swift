@@ -1,0 +1,283 @@
+import Foundation
+import FoundationModels
+import NaturalLanguage
+import Synchronization
+import Testing
+
+/// The package root, where check-capture-controller.py puts `shared/config/`.
+private let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+
+private func appleLimits() throws -> SummaryMacConfig.Apple {
+    try JSONDecoder().decode(SummaryMacConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary-mac.json"))).apple
+}
+
+/// The languages Apple's model writes on macOS 27.2 (docs/platforms/mac.md, Apple's on-device model).
+private let written: Set<String> = ["da", "de", "en", "es", "fr", "it", "ja", "ko", "nb", "nl", "pt", "sv", "tr", "vi", "zh"]
+
+private func request(_ title: String, _ lines: String...) -> String { "Title: \(title)\n\nTranscript:\n" + lines.joined(separator: "\n") }
+private let russian = request("Планирование релиза", "Анна (0:05): Давайте обсудим, что мы выпускаем в пятницу и кто отвечает за проверку.",
+                              "Борис (0:12): Я возьму проверку, а документацию допишем к четвергу.")
+
+/// Apple's model as the adapter asks it, every part a test's: what was written for is recorded, and nothing generates.
+private final class Stand: Sendable {
+    let availability: Mutex<SystemLanguageModel.Availability>
+    let counts: Mutex<(instructions: Int?, prompt: Int?)>
+    /// The text written so far after each part, then the error the writing ends with, if any.
+    let parts: Mutex<(texts: [String], error: (any Error)?)>
+    let writes = Mutex<[String]>([])
+    init(_ availability: SystemLanguageModel.Availability = .available, counts: (Int?, Int?) = (215, 1000),
+         parts: [String] = ["Summary."], error: (any Error)? = nil) {
+        self.availability = Mutex(availability); self.counts = Mutex(counts); self.parts = Mutex((parts, error))
+    }
+    func operations(contextSize: Int = 4096) -> AppleTextModel.Operations {
+        AppleTextModel.Operations(
+            availability: { self.availability.withLock { $0 } },
+            availabilities: { AsyncStream { $0.yield(self.availability.withLock { $0 }) } },
+            contextSize: { contextSize },
+            languages: { written },
+            count: { _, _ in self.counts.withLock { $0 } },
+            write: { _, user in
+                self.writes.withLock { $0.append(user) }
+                let (texts, error) = self.parts.withLock { ($0.texts, $0.error) }
+                return AsyncThrowingStream { continuation in
+                    for text in texts { continuation.yield(text) }
+                    continuation.finish(throwing: error)
+                }
+            })
+    }
+    func model() throws -> AppleTextModel { AppleTextModel(limits: try appleLimits(), operations: operations()) }
+}
+
+private func contextExceeded() -> any Error {
+    if #available(macOS 27, *) { return LanguageModelError.contextSizeExceeded(.init(contextSize: 4096, tokenCount: 4097, debugDescription: "")) }
+    return LanguageModelSession.GenerationError.exceededContextWindowSize(.init(debugDescription: ""))
+}
+
+// The config's limit is for a context of `contextTokens`; a larger one scales it by whole multiples, never below once.
+// spec: summary R3
+@Test func theRequestLimitScalesWithTheContextInWholeMultiples() throws {
+    let limits = try appleLimits()
+    #expect(limits.contextTokens == 4096 && limits.maxRequestChars == 5000 && limits.responseTokens == 1200)
+    #expect(AppleTextModel.maxRequestChars(contextSize: 4096, limits: limits) == 5000)
+    #expect(AppleTextModel.maxRequestChars(contextSize: 8192, limits: limits) == 10000)
+    #expect(AppleTextModel.maxRequestChars(contextSize: 12000, limits: limits) == 10000)
+    #expect(AppleTextModel.maxRequestChars(contextSize: 2048, limits: limits) == 5000)
+    #expect(AppleTextModel(limits: limits, operations: Stand().operations(contextSize: 8192)).maxRequestChars == 10000)
+}
+
+// Off waits, downloading waits, and a Mac that cannot run it, or a reason this version does not know, does not; a model
+// that is not ready writes nothing.
+// spec: summary R14
+@Test func eachAvailabilityReasonIsAStateAndOnlyReadyWrites() async throws {
+    #expect(AppleTextModel.state(.available) == .ready)
+    #expect(AppleTextModel.state(.unavailable(.appleIntelligenceNotEnabled)) == .off)
+    #expect(AppleTextModel.state(.unavailable(.modelNotReady)) == .downloading)
+    #expect(AppleTextModel.state(.unavailable(.deviceNotEligible)) == .unsupportedMac)
+    let stand = Stand(.unavailable(.appleIntelligenceNotEnabled)), model = try stand.model()
+    #expect(model.state == .off)
+    #expect(await model.answer(system: "S", user: "Title: Sync") == .failure(.off))
+    stand.availability.withLock { $0 = .unavailable(.modelNotReady) }
+    #expect(await model.answer(system: "S", user: "Title: Sync") == .failure(.downloading))
+    stand.availability.withLock { $0 = .unavailable(.deviceNotEligible) }
+    #expect(await model.answer(system: "S", user: "Title: Sync") == .failure(.unsupportedMac))
+    #expect(stand.writes.withLock { $0.isEmpty })
+    stand.availability.withLock { $0 = .available }
+    #expect(await model.answer(system: "S", user: "Title: Sync") == .success("Summary."))
+}
+
+// Each error Apple's model throws is one failure. The context running out is `tooLong` before any of the answer came,
+// since the request did not fit, and `cut` once it had begun.
+// spec: summary R6
+@Test func eachErrorIsAFailureAndAnOverflowIsTooLongUntilTheAnswerBegins() {
+    typealias Generation = LanguageModelSession.GenerationError
+    let context = Generation.Context(debugDescription: "")
+    var cases: [(any Error, TextModelFailure)] = [
+        (Generation.guardrailViolation(context), .refused),
+        (Generation.refusal(Generation.Refusal(transcriptEntries: []), context), .refused),
+        (Generation.unsupportedLanguageOrLocale(context), .unsupportedLanguage),
+        (Generation.assetsUnavailable(context), .downloading),
+        (Generation.rateLimited(context), .busy),
+        (Generation.concurrentRequests(context), .busy),
+        (Generation.decodingFailure(context), .failed),
+        (Generation.unsupportedGuide(context), .failed),
+        (CancellationError(), .failed),
+        (POSIXError(.EIO), .failed),
+    ]
+    if #available(macOS 27, *) {
+        cases += [
+            (LanguageModelError.guardrailViolation(.init(debugDescription: "")), .refused),
+            (LanguageModelError.refusal(.init(explanation: "", debugDescription: "")), .refused),
+            (LanguageModelError.unsupportedLanguageOrLocale(.init(languageCode: "ru", debugDescription: "")), .unsupportedLanguage),
+            (LanguageModelError.rateLimited(.init(resetDate: nil, debugDescription: "")), .busy),
+            (LanguageModelError.timeout(.init(debugDescription: "")), .failed),
+            (SystemLanguageModel.Error.assetsUnavailable(.init(debugDescription: "")), .downloading),
+            (LanguageModelSession.Error.concurrentRequests, .busy),
+            (LanguageModelSession.Error.transcriptMutationWhileResponding, .failed),
+        ]
+        let exceeded = LanguageModelError.contextSizeExceeded(.init(contextSize: 4096, tokenCount: 4097, debugDescription: ""))
+        #expect(AppleTextModel.failure(exceeded, began: false) == .tooLong && AppleTextModel.failure(exceeded, began: true) == .cut)
+    }
+    for (error, failure) in cases {
+        #expect(AppleTextModel.failure(error, began: false) == failure && AppleTextModel.failure(error, began: true) == failure, "\(error)")
+    }
+    let exceeded = Generation.exceededContextWindowSize(context)
+    #expect(AppleTextModel.failure(exceeded, began: false) == .tooLong && AppleTextModel.failure(exceeded, began: true) == .cut)
+}
+
+// Counted before writing: the instructions with the room kept for the answer over the context are a template too long,
+// and with the request added, a request too long; neither is written. A count this macOS cannot make goes on to writing,
+// and the context running out there is still `tooLong` before the answer began and `cut` after.
+// spec: summary R3
+@Test func aRequestOverTheContextIsNeverWrittenAndAnOverflowWhileWritingIsStaged() async throws {
+    let stand = Stand(counts: (2897, 0)), model = try stand.model()
+    #expect(await model.answer(system: "S", user: "Title: Sync") == .failure(.instructionsTooLong))
+    stand.counts.withLock { $0 = (215, 2682) }
+    #expect(await model.answer(system: "S", user: "Title: Sync") == .failure(.tooLong))
+    #expect(stand.writes.withLock { $0.isEmpty })
+    stand.counts.withLock { $0 = (215, 2681) }
+    #expect(await model.answer(system: "S", user: "Title: Sync") == .success("Summary."))
+    stand.counts.withLock { $0 = (nil, nil) }
+    #expect(await model.answer(system: "S", user: "Title: Sync") == .success("Summary."))
+    stand.counts.withLock { $0 = (215, nil) }
+    stand.parts.withLock { $0 = ([], contextExceeded()) }
+    #expect(await model.answer(system: "S", user: "Title: Sync") == .failure(.tooLong))
+    stand.parts.withLock { $0 = ([""], contextExceeded()) } // a part with no text is not the answer begun
+    #expect(await model.answer(system: "S", user: "Title: Sync") == .failure(.tooLong))
+    stand.parts.withLock { $0 = (["- Ship", "- Ship on Friday"], contextExceeded()) }
+    #expect(await model.answer(system: "S", user: "Title: Sync") == .failure(.cut))
+    stand.parts.withLock { $0 = (["  ", " \n "], nil) }
+    #expect(await model.answer(system: "S", user: "Title: Sync") == .failure(.empty))
+    stand.parts.withLock { $0 = (["\n- Ship", "\n- Ship on Friday.\n"], nil) }
+    #expect(await model.answer(system: "S", user: "Title: Sync") == .success("- Ship on Friday."))
+    #expect(stand.writes.withLock { $0.count } == 7)
+}
+
+// A request cancelled while its answer is being written is `failed`, never the text so far as an answer, also when the
+// stream ends without an error on the cancel.
+// spec: summary R6
+@Test(.timeLimit(.minutes(1))) func anAnswerCancelledWhileWrittenIsNeverASuccess() async throws {
+    let asked = AsyncStream.makeStream(of: Void.self)
+    var operations = Stand().operations()
+    operations.write = { _, _ in
+        let first = Flag()
+        return AsyncThrowingStream<String, any Error>(unfolding: {
+            if first.raise() { return "- Ship" }
+            asked.continuation.yield()
+            try? await Task.sleep(for: .seconds(600)) // the cancel ends it early, and the stream with no error
+            return nil
+        })
+    }
+    let model = AppleTextModel(limits: try appleLimits(), operations: operations)
+    let answering = Task { await model.answer(system: "S", user: "Title: Sync") }
+    var waits = asked.stream.makeAsyncIterator()
+    _ = await waits.next() // "- Ship" came, and the model is asked for more
+    answering.cancel()
+    #expect(await answering.value == .failure(.failed))
+}
+
+/// True the first time it is raised only.
+private final class Flag: Sendable {
+    private let raised = Mutex(false)
+    func raise() -> Bool { raised.withLock { defer { $0 = true }; return !$0 } }
+}
+
+// A language is refused only when the recognizer is sure of one the model does not write and gives none it writes a
+// fair chance; a short call it cannot tell apart goes on.
+// spec: summary R6
+@Test func onlyALanguageItIsSureTheModelDoesNotWriteIsRefused() throws {
+    let limits = try appleLimits()
+    #expect(limits.languageRefuseConfidence == 0.8 && limits.languageSupportedFloor == 0.1)
+    func refuses(_ hypotheses: [NLLanguage: Double]) -> Bool { AppleTextModel.refuses(hypotheses, written: written, limits: limits) }
+    #expect(refuses([.russian: 1.0]))
+    #expect(refuses([.russian: 0.85, .ukrainian: 0.1, .english: 0.05]))
+    #expect(!refuses([.russian: 0.79, .bulgarian: 0.21])) // not sure enough
+    #expect(!refuses([.catalan: 0.85, .spanish: 0.1])) // a language it writes has a fair chance
+    #expect(!refuses([.catalan: 0.505, .spanish: 0.489, .portuguese: 0.007])) // the short Spanish call below
+    #expect(!refuses([.spanish: 0.979, .catalan: 0.021]))
+    #expect(!refuses([.simplifiedChinese: 0.9])) // zh-Hans is Chinese, which it writes
+    #expect(!refuses([.norwegian: 1.0]))
+    #expect(!refuses([:]))
+}
+
+// Through the recognizer itself: a two-line Spanish call it is unsure of is written; a Russian one is refused before
+// anything is written.
+// spec: summary R6
+@Test func aShortSpanishCallIsWrittenAndARussianOneRefusedBeforeWriting() async throws {
+    let stand = Stand(), model = try stand.model()
+    let spanish = request("Sync", "Ana (0:05): El plan funciona.", "Boris (0:12): Sí, funciona.")
+    #expect(await model.answer(system: "S", user: spanish) == .success("Summary."))
+    #expect(await model.answer(system: "S", user: russian) == .failure(.unsupportedLanguage))
+    #expect(stand.writes.withLock { $0 } == [spanish])
+}
+
+// Apple's states: the availability when first read, then each change of state, and a reader that is cancelled ends the
+// reading of the availability too.
+// spec: summary R14
+@Test(.timeLimit(.minutes(1))) func applesStatesFollowTheAvailabilityAndEndWithTheirReader() async throws {
+    let feed = Mutex<AsyncStream<SystemLanguageModel.Availability>.Continuation?>(nil)
+    let ended = AsyncStream.makeStream(of: Void.self)
+    var operations = Stand().operations()
+    operations.availabilities = {
+        let (stream, continuation) = AsyncStream.makeStream(of: SystemLanguageModel.Availability.self)
+        continuation.onTermination = { _ in ended.continuation.yield() }
+        continuation.yield(.unavailable(.appleIntelligenceNotEnabled))
+        feed.withLock { $0 = continuation }
+        return stream
+    }
+    let model = AppleTextModel(limits: try appleLimits(), operations: operations)
+    let seen = AsyncStream.makeStream(of: TextModelState.self)
+    let reader = Task {
+        for await state in model.states { seen.continuation.yield(state) }
+        seen.continuation.finish()
+    }
+    var states = seen.stream.makeAsyncIterator()
+    #expect(await states.next() == .off)
+    feed.withLock { _ = $0?.yield(.unavailable(.appleIntelligenceNotEnabled)) } // the same state, not yielded again
+    feed.withLock { _ = $0?.yield(.unavailable(.modelNotReady)) }
+    #expect(await states.next() == .downloading)
+    feed.withLock { _ = $0?.yield(.available) }
+    #expect(await states.next() == .ready)
+    reader.cancel()
+    #expect(await states.next() == nil)
+    var stops = ended.stream.makeAsyncIterator()
+    #expect(await stops.next() != nil) // the reading of the availability ended
+}
+
+// A run reads the state, then each change, and its reading ends when the run is cancelled.
+// spec: summary R14
+@Test(.timeLimit(.minutes(1))) func theFakesStatesYieldEachChangeAndEndWhenCancelled() async {
+    let model = FakeTextModel(state: .off)
+    let seen = AsyncStream.makeStream(of: TextModelState.self)
+    let reader = Task {
+        for await state in model.states { seen.continuation.yield(state) }
+        seen.continuation.finish()
+    }
+    var states = seen.stream.makeAsyncIterator()
+    #expect(await states.next() == .off)
+    model.set(.downloading)
+    #expect(await states.next() == .downloading)
+    model.set(.downloading) // no change, nothing yielded
+    model.set(.ready)
+    #expect(await states.next() == .ready && model.state == .ready)
+    reader.cancel()
+    #expect(await states.next() == nil)
+    model.set(.off) // nobody reads it now
+    #expect(model.state == .off)
+}
+
+// Summaries are written by `SystemLanguageModel` on this Mac and never by Apple's cloud model.
+// spec: summary R14
+@Test func noMacSourceNamesApplesCloudModel() throws {
+    let checkout = URL(filePath: try #require(ProcessInfo.processInfo.environment["DELIA_CHECKOUT"]))
+    let name = ["Private", "Cloud", "Compute"].joined() // not written whole, so this file does not name it either
+    let skipped: Set = ["DerivedData", ".build", ".swiftpm", "Frameworks"]
+    let files = try #require(FileManager.default.enumerator(at: checkout.appending(path: "apps/mac"), includingPropertiesForKeys: nil))
+    var read = 0
+    for case let file as URL in files {
+        if skipped.contains(file.lastPathComponent) { files.skipDescendants(); continue }
+        guard file.pathExtension == "swift" else { continue }
+        read += 1
+        #expect(!(try String(contentsOf: file, encoding: .utf8)).contains(name), "\(file.path)")
+    }
+    #expect(read > 100)
+}

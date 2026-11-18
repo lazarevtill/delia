@@ -1,0 +1,116 @@
+import Foundation
+import Synchronization
+
+/// `shared/config/summary-mac.json`: Apple's on-device model's limits and its settings pane, and the Mac's rounds for a
+/// long call's notes (docs/platforms/mac.md, Apple's on-device model).
+struct SummaryMacConfig: Decodable, Sendable {
+    struct Apple: Decodable, Sendable {
+        let contextTokens: Int
+        let maxRequestChars: Int
+        /// Room kept free for the answer; never a cap on it.
+        let responseTokens: Int
+        /// A request's language is refused only when the recognizer is this sure of one the model does not write…
+        let languageRefuseConfidence: Double
+        /// …and gives no language it writes this much.
+        let languageSupportedFloor: Double
+        let settingsUrl: String
+        let settingsPath: String
+    }
+    struct Labels: Decodable, Sendable { let notesPart: String }
+    let apple: Apple
+    let mergeRounds: Int
+    let labels: Labels
+}
+
+/// Whether a model on this Mac can write now: `off` and `downloading` keep a run waiting, `unsupportedMac` fails it.
+enum TextModelState: Equatable, Sendable { case ready, off, downloading, unsupportedMac }
+
+enum TextModelFailure: String, Error, Sendable {
+    case off, downloading, unsupportedMac, unsupportedLanguage, tooLong, instructionsTooLong, refused, cut, empty, busy, failed
+}
+
+/// A model that writes on this Mac: Apple's (`AppleTextModel`), or `FakeTextModel` in tests and check launches.
+protocol TextModel: Sendable {
+    var state: TextModelState { get }
+    /// The state when it is first read, then each state after it changed; it ends when its reader is cancelled.
+    var states: AsyncStream<TextModelState> { get }
+    /// The longest user text of a request, in Unicode characters (summary R3).
+    var maxRequestChars: Int { get }
+    /// The answer, trimmed, to one request seen by no other. A request whose task is cancelled is `failed`, never the
+    /// text written so far.
+    func answer(system: String, user: String) async -> Result<String, TextModelFailure>
+}
+
+/// A model a test or a check launch drives: its state changes when told, and each request gets `reply`'s answer, held
+/// while `hold()` holds it.
+final class FakeTextModel: TextModel {
+    private struct Box {
+        var state: TextModelState
+        var readers: [UUID: AsyncStream<TextModelState>.Continuation] = [:]
+        var requests: [(system: String, user: String)] = []
+        var held = false
+        var waiting: [UUID: CheckedContinuation<Void, Never>] = [:]
+    }
+    private let box: Mutex<Box>
+    private let reply: @Sendable (_ system: String, _ user: String) -> Result<String, TextModelFailure>
+    let maxRequestChars: Int
+
+    init(state: TextModelState = .ready, maxRequestChars: Int = 5000,
+         reply: @escaping @Sendable (_ system: String, _ user: String) -> Result<String, TextModelFailure> = { _, _ in .success("Summary.") }) {
+        box = Mutex(Box(state: state))
+        self.maxRequestChars = maxRequestChars
+        self.reply = reply
+    }
+
+    var state: TextModelState { box.withLock { $0.state } }
+    /// Each request asked, in order.
+    var requests: [(system: String, user: String)] { box.withLock { $0.requests } }
+
+    var states: AsyncStream<TextModelState> {
+        let (stream, continuation) = AsyncStream.makeStream(of: TextModelState.self)
+        let id = UUID()
+        continuation.onTermination = { [weak self] _ in _ = self?.box.withLock { $0.readers.removeValue(forKey: id) } }
+        box.withLock { box in
+            box.readers[id] = continuation
+            continuation.yield(box.state)
+        }
+        return stream
+    }
+
+    func set(_ state: TextModelState) {
+        box.withLock { box in
+            guard box.state != state else { return }
+            box.state = state
+            for reader in box.readers.values { reader.yield(state) }
+        }
+    }
+
+    func hold() { box.withLock { $0.held = true } }
+    func release() {
+        let waiting = box.withLock { box in
+            box.held = false
+            defer { box.waiting = [:] }
+            return Array(box.waiting.values)
+        }
+        for waiter in waiting { waiter.resume() }
+    }
+
+    func answer(system: String, user: String) async -> Result<String, TextModelFailure> {
+        box.withLock { $0.requests.append((system, user)) }
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+                let go = box.withLock { box in
+                    guard box.held && !Task.isCancelled else { return true }
+                    box.waiting[id] = waiter
+                    return false
+                }
+                if go { waiter.resume() }
+            }
+        } onCancel: {
+            box.withLock { $0.waiting.removeValue(forKey: id) }?.resume()
+        }
+        // As Apple's model stops when its task is cancelled.
+        return Task.isCancelled ? .failure(.failed) : reply(system, user)
+    }
+}
