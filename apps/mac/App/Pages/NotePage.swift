@@ -200,7 +200,12 @@ private struct TitleField: View {
     let runtime: AppRuntime
     let library: NotesLibrary
     let header: NoteHeader
-    @State private var draft = ""
+    /// The field's words: the title from the first layout on, never empty until `onChange` sets it, as one render showed the
+    /// title cut off at the bottom, the field kept at a shorter line than the title's.
+    @State private var draft: String
+    init(runtime: AppRuntime, library: NotesLibrary, header: NoteHeader) {
+        self.runtime = runtime; self.library = library; self.header = header; _draft = State(initialValue: header.title)
+    }
     /// The note being edited and its title when editing began, until the edit ends.
     @State private var editingID: String?
     @State private var before = ""
