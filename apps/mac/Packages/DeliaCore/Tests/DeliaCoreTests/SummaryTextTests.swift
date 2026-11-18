@@ -59,6 +59,8 @@ private struct TimesFixture: Decodable {
     let lines = f.lines.map { NoteLine(id: $0.id, speaker: "me", startMs: $0.startMs, endMs: $0.startMs + 1000, text: "x") }
     for t in f.targets { #expect(lineForTime(t.ms, shown: lines)?.id == t.line, "\(t.name)") }
     #expect(lineForTime(0, shown: []) == nil)
+    // A combining mark after a time's parenthesis is text of its own, never a second copy of the parenthesis.
+    #expect(timeParts("(1:15)\u{301}x") == [SummaryRun("1:15", ms: 75000), SummaryRun("\u{301}x")])
     // A time in bold or emphasis is a time too; in code it stays text.
     #expect(summaryBlocks("**Agreed (1:15)** `(0:05)`") == [.paragraph([SummaryRun("Agreed ", style: .bold), SummaryRun("1:15", style: .bold, ms: 75000),
                                                                         SummaryRun(" "), SummaryRun("(0:05)", style: .code)])])

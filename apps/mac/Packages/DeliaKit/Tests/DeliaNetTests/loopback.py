@@ -81,9 +81,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         log('requests.jsonl', {'route': self.path, 'method': 'POST', 'headers': dict(self.headers), 'body': payload.decode('utf-8', 'replace')})
         if self.path.startswith('/engine-'):
             # A summary engine: /engine-ok answers 200 with JSON, /engine-moved a redirect to /engine-ok, /engine-slow the
-            # same after 1.5 s, /engine-large a 4096-byte answer, /engine-401 an error with its message.
+            # same after 2.5 s, /engine-large a 4096-byte answer, /engine-401 an error with its message.
             mode = self.path.removeprefix('/engine-')
-            if mode == 'slow': time.sleep(1.5)
+            if mode == 'slow': time.sleep(2.5)
             status, answer = {'moved': (302, b''), 'large': (200, b'x' * 4096),
                               '401': (401, b'{"error": {"message": "invalid x-api-key"}}')}.get(mode, (200, b'{"ok": true}'))
             self.send_response(status)

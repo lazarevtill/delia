@@ -71,12 +71,12 @@ public func timeParts(_ text: String) -> [SummaryRun] {
         let number = { (group: Int) in Range(match.range(at: group), in: text).flatMap { Int64(text[$0]) } }
         let hours = number(1), minutes = number(2) ?? 0, seconds = number(3) ?? 0
         guard seconds <= 59, hours == nil || minutes <= 59, let whole = Range(match.range, in: text) else { continue }
-        if whole.lowerBound > at { parts.append(SummaryRun(String(text[at..<whole.lowerBound]))) }
-        let clock = text.index(after: whole.lowerBound)..<text.index(before: whole.upperBound)
-        parts.append(SummaryRun(String(text[clock]), ms: (((hours ?? 0) * 60 + minutes) * 60 + seconds) * 1000))
+        if whole.lowerBound > at { parts.append(SummaryRun(scalars(text, at..<whole.lowerBound))) }
+        let clock = text.unicodeScalars.index(after: whole.lowerBound)..<text.unicodeScalars.index(before: whole.upperBound)
+        parts.append(SummaryRun(scalars(text, clock), ms: (((hours ?? 0) * 60 + minutes) * 60 + seconds) * 1000))
         at = whole.upperBound
     }
-    if at < text.endIndex || parts.isEmpty { parts.append(SummaryRun(String(text[at...]))) }
+    if at < text.endIndex || parts.isEmpty { parts.append(SummaryRun(scalars(text, at..<text.endIndex))) }
     return parts
 }
 
@@ -184,21 +184,25 @@ private let timePattern = try! NSRegularExpression(pattern: #"\((?:([0-9]{1,2}):
 /// R16, R22: the runs of one line, its times split out of every run but code; no run is empty.
 private func runs(_ text: String) -> [SummaryRun] {
     var out: [SummaryRun] = [], at = text.startIndex
-    func push(_ part: Substring, _ style: SummaryRun.Style) {
-        let pieces = style == .code ? [SummaryRun(String(part))] : timeParts(String(part))
+    func push(_ part: String, _ style: SummaryRun.Style) {
+        let pieces = style == .code ? [SummaryRun(part)] : timeParts(part)
         out += pieces.filter { !$0.text.isEmpty }.map { var run = $0; run.style = style; return run }
     }
     for match in runPattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
         guard let whole = Range(match.range, in: text) else { continue }
-        push(text[at..<whole.lowerBound], .plain)
+        push(scalars(text, at..<whole.lowerBound), .plain)
         for (group, style) in [(1, SummaryRun.Style.code), (2, .bold), (3, .emphasis), (4, .emphasis)] {
-            if let range = Range(match.range(at: group), in: text) { push(text[range], style) }
+            if let range = Range(match.range(at: group), in: text) { push(scalars(text, range), style) }
         }
         at = whole.upperBound
     }
-    push(text[at...], .plain)
+    push(scalars(text, at..<text.endIndex), .plain)
     return out
 }
+
+/// The scalars of `text` in `range`: a match can end inside a Character, as before a combining mark, which a String slice
+/// would round to the Character's start.
+private func scalars(_ text: String, _ range: Range<String.Index>) -> String { String(Substring(text.unicodeScalars[range])) }
 
 /// The text without JavaScript's `\s` at either end, as `trim()` takes it.
 private func pageTrimmed(_ text: String) -> String {

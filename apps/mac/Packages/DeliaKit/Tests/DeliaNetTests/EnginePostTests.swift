@@ -40,7 +40,7 @@ private let held: @Sendable (Double) async -> Void = { _ in try? await Task.slee
                                 limits: EngineLimits(connectSeconds: 2, requestSeconds: 0.5, maxAnswerBytes: 1024), direct: true, connectTimer: held)
     #expect(late.map(\.status) == .failure(.timeout))
     let waited = await postEngine(slow, headers: headers, body: body, userAgent: "Delia",
-                                  limits: EngineLimits(connectSeconds: 0.3, requestSeconds: 5, maxAnswerBytes: 1024), direct: true)
+                                  limits: EngineLimits(connectSeconds: 1, requestSeconds: 5, maxAnswerBytes: 1024), direct: true)
     #expect(try waited.get().status == 200, "the connect bound ended when the body was sent")
     let before = try server.requests("engine-ok").count
     let unsent = await postEngine(server.origin.appending(path: "engine-ok"), headers: headers, body: body, userAgent: "Delia", limits: limits,
@@ -69,5 +69,5 @@ private let held: @Sendable (Double) async -> Void = { _ in try? await Task.slee
     try await Task.sleep(for: .milliseconds(200))
     run.cancel()
     #expect(await run.value.map(\.status) == .failure(.network))
-    #expect(ContinuousClock.now - started < .seconds(1), "it did not wait for the answer")
+    #expect(ContinuousClock.now - started < .seconds(2), "it did not wait for the answer, 2.5 s away")
 }
