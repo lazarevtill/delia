@@ -104,16 +104,28 @@ private func released(_ pool:DecoderPool,_ count:Counts) async {
     #expect(saved.body.lines.allSatisfy{!$0.id.hasPrefix("live-")})
     #expect(!saved.body.speakers.contains{$0.id=="others"})
 }
-// spec: vocabulary R3: the lines a run saves ready are written by the vocabulary saved then; the live lines before were not
-@Test(.timeLimit(.minutes(1))) func aRunSavesItsLinesWrittenByTheVocabulary() async throws {
+/// The user's vocabulary as the app holds it, which a test changes while a run is held.
+private final class SavedWords:Sendable {let state=Mutex<[VocabularyEntry]>([])}
+// spec: vocabulary R3: a run writes its lines once by the vocabulary saved as it saves them ready, not as it began, and a
+// re-transcription writes the words heard again the same way; the live lines before were not written by it
+@Test(.timeLimit(.minutes(1))) func aRunWritesItsLinesOnceByTheVocabularySavedAsItSaves() async throws {
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
     #expect(try await store.load(id).body.lines.map(\.text)==["old"])
-    let pool=DecoderPool(plans:fakePlans,factory:{_ in FakeDecoder(Counts())})
+    let gate=Gate(),words=SavedWords()
+    words.state.withLock{$0=[VocabularyEntry(heard:"hello",written:"Hi")]}
+    let pool=DecoderPool(plans:fakePlans,factory:{_ in FakeDecoder(Counts(),gate:gate)})
     let io=RunIO(length:{_ in 40000},read:speech,diarize:{_,_,_ in []},sweep:{RetentionUpdate()},publish:{_ in},
-        vocabulary:{[VocabularyEntry(heard:"hello",written:"Hi")]})
-    try await NoteRunner(store:store,pool:pool).run(id:id,purpose:.stopped,parameters:parameters(diarize:false),io:io)
-    let lines=try await store.load(id).body.lines
-    #expect(!lines.isEmpty && lines.allSatisfy{$0.text.hasPrefix("Hi") && !$0.text.contains("hello")})
+        vocabulary:{words.state.withLock{$0}})
+    let run=Task{try await NoteRunner(store:store,pool:pool).run(id:id,purpose:.stopped,parameters:parameters(diarize:false),io:io)}
+    try await until{await gate.arrived>0}
+    // Saved while the run decodes: the run takes this one. It writes more than it matches, so a second pass would show.
+    words.state.withLock{$0=[VocabularyEntry(heard:"hello",written:"hello hello")]}
+    await gate.release();try await run.value
+    // The three words heard, each written as the vocabulary saved last writes it, once.
+    let written=["hello hello hello hello hello hello"]
+    #expect(try await store.load(id).body.lines.map(\.text)==written)
+    try await NoteRunner(store:store,pool:pool).run(id:id,purpose:.retranscribe(.auto),parameters:parameters(diarize:false),io:io)
+    #expect(try await store.load(id).body.lines.map(\.text)==written)
 }
 // spec: recording R5 R8 R31
 @Test(.timeLimit(.minutes(1))) func saveBeforeSweepAndDeleteFailureStaysReady() async throws {
