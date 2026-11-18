@@ -99,12 +99,26 @@ struct AppleTextModel: TextModel {
     /// context, and a point then names a real time a few seconds before what it says.
     static func times(in text: String, most: Int) -> [String] {
         var seen = Set<String>()
+        // A time too large to count in seconds is no choice.
         let all = text.matches(of: /\((\d+:[0-5]\d(?::[0-5]\d)?)\)/).map { String($0.1) }.filter { seen.insert($0).inserted }
-        guard all.count > most, most > 0 else { return all }
-        let timed = all.map { time in (time, time.split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) }) }.sorted { $0.1 < $1.1 }
+            .compactMap { time in seconds(time).map { (time, $0) } }
+        guard all.count > most, most > 0 else { return all.map(\.0) }
+        let timed = all.sorted { $0.1 < $1.1 }
         let first = timed[0].1, width = (timed[timed.count - 1].1 - first) / most + 1
         var windows = Set<Int>()
         return timed.filter { windows.insert(($0.1 - first) / width).inserted }.map(\.0)
+    }
+
+    /// A time's seconds, `m:ss` or `h:mm:ss`; nil when it does not fit a whole number.
+    static func seconds(_ time: String) -> Int? {
+        var total = 0
+        for part in time.split(separator: ":") {
+            guard let value = Int(part) else { return nil }
+            let (scaled, over) = total.multipliedReportingOverflow(by: 60), (sum, past) = scaled.addingReportingOverflow(value)
+            guard !over, !past else { return nil }
+            total = sum
+        }
+        return total
     }
 
     /// The config's most time choices, times the whole multiples of its context this Mac's model has, at least once.

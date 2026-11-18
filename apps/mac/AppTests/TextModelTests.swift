@@ -240,6 +240,16 @@ private func contextExceeded() -> any Error {
     #expect(AppleTextModel.times(in: denseLines(30), most: most) == Array(all.prefix(30)), "a part under the most keeps every time")
 }
 
+// A time too large to count in seconds is no choice and never stops the thinning, in the title or in a line.
+// spec: summary R3
+@Test func aTimeTooLargeToCountIsNoChoice() {
+    let huge = "(9223372036854775807:00)", lines = (0..<40).map { "M (\(clockText(Int64($0) * 1000))): Yes." }
+    let text = "Title: Sync \(huge)\n\nTranscript, part 1 of 9:\n" + lines.joined(separator: "\n") + "\nM \(huge): No."
+    let thinned = AppleTextModel.times(in: text, most: 20), all = AppleTextModel.times(in: text, most: 100)
+    #expect(!thinned.isEmpty && thinned.count <= 20 && !thinned.contains { $0.hasPrefix("9223") })
+    #expect(all.count == 40 && !all.contains { $0.hasPrefix("9223") })
+}
+
 // The schema, its choices included, is counted with the instructions, the request and the room kept for notes,
 // `apple.noteTokens`, before writing: a dense part's hundreds of times are thinned so it still fits 4096 tokens; a request
 // that fits without its schema but not with it is refused unwritten; a count this macOS cannot make goes on.
