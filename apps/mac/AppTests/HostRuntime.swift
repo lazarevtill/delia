@@ -33,6 +33,7 @@ import SwiftUI
     let insightLimits: InsightLimits
     let player: NotePlayer
     let vocabulary: VocabularySettings
+    let importer: Importer
     private(set) lazy var hotKeys = HotKey.Registry { [weak self] in if let self { toggleRecording(self, library) } }
     /// Launch at login over stand-ins, so the host never registers with macOS.
     let login: LaunchAtLogin
@@ -83,6 +84,7 @@ import SwiftUI
         liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
         library = NotesLibrary(store: store, load: { try await store.load($0) }, list: list.map { list in { try await list(store) } })
         search = NoteSearch(library: library, limits: (try json("config/notes.json") as NotesConfig).search, read: { try store.read($0) })
+        importer = Importer(store: store, library: library, transcription: transcription, config: try json("config/import.json"))
         let art = mascot.art, colours = mascot.colours, settings = appSettings
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
         self.microphones = microphones

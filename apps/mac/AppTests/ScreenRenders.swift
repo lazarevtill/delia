@@ -187,6 +187,12 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         return NSApp.windows.filter { $0 !== w && $0.isVisible && String(describing: type(of: $0)).contains("Popover") }
     })
     rest.search.clear(); await rest.search.run()
+    // An import that could not be read heads the list (import R4, R5).
+    let notSound = root.appending(path: "Team sync.mp4")
+    try Data("not a video".utf8).write(to: notSound)
+    rest.importer.add([notSound])
+    for _ in 0..<500 where rest.importer.error == nil { try await Task.sleep(for: .milliseconds(10)) }
+    try await shoot(window(rest), "10d-notes-import-failed", to: folder)
     await rest.library.select(try #require(rest.library.rows.first).id)
     try await settle(10)
     try await shoot(window(rest), "11-note", to: folder)

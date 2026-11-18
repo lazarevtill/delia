@@ -1716,6 +1716,76 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func notesImport() -> String {
+        let en = "Import audio or video…"
+        let ru = "Импортировать аудио или видео…"
+        let es = "Importar audio o video…"
+        return pick(en, ru, es)
+    }
+
+    static func notesImportHint() -> String {
+        let en = "Or drop a file on this window."
+        let ru = "Или перетащите файл в это окно."
+        let es = "O suelta un archivo en esta ventana."
+        return pick(en, ru, es)
+    }
+
+    static func notesImporting(_ a0: String) -> String {
+        let en = "Importing {0}…"
+        let ru = "Импорт: {0}…"
+        let es = "Importando {0}…"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func notesImportWaiting(_ a0: String) -> String {
+        let en = "{0} more waiting."
+        let ru = "Ещё в очереди: {0}."
+        let es = "{0} más en espera."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func importDialogTitle() -> String {
+        let en = "Import audio or video"
+        let ru = "Импорт аудио или видео"
+        let es = "Importar audio o video"
+        return pick(en, ru, es)
+    }
+
+    static func importErrorNoAudio(_ a0: String) -> String {
+        let en = "{0} has no sound to transcribe."
+        let ru = "В файле {0} нет звука для расшифровки."
+        let es = "{0} no tiene sonido para transcribir."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func importErrorProtected(_ a0: String) -> String {
+        let en = "{0} is protected, so its sound can't be read."
+        let ru = "Файл {0} защищён, поэтому его звук не прочитать."
+        let es = "{0} está protegido, así que no se puede leer su sonido."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func importUnreadable(_ a0: String) -> String {
+        let en = "Delia couldn't read the sound in {0}."
+        let ru = "Delia не удалось прочитать звук в файле {0}."
+        let es = "Delia no pudo leer el sonido de {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func importErrorDisk(_ a0: String) -> String {
+        let en = "There isn't enough free space to import {0}."
+        let ru = "Недостаточно свободного места, чтобы импортировать {0}."
+        let es = "No hay suficiente espacio libre para importar {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func importNotSaved(_ a0: String) -> String {
+        let en = "Delia couldn't save {0} as a note; try again."
+        let ru = "Delia не удалось сохранить {0} как заметку; попробуйте ещё раз."
+        let es = "Delia no pudo guardar {0} como nota; inténtalo de nuevo."
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func settingsVocabulary() -> String {
         let en = "Vocabulary"
         let ru = "Словарь"

@@ -2,7 +2,7 @@ import AppKit
 import DeliaStore
 import SwiftUI
 
-/// The app's commands (Mac design 6): ⌘N New note, ⌘R Record or Stop, ⌘E Export, ⌘⌫ Move to Trash for the open note,
+/// The app's commands (Mac design 6): ⌘N New note, Import Audio or Video… (import R1), ⌘R Record or Stop, ⌘E Export, ⌘⌫ Move to Trash for the open note,
 /// ⌥⌘T the transcript, and About with the wordmark; ⌘, Settings is the system's own item for the Settings window.
 struct AppCommands: Commands {
     let runtime: AppRuntime
@@ -10,6 +10,7 @@ struct AppCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button(S.noteNew()) { show(); Task { await runtime.library.newNote() } }.keyboardShortcut("n")
+            Button(S.notesImport()) { show(); Task { await chooseImport(runtime.importer, window: NSApp.keyWindow) } }
         }
         CommandGroup(after: .saveItem) {
             Button(runtime.recording.state == .idle ? S.recordStart() : S.recordStop()) { toggleRecording(runtime, runtime.library) }

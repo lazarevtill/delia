@@ -3979,7 +3979,8 @@
       "ru": "Импортировать аудио или видео…",
       "es": "Importar audio o video…",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.import-hint": {
@@ -3987,7 +3988,8 @@
       "ru": "Или перетащите файл в это окно.",
       "es": "O suelta un archivo en esta ventana.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.importing": {
@@ -3995,7 +3997,8 @@
       "ru": "Импорт: {0}…",
       "es": "Importando {0}…",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.import-waiting": {
@@ -4003,7 +4006,8 @@
       "ru": "Ещё в очереди: {0}.",
       "es": "{0} más en espera.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "import.dialog-title": {
@@ -4011,7 +4015,8 @@
       "ru": "Импорт аудио или видео",
       "es": "Importar audio o video",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "import.filter": {
@@ -4035,7 +4040,8 @@
       "ru": "В файле {0} нет звука для расшифровки.",
       "es": "{0} no tiene sonido para transcribir.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "import.error.protected": {
@@ -4043,7 +4049,8 @@
       "ru": "Файл {0} защищён, поэтому его звук не прочитать.",
       "es": "{0} está protegido, así que no se puede leer su sonido.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "import.error.unreadable": {
@@ -4054,12 +4061,21 @@
         "windows"
       ]
     },
+    "import.unreadable": {
+      "en": "Delia couldn't read the sound in {0}.",
+      "ru": "Delia не удалось прочитать звук в файле {0}.",
+      "es": "Delia no pudo leer el sonido de {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "import.error.disk": {
       "en": "There isn't enough free space to import {0}.",
       "ru": "Недостаточно свободного места, чтобы импортировать {0}.",
       "es": "No hay suficiente espacio libre para importar {0}.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "import.error.save": {
@@ -4068,6 +4084,14 @@
       "es": "No se pudo guardar {0} como nota: {1}",
       "platforms": [
         "windows"
+      ]
+    },
+    "import.not-saved": {
+      "en": "Delia couldn't save {0} as a note; try again.",
+      "ru": "Delia не удалось сохранить {0} как заметку; попробуйте ещё раз.",
+      "es": "Delia no pudo guardar {0} como nota; inténtalo de nuevo.",
+      "platforms": [
+        "mac"
       ]
     },
     "import.error.unavailable": {

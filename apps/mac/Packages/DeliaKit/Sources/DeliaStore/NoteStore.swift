@@ -51,6 +51,31 @@ public actor NoteStore {
         root = dir.root.appending(path: "notes", directoryHint: .isDirectory); limit = headerLimit
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         for folder in try folders() { removeStaleTemps(in: folder) }
+        // The sound of an import a quit cut short (import R3); Delia runs once at a time, so none is being written.
+        for name in try FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))
+        where name.hasPrefix("import-") && name.hasSuffix(".wav") { try? FileManager.default.removeItem(at: root.appending(path: name)) }
+    }
+    /// import R3: a new temp file for an imported file's sound, in the notes folder, where no listing reads it.
+    public nonisolated func importTemp() -> URL { root.appending(path: "import-\(UUID().uuidString).wav") }
+    /// import R3, R4: a note made from an imported file's sound: saved processing with the computer's sound as what it
+    /// recorded, `samples` long, then `audio` moved in as its `system.wav`. One that cannot be made leaves no note and no
+    /// `audio`.
+    public func importNote(title: String, startMs: Int64, startLocal: String, audio: URL, samples: Int) throws -> StoredNote {
+        var made: String?
+        do {
+            let endMs = try recoveryEnd(startMs: startMs, samples: samples)
+            var note = try create(startMs: startMs, title: title, startLocal: startLocal, status: .processing)
+            made = note.header.id
+            note.header.endMs = endMs; note.header.stopSamples = samples; note.header.recorded = [.system]
+            note.header.sources = note.header.sources.map { var s = $0; s.received = s.kind == .system; return s }
+            note = try save(note)
+            try FileManager.default.moveItem(at: audio, to: folder(note.header.id).appending(path: CaptureSource.system.file))
+            return note
+        } catch {
+            try? FileManager.default.removeItem(at: audio)
+            if let made, let folder = try? folder(made) { try? FileManager.default.removeItem(at: folder) }
+            throw error
+        }
     }
     private nonisolated func folders() throws -> [URL] {
         try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]).filter {
@@ -164,12 +189,13 @@ public actor NoteStore {
     }
     private nonisolated static func sorted(_ value: NoteListing) -> NoteListing {
         var listing = value
-        listing.notes.sort {
-            if $0.header.startMs != $1.header.startMs { return $0.header.startMs > $1.header.startMs }
-            let a = $0.id, b = $1.id
-            return a.count == b.count ? a > b : a.count > b.count
-        }
+        listing.notes.sort { listedFirst($0.header, $1.header) }
         return listing
+    }
+    /// The listing's order (note R7): the later start first, then the longer id, then the greater one.
+    public nonisolated static func listedFirst(_ a: NoteHeader, _ b: NoteHeader) -> Bool {
+        if a.startMs != b.startMs { return a.startMs > b.startMs }
+        return a.id.count == b.id.count ? a.id > b.id : a.id.count > b.id.count
     }
     public func audioKept(_ h: NoteHeader) throws -> Bool { try audioKeptOnDisk(h) }
     private nonisolated func audioKeptOnDisk(_ h: NoteHeader) throws -> Bool {

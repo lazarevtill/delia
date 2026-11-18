@@ -75,6 +75,12 @@ targets:
         LSUIElement: true
         NSMicrophoneUsageDescription: "Delia records your microphone to transcribe your meetings on this Mac."
         NSAudioCaptureUsageDescription: "Delia records the computer’s sound to transcribe your meetings on this Mac."
+        # Sound and video files from the Dock icon and Finder's Open With become notes (docs/specs/import.md R1); Alternate
+        # never makes Delia their default app.
+        CFBundleDocumentTypes:
+          - CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.audiovisual-content]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cloud.lazarev.delia
