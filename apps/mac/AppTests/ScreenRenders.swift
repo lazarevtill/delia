@@ -73,6 +73,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     let all = ["os-version", "disk-space", "mic-test", "system-audio-test", "model-parakeet", "load-parakeet", "model-diarizer", "load-diarizer"]
     try saveSetupState(dir, setup ?? all.map { ($0, .done) })
     let runtime = try AppRuntime(dir: dir, reconcileModels: false) // no model is checked or fetched
+    runtime.player.start = { _ in } // nothing is heard
     if welcomed { runtime.appSettings.keep { $0.welcomed = true } }
     let store = runtime.recording.store
     let me = NoteSpeaker(id: "me", name: S.notesSpeakerMe(), color: 0, isMe: true), anna = NoteSpeaker(id: "p2", name: "Anna", color: 1, isMe: false)
@@ -91,6 +92,10 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         }
         if index == 0 { note.body.myNotes = "Beta on Thursday, forty people\nAnna drafts the welcome email\nPricing: one plan for now" }
         try await store.save(note)
+        // The first call keeps its recording, so its page has the player; the others' audio is no longer kept.
+        if index == 0 {
+            for source in CaptureSource.allCases { try writeWav(Array(repeating: 0, count: 45 * sampleRate), to: store.folder(note.header.id).appending(path: source.file)) }
+        }
     }
     await runtime.library.reload()
     try await settle(5)
@@ -206,6 +211,16 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         return [w.attachedSheet].compactMap { $0 }
     })
     rest.library.trashAsked = nil
+    // Two lines chosen for a clip (playback R4), through the rows' own accessibility actions.
+    try await shoot(window(rest), "11f-note-clip", to: folder, act: { w in
+        for _ in 0..<100 where rest.player.player == nil { try await Task.sleep(for: .milliseconds(20)) }
+        try await settle(20) // the rows take the loaded recording's actions
+        #expect(performAccessibilityAction(w, label: "0:07", action: S.playbackSelect()))
+        #expect(performAccessibilityAction(w, label: "0:14", action: S.playbackSelect()))
+        try await settle(10)
+        return []
+    })
+    rest.player.close()
     // Speaker insights opened over the transcript (insights R2), through the disclosure's own accessibility press.
     try await shoot(window(rest), "11e-note-insights", to: folder, act: { w in
         var toggle: NSObject?

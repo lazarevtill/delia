@@ -1624,4 +1624,74 @@ enum S {
         let es = "La transcripción y su exportación omiten «eh», «em» y similares; la transcripción guardada las conserva."
         return pick(en, ru, es)
     }
+
+    static func playbackPlayer() -> String {
+        let en = "Recording"
+        let ru = "Запись"
+        let es = "Grabación"
+        return pick(en, ru, es)
+    }
+
+    static func playbackSeek(_ a0: String) -> String {
+        let en = "Play from {0}"
+        let ru = "Воспроизвести с {0}"
+        let es = "Reproducir desde {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func playbackPlaySpeaker(_ a0: String) -> String {
+        let en = "Play {0}'s lines"
+        let ru = "Прослушать реплики: {0}"
+        let es = "Reproducir lo que dijo {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func playbackClipSelect() -> String {
+        let en = "Select lines of the transcript, then save them as a clip."
+        let ru = "Выделите строки расшифровки, затем сохраните их как фрагмент."
+        let es = "Selecciona líneas de la transcripción y guárdalas como clip."
+        return pick(en, ru, es)
+    }
+
+    static func playbackClipSaved(_ a0: String) -> String {
+        let en = "Clip saved to {0}"
+        let ru = "Фрагмент сохранён: {0}"
+        let es = "Clip guardado en {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func playbackClipFailed(_ a0: String) -> String {
+        let en = "The clip could not be saved: {0}"
+        let ru = "Не удалось сохранить фрагмент: {0}"
+        let es = "No se pudo guardar el clip: {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func playbackGone() -> String {
+        let en = "This call's recording is no longer kept."
+        let ru = "Запись этого звонка больше не хранится."
+        let es = "La grabación de esta llamada ya no se conserva."
+        return pick(en, ru, es)
+    }
+
+    static func playbackClipAs() -> String {
+        let en = "Save clip…"
+        let ru = "Сохранить фрагмент…"
+        let es = "Guardar clip…"
+        return pick(en, ru, es)
+    }
+
+    static func playbackSelect() -> String {
+        let en = "Select for clip"
+        let ru = "Выбрать для фрагмента"
+        let es = "Seleccionar para el clip"
+        return pick(en, ru, es)
+    }
+
+    static func playbackDeselect() -> String {
+        let en = "Remove from clip"
+        let ru = "Убрать из фрагмента"
+        let es = "Quitar del clip"
+        return pick(en, ru, es)
+    }
 }

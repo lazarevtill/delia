@@ -31,6 +31,7 @@ import SwiftUI
     let microphones: MicrophoneList
     let fillerWords: [String]
     let insightLimits: InsightLimits
+    let player: NotePlayer
     private(set) lazy var hotKeys = HotKey.Registry { [weak self] in if let self { toggleRecording(self, library) } }
     /// Launch at login over stand-ins, so the host never registers with macOS.
     let login: LaunchAtLogin
@@ -74,6 +75,7 @@ import SwiftUI
             transfer: json("config/net.json"), storage: json("config/storage.json"), steps: steps.steps, recording: recording, setup: setup,
             reconcileModels: reconcileModels)
         self.transcription = transcription
+        player = NotePlayer(config: try json("config/playback.json"), lines: { transcription.transcript.lines })
         liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
         library = NotesLibrary(store: store, load: { try await store.load($0) }, list: list.map { list in { try await list(store) } })
         search = NoteSearch(library: library, limits: (try json("config/notes.json") as NotesConfig).search, read: { try store.read($0) })

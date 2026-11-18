@@ -55,7 +55,12 @@ struct TranscriptView: View {
         let box = typed
         let actions = LineActions(edit: { id in if editingLine != id { finishOpenEdit() }; keepingPlace { editingLine = id } }, end: endEdit, typed: { (text: String) in box.text = text },
                                   name: { naming = $0 }, rename: renameSpeaker,
-                                  register: { [ui = runtime.ui, noteID] kind, finish in ui.openEdits[kind + " " + noteID] = finish })
+                                  register: { [ui = runtime.ui, noteID] kind, finish in ui.openEdits[kind + " " + noteID] = finish },
+                                  play: { [player = runtime.player] in player.playFrom($0) }, choose: { [player = runtime.player] in player.toggleClip($0) })
+        // While the note's recording is loaded, a line's time plays from it, the line heard is marked and lines are chosen for a
+        // clip (playback R2, R4); the player's state is the shown note's only, as transcripts share line ids.
+        let player = runtime.player, playable = player.noteID == noteID && player.player != nil
+        let heard = playable ? player.heard : nil, chosen = playable ? player.clip : []
         // Read here, so a restore re-renders the rows and every one measures again with the new generation.
         let generation = viewport.restoreGeneration, openGeneration = viewport.openGeneration
         let fillers = self.fillers, lines = shownLines(fillers)
@@ -65,7 +70,8 @@ struct TranscriptView: View {
                 ForEach(lines, id: \.id) { line in
                     let speaker = names[line.speaker]
                     LineRow(line: line, fillers: fillers, speaker: speaker, colour: speakerColour(speaker?.color ?? 0), editable: editable,
-                            editing: editingLine == line.id, naming: naming == line.id, field: field, outline: outline, actions: actions)
+                            editing: editingLine == line.id, naming: naming == line.id, playable: playable, heard: heard == line.id,
+                            chosen: chosen.contains(line.id), field: field, outline: outline, actions: actions)
                         .equatable()
                         .id(line.id)
                         .onGeometryChange(for: RowMeasure.self) { RowMeasure(frame: $0.frame(in: .named("transcript")), generation: generation, opened: openGeneration) } action: {
@@ -240,10 +246,13 @@ struct TranscriptView: View {
     let rename: (NoteSpeaker, String) -> Void
     /// Registers how an open field ends, or that it closed (`UIState.openEdits`).
     let register: (String, (@MainActor () -> Void)?) -> Void
+    /// Plays from a time, and chooses a line for a clip or no longer (playback R2, R4).
+    let play: (Int64) -> Void, choose: (String) -> Void
     init(edit: @escaping (String) -> Void, end: @escaping (NoteLine, String) -> Void, typed: @escaping (String) -> Void,
          name: @escaping (String?) -> Void, rename: @escaping (NoteSpeaker, String) -> Void,
-         register: @escaping (String, (@MainActor () -> Void)?) -> Void) {
+         register: @escaping (String, (@MainActor () -> Void)?) -> Void, play: @escaping (Int64) -> Void, choose: @escaping (String) -> Void) {
         self.edit = edit; self.end = end; self.typed = typed; self.name = name; self.rename = rename; self.register = register
+        self.play = play; self.choose = choose
     }
 }
 
@@ -265,6 +274,8 @@ private struct LineRow: View, Equatable {
     let speaker: NoteSpeaker?
     let colour: Color
     let editable: Bool, editing: Bool, naming: Bool
+    /// The note's recording is loaded, this line is being heard, and it is chosen for a clip (playback R2, R4).
+    let playable: Bool, heard: Bool, chosen: Bool
     /// The field's surface and outline, as My notes has.
     let field: Color, outline: Color
     let actions: LineActions
@@ -274,21 +285,27 @@ private struct LineRow: View, Equatable {
     @FocusState private var focused: Bool
     nonisolated static func == (a: LineRow, b: LineRow) -> Bool {
         a.line == b.line && a.fillers == b.fillers && a.speaker == b.speaker && a.colour == b.colour && a.editable == b.editable
-            && a.editing == b.editing && a.naming == b.naming && a.field == b.field && a.outline == b.outline
+            && a.editing == b.editing && a.naming == b.naming && a.playable == b.playable && a.heard == b.heard && a.chosen == b.chosen
+            && a.field == b.field && a.outline == b.outline
     }
     var body: some View {
         #if DEBUG
         let _ = lineRowEvaluated?(line.id)
         #endif
-        let shown = fillers.map { withoutFillers(line.text, fillers: $0) } ?? line.text
+        let shown = fillers.map { withoutFillers(line.text, fillers: $0) } ?? line.text, clock = clockText(line.startMs)
         HStack(alignment: .top, spacing: 8) {
-            Text(clockText(line.startMs)).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+            let time = Text(clock).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+            if playable {
+                Button { actions.play(line.startMs) } label: { time }.buttonStyle(.plain).help(S.playbackSeek(clock))
+            } else { time }
             VStack(alignment: .leading, spacing: 2) {
                 speakerLabel
                 words(shown)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        // The line chosen for a clip, and the line being heard, on a tint of the outline's colour.
+        .background { if chosen || heard { RoundedRectangle(cornerRadius: 6).fill(outline.opacity(chosen ? 0.22 : 0.1)).padding(-4) } }
         // An overlay, so the pencil moves no row.
         .overlay(alignment: .topTrailing) {
             if editable, hovered, !editing {
@@ -297,12 +314,18 @@ private struct LineRow: View, Equatable {
             }
         }
         .onHover { hovered = editable && $0 }
-        .modifier(LineMenu(editable: editable, edit: { actions.edit(line.id) }, rename: speaker.map { _ in { actions.name(line.id) } }))
+        .modifier(LineMenu(editable: editable, edit: { actions.edit(line.id) }, rename: speaker.map { _ in { actions.name(line.id) } },
+                           clip: playable ? (chosen ? S.playbackDeselect() : S.playbackSelect(), { actions.choose(line.id) }) : nil))
         // One element: VoiceOver reads the time, the speaker and the words, which a selectable text would otherwise leave
         // out of a combined row; its actions name the speaker or edit the words. The field being edited is its own element.
         .accessibilityElement(children: editing ? .contain : .ignore)
-        .accessibilityLabel(clockText(line.startMs) + ", " + (speaker?.name ?? line.speaker) + ", " + shown)
+        .accessibilityLabel(clock + ", " + (speaker?.name ?? line.speaker) + ", " + shown)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
         .accessibilityActions {
+            if playable {
+                Button(S.playbackSeek(clock)) { actions.play(line.startMs) }
+                Button(chosen ? S.playbackDeselect() : S.playbackSelect()) { actions.choose(line.id) }
+            }
             if editable {
                 Button(S.noteSpeakerRename()) { actions.name(line.id) }
                 Button(S.noteLineEdit()) { actions.edit(line.id) }
@@ -345,11 +368,16 @@ private struct LineMenu: ViewModifier {
     let editable: Bool
     let edit: () -> Void
     let rename: (() -> Void)?
+    /// Select for clip or Remove from clip, while the note's recording is loaded (playback R4).
+    let clip: (String, () -> Void)?
     func body(content: Content) -> some View {
-        if editable {
+        if editable || clip != nil {
             content.contextMenu {
-                Button(S.noteLineEdit(), action: edit)
-                if let rename { Button(S.noteSpeakerRename(), action: rename) }
+                if let clip { Button(clip.0, action: clip.1) }
+                if editable {
+                    Button(S.noteLineEdit(), action: edit)
+                    if let rename { Button(S.noteSpeakerRename(), action: rename) }
+                }
             }
         } else { content }
     }

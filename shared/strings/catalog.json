@@ -3845,6 +3845,7 @@
       "ru": "Запись",
       "es": "Grabación",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3861,6 +3862,7 @@
       "ru": "Воспроизвести с {0}",
       "es": "Reproducir desde {0}",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3869,6 +3871,7 @@
       "ru": "Прослушать реплики: {0}",
       "es": "Reproducir lo que dijo {0}",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3885,6 +3888,7 @@
       "ru": "Выделите строки расшифровки, затем сохраните их как фрагмент.",
       "es": "Selecciona líneas de la transcripción y guárdalas como clip.",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3893,6 +3897,7 @@
       "ru": "Фрагмент сохранён: {0}",
       "es": "Clip guardado en {0}",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3901,6 +3906,7 @@
       "ru": "Не удалось сохранить фрагмент: {0}",
       "es": "No se pudo guardar el clip: {0}",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3909,7 +3915,32 @@
       "ru": "Запись этого звонка больше не хранится.",
       "es": "La grabación de esta llamada ya no se conserva.",
       "platforms": [
+        "mac",
         "windows"
+      ]
+    },
+    "playback.clip-as": {
+      "en": "Save clip…",
+      "ru": "Сохранить фрагмент…",
+      "es": "Guardar clip…",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "playback.select": {
+      "en": "Select for clip",
+      "ru": "Выбрать для фрагмента",
+      "es": "Seleccionar para el clip",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "playback.deselect": {
+      "en": "Remove from clip",
+      "ru": "Убрать из фрагмента",
+      "es": "Quitar del clip",
+      "platforms": [
+        "mac"
       ]
     },
     "notes.import": {

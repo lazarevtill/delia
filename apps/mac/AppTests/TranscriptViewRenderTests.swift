@@ -117,6 +117,58 @@ import Testing
     #expect(shown.contains(S.insightsShare("80")) && shown.contains(S.insightsShare("20")))
 }
 
+// spec: playback R2 R3 R4: a ready note whose audio is kept has its player and Save clip…, Play from on each line, Select for clip,
+// and a Play for each speaker in Speaker insights; Save clip with no line chosen says to choose lines first, and a chosen span is
+// written as a clip; a recorded note whose audio is gone has none of them and says so. Through the page's own accessibility
+// actions in a window of the test process; the player's start is held, so nothing is heard.
+@MainActor @Test(.timeLimit(.minutes(1))) func aKeptRecordingHasItsPlayerAndAGoneOneSaysSo() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    var started = 0
+    runtime.player.start = { _ in started += 1 }
+    func note(_ start: Int64, kept: Bool) async throws -> StoredNote {
+        var note = try await store.create(startMs: start, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = start + 4000
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true), NoteSpeaker(id: "p2", name: "Anna", color: 1, isMe: false)]
+        note.body.lines = [NoteLine(id: "l0", speaker: "me", startMs: 0, endMs: 1500, text: "Shall we start?"),
+                           NoteLine(id: "l1", speaker: "p2", startMs: 2000, endMs: 3500, text: "Yes.")]
+        try await store.save(note)
+        if kept { try writeWav(Array(repeating: 0, count: 4 * sampleRate), to: store.folder(note.header.id).appending(path: CaptureSource.microphone.file)) }
+        return note
+    }
+    let kept = try await note(1000, kept: true), gone = try await note(9000, kept: false)
+    await runtime.library.select(kept.header.id)
+    let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+    defer { window.close() }
+    NSApp.finishLaunching(); askOwnAccessibility()
+    func texts() -> [String] { accessibilityNodes(window).flatMap { [$0.label, $0.value] } }
+    try await until { texts().contains(S.playbackClipAs()) && runtime.player.player != nil }
+    #expect(texts().contains(S.playbackClipAs()) && !texts().contains(S.playbackGone()))
+    try await until { (runtime.player.player?.currentItem?.duration.seconds ?? 0) >= 4 }
+    #expect(runtime.player.player?.currentItem?.duration.seconds ?? 0 >= 4, "the recording is loaded whole")
+    #expect(await saveClip(kept, runtime: runtime, window: nil) == S.playbackClipSelect(), "no line chosen")
+    #expect(performAccessibilityAction(window, label: "0:00", action: S.playbackSelect()))
+    #expect(runtime.player.clip == ["l0"])
+    #expect(performAccessibilityAction(window, label: "0:02", action: S.playbackSeek("0:02")) && started == 1)
+    let out = dir.root.appending(path: "clip.wav")
+    #expect(await saveClip(kept, span: try #require(clipSpan(runtime.transcription.transcript.lines, selected: runtime.player.clip)), to: out, runtime: runtime)
+            == S.playbackClipSaved("clip.wav"))
+    #expect(try Data(contentsOf: out).count == 44 + 2 * 1500 * 16)
+    var toggle: NSObject?
+    _ = accessibilityNodes(window, stop: { node, object in
+        guard node.role == "AXDisclosureTriangle" else { return false }
+        toggle = object; return true
+    })
+    _ = try #require(toggle).perform(NSSelectorFromString("accessibilityPerformPress"))
+    try await until { texts().contains(S.playbackPlaySpeaker("Anna")) }
+    #expect(texts().contains(S.playbackPlaySpeaker("Anna")) && texts().contains(S.playbackPlaySpeaker("Me")))
+    await runtime.library.select(gone.header.id)
+    try await until { texts().contains(S.playbackGone()) }
+    #expect(texts().contains(S.playbackGone()) && !texts().contains(S.playbackClipAs()) && runtime.player.player == nil)
+    #expect(!performAccessibilityAction(window, label: "0:00", action: S.playbackSelect()))
+    #expect(await saveClip(gone, span: ClipSpan(startMs: 0, endMs: 1500), to: out, runtime: runtime) == S.playbackGone())
+}
+
 // spec: note R6: a failed listing offers one Retry, which lists the notes again. The button is pressed through its own
 // accessibility action in a window of the test process; no desktop input is sent.
 @MainActor @Test(.timeLimit(.minutes(1))) func aFailedListingOffersOneRetryThatListsAgain() async throws {
