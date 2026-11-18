@@ -53,6 +53,9 @@ struct NotePage: View {
                         .accessibilityLabel(S.notesMyNotes())
                     if runtime.saver.failed.contains(note.header.id) { Text(S.noteSaveFailed()).font(.caption) }
                     if !runtime.ui.noteMessage.isEmpty { Text(runtime.ui.noteMessage).font(.caption) }
+                    if summaryShown(note, myNotes: text) {
+                        SummaryView(runtime: runtime, note: note, room: geometry.size.height / 2).id(note.header.id)
+                    }
                     if narrow && runtime.ui.showTranscript { transcript(note).frame(minHeight: 200) }
                 }
                 .padding(24)
@@ -273,6 +276,16 @@ struct TrashButton: View {
             .disabled(refusal != nil)
             .help(refusal ?? "")
     }
+}
+
+/// The transcript shows `line` of note `noteID` at its top, opened first when it is hidden, and marks it; while the note's
+/// recording is loaded, it plays from the line's start (playback R2). A highlight's time and a summary's do this (marks R3,
+/// summary R22).
+@MainActor func showLine(_ line: NoteLine, of noteID: String, shown: [NoteLine], runtime: AppRuntime) {
+    runtime.ui.shownLine = (noteID, line.id)
+    if runtime.ui.showTranscript, runtime.viewport.noteID == noteID { runtime.viewport.restore(.anchor(lineID: line.id, offset: 0), lines: shown) }
+    else { runtime.viewport.keep(noteID, at: line); runtime.ui.showTranscript = true } // the transcript opens at the line
+    if runtime.player.noteID == noteID, runtime.player.player != nil { runtime.player.playFrom(line.startMs) }
 }
 
 /// A ready note's transcript takes the user's speaker names and words (note R19, R20); while the note records or is

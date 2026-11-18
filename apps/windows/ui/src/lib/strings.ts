@@ -2476,7 +2476,7 @@ export const S = {
   },
   settingsCollectionsTemplate(): string {
     const en = "Summary template";
-    const ru = "Шаблон сводки";
+    const ru = "Шаблон резюме";
     const es = "Plantilla de resumen";
     return pick(en, ru, es);
   },

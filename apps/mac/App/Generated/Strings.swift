@@ -1569,6 +1569,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryHeading() -> String {
+        let en = "Summary"
+        let ru = "Резюме"
+        let es = "Resumen"
+        return pick(en, ru, es)
+    }
+
     static func summarySettingsHeading() -> String {
         let en = "Summaries"
         let ru = "Резюме встреч"
@@ -1695,6 +1702,62 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func summaryWrite() -> String {
+        let en = "Write summary"
+        let ru = "Написать резюме"
+        let es = "Escribir resumen"
+        return pick(en, ru, es)
+    }
+
+    static func summaryRewrite() -> String {
+        let en = "Write again"
+        let ru = "Написать заново"
+        let es = "Escribir de nuevo"
+        return pick(en, ru, es)
+    }
+
+    static func summaryCancel() -> String {
+        let en = "Cancel"
+        let ru = "Отменить"
+        let es = "Cancelar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryWriting() -> String {
+        let en = "Writing…"
+        let ru = "Пишу…"
+        let es = "Escribiendo…"
+        return pick(en, ru, es)
+    }
+
+    static func summaryWritingPart(_ a0: String, _ a1: String) -> String {
+        let en = "Writing part {0} of {1}…"
+        let ru = "Пишу часть {0} из {1}…"
+        let es = "Escribiendo la parte {0} de {1}…"
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
+    static func summarySendsMac(_ a0: String) -> String {
+        let en = "Sends the title, your notes and the transcript to {0}."
+        let ru = "Отправит заголовок, ваши заметки и расшифровку на {0}."
+        let es = "Envía el título, tus notas y la transcripción a {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryStaysMac() -> String {
+        let en = "Written on this Mac, and nothing is sent."
+        let ru = "Пишется на этом Mac, и ничего не отправляется."
+        let es = "Se escribe en este Mac y no se envía nada."
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplate() -> String {
+        let en = "Template"
+        let ru = "Шаблон"
+        let es = "Plantilla"
+        return pick(en, ru, es)
+    }
+
     static func summaryTemplateGeneral() -> String {
         let en = "General"
         let ru = "Общее"
@@ -1706,6 +1769,34 @@ enum S {
         let en = "Standup"
         let ru = "Планёрка"
         let es = "Reunión diaria"
+        return pick(en, ru, es)
+    }
+
+    static func summaryFollowUpActions() -> String {
+        let en = "List actions"
+        let ru = "Список задач"
+        let es = "Lista de tareas"
+        return pick(en, ru, es)
+    }
+
+    static func summaryFollowUpEmail() -> String {
+        let en = "Follow-up email"
+        let ru = "Письмо по итогам"
+        let es = "Correo de seguimiento"
+        return pick(en, ru, es)
+    }
+
+    static func summaryCopy() -> String {
+        let en = "Copy"
+        let ru = "Копировать"
+        let es = "Copiar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryCopied() -> String {
+        let en = "Copied"
+        let ru = "Скопировано"
+        let es = "Copiado"
         return pick(en, ru, es)
     }
 
@@ -1951,6 +2042,20 @@ enum S {
         let en = "Filter by day"
         let ru = "Отбор по дням"
         let es = "Filtrar por día"
+        return pick(en, ru, es)
+    }
+
+    static func summaryOpenMail() -> String {
+        let en = "Open in mail app"
+        let ru = "Открыть в почте"
+        let es = "Abrir en el correo"
+        return pick(en, ru, es)
+    }
+
+    static func summaryOpenMailLong() -> String {
+        let en = "The email is too long for a mail link: its text is on the clipboard to paste."
+        let ru = "Письмо слишком длинное для почтовой ссылки: его текст скопирован, вставьте его."
+        let es = "El correo es demasiado largo para un enlace: su texto está en el portapapeles para pegarlo."
         return pick(en, ru, es)
     }
 
@@ -2493,6 +2598,20 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func settingsCollectionsTemplate() -> String {
+        let en = "Summary template"
+        let ru = "Шаблон резюме"
+        let es = "Plantilla de resumen"
+        return pick(en, ru, es)
+    }
+
+    static func settingsCollectionsTemplateDefault() -> String {
+        let en = "The default template"
+        let ru = "Шаблон по умолчанию"
+        let es = "La plantilla predeterminada"
+        return pick(en, ru, es)
+    }
+
     static func settingsCollectionsRules() -> String {
         let en = "Rules"
         let ru = "Правила"
@@ -2554,6 +2673,13 @@ enum S {
         let ru = "Любая"
         let es = "Cualquiera"
         return pick(en, ru, es)
+    }
+
+    static func summaryTimeShow(_ a0: String) -> String {
+        let en = "Show {0} in the transcript"
+        let ru = "Показать {0} в расшифровке"
+        let es = "Mostrar {0} en la transcripción"
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func summaryEngineMac() -> String {
@@ -2749,6 +2875,20 @@ enum S {
         let en = "Apple Intelligence couldn't write this, so try again."
         let ru = "Apple Intelligence не смог это написать, поэтому попробуйте ещё раз."
         let es = "Apple Intelligence no pudo escribirlo, así que inténtalo de nuevo."
+        return pick(en, ru, es)
+    }
+
+    static func summaryChooseOther() -> String {
+        let en = "Choose another in Settings"
+        let ru = "Выбрать другой в настройках"
+        let es = "Elegir otro en Configuración"
+        return pick(en, ru, es)
+    }
+
+    static func summaryOpenSettingsMac() -> String {
+        let en = "Open Settings"
+        let ru = "Открыть настройки"
+        let es = "Abrir Configuración"
         return pick(en, ru, es)
     }
 

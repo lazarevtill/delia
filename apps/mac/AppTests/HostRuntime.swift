@@ -42,6 +42,14 @@ import SwiftUI
     let engines: SummaryEngines
     let templates: NoteTemplates
     let summaries: SummaryRunner
+    /// The note page's summary file, which reads through the store unless a test holds `reader`; it opens no link and leaves
+    /// the pasteboard alone, keeping what it was given for a test to read.
+    private(set) lazy var noteSummary: NoteSummary = {
+        let summary = NoteSummary(store: recording.store)
+        summary.copy = { [weak self] in self?.copied.append($0) }; summary.openLink = { [weak self] in self?.opened.append($0) }
+        return summary
+    }()
+    var copied: [String] = [], opened: [URL] = []
     private(set) lazy var hotKeys = HotKey.Registry { [weak self] in if let self { toggleRecording(self, library) } }
     /// Launch at login over stand-ins, so the host never registers with macOS.
     let login: LaunchAtLogin

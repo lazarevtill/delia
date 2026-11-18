@@ -66,6 +66,12 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let engines: SummaryEngines
     let templates: NoteTemplates
     let summaries: SummaryRunner
+    /// The note page's summary file; a check launch opens no link and leaves the pasteboard alone.
+    private(set) lazy var noteSummary: NoteSummary = {
+        let summary = NoteSummary(store: recording.store)
+        if synthetic { summary.copy = { _ in }; summary.openLink = { _ in } }
+        return summary
+    }()
     /// The UI check's runtime (`-DeliaUICheck`, docs/platforms/mac.md): no setup steps until the check fails one, and no
     /// permission probes or requests, login registration, island bridges or global hot key; the check drives the app itself.
     let synthetic: Bool

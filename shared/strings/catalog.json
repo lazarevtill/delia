@@ -2480,7 +2480,8 @@
       "ru": "Резюме",
       "es": "Resumen",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.settings.heading": {
@@ -2682,7 +2683,8 @@
       "ru": "Написать резюме",
       "es": "Escribir resumen",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.rewrite": {
@@ -2690,7 +2692,8 @@
       "ru": "Написать заново",
       "es": "Escribir de nuevo",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.cancel": {
@@ -2698,7 +2701,8 @@
       "ru": "Отменить",
       "es": "Cancelar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.writing": {
@@ -2706,7 +2710,16 @@
       "ru": "Пишу…",
       "es": "Escribiendo…",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "summary.writing-part": {
+      "en": "Writing part {0} of {1}…",
+      "ru": "Пишу часть {0} из {1}…",
+      "es": "Escribiendo la parte {0} de {1}…",
+      "platforms": [
+        "mac"
       ]
     },
     "summary.sends": {
@@ -2715,6 +2728,22 @@
       "es": "Envía el título, las personas, la agenda, tus notas y la transcripción a {0}.",
       "platforms": [
         "windows"
+      ]
+    },
+    "summary.sends-mac": {
+      "en": "Sends the title, your notes and the transcript to {0}.",
+      "ru": "Отправит заголовок, ваши заметки и расшифровку на {0}.",
+      "es": "Envía el título, tus notas y la transcripción a {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.stays-mac": {
+      "en": "Written on this Mac, and nothing is sent.",
+      "ru": "Пишется на этом Mac, и ничего не отправляется.",
+      "es": "Se escribe en este Mac y no se envía nada.",
+      "platforms": [
+        "mac"
       ]
     },
     "summary.choose-engine": {
@@ -2730,7 +2759,8 @@
       "ru": "Шаблон",
       "es": "Plantilla",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.template.general": {
@@ -2764,7 +2794,8 @@
       "ru": "Список задач",
       "es": "Lista de tareas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.follow-up.email": {
@@ -2772,7 +2803,8 @@
       "ru": "Письмо по итогам",
       "es": "Correo de seguimiento",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.copy": {
@@ -2780,7 +2812,8 @@
       "ru": "Копировать",
       "es": "Copiar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.copied": {
@@ -2788,7 +2821,8 @@
       "ru": "Скопировано",
       "es": "Copiado",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.page.done": {
@@ -3590,7 +3624,8 @@
       "ru": "Открыть в почте",
       "es": "Abrir en el correo",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.open-mail.long": {
@@ -3598,7 +3633,8 @@
       "ru": "Письмо слишком длинное для почтовой ссылки: его текст скопирован, вставьте его.",
       "es": "El correo es demasiado largo para un enlace: su texto está en el portapapeles para pegarlo.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.retention": {
@@ -4425,10 +4461,11 @@
     },
     "settings.collections-template": {
       "en": "Summary template",
-      "ru": "Шаблон сводки",
+      "ru": "Шаблон резюме",
       "es": "Plantilla de resumen",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.collections-template-default": {
@@ -4436,7 +4473,8 @@
       "ru": "Шаблон по умолчанию",
       "es": "La plantilla predeterminada",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.collections-rules": {
@@ -4557,7 +4595,8 @@
       "ru": "Показать {0} в расшифровке",
       "es": "Mostrar {0} en la transcripción",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.engine-mac": {
@@ -4780,6 +4819,22 @@
       "en": "Apple Intelligence couldn't write this, so try again.",
       "ru": "Apple Intelligence не смог это написать, поэтому попробуйте ещё раз.",
       "es": "Apple Intelligence no pudo escribirlo, así que inténtalo de nuevo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.choose-other": {
+      "en": "Choose another in Settings",
+      "ru": "Выбрать другой в настройках",
+      "es": "Elegir otro en Configuración",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.open-settings-mac": {
+      "en": "Open Settings",
+      "ru": "Открыть настройки",
+      "es": "Abrir Configuración",
       "platforms": [
         "mac"
       ]

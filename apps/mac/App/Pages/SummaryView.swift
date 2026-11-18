@@ -1,0 +1,209 @@
+// Spec: docs/specs/summary.md
+// Summary under My notes (R1, R14 to R18, R20 to R22): the template, Write summary or Write again, and, before any click, what
+// goes where: nothing for Apple Intelligence, else the host. While a run goes on, "Writing…" and Cancel; while it waits for
+// Apple Intelligence, the card of its state and Cancel. Why the last run wrote nothing is one card with one sentence and at
+// most one button. Then the summary, List actions and Follow-up email, each answer with Copy and its tasks ticked on a
+// click; the email also with Open in mail app. Nothing is written or sent without a click.
+
+import AppKit
+import DeliaCore
+import DeliaStore
+import SwiftUI
+
+/// Ruling 12: Summary shows on a ready note with transcript lines, or with My notes that hold text, drafts included.
+func summaryShown(_ note: StoredNote, myNotes: String) -> Bool {
+    note.header.status == .ready && (!note.body.lines.isEmpty || !whiteSpaceTrimmed(myNotes).isEmpty)
+}
+
+struct SummaryView: View {
+    let runtime: AppRuntime
+    let note: StoredNote
+    /// The most height Summary takes under its heading before it scrolls.
+    let room: CGFloat
+    /// R16: the template the user chose, and the saved summary's time when they chose it; nil follows the start.
+    @State private var picked: (id: String, at: Int64?)?
+    /// R18: a refused tick, said beside the answer it was for, by its slot.
+    @State private var refusals: [String: String] = [:]
+    /// The answer whose text Copy put on the pasteboard last, by its slot; the email's draft too long for a mail link.
+    @State private var copied: String?
+    @State private var mailLong = false
+    /// What is under the heading, its own height as laid out in its scroll view.
+    @State private var height: CGFloat = 0
+    @Environment(\.openSettings) private var openSettings
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let id = note.header.id, runner = runtime.summaries
+        let read = runtime.noteSummary.file(id), file: SummaryFile? = if case .file(let file)? = read { file } else { nil }
+        let run = runner.running[id]
+        VStack(alignment: .leading, spacing: 8) {
+            Text(S.summaryHeading()).font(.headline).accessibilityAddTraits(.isHeader)
+            // Everything under the heading scrolls, at most `room` tall and less when the page has less, so the page never
+            // runs past the window: a page that did, beside a loaded recording's player, made the window lay itself out again
+            // and again until AppKit stopped the app.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    if read == .newer {
+                        Text(S.summaryErrorNewer()).font(.caption)
+                    } else if read != nil {
+                        controls(file, run: run)
+                    }
+                    if let file { answers(file, running: run != nil) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(minHeight: 0, maxHeight: min(height, room))
+        }
+        // R16: read when the page shows the note, and again after each save or tick of its summary file.
+        .task(id: runner.saved[id, default: 0]) { runtime.noteSummary.open(id) }
+    }
+
+    /// The template, Write summary or the run with its Cancel, what goes where, and why the last run wrote nothing.
+    @ViewBuilder private func controls(_ file: SummaryFile?, run: (job: SummaryJob, phase: RunPhase)?) -> some View {
+        let id = note.header.id, templates = runtime.templates, engine = runtime.engines.chosen
+        HStack(spacing: 10) {
+            Picker(S.summaryTemplate(), selection: Binding(get: { template(file) }, set: { picked = ($0, file?.summary?.createdMs) })) {
+                ForEach(templates.all, id: \.id) { Text($0.name).tag($0.id) }
+            }
+            .fixedSize()
+            .disabled(run != nil)
+            if let run {
+                if case .writing(let part, let count) = run.phase {
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                    Text(count > 1 ? S.summaryWritingPart(String(part), String(count)) : S.summaryWriting())
+                }
+                Button(S.summaryCancel()) { runtime.summaries.cancel(id) }
+            } else {
+                Button(file?.summary == nil ? S.summaryWrite() : S.summaryRewrite()) { runtime.summaries.write(id, template: template(file)) }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        Text(engine.onDevice ? S.summaryStaysMac() : S.summarySendsMac(engine.host ?? engine.base))
+            .font(.caption).foregroundStyle(.secondary)
+        if case .waiting(let state)? = run?.phase {
+            // Ruling 9: the run waits for Apple Intelligence, with the card of its state now; Cancel is beside "Writing…".
+            card(state == .off ? S.summaryAppleOff() : S.summaryAppleDownloading(), icon: "hourglass", button: state == .off ? appleButton : nil)
+        } else if run == nil, let problem = runtime.summaries.problems[id] {
+            let words = problemCard(problem)
+            card(words.text, icon: "exclamationmark.circle", button: words.button.map { button in
+                (button.label, { if button.fix == .appleSettings { appleButton.action() } else { openSettings() } })
+            })
+        }
+    }
+    private var appleButton: (label: String, action: () -> Void) {
+        (S.summaryAppleOpenSettings(), { if let url = URL(string: runtime.engines.appleSettingsURL) { runtime.noteSummary.openLink(url) } })
+    }
+    /// One sentence and at most one button, on the note's surface.
+    private func card(_ text: String, icon: String, button: (label: String, action: () -> Void)?) -> some View {
+        let mode = runtime.mascot.colours.mode(scheme)
+        return HStack(spacing: 12) {
+            Image(systemName: icon).foregroundStyle(hexColor(mode.recording)).accessibilityHidden(true)
+            Text(text).frame(maxWidth: .infinity, alignment: .leading)
+            if let button { Button(button.label, action: button.action) }
+        }
+        .padding(12)
+        .background(hexColor(mode.surface), in: RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).stroke(contrast == .increased ? hexColor(mode.text) : .secondary.opacity(0.25)) }
+        .accessibilityElement(children: .contain)
+    }
+
+    /// The summary, the follow-ups' buttons, and their answers, each with Copy.
+    @ViewBuilder private func answers(_ file: SummaryFile, running: Bool) -> some View {
+        let id = note.header.id
+        VStack(alignment: .leading, spacing: 12) {
+            if let summary = file.summary {
+                answer(summary, slot: .summary, key: "summary", title: nil)
+                // R15: each follow-up takes the summary with it.
+                HStack {
+                    ForEach(runtime.engines.config.prompt.followUps.map(\.id), id: \.self) { kind in
+                        Button(followUpName(kind)) { runtime.summaries.followUp(id, kind) }.disabled(running)
+                    }
+                }
+            }
+            ForEach(runtime.engines.config.prompt.followUps.map(\.id), id: \.self) { kind in
+                if let saved = file.followUps[kind] { answer(saved, slot: .followUp(kind), key: kind, title: followUpName(kind)) }
+            }
+        }
+        .padding(.bottom, 4)
+    }
+    /// One answer: its title, its text, Copy, and for the email Open in mail app; a refused tick under it.
+    private func answer(_ saved: SummaryAnswer, slot: SummarySlot, key: String, title: String?) -> some View {
+        let id = note.header.id, mode = runtime.mascot.colours.mode(scheme)
+        return VStack(alignment: .leading, spacing: 8) {
+            if let title { Text(title).font(.subheadline.bold()).accessibilityAddTraits(.isHeader) }
+            AnswerText(text: saved.text, tick: { task, checked in
+                refusals[key] = nil
+                Task {
+                    if let problem = await runtime.summaries.tick(id, slot: slot, createdMs: saved.createdMs, task: task, checked: checked) {
+                        refusals[key] = problem.words.text
+                    }
+                }
+            }, time: lines.isEmpty ? nil : { ms in if let line = lineForTime(ms, shown: lines) { showLine(line, of: id, shown: lines, runtime: runtime) } })
+            if let refusal = refusals[key] { Text(refusal).font(.caption).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                Button(copied == key ? S.summaryCopied() : S.summaryCopy()) { runtime.noteSummary.copy(saved.text); copied = key }
+                if key == "email" {
+                    Button(S.summaryOpenMail()) { mail(saved.text) }
+                }
+            }
+            if key == "email", mailLong { Text(S.summaryOpenMailLong()).font(.caption).fixedSize(horizontal: false, vertical: true) }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(hexColor(mode.surface), in: RoundedRectangle(cornerRadius: 8))
+        .overlay { if contrast == .increased { RoundedRectangle(cornerRadius: 8).stroke(hexColor(mode.text)) } }
+    }
+    /// R21: the email as a draft in the mail app, with no recipient until the Mac reads a call's people; a text too long for a
+    /// mail link goes on the pasteboard whole, and the page says so. Only a `mailto:` link within the limit is opened.
+    private func mail(_ text: String) {
+        let limits = runtime.engines.config.mailto
+        let draft = mailDraft(text, people: [], subjectLabels: limits.subjectLabels, maxChars: limits.maxChars)
+        mailLong = draft.cut
+        if draft.cut { runtime.noteSummary.copy(text) }
+        guard draft.url.hasPrefix("mailto:"), draft.url.utf8.count <= limits.maxChars, let url = URL(string: draft.url) else { return }
+        runtime.noteSummary.openLink(url)
+    }
+
+    /// R16, R20, collections R4: the user's choice while it is listed and no newer summary was saved since, else the start.
+    private func template(_ file: SummaryFile?) -> String {
+        let templates = runtime.templates
+        return shownTemplate(picked: picked, saved: file?.summary?.createdMs, listed: templates.all.map(\.id),
+                             start: templates.start(saved: file?.summary?.template, collection: runtime.collections.of(note.header.id)?.template))
+    }
+    /// R22: the transcript's lines as it shows them: a line of filler words alone is left out while they are hidden.
+    private var lines: [NoteLine] {
+        let fillers = runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil, model = runtime.transcription.transcript
+        return (model.noteID == note.header.id ? model.lines : note.body.lines).filter { line in fillers.map { !onlyFillers(line.text, fillers: $0) } ?? true }
+    }
+}
+
+/// R16, R20, collections R4: the template the picker shows: the one the user `picked` while it is `listed` and the saved
+/// summary is still the one shown when it was picked (`saved`, its time), else where the picker starts.
+func shownTemplate(picked: (id: String, at: Int64?)?, saved: Int64?, listed: [String], start: String) -> String {
+    guard let picked, picked.at == saved, listed.contains(picked.id) else { return start }
+    return picked.id
+}
+
+/// A problem's card: its one sentence, and its one button when it has a fix: Apple Intelligence's settings, another engine
+/// chosen in Settings when Apple Intelligence can't write it or the call is too long for the engine, else Settings.
+func problemCard(_ problem: SummaryProblem) -> (text: String, button: (label: String, fix: SummaryFix)?) {
+    let words = problem.words
+    guard let fix = words.fix else { return (words.text, nil) }
+    switch (fix, problem) {
+    case (.appleSettings, _): return (words.text, (S.summaryAppleOpenSettings(), fix))
+    case (.settings, .model), (.settings, .request(.tooLong)): return (words.text, (S.summaryChooseOther(), fix))
+    case (.settings, _): return (words.text, (S.summaryOpenSettingsMac(), fix))
+    }
+}
+
+/// A follow-up's name.
+func followUpName(_ id: String) -> String {
+    switch id {
+    case "actions": S.summaryFollowUpActions()
+    case "email": S.summaryFollowUpEmail()
+    default: id
+    }
+}

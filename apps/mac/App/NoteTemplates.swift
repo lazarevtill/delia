@@ -53,8 +53,11 @@ import Observation
         prompt.templates.first { $0.id == id }?.instructions ?? mine.first { $0.id == id }?.instructions
     }
     /// R20: the default: the setting while its template is there, else the first built in.
-    var chosenDefault: String {
-        startTemplate(builtIn: prompt.templates.map(\.id), custom: mine.map(\.id), saved: nil, collection: nil, default: settings.value.summaryTemplate)
+    var chosenDefault: String { start(saved: nil, collection: nil) }
+    /// R16, R20, collections R4: where a note's picker starts: its saved summary's template, else its collection's, else the
+    /// default, each while it is there, else the first built in.
+    func start(saved: String?, collection: String?) -> String {
+        startTemplate(builtIn: prompt.templates.map(\.id), custom: mine.map(\.id), saved: saved, collection: collection, default: settings.value.summaryTemplate)
     }
     /// R20: the default template, saved before it is taken; a template that is not there is refused.
     func chooseDefault(_ id: String) async {

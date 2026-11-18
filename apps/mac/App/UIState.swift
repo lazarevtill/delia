@@ -10,6 +10,8 @@ import Observation
     var transcriptHeight = 0.0
     /// What the last note action said (an export, a failed Retry); cleared when another note shows.
     var noteMessage = ""
+    /// The line a time last showed in its note's transcript, marked there while no line is heard (summary R22).
+    var shownLine: (note: String, line: String)?
     /// Text has the cursor in the key window (`TextFocus`): the menu's Move to Trash is off and leaves ⌘⌫ to the text.
     var textFocused = false
     /// The notes whose transcript takes no change of the user's while Transcribe Again decides and is admitted (note R20).
