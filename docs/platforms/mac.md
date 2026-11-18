@@ -132,9 +132,9 @@ Apple's on-device model, `SystemLanguageModel` of FoundationModels, writes on th
 | `apple.contextTokens` | 4096 | The context `apple.maxRequestChars` is for. |
 | `apple.maxRequestChars` | 5000 | The longest user text of a request, in Unicode characters, at that context. |
 | `apple.responseTokens` | 1200 | The room kept free for an answer, never a cap on it. |
-| `apple.partSystem` | You read one part of a long meeting transcript, or notes on parts of it, … | The instructions of a long call's parts and rounds, in place of `prompt.partSystem`. |
-| `apple.notePoints` | 8 | The most points of one part's or round's notes, which the decoder keeps to. |
-| `apple.roundSystem` | You read notes on the parts of a long meeting, one note after another, … | The instructions of a long call's rounds: a group of each note's most important points. |
+| `apple.partSystem` | You read one part of a long meeting transcript, or notes on parts of it, … | The instructions of a long call's parts only, in place of `prompt.partSystem`. |
+| `apple.notePoints` | 8 | The most points of one part's notes, which the decoder keeps to; a round's are `apple.roundPoints`'. |
+| `apple.roundSystem` | You read notes on the parts of a long meeting, one note after another, … | The instructions of a long call's rounds only, in place of `prompt.partSystem`: a group of each note's most important points. |
 | `apple.roundPoints` | 12 | The most notes one round reads, and the points of its notes in all, max(1, 12 / notes) a note: at most 12 points and 12 groups, about 480 tokens at the 34 a point took and 6 a group, within `apple.noteTokens`. |
 | `apple.noteTokens` | 600 | The most tokens one part's or round's guided notes may write, and the room kept for them before writing. |
 | `apple.timeChoices` | 40 | The most times one part's or round's notes may choose from at 4096 tokens, times the context's whole multiples; more are thinned to the first in each window of seconds. |

@@ -80,8 +80,8 @@ Windows implements these rules, replayed against the fixtures and a fake engine 
 | Key | Default | Meaning |
 |---|---|---|
 | `apple.contextTokens`, `apple.maxRequestChars`, `apple.responseTokens` | 4096, 5000, 1200 | Apple's model's `maxRequestChars` (R3) for a context of `contextTokens`, scaled by its own context in whole multiples, with `responseTokens` kept free for the answer. |
-| `apple.partSystem` | You read one part of a long meeting transcript, or notes on parts of it, … | Apple's instructions for a long call's parts and rounds, in place of `prompt.partSystem` (R3). |
-| `apple.roundSystem` | You read notes on the parts of a long meeting, one note after another, … | Apple's instructions for a long call's rounds: a group of points for each note (R3). |
+| `apple.partSystem` | You read one part of a long meeting transcript, or notes on parts of it, … | Apple's instructions for a long call's parts only, in place of `prompt.partSystem` (R3). |
+| `apple.roundSystem` | You read notes on the parts of a long meeting, one note after another, … | Apple's instructions for a long call's rounds only, in place of `prompt.partSystem`: a group of points for each note (R3). |
 | `apple.notePoints`, `apple.roundPoints` | 8, 12 | The most points of a part's notes on Apple's model; the most notes a round reads, and the points of its notes in all, `max(1, roundPoints / notes)` a note, which the decoder keeps to (R3). |
 | `apple.noteTokens`, `apple.timeChoices` | 600, 40 | The most tokens a part's or a round's notes on Apple's model may write, kept free before writing, and the most times they may choose from at 4096 tokens, more being thinned (R3). |
 | `apple.languageRefuseConfidence`, `apple.languageSupportedFloor` | 0.8, 0.1 | How sure the recognizer must be of a language the model does not write, with none it writes this likely, before a request is refused (R6). |
