@@ -11,9 +11,11 @@ struct SummaryMacConfig: Decodable, Sendable {
         let responseTokens: Int
         /// Apple's own instructions for a long call's parts and rounds, in place of `partSystem` (summary R3).
         let partSystem: String
-        /// The most points one part's or round's notes may hold, which the decoder keeps to.
+        /// Apple's own instructions for a long call's rounds: a group of points for each note (summary R3).
+        let roundSystem: String
+        /// The most points one part's notes may hold, which the decoder keeps to.
         let notePoints: Int
-        /// The most points one round's notes may hold, more than a part's, as a round reads several notes into one.
+        /// The most notes one round reads, and the points its notes may hold in all, `max(1, roundPoints / notes)` a note.
         let roundPoints: Int
         /// The most tokens a part's or a round's notes may write, and the room kept for them.
         let noteTokens: Int
@@ -62,9 +64,10 @@ protocol TextModel: Sendable {
     /// The answer, trimmed, to one request seen by no other. A request whose task is cancelled is `failed`, never the
     /// text written so far.
     func answer(system: String, user: String) async -> Result<String, TextModelFailure>
-    /// The notes of a part or a round, guided to at most `maxPoints` points, each one sentence with one time; failing as
-    /// `answer` does.
-    func notes(system: String, user: String, maxPoints: Int) async -> Result<[NotePoint], TextModelFailure>
+    /// The notes of a part, guided to at most `maxPoints` points, each one sentence with one time, or of a round that reads
+    /// `groups` notes, guided to exactly that many groups of at most `maxPoints` points each, in order; failing as `answer`
+    /// does.
+    func notes(system: String, user: String, maxPoints: Int, groups: Int?) async -> Result<[NotePoint], TextModelFailure>
 }
 
 /// A model a test or a check launch drives: its state changes when told, and each request gets `reply`'s answer, or
@@ -79,13 +82,13 @@ final class FakeTextModel: TextModel {
     }
     private let box: Mutex<Box>
     private let reply: @Sendable (_ system: String, _ user: String) -> Result<String, TextModelFailure>
-    private let points: @Sendable (_ system: String, _ user: String, _ maxPoints: Int) -> Result<[NotePoint], TextModelFailure>
+    private let points: @Sendable (_ system: String, _ user: String, _ maxPoints: Int, _ groups: Int?) -> Result<[NotePoint], TextModelFailure>
     let maxRequestChars: Int
 
     init(state: TextModelState = .ready, maxRequestChars: Int = 5000,
          reply: @escaping @Sendable (_ system: String, _ user: String) -> Result<String, TextModelFailure> = { _, _ in .success("Summary.") },
-         points: @escaping @Sendable (_ system: String, _ user: String, _ maxPoints: Int) -> Result<[NotePoint], TextModelFailure>
-            = { _, _, _ in .success([NotePoint(time: "0:00", point: "Notes.")]) }) {
+         points: @escaping @Sendable (_ system: String, _ user: String, _ maxPoints: Int, _ groups: Int?) -> Result<[NotePoint], TextModelFailure>
+            = { _, _, _, _ in .success([NotePoint(time: "0:00", point: "Notes.")]) }) {
         box = Mutex(Box(state: state))
         self.maxRequestChars = maxRequestChars
         self.points = points
@@ -128,8 +131,8 @@ final class FakeTextModel: TextModel {
     func answer(system: String, user: String) async -> Result<String, TextModelFailure> {
         await asked(system, user) ? .failure(.failed) : reply(system, user)
     }
-    func notes(system: String, user: String, maxPoints: Int) async -> Result<[NotePoint], TextModelFailure> {
-        await asked(system, user) ? .failure(.failed) : points(system, user, maxPoints)
+    func notes(system: String, user: String, maxPoints: Int, groups: Int?) async -> Result<[NotePoint], TextModelFailure> {
+        await asked(system, user) ? .failure(.failed) : points(system, user, maxPoints, groups)
     }
     /// Records a request and waits while it is held; true when its task was cancelled, as Apple's model stops then.
     private func asked(_ system: String, _ user: String) async -> Bool {

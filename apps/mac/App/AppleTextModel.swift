@@ -56,15 +56,19 @@ struct AppleTextModel: TextModel {
     }
 
     /// Guided notes: one array `points` of at most `maxPoints` items, each a `time`, one of `times`, the times the request
-    /// holds as it writes them (any text when it holds none), and a `point`. The decoder keeps to it. Neither has a pattern:
-    /// this model refuses a pattern guide (`unsupportedGuide`), so a choice of times guides the time, and the request's
+    /// holds as it writes them (any text when it holds none), and a `point`; for a round of `groups` notes, an array
+    /// `groups` of exactly that many such `points`, one a note. The decoder keeps to it. Neither has a pattern: this model
+    /// refuses a pattern guide (`unsupportedGuide`), so a choice of times guides the time, and the request's
     /// maximumResponseTokens bounds the notes.
-    static func notesSchema(maxPoints: Int, times: [String]) throws -> GenerationSchema {
+    static func notesSchema(maxPoints: Int, times: [String], groups: Int? = nil) throws -> GenerationSchema {
         let time = times.isEmpty ? DynamicGenerationSchema(type: String.self) : DynamicGenerationSchema(name: "time", anyOf: times)
         let point = DynamicGenerationSchema(type: String.self)
         let item = DynamicGenerationSchema(name: "point", properties: [.init(name: "time", schema: time), .init(name: "point", schema: point)])
-        let points = DynamicGenerationSchema(arrayOf: item, minimumElements: 1, maximumElements: maxPoints)
-        return try GenerationSchema(root: DynamicGenerationSchema(name: "notes", properties: [.init(name: "points", schema: points)]), dependencies: [])
+        let points = DynamicGenerationSchema.Property(name: "points", schema: DynamicGenerationSchema(arrayOf: item, minimumElements: 1, maximumElements: maxPoints))
+        guard let groups else { return try GenerationSchema(root: DynamicGenerationSchema(name: "notes", properties: [points]), dependencies: []) }
+        let group = DynamicGenerationSchema(name: "group", properties: [points])
+        let all = DynamicGenerationSchema(arrayOf: group, minimumElements: groups, maximumElements: groups)
+        return try GenerationSchema(root: DynamicGenerationSchema(name: "notes", properties: [.init(name: "groups", schema: all)]), dependencies: [])
     }
 
     /// The times in parentheses `text` holds, `m:ss` or `h:mm:ss` as a transcript line or a note writes them, each once,
@@ -85,9 +89,13 @@ struct AppleTextModel: TextModel {
         limits.timeChoices * max(1, contextSize / limits.contextTokens)
     }
 
-    /// Notes written so far: their whole points, one not yet whole, or cut off, left out, and whether anything was written.
+    /// Notes written so far: their whole points, a round's group by group, one not yet whole, or cut off, left out, and
+    /// whether anything was written.
     static func notes(_ content: GeneratedContent) -> Notes {
         guard case .structure(let properties, _) = content.kind else { return Notes(points: [], began: content.kind != .null) }
+        if case .array(let groups)? = properties["groups"]?.kind {
+            return Notes(points: groups.flatMap { notes($0).points }, began: true)
+        }
         guard case .array(let items)? = properties["points"]?.kind else { return Notes(points: [], began: !properties.isEmpty) }
         return Notes(points: items.compactMap { item in
             guard item.isComplete, case .structure(let fields, _) = item.kind, case .string(let time)? = fields["time"]?.kind,
@@ -131,9 +139,9 @@ struct AppleTextModel: TextModel {
         }
     }
 
-    func notes(system: String, user: String, maxPoints: Int) async -> Result<[NotePoint], TextModelFailure> {
+    func notes(system: String, user: String, maxPoints: Int, groups: Int?) async -> Result<[NotePoint], TextModelFailure> {
         let times = Self.times(in: user, most: Self.timeChoices(contextSize: operations.contextSize(), limits: limits))
-        guard let schema = try? Self.notesSchema(maxPoints: maxPoints, times: times) else { return .failure(.failed) }
+        guard let schema = try? Self.notesSchema(maxPoints: maxPoints, times: times, groups: groups) else { return .failure(.failed) }
         let written = await generate(system, user, schema: schema, reserve: limits.noteTokens, { operations.notes(system, user, schema, limits.noteTokens) },
                                      began: \.began)
         return written.flatMap { notes in

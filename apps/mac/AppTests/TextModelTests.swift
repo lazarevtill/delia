@@ -185,7 +185,8 @@ private func contextExceeded() -> any Error {
 }
 
 // Notes are guided: at most `maxPoints` points, each one sentence and a time chosen from the times the request holds, as
-// it writes them; Delia reads the whole points the model wrote, one not yet whole left out, and writes each as one line.
+// it writes them, and a round's exactly one group of them for each note it reads; Delia reads the whole points the model
+// wrote, group by group, one not yet whole left out, and writes each as one line.
 // spec: summary R3
 @Test func notesAreGuidedToAtMostTheirPointsWithOneTimeEach() throws {
     func json(_ schema: GenerationSchema) throws -> [String: Any]? { try JSONSerialization.jsonObject(with: JSONEncoder().encode(schema)) as? [String: Any] }
@@ -199,6 +200,13 @@ private func contextExceeded() -> any Error {
     #expect(item?["time"]?["enum"] as? [String] == ["0:05", "12:05"] && item?["point"]?["type"] as? String == "string")
     let untimed = ((try json(AppleTextModel.notesSchema(maxPoints: 7, times: []))?["$defs"] as? [String: Any])?["point"] as? [String: Any])?["properties"] as? [String: [String: Any]]
     #expect(untimed?["time"]?["enum"] == nil && untimed?["time"]?["type"] as? String == "string")
+    let round = try json(AppleTextModel.notesSchema(maxPoints: 3, times: ["0:05"], groups: 4))
+    let groups = (round?["properties"] as? [String: Any])?["groups"] as? [String: Any]
+    #expect(groups?["minItems"] as? Int == 4 && groups?["maxItems"] as? Int == 4, "a group for each note the round reads")
+    let group = ((round?["$defs"] as? [String: Any])?["group"] as? [String: Any])?["properties"] as? [String: [String: Any]]
+    #expect(group?["points"]?["maxItems"] as? Int == 3 && group?["points"]?["minItems"] as? Int == 1)
+    let grouped = try GeneratedContent(json: #"{"groups":[{"points":[{"time":"0:05","point":"Ship."}]},{"points":[{"time":"0:09","point":"Leo owns it."},{"time":"0:12","point":"Anna te"#)
+    #expect(AppleTextModel.notes(grouped).points == [NotePoint(time: "0:05", point: "Ship."), NotePoint(time: "0:09", point: "Leo owns it.")])
     let partial = try GeneratedContent(json: #"{"points":[{"time":"0:05","point":"Ship on Friday."},{"time":"1:00","point":"Leo owns the rel"#)
     #expect(AppleTextModel.notes(partial) == AppleTextModel.Notes(points: [NotePoint(time: "0:05", point: "Ship on Friday.")], began: true))
     #expect(AppleTextModel.notes(try GeneratedContent(json: #"{"points":[{"time":"0:05","point":"Ship on Fri"#)) == AppleTextModel.Notes(points: [], began: true))
@@ -226,17 +234,17 @@ private func contextExceeded() -> any Error {
 // spec: summary R3
 @Test func theSchemaIsCountedWithTheRequestAndTheRoomForNotes() async throws {
     let limits = try appleLimits(), stand = Stand(counts: (119, 2516)), model = try stand.model()
-    #expect(await model.notes(system: "S", user: denseLines(500), maxPoints: 8) == .success([NotePoint(time: "0:05", point: "Ship on Friday.")]))
+    #expect(await model.notes(system: "S", user: denseLines(500), maxPoints: 8, groups: nil) == .success([NotePoint(time: "0:05", point: "Ship on Friday.")]))
     #expect(stand.choices.withLock { $0 } .last?.count ?? 0 <= limits.timeChoices && stand.caps.withLock { $0 } == [limits.noteTokens])
     let room = 4096 - 119 - limits.noteTokens - 123 - 7 * 3 // three times leave this much for the request
     stand.counts.withLock { $0 = (119, room + 1) }
     let user = "Title: Sync\n\nTranscript, part 1 of 9:\nM (0:00): Yes.\nM (0:01): No.\nM (0:02): Yes."
-    #expect(await model.notes(system: "S", user: user, maxPoints: 8) == .failure(.tooLong), "over only with its schema")
+    #expect(await model.notes(system: "S", user: user, maxPoints: 8, groups: nil) == .failure(.tooLong), "over only with its schema")
     stand.counts.withLock { $0 = (119, room) }
-    #expect(await model.notes(system: "S", user: user, maxPoints: 8) == .success([NotePoint(time: "0:05", point: "Ship on Friday.")]))
+    #expect(await model.notes(system: "S", user: user, maxPoints: 8, groups: nil) == .success([NotePoint(time: "0:05", point: "Ship on Friday.")]))
     #expect(await model.answer(system: "S", user: user) == .failure(.tooLong), "an answer keeps the larger room")
     stand.counts.withLock { $0 = (nil, nil) }
-    #expect(await model.notes(system: "S", user: user, maxPoints: 8) == .success([NotePoint(time: "0:05", point: "Ship on Friday.")]))
+    #expect(await model.notes(system: "S", user: user, maxPoints: 8, groups: nil) == .success([NotePoint(time: "0:05", point: "Ship on Friday.")]))
     #expect(stand.writes.withLock { $0.count } == 3)
 }
 
@@ -246,20 +254,20 @@ private func contextExceeded() -> any Error {
 @Test(.timeLimit(.minutes(1))) func notesFailAsAnswersDo() async throws {
     let stand = Stand(counts: (215, 1000)), model = try stand.model()
     let ship = NotePoint(time: "0:05", point: "Ship on Friday.")
-    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8) == .success([ship]))
+    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8, groups: nil) == .success([ship]))
     #expect(stand.caps.withLock { $0 } == [try appleLimits().noteTokens], "notes may write at most the room kept for them")
     stand.points.withLock { $0 = ([], contextExceeded()) } // before any output
-    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8) == .failure(.tooLong))
+    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8, groups: nil) == .failure(.tooLong))
     stand.points.withLock { $0 = ([AppleTextModel.Notes(points: [], began: true)], contextExceeded()) } // inside the first point
-    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8) == .failure(.cut))
+    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8, groups: nil) == .failure(.cut))
     stand.points.withLock { $0 = ([AppleTextModel.Notes(points: [], began: false)], contextExceeded()) }
-    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8) == .failure(.tooLong))
+    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8, groups: nil) == .failure(.tooLong))
     stand.points.withLock { $0 = ([AppleTextModel.Notes(points: [ship], began: true)], contextExceeded()) } // after a whole point
-    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8) == .failure(.cut))
+    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8, groups: nil) == .failure(.cut))
     stand.points.withLock { $0 = ([AppleTextModel.Notes(points: [NotePoint(time: "0:05", point: " ")], began: true)], nil) }
-    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8) == .failure(.empty))
+    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8, groups: nil) == .failure(.empty))
     stand.points.withLock { $0 = ([AppleTextModel.Notes(points: [ship, NotePoint(time: "0:09", point: "\t")], began: true)], nil) }
-    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8) == .success([ship]))
+    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8, groups: nil) == .success([ship]))
     var operations = stand.operations()
     operations.notes = { _, _, _, _ in
         let first = Flag()
@@ -270,7 +278,7 @@ private func contextExceeded() -> any Error {
         })
     }
     let cancelled = AppleTextModel(limits: try appleLimits(), operations: operations)
-    let noting = Task { await cancelled.notes(system: "S", user: "Title: Sync", maxPoints: 8) }
+    let noting = Task { await cancelled.notes(system: "S", user: "Title: Sync", maxPoints: 8, groups: nil) }
     try await Task.sleep(for: .milliseconds(50))
     noting.cancel()
     #expect(await noting.value == .failure(.failed))

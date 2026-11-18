@@ -30,22 +30,24 @@ private final class Counted: TextModel {
     var maxRequestChars: Int { model.maxRequestChars }
     func answer(system: String, user: String) async -> Result<String, TextModelFailure> {
         text.value = ""
-        return await counted(system, user, maxPoints: nil, { await self.model.answer(system: system, user: user) }) { (self.text.value, self.text.value) }
+        return await counted(system, user, maxPoints: nil, groups: nil, { await self.model.answer(system: system, user: user) }) { (self.text.value, self.text.value) }
     }
-    func notes(system: String, user: String, maxPoints: Int) async -> Result<[NotePoint], TextModelFailure> {
+    func notes(system: String, user: String, maxPoints: Int, groups: Int?) async -> Result<[NotePoint], TextModelFailure> {
         points.value = AppleTextModel.Notes(points: [], began: false)
-        return await counted(system, user, maxPoints: maxPoints, { await self.model.notes(system: system, user: user, maxPoints: maxPoints) }) {
+        return await counted(system, user, maxPoints: maxPoints, groups: groups, {
+            await self.model.notes(system: system, user: user, maxPoints: maxPoints, groups: groups)
+        }) {
             let points = self.points.value.points
             let json = #"{"points":["# + points.map { #"{"time":""# + $0.time + #"","point":""# + $0.point + #""}"# }.joined(separator: ",") + "]}"
             return (noteText(points), json)
         }
     }
     /// One request, printed: `written` gives what was written, as the notes read and as the model wrote it.
-    private func counted<Output>(_ system: String, _ user: String, maxPoints: Int?, _ run: () async -> Result<Output, TextModelFailure>,
+    private func counted<Output>(_ system: String, _ user: String, maxPoints: Int?, groups: Int?, _ run: () async -> Result<Output, TextModelFailure>,
                                  written: () -> (text: String, raw: String)) async -> Result<Output, TextModelFailure> {
         let number = asked.withLock { $0.append(user); return $0.count }
-        let kind = system != partSystem ? "final" : user.contains("Transcript, part ") ? "part" : "merge"
-        let schema = maxPoints.flatMap { try? AppleTextModel.notesSchema(maxPoints: $0, times: AppleTextModel.times(in: user, most: timeChoices)) }
+        let kind = system == partSystem ? "part" : user.contains("part by part") ? "final" : "merge"
+        let schema = maxPoints.flatMap { try? AppleTextModel.notesSchema(maxPoints: $0, times: AppleTextModel.times(in: user, most: timeChoices), groups: groups) }
         let counts = await operations.count(system, user, schema)
         failure.value = ""
         let begun = ContinuousClock.now

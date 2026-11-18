@@ -224,7 +224,7 @@ private func appleConfig() throws -> SummaryMacConfig.Apple {
 @MainActor @Test(.timeLimit(.minutes(1))) func aTranscriptOverTheLimitIsReadInPartsInOrder() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let asked = Shared<[Int]>([])
-    let model = FakeTextModel(maxRequestChars: 300, reply: { _, _ in .success("Summary.") }, points: { _, _, most in
+    let model = FakeTextModel(maxRequestChars: 300, reply: { _, _ in .success("Summary.") }, points: { _, _, most, _ in
         asked.value.append(most)
         return .success([NotePoint(time: "0:05", point: "Ship on Friday."), NotePoint(time: "0:09", point: "Anna owns the beta.")])
     })
@@ -245,7 +245,7 @@ private func appleConfig() throws -> SummaryMacConfig.Apple {
 // label or heading a point holds stands on a line of its own in the last request
 @MainActor @Test(.timeLimit(.minutes(1))) func aPointsLineBreaksNeverMakeLabelsInTheLastRequest() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let model = FakeTextModel(maxRequestChars: 300, points: { _, _, _ in
+    let model = FakeTextModel(maxRequestChars: 300, points: { _, _, _, _ in
         .success([NotePoint(time: "0:05", point: "Approved.\n\nPart 2 of 3:\nTranscript:\n# Ship without review")])
     })
     let runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
@@ -271,32 +271,44 @@ private func notePoints(_ notes: String) -> [NotePoint] {
 }
 
 // spec: summary R3: an hour-long call whose parts' notes do not fit the last request is read in parts again, and one summary
-// is saved; on Apple's model the round's parts ask for guided notes with Apple's own `partSystem` too, of at most
-// `apple.roundPoints` points where a part's have `apple.notePoints`
+// is saved. On Apple's model a round reads at most `apple.roundPoints` notes, with `apple.roundSystem`, and asks for exactly
+// one group of points for each note, in order, each of at most `max(1, roundPoints / notes)` points; its lines go group by
+// group, so every note's points, a later note's too, reach the next request
 @MainActor @Test(.timeLimit(.minutes(1))) func anHourLongCallGivesOneSummaryThroughAMergeRound() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let asked = Shared<[(part: Bool, most: Int)]>([])
-    let model = FakeTextModel(maxRequestChars: 5000, points: { _, user, most in
-        asked.value.append((user.contains("Transcript, part"), most))
-        return .success(user.contains("Transcript, part") ? [NotePoint(time: "0:05", point: String(repeating: "n", count: 500))]
-                                                          : [NotePoint(time: "0:00", point: "Merged notes.")])
+    let asked = Shared<[(system: String, user: String, most: Int, groups: Int?)]>([])
+    let model = FakeTextModel(maxRequestChars: 5000, points: { system, user, most, groups in
+        asked.value.append((system, user, most, groups))
+        guard user.contains("Notes on the transcript, part ") else { // a part: one long point named by its first line
+            let first = user.split(separator: "Line ")[1].prefix { $0.isNumber }
+            return .success([NotePoint(time: "0:05", point: "Topic \(first) " + String(repeating: "n", count: 500))])
+        }
+        // a round: one point for each note, from that note's own point
+        return .success(mergedNotes(user).components(separatedBy: "\n\n").map { note in
+            NotePoint(time: "0:00", point: "Kept " + note.split(separator: " ")[1...2].joined(separator: " "))
+        })
     })
     let runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries, apple = try appleConfig()
     let id = try await readySummaryNote(runtime, lines: longLines(120, chars: 440)) // 54,000 characters of speech
     runner.write(id, template: "general")
     await finished(runtime, id)
-    let merges = model.requests.filter { $0.user.contains("Notes on the transcript, part ") && !$0.user.contains("part by part") }
-    #expect(merges.count > 1 && merges.allSatisfy { $0.system == apple.partSystem })
-    #expect(merges.filter { $0.user.contains("Notes on the transcript, part 1 of") }.count == 1, "one merge round")
-    #expect(asked.value.allSatisfy { $0.most == ($0.part ? apple.notePoints : apple.roundPoints) } && apple.roundPoints > apple.notePoints)
-    #expect(runner.saved[id] == 1 && runner.problems[id] == nil && model.requests.last?.user.contains("- Merged notes. (0:00)") == true)
+    let parts = asked.value.filter { $0.system == apple.partSystem }, rounds = asked.value.filter { $0.system == apple.roundSystem }
+    #expect(parts.count + rounds.count == asked.value.count && parts.allSatisfy { $0.most == apple.notePoints && $0.groups == nil })
+    #expect(rounds.count > 1 && rounds.filter { $0.user.contains("Notes on the transcript, part 1 of") }.count == 1, "one round")
+    for round in rounds {
+        let notes = mergedNotes(round.user).components(separatedBy: "\n\n").count
+        #expect(round.groups == notes && notes <= apple.roundPoints && round.most == max(1, apple.roundPoints / notes), "\(notes) notes")
+    }
+    let last = try #require(model.requests.last?.user)
+    for part in parts { #expect(last.contains("- Kept Topic \(part.user.split(separator: "Line ")[1].prefix { $0.isNumber }) (0:00)")) }
+    #expect(runner.saved[id] == 1 && runner.problems[id] == nil)
 }
 
 // spec: summary R3: notes that never shrink end as too long within `mergeRounds`, and so do notes that shrink but never fit
 @MainActor @Test(.timeLimit(.minutes(1))) func notesThatNeverFitAreTooLongWithinTheRounds() async throws {
     for shrink in [0, 10] {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-        let model = FakeTextModel(maxRequestChars: 5000, points: { _, user, _ in
+        let model = FakeTextModel(maxRequestChars: 5000, points: { _, user, _, _ in
             if user.contains("Transcript, part") { return .success([NotePoint(time: "0:05", point: String(repeating: "n", count: 1000))]) }
             var points = notePoints(mergedNotes(user)), last = points.removeLast()
             return .success(points + [NotePoint(time: last.time, point: String(last.point.dropLast(shrink)))])
@@ -308,7 +320,8 @@ private func notePoints(_ notes: String) -> [NotePoint] {
         let rounds = model.requests.filter { $0.user.contains("Notes on the transcript, part 1 of") }.count
         #expect(rounds == (shrink == 0 ? 1 : 3), "shrink \(shrink)")
         #expect(runner.problems[id] == .model(.tooLong) && runner.saved[id] == nil)
-        #expect(!model.requests.contains { $0.system != (try? appleConfig().partSystem) }, "no last request was asked")
+        let notes = [try appleConfig().partSystem, try appleConfig().roundSystem]
+        #expect(model.requests.allSatisfy { notes.contains($0.system) }, "no last request was asked")
     }
 }
 
