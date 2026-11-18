@@ -123,7 +123,8 @@ import Observation
     /// invalidated, so it never brings the note back.
     func noteRemoved(_ id: String) { publish(.removed(id)) }
     /// One changed note, from the recording controller or the transcription: its row is replaced in place, so a level
-    /// tick or a live line never lists the folder. A changed start time re-sorts; a new id goes to the front (note R7).
+    /// tick or a live line never lists the folder. A changed start time re-sorts; a new id takes its place by its start, as
+    /// the next listing has it (note R7), which for a recording or a draft is the front.
     func noteChanged(_ note: StoredNote) { publish(.changed(note)) }
     func audioKeptChanged(_ id: String, _ kept: Bool) { publish(.audio(id, kept)) }
     /// A title, a line's words or a speaker's name the user changed, after the note's own publication: a search that is
@@ -154,7 +155,8 @@ import Observation
                 loadToken = UUID(); selected = note; loadFailed = nil; didSelect(note)
             }
             guard let index = rows.firstIndex(where: { $0.id == note.header.id }) else {
-                rows.insert(ListedNote(header: note.header, audioKept: false), at: 0); return true
+                let at = rows.firstIndex { NoteStore.listedFirst(note.header, $0.header) } ?? rows.count
+                rows.insert(ListedNote(header: note.header, audioKept: false), at: at); return true
             }
             let previous = rows[index].header
             guard previous != note.header else { return false }

@@ -5,9 +5,6 @@
   "calendar": [
     "mac"
   ],
-  "import": [
-    "mac"
-  ],
   "mac-capture": [
     "windows"
   ],
@@ -33,9 +30,6 @@
     "mac"
   ],
   "summary": [
-    "mac"
-  ],
-  "vocabulary": [
     "mac"
   ]
 }

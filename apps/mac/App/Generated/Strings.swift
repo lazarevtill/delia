@@ -1891,6 +1891,76 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func notesImport() -> String {
+        let en = "Import audio or video…"
+        let ru = "Импортировать аудио или видео…"
+        let es = "Importar audio o video…"
+        return pick(en, ru, es)
+    }
+
+    static func notesImportHint() -> String {
+        let en = "Or drop a file on this window."
+        let ru = "Или перетащите файл в это окно."
+        let es = "O suelta un archivo en esta ventana."
+        return pick(en, ru, es)
+    }
+
+    static func notesImporting(_ a0: String) -> String {
+        let en = "Importing {0}…"
+        let ru = "Импорт: {0}…"
+        let es = "Importando {0}…"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func notesImportWaiting(_ a0: String) -> String {
+        let en = "{0} more waiting."
+        let ru = "Ещё в очереди: {0}."
+        let es = "{0} más en espera."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func importDialogTitle() -> String {
+        let en = "Import audio or video"
+        let ru = "Импорт аудио или видео"
+        let es = "Importar audio o video"
+        return pick(en, ru, es)
+    }
+
+    static func importErrorNoAudio(_ a0: String) -> String {
+        let en = "{0} has no sound to transcribe."
+        let ru = "В файле {0} нет звука для расшифровки."
+        let es = "{0} no tiene sonido para transcribir."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func importErrorProtected(_ a0: String) -> String {
+        let en = "{0} is protected, so its sound can't be read."
+        let ru = "Файл {0} защищён, поэтому его звук не прочитать."
+        let es = "{0} está protegido, así que no se puede leer su sonido."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func importUnreadable(_ a0: String) -> String {
+        let en = "Delia couldn't read the sound in {0}."
+        let ru = "Delia не удалось прочитать звук в файле {0}."
+        let es = "Delia no pudo leer el sonido de {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func importErrorDisk(_ a0: String) -> String {
+        let en = "There isn't enough free space to import {0}."
+        let ru = "Недостаточно свободного места, чтобы импортировать {0}."
+        let es = "No hay suficiente espacio libre para importar {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func importNotSaved(_ a0: String) -> String {
+        let en = "Delia couldn't save {0} as a note; try again."
+        let ru = "Delia не удалось сохранить {0} как заметку; попробуйте ещё раз."
+        let es = "Delia no pudo guardar {0} como nota; inténtalo de nuevo."
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func collectionsErrorName() -> String {
         let en = "Name the collection."
         let ru = "Дайте коллекции название."
@@ -2077,6 +2147,104 @@ enum S {
         let en = "Any"
         let ru = "Любая"
         let es = "Cualquiera"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVocabulary() -> String {
+        let en = "Vocabulary"
+        let ru = "Словарь"
+        let es = "Vocabulario"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVocabularyHint() -> String {
+        let en = "Delia writes these names and terms your way in every call it transcribes from now on, and in a call you transcribe again."
+        let ru = "Delia пишет эти имена и термины по-вашему в каждом звонке, который расшифрует с этого момента, и в звонке, который вы расшифруете заново."
+        let es = "Delia escribe estos nombres y términos a tu manera en cada llamada que transcriba desde ahora y en la que vuelvas a transcribir."
+        return pick(en, ru, es)
+    }
+
+    static func settingsVocabularyHeard() -> String {
+        let en = "Heard as"
+        let ru = "Слышится как"
+        let es = "Se oye como"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVocabularyWritten() -> String {
+        let en = "Write as"
+        let ru = "Писать как"
+        let es = "Escribir como"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVocabularyAdd() -> String {
+        let en = "Add word"
+        let ru = "Добавить слово"
+        let es = "Añadir palabra"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVocabularyRemove() -> String {
+        let en = "Remove"
+        let ru = "Удалить"
+        let es = "Quitar"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVocabularySave() -> String {
+        let en = "Save vocabulary"
+        let ru = "Сохранить словарь"
+        let es = "Guardar vocabulario"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVocabularySaved() -> String {
+        let en = "Saved."
+        let ru = "Сохранено."
+        let es = "Guardado."
+        return pick(en, ru, es)
+    }
+
+    static func vocabularyErrorBlank() -> String {
+        let en = "Each word needs both how it is heard and how to write it."
+        let ru = "Для каждого слова нужно указать, как оно слышится и как его писать."
+        let es = "Cada palabra necesita cómo se oye y cómo escribirla."
+        return pick(en, ru, es)
+    }
+
+    static func vocabularyErrorLong(_ a0: String) -> String {
+        let en = "A word or phrase can be at most {0} characters."
+        let ru = "Слово или фраза — не длиннее {0} символов."
+        let es = "Una palabra o frase puede tener como máximo {0} caracteres."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func vocabularyErrorTwice() -> String {
+        let en = "The same word is heard twice; keep one."
+        let ru = "Одно и то же слово указано дважды; оставьте одно."
+        let es = "La misma palabra aparece dos veces; deja una."
+        return pick(en, ru, es)
+    }
+
+    static func vocabularyErrorFull(_ a0: String) -> String {
+        let en = "The vocabulary can have at most {0} words."
+        let ru = "В словаре может быть не больше {0} слов."
+        let es = "El vocabulario puede tener como máximo {0} palabras."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func vocabularyErrorNewer() -> String {
+        let en = "A newer version of Delia saved the vocabulary, so this one leaves it as it is."
+        let ru = "Словарь сохранила более новая версия Delia, поэтому эта его не меняет."
+        let es = "Una versión más reciente de Delia guardó el vocabulario, así que esta lo deja como está."
+        return pick(en, ru, es)
+    }
+
+    static func vocabularyNotSaved() -> String {
+        let en = "Delia couldn't read or save your words, so nothing changed; try again."
+        let ru = "Delia не удалось прочитать или сохранить ваши слова, поэтому ничего не изменилось; попробуйте ещё раз."
+        let es = "Delia no pudo leer ni guardar tus palabras, así que no cambió nada; inténtalo de nuevo."
         return pick(en, ru, es)
     }
 

@@ -8,7 +8,7 @@ import DeliaNotes
 @testable import DeliaSpeech
 import DeliaStore
 /// A cancelled waiter goes on, so a test's time limit ends a deadlock instead of hanging the check.
-private actor IntegrationSignal {
+actor IntegrationSignal {
     private var released=false,waiters:[UUID:CheckedContinuation<Void,Never>]=[:]
     func wait() async {
         let id=UUID()
@@ -69,8 +69,8 @@ private struct Hello:SpeechEngine {
     func decode(_ audio:[Float],at offset:Double) async->[TimedWord]? {[TimedWord(text:"hello",start:offset,end:offset+0.2)]}
 }
 /// A coordinator over `store` whose engine loads only through `pool`, its download held by `download`; `transcribed`
-/// opens when a note is saved ready.
-@MainActor private func transcription(_ store:NoteStore,_ pool:DecoderPool,transcribed:IntegrationSignal,
+/// opens when a note is saved ready. The import tests use it too.
+@MainActor func transcription(_ store:NoteStore,_ pool:DecoderPool,transcribed:IntegrationSignal,
     download:@escaping ModelWorkQueue.Action={_ in})->TranscriptionCoordinator {
     let transcript=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWithinSeconds:2,echoMarginSeconds:1.5,echoMarginOneWordSeconds:0.8,echoShare:0.6)
     let live=LiveParameters(intervalMs:250,maximumSeconds:6,minimumWindowSeconds:4,maximumLatencySeconds:6,pauseSeconds:0.4,minimumProgressSeconds:0.25,

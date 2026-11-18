@@ -41,6 +41,8 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'apps/mac/App/NoteMarks.swift', 'apps/mac/App/Pages/HighlightsView.swift', 'apps/mac/AppTests/MarksTests.swift',
                      'apps/mac/App/NoteCollections.swift', 'apps/mac/App/Pages/CollectionsSettings.swift', 'apps/mac/AppTests/CollectionsTests.swift',
                      'apps/mac/App/NotePlayer.swift', 'apps/mac/App/Pages/PlayerBar.swift', 'apps/mac/AppTests/PlaybackTests.swift',
+                     'apps/mac/App/Vocabulary.swift', 'apps/mac/AppTests/VocabularySettingsTests.swift',
+                     'apps/mac/App/Import.swift', 'apps/mac/AppTests/ImportTests.swift',
                      'apps/mac/AppTests/TranscriptViewRenderTests.swift',
                      # The notch island, with the mascot's view it shows.
                      'apps/mac/App/Mascot/MascotView.swift', 'apps/mac/App/Island/IslandPanel.swift',
@@ -57,7 +59,8 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'shared/config/setup.json', 'shared/config/model-steps-mac.json', 'shared/config/transcription-mac.json',
                      'shared/config/speech.json', 'shared/config/models-mac.json', 'shared/config/net.json', 'shared/config/storage.json',
                      'shared/config/mac-capture-checks.json', 'shared/config/shortcuts.json', 'shared/config/retention.json', 'shared/config/notes.json', 'shared/config/webhook.json', 'shared/config/plain-language.json',
-                     'shared/config/fillers.json', 'shared/config/insights.json', 'shared/config/playback.json', 'shared/config/marks.json', 'shared/config/collections.json',
+                     'shared/config/fillers.json', 'shared/config/insights.json', 'shared/config/playback.json', 'shared/config/vocabulary.json',
+                     'shared/config/import.json', 'shared/config/marks.json', 'shared/config/collections.json',
                      'shared/brand/mascot/delia-base.svg', 'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg']:
         (package / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo / relative, package / relative)
