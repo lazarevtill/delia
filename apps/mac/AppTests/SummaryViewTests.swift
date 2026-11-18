@@ -31,12 +31,12 @@ private func writer() -> FakeTextModel {
 
 /// SummaryView for note `id` as it is saved, in a window of the test process `height` tall, off screen, once its file is read.
 /// Its answers are a lazy stack: a row below the window is not built.
-@MainActor private func page(_ runtime: AppRuntime, _ id: String, height: CGFloat = 900) async throws -> NSWindow {
+@MainActor private func page(_ runtime: AppRuntime, _ id: String, height: CGFloat = 900, strong: Bool? = nil) async throws -> NSWindow {
     let note = try await runtime.recording.store.load(id)
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: height), styleMask: [.titled], backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    window.contentView = NSHostingView(rootView: SummaryView(runtime: runtime, note: note, roomy: true).padding()
+    window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: .aqua)
+    window.contentView = NSHostingView(rootView: SummaryView(runtime: runtime, note: note, roomy: true, increasedContrast: strong).padding()
         .frame(width: 640, height: height - 20, alignment: .topLeading))
     window.setFrameOrigin(NSPoint(x: -4000, y: 0))
     window.orderFrontRegardless() // a window of the test process, off screen; no input
@@ -45,6 +45,15 @@ private func writer() -> FakeTextModel {
     return window
 }
 @MainActor private func shows(_ window: NSWindow, _ text: String) -> Bool { UIRunCheckRules.shows(accessibilityNodes(window), text) }
+/// The screen frames of the window's accessibility nodes that `match` takes.
+@MainActor private func accessibilityFrames(_ window: NSWindow, _ match: (AccessibilityNode) -> Bool) -> [CGRect] {
+    var frames: [CGRect] = []
+    _ = accessibilityNodes(window, stop: { node, object in
+        if match(node), let frame = object.value(forKey: "accessibilityFrame") as? NSValue { frames.append(frame.rectValue) }
+        return false
+    })
+    return frames
+}
 /// The window's nodes of `role`, the system's scroll bars' own parts aside.
 @MainActor private func nodes(_ window: NSWindow, role: String) -> [AccessibilityNode] {
     accessibilityNodes(window, descend: { $0.role != "AXScrollBar" }).filter { $0.role == role }
@@ -558,6 +567,32 @@ extension FocusedPageTests {
         #expect(pressAccessibilityElement(window, label: "Book the venue (0:01)"))
         try await waitUntil { runtime.summaries.saved[id] == 2 && nodes(window, role: "AXCheckBox").first?.value == "1" }
         #expect(!shows(window, S.summaryCopied()) && shows(window, S.summaryCopy()))
+    }
+
+    // spec: summary R16: under Increase Contrast the answers' card keeps its outline, drawn once around the answers: its left
+    // edge, down the length of the answers in view, is the text's colour, and without it the card's own
+    @Test(.timeLimit(.minutes(1))) func theAnswersCardIsOutlinedUnderIncreaseContrast() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir, model: writer()), id = try await readySummaryNote(runtime, lines: ["We ship on Friday.", "I book it."])
+        func edge(_ strong: Bool) async throws -> (dark: Int, rows: Int) {
+            let window = try await page(runtime, id, strong: strong); defer { window.close() }
+            if runtime.summaries.saved[id] == nil { try await write(runtime, window, id) } else { try await waitUntil { shows(window, S.summaryRewrite()) } }
+            for _ in 0..<10 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
+            let scroll = try #require(accessibilityFrames(window) { $0.role == "AXScrollArea" }.first)
+            let inWindow = window.convertFromScreen(scroll), view = try #require(window.contentView)
+            let image = try #require(NSBitmapImageRep(data: try windowImage(window))), scale = CGFloat(image.pixelsWide) / view.bounds.width
+            // One column half a point inside the card's left edge, from a little under its top to a little above its bottom.
+            let x = Int((inWindow.minX + 0.5) * scale)
+            let rows = Array(Int((view.bounds.height - inWindow.maxY + 12) * scale)..<Int((view.bounds.height - inWindow.minY - 12) * scale))
+            let dark = rows.filter { row in
+                guard let colour = image.colorAt(x: x, y: row)?.usingColorSpace(.sRGB) else { return false }
+                return colour.alphaComponent > 0.5 && colour.redComponent < 0.6 // drawn, and dark: not the window's clear
+            }.count
+            return (dark, rows.count)
+        }
+        let plain = try await edge(false), strong = try await edge(true)
+        #expect(plain.dark == 0, "no outline without Increase Contrast: \(plain)")
+        #expect(strong.rows > 50 && strong.dark > strong.rows * 3 / 4, "an outline down the card's edge: \(strong)")
     }
 
     // spec: summary R16 R21: every control of Summary has a label VoiceOver reads

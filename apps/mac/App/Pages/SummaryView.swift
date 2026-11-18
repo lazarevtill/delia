@@ -27,6 +27,8 @@ struct SummaryView: View {
     let note: StoredNote
     /// Summary has its own side of the column: the answers scroll under the heading and Write summary, which stay.
     let roomy: Bool
+    /// A test sets Increase Contrast through this, as it cannot set the system's; the app reads the system's.
+    var increasedContrast: Bool? = nil
     /// R16: the template the user chose, and the saved summary's time when they chose it; nil follows the start.
     @State private var picked: (id: String, at: Int64?)?
     /// R18: a refused tick, said beside the answer it was for, by its slot.
@@ -39,6 +41,7 @@ struct SummaryView: View {
     @Environment(\.openSettings) private var openSettings
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    private var strong: Bool { increasedContrast ?? (contrast == .increased) }
 
     var body: some View {
         let id = note.header.id, runner = runtime.summaries
@@ -53,9 +56,14 @@ struct SummaryView: View {
             }
             // The one scroll of this side: the answers, under Write summary, which stays in view.
             if roomy, let file {
+                let mode = runtime.mascot.colours.mode(scheme)
                 ScrollViewReader { proxy in
                     ScrollView { answers(file, running: run != nil).frame(maxWidth: .infinity, alignment: .leading) }
                         .scrollBounceBehavior(.basedOnSize)
+                        // The answers' one card, drawn once around them on the note's surface, outlined under Increase Contrast.
+                        .background(hexColor(mode.surface), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay { if strong { RoundedRectangle(cornerRadius: 8).strokeBorder(hexColor(mode.text), lineWidth: 1) } }
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
                         // A follow-up asked for comes into view once it is written, with no animation.
                         .onChange(of: asked.flatMap { kind in file.followUps[kind].map { "\(kind) \($0.createdMs)" } }) { _, written in
                             if written != nil, let kind = asked { proxy.scrollTo(kind, anchor: .top) }
@@ -123,7 +131,7 @@ struct SummaryView: View {
         }
         .padding(12)
         .background(hexColor(mode.surface), in: RoundedRectangle(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).stroke(contrast == .increased ? hexColor(mode.text) : .secondary.opacity(0.25)) }
+        .overlay { RoundedRectangle(cornerRadius: 10).stroke(strong ? hexColor(mode.text) : .secondary.opacity(0.25)) }
         .accessibilityElement(children: .contain)
     }
 
@@ -140,18 +148,17 @@ struct SummaryView: View {
                         Button(followUpName(kind)) { if runtime.summaries.followUp(id, kind) == nil { asked = kind } }.disabled(running)
                     }
                 }
-                .padding(.vertical, 12)
+                .padding(.horizontal, 12).padding(.bottom, 12)
             }
             ForEach(kinds, id: \.self) { kind in
                 if let saved = file.followUps[kind] {
+                    Divider().padding(.horizontal, 12) // one card, an answer after another
                     answer(saved, slot: .followUp(kind), key: kind, title: followUpName(kind))
-                    Color.clear.frame(height: 12)
                 }
             }
         }
-        .padding(.bottom, 4)
     }
-    /// One answer on the note's surface: its title, its rows, Copy, and for the email Open in mail app; a refused tick under
+    /// One answer in the answers' card: its title, its rows, Copy, and for the email Open in mail app; a refused tick under
     /// it. What Copy and Open in mail app said holds for the text they took, and goes once the answer is written again or
     /// ticked.
     @ViewBuilder private func answer(_ saved: SummaryAnswer, slot: SummarySlot, key: String, title: String?) -> some View {
@@ -159,7 +166,7 @@ struct SummaryView: View {
         Group {
             if let title { Text(title).font(.subheadline.bold()).accessibilityAddTraits(.isHeader).id(key) } else { Color.clear.frame(height: 0) }
         }
-        .padding(.top, 12).card(.top, runtime.mascot.colours.mode(scheme))
+        .padding(.top, 12).padding(.horizontal, 12).frame(maxWidth: .infinity, alignment: .leading)
         ForEach(runtime.noteSummary.rows(saved.text)) { row in
             AnswerRowView(row: row, tick: { task, checked in
                 refusals[key] = nil
@@ -170,7 +177,7 @@ struct SummaryView: View {
                     }
                 }
             }, time: lines.isEmpty ? nil : { ms in if let line = lineForTime(ms, shown: lines) { showLine(line, of: id, shown: lines, runtime: runtime) } })
-            .padding(.vertical, 3).card(.middle, runtime.mascot.colours.mode(scheme))
+            .padding(.vertical, 3).padding(.horizontal, 12)
         }
         VStack(alignment: .leading, spacing: 8) {
             if let refusal = refusals[key] { Text(refusal).font(.caption).fixedSize(horizontal: false, vertical: true) }
@@ -182,7 +189,7 @@ struct SummaryView: View {
             }
             if key == "email", mailLong == saved.text { Text(S.summaryOpenMailLong()).font(.caption).fixedSize(horizontal: false, vertical: true) }
         }
-        .padding(.top, 8).padding(.bottom, 12).card(.bottom, runtime.mascot.colours.mode(scheme))
+        .padding(.top, 8).padding(.bottom, 12).padding(.horizontal, 12)
     }
     /// R21: the email as a draft in the mail app, with no recipient until the Mac reads a call's people; a text too long for a
     /// mail link goes on the pasteboard whole, and the page says so. Only a `mailto:` link within the limit is opened.
@@ -233,17 +240,5 @@ func followUpName(_ id: String) -> String {
     case "actions": S.summaryFollowUpActions()
     case "email": S.summaryFollowUpEmail()
     default: id
-    }
-}
-
-/// Where a row stands in an answer's card on the note's surface: its first, one between, or its last.
-enum CardPlace { case top, middle, bottom }
-extension View {
-    /// The answer's card drawn row by row, so a lazy stack can hold its rows: rounded at its top and its bottom only.
-    func card(_ place: CardPlace, _ mode: BrandColours.Mode) -> some View {
-        let top: CGFloat = place == .top ? 8 : 0, bottom: CGFloat = place == .bottom ? 8 : 0
-        return padding(.horizontal, 12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(hexColor(mode.surface), in: UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
-                                                                        bottomTrailingRadius: bottom, topTrailingRadius: top))
     }
 }
