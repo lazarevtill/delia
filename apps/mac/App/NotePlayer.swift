@@ -188,12 +188,16 @@ nonisolated func openTracks(_ urls: [URL]) throws -> [FileHandle] {
 
 /// R4: a clip's place the panel found free has a file in it by the time the clip is written.
 enum ClipError: Error { case exists }
+/// Renames a written clip into its place as `renamex_np` does, with its flags; 0 when done, else the error number.
+typealias ClipRename = @Sendable (String, String, UInt32) -> Int32
+let clipRename: ClipRename = { renamex_np($0, $1, $2) == 0 ? 0 : errno }
 
 /// R4: writes the mix of `tracks` over `span`, to the end of the longer track at most, as a WAV at `out`: mixed `part`
 /// samples at a time, so a long clip is never held whole, into a file beside it that then takes its place, so a write that
 /// fails leaves an earlier file there as it was. A place the panel found free (`replace` false) is taken only while it still
-/// is: a file that appeared there meanwhile, as another save's, is left as it was (`ClipError.exists`).
-nonisolated func writeClip(_ tracks: [FileHandle], span: ClipSpan, part: Int, replace: Bool, to out: URL) throws {
+/// is: a file that appeared there meanwhile, as another save's, is left as it was (`ClipError.exists`), also on a volume that
+/// cannot rename only into a free place, where the clip is copied into a file made there only if none is.
+nonisolated func writeClip(_ tracks: [FileHandle], span: ClipSpan, part: Int, replace: Bool, to out: URL, rename: ClipRename = clipRename) throws {
     // Each track's samples, to the end of its data whatever its header says.
     let lengths = try tracks.map { Int(max(0, Int64(try $0.seekToEnd()) - 44) / 2) }
     let range = clipRange(startMs: span.startMs, endMs: span.endMs, samples: lengths.max() ?? 0)
@@ -211,12 +215,28 @@ nonisolated func writeClip(_ tracks: [FileHandle], span: ClipSpan, part: Int, re
             offset += count
         }
         try file.synchronize()
-        guard renamex_np(temp.path, out.path, replace ? 0 : UInt32(RENAME_EXCL)) == 0 else {
-            let code = errno
-            throw code == EEXIST ? ClipError.exists : POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
-        }
+        let failed = rename(temp.path, out.path, replace ? 0 : UInt32(RENAME_EXCL))
+        if failed == ENOTSUP, !replace { try copyExclusively(temp, to: out); try? FileManager.default.removeItem(at: temp) }
+        else if failed != 0 { throw failed == EEXIST ? ClipError.exists : POSIXError(POSIXErrorCode(rawValue: failed) ?? .EIO) }
     } catch {
         try? FileManager.default.removeItem(at: temp)
+        throw error
+    }
+}
+
+/// R4: the written clip copied into a file made at `out` only if none is there; a copy that fails takes away only the file it made.
+private nonisolated func copyExclusively(_ temp: URL, to out: URL) throws {
+    let fd = Darwin.open(out.path, O_CREAT | O_EXCL | O_WRONLY, 0o644)
+    guard fd >= 0 else { let code = errno; throw code == EEXIST ? ClipError.exists : POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
+    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    do {
+        let source = try FileHandle(forReadingFrom: temp)
+        defer { try? source.close() }
+        while let chunk = try source.read(upToCount: 1 << 20), !chunk.isEmpty { try file.write(contentsOf: chunk) }
+        try file.synchronize()
+        try file.close()
+    } catch {
+        try? file.close(); try? FileManager.default.removeItem(at: out)
         throw error
     }
 }

@@ -178,3 +178,29 @@ final class FakeTransport: Transport {
     #expect(try readWav(out).samples.count == 32)
     #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() == ["clip.wav", "mic.wav"])
 }
+
+// spec: playback R4: where a volume cannot rename a clip into a free place only while it is still free, the clip is written into a
+// file made there only if none is, so a file that appeared meanwhile is still left as it was, and nothing is left beside it
+@MainActor @Test func aClipIsSavedWhereAnExclusiveRenameIsNotSupported() throws {
+    let (dir, urls) = try tracks(["mic.wav"])
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let out = dir.appending(path: "clip.wav"), unsupported: ClipRename = { from, to, flags in flags == 0 ? clipRename(from, to, flags) : ENOTSUP }
+    try writeClip(openTracks(urls), span: ClipSpan(startMs: 0, endMs: 1), part: 5, replace: false, to: out, rename: unsupported)
+    #expect(try readWav(out).header == wavHeader(16) && readWav(out).samples.count == 16)
+    #expect(throws: ClipError.exists) { try writeClip(openTracks(urls), span: ClipSpan(startMs: 0, endMs: 2), part: 5, replace: false, to: out, rename: unsupported) }
+    #expect(try readWav(out).samples.count == 16, "the file there as it was")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() == ["clip.wav", "mic.wav"])
+}
+
+// spec: playback R4: the save panel's answer is taken as it closes: a place it found free is a new file, and only a place it asked
+// about and the user confirmed replacing is replaced; a cancel is nothing
+@MainActor @Test func theSavePanelsAnswerIsTakenAsItCloses() throws {
+    let (dir, _) = try tracks([])
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let free = dir.appending(path: "new.wav"), taken = dir.appending(path: "old.wav")
+    try writeWav([1], to: taken)
+    #expect(clipPlace(.OK, free) == ClipPlace(url: free, replace: false))
+    #expect(clipPlace(.OK, taken) == ClipPlace(url: taken, replace: true))
+    #expect(clipPlace(.cancel, free) == nil && clipPlace(.OK, nil) == nil)
+}
+
