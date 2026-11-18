@@ -110,6 +110,27 @@ import Testing
         try await waitUntil { engines.chosen.id == "openai" && field(window, S.summaryBaseUrl()) == "https://api.openai.com/v1" }
     }
 
+    // spec: summary R13 recording R28: Check's click is a settings change Quit waits for at once, before the main actor runs
+    // anything else, until the address and AI shown are saved; Quit does not wait for the request after it
+    @Test(.timeLimit(.minutes(1))) func quitWaitsFromTheClickOfCheck() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine { _ in (200, "OK") }, runtime = try summaryRuntime(dir, engine: engine), engines = runtime.engines
+        await engines.choose("ollama")
+        let window = try await showSettings(runtime); defer { window.close() }
+        try await idle(runtime)
+        #expect(typeIntoField(window, label: S.summaryModelMac(), "llama3"))
+        try await idle(runtime)
+        engine.hold()
+        #expect(!quitMustWait(runtime))
+        #expect(pressAccessibilityElement(window, label: S.summaryCheck()))
+        #expect(quitMustWait(runtime), "from the click, before the main actor yields")
+        try await waitUntil { engine.sent.count == 1 }
+        #expect(!quitMustWait(runtime), "the engine's answer is no settings change")
+        #expect(runtime.appSettings.value.summaryEngines["ollama"]?.model == "llama3")
+        engine.release()
+        try await waitUntil { engines.answer == "OK" }
+    }
+
     // spec: summary R19 R20: Add template's fields and Save save what is typed; the default is chosen in its pop-up; Edit's Save
     // renames; Delete asks first, and its question's Delete removes the template and the default goes back to the first built in
     @Test(.timeLimit(.minutes(1))) func theTemplateControlsSaveWhatIsTyped() async throws {

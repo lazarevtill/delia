@@ -79,7 +79,7 @@ private final class Keychains: Sendable {
     try await runtime.appSettings.update { $0.summaryEngines["anthropic"] = EngineSetting(baseUrl: "https://elsewhere.example.com", model: "claude-opus-5-5") }
     runner.write(id, template: "general"); await runner.runs[id]?.value
     #expect(runner.problems[id] == .keyHost && engine.sent.isEmpty)
-    await runtime.engines.check("anthropic", base: "https://elsewhere.example.com", model: "claude-opus-5-5")
+    await runtime.engines.check("anthropic", base: "https://elsewhere.example.com", model: "claude-opus-5-5").value
     #expect(runtime.engines.message == S.summaryErrorKeyHostMac() && engine.sent.isEmpty)
 }
 
@@ -112,7 +112,7 @@ private final class Keychains: Sendable {
     await engines.choose("openai")
     #expect(await engines.saveKey("openai", "sk-4", base: "https://api.example.com/v1/", model: "gpt-5"))
     #expect(engines.chosen.endpoint == "https://api.example.com/v1/chat/completions")
-    await engines.check("openai", base: engines.chosen.base, model: engines.chosen.model)
+    await engines.check("openai", base: engines.chosen.base, model: engines.chosen.model).value
     #expect(engine.sent.map(\.url.absoluteString) == [engines.chosen.endpoint] && engines.answer == "OK")
     #expect(try shown(engines, "custom").endpoint.isEmpty, "no address, nowhere to send")
 }
@@ -124,18 +124,18 @@ private final class Keychains: Sendable {
     let answering = Shared(true)
     let engine = FakeEngine { _ in answering.value ? (200, "OK") : (401, "bad key sk-5") }, engines = try engines(dir, engine).engines
     await engines.choose("ollama")
-    await engines.check("ollama", base: engines.chosen.base, model: "llama3")
+    await engines.check("ollama", base: engines.chosen.base, model: "llama3").value
     let sent = try #require(engine.sent.last)
     let body = try #require(try JSONSerialization.jsonObject(with: sent.body) as? [String: Any])
     let check = engines.config.check
     #expect(body["messages"] as? [[String: String]] == [["role": "system", "content": check.system], ["role": "user", "content": check.user]])
     #expect(body["model"] as? String == "llama3" && engines.answer == "OK" && engines.message.isEmpty)
     answering.value = false
-    await engines.check("ollama", base: engines.chosen.base, model: "llama3")
+    await engines.check("ollama", base: engines.chosen.base, model: "llama3").value
     #expect(engines.answer == nil && engines.message == S.summaryErrorUnauthorized() && engines.detail == "bad key sk-5")
     // Apple's model answers on this Mac: nothing is sent.
     await engines.choose("apple")
-    await engines.check("apple", base: "", model: "")
+    await engines.check("apple", base: "", model: "").value
     #expect(engines.answer == "Summary." && engine.sent.count == 2)
 }
 
@@ -154,7 +154,7 @@ private final class Keychains: Sendable {
     let engine = FakeEngine { _ in (200, "OK sk-echo, and sk-echo again") }, runtime = try engines(dir, engine)
     #expect(await runtime.engines.saveKey("openai", "sk-echo", base: "https://api.openai.com/v1", model: "gpt-5"))
     await runtime.engines.choose("openai")
-    await runtime.engines.check("openai", base: "https://api.openai.com/v1", model: "gpt-5")
+    await runtime.engines.check("openai", base: "https://api.openai.com/v1", model: "gpt-5").value
     #expect(runtime.engines.answer == "OK ***, and *** again")
     let id = try await readySummaryNote(runtime)
     runtime.summaries.write(id, template: "general"); await runtime.summaries.runs[id]?.value
@@ -177,7 +177,7 @@ private final class Keychains: Sendable {
     let engine = FakeEngine(); runtime.engines.send = engine.send
     await runtime.engines.choose("ollama")
     engine.hold(); holding.value = true
-    let checking = Task { await runtime.engines.check("ollama", base: "http://localhost:11434/v1", model: "llama3") }
+    let checking = runtime.engines.check("ollama", base: "http://localhost:11434/v1", model: "llama3")
     try await waitUntil { held.value }
     #expect(quitMustWait(runtime), "the address and AI shown are being saved")
     holding.value = false; release.signal()

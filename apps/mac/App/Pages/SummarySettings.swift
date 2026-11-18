@@ -40,7 +40,7 @@ struct SummariesSection: View {
             }
             Button(S.summaryCheck()) {
                 let shown = fields(chosen)
-                Task { await engines.check(chosen.id, base: shown.base, model: shown.model) }
+                engines.check(chosen.id, base: shown.base, model: shown.model)
             }
             .disabled(engines.busy)
             if let answer = engines.answer {
