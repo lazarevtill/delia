@@ -1,4 +1,3 @@
-import DeliaCore
 import Foundation
 import Synchronization
 
@@ -42,8 +41,11 @@ struct NotePoint: Equatable, Sendable {
 }
 
 /// The notes Delia writes from the points, one line each, `- <point> (<time>)`, so each keeps one time (summary R3, R22).
+/// Every run of white space in a point or its time, line breaks included, is one space, so nothing a point holds, such
+/// as a label or a heading, stands on a line of its own in the last request.
 func noteText(_ points: [NotePoint]) -> String {
-    points.map { "- " + whiteSpaceTrimmed($0.point) + " (" + $0.time + ")" }.joined(separator: "\n")
+    func oneLine(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    return points.map { "- " + oneLine($0.point) + " (" + oneLine($0.time) + ")" }.joined(separator: "\n")
 }
 
 /// A model that writes on this Mac: Apple's (`AppleTextModel`), or `FakeTextModel` in tests and check launches.
