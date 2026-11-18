@@ -65,9 +65,9 @@ protocol TextModel: Sendable {
     /// text written so far.
     func answer(system: String, user: String) async -> Result<String, TextModelFailure>
     /// The notes of a part, guided to at most `maxPoints` points, each one sentence with one time, or of a round that reads
-    /// `groups` notes, guided to exactly that many groups of at most `maxPoints` points each, in order; failing as `answer`
-    /// does.
-    func notes(system: String, user: String, maxPoints: Int, groups: Int?) async -> Result<[NotePoint], TextModelFailure>
+    /// `notes`, guided to a group of at most `maxPoints` points for each note, in order, offering only that note's times;
+    /// failing as `answer` does.
+    func notes(system: String, user: String, maxPoints: Int, notes: [String]?) async -> Result<[NotePoint], TextModelFailure>
 }
 
 /// A model a test or a check launch drives: its state changes when told, and each request gets `reply`'s answer, or
@@ -82,12 +82,12 @@ final class FakeTextModel: TextModel {
     }
     private let box: Mutex<Box>
     private let reply: @Sendable (_ system: String, _ user: String) -> Result<String, TextModelFailure>
-    private let points: @Sendable (_ system: String, _ user: String, _ maxPoints: Int, _ groups: Int?) -> Result<[NotePoint], TextModelFailure>
+    private let points: @Sendable (_ system: String, _ user: String, _ maxPoints: Int, _ notes: [String]?) -> Result<[NotePoint], TextModelFailure>
     let maxRequestChars: Int
 
     init(state: TextModelState = .ready, maxRequestChars: Int = 5000,
          reply: @escaping @Sendable (_ system: String, _ user: String) -> Result<String, TextModelFailure> = { _, _ in .success("Summary.") },
-         points: @escaping @Sendable (_ system: String, _ user: String, _ maxPoints: Int, _ groups: Int?) -> Result<[NotePoint], TextModelFailure>
+         points: @escaping @Sendable (_ system: String, _ user: String, _ maxPoints: Int, _ notes: [String]?) -> Result<[NotePoint], TextModelFailure>
             = { _, _, _, _ in .success([NotePoint(time: "0:00", point: "Notes.")]) }) {
         box = Mutex(Box(state: state))
         self.maxRequestChars = maxRequestChars
@@ -131,8 +131,8 @@ final class FakeTextModel: TextModel {
     func answer(system: String, user: String) async -> Result<String, TextModelFailure> {
         await asked(system, user) ? .failure(.failed) : reply(system, user)
     }
-    func notes(system: String, user: String, maxPoints: Int, groups: Int?) async -> Result<[NotePoint], TextModelFailure> {
-        await asked(system, user) ? .failure(.failed) : points(system, user, maxPoints, groups)
+    func notes(system: String, user: String, maxPoints: Int, notes: [String]?) async -> Result<[NotePoint], TextModelFailure> {
+        await asked(system, user) ? .failure(.failed) : points(system, user, maxPoints, notes)
     }
     /// Records a request and waits while it is held; true when its task was cancelled, as Apple's model stops then.
     private func asked(_ system: String, _ user: String) async -> Bool {

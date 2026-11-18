@@ -171,9 +171,8 @@ enum RunPhase: Equatable { case waiting(TextModelState), writing(part: Int, of: 
             let requests = mergeRequests(title: note.title, parts: groups, prompt: roundPrompt, label: mac.labels.notesPart)
             var merged: [String] = []
             for (index, request) in requests.enumerated() {
-                let read = groups[index].count
                 switch await answer(id, token, request, snapshot, key, part: index + 1, of: requests.count,
-                                    points: (max(1, mac.apple.roundPoints / read), read)) {
+                                    points: (max(1, mac.apple.roundPoints / groups[index].count), groups[index])) {
                 case .success(let written): merged.append(written)
                 case .failure(let problem): return .failure(problem)
                 }
@@ -187,16 +186,16 @@ enum RunPhase: Equatable { case waiting(TextModelState), writing(part: Int, of: 
 
     /// One request, after Apple's model is ready; a model that turned off or went to get ready while it wrote is waited for
     /// again (ruling 9). A part's or a round's notes from Apple's model are its guided notes of at most `points.most`
-    /// points, a group of them for each of a round's `points.groups` notes, one line a point.
+    /// points, a group of them for each of the `points.notes` a round reads, one line a point.
     private func answer(_ id: String, _ token: UUID, _ request: EngineRequest, _ snapshot: EngineSnapshot, _ key: String?,
-                        part: Int, of count: Int, points: (most: Int, groups: Int?)? = nil) async -> Result<String, SummaryProblem> {
+                        part: Int, of count: Int, points: (most: Int, notes: [String]?)? = nil) async -> Result<String, SummaryProblem> {
         while true {
             if case .apple(let model) = snapshot, let problem = await ready(id, token, model) { return .failure(problem) }
             guard !Task.isCancelled else { return .failure(.model(.failed)) } // dropped: a cancelled run saves nothing
             phase(id, token, .writing(part: part, of: count))
             let result: Result<String, SummaryProblem>
             if let points, case .apple(let model) = snapshot {
-                result = await model.notes(system: request.system, user: request.user, maxPoints: points.most, groups: points.groups)
+                result = await model.notes(system: request.system, user: request.user, maxPoints: points.most, notes: points.notes)
                     .map(noteText).mapError { .model($0) }
             } else {
                 result = await ask(request, snapshot, key: key, config: config, limits: engines.limits, send: send)

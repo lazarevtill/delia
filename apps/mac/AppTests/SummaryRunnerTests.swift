@@ -272,13 +272,14 @@ private func notePoints(_ notes: String) -> [NotePoint] {
 
 // spec: summary R3: an hour-long call whose parts' notes do not fit the last request is read in parts again, and one summary
 // is saved. On Apple's model a round reads at most `apple.roundPoints` notes, with `apple.roundSystem`, and asks for exactly
-// one group of points for each note, in order, each of at most `max(1, roundPoints / notes)` points; its lines go group by
-// group, so every note's points, a later note's too, reach the next request
+// one group of points for each note, in order, given that note to offer its own times, each of at most
+// `max(1, roundPoints / notes)` points; its lines go group by group, so every note's points, a later note's too, reach the
+// next request
 @MainActor @Test(.timeLimit(.minutes(1))) func anHourLongCallGivesOneSummaryThroughAMergeRound() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let asked = Shared<[(system: String, user: String, most: Int, groups: Int?)]>([])
-    let model = FakeTextModel(maxRequestChars: 5000, points: { system, user, most, groups in
-        asked.value.append((system, user, most, groups))
+    let asked = Shared<[(system: String, user: String, most: Int, notes: [String]?)]>([])
+    let model = FakeTextModel(maxRequestChars: 5000, points: { system, user, most, notes in
+        asked.value.append((system, user, most, notes))
         guard user.contains("Notes on the transcript, part ") else { // a part: one long point named by its first line
             let first = user.split(separator: "Line ")[1].prefix { $0.isNumber }
             return .success([NotePoint(time: "0:05", point: "Topic \(first) " + String(repeating: "n", count: 500))])
@@ -293,11 +294,11 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     runner.write(id, template: "general")
     await finished(runtime, id)
     let parts = asked.value.filter { $0.system == apple.partSystem }, rounds = asked.value.filter { $0.system == apple.roundSystem }
-    #expect(parts.count + rounds.count == asked.value.count && parts.allSatisfy { $0.most == apple.notePoints && $0.groups == nil })
+    #expect(parts.count + rounds.count == asked.value.count && parts.allSatisfy { $0.most == apple.notePoints && $0.notes == nil })
     #expect(rounds.count > 1 && rounds.filter { $0.user.contains("Notes on the transcript, part 1 of") }.count == 1, "one round")
     for round in rounds {
-        let notes = mergedNotes(round.user).components(separatedBy: "\n\n").count
-        #expect(round.groups == notes && notes <= apple.roundPoints && round.most == max(1, apple.roundPoints / notes), "\(notes) notes")
+        let notes = mergedNotes(round.user).components(separatedBy: "\n\n")
+        #expect(round.notes == notes && notes.count <= apple.roundPoints && round.most == max(1, apple.roundPoints / notes.count), "\(notes.count) notes")
     }
     let last = try #require(model.requests.last?.user)
     for part in parts { #expect(last.contains("- Kept Topic \(part.user.split(separator: "Line ")[1].prefix { $0.isNumber }) (0:00)")) }
