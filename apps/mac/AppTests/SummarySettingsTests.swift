@@ -28,8 +28,8 @@ import Testing
         try await Task.sleep(for: .milliseconds(10))
     }
 }
-/// What "Written by" does with a choice: a pop-up's menu cannot be opened in a process without AppKit's menu tracking, so its
-/// selection is given as the pop-up gives it.
+/// What "Written by" does with a choice, given as the pop-up gives it: in the test host a menu that has tracked makes the host's
+/// main run loop return, which ends the process, so the real pop-ups are chosen in the UI check, where the app runs its own loop.
 @MainActor private func pick(_ runtime: AppRuntime, _ id: String) { runtime.settingsWork.run { await runtime.engines.choose(id) } }
 @MainActor private func shows(_ window: NSWindow, _ text: String) -> Bool { UIRunCheckRules.shows(accessibilityNodes(window), text) }
 /// The value of the text field labelled `label`, nil when there is none.
@@ -91,6 +91,7 @@ import Testing
         let window = try await showSettings(runtime); defer { window.close() }
         try await idle(runtime)
         #expect(typeIntoField(window, label: S.summaryBaseUrl(), "https://gateway.example.com/v1"))
+        #expect(typeIntoField(window, label: S.summaryModelMac(), "gpt-5"))
         #expect(typeIntoField(window, label: S.summaryKey(), "sk-draft"))
         failing.value = true
         pick(runtime, "ollama")
@@ -98,6 +99,7 @@ import Testing
         try await waitUntil { engines.message == S.captureChoiceNotSaved() }
         try await idle(runtime)
         #expect(engines.chosen.id == "openai" && field(window, S.summaryBaseUrl()) == "https://gateway.example.com/v1")
+        #expect(field(window, S.summaryModelMac()) == "gpt-5")
         failing.value = false
         try await idle(runtime)
         #expect(pressAccessibilityElement(window, label: S.summaryKeySave()))
