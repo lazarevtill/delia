@@ -32,6 +32,8 @@ private let runLog=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:
     private var liveTask:Task<Void,Never>?,epoch=UUID(),recordingID:String?,captureGeneration="",revision=0
     private var reader:(@Sendable(CaptureSource)async throws->TranscriptionSlice)?
     public var runStarted:@MainActor (RunToken)->Void = {_ in}
+    /// The user's vocabulary, which each run takes as it saves its note ready (vocabulary R3).
+    public var vocabulary:[VocabularyEntry]=[]
     public var liveGap:@MainActor (CaptureSource,Int)->Void = {_,_ in}
     /// A code when live work stops on a failure that is not the view, Pause, Stop or the language: `live-read-failed`,
     /// `live-decode-failed`, `live-save-failed` or `live-failed`.
@@ -208,7 +210,8 @@ private let runLog=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:
             return try await store.sweepAvailability(budget:limits.budget,before:limits.before)
         },publish:{[weak self] note in
             await self?.publishCurrent(note,stamp:stamp)
-        },started:{[weak self] token in await self?.runStarted(token)},progress:{[weak self] value in await self?.publishProgress(value)},retention:{[weak self] values in await self?.retained(values)})
+        },started:{[weak self] token in await self?.runStarted(token)},progress:{[weak self] value in await self?.publishProgress(value)},retention:{[weak self] values in await self?.retained(values)},
+        vocabulary:{[weak self] in await self?.vocabulary ?? []})
         try await NoteRunner(store:store,pool:pool).run(id:request.id,purpose:.stopped,parameters:parameters,io:io,expected:RunExpectation(note.header))
     }
     private func publishCurrent(_ note:StoredNote,stamp:TranscriptStamp?) async {

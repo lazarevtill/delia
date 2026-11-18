@@ -21,7 +21,8 @@ struct MainWindow: View {
                     Group {
                         switch library.selection ?? .page(.home) {
                         case .page(.home): HomePage(runtime: runtime, library: library)
-                        case .page(.notes): NotesPage(library: library, search: runtime.search, recording: runtime.feed.summary?.noteID)
+                        case .page(.notes): NotesPage(library: library, search: runtime.search, recording: runtime.feed.summary?.noteID,
+                                                      importer: runtime.importer)
                         case .note: NotePage(runtime: runtime, library: library)
                         }
                     }
@@ -30,6 +31,8 @@ struct MainWindow: View {
                     .background(hexColor(mode.bg))
                     .toolbarBackgroundVisibility(.hidden, for: .windowToolbar) // the page's own background, up to the top
                 }
+                // Files dropped on any page join the imports (import R1).
+                .dropDestination(for: URL.self) { urls, _ in runtime.importer.add(urls); return !urls.isEmpty }
             } else {
                 WelcomePage(runtime: runtime).background(hexColor(mode.bg)).ignoresSafeArea()
             }

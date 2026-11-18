@@ -3,12 +3,14 @@ import DeliaStore
 import SwiftUI
 
 /// Notes: every note by day, newest first, headers only (Mac design 6); a click opens the note. The toolbar's search field
-/// and day filter narrow it to the notes that match, each with the first line a word was found in (search R1, R2).
+/// and day filter narrow it to the notes that match, each with the first line a word was found in (search R1, R2). Its
+/// Import Audio or Video… adds a file to the imports, whose progress and last failure head the list (import R1, R5).
 struct NotesPage: View {
     @Bindable var library: NotesLibrary
     @Bindable var search: NoteSearch
     /// The recording in progress (`statusText`).
     let recording: String?
+    let importer: Importer
     @State private var daysShown = false
     var body: some View {
         // One lookup per list change, so each row is found in constant time and each id gives exactly one row.
@@ -18,6 +20,14 @@ struct NotesPage: View {
         let days = library.groups.map { group in DayGroup(day: group.day, ids: group.ids.filter { matches?.contains($0) ?? true }) }
             .filter { !$0.ids.isEmpty }
         List(selection: Binding<String?>(get: { nil }, set: { if let id = $0 { library.selection = .note(id) } })) {
+            if let importing = importer.importing {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(S.notesImporting(importing))
+                    if importer.waiting > 0 { Text(S.notesImportWaiting(String(importer.waiting))).foregroundStyle(.secondary) }
+                }
+            }
+            if let error = importer.error { Text(error).foregroundStyle(.secondary) }
             // A failed listing is not an empty library.
             if library.listFailed {
                 Text(S.notesErrorList()).foregroundStyle(.secondary)
@@ -55,6 +65,8 @@ struct NotesPage: View {
         .searchable(text: $search.query, prompt: S.notesSearch())
         .toolbar {
             Button(S.noteNew(), systemImage: "square.and.pencil") { Task { await library.newNote() } }
+            Button(S.notesImport(), systemImage: "square.and.arrow.down") { Task { await chooseImport(importer, window: NSApp.keyWindow) } }
+                .help(S.notesImportHint())
             Button(S.notesSearchDays(), systemImage: search.from == nil && search.to == nil ? "calendar" : "calendar.badge.checkmark") {
                 daysShown.toggle()
             }
