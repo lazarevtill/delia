@@ -5,29 +5,70 @@ import Foundation
 import Synchronization
 import Testing
 
-/// Apple's model, with each request it was asked counted.
+/// Apple's model, with each request it was asked counted and printed: its kind, its characters, the tokens of its
+/// instructions and prompt, and its answer's characters and tokens, or its failure with what was written before it, then
+/// that text, which is synthetic.
 private final class Counted: TextModel {
     let model: any TextModel
+    let operations: AppleTextModel.Operations
+    /// The answer so far of the request being written.
+    let written: Shared<String>
     let asked = Mutex<[String]>([])
-    init(_ model: any TextModel) { self.model = model }
+    let prompt: SummaryPrompt
+    init(_ model: any TextModel, operations: AppleTextModel.Operations, written: Shared<String>, prompt: SummaryPrompt) {
+        self.model = model; self.operations = operations; self.written = written; self.prompt = prompt
+    }
     var state: TextModelState { model.state }
     var states: AsyncStream<TextModelState> { model.states }
     var maxRequestChars: Int { model.maxRequestChars }
     func answer(system: String, user: String) async -> Result<String, TextModelFailure> {
-        asked.withLock { $0.append(user) }
-        return await model.answer(system: system, user: user)
+        let number = asked.withLock { $0.append(user); return $0.count }
+        let kind = !system.hasPrefix(prompt.partSystem) ? "final" : user.contains(prompt.labels.transcriptPart.prefix(16)) ? "part" : "merge"
+        let counts = await operations.count(system, user)
+        written.value = ""
+        let begun = ContinuousClock.now
+        let result = await model.answer(system: system, user: user)
+        let seconds = (ContinuousClock.now - begun).components.seconds, text = written.value
+        let tokens = await operations.count("", text).prompt
+        let outcome = switch result {
+        case .success: "answer"
+        case .failure(let failure): "failed \(failure.rawValue) after"
+        }
+        print("apple-long-call request \(number) \(kind) chars \(user.unicodeScalars.count) instructions \(counts.instructions ?? -1) "
+              + "prompt \(counts.prompt ?? -1) \(outcome) chars \(text.unicodeScalars.count) tokens \(tokens ?? -1) seconds \(seconds)")
+        print("apple-long-call text \(number) <<<\n\(text)\n>>>")
+        return result
     }
 }
 
+/// The answer as it is written, each text so far also kept in `written`.
+private struct Recorded: AsyncSequence {
+    let answer: any AsyncSequence<String, any Error>, written: Shared<String>
+    struct AsyncIterator: AsyncIteratorProtocol {
+        var answer: any AsyncIteratorProtocol<String, any Error>
+        let written: Shared<String>
+        mutating func next() async throws -> String? {
+            let text = try await answer.next()
+            if let text { written.value = text }
+            return text
+        }
+    }
+    func makeAsyncIterator() -> AsyncIterator { AsyncIterator(answer: answer.makeAsyncIterator(), written: written) }
+}
+
 // spec: summary R3: a synthetic English transcript of 54,000 characters through the runner's requests on Apple's model:
-// it prints the parts, the rounds, the time and whether it fit
+// it prints each request, then the parts, the rounds, the time and whether it fit
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["DELIA_MODEL_TESTS"] == "1", "runs Apple's on-device model; DELIA_MODEL_TESTS=1"),
                  .timeLimit(.minutes(60)))
 func anHourLongCallOnApplesModel() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared/config/summary-mac.json")
-    let mac = try JSONDecoder().decode(SummaryMacConfig.self, from: Data(contentsOf: shared))
-    let model = Counted(AppleTextModel(limits: mac.apple))
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let mac = try JSONDecoder().decode(SummaryMacConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary-mac.json")))
+    let config = try JSONDecoder().decode(SummaryConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary.json")))
+    let apple = AppleTextModel.apple(), written = Shared("")
+    var operations = apple
+    operations.write = { system, user in Recorded(answer: apple.write(system, user), written: written) }
+    let model = Counted(AppleTextModel(limits: mac.apple, operations: operations), operations: apple, written: written, prompt: config.prompt)
     let runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model), runner = runtime.summaries
     let topics = ["the launch plan", "the pricing page", "the beta group", "the support rota", "the hiring plan", "the budget"]
     let people = ["Anna", "Sam", "Priya", "Leo"]
@@ -38,6 +79,7 @@ func anHourLongCallOnApplesModel() async throws {
         lines.append(line); chars += line.count
     }
     let id = try await readySummaryNote(runtime, lines: lines, myNotes: "Launch on Thursday\nOne price for now")
+    print("apple-long-call context \(apple.contextSize()) responseTokens \(mac.apple.responseTokens)")
     let begun = ContinuousClock.now
     runner.write(id, template: "general")
     await runner.runs[id]?.value
