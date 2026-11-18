@@ -744,7 +744,8 @@
       "ru": "Резюме",
       "es": "Resumen",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.my-notes": {

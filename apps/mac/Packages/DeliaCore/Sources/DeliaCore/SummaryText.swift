@@ -1,0 +1,223 @@
+// Spec: docs/specs/summary.md
+// What an answer's text means to the note page: the safe Markdown subset it is shown from (R16), its task boxes and the
+// tick that rewrites one (R18), its transcript times (R22), and the follow-up email as a mail draft (R21). Whitespace is
+// JavaScript's `\s`, as Windows' page reads it, and the lines end at `\r\n`, `\n` or `\r`.
+
+import Foundation
+
+/// R16: a run of text in a block: plain, bold, emphasis or code, and, outside code, a transcript time (R22).
+public struct SummaryRun: Sendable, Equatable {
+    public enum Style: Sendable, Equatable { case plain, bold, emphasis, code }
+    public var text: String
+    public var style: Style
+    /// R22: the time this run shows, `text` being its `m:ss` or `h:mm:ss`; nil for text.
+    public var ms: Int64?
+    public init(_ text: String, style: Style = .plain, ms: Int64? = nil) { self.text = text; self.style = style; self.ms = ms }
+}
+
+/// R16: a list item; `task` is its number among the answer's tasks, from 0, nil for an item with no box.
+public struct SummaryItem: Sendable, Equatable {
+    public var runs: [SummaryRun], task: Int?, ticked: Bool
+    public init(runs: [SummaryRun], task: Int? = nil, ticked: Bool = false) { self.runs = runs; self.task = task; self.ticked = ticked }
+}
+
+/// R16: one block of an answer: a heading (deeper ones shown as the third level), a paragraph, or a list.
+public enum SummaryBlock: Sendable, Equatable {
+    case heading(level: Int, runs: [SummaryRun])
+    case paragraph([SummaryRun])
+    case list(ordered: Bool, items: [SummaryItem])
+}
+
+/// R16: the blocks of `text`. A tag, a link or an image stays text: nothing in an answer opens or runs by itself.
+public func summaryBlocks(_ text: String) -> [SummaryBlock] {
+    var out: [SummaryBlock] = [], paragraph: [String] = [], tasks = 0
+    func flush() { if !paragraph.isEmpty { out.append(.paragraph(runs(paragraph.joined(separator: " ")))); paragraph = [] } }
+    for line in answerLines(text) {
+        switch classified(line) {
+        case .blank: flush()
+        case .heading(let level, let words): flush(); out.append(.heading(level: min(level, 3), runs: runs(withoutClosingHashes(words))))
+        case .text(let words): paragraph.append(String(Substring(words)))
+        case .item(let ordered, let body, let box):
+            flush()
+            let item = box.map { box in
+                defer { tasks += 1 }
+                return SummaryItem(runs: runs(String(Substring(body))), task: tasks, ticked: line[line.index(after: box)] != " ")
+            } ?? SummaryItem(runs: runs(String(Substring(body))))
+            if case .list(ordered, var items) = out.last { items.append(item); out[out.count - 1] = .list(ordered: ordered, items: items) }
+            else { out.append(.list(ordered: ordered, items: [item])) }
+        }
+    }
+    flush()
+    return out
+}
+
+/// R18: `text` with the box of its `task`-th task, counted from 0 as `summaryBlocks` numbers them, `[x]` when `checked`
+/// and `[ ]` when not, and nothing else changed; nil when it has no such task.
+public func ticked(_ text: String, task: Int, checked: Bool) -> String? {
+    let boxes = answerLines(text).compactMap { line -> String.Index? in
+        if case .item(_, _, let box) = classified(line) { return box } else { return nil }
+    }
+    guard boxes.indices.contains(task) else { return nil }
+    var scalars = text.unicodeScalars
+    scalars.replaceSubrange(boxes[task]..<scalars.index(boxes[task], offsetBy: 3), with: (checked ? "[x]" : "[ ]").unicodeScalars)
+    return String(scalars)
+}
+
+/// R22: `text` split into its plain text and its times, `(m:ss)` or `(h:mm:ss)` as the transcript writes them, each a time
+/// when its seconds, and with hours its minutes, are under 60.
+public func timeParts(_ text: String) -> [SummaryRun] {
+    var parts: [SummaryRun] = [], at = text.startIndex
+    for match in timePattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+        let number = { (group: Int) in Range(match.range(at: group), in: text).flatMap { Int64(text[$0]) } }
+        let hours = number(1), minutes = number(2) ?? 0, seconds = number(3) ?? 0
+        guard seconds <= 59, hours == nil || minutes <= 59, let whole = Range(match.range, in: text) else { continue }
+        if whole.lowerBound > at { parts.append(SummaryRun(String(text[at..<whole.lowerBound]))) }
+        let clock = text.index(after: whole.lowerBound)..<text.index(before: whole.upperBound)
+        parts.append(SummaryRun(String(text[clock]), ms: (((hours ?? 0) * 60 + minutes) * 60 + seconds) * 1000))
+        at = whole.upperBound
+    }
+    if at < text.endIndex || parts.isEmpty { parts.append(SummaryRun(String(text[at...]))) }
+    return parts
+}
+
+/// R22: the line a time shows among the lines the transcript shows: the last one started by the end of that second, else
+/// the first.
+public func lineForTime(_ ms: Int64, shown: [NoteLine]) -> NoteLine? {
+    shown.last { $0.startMs < ms + 1000 } ?? shown.first
+}
+
+/// R21: the follow-up email as a `mailto:` link: the text after its first line's label as the subject when that label,
+/// trimmed and in lower case, is one of `subjectLabels`; the rest, trimmed, as the body; the people that are e-mail
+/// addresses as the recipients. A link longer than `maxChars` leaves out the body, then the recipients, then the subject,
+/// until it fits, and says it was cut.
+public func mailDraft(_ text: String, people: [String], subjectLabels: [String], maxChars: Int) -> (url: String, cut: Bool) {
+    // The lines end at `\n` or `\r\n`; the subject is the first line's text after its label's colon, which holds no other
+    // line end once the whitespace after the colon is passed.
+    var lines = pageTrimmed(text).unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false)
+        .map { $0.last == "\r" ? $0.dropLast() : $0 }
+    var subject = ""
+    if let colon = lines[0].firstIndex(of: ":"), colon > lines[0].startIndex,
+       subjectLabels.contains(pageTrimmed(String(Substring(lines[0][..<colon]))).lowercased()) {
+        let after = lines[0][lines[0].index(after: colon)...].drop(while: isPageSpace)
+        if !after.contains(where: { "\n\r\u{2028}\u{2029}".unicodeScalars.contains($0) }) {
+            subject = pageTrimmed(String(Substring(after)))
+            lines.removeFirst()
+        }
+    }
+    let body = pageTrimmed(lines.map { String(Substring($0)) }.joined(separator: "\n"))
+    let to = people.map(pageTrimmed).filter(isAddress).map(uriEncoded).joined(separator: ",")
+    let tries = ["mailto:" + to + "?subject=" + uriEncoded(subject) + "&body=" + uriEncoded(body),
+                 "mailto:" + to + "?subject=" + uriEncoded(subject), "mailto:?subject=" + uriEncoded(subject), "mailto:"]
+    let at = tries.firstIndex { $0.utf8.count <= maxChars } ?? tries.count - 1
+    return (tries[at], at > 0)
+}
+
+/// Whitespace as the page reads an answer, JavaScript's `\s`: Unicode White_Space with U+FEFF and without U+0085.
+func isPageSpace(_ scalar: Unicode.Scalar) -> Bool {
+    (scalar.properties.isWhitespace && scalar != "\u{85}") || scalar == "\u{FEFF}"
+}
+
+/// One line of an answer as R16 reads it. `box` is where a task's `[ ]`, `[x]` or `[X]` starts in the answer's text.
+private enum AnswerLine {
+    case blank
+    case heading(Int, Substring.UnicodeScalarView)
+    case text(Substring.UnicodeScalarView)
+    case item(ordered: Bool, body: Substring.UnicodeScalarView, box: String.Index?)
+}
+
+/// The lines of `text`, each ending at `\r\n`, `\n` or `\r`, as slices of its scalars.
+private func answerLines(_ text: String) -> [Substring.UnicodeScalarView] {
+    let scalars = Substring(text).unicodeScalars
+    var lines: [Substring.UnicodeScalarView] = [], start = scalars.startIndex, i = scalars.startIndex
+    while i < scalars.endIndex {
+        let scalar = scalars[i]
+        i = scalars.index(after: i)
+        guard scalar == "\n" || scalar == "\r" else { continue }
+        lines.append(scalars[start..<scalars.index(before: i)])
+        if scalar == "\r", i < scalars.endIndex, scalars[i] == "\n" { i = scalars.index(after: i) }
+        start = i
+    }
+    return lines + [scalars[start...]]
+}
+
+/// R16: a heading is, after its indent, one to six `#` and whitespace; an item a `-`, `*` or `+`, or digits and `.` or
+/// `)`, then whitespace; a task an item whose text starts with a box and whitespace, then more text.
+private func classified(_ raw: Substring.UnicodeScalarView) -> AnswerLine {
+    var line = raw
+    while let last = line.last, isPageSpace(last) { line = line.dropLast() }
+    let rest = line.drop(while: isPageSpace)
+    guard let first = rest.first else { return .blank }
+    let hashes = rest.prefix { $0 == "#" }.count
+    if (1...6).contains(hashes), rest.dropFirst(hashes).first.map(isPageSpace) == true {
+        return .heading(hashes, rest.dropFirst(hashes).drop(while: isPageSpace))
+    }
+    let digits = rest.prefix { ("0"..."9").contains($0) }
+    let ordered = !digits.isEmpty && rest.dropFirst(digits.count).first.map { $0 == "." || $0 == ")" } == true
+    guard ordered || "-*+".unicodeScalars.contains(first) else { return .text(rest) }
+    let after = rest.dropFirst(ordered ? digits.count + 1 : 1), body = after.drop(while: isPageSpace)
+    guard body.startIndex > after.startIndex else { return .text(rest) }
+    let box = body.prefix(3)
+    if ["[ ]", "[x]", "[X]"].contains(String(Substring(box))), body.dropFirst(3).first.map(isPageSpace) == true {
+        return .item(ordered: ordered, body: body.dropFirst(3).drop(while: isPageSpace), box: body.startIndex)
+    }
+    return .item(ordered: ordered, body: body, box: nil)
+}
+
+/// A heading's text without the closing `#`s that follow whitespace at its end.
+private func withoutClosingHashes(_ words: Substring.UnicodeScalarView) -> String {
+    let hashes = words.reversed().prefix { $0 == "#" }.count
+    let before = words.dropLast(hashes)
+    guard hashes > 0, let last = before.last, isPageSpace(last) else { return String(Substring(words)) }
+    var kept = before
+    while let last = kept.last, isPageSpace(last) { kept = kept.dropLast() }
+    return String(Substring(kept))
+}
+
+// `**strong**`, `*em*` or `_em_` and `` `code` ``, as Windows' page reads them: any other mark stays text, and so does an
+// underscore inside a word. ICU's `\s` and `\w` are not JavaScript's, so the classes are spelled out.
+private let space = #"\t\n\u000B\f\r    -     　﻿"#
+// Constant patterns: they always compile.
+private let runPattern = try! NSRegularExpression(pattern: "`([^`]+)`|\\*\\*([^*]+)\\*\\*|\\*([^*" + space + "][^*]*)\\*"
+    + "|(?<![A-Za-z0-9_])_([^_" + space + "][^_]*)_(?![A-Za-z0-9_])")
+private let timePattern = try! NSRegularExpression(pattern: #"\((?:([0-9]{1,2}):)?([0-9]{1,3}):([0-9]{2})\)"#)
+
+/// R16, R22: the runs of one line, its times split out of every run but code; no run is empty.
+private func runs(_ text: String) -> [SummaryRun] {
+    var out: [SummaryRun] = [], at = text.startIndex
+    func push(_ part: Substring, _ style: SummaryRun.Style) {
+        let pieces = style == .code ? [SummaryRun(String(part))] : timeParts(String(part))
+        out += pieces.filter { !$0.text.isEmpty }.map { var run = $0; run.style = style; return run }
+    }
+    for match in runPattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+        guard let whole = Range(match.range, in: text) else { continue }
+        push(text[at..<whole.lowerBound], .plain)
+        for (group, style) in [(1, SummaryRun.Style.code), (2, .bold), (3, .emphasis), (4, .emphasis)] {
+            if let range = Range(match.range(at: group), in: text) { push(text[range], style) }
+        }
+        at = whole.upperBound
+    }
+    push(text[at...], .plain)
+    return out
+}
+
+/// The text without JavaScript's `\s` at either end, as `trim()` takes it.
+private func pageTrimmed(_ text: String) -> String {
+    let scalars = text.unicodeScalars.drop(while: isPageSpace)
+    var end = scalars.endIndex
+    while end > scalars.startIndex, isPageSpace(scalars[scalars.index(before: end)]) { end = scalars.index(before: end) }
+    return String(String.UnicodeScalarView(scalars[..<end]))
+}
+
+/// R21: a recipient: no whitespace, one `@` with text before it, and a `.` with text on both sides after it.
+private func isAddress(_ text: String) -> Bool {
+    let parts = text.split(separator: "@", omittingEmptySubsequences: false)
+    guard parts.count == 2, !parts[0].isEmpty, !text.unicodeScalars.contains(where: isPageSpace) else { return false }
+    let domain = parts[1].unicodeScalars
+    return domain.indices.contains { domain[$0] == "." && $0 > domain.startIndex && domain.index(after: $0) < domain.endIndex }
+}
+
+/// JavaScript's `encodeURIComponent`: UTF-8, every byte but letters, digits and `-_.!~*'()` percent-encoded.
+private func uriEncoded(_ text: String) -> String {
+    let kept = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
+    return text.addingPercentEncoding(withAllowedCharacters: kept) ?? ""
+}
