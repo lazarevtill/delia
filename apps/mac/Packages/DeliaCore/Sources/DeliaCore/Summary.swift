@@ -71,7 +71,7 @@ public func summaryPlan(_ note: SummaryNote, instructions: String, prompt: Summa
 public func summaryFinal(_ note: SummaryNote, instructions: String, prompt: SummaryPrompt, answers: [String],
                          maxRequestChars: Int) throws(SummaryRequestError) -> EngineRequest {
     let notes = answers.enumerated().map { i, answer in
-        numbered(prompt.labels.part, i + 1, answers.count) + ":\n" + answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        numbered(prompt.labels.part, i + 1, answers.count) + ":\n" + whiteSpaceTrimmed(answer)
     }
     let user = (head(note, prompt) + [prompt.labels.partNotes + ":\n\n" + notes.joined(separator: "\n\n")]).joined(separator: "\n\n")
     guard user.unicodeScalars.count <= maxRequestChars else { throw .tooLong }
@@ -82,7 +82,7 @@ public func summaryFinal(_ note: SummaryNote, instructions: String, prompt: Summ
 /// packed as R3 packs lines; each part goes with `partSystem` and `Title: <title>`, a blank line, `label` and its notes.
 public func mergeRequests(title: String, notes: [String], prompt: SummaryPrompt, label: String, maxRequestChars: Int,
                           partShare: Double) -> [EngineRequest] {
-    let parts = packed(notes.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }, maxChars: Int(Double(maxRequestChars) * partShare))
+    let parts = packed(notes.map(whiteSpaceTrimmed), maxChars: Int(Double(maxRequestChars) * partShare))
     return parts.enumerated().map { i, part in
         EngineRequest(system: prompt.partSystem, user: prompt.labels.title + ": " + title + "\n\n"
             + numbered(label, i + 1, parts.count) + "\n" + part.joined(separator: "\n"))
@@ -106,10 +106,19 @@ private func head(_ note: SummaryNote, _ prompt: SummaryPrompt) -> [String] {
     let labels = prompt.labels
     var sections = [labels.title + ": " + note.title]
     if !note.people.isEmpty { sections.append(labels.attendees + ": " + note.people.joined(separator: ", ")) }
-    if let agenda = note.agenda?.trimmingCharacters(in: .whitespacesAndNewlines), !agenda.isEmpty { sections.append(labels.agenda + ":\n" + agenda) }
+    if let agenda = note.agenda.map(whiteSpaceTrimmed), !agenda.isEmpty { sections.append(labels.agenda + ":\n" + agenda) }
     if let notes = trimmedNotes(note.myNotes) { sections.append(labels.myNotes + ":\n" + notes) }
-    if let summary = note.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty { sections.append(labels.summary + ":\n" + summary) }
+    if let summary = note.summary.map(whiteSpaceTrimmed), !summary.isEmpty { sections.append(labels.summary + ":\n" + summary) }
     return sections
+}
+
+/// The text without Unicode White_Space at either end, as Windows' `trim` takes it. Foundation's `.whitespacesAndNewlines`
+/// also takes a zero-width space, which is text.
+public func whiteSpaceTrimmed(_ text: String) -> String {
+    let scalars = text.unicodeScalars.drop { $0.properties.isWhitespace }
+    var end = scalars.endIndex
+    while end > scalars.startIndex, scalars[scalars.index(before: end)].properties.isWhitespace { end = scalars.index(before: end) }
+    return String(Substring(scalars[..<end]))
 }
 
 private func numbered(_ label: String, _ i: Int, _ n: Int) -> String {

@@ -5,8 +5,13 @@ import Foundation
 import Testing
 
 private let shared = (0..<7).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }.appending(path: "shared")
-private func fixture(_ name: String) throws -> Data { try Data(contentsOf: shared.appending(path: "fixtures/summary").appending(path: name)) }
-private func json(_ name: String) throws -> [String: Any] { try #require(JSONSerialization.jsonObject(with: fixture(name)) as? [String: Any]) }
+/// A fixture's bytes, once it has its shape.
+private func fixture(_ name: String, _ shape: Shape) throws -> Data {
+    try shaped(Data(contentsOf: shared.appending(path: "fixtures/summary").appending(path: name)), shape, name)
+}
+private func json(_ name: String, _ shape: Shape) throws -> [String: Any] {
+    try #require(JSONSerialization.jsonObject(with: fixture(name, shape)) as? [String: Any])
+}
 private func shippedConfig() throws -> SummaryConfig {
     try JSONDecoder().decode(SummaryConfig.self, from: Data(contentsOf: shared.appending(path: "config/summary.json")))
 }
@@ -26,7 +31,7 @@ private struct RequestFixture: Decodable {
 
 // spec: summary R1 R2 R3
 @Test func requestsReplayEveryFixtureCase() throws {
-    let f = try JSONDecoder().decode(RequestFixture.self, from: fixture("request.json"))
+    let f = try JSONDecoder().decode(RequestFixture.self, from: fixture("request.json", SummaryShapes.requests))
     #expect(!f.cases.isEmpty && f.rules == ["R1", "R2", "R3"])
     let prompt = SummaryPrompt(system: f.prompt.system, partSystem: f.prompt.partSystem, labels: f.prompt.labels)
     for c in f.cases {
@@ -69,7 +74,7 @@ private struct RequestFixture: Decodable {
 
 // spec: summary R4 R5
 @Test func wireRequestsReplayEveryFixtureCase() throws {
-    let cases = try #require(json("protocol.json")["requests"] as? [[String: Any]])
+    let cases = try #require(json("protocol.json", SummaryShapes.wireProtocol)["requests"] as? [[String: Any]])
     #expect(!cases.isEmpty)
     for c in cases {
         let name = try #require(c["name"] as? String)
@@ -92,7 +97,7 @@ private struct RequestFixture: Decodable {
 
 // spec: summary R6
 @Test func answersReplayEveryFixtureCase() throws {
-    let cases = try #require(json("protocol.json")["responses"] as? [[String: Any]])
+    let cases = try #require(json("protocol.json", SummaryShapes.wireProtocol)["responses"] as? [[String: Any]])
     #expect(!cases.isEmpty)
     for c in cases {
         let name = try #require(c["name"] as? String), raw = try #require(c["body"])
@@ -113,7 +118,7 @@ private struct RequestFixture: Decodable {
 
 // spec: summary R7
 @Test func baseURLsReplayEveryFixtureCase() throws {
-    let cases = try #require(json("url.json")["cases"] as? [[String: Any]])
+    let cases = try #require(json("url.json", SummaryShapes.urls)["cases"] as? [[String: Any]])
     #expect(!cases.isEmpty)
     for c in cases {
         let text = try #require(c["text"] as? String), expected = try #require(c["expected"] as? [String: String])
@@ -126,7 +131,7 @@ private struct RequestFixture: Decodable {
 
 // spec: summary R12
 @Test func typedBasesReplayEveryFixtureCase() throws {
-    let cases = try #require(json("engine.json")["cases"] as? [[String: Any]])
+    let cases = try #require(json("engine.json", SummaryShapes.engines)["cases"] as? [[String: Any]])
     #expect(!cases.isEmpty)
     for c in cases {
         let name = try #require(c["name"] as? String), expected = try #require(c["expected"] as? [String: Any])
@@ -146,4 +151,23 @@ private struct RequestFixture: Decodable {
     #expect(config.presets.map(\.id) == ["anthropic", "openai", "litellm", "llamacpp", "ollama", "lmstudio", "custom"])
     #expect(config.prompt.templates.map(\.id) == ["general", "one-on-one", "standup"] && config.prompt.followUps.map(\.id) == ["actions", "email"])
     #expect(config.customTemplates == TemplateLimits(maxTemplates: 50, maxNameChars: 60, maxInstructionsChars: 8000))
+}
+
+// spec: summary R1 R3 R6 R7: R1's, R3's, R6's and R7's trims take Unicode's White_Space only, as Windows' do: a zero-width space
+// stays
+@Test func aZeroWidthSpaceStaysInWhatIsTrimmed() throws {
+    #expect(engineBase("\u{200B}https://api.openai.com/v1") == .failure(.invalid))
+    #expect(engineAnswer(status: 200, body: Data(#"{"choices": [{"message": {"content": " \u200b "}}]}"#.utf8), engine: .openai, key: nil,
+                         detailChars: 500) == .success("\u{200B}"))
+    let refused = engineAnswer(status: 200, body: Data(#"{"choices": [{"message": {"content": "x", "refusal": "\u200b"}}]}"#.utf8),
+                               engine: .openai, key: nil, detailChars: 500)
+    #expect(refused == .failure(EngineRefusal(failure: .refused, detail: nil)))
+    let prompt = try shippedConfig().prompt
+    let note = SummaryNote(title: "T", agenda: "\u{200B}", myNotes: "", lines: [SummaryLine(speaker: "Me", startMs: 0, text: "Hi")], summary: "\u{200B}")
+    guard case .single(let request) = try summaryPlan(note, instructions: "I", prompt: prompt, maxRequestChars: 4000, partShare: 0.8) else {
+        Issue.record("not one request"); return
+    }
+    #expect(request.user == "Title: T\n\nAgenda:\n\u{200B}\n\nSummary:\n\u{200B}\n\nTranscript:\nMe (0:00): Hi")
+    let last = try summaryFinal(note, instructions: "I", prompt: prompt, answers: ["\u{200B}"], maxRequestChars: 4000)
+    #expect(last.user.hasSuffix("Part 1 of 1:\n\u{200B}"))
 }

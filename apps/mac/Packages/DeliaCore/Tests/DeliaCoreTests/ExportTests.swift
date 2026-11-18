@@ -50,7 +50,8 @@ private struct SummaryExportCase: Decodable {
     #expect(cases.count >= 5, "fixtures/summary/export")
     for name in cases {
         let decoder = JSONDecoder()
-        let c = try decoder.decode(SummaryExportCase.self, from: Data(contentsOf: folder.appending(path: "export").appending(path: name)))
+        let c = try decoder.decode(SummaryExportCase.self, from: shaped(Data(contentsOf: folder.appending(path: "export").appending(path: name)),
+                                                                        SummaryShapes.export, name))
         #expect(c.rules == ["R17"])
         let note = try decoder.decode(WindowsNote.self, from: Data(contentsOf: folder.appending(path: c.note)))
         let expected = try Data(contentsOf: folder.appending(path: c.markdown))
@@ -87,4 +88,15 @@ private struct SummaryExportCase: Decodable {
     let groups = groupByDay([("3", "2026-11-06 10:00"), ("2", "2026-11-06 09:00"), ("1", "2026-11-05 23:59"), ("0", "2026-11-06 08:00")])
     #expect(groups == [DayGroup(day: "2026-11-06", ids: ["3", "2", "0"]), DayGroup(day: "2026-11-05", ids: ["1"])])
     #expect(groupByDay([]).isEmpty)
+}
+
+// spec: summary R17: a heading is found and moved down on a line that ends at CRLF, LF or a lone CR, as the page reads it
+@Test func theSummarysHeadingsMoveDownAtEveryLineEnd() {
+    let export = { (summary: String) in
+        markdownExport(title: "x", startLocal: "", startMs: 0, endMs: nil, myNotes: "", speakers: [], lines: [],
+                       labels: ExportLabels(transcript: "Transcript", minutes: "min", myNotes: "My notes", summary: "Summary"), summary: summary)
+    }
+    #expect(export("## One\r# Two") == "# x\n\n_ · 1 min_\n\n## Summary\n\n#### One\r### Two\n")
+    #expect(export("## One\r\n# Two") == "# x\n\n_ · 1 min_\n\n## Summary\n\n#### One\n### Two\n")
+    #expect(export("# One\n## Two") == "# x\n\n_ · 1 min_\n\n## Summary\n\n### One\n#### Two\n")
 }

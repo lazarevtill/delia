@@ -67,20 +67,22 @@ public func trimmedNotes(_ text: String) -> String? {
 }
 
 /// summary R17: the summary with its headings moved down so the shallowest is the third level, under the export's own
-/// section, and none past the sixth. A heading is a line that is, after its indent, one to six `#` and whitespace, as the
-/// note page reads it (R16); its indent stays.
+/// section, and none past the sixth. A heading is a line, ending at CRLF, LF or CR, that the note page reads as one (R16);
+/// its indent and everything else stay.
 private func nested(_ text: String) -> String {
-    let lines = text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false)
-    let level = { (line: Substring.UnicodeScalarView) -> Int? in
-        let rest = line.drop(while: isPageSpace), n = rest.prefix(while: { $0 == "#" }).count
-        return (1...6).contains(n) && rest.dropFirst(n).first.map(isPageSpace) == true ? n : nil
+    let headings = answerLines(text).compactMap { line -> (at: String.Index, level: Int)? in
+        guard case .heading(let level, _) = classified(line) else { return nil }
+        return (line.prefix(while: isPageSpace).endIndex, level)
     }
-    guard let shallowest = lines.compactMap(level).min(), shallowest < 3 else { return text }
-    return lines.map { line in
-        guard let n = level(line) else { return String(Substring(line)) }
-        let indent = line.prefix(while: isPageSpace)
-        return String(Substring(indent)) + String(repeating: "#", count: min(n + 3 - shallowest, 6) - n) + String(Substring(line[indent.endIndex...]))
-    }.joined(separator: "\n")
+    guard let shallowest = headings.map(\.level).min(), shallowest < 3 else { return text }
+    var out = String.UnicodeScalarView(), from = text.unicodeScalars.startIndex
+    for heading in headings {
+        out += text.unicodeScalars[from..<heading.at]
+        out += String(repeating: "#", count: min(heading.level + 3 - shallowest, 6) - heading.level).unicodeScalars
+        from = heading.at
+    }
+    out += text.unicodeScalars[from...]
+    return String(out)
 }
 
 /// The text without the Unicode White_Space scalars at its end.

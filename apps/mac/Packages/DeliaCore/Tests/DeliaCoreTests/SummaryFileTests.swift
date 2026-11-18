@@ -54,7 +54,7 @@ private struct TemplatesFixture: Decodable {
 
 // spec: summary R19: files with whether they read, and each change with the file after or why it is refused
 @Test func templatesReplayEveryFileAndChange() throws {
-    let data = try Data(contentsOf: folder.appending(path: "templates.json"))
+    let data = try shaped(Data(contentsOf: folder.appending(path: "templates.json")), SummaryShapes.templates, "templates.json")
     let f = try JSONDecoder().decode(TemplatesFixture.self, from: data)
     let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     let cases = try #require(root["files"] as? [[String: Any]]), changes = try #require(root["changes"] as? [[String: Any]])
@@ -86,9 +86,29 @@ private struct TemplatesFixture: Decodable {
 
 // spec: summary R20, collections R4
 @Test func thePickerStartsAsTheFixtureSays() throws {
-    let f = try JSONDecoder().decode(TemplatesFixture.self, from: Data(contentsOf: folder.appending(path: "templates.json")))
+    let f = try JSONDecoder().decode(TemplatesFixture.self, from: shaped(Data(contentsOf: folder.appending(path: "templates.json")),
+                                                                         SummaryShapes.templates, "templates.json"))
     #expect(!f.starts.isEmpty)
     for s in f.starts {
         #expect(startTemplate(builtIn: s.builtIn, custom: s.custom, saved: s.saved, collection: s.collection, default: s.default) == s.start, "\(s.name)")
     }
+}
+
+// spec: summary R19: an Add when `next` is the largest whole number is refused before anything changes, as no new id is left
+@Test func anAddWithNoIdLeftIsRefused() throws {
+    let limits = TemplateLimits(maxTemplates: 50, maxNameChars: 60, maxInstructionsChars: 8000)
+    let last = try #require(Templates.parse(Data("{\"version\": 1, \"next\": 9223372036854775807, \"templates\": []}".utf8), limits: limits))
+    #expect(throws: TemplateError.noId) { try last.changed(.add(name: "Sales", instructions: "Notes"), limits: limits) }
+    #expect(last == Templates(next: .max))
+}
+
+// spec: summary R10 R19: white space is Unicode's White_Space, so a zero-width space is text, as on Windows
+@Test func aZeroWidthSpaceIsTextNotWhiteSpace() throws {
+    let limits = TemplateLimits(maxTemplates: 2, maxNameChars: 8, maxInstructionsChars: 12)
+    let file = Data("{\"version\": 1, \"next\": 2, \"templates\": [{\"id\": \"custom-1\", \"name\": \"\\u200bSales\", \"instructions\": \"Notes\\u200b\"}]}".utf8)
+    let read = try #require(Templates.parse(file, limits: limits))
+    #expect(read.templates.map(\.name) == ["\u{200B}Sales"])
+    let added = try Templates().changed(.add(name: " \u{200B}Sales ", instructions: "\u{200B}"), limits: limits)
+    #expect(added.templates == [UserTemplate(id: "custom-1", name: "\u{200B}Sales", instructions: "\u{200B}")])
+    #expect(SummaryFile(summary: SummaryAnswer(text: "\u{200B}", template: "general", preset: "ollama", model: "", createdMs: 1)).encoded() != nil)
 }

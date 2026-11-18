@@ -80,7 +80,7 @@ public struct SummaryFile: Sendable, Equatable {
     /// negative, the summary names its template and no follow-up names one.
     var valid: Bool {
         let id = { (s: String) in !s.isEmpty && s.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" } }
-        let answer = { (a: SummaryAnswer) in !a.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && id(a.preset) && a.createdMs >= 0 }
+        let answer = { (a: SummaryAnswer) in !whiteSpaceTrimmed(a.text).isEmpty && id(a.preset) && a.createdMs >= 0 }
         return (summary.map { answer($0) && $0.template.map(id) == true } ?? true)
             && followUps.allSatisfy { id($0.key) && answer($0.value) && $0.value.template == nil }
     }
@@ -114,10 +114,11 @@ public enum TemplateChange: Sendable, Equatable {
     case delete(id: String)
 }
 
-/// R19: why a change is refused, in the fixture's words; `newer` for a file a newer version wrote, left as it is, and
-/// `unreadable` for one that cannot be read or set aside, kept as it is.
+/// R19: why a change is refused, in the fixture's words; `noId` when `next` is the largest whole number, so no new id is
+/// left, `newer` for a file a newer version wrote, left as it is, and `unreadable` for one that cannot be read or set aside,
+/// kept as it is.
 public enum TemplateError: String, Error, Sendable {
-    case name, nameLong = "name-long", nameTaken = "name-taken", instructions, instructionsLong = "instructions-long", full, missing
+    case name, nameLong = "name-long", nameTaken = "name-taken", instructions, instructionsLong = "instructions-long", full, missing, noId = "no-id"
     case newer, unreadable
 }
 
@@ -168,9 +169,11 @@ public struct Templates: Sendable, Equatable, Decodable {
         switch change {
         case .add(let name, let instructions):
             guard templates.count < limits.maxTemplates else { throw .full }
+            let (following, overflow) = next.addingReportingOverflow(1)
+            guard !overflow else { throw .noId }
             let (name, instructions) = try checked(nil, name, instructions, limits)
             after.templates.append(UserTemplate(id: "custom-" + String(next), name: name, instructions: instructions))
-            after.next += 1
+            after.next = following
         case .edit(let id, let name, let instructions):
             let at = try position(id)
             let (name, instructions) = try checked(id, name, instructions, limits)
@@ -212,5 +215,5 @@ private func number(_ id: String) -> Int? {
 }
 /// A name as R19 compares it: trimmed, ignoring case.
 private func folded(_ name: String) -> String { trimmed(name).lowercased() }
-private func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+private func trimmed(_ text: String) -> String { whiteSpaceTrimmed(text) }
 private func textOK(_ text: String, _ maxChars: Int) -> Bool { !text.isEmpty && trimmed(text) == text && text.unicodeScalars.count <= maxChars }

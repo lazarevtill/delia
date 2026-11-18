@@ -6,8 +6,9 @@ import Testing
 
 private let folder = (0..<7).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }
     .appending(path: "shared").appending(path: "fixtures/summary")
-private func fixture<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
-    try JSONDecoder().decode(type, from: Data(contentsOf: folder.appending(path: name)))
+/// A fixture, once it has its shape.
+private func fixture<T: Decodable>(_ type: T.Type, _ name: String, _ shape: Shape) throws -> T {
+    try JSONDecoder().decode(type, from: shaped(Data(contentsOf: folder.appending(path: name)), shape, name))
 }
 /// The tasks `summaryBlocks` reads, in order: their numbers and ticks.
 private func tasks(_ text: String) -> [(task: Int, ticked: Bool)] {
@@ -25,7 +26,7 @@ private struct TickFixture: Decodable {
 
 // spec: summary R18: the rewrite, and the tasks the page numbers in the same order
 @Test func ticksReplayEveryFixtureCase() throws {
-    let f = try fixture(TickFixture.self, "tick.json")
+    let f = try fixture(TickFixture.self, "tick.json", SummaryShapes.ticks)
     #expect(!f.cases.isEmpty && f.rules == ["R18"])
     for c in f.cases {
         let shown = tasks(c.text)
@@ -51,7 +52,7 @@ private struct TimesFixture: Decodable {
 
 // spec: summary R22
 @Test func timesReplayEveryFixtureCase() throws {
-    let f = try fixture(TimesFixture.self, "times.json")
+    let f = try fixture(TimesFixture.self, "times.json", SummaryShapes.times)
     #expect(!f.cases.isEmpty && !f.targets.isEmpty && f.rules == ["R22"])
     for c in f.cases {
         #expect(timeParts(c.text) == c.parts.map { SummaryRun($0.text ?? $0.time ?? "", ms: $0.ms) }, "\(c.name)")
@@ -59,6 +60,13 @@ private struct TimesFixture: Decodable {
     let lines = f.lines.map { NoteLine(id: $0.id, speaker: "me", startMs: $0.startMs, endMs: $0.startMs + 1000, text: "x") }
     for t in f.targets { #expect(lineForTime(t.ms, shown: lines)?.id == t.line, "\(t.name)") }
     #expect(lineForTime(0, shown: []) == nil)
+    // Hours of any length the transcript writes; a time too large for a whole number of ms stays text.
+    #expect(timeParts("(100:00:00)") == [SummaryRun("100:00:00", ms: 360_000_000)])
+    let largest = clockText(.max)
+    #expect(timeParts("(" + largest + ")") == [SummaryRun(largest, ms: Int64.max / 1000 * 1000)])
+    #expect(timeParts("(99999999999999999999:00:00)") == [SummaryRun("(99999999999999999999:00:00)")])
+    #expect(timeParts("(9000000000000000:00:00)") == [SummaryRun("(9000000000000000:00:00)")])
+    #expect(lineForTime(Int64.max / 1000 * 1000, shown: lines)?.id == "l3")
     // A combining mark after a time's parenthesis is text of its own, never a second copy of the parenthesis.
     #expect(timeParts("(1:15)\u{301}x") == [SummaryRun("1:15", ms: 75000), SummaryRun("\u{301}x")])
     // A time in bold or emphasis is a time too; in code it stays text.
@@ -74,7 +82,7 @@ private struct MailtoFixture: Decodable {
 
 // spec: summary R21
 @Test func mailDraftsReplayEveryFixtureCase() throws {
-    let f = try fixture(MailtoFixture.self, "mailto.json")
+    let f = try fixture(MailtoFixture.self, "mailto.json", SummaryShapes.mailto)
     #expect(!f.cases.isEmpty && f.rules == ["R21"])
     for c in f.cases {
         let draft = mailDraft(c.text, people: c.people, subjectLabels: f.subjectLabels, maxChars: c.maxChars)

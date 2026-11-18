@@ -68,12 +68,13 @@ public func ticked(_ text: String, task: Int, checked: Bool) -> String? {
 public func timeParts(_ text: String) -> [SummaryRun] {
     var parts: [SummaryRun] = [], at = text.startIndex
     for match in timePattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-        let number = { (group: Int) in Range(match.range(at: group), in: text).flatMap { Int64(text[$0]) } }
-        let hours = number(1), minutes = number(2) ?? 0, seconds = number(3) ?? 0
-        guard seconds <= 59, hours == nil || minutes <= 59, let whole = Range(match.range, in: text) else { continue }
+        let number = { (group: Int) in Range(match.range(at: group), in: text).map { Int64(text[$0]) } }
+        // Hours of any length, as `clockText` writes them; a time too large for a whole number of ms stays text.
+        guard let whole = Range(match.range, in: text), let minutes = number(2) ?? nil, let seconds = number(3) ?? nil,
+              seconds <= 59, let ms = milliseconds(number(1), minutes, seconds) else { continue }
         if whole.lowerBound > at { parts.append(SummaryRun(scalars(text, at..<whole.lowerBound))) }
         let clock = text.unicodeScalars.index(after: whole.lowerBound)..<text.unicodeScalars.index(before: whole.upperBound)
-        parts.append(SummaryRun(scalars(text, clock), ms: (((hours ?? 0) * 60 + minutes) * 60 + seconds) * 1000))
+        parts.append(SummaryRun(scalars(text, clock), ms: ms))
         at = whole.upperBound
     }
     if at < text.endIndex || parts.isEmpty { parts.append(SummaryRun(scalars(text, at..<text.endIndex))) }
@@ -83,7 +84,7 @@ public func timeParts(_ text: String) -> [SummaryRun] {
 /// R22: the line a time shows among the lines the transcript shows: the last one started by the end of that second, else
 /// the first.
 public func lineForTime(_ ms: Int64, shown: [NoteLine]) -> NoteLine? {
-    shown.last { $0.startMs < ms + 1000 } ?? shown.first
+    shown.last { Int128($0.startMs) < Int128(ms) + 1000 } ?? shown.first
 }
 
 /// R21: the follow-up email as a `mailto:` link: the text after its first line's label as the subject when that label,
@@ -118,7 +119,7 @@ func isPageSpace(_ scalar: Unicode.Scalar) -> Bool {
 }
 
 /// One line of an answer as R16 reads it. `box` is where a task's `[ ]`, `[x]` or `[X]` starts in the answer's text.
-private enum AnswerLine {
+enum AnswerLine {
     case blank
     case heading(Int, Substring.UnicodeScalarView)
     case text(Substring.UnicodeScalarView)
@@ -126,7 +127,7 @@ private enum AnswerLine {
 }
 
 /// The lines of `text`, each ending at `\r\n`, `\n` or `\r`, as slices of its scalars.
-private func answerLines(_ text: String) -> [Substring.UnicodeScalarView] {
+func answerLines(_ text: String) -> [Substring.UnicodeScalarView] {
     let scalars = Substring(text).unicodeScalars
     var lines: [Substring.UnicodeScalarView] = [], start = scalars.startIndex, i = scalars.startIndex
     while i < scalars.endIndex {
@@ -142,7 +143,7 @@ private func answerLines(_ text: String) -> [Substring.UnicodeScalarView] {
 
 /// R16: a heading is, after its indent, one to six `#` and whitespace; an item a `-`, `*` or `+`, or digits and `.` or
 /// `)`, then whitespace; a task an item whose text starts with a box and whitespace, then more text.
-private func classified(_ raw: Substring.UnicodeScalarView) -> AnswerLine {
+func classified(_ raw: Substring.UnicodeScalarView) -> AnswerLine {
     var line = raw
     while let last = line.last, isPageSpace(last) { line = line.dropLast() }
     let rest = line.drop(while: isPageSpace)
@@ -179,7 +180,16 @@ private let space = #"\t\n\u000B\f\r    -     　﻿"#
 // Constant patterns: they always compile.
 private let runPattern = try! NSRegularExpression(pattern: "`([^`]+)`|\\*\\*([^*]+)\\*\\*|\\*([^*" + space + "][^*]*)\\*"
     + "|(?<![A-Za-z0-9_])_([^_" + space + "][^_]*)_(?![A-Za-z0-9_])")
-private let timePattern = try! NSRegularExpression(pattern: #"\((?:([0-9]{1,2}):)?([0-9]{1,3}):([0-9]{2})\)"#)
+private let timePattern = try! NSRegularExpression(pattern: #"\((?:([0-9]+):)?([0-9]{1,3}):([0-9]{2})\)"#)
+
+/// R22: a time's ms, with its minutes under 60 when it has hours; nil for hours that are no whole number or a time past the
+/// largest whole number of ms.
+private func milliseconds(_ hours: Int64??, _ minutes: Int64, _ seconds: Int64) -> Int64? {
+    guard let hours else { return (minutes * 60 + seconds) * 1000 }
+    guard let hours, minutes <= 59 else { return nil }
+    let (h, a) = hours.multipliedReportingOverflow(by: 3_600_000), (total, b) = h.addingReportingOverflow((minutes * 60 + seconds) * 1000)
+    return a || b ? nil : total
+}
 
 /// R16, R22: the runs of one line, its times split out of every run but code; no run is empty.
 private func runs(_ text: String) -> [SummaryRun] {

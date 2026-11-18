@@ -33,7 +33,7 @@ public enum EngineURLError: String, Error, Sendable { case invalid, scheme, user
 /// URL with a host, a scheme other than `https`, or `http` to a host outside this computer and the user's own network, a
 /// user name or password, or a query or fragment.
 public func engineBase(_ text: String) -> Result<String, EngineURLError> {
-    let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let text = whiteSpaceTrimmed(text)
     if text.contains("#") { return .failure(.query) }
     guard let parts = URLComponents(string: text), let scheme = parts.scheme?.lowercased(),
           text.lowercased().hasPrefix(scheme + "://") else { return .failure(.invalid) }
@@ -61,7 +61,7 @@ public func engineHost(_ base: String) -> String? {
 /// first because the host is another one; or why R7 refuses it.
 public func editedBase(before: String, typed: String) -> Result<(base: String, dropKey: Bool), EngineURLError> {
     var base = ""
-    if !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+    if !whiteSpaceTrimmed(typed).isEmpty {
         switch engineBase(typed) {
         case .success(let taken): base = taken
         case .failure(let error): return .failure(error)
@@ -115,7 +115,7 @@ public struct EngineRefusal: Error, Sendable, Equatable {
 public func engineAnswer(status: Int, body: Data, engine: EngineProtocol, key: String?, detailChars: Int) -> Result<String, EngineRefusal> {
     let json = try? JSONSerialization.jsonObject(with: body, options: [.fragmentsAllowed])
     let object = json as? [String: Any]
-    var detail = ((object?["error"] as? [String: Any])?["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    var detail = ((object?["error"] as? [String: Any])?["message"] as? String).map(whiteSpaceTrimmed)
     if let key, !key.isEmpty { detail = detail?.replacingOccurrences(of: key, with: "***") }
     detail = detail.flatMap { $0.isEmpty ? nil : String(String.UnicodeScalarView($0.unicodeScalars.prefix(detailChars))) }
     let fail = { (failure: EngineFailure) in Result<String, EngineRefusal>.failure(EngineRefusal(failure: failure, detail: detail)) }
@@ -141,7 +141,7 @@ public func engineAnswer(status: Int, body: Data, engine: EngineProtocol, key: S
         }
     case .openai:
         let choice = (object["choices"] as? [Any])?.first as? [String: Any], message = choice?["message"] as? [String: Any]
-        if let refusal = message?["refusal"] as? String, !refusal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return fail(.refused) }
+        if let refusal = message?["refusal"] as? String, !whiteSpaceTrimmed(refusal).isEmpty { return fail(.refused) }
         switch choice?["finish_reason"] as? String {
         case "content_filter": return fail(.refused)
         case "length": return fail(.cut)
@@ -150,6 +150,6 @@ public func engineAnswer(status: Int, body: Data, engine: EngineProtocol, key: S
         guard let content = message?["content"] as? String else { return fail(.invalid) }
         text = content
     }
-    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let trimmed = whiteSpaceTrimmed(text)
     return trimmed.isEmpty ? fail(.empty) : .success(trimmed)
 }
