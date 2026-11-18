@@ -71,11 +71,12 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
 }
 
 /// A runtime over its own folder: Get started clicked, setup as saved, and a few notes over two days.
-@MainActor private func runtime(_ root: URL, _ name: String, welcomed: Bool = true, setup: [(String, StepState)]? = nil) async throws -> AppRuntime {
+@MainActor private func runtime(_ root: URL, _ name: String, welcomed: Bool = true, setup: [(String, StepState)]? = nil,
+                                 textModel: FakeTextModel = FakeTextModel()) async throws -> AppRuntime {
     let dir = try DataDir.at(root.appending(path: name))
     let all = ["os-version", "disk-space", "mic-test", "system-audio-test", "model-parakeet", "load-parakeet", "model-diarizer", "load-diarizer"]
     try saveSetupState(dir, setup ?? all.map { ($0, .done) })
-    let runtime = try AppRuntime(dir: dir, reconcileModels: false) // no model is checked or fetched
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: textModel) // no model is checked or fetched
     runtime.player.start = { _ in } // nothing is heard
     if welcomed { runtime.appSettings.keep { $0.welcomed = true } }
     let store = runtime.recording.store
@@ -123,7 +124,22 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     fresh.ui.welcomeStep = .microphone
     try await shoot(window(fresh), "02-welcome-asking", to: folder)
 
-    let rest = try await runtime(root, "rest")
+    // The stand-in model's answers for the note's Summary, in the language rendered; one that refuses says why.
+    let refuse = Shared(false), ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+    let writer = FakeTextModel(reply: { system, _ in
+        if refuse.value { return .failure(.unsupportedLanguage) }
+        if system.contains("List every action item") {
+            return .success(ru ? "- [ ] Анна пишет приветственное письмо (0:21)\n- [ ] Решить вопрос со страницей цен (0:28)"
+                               : "- [ ] Anna drafts the welcome email (0:21)\n- [ ] Settle the pricing page (0:28)")
+        }
+        if system.contains("follow-up email") {
+            return .success(ru ? "Тема: Запуск беты в четверг\n\nАнна, спасибо за встречу. Бета уходит в четверг первым сорока людям, а черновик письма ты пришлёшь завтра."
+                               : "Subject: Beta launch on Thursday\n\nThanks for the call, Anna. The beta goes out on Thursday to the first forty people, and you'll send the welcome email draft tomorrow.")
+        }
+        return .success(ru ? "Бета уходит в четверг первым сорока людям. Цены пока остаются простыми: один тариф.\n\n## Решения\n\n- Один тариф на старте (0:35)\n\n## Задачи\n\n- [x] Определить дату беты (0:07)\n- [ ] Анна пишет **приветственное письмо** (0:21)"
+                           : "The beta goes out on Thursday to the first forty people. Pricing stays simple, with one plan for now.\n\n## Decisions\n\n- One plan at launch (0:35)\n\n## Action items\n\n- [x] Set the beta date (0:07)\n- [ ] Anna drafts the **welcome email** (0:21)")
+    })
+    let rest = try await runtime(root, "rest", textModel: writer)
     try await shoot(window(rest), "03-home", to: folder)
 
     let ready = try await runtime(root, "ready", setup: [("os-version", .done), ("disk-space", .done)])
@@ -266,6 +282,29 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     rest.search.collection = "collection-2"; rest.library.selection = .page(.notes)
     try await shoot(window(rest), "10d-notes-collection", to: folder)
     rest.search.collection = nil
+    // Summary under My notes (summary R14 to R18, R21, R22): written by the stand-in model, a task ticked, both follow-ups;
+    // then a summary being written, with Cancel; a run waiting for Apple Intelligence turned off; and a call in a language
+    // it can't write. Nothing is sent.
+    await rest.library.select(shown.header.id)
+    let runner = rest.summaries, id = shown.header.id
+    func written(_ count: Int) async throws { for _ in 0..<500 where runner.saved[id, default: 0] < count { try await Task.sleep(for: .milliseconds(10)) } }
+    runner.write(id, template: "general"); try await written(1)
+    runner.followUp(id, "actions"); try await written(2)
+    runner.followUp(id, "email"); try await written(3)
+    try await shoot(window(rest), "11j-note-summary", to: folder)
+    writer.hold()
+    runner.write(id, template: "general")
+    try await shoot(window(rest), "11k-note-summary-writing", to: folder)
+    runner.cancel(id); writer.release()
+    writer.set(.off)
+    runner.write(id, template: "general")
+    try await shoot(window(rest), "11l-note-summary-off", to: folder)
+    runner.cancel(id); writer.set(.ready)
+    refuse.value = true
+    runner.write(id, template: "general")
+    for _ in 0..<500 where runner.problems[id] == nil { try await Task.sleep(for: .milliseconds(10)) }
+    try await shoot(window(rest), "11m-note-summary-language", to: folder)
+    refuse.value = false
 
     try await shoot(SettingsPage(runtime: rest), "12-settings", to: folder, settings: true)
     // Vocabulary with two saved rows (vocabulary R1).
