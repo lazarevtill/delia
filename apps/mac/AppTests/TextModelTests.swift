@@ -165,18 +165,21 @@ private func contextExceeded() -> any Error {
     #expect(stand.writes.withLock { $0.count } == 7)
 }
 
-// Notes are guided: at most `maxPoints` points, each a time as the transcript writes it and one sentence; Delia reads
-// the whole points the model wrote, one not yet whole left out, and writes each as one line.
+// Notes are guided: at most `maxPoints` points, each one sentence and a time chosen from the times the request holds, as
+// it writes them; Delia reads the whole points the model wrote, one not yet whole left out, and writes each as one line.
 // spec: summary R3
 @Test func notesAreGuidedToAtMostTheirPointsWithOneTimeEach() throws {
-    let schema = try JSONSerialization.jsonObject(with: JSONEncoder().encode(AppleTextModel.notesSchema(maxPoints: 7))) as? [String: Any]
+    func json(_ schema: GenerationSchema) throws -> [String: Any]? { try JSONSerialization.jsonObject(with: JSONEncoder().encode(schema)) as? [String: Any] }
+    let part = "Title: Sync\n\nTranscript, part 1 of 2:\nAnna (0:05): We ship on Friday.\nSam (12:05): Leo (sic) owns it.\nAnna (1:02:03): Ship (0:05) again."
+    #expect(AppleTextModel.times(in: part) == ["0:05", "12:05", "1:02:03"])
+    #expect(AppleTextModel.times(in: "Title: Sync\n\nNotes on the transcript, part 1 of 1:\n- Ship on Friday. (0:05)\n- Leo owns it. (59:59)") == ["0:05", "59:59"])
+    let schema = try json(AppleTextModel.notesSchema(maxPoints: 7, times: ["0:05", "12:05"]))
     let points = (schema?["properties"] as? [String: Any])?["points"] as? [String: Any]
     #expect(points?["maxItems"] as? Int == 7 && points?["minItems"] as? Int == 1)
-    let item = ((schema?["$defs"] as? [String: Any])?["point"] as? [String: Any])?["properties"] as? [String: [String: String]]
-    let time = try Regex(try #require(item?["time"]?["pattern"]))
-    for written in ["0:05", "12:05", "59:59", "1:02:03", "10:00:00"] { #expect(try time.wholeMatch(in: written) != nil, "\(written)") }
-    for written in ["15:62", "1:2:03", "100:00:00", "0:05, 0:17", "0:00–1:12", "week 4"] { #expect(try time.wholeMatch(in: written) == nil, "\(written)") }
-    #expect(item?["point"]?["type"] == "string")
+    let item = ((schema?["$defs"] as? [String: Any])?["point"] as? [String: Any])?["properties"] as? [String: [String: Any]]
+    #expect(item?["time"]?["enum"] as? [String] == ["0:05", "12:05"] && item?["point"]?["type"] as? String == "string")
+    let untimed = ((try json(AppleTextModel.notesSchema(maxPoints: 7, times: []))?["$defs"] as? [String: Any])?["point"] as? [String: Any])?["properties"] as? [String: [String: Any]]
+    #expect(untimed?["time"]?["enum"] == nil && untimed?["time"]?["type"] as? String == "string")
     let partial = try GeneratedContent(json: #"{"points":[{"time":"0:05","point":"Ship on Friday."},{"time":"1:00","point":"Leo owns the rel"#)
     #expect(AppleTextModel.points(partial) == [NotePoint(time: "0:05", point: "Ship on Friday.")])
     #expect(noteText([NotePoint(time: "0:05", point: " Ship on Friday. "), NotePoint(time: "1:02:03", point: "Anna owns the beta.")])

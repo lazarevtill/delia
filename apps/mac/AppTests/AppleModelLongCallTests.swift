@@ -44,7 +44,8 @@ private final class Counted: TextModel {
                                  written: () -> (text: String, raw: String)) async -> Result<Output, TextModelFailure> {
         let number = asked.withLock { $0.append(user); return $0.count }
         let kind = system != partSystem ? "final" : user.contains("Transcript, part ") ? "part" : "merge"
-        let counts = await operations.count(system, user, maxPoints)
+        let schema = maxPoints.flatMap { try? AppleTextModel.notesSchema(maxPoints: $0, times: AppleTextModel.times(in: user)) }
+        let counts = await operations.count(system, user, schema)
         failure.value = ""
         let begun = ContinuousClock.now
         let result = await run()
@@ -193,7 +194,7 @@ func aRepetitiveHourInA4096TokenContext() async throws { try await anHourLongCal
     var operations = apple
     operations.contextSize = { size }
     operations.write = { system, user in Recorded(answer: apple.write(system, user), written: text, failure: failure) }
-    operations.notes = { system, user, most, cap in Recorded(answer: apple.notes(system, user, most, cap), written: points, failure: failure) }
+    operations.notes = { system, user, schema, cap in Recorded(answer: apple.notes(system, user, schema, cap), written: points, failure: failure) }
     let model = Counted(AppleTextModel(limits: mac.apple, operations: operations), operations: apple, text: text, points: points,
                         failure: failure, partSystem: mac.apple.partSystem)
     let runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model), runner = runtime.summaries, store = runtime.recording.store
