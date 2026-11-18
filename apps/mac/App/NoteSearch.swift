@@ -24,6 +24,9 @@ struct SearchLimits: Decodable {
     var query = "" { didSet { if query != oldValue { schedule() } } }
     var from: String? { didSet { if from != oldValue { schedule() } } }
     var to: String? { didSet { if to != oldValue { schedule() } } }
+    /// The Collection filter's collection, nil for Any: it narrows the list the search leaves, so it searches nothing
+    /// (collections R5).
+    var collection: String?
     /// The ids of the notes that match, nil while no word and no day is set, so the list shows every note.
     private(set) var matches: Set<String>?
     /// Each match's first snippet (R1, R2).
@@ -54,8 +57,8 @@ struct SearchLimits: Decodable {
         self.library = library; self.limits = limits; self.read = read
         library.changed = { [weak self] id, listed in self?.changed(id, listed: listed) }
     }
-    /// Clear: the words and both days (R2).
-    func clear() { query = ""; from = nil; to = nil }
+    /// Clear: the words, both days and the collection (R2, collections R5).
+    func clear() { query = ""; from = nil; to = nil; collection = nil }
     /// The window closed: nothing searches, a search waiting or under way is dropped and the kept text goes; the search and
     /// what it shows stay for the window's return.
     func suspend() { suspended = true; task?.cancel(); generation += 1; release() }

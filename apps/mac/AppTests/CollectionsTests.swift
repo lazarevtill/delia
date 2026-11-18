@@ -1,0 +1,51 @@
+// The user's collections in the app (docs/specs/collections.md R1, R3, R5): a note sorted once as it becomes ready, Settings'
+// and the note page's changes saved in turn with their refusals, and the Notes list's filter cleared with the others.
+import DeliaCore
+import DeliaNotes
+import DeliaStore
+import Foundation
+import Testing
+
+// spec: collections R3: a note goes, once, to the first collection with a rule its title matches as its run saves it ready, a
+// re-transcription's too; a note ready again without a run, or sorted already, stays where it is
+@MainActor @Test(.timeLimit(.minutes(1))) func aNoteIsSortedOnceAsItBecomesReady() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), collections = runtime.collections
+    collections.change(.add(name: "Sales")); collections.change(.add(name: "Demos"))
+    collections.change(.rules(id: "collection-2", rules: [CollectionRule(kind: "title", text: "demo")]))
+    var note = try await runtime.recording.store.create(startMs: 1, title: "Acme demo", startLocal: "2026-11-18 09:00", status: .processing)
+    runtime.transcription.noteSaved(note)
+    note.header.status = .ready; runtime.transcription.noteSaved(note)
+    #expect(quitMustWait(runtime), "the sort is queued, and Quit waits for it")
+    await runtime.settingsWork.settle()
+    #expect(collections.of(note.header.id)?.name == "Demos")
+    // Moved by hand, then written again by Transcribe Again with rules that would move it: it stays where the user put it.
+    collections.change(.move(note: note.header.id, collection: "collection-1"))
+    collections.change(.rules(id: "collection-2", rules: [CollectionRule(kind: "title", text: "acme")]))
+    note.header.status = .processing; runtime.transcription.noteSaved(note)
+    note.header.status = .ready; runtime.transcription.noteSaved(note)
+    await runtime.settingsWork.settle()
+    #expect(collections.of(note.header.id)?.name == "Sales")
+}
+
+// spec: collections R1 R5: a change refused says why in plain words and shows what is saved; a deleted collection leaves its
+// notes in none; Clear clears the Notes list's collection filter with the others
+@MainActor @Test(.timeLimit(.minutes(1))) func aRefusedChangeSaysWhyAndClearTakesTheCollectionFilter() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), collections = runtime.collections
+    #expect(await collections.change(.add(name: " Sales ")).value && collections.list.map(\.name) == ["Sales"])
+    #expect(await !collections.change(.add(name: "sales")).value)
+    #expect(collections.message == S.collectionsErrorNameTaken() && collections.list.map(\.name) == ["Sales"])
+    #expect(await !collections.change(.move(note: "1", collection: "collection-9")).value && collections.message == S.collectionsErrorMissing())
+    #expect(await collections.change(.move(note: "1", collection: "collection-1")).value && collections.message == nil)
+    #expect(collections.of("1")?.name == "Sales")
+    #expect(await collections.change(.delete(id: "collection-1")).value && collections.of("1") == nil && collections.list.isEmpty)
+    // The collections as saved are what a new launch reads.
+    let again = try AppRuntime(dir: dir)
+    await again.collections.load().value
+    guard case .collections(let saved)? = again.collections.read else { Issue.record("not read"); return }
+    #expect(saved.next == 2 && saved.notes["1"] == .some(nil))
+    runtime.search.collection = "collection-2"; runtime.search.query = "x"
+    runtime.search.clear()
+    #expect(runtime.search.collection == nil && runtime.search.query.isEmpty)
+}

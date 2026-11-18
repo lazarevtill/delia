@@ -4083,7 +4083,8 @@
       "ru": "Дайте коллекции название.",
       "es": "Ponle nombre a la colección.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "collections.error.name-long": {
@@ -4091,7 +4092,8 @@
       "ru": "Название коллекции — не длиннее {0} символов.",
       "es": "El nombre de una colección puede tener como máximo {0} caracteres.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "collections.error.name-taken": {
@@ -4099,7 +4101,8 @@
       "ru": "Коллекция с таким названием уже есть.",
       "es": "Ya hay otra colección con ese nombre.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "collections.error.full": {
@@ -4107,7 +4110,8 @@
       "ru": "Коллекций может быть не больше {0}.",
       "es": "Puede haber como máximo {0} colecciones.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "collections.error.rule": {
@@ -4115,7 +4119,8 @@
       "ru": "Каждому правилу нужен текст для поиска.",
       "es": "Cada regla necesita palabras que buscar.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "collections.error.rule-long": {
@@ -4123,7 +4128,8 @@
       "ru": "Правило — не длиннее {0} символов.",
       "es": "Una regla puede tener como máximo {0} caracteres.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "collections.error.rules": {
@@ -4131,7 +4137,8 @@
       "ru": "У коллекции может быть не больше {0} правил.",
       "es": "Una colección puede tener como máximo {0} reglas.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "collections.error.missing": {
@@ -4139,7 +4146,8 @@
       "ru": "Этой коллекции больше нет; на странице то, что сохранено сейчас.",
       "es": "Esa colección ya no existe; la página muestra lo que está guardado ahora.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "collections.error.newer": {
@@ -4147,7 +4155,8 @@
       "ru": "Коллекции сохранила более новая версия Delia, поэтому эта их не меняет.",
       "es": "Una versión más reciente de Delia guardó las colecciones, así que esta las deja como están.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "collections.error.save": {
@@ -4158,12 +4167,21 @@
         "windows"
       ]
     },
+    "collections.unreadable": {
+      "en": "Delia couldn't read your collections, so it left their file as it is.",
+      "ru": "Delia не удалось прочитать ваши коллекции, поэтому их файл остался как есть.",
+      "es": "Delia no pudo leer tus colecciones, así que dejó su archivo tal como está.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "settings.collections": {
       "en": "Collections",
       "ru": "Коллекции",
       "es": "Colecciones",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.collections-detail": {
@@ -4174,12 +4192,21 @@
         "windows"
       ]
     },
+    "settings.collections.mac-detail": {
+      "en": "A call that becomes ready goes to the first collection with a rule it matches, and you can move any call yourself on its page.",
+      "ru": "Готовый звонок попадает в первую коллекцию, правилу которой он подходит, а любой звонок можно перенести вручную на его странице.",
+      "es": "Una llamada lista va a la primera colección con una regla que cumpla, y puedes mover cualquier llamada tú mismo desde su página.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "settings.collections-none": {
       "en": "No collections yet.",
       "ru": "Коллекций пока нет.",
       "es": "Todavía no hay colecciones.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.collections-name": {
@@ -4187,7 +4214,8 @@
       "ru": "Название",
       "es": "Nombre",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.collections-add": {
@@ -4195,7 +4223,8 @@
       "ru": "Добавить коллекцию",
       "es": "Añadir colección",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.collections-rename": {
@@ -4203,7 +4232,8 @@
       "ru": "Переименовать",
       "es": "Cambiar nombre",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.collections-delete": {
@@ -4211,7 +4241,8 @@
       "ru": "Удалить коллекцию",
       "es": "Eliminar colección",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.collections-template": {
@@ -4235,7 +4266,8 @@
       "ru": "Правила",
       "es": "Reglas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.collections-rule-title": {
@@ -4243,7 +4275,8 @@
       "ru": "Название содержит",
       "es": "El título contiene",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.collections-rule-person": {
@@ -4251,7 +4284,8 @@
       "ru": "Участник (или @домен)",
       "es": "La persona es (o @dominio)",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.collections-rule-add": {
@@ -4259,7 +4293,8 @@
       "ru": "Добавить правило",
       "es": "Añadir regla",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.collections-rule-remove": {
@@ -4267,7 +4302,8 @@
       "ru": "Удалить правило",
       "es": "Quitar regla",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.collections-rules-save": {
@@ -4275,7 +4311,8 @@
       "ru": "Сохранить правила",
       "es": "Guardar reglas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.collection": {
@@ -4283,7 +4320,8 @@
       "ru": "Коллекция",
       "es": "Colección",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.collection-none": {
@@ -4291,7 +4329,8 @@
       "ru": "Нет",
       "es": "Ninguna",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.search-any-collection": {
@@ -4299,7 +4338,8 @@
       "ru": "Любая",
       "es": "Cualquiera",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.call-heading": {

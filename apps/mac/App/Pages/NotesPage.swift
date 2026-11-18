@@ -3,10 +3,12 @@ import DeliaStore
 import SwiftUI
 
 /// Notes: every note by day, newest first, headers only (Mac design 6); a click opens the note. The toolbar's search field
-/// and day filter narrow it to the notes that match, each with the first line a word was found in (search R1, R2).
+/// and day filter narrow it to the notes that match, each with the first line a word was found in (search R1, R2), and its
+/// Collection filter, while the user has collections, to the notes of one (collections R5).
 struct NotesPage: View {
     @Bindable var library: NotesLibrary
     @Bindable var search: NoteSearch
+    let collections: NoteCollections
     /// The recording in progress (`statusText`).
     let recording: String?
     @State private var daysShown = false
@@ -14,9 +16,12 @@ struct NotesPage: View {
         // One lookup per list change, so each row is found in constant time and each id gives exactly one row.
         let rows = Dictionary(library.rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let matches = search.matches
+        // A filter whose collection was deleted shows every note again.
+        let filter = search.collection.flatMap { id in collections.list.contains { $0.id == id } ? id : nil }
         // Only the days with a note shown, so a section is there or not by its own identity, never as empty content.
-        let days = library.groups.map { group in DayGroup(day: group.day, ids: group.ids.filter { matches?.contains($0) ?? true }) }
-            .filter { !$0.ids.isEmpty }
+        let days = library.groups.map { group in
+            DayGroup(day: group.day, ids: group.ids.filter { (matches?.contains($0) ?? true) && (filter == nil || collections.of($0)?.id == filter) })
+        }.filter { !$0.ids.isEmpty }
         List(selection: Binding<String?>(get: { nil }, set: { if let id = $0 { library.selection = .note(id) } })) {
             // A failed listing is not an empty library.
             if library.listFailed {
@@ -26,7 +31,7 @@ struct NotesPage: View {
                 Text(S.homeNoNotes()).foregroundStyle(.secondary)
             } else if search.tooLong {
                 Text(S.notesSearchLong(String(search.limits.queryMaxChars))).foregroundStyle(.secondary)
-            } else if matches?.isEmpty == true {
+            } else if days.isEmpty, matches != nil || filter != nil {
                 Text(S.notesSearchNone()).foregroundStyle(.secondary)
                 Button(S.notesSearchClear()) { search.clear() }
             }
@@ -50,7 +55,7 @@ struct NotesPage: View {
         .listStyle(.inset)
         // A new set of matches is a new list, never rows inserted around the ones kept, which AppKit's table refuses
         // to take from SwiftUI while it is updating (a reentrant operation in its delegate).
-        .id(matches)
+        .id(Shown(matches: matches, filter: filter))
         .navigationTitle(S.appName())
         .searchable(text: $search.query, prompt: S.notesSearch())
         .toolbar {
@@ -59,8 +64,19 @@ struct NotesPage: View {
                 daysShown.toggle()
             }
             .popover(isPresented: $daysShown, arrowEdge: .bottom) { DayFilter(search: search) }
+            if !collections.list.isEmpty {
+                Menu {
+                    Picker(S.notesCollection(), selection: $search.collection) {
+                        Text(S.notesSearchAnyCollection()).tag(String?.none)
+                        ForEach(collections.list) { Text($0.name).tag(Optional($0.id)) }
+                    }
+                    .pickerStyle(.inline)
+                } label: { Label(S.notesCollection(), systemImage: filter == nil ? "folder" : "folder.fill") }
+            }
         }
     }
+    /// What the list shows: a new one is a new list.
+    private struct Shown: Hashable { let matches: Set<String>?; let filter: String? }
 }
 
 /// The filter's first and last day (search R2), each off until it is turned on, and Clear, which also empties the search
@@ -71,7 +87,7 @@ private struct DayFilter: View {
         Form {
             day(S.notesSearchFrom(), \.from)
             day(S.notesSearchTo(), \.to)
-            Button(S.notesSearchClear()) { search.clear() }.disabled(!search.isSet)
+            Button(S.notesSearchClear()) { search.clear() }.disabled(!search.isSet && search.collection == nil)
         }
         .formStyle(.grouped).frame(width: 320).fixedSize(horizontal: false, vertical: true)
     }

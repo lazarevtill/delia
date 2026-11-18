@@ -239,6 +239,17 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     rest.marks.save(shown.header.id, shown.body.lines[4], saved: nil)
     await rest.settingsWork.settle()
     try await shoot(window(rest), "11g-note-highlights", to: folder)
+    // Collections (collections R1, R2, R5): two, one with a title rule, and the note shown moved into it: its Collection, Notes
+    // filtered to it, and below, Settings' section.
+    let russian = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+    rest.collections.change(.add(name: russian ? "Продажи" : "Sales")); rest.collections.change(.add(name: russian ? "Планы" : "Planning"))
+    rest.collections.change(.rules(id: "collection-2", rules: [CollectionRule(kind: "title", text: "planning")]))
+    rest.collections.change(.move(note: shown.header.id, collection: "collection-2"))
+    await rest.settingsWork.settle()
+    try await shoot(window(rest), "11h-note-collection", to: folder)
+    rest.search.collection = "collection-2"; rest.library.selection = .page(.notes)
+    try await shoot(window(rest), "10d-notes-collection", to: folder)
+    rest.search.collection = nil
 
     try await shoot(SettingsPage(runtime: rest), "12-settings", to: folder, settings: true)
     rest.setup.modelStart = { _ in true }

@@ -36,6 +36,7 @@ struct NotePage: View {
                     VStack(alignment: .leading, spacing: 4) {
                         TitleField(runtime: runtime, library: library, header: note.header)
                         Text(note.header.startLocal + " · " + statusText(note.header, recording: runtime.feed.summary?.noteID)).font(.caption).foregroundStyle(.secondary)
+                        CollectionPick(runtime: runtime, id: note.header.id)
                     }
                     PlayerBar(runtime: runtime, note: note)
                     capture(note)
@@ -231,6 +232,26 @@ private struct TitleField: View {
         let store = runtime.recording.store, ui = runtime.ui
         let saving = runtime.saver.change { try await store.rename(id, to: title) }
         Task { if await saving.value == nil { ui.noteMessage = S.noteChangeFailed() } }
+    }
+}
+
+/// A note's Collection (collections R5), while the user has collections: None or one of them. A choice moves the note shown at
+/// the choice at once; one refused shows what is saved again and says why.
+private struct CollectionPick: View {
+    let runtime: AppRuntime
+    let id: String
+    var body: some View {
+        let collections = runtime.collections
+        if !collections.list.isEmpty {
+            Picker(S.notesCollection(), selection: Binding(get: { collections.of(id)?.id }, set: { chosen in
+                let moving = collections.change(.move(note: id, collection: chosen)), ui = runtime.ui
+                Task { if await !moving.value { ui.noteMessage = collections.message ?? S.noteChangeFailed() } }
+            })) {
+                Text(S.notesCollectionNone()).tag(String?.none)
+                ForEach(collections.list) { Text($0.name).tag(Optional($0.id)) }
+            }
+            .fixedSize().font(.caption)
+        }
     }
 }
 

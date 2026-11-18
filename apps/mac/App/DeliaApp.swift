@@ -26,7 +26,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let search: NoteSearch
     let feed: RecordingFeed
     let ui = UIState()
-    let settingsWork = SettingsWork()
+    /// The settings changes, and the highlights and collections changes, Quit waits for.
+    let settingsWork: SettingsWork
     /// The note page: where the reader is in the transcript, the My notes saver, and the live view's demand.
     let viewport = TranscriptViewport()
     let saver: NoteSaver
@@ -52,6 +53,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     /// The note page's highlights and their limits (docs/specs/marks.md).
     let markLimits: MarkLimits
     private(set) lazy var marks = NoteMarks(store: recording.store, limits: markLimits, work: settingsWork)
+    /// The user's collections (docs/specs/collections.md).
+    let collections: NoteCollections
     /// The UI check's runtime (`-DeliaUICheck`, docs/platforms/mac.md): no setup steps until the check fails one, and no
     /// permission probes or requests, login registration, island bridges or global hot key; the check drives the app itself.
     let synthetic: Bool
@@ -62,13 +65,13 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                  saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController,
                  appSettings: AppSettings, shortcuts: ShortcutsConfig, retention: RetentionChoices, microphones: MicrophoneList, login: LaunchAtLogin,
                  detection: MeetingDetection, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, markLimits: MarkLimits,
-                 synthetic: Bool) {
+                 settingsWork: SettingsWork, collections: NoteCollections, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.search = search; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
         self.appSettings = appSettings; self.shortcuts = shortcuts; self.retention = retention; self.microphones = microphones; self.login = login
         self.detection = detection; self.fillerWords = fillerWords; self.insightLimits = insightLimits; self.player = player
-        self.markLimits = markLimits; self.synthetic = synthetic
+        self.markLimits = markLimits; self.settingsWork = settingsWork; self.collections = collections; self.synthetic = synthetic
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -95,9 +98,10 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let meetings: MeetingRules, detectionConfig: DetectionConfig
             do { detectionConfig = try bundled("detection"); meetings = try detectionConfig.macRules() } catch { throw StartupFailure.checkConfiguration }
             let fillers: FillerWords, insightLimits: InsightLimits, playback: PlaybackConfig, markLimits: MarkLimits
+            let collectionLimits: CollectionLimits
             do {
                 fillers = try bundled("fillers"); insightLimits = try bundled("insights"); playback = try bundled("playback"); try playback.validate()
-                markLimits = try bundled("marks")
+                markLimits = try bundled("marks"); collectionLimits = try bundled("collections")
             }
             catch { throw StartupFailure.checkConfiguration }
             guard let gate = try SingleInstance.acquire(identifier: app.identifier, config: config) else { exit(0) }
@@ -145,8 +149,11 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 makeView: { AnyView(IslandView(island: $0, art: mascot.art, colours: mascot.colours,
                                                microphone: MicrophoneLine(list: microphones, settings: appSettings))) })
             island.levels = { try await recording.readLevels() }
+            let settingsWork = SettingsWork()
+            let collections = NoteCollections(store: CollectionsStore(dir: dir, limits: collectionLimits), limits: collectionLimits, work: settingsWork)
+            collections.load()
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                         island: island)
+                         island: island, collections: collections)
             // A check launch opens no real audio device unless it opts in (docs/development/hardware-tests.md).
             let realAudio = launchUsesRealAudio(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment,
                                                 hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
@@ -163,7 +170,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                               island: island, appSettings: appSettings, shortcuts: shortcuts, retention: retention,
                               microphones: microphones, login: login, detection: detection, fillerWords: fillers.words,
                               insightLimits: insightLimits, player: NotePlayer(config: playback, lines: { transcription.transcript.lines }),
-                              markLimits: markLimits, synthetic: synthetic)
+                              markLimits: markLimits, settingsWork: settingsWork, collections: collections, synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
