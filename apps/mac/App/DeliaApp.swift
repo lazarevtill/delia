@@ -1,6 +1,7 @@
 import AppKit
 import DeliaAudio
 import DeliaCore
+import DeliaNet
 import DeliaNotes
 import DeliaStore
 import SwiftUI
@@ -61,6 +62,10 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let vocabulary: VocabularySettings
     /// Sound and video files made into notes, one at a time (docs/specs/import.md).
     let importer: Importer
+    /// Who writes summaries, the user's templates and the summary runs (docs/specs/summary.md).
+    let engines: SummaryEngines
+    let templates: NoteTemplates
+    let summaries: SummaryRunner
     /// The UI check's runtime (`-DeliaUICheck`, docs/platforms/mac.md): no setup steps until the check fails one, and no
     /// permission probes or requests, login registration, island bridges or global hot key; the check drives the app itself.
     let synthetic: Bool
@@ -71,7 +76,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                  saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController,
                  appSettings: AppSettings, shortcuts: ShortcutsConfig, retention: RetentionChoices, microphones: MicrophoneList, login: LaunchAtLogin,
                  detection: MeetingDetection, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, markLimits: MarkLimits,
-                 settingsWork: SettingsWork, collections: NoteCollections, vocabulary: VocabularySettings, importer: Importer, synthetic: Bool) {
+                 settingsWork: SettingsWork, collections: NoteCollections, vocabulary: VocabularySettings, importer: Importer,
+                 engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.search = search; self.webhook = webhook; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
@@ -79,6 +85,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         self.detection = detection; self.fillerWords = fillerWords; self.insightLimits = insightLimits; self.player = player
         self.markLimits = markLimits; self.settingsWork = settingsWork; self.collections = collections
         self.vocabulary = vocabulary; self.importer = importer; self.synthetic = synthetic
+        self.engines = engines; self.templates = templates; self.summaries = summaries
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -106,7 +113,10 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             do { detectionConfig = try bundled("detection"); meetings = try detectionConfig.macRules() } catch { throw StartupFailure.checkConfiguration }
             let fillers: FillerWords, insightLimits: InsightLimits, playback: PlaybackConfig, markLimits: MarkLimits
             let collectionLimits: CollectionLimits, vocabularyLimits: VocabularyLimits, importConfig: ImportConfig
+            let summaryConfig: SummaryConfig, summaryMac: SummaryMacConfig, net: TransferSettings
             do {
+                summaryConfig = try bundled("summary"); summaryMac = try bundled("summary-mac"); net = try bundled("net")
+                guard summaryMac.apple.contextTokens > 0, summaryConfig.partShare > 0, summaryConfig.partShare <= 1 else { throw CocoaError(.fileReadCorruptFile) }
                 fillers = try bundled("fillers"); insightLimits = try bundled("insights"); playback = try bundled("playback"); try playback.validate()
                 markLimits = try bundled("marks"); collectionLimits = try bundled("collections")
                 vocabularyLimits = try bundled("vocabulary"); importConfig = try bundled("import")
@@ -168,6 +178,21 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let settingsWork = SettingsWork()
             let collections = NoteCollections(store: CollectionsStore(dir: dir, limits: collectionLimits), limits: collectionLimits, work: settingsWork)
             collections.load()
+            // A check launch writes with a stand-in model, keeps keys in memory and sends nothing: the UI check answers its
+            // sends itself.
+            let checkLaunch = candidate != nil || synthetic
+            let textModel: any TextModel = checkLaunch ? FakeTextModel() : AppleTextModel(limits: summaryMac.apple)
+            let userAgent = net.userAgent
+            let send: EngineSend
+            if checkLaunch { send = { _, _, _, _, _ in .failure(.network) } }
+            else { send = { await postEngine($0, headers: $1, body: $2, userAgent: userAgent, limits: $3, direct: $4) } }
+            let engines = SummaryEngines(settings: appSettings, config: summaryConfig, model: textModel,
+                limits: EngineLimits(connectSeconds: net.connectTimeoutSeconds, requestSeconds: summaryConfig.requestSeconds, maxAnswerBytes: summaryConfig.maxAnswerBytes),
+                appleSettingsURL: summaryMac.apple.settingsUrl, keys: { summaryKeys(engine: $0, identifier: app.identifier, synthetic: checkLaunch) }, send: send)
+            let templates = NoteTemplates(store: TemplatesStore(dir: dir, limits: summaryConfig.customTemplates), limits: summaryConfig.customTemplates,
+                                          prompt: summaryConfig.prompt, settings: appSettings, work: settingsWork)
+            templates.load()
+            let summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, config: summaryConfig, mac: summaryMac)
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                          island: island, collections: collections)
             // A check launch opens no real audio device unless it opts in (docs/development/hardware-tests.md).
@@ -189,7 +214,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                               markLimits: markLimits, settingsWork: settingsWork, collections: collections, vocabulary: vocabulary,
                               importer: Importer(store: store, library: library, coordinator: transcription.coordinator,
                                                  publish: { transcription.noteSaved($0) }, config: importConfig),
-                              synthetic: synthetic)
+                              engines: engines, templates: templates, summaries: summaries, synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)

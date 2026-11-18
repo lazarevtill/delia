@@ -26,6 +26,9 @@ struct AppTimings: Decodable { let uiAutosaveMs: Int }
     var saved: (StoredNote) -> Void = { _ in }
     /// A change the user made in one go was saved, after `saved`: a title, a line's words or a speaker's name.
     var edited: (StoredNote) -> Void = { _ in }
+    /// Counts each change typed into a note's My notes, never reset: a summary run takes the count at its click and saves
+    /// only while it holds (summary R14).
+    let gate = EditGate()
     init(store: NoteStore, delayMs: Int) {
         self.delayMs = delayMs
         write = { id, text in try await store.update(id) { $0.body.myNotes = text } }
@@ -43,6 +46,7 @@ struct AppTimings: Decodable { let uiAutosaveMs: Int }
         var buffer = buffers[id] ?? Buffer(text: text, revision: 0, saved: 0)
         guard buffer.text != text || buffer.revision == 0 else { return }
         buffer.text = text; buffer.revision += 1; buffers[id] = buffer
+        gate.bump(id) // waits while a summary of this note is written, a few milliseconds
         timer?.cancel()
         timer = Task { [weak self, delayMs] in
             guard (try? await Task.sleep(for: .milliseconds(delayMs))) != nil else { return }

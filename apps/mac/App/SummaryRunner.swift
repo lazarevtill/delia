@@ -1,0 +1,217 @@
+// Spec: docs/specs/summary.md
+// A note's summary and follow-ups on the Mac (R3, R13 to R15, R18), only on a click: the engine and the count of what was
+// typed into My notes taken at the click; My notes saved, the note read, R1 to R3's requests in order and, for a long call,
+// the Mac's rounds; Apple's model waited for while it is off or getting ready, with no timer; the answer saved only while
+// nothing was typed and the note did not change. One run a note; a Cancel taken always wins. The log gets codes and
+// durations only.
+
+import AppKit
+import DeliaCore
+import DeliaNet
+import DeliaStore
+import Foundation
+import Observation
+
+/// What a run writes: the summary with a template, or a follow-up by its id.
+enum SummaryJob: Equatable { case summary(template: String), followUp(String) }
+/// Where a run is: waiting for Apple's model, or writing a request, a part of a long call or its last request.
+enum RunPhase: Equatable { case waiting(TextModelState), writing(part: Int, of: Int) }
+
+@MainActor @Observable final class SummaryRunner {
+    /// The runs going on, by note.
+    private(set) var running: [String: (job: SummaryJob, phase: RunPhase)] = [:]
+    /// Why a note's last run wrote nothing, until its next run starts.
+    private(set) var problems: [String: SummaryProblem] = [:]
+    /// Counts each save and tick of a note's summary file, so a page reads it again.
+    private(set) var saved: [String: Int] = [:]
+    @ObservationIgnored var send: EngineSend
+    /// Each run's task by its note, which a test awaits; a Cancel takes it away at once.
+    @ObservationIgnored private(set) var runs: [String: Task<Void, Never>] = [:]
+    /// Which run is a note's own: a run that was cancelled changes nothing of the next one.
+    @ObservationIgnored private var tokens: [String: UUID] = [:]
+    /// The notes whose answer is being saved: a Cancel then comes too late and is not taken.
+    @ObservationIgnored private var saving: Set<String> = []
+    private let engines: SummaryEngines, templates: NoteTemplates, store: NoteStore, saver: NoteSaver
+    private let config: SummaryConfig, mac: SummaryMacConfig
+
+    init(engines: SummaryEngines, templates: NoteTemplates, store: NoteStore, saver: NoteSaver, config: SummaryConfig, mac: SummaryMacConfig) {
+        self.engines = engines; self.templates = templates; self.store = store; self.saver = saver; self.config = config; self.mac = mac
+        send = engines.send
+    }
+
+    /// R14: note `id`'s summary with `template`, on a click; `running` when the note has a run already.
+    @discardableResult func write(_ id: String, template: String) -> SummaryProblem? {
+        start(id, .summary(template: template), instructions: templates.instructions(template))
+    }
+    /// R15: note `id`'s follow-up `followUp`, on a click; `running` when the note has a run already.
+    @discardableResult func followUp(_ id: String, _ followUp: String) -> SummaryProblem? {
+        start(id, .followUp(followUp), instructions: config.prompt.followUps.first { $0.id == followUp }?.instructions)
+    }
+    /// R14: the run stops at once and saves nothing, unless it is saving its answer already.
+    func cancel(_ id: String) {
+        guard running[id] != nil, !saving.contains(id) else { return }
+        runs[id]?.cancel()
+        runs[id] = nil; tokens[id] = nil; running[id] = nil
+    }
+    /// R18: the `task`-th task of the answer in `slot` ticked or not, only while that answer is the one written at
+    /// `createdMs`; the page shows a refusal beside that answer.
+    func tick(_ id: String, slot: SummarySlot, createdMs: Int64, task: Int, checked: Bool) async -> SummaryProblem? {
+        do { _ = try await store.tick(id, slot: slot, createdMs: createdMs, task: task, checked: checked) }
+        catch SummaryStoreError.answerChanged, SummaryStoreError.noTask { return .answerChanged }
+        catch SummaryStoreError.newer { return .newer }
+        catch { appLog.error("summary-tick-failed"); return .notSaved }
+        saved[id, default: 0] += 1
+        return nil
+    }
+
+    /// Ruling 11: the engine and the edit count are taken here, before any wait, so a change of Settings after the click
+    /// changes nothing of the run, and typing after it drops the answer.
+    private func start(_ id: String, _ job: SummaryJob, instructions: String?) -> SummaryProblem? {
+        guard running[id] == nil else { return .running }
+        problems[id] = nil
+        let snapshot: EngineSnapshot
+        switch engines.snapshot() {
+        case .success(let taken): snapshot = taken
+        case .failure(let problem): failed(id, problem); return nil
+        }
+        guard let instructions else { failed(id, .template); return nil }
+        let edits = saver.gate.count(id), token = UUID(), begun = ContinuousClock.now
+        running[id] = (job, .writing(part: 1, of: 1)); tokens[id] = token
+        runs[id] = Task {
+            let problem = await self.run(id, job, snapshot, instructions, edits: edits, token)
+            guard self.tokens[id] == token else { return } // cancelled: the next run is not this one's
+            self.runs[id] = nil; self.tokens[id] = nil; self.running[id] = nil
+            if let problem { self.failed(id, problem) }
+            let took = ContinuousClock.now - begun
+            appLog.info("summary-run-ms \(took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000, privacy: .public)")
+        }
+        return nil
+    }
+    private func failed(_ id: String, _ problem: SummaryProblem) {
+        problems[id] = problem
+        appLog.error("summary-failed \(problem.code, privacy: .public)")
+    }
+
+    /// R14, R15: My notes saved, the note read, its requests answered, and the answer saved only while it still holds.
+    private func run(_ id: String, _ job: SummaryJob, _ snapshot: EngineSnapshot, _ instructions: String, edits: Int,
+                     _ token: UUID) async -> SummaryProblem? {
+        await saver.flush()
+        if saver.failed.contains(id) { return .unsaved }
+        guard let note = try? await store.load(id) else { return .gone }
+        guard note.header.status == .ready else { return .changed }
+        let summary: String?
+        switch try? await store.summary(id) {
+        case nil: return .notSaved
+        case .newer?: return .newer
+        case .file(let file)?: summary = if case .followUp = job { file.summary?.text } else { nil } // R1: a follow-up's only
+        }
+        let key: String?
+        switch await engines.key(for: snapshot) {
+        case .success(let found): key = found
+        case .failure(let problem): return problem
+        }
+        let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let request = SummaryNote(title: note.header.title, myNotes: note.body.myNotes,
+                                  lines: note.body.lines.map { SummaryLine(speaker: names[$0.speaker] ?? $0.speaker, startMs: $0.startMs, text: $0.text) },
+                                  summary: summary)
+        let text: String
+        switch await answers(id, token, request, instructions, snapshot, key) {
+        case .success(let written): text = written
+        case .failure(let problem): return problem
+        }
+        // One synchronous stretch: a Cancel taken before it wins, and typing since the click drops the answer.
+        guard !Task.isCancelled else { return nil }
+        guard saver.gate.count(id) == edits else { return .changed }
+        saving.insert(id); defer { saving.remove(id) }
+        let (preset, model) = snapshot.saved, slot: SummarySlot, template: String?
+        switch job {
+        case .summary(let chosen): slot = .summary; template = chosen
+        case .followUp(let kind): slot = .followUp(kind); template = nil
+        }
+        let answer = SummaryAnswer(text: text, template: template, preset: preset, model: model, createdMs: Int64(Date().timeIntervalSince1970 * 1000))
+        do { _ = try await store.saveAnswer(id, slot: slot, answer: answer, readWith: note, edits: edits, gate: saver.gate) }
+        catch SummaryStoreError.changed { return .changed }
+        catch SummaryStoreError.newer { return .newer }
+        catch { return (try? await store.load(id)) == nil ? .gone : .notSaved }
+        saved[id, default: 0] += 1
+        return nil
+    }
+
+    /// R1 to R3, and the Mac's rounds for a long call: each part's notes, read in parts again while the last request does
+    /// not fit, at most `mergeRounds` times, and only while each round's notes are shorter than the round before's.
+    private func answers(_ id: String, _ token: UUID, _ note: SummaryNote, _ instructions: String, _ snapshot: EngineSnapshot,
+                         _ key: String?) async -> Result<String, SummaryProblem> {
+        let prompt = config.prompt, chars = snapshot.maxRequestChars, share = config.partShare
+        let tooLong: SummaryProblem = if case .apple = snapshot { .model(.tooLong) } else { .request(.tooLong) }
+        let plan: SummaryPlan
+        do { plan = try summaryPlan(note, instructions: instructions, prompt: prompt, maxRequestChars: chars, partShare: share) }
+        catch { return .failure(error == .tooLong ? tooLong : .request(error)) }
+        let parts: [EngineRequest]
+        switch plan {
+        case .single(let request): return await answer(id, token, request, snapshot, key, part: 1, of: 1)
+        case .parts(let all): parts = all
+        }
+        var notes: [String] = []
+        for (index, part) in parts.enumerated() {
+            switch await answer(id, token, part, snapshot, key, part: index + 1, of: parts.count) {
+            case .success(let written): notes.append(written)
+            case .failure(let problem): return .failure(problem)
+            }
+        }
+        for round in 0...mac.mergeRounds {
+            if let last = try? summaryFinal(note, instructions: instructions, prompt: prompt, answers: notes, maxRequestChars: chars) {
+                return await answer(id, token, last, snapshot, key, part: parts.count, of: parts.count)
+            }
+            guard round < mac.mergeRounds else { break }
+            let requests = mergeRequests(title: note.title, notes: notes, prompt: prompt, label: mac.labels.notesPart, maxRequestChars: chars, partShare: share)
+            var merged: [String] = []
+            for (index, request) in requests.enumerated() {
+                switch await answer(id, token, request, snapshot, key, part: index + 1, of: requests.count) {
+                case .success(let written): merged.append(written)
+                case .failure(let problem): return .failure(problem)
+                }
+            }
+            guard size(merged) < size(notes) else { return .failure(tooLong) }
+            notes = merged
+        }
+        return .failure(tooLong)
+    }
+    private func size(_ notes: [String]) -> Int { notes.reduce(0) { $0 + whiteSpaceTrimmed($1).unicodeScalars.count } }
+
+    /// One request, after Apple's model is ready; a model that turned off or went to get ready while it wrote is waited for
+    /// again (ruling 9).
+    private func answer(_ id: String, _ token: UUID, _ request: EngineRequest, _ snapshot: EngineSnapshot, _ key: String?,
+                        part: Int, of count: Int) async -> Result<String, SummaryProblem> {
+        while true {
+            if case .apple(let model) = snapshot, let problem = await ready(id, token, model) { return .failure(problem) }
+            guard !Task.isCancelled else { return .failure(.model(.failed)) } // dropped: a cancelled run saves nothing
+            phase(id, token, .writing(part: part, of: count))
+            let result = await ask(request, snapshot, key: key, config: config, limits: engines.limits, send: send)
+            if case .failure(.model(let failure)) = result, failure == .off || failure == .downloading, case .apple(let model) = snapshot,
+               model.state != .ready, !Task.isCancelled { continue }
+            return result
+        }
+    }
+    /// Ruling 9: while Apple's model is off or getting ready the run waits, reading its states and its state again when
+    /// Delia becomes active, with no timer; nil once it is ready or the run is cancelled, and `unsupportedMac` at once.
+    private func ready(_ id: String, _ token: UUID, _ model: any TextModel) async -> SummaryProblem? {
+        let (states, sink) = AsyncStream.makeStream(of: TextModelState.self)
+        let feed = Task { for await state in model.states { sink.yield(state) } }
+        let active = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: nil) { _ in
+            sink.yield(model.state)
+        }
+        defer { feed.cancel(); NotificationCenter.default.removeObserver(active); sink.finish() }
+        for await state in states {
+            switch state {
+            case .ready: return nil
+            case .unsupportedMac: return .model(.unsupportedMac)
+            case .off, .downloading: phase(id, token, .waiting(state))
+            }
+        }
+        return nil
+    }
+    private func phase(_ id: String, _ token: UUID, _ phase: RunPhase) {
+        guard tokens[id] == token, let run = running[id], run.phase != phase else { return }
+        running[id] = (run.job, phase)
+    }
+}

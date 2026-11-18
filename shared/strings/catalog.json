@@ -1054,7 +1054,8 @@
       "ru": "Сервис не принял ключ.",
       "es": "El motor no aceptó la clave.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.error.not-found": {
@@ -1086,7 +1087,8 @@
       "ru": "Сервис отклонил запрос.",
       "es": "El motor rechazó la solicitud.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.error.invalid": {
@@ -1094,7 +1096,8 @@
       "ru": "Не удалось прочитать ответ сервиса.",
       "es": "No se pudo leer la respuesta del motor.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.error.refused": {
@@ -1102,7 +1105,8 @@
       "ru": "Сервис отказался отвечать.",
       "es": "El motor se negó a responder.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.error.cut": {
@@ -1110,7 +1114,8 @@
       "ru": "Сервис остановился, не закончив.",
       "es": "El motor se detuvo antes de terminar.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.error.empty": {
@@ -1118,7 +1123,8 @@
       "ru": "Сервис ответил без текста.",
       "es": "El motor respondió sin texto.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.error.insecure": {
@@ -1126,7 +1132,8 @@
       "ru": "Адрес небезопасен: нужен https, а http — только на этом компьютере или в вашей сети.",
       "es": "Esta dirección no es segura: usa https, o http solo en esta computadora o en tu propia red.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.error.timeout": {
@@ -1134,7 +1141,8 @@
       "ru": "Сервис не ответил вовремя.",
       "es": "El motor no respondió a tiempo.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.error.too-large": {
@@ -1142,7 +1150,8 @@
       "ru": "Ответ сервиса слишком длинный.",
       "es": "La respuesta del motor era demasiado larga.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.error.network": {
@@ -1150,7 +1159,8 @@
       "ru": "Не удалось связаться с сервисом.",
       "es": "No se pudo conectar con el motor.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.error.no-key": {
@@ -1182,7 +1192,8 @@
       "ru": "Резюме этой заметки уже пишется.",
       "es": "Ya se está escribiendo el resumen de esta nota.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.error.newer": {
@@ -1190,7 +1201,8 @@
       "ru": "Резюме этой заметки записала более новая Delia; эта его не трогает.",
       "es": "Una versión más reciente de Delia escribió el resumen de esta nota; esta versión lo deja como está.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.error.nothing": {
@@ -1198,7 +1210,8 @@
       "ru": "В этой заметке нет ни расшифровки, ни заметок для резюме.",
       "es": "Esta nota no tiene transcripción ni notas para resumir.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.error.too-long": {
@@ -1206,7 +1219,8 @@
       "ru": "Этот звонок слишком длинный для этого сервиса даже по частям.",
       "es": "Esta llamada es demasiado larga para este motor, incluso leída por partes.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "mcp.heading": {
@@ -1470,7 +1484,8 @@
       "ru": "Введите адрес сервиса, например https://api.example.com/v1.",
       "es": "Ingresa la dirección del motor, por ejemplo https://api.example.com/v1.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.url.scheme": {
@@ -1478,7 +1493,8 @@
       "ru": "Адрес должен начинаться с https:// или http://.",
       "es": "La dirección debe empezar con https:// o http://.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.url.userinfo": {
@@ -1486,7 +1502,8 @@
       "ru": "Уберите имя и пароль из адреса: для ключа есть своё поле.",
       "es": "Quita el nombre y la contraseña de la dirección; la clave tiene su propio campo.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.url.query": {
@@ -2503,7 +2520,8 @@
       "ru": "Claude (Anthropic)",
       "es": "Claude (Anthropic)",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.engine.openai": {
@@ -2511,7 +2529,8 @@
       "ru": "ChatGPT (OpenAI)",
       "es": "ChatGPT (OpenAI)",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.engine.litellm": {
@@ -2519,7 +2538,8 @@
       "ru": "LiteLLM",
       "es": "LiteLLM",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.engine.llamacpp": {
@@ -2527,7 +2547,8 @@
       "ru": "Сервер llama.cpp",
       "es": "Servidor llama.cpp",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.engine.ollama": {
@@ -2535,7 +2556,8 @@
       "ru": "Ollama",
       "es": "Ollama",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.engine.lmstudio": {
@@ -2543,7 +2565,8 @@
       "ru": "LM Studio",
       "es": "LM Studio",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.engine.custom": {
@@ -2551,7 +2574,8 @@
       "ru": "Другой сервер, совместимый с OpenAI",
       "es": "Otro servidor compatible con OpenAI",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.base-url": {
@@ -2703,7 +2727,8 @@
       "ru": "Общее",
       "es": "General",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.template.one-on-one": {
@@ -2719,7 +2744,8 @@
       "ru": "Планёрка",
       "es": "Reunión diaria",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.follow-up.actions": {
@@ -3167,7 +3193,8 @@
       "ru": "Этого шаблона больше нет; выберите другой.",
       "es": "Esa plantilla ya no existe; elige otra.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.error.templates-newer": {
@@ -3175,7 +3202,8 @@
       "ru": "Ваши шаблоны записала более новая Delia; эта их не показывает и не меняет.",
       "es": "Una versión más reciente de Delia escribió tus plantillas; esta versión no muestra ninguna y no cambia nada.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.template.error.name": {
@@ -3183,7 +3211,8 @@
       "ru": "Назовите шаблон.",
       "es": "Ponle un nombre a la plantilla.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.template.error.name-long": {
@@ -3191,7 +3220,8 @@
       "ru": "Название слишком длинное: не больше {0} символов.",
       "es": "El nombre es demasiado largo: como máximo {0} caracteres.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.template.error.name-taken": {
@@ -3199,7 +3229,8 @@
       "ru": "Шаблон с таким названием уже есть.",
       "es": "Ya hay otra plantilla con este nombre.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.template.error.instructions": {
@@ -3207,7 +3238,8 @@
       "ru": "Напишите, что должен просить шаблон.",
       "es": "Escribe lo que debe pedir la plantilla.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.template.error.instructions-long": {
@@ -3215,7 +3247,8 @@
       "ru": "Инструкция слишком длинная: не больше {0} символов.",
       "es": "Las instrucciones son demasiado largas: como máximo {0} caracteres.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.template.error.full": {
@@ -3223,7 +3256,8 @@
       "ru": "Delia хранит не больше {0} ваших шаблонов; сначала удалите один.",
       "es": "Delia guarda como máximo {0} plantillas propias; primero elimina una.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.template.error.save": {
@@ -4501,6 +4535,190 @@
       "es": "Mostrar {0} en la transcripción",
       "platforms": [
         "windows"
+      ]
+    },
+    "summary.engine.apple": {
+      "en": "Apple Intelligence",
+      "ru": "Apple Intelligence",
+      "es": "Apple Intelligence",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.template.one-on-one-mac": {
+      "en": "One on one",
+      "ru": "Встреча один на один",
+      "es": "Reunión uno a uno",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.keychain": {
+      "en": "Delia couldn't save or read the key in your Keychain; try again.",
+      "ru": "Delia не удалось сохранить или прочитать ключ в связке ключей; попробуйте ещё раз.",
+      "es": "Delia no pudo guardar ni leer la clave en tu Llavero; inténtalo de nuevo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.redirect-mac": {
+      "en": "The engine sent the request somewhere else, so check its address.",
+      "ru": "Сервис перенаправил запрос, поэтому проверьте адрес.",
+      "es": "El motor envió la solicitud a otro lugar, así que revisa su dirección.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.not-found-mac": {
+      "en": "The engine doesn't know this address or this AI.",
+      "ru": "Сервис не знает такого адреса или такого ИИ.",
+      "es": "El motor no reconoce esta dirección o esta IA.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.rate-limited-mac": {
+      "en": "The engine is busy or over its limit, so try again later.",
+      "ru": "Сервис занят или исчерпал лимит, поэтому попробуйте позже.",
+      "es": "El motor está ocupado o superó su límite, así que inténtalo más tarde.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.server-mac": {
+      "en": "The engine had a problem, so try again later.",
+      "ru": "У сервиса сбой, поэтому попробуйте позже.",
+      "es": "El motor tuvo un problema, así que inténtalo más tarde.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.no-key-mac": {
+      "en": "This engine needs a key, which you add in Settings.",
+      "ru": "Этому сервису нужен ключ, его можно добавить в настройках.",
+      "es": "Este motor necesita una clave, que puedes agregar en Configuración.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.key-host-mac": {
+      "en": "The saved key was for another address, so add the key again for this one.",
+      "ru": "Сохранённый ключ был для другого адреса, поэтому добавьте ключ заново для этого.",
+      "es": "La clave guardada era para otra dirección, así que vuelve a agregarla para esta.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.changed-mac": {
+      "en": "The note changed while the summary was written, so write it again.",
+      "ru": "Заметка изменилась, пока писалось резюме, поэтому напишите его заново.",
+      "es": "La nota cambió mientras se escribía el resumen, así que vuelve a escribirlo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.answer-changed-mac": {
+      "en": "This answer changed meanwhile, so tick the task again.",
+      "ru": "Этот ответ успел измениться, поэтому отметьте задачу ещё раз.",
+      "es": "Esta respuesta cambió mientras tanto, así que vuelve a marcar la tarea.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.url.query-mac": {
+      "en": "Take the part after a question mark or a hash sign out of the address.",
+      "ru": "Уберите из адреса часть после вопросительного знака или решётки.",
+      "es": "Quita de la dirección la parte que va después del signo de interrogación o de la almohadilla.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.templates.no-id-mac": {
+      "en": "Delia can't add another template to this list, so nothing changed.",
+      "ru": "Delia не может добавить ещё один шаблон в этот список, поэтому ничего не изменилось.",
+      "es": "Delia no puede añadir otra plantilla a esta lista, así que nada cambió.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.templates.unreadable-mac": {
+      "en": "Delia couldn't read your templates, so it left their file as it is.",
+      "ru": "Delia не удалось прочитать ваши шаблоны, поэтому их файл остался как есть.",
+      "es": "Delia no pudo leer tus plantillas, así que dejó su archivo tal como está.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.apple.off": {
+      "en": "Apple Intelligence is turned off on this Mac, and Delia will write the summary once it is on.",
+      "ru": "Apple Intelligence выключен на этом Mac, и Delia напишет резюме, когда его включат.",
+      "es": "Apple Intelligence está desactivado en este Mac, y Delia escribirá el resumen cuando se active.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.apple.downloading": {
+      "en": "Apple Intelligence is still getting ready, and Delia will write the summary when it is.",
+      "ru": "Apple Intelligence ещё готовится, и Delia напишет резюме, когда он будет готов.",
+      "es": "Apple Intelligence todavía se está preparando, y Delia escribirá el resumen cuando esté listo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.apple.unsupported-mac": {
+      "en": "This Mac can't run Apple Intelligence.",
+      "ru": "Этот Mac не поддерживает Apple Intelligence.",
+      "es": "Este Mac no puede usar Apple Intelligence.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.apple.language": {
+      "en": "Apple Intelligence can't write in this call's language yet.",
+      "ru": "Apple Intelligence пока не умеет писать на языке этого звонка.",
+      "es": "Apple Intelligence todavía no puede escribir en el idioma de esta llamada.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.apple.too-long": {
+      "en": "This call is too long for Apple Intelligence.",
+      "ru": "Этот звонок слишком длинный для Apple Intelligence.",
+      "es": "Esta llamada es demasiado larga para Apple Intelligence.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.apple.template-long": {
+      "en": "This template is too long for Apple Intelligence.",
+      "ru": "Этот шаблон слишком длинный для Apple Intelligence.",
+      "es": "Esta plantilla es demasiado larga para Apple Intelligence.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.apple.busy": {
+      "en": "Apple Intelligence is busy right now, so try again in a moment.",
+      "ru": "Apple Intelligence сейчас занят, поэтому попробуйте чуть позже.",
+      "es": "Apple Intelligence está ocupado ahora mismo, así que inténtalo de nuevo en un momento.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.apple.failed": {
+      "en": "Apple Intelligence couldn't write this, so try again.",
+      "ru": "Apple Intelligence не смог это написать, поэтому попробуйте ещё раз.",
+      "es": "Apple Intelligence no pudo escribirlo, así que inténtalo de nuevo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.unsaved-mac": {
+      "en": "Delia couldn't save My notes, so no summary was written.",
+      "ru": "Delia не удалось сохранить «Мои заметки», поэтому резюме не написано.",
+      "es": "Delia no pudo guardar Mis notas, así que no se escribió ningún resumen.",
+      "platforms": [
+        "mac"
       ]
     },
     "settings.vocabulary": {

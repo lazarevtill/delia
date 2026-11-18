@@ -35,10 +35,18 @@ struct MacSettings: Codable, Equatable, Sendable {
     var retentionUnknown = false
     /// The webhook's format, nil for JSON (webhook R1); never its address, which only the Keychain holds.
     var webhookFormat: WebhookFormat?
+    /// The engine summaries are written by, nil for Apple's on-device model; an id no config names reads as that too
+    /// (summary R12, `SummaryEngines`).
+    var summaryEngine: String?
+    /// Each server engine's address and AI as the user set them, by its id; one not set is the config's (summary R12).
+    var summaryEngines: [String: EngineSetting] = [:]
+    /// The default template, nil for the first built in (summary R20).
+    var summaryTemplate: String?
     init() {}
     private enum CodingKeys: String, CodingKey {
         case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
         case detectMeetings, recordMeetings, hideFillers, audioBudgetGb, keepAudioDays, retentionUnknown, webhookFormat
+        case summaryEngine, summaryEngines, summaryTemplate
     }
     // A file from before a key existed keeps its other values and takes that key's default.
     init(from decoder: any Decoder) throws {
@@ -60,6 +68,10 @@ struct MacSettings: Codable, Equatable, Sendable {
         retentionUnknown = try c.decodeIfPresent(Bool.self, forKey: .retentionUnknown) ?? false
         // A format this version does not know is JSON, never a file set aside.
         webhookFormat = (try? c.decodeIfPresent(WebhookFormat.self, forKey: .webhookFormat)) ?? nil
+        // A value of another shape is the default, never a file set aside.
+        summaryEngine = (try? c.decodeIfPresent(String.self, forKey: .summaryEngine)) ?? nil
+        summaryEngines = (try? c.decodeIfPresent([String: EngineSetting].self, forKey: .summaryEngines)) ?? [:]
+        summaryTemplate = (try? c.decodeIfPresent(String.self, forKey: .summaryTemplate)) ?? nil
     }
     // Automatic is written as `"microphone": null`.
     func encode(to encoder: any Encoder) throws {
@@ -79,7 +91,16 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encode(keepAudioDays, forKey: .keepAudioDays)
         if retentionUnknown { try c.encode(retentionUnknown, forKey: .retentionUnknown) }
         try c.encode(webhookFormat, forKey: .webhookFormat)
+        try c.encode(summaryEngine, forKey: .summaryEngine)
+        try c.encode(summaryEngines, forKey: .summaryEngines)
+        try c.encode(summaryTemplate, forKey: .summaryTemplate)
     }
+}
+
+/// A server engine's address and AI as the user set them; nil is the config's (summary R12).
+struct EngineSetting: Codable, Equatable, Sendable {
+    var baseUrl: String?
+    var model: String?
 }
 
 @MainActor @Observable final class AppSettings {

@@ -55,6 +55,11 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'apps/mac/App/UIRunCheckRules.swift', 'apps/mac/App/WindowSnapshot.swift', 'apps/mac/AppTests/UIRunCheckTests.swift',
                      # Apple's on-device model behind the protocol a summary run reads.
                      'apps/mac/App/TextModel.swift', 'apps/mac/App/AppleTextModel.swift', 'apps/mac/AppTests/TextModelTests.swift',
+                     # The summary runs, who writes them, the user's templates and their Settings.
+                     'apps/mac/App/SummaryEngines.swift', 'apps/mac/App/SummaryProblem.swift', 'apps/mac/App/SummaryRunner.swift',
+                     'apps/mac/App/NoteTemplates.swift',
+                     'apps/mac/AppTests/SummaryRunnerTests.swift', 'apps/mac/AppTests/SummaryEnginesTests.swift', 'apps/mac/AppTests/TemplatesTests.swift',
+                     'apps/mac/AppTests/AppleModelLongCallTests.swift',
                      'apps/mac/AppTests/ControllerHardwareTests.swift']:
         shutil.copyfile(repo / relative, tests / Path(relative).name)
     # The tests read these from the package root, as they read them from the checkout.
@@ -63,7 +68,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'shared/config/speech.json', 'shared/config/models-mac.json', 'shared/config/net.json', 'shared/config/storage.json',
                      'shared/config/mac-capture-checks.json', 'shared/config/shortcuts.json', 'shared/config/retention.json', 'shared/config/notes.json', 'shared/config/webhook.json', 'shared/config/plain-language.json',
                      'shared/config/fillers.json', 'shared/config/insights.json', 'shared/config/playback.json', 'shared/config/vocabulary.json',
-                     'shared/config/import.json', 'shared/config/marks.json', 'shared/config/collections.json', 'shared/config/summary-mac.json',
+                     'shared/config/import.json', 'shared/config/marks.json', 'shared/config/collections.json', 'shared/config/summary-mac.json', 'shared/config/summary.json',
                      'shared/brand/mascot/delia-base.svg', 'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg']:
         (package / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo / relative, package / relative)
