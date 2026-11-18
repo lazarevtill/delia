@@ -111,12 +111,16 @@ public struct EngineRefusal: Error, Sendable, Equatable {
 }
 
 /// R6: the text of an answer, or why there is none. The engine's message is `error.message` of a JSON body, trimmed, every
-/// copy of `key` replaced by `***`, then cut to `detailChars` characters; nothing else of the body is kept.
+/// copy of `key` replaced by `***`, then cut to `detailChars` characters; nothing else of the body is kept. A message that,
+/// masked, still holds the whole key is dropped (R6's Mac line).
 public func engineAnswer(status: Int, body: Data, engine: EngineProtocol, key: String?, detailChars: Int) -> Result<String, EngineRefusal> {
     let json = try? JSONSerialization.jsonObject(with: body, options: [.fragmentsAllowed])
     let object = json as? [String: Any]
     var detail = ((object?["error"] as? [String: Any])?["message"] as? String).map(whiteSpaceTrimmed)
-    if let key, !key.isEmpty { detail = detail?.replacingOccurrences(of: key, with: "***") }
+    if let key, !key.isEmpty {
+        detail = detail?.replacingOccurrences(of: key, with: "***")
+        if detail?.contains(key) == true { detail = nil } // as `sk-sk-***` masked for the key `sk-***`
+    }
     detail = detail.flatMap { $0.isEmpty ? nil : String(String.UnicodeScalarView($0.unicodeScalars.prefix(detailChars))) }
     let fail = { (failure: EngineFailure) in Result<String, EngineRefusal>.failure(EngineRefusal(failure: failure, detail: detail)) }
     switch status {

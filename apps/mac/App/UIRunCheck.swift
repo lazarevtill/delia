@@ -360,24 +360,18 @@ struct UICheckConfig: Decodable {
     /// Settings' Summaries and Templates against the check launch's stand-ins, so nothing leaves the Mac (summary R12, R13,
     /// R16, R19, R20), through their own fields and buttons: Apple Intelligence first, with Check answered by the stand-in
     /// model and the card of a model turned off; then Claude chosen, its key typed and saved, Check answered by a stand-in
-    /// engine, and the key removed; then, with the check's own data folder read-only for one choice, a switch of engine that
-    /// cannot be saved, which keeps the address and AI typed and empties the key typed, and one that is saved, which lets them
-    /// go; then a template added, edited, made the default and deleted through its question. Each pop-up is chosen through its
-    /// menu's own item (`chooseInPopUp`).
+    /// engine, and the key removed; then a template added, edited, made the default and deleted through its question. No
+    /// menu is opened, as menu tracking is modal, takes the keyboard and the pointer and needs Delia in front: an engine and
+    /// the default are chosen as their pop-ups' selections choose them, and the App tests drive those selections.
     private func summaries(_ settings: NSWindow) async throws {
         let engines = runtime.engines, templates = runtime.templates
         func all() -> [AccessibilityNode] { read(accessibilityNodes(settings)) }
         func shows(_ texts: [String]) -> Bool { let nodes = all(); return texts.allSatisfy { UIRunCheckRules.shows(nodes, $0) } }
-        /// The value of the text field labelled `label` in Summaries: Webhook has an Address field too.
-        func field(_ label: String) -> String? {
-            let nodes = all()
-            guard let start = nodes.firstIndex(where: { $0.label == S.summarySettingsHeading() }) else { return nil }
-            return nodes[start...].first { $0.role == "AXTextField" && $0.label == label }?.value
-        }
+        // Webhook has an Address field too, so Summaries' fields are found after its heading.
         let summaries = S.summarySettingsHeading()
-        /// Whether the button labelled `label`, after the node labelled `after` when one is given, can be pressed.
-        func enabled(_ label: String, after: String? = nil) -> Bool {
-            var on = false, past = after == nil
+        /// Whether the button labelled `label`, after the node labelled `after`, can be pressed.
+        func enabled(_ label: String, after: String) -> Bool {
+            var on = false, past = false
             _ = accessibilityNodes(settings, stop: { node, object in
                 if !past { past = node.label == after; return false }
                 guard node.role == "AXButton", node.label == label else { return false }
@@ -401,7 +395,7 @@ struct UICheckConfig: Decodable {
         try await until("summaries-apple-ready") { !shows([S.summaryAppleOff()]) }
         // A stand-in engine answers Check in Claude's shape; nothing is sent.
         engines.send = { _, _, _, _, _ in .success((200, Data(#"{"content": [{"type": "text", "text": "OK"}], "stop_reason": "end_turn"}"#.utf8))) }
-        try require(await chooseInPopUp(settings, label: S.summaryEngineMac(), S.summaryEngineAnthropic()), "summaries-pick-claude")
+        runtime.settingsWork.run { await engines.choose("anthropic") }
         try await until("summaries-anthropic") {
             shows([S.summaryEngineAnthropic(), S.summarySettingsDetailMac(), S.summaryBaseUrl(), S.summaryModelMac(), S.summaryEndpoint(engines.chosen.endpoint), S.summaryKey(),
                    S.summaryKeyNone(), S.summaryKeySave(), S.summarySave()])
@@ -423,31 +417,7 @@ struct UICheckConfig: Decodable {
         try windowImage(settings).write(to: report.appending(path: "settings-summaries.png"))
         try require(pressAccessibilityElement(settings, label: S.summaryKeyRemove()), "summaries-remove-key")
         try await until("summaries-key-removed") { shows([S.summaryKeyNone()]) && (try? engines.keys("anthropic").read()) == nil }
-        // A switch that cannot be saved: the check's own data folder is read-only for this one choice.
-        try await until("summaries-idle-again") { !engines.busy }
-        await frame(settings)
-        try require(typeIntoField(settings, label: S.summaryBaseUrl(), after: summaries, "https://proxy.example.com"), "summaries-type-address")
-        try await until("summaries-address-typed") { shows([S.summaryEndpoint("https://proxy.example.com/v1/messages")]) }
-        try require(typeIntoField(settings, label: S.summaryModelMac(), after: summaries, "claude-sonnet-5-5"), "summaries-type-model")
-        try await until("summaries-model-typed") { field(S.summaryModelMac()) == "claude-sonnet-5-5" && field(S.summaryBaseUrl()) == "https://proxy.example.com" }
-        try require(typeIntoField(settings, label: S.summaryKey(), after: summaries, "ui-check-draft"), "summaries-type-draft")
-        try await until("summaries-draft-key") { enabled(S.summaryKeySave()) }
-        guard let data = UserDefaults.standard.string(forKey: "DeliaCheckData") else { throw UICheckFailure.step("summaries-data") }
-        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: data)
-        let picked = await chooseInPopUp(settings, label: S.summaryEngineMac(), S.summaryEngineOllama())
-        try await until("summaries-switch-refused") { engines.message == S.captureChoiceNotSaved() && !engines.busy }
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: data)
-        try require(picked, "summaries-pick-refused")
-        try await until("summaries-drafts-kept") {
-            engines.chosen.id == "anthropic" && field(S.summaryBaseUrl()) == "https://proxy.example.com" && field(S.summaryModelMac()) == "claude-sonnet-5-5"
-                && !enabled(S.summaryKeySave())
-        }
-        // A switch that is saved lets the drafts go.
-        try require(await chooseInPopUp(settings, label: S.summaryEngineMac(), S.summaryEngineOllama()), "summaries-pick-ollama")
-        try await until("summaries-ollama") { engines.chosen.id == "ollama" && !engines.busy }
-        try require(await chooseInPopUp(settings, label: S.summaryEngineMac(), S.summaryEngineAnthropic()), "summaries-pick-claude-again")
-        try await until("summaries-drafts-gone") { engines.chosen.id == "anthropic" && !engines.busy && field(S.summaryBaseUrl()) == "https://api.anthropic.com" }
-        try require(await chooseInPopUp(settings, label: S.summaryEngineMac(), S.summaryEngineApple()), "summaries-pick-apple")
+        runtime.settingsWork.run { await engines.choose("apple") }
         try await until("summaries-apple-again") { shows([S.summaryAppleStays()]) && !engines.busy }
         // Templates: one added, edited, made the default, then deleted through its question.
         let heading = S.summaryTemplatesHeading()
@@ -458,7 +428,7 @@ struct UICheckConfig: Decodable {
         await frame(settings)
         try require(pressAccessibilityElement(settings, label: S.summaryTemplatesSave(), after: heading), "templates-save")
         try await until("templates-added") { templates.mine.map(\.name) == ["Sales call"] }
-        try require(await chooseInPopUp(settings, label: S.summaryTemplatesDefault(), "Sales call"), "templates-pick-default")
+        runtime.settingsWork.run { await templates.chooseDefault("custom-1") }
         try await until("templates-default") { templates.chosenDefault == "custom-1" }
         try require(pressAccessibilityElement(settings, label: S.summaryTemplatesEdit(), after: heading), "templates-edit")
         try await until("templates-edit-form") { all().contains { $0.role == "AXTextField" && $0.label == S.summaryTemplatesName() && $0.value == "Sales call" } }

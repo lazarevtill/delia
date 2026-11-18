@@ -13,6 +13,8 @@ struct SettingsPage: View {
     let runtime: AppRuntime
     /// What the last change of the shortcut, or its registration, ran into.
     @State private var problem: String?
+    /// Summaries' address, AI and key as typed and not saved, for as long as Settings shows.
+    @State private var summaryDrafts = SummaryDrafts()
     var body: some View {
         ScrollViewReader { scroller in form(scroller) }
     }
@@ -37,7 +39,7 @@ struct SettingsPage: View {
             }
             AudioRetentionSection(runtime: runtime)
             WebhookSection(runtime: runtime)
-            SummariesSection(runtime: runtime)
+            SummariesSection(runtime: runtime, drafts: summaryDrafts)
             TemplatesSection(runtime: runtime)
             FillersSection(runtime: runtime)
             VocabularySection(vocabulary: runtime.vocabulary, work: runtime.settingsWork)
