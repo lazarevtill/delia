@@ -255,12 +255,15 @@ private func notePoints(_ notes: String) -> [NotePoint] {
 }
 
 // spec: summary R3: an hour-long call whose parts' notes do not fit the last request is read in parts again, and one summary
-// is saved; on Apple's model the round's parts ask for guided notes with Apple's own `partSystem` too
+// is saved; on Apple's model the round's parts ask for guided notes with Apple's own `partSystem` too, of at most
+// `apple.roundPoints` points where a part's have `apple.notePoints`
 @MainActor @Test(.timeLimit(.minutes(1))) func anHourLongCallGivesOneSummaryThroughAMergeRound() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let model = FakeTextModel(maxRequestChars: 5000, points: { _, user, _ in
-        .success(user.contains("Transcript, part") ? [NotePoint(time: "0:05", point: String(repeating: "n", count: 500))]
-                                                   : [NotePoint(time: "0:00", point: "Merged notes.")])
+    let asked = Shared<[(part: Bool, most: Int)]>([])
+    let model = FakeTextModel(maxRequestChars: 5000, points: { _, user, most in
+        asked.value.append((user.contains("Transcript, part"), most))
+        return .success(user.contains("Transcript, part") ? [NotePoint(time: "0:05", point: String(repeating: "n", count: 500))]
+                                                          : [NotePoint(time: "0:00", point: "Merged notes.")])
     })
     let runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries, apple = try appleConfig()
     let id = try await readySummaryNote(runtime, lines: longLines(120, chars: 440)) // 54,000 characters of speech
@@ -269,6 +272,7 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     let merges = model.requests.filter { $0.user.contains("Notes on the transcript, part ") && !$0.user.contains("part by part") }
     #expect(merges.count > 1 && merges.allSatisfy { $0.system == apple.partSystem })
     #expect(merges.filter { $0.user.contains("Notes on the transcript, part 1 of") }.count == 1, "one merge round")
+    #expect(asked.value.allSatisfy { $0.most == ($0.part ? apple.notePoints : apple.roundPoints) } && apple.roundPoints > apple.notePoints)
     #expect(runner.saved[id] == 1 && runner.problems[id] == nil && model.requests.last?.user.contains("- Merged notes. (0:00)") == true)
 }
 

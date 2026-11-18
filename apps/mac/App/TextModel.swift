@@ -14,6 +14,8 @@ struct SummaryMacConfig: Decodable, Sendable {
         let partSystem: String
         /// The most points one part's or round's notes may hold, which the decoder keeps to.
         let notePoints: Int
+        /// The most points one round's notes may hold, more than a part's, as a round reads several notes into one.
+        let roundPoints: Int
         /// A request's language is refused only when the recognizer is this sure of one the model does not write…
         let languageRefuseConfidence: Double
         /// …and gives no language it writes this much.
