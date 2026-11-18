@@ -7,7 +7,7 @@ struct SummaryMacConfig: Decodable, Sendable {
     struct Apple: Decodable, Sendable {
         let contextTokens: Int
         let maxRequestChars: Int
-        /// Room kept free for the answer; never a cap on it, except on a part's or a round's guided notes.
+        /// Room kept free for an answer; never a cap on it.
         let responseTokens: Int
         /// Apple's own instructions for a long call's parts and rounds, in place of `partSystem` (summary R3).
         let partSystem: String
@@ -15,6 +15,10 @@ struct SummaryMacConfig: Decodable, Sendable {
         let notePoints: Int
         /// The most points one round's notes may hold, more than a part's, as a round reads several notes into one.
         let roundPoints: Int
+        /// The most tokens a part's or a round's notes may write, and the room kept for them.
+        let noteTokens: Int
+        /// The most times a part's or a round's notes may choose from, for a context of `contextTokens`; more are thinned.
+        let timeChoices: Int
         /// A request's language is refused only when the recognizer is this sure of one the model does not write…
         let languageRefuseConfidence: Double
         /// …and gives no language it writes this much.

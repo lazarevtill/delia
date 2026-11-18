@@ -19,10 +19,11 @@ private final class Counted: TextModel {
     let asked = Mutex<[String]>([])
     /// The most tokens a request held: its instructions, its prompt and its answer.
     let worst = Mutex(0)
-    let partSystem: String
+    let partSystem: String, timeChoices: Int
     init(_ model: any TextModel, operations: AppleTextModel.Operations, text: Shared<String>, points: Shared<AppleTextModel.Notes>, failure: Shared<String>,
-         partSystem: String) {
+         partSystem: String, timeChoices: Int) {
         self.model = model; self.operations = operations; self.text = text; self.points = points; self.failure = failure; self.partSystem = partSystem
+        self.timeChoices = timeChoices
     }
     var state: TextModelState { model.state }
     var states: AsyncStream<TextModelState> { model.states }
@@ -44,21 +45,22 @@ private final class Counted: TextModel {
                                  written: () -> (text: String, raw: String)) async -> Result<Output, TextModelFailure> {
         let number = asked.withLock { $0.append(user); return $0.count }
         let kind = system != partSystem ? "final" : user.contains("Transcript, part ") ? "part" : "merge"
-        let schema = maxPoints.flatMap { try? AppleTextModel.notesSchema(maxPoints: $0, times: AppleTextModel.times(in: user)) }
+        let schema = maxPoints.flatMap { try? AppleTextModel.notesSchema(maxPoints: $0, times: AppleTextModel.times(in: user, most: timeChoices)) }
         let counts = await operations.count(system, user, schema)
         failure.value = ""
         let begun = ContinuousClock.now
         let result = await run()
         let seconds = (ContinuousClock.now - begun).components.seconds, (text, raw) = written()
         let tokens = await operations.count("", raw, nil).prompt
-        let sum = (counts.instructions ?? 0) + (counts.prompt ?? 0) + (tokens ?? 0)
+        let prompt = counts.prompt.map { $0 + (counts.schema ?? 0) } // the schema goes into the prompt
+        let sum = (counts.instructions ?? 0) + (prompt ?? 0) + (tokens ?? 0)
         worst.withLock { $0 = max($0, sum) }
         let outcome = switch result {
         case .success: "answer"
         case .failure(let failure): "failed \(failure.rawValue) (\(self.failure.value)) after"
         }
         print("apple-long-call request \(number) \(kind) chars \(user.unicodeScalars.count) instructions \(counts.instructions ?? -1) "
-              + "prompt \(counts.prompt ?? -1) \(outcome) chars \(text.unicodeScalars.count) tokens \(tokens ?? -1) sum \(sum) seconds \(seconds)")
+              + "prompt \(prompt ?? -1) \(outcome) chars \(text.unicodeScalars.count) tokens \(tokens ?? -1) sum \(sum) seconds \(seconds)")
         print("apple-long-call text \(number) <<<\n\(text)\n>>>")
         return result
     }
@@ -196,7 +198,7 @@ func aRepetitiveHourInA4096TokenContext() async throws { try await anHourLongCal
     operations.write = { system, user in Recorded(answer: apple.write(system, user), written: text, failure: failure) }
     operations.notes = { system, user, schema, cap in Recorded(answer: apple.notes(system, user, schema, cap), written: points, failure: failure) }
     let model = Counted(AppleTextModel(limits: mac.apple, operations: operations), operations: apple, text: text, points: points,
-                        failure: failure, partSystem: mac.apple.partSystem)
+                        failure: failure, partSystem: mac.apple.partSystem, timeChoices: AppleTextModel.timeChoices(contextSize: size, limits: mac.apple))
     let runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model), runner = runtime.summaries, store = runtime.recording.store
     var note = try await store.create(startMs: 1, title: "Product sync", startLocal: "2026-11-18 09:00", status: .ready)
     note.body.speakers = people.enumerated().map { NoteSpeaker(id: "s\($0)", name: $1, color: $0, isMe: $0 == 0) }

@@ -15,9 +15,9 @@ struct AppleTextModel: TextModel {
         var contextSize: @Sendable () -> Int
         /// The codes of the languages the model writes, such as `es` and `zh`.
         var languages: @Sendable () -> Set<String>
-        /// The tokens of the instructions and of the request, with the schema of its notes when given; nil where this macOS
-        /// cannot count, or the count fails.
-        var count: @Sendable (_ system: String, _ user: String, _ schema: GenerationSchema?) async -> (instructions: Int?, prompt: Int?)
+        /// The tokens of the instructions, of the request and of its notes' schema, which goes into the prompt, when given;
+        /// nil where this macOS cannot count, or the count fails (the request's too when the schema's does).
+        var count: @Sendable (_ system: String, _ user: String, _ schema: GenerationSchema?) async -> (instructions: Int?, prompt: Int?, schema: Int?)
         /// The answer as it is written: the whole text so far after each part.
         var write: @Sendable (_ system: String, _ user: String) -> any AsyncSequence<String, any Error>
         /// Notes guided by `schema`, of at most `maxTokens` tokens in all, as they are written: the whole points so far and
@@ -39,11 +39,12 @@ struct AppleTextModel: TextModel {
             contextSize: { model.contextSize },
             languages: { Set(model.supportedLanguages.compactMap { $0.languageCode?.identifier }) },
             count: { system, user, schema in
-                guard #available(macOS 26.4, *) else { return (nil, nil) }
+                guard #available(macOS 26.4, *) else { return (nil, nil, nil) }
                 let instructions = try? await model.tokenCount(for: Instructions(system))
-                var prompt = try? await model.tokenCount(for: Prompt(user))
-                if let schema, let counted = prompt { prompt = try? await counted + model.tokenCount(for: schema) } // it goes into the prompt
-                return (instructions, prompt)
+                let prompt = try? await model.tokenCount(for: Prompt(user))
+                guard let schema else { return (instructions, prompt, nil) }
+                guard let schemaTokens = try? await model.tokenCount(for: schema) else { return (instructions, nil, nil) }
+                return (instructions, prompt, schemaTokens)
             },
             // A session for this request alone, and no maximumResponseTokens: an answer cut short would end without an error.
             write: { system, user in LanguageModelSession(model: model, instructions: system).streamResponse(to: user).map { $0.content } },
@@ -66,10 +67,22 @@ struct AppleTextModel: TextModel {
         return try GenerationSchema(root: DynamicGenerationSchema(name: "notes", properties: [.init(name: "points", schema: points)]), dependencies: [])
     }
 
-    /// The times in parentheses `text` holds, `m:ss` or `h:mm:ss` as a transcript line or a note writes them, each once.
-    static func times(in text: String) -> [String] {
+    /// The times in parentheses `text` holds, `m:ss` or `h:mm:ss` as a transcript line or a note writes them, each once,
+    /// in order; past `most`, only the first in each window of seconds stays, so a dense call's choices still fit the
+    /// context, and a point then names a real time a few seconds before what it says.
+    static func times(in text: String, most: Int) -> [String] {
         var seen = Set<String>()
-        return text.matches(of: /\((\d+:[0-5]\d(?::[0-5]\d)?)\)/).map { String($0.1) }.filter { seen.insert($0).inserted }
+        let all = text.matches(of: /\((\d+:[0-5]\d(?::[0-5]\d)?)\)/).map { String($0.1) }.filter { seen.insert($0).inserted }
+        guard all.count > most, most > 0 else { return all }
+        let timed = all.map { time in (time, time.split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) }) }.sorted { $0.1 < $1.1 }
+        let first = timed[0].1, width = (timed[timed.count - 1].1 - first) / most + 1
+        var windows = Set<Int>()
+        return timed.filter { windows.insert(($0.1 - first) / width).inserted }.map(\.0)
+    }
+
+    /// The config's most time choices, times the whole multiples of its context this Mac's model has, at least once.
+    static func timeChoices(contextSize: Int, limits: SummaryMacConfig.Apple) -> Int {
+        limits.timeChoices * max(1, contextSize / limits.contextTokens)
     }
 
     /// Notes written so far: their whole points, one not yet whole, or cut off, left out, and whether anything was written.
@@ -111,7 +124,7 @@ struct AppleTextModel: TextModel {
     var maxRequestChars: Int { Self.maxRequestChars(contextSize: operations.contextSize(), limits: limits) }
 
     func answer(system: String, user: String) async -> Result<String, TextModelFailure> {
-        let written = await generate(system, user, schema: nil, { operations.write(system, user) }, began: { !$0.isEmpty })
+        let written = await generate(system, user, schema: nil, reserve: limits.responseTokens, { operations.write(system, user) }, began: { !$0.isEmpty })
         return written.flatMap { text in
             let answer = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return answer.isEmpty ? .failure(.empty) : .success(answer)
@@ -119,17 +132,19 @@ struct AppleTextModel: TextModel {
     }
 
     func notes(system: String, user: String, maxPoints: Int) async -> Result<[NotePoint], TextModelFailure> {
-        guard let schema = try? Self.notesSchema(maxPoints: maxPoints, times: Self.times(in: user)) else { return .failure(.failed) }
-        let written = await generate(system, user, schema: schema, { operations.notes(system, user, schema, limits.responseTokens) }, began: \.began)
+        let times = Self.times(in: user, most: Self.timeChoices(contextSize: operations.contextSize(), limits: limits))
+        guard let schema = try? Self.notesSchema(maxPoints: maxPoints, times: times) else { return .failure(.failed) }
+        let written = await generate(system, user, schema: schema, reserve: limits.noteTokens, { operations.notes(system, user, schema, limits.noteTokens) },
+                                     began: \.began)
         return written.flatMap { notes in
             let kept = (notes?.points ?? []).filter { !whiteSpaceTrimmed($0.point).isEmpty }
             return kept.isEmpty ? .failure(.empty) : .success(kept)
         }
     }
 
-    /// One request, after the state, the language and the counts allow it: the last of what `write` wrote, nil for none,
-    /// or why there is none; `began` tells when the answer has begun, for an overflow.
-    private func generate<Output>(_ system: String, _ user: String, schema: GenerationSchema?, _ write: () -> any AsyncSequence<Output, any Error>,
+    /// One request, after the state, the language and the counts with `reserve` kept for the answer allow it: the last of
+    /// what `write` wrote, nil for none, or why there is none; `began` tells when the answer has begun, for an overflow.
+    private func generate<Output>(_ system: String, _ user: String, schema: GenerationSchema?, reserve: Int, _ write: () -> any AsyncSequence<Output, any Error>,
                                   began: (Output) -> Bool) async -> Result<Output?, TextModelFailure> {
         switch state {
         case .ready: break
@@ -143,10 +158,8 @@ struct AppleTextModel: TextModel {
             return .failure(.unsupportedLanguage)
         }
         // macOS 26.0 cannot count, so the character limit is the rule and the count only a guard: one it cannot make goes on.
-        let counts = await operations.count(system, user, schema), contextSize = operations.contextSize()
-        if let instructions = counts.instructions, instructions + limits.responseTokens > contextSize { return .failure(.instructionsTooLong) }
-        if let instructions = counts.instructions, let prompt = counts.prompt,
-           instructions + prompt + limits.responseTokens > contextSize { return .failure(.tooLong) }
+        let counts = await operations.count(system, user, schema)
+        if let refused = Self.room(counts, reserve: reserve, contextSize: operations.contextSize()) { return .failure(refused) }
         var last: Output?, begun = false
         do {
             try Task.checkCancellation()
@@ -161,6 +174,15 @@ struct AppleTextModel: TextModel {
             return .failure(Self.failure(error, began: begun))
         }
         return .success(last)
+    }
+
+    /// Whether the counted request leaves `reserve` tokens of the context for the answer: the instructions alone over it
+    /// are a template too long, and with the request and its schema, a request too long; a count not made says nothing.
+    static func room(_ counts: (instructions: Int?, prompt: Int?, schema: Int?), reserve: Int, contextSize: Int) -> TextModelFailure? {
+        guard let instructions = counts.instructions else { return nil }
+        if instructions + reserve > contextSize { return .instructionsTooLong }
+        guard let prompt = counts.prompt else { return nil }
+        return instructions + prompt + (counts.schema ?? 0) + reserve > contextSize ? .tooLong : nil
     }
 
     static func state(_ availability: SystemLanguageModel.Availability) -> TextModelState {
