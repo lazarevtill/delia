@@ -505,6 +505,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func exportSummary() -> String {
+        let en = "Summary"
+        let ru = "Резюме"
+        let es = "Resumen"
+        return pick(en, ru, es)
+    }
+
     static func notesMyNotes() -> String {
         let en = "My notes"
         let ru = "Мои заметки"

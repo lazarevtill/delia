@@ -592,3 +592,64 @@ extension NoteStore {
         return after
     }
 }
+
+/// What a read of a note's summary file found (summary R10, R11): the file, empty for none or one set aside, or a file a
+/// newer version wrote, left as it is.
+public enum SummaryRead: Sendable, Equatable { case file(SummaryFile), newer }
+/// Where an answer goes in the file: the summary, or the follow-up of that id.
+public enum SummarySlot: Sendable, Equatable, Hashable { case summary, followUp(String) }
+/// Why a save or a tick is refused: the note changed since the run read it, a newer version's file, the answer ticked is
+/// not the one shown, no such task, or a file R10 would refuse.
+public enum SummaryStoreError: Error, Sendable, Equatable { case changed, newer, answerChanged, noTask, invalid }
+// A note's summary, `summary.json` beside its note file (docs/specs/summary.md R10, R11, R14, R18): read and changed on this
+// actor, each change saved whole before it returns.
+extension NoteStore {
+    /// R11: a missing file is no summary; one this version cannot read is renamed to `summary.json.bad` and is none; one a
+    /// newer version wrote is left as it is. One that cannot be set aside throws, so nothing ever writes over it.
+    public func summary(_ id: String) throws -> SummaryRead {
+        let url = try folder(id).appending(path: "summary.json")
+        let data: Data
+        do { data = try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile { return .file(SummaryFile()) }
+        if let version = SummaryFile.version(data), version > SummaryFile.newest { return .newer }
+        if let file = SummaryFile.parse(data) { return .file(file) }
+        guard Darwin.rename(url.path, url.path + ".bad") == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        return .file(SummaryFile())
+    }
+    /// R14, R15: `answer` saved in `slot`, the rest of the file as it was, only while the note is ready with the title, My
+    /// notes, speakers and lines it was `readWith`, and `gate` still counts `edits` changes typed into it: checked and
+    /// written under the gate's lock in one turn of the actor, so neither typing nor another change lands between the two.
+    /// `changed` otherwise, and the earlier file stays.
+    public func saveAnswer(_ id: String, slot: SummarySlot, answer: SummaryAnswer, readWith read: StoredNote, edits: Int,
+                           gate: EditGate) throws -> SummaryFile {
+        let saved = try gate.ifUnchanged(id, edits) { () throws -> SummaryFile in
+            let note = try load(id)
+            guard note.header.status == .ready, note.header.title == read.header.title, note.body.myNotes == read.body.myNotes,
+                  note.body.speakers == read.body.speakers, note.body.lines == read.body.lines else { throw SummaryStoreError.changed }
+            guard case .file(var file) = try summary(id) else { throw SummaryStoreError.newer }
+            file[slot] = answer
+            guard let data = file.encoded() else { throw SummaryStoreError.invalid }
+            try atomicWrite(data, folder(id).appending(path: "summary.json"))
+            return file
+        }
+        guard let saved else { throw SummaryStoreError.changed }
+        return saved
+    }
+    /// R18: the `task`-th task of the answer in `slot` ticked or not, only while that answer is the one written at
+    /// `createdMs`; nothing else of it changes.
+    public func tick(_ id: String, slot: SummarySlot, createdMs: Int64, task: Int, checked: Bool) throws -> SummaryFile {
+        guard case .file(var file) = try summary(id) else { throw SummaryStoreError.newer }
+        guard var answer = file[slot], answer.createdMs == createdMs else { throw SummaryStoreError.answerChanged }
+        guard let text = ticked(answer.text, task: task, checked: checked) else { throw SummaryStoreError.noTask }
+        answer.text = text; file[slot] = answer
+        guard let data = file.encoded() else { throw SummaryStoreError.invalid }
+        try atomicWrite(data, folder(id).appending(path: "summary.json"))
+        return file
+    }
+}
+
+private extension SummaryFile {
+    subscript(slot: SummarySlot) -> SummaryAnswer? {
+        get { switch slot { case .summary: summary; case .followUp(let kind): followUps[kind] } }
+        set { switch slot { case .summary: summary = newValue; case .followUp(let kind): followUps[kind] = newValue } }
+    }
+}

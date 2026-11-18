@@ -24,7 +24,7 @@ The transcript lines the user highlights, each with an optional comment: on Wind
 
 ## Fixtures
 
-`shared/fixtures/marks/marks.json`, replayed by the Windows and Mac tests; the Mac takes an export case's summary section out of its expected bytes, as it has no summary yet: `{"rules", "limits", "files": [{"name", "bytes", "valid"}], "changes": [{"name", "before", "line", "startMs", "marked", "comment", "expected": {"after"} | {"error"}}], "export": [{"name", "note", "summary", "marks", "labels", "highlights", "markdown"}]}`, with the expected exports beside it.
+`shared/fixtures/marks/marks.json`, replayed by the Windows and Mac tests, each export case byte for byte with its summary: `{"rules", "limits", "files": [{"name", "bytes", "valid"}], "changes": [{"name", "before", "line", "startMs", "marked", "comment", "expected": {"after"} | {"error"}}], "export": [{"name", "note", "summary", "marks", "labels", "highlights", "markdown"}]}`, with the expected exports beside it.
 
 ## Code
 

@@ -7,8 +7,10 @@ public struct ExportLabels: Sendable, Equatable {
     public var myNotes: String
     /// The heading of the lines the user highlighted (docs/specs/marks.md R3).
     public var highlights: String
-    public init(transcript: String, minutes: String, myNotes: String, highlights: String = "") {
-        self.transcript = transcript; self.minutes = minutes; self.myNotes = myNotes; self.highlights = highlights
+    /// The heading of the note's summary (docs/specs/summary.md R17).
+    public var summary: String
+    public init(transcript: String, minutes: String, myNotes: String, highlights: String = "", summary: String = "") {
+        self.transcript = transcript; self.minutes = minutes; self.myNotes = myNotes; self.highlights = highlights; self.summary = summary
     }
 }
 
@@ -26,21 +28,19 @@ public func callMinutes(startMs: Int64, endMs: Int64?) -> Int {
 
 // spec: note R4
 // The rule works on Unicode scalars, not Characters: "\r\n" is one Character, and a space carrying a combining mark
-// is a whitespace Character but not a White_Space scalar. The lines the user highlighted, each by its id and start with its
-// comment, go under `labels.highlights` after My notes, in the transcript's order; a mark of a line the note no longer has,
-// by both, is left out (marks R3). The Mac has no summary yet, which Windows puts between the two.
+// is a whitespace Character but not a White_Space scalar. The note's saved summary goes after My notes under
+// `labels.summary`, its headings moved down (summary R17); the lines the user highlighted, each by its id and start with its
+// comment, go under `labels.highlights` after it, in the transcript's order; a mark of a line the note no longer has, by
+// both, is left out (marks R3).
 public func markdownExport(title: String, startLocal: String, startMs: Int64, endMs: Int64?, myNotes: String,
-                           speakers: [NoteSpeaker], lines: [NoteLine], labels: ExportLabels, marks: [Mark] = []) -> String {
+                           speakers: [NoteSpeaker], lines: [NoteLine], labels: ExportLabels, summary: String? = nil,
+                           marks: [Mark] = []) -> String {
     var out = "# " + title + "\n\n"
     out += "_" + startLocal + " · " + String(callMinutes(startMs: startMs, endMs: endMs)) + " " + labels.minutes + "_"
     if !speakers.isEmpty { out += "\n\n_" + speakers.map(\.name).joined(separator: ", ") + "_" }
     out += "\n"
-    // My notes from the start of their first line with text, so its indent stays; blank lines around them are dropped.
-    let notes = myNotes.unicodeScalars
-    if let first = notes.firstIndex(where: { !$0.properties.isWhitespace }) {
-        let from = notes[..<first].lastIndex(of: "\n").map(notes.index(after:)) ?? notes.startIndex
-        out += "\n## " + labels.myNotes + "\n\n" + trimmedEnd(notes[from...]) + "\n"
-    }
+    if let notes = trimmedNotes(myNotes) { out += "\n## " + labels.myNotes + "\n\n" + notes + "\n" }
+    if let summary = summary.flatMap(trimmedNotes) { out += "\n## " + labels.summary + "\n\n" + nested(summary) + "\n" }
     let name = { (line: NoteLine) in speakers.first { $0.id == line.speaker }?.name ?? line.speaker }
     let marked = lines.compactMap { line in
         marks.first { $0.line == line.id && $0.startMs == line.startMs }.map { mark in
@@ -54,6 +54,35 @@ public func markdownExport(title: String, startLocal: String, startMs: Int64, en
         out += "\n"
     }
     return out.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map(trimmedEnd).joined(separator: "\n")
+}
+
+/// My notes, or a summary, from the start of their first line with text, so its indent stays, to their last text: the blank
+/// lines around them are dropped (note R4); nil when they hold no text. The export and a summary's request (summary R1) take
+/// them so.
+public func trimmedNotes(_ text: String) -> String? {
+    let notes = text.unicodeScalars
+    guard let first = notes.firstIndex(where: { !$0.properties.isWhitespace }) else { return nil }
+    let from = notes[..<first].lastIndex(of: "\n").map(notes.index(after:)) ?? notes.startIndex
+    return trimmedEnd(notes[from...])
+}
+
+/// summary R17: the summary with its headings moved down so the shallowest is the third level, under the export's own
+/// section, and none past the sixth. A heading is a line, ending at CRLF, LF or CR, that the note page reads as one (R16);
+/// its indent and everything else stay.
+private func nested(_ text: String) -> String {
+    let headings = answerLines(text).compactMap { line -> (at: String.Index, level: Int)? in
+        guard case .heading(let level, _) = classified(line) else { return nil }
+        return (line.prefix(while: isPageSpace).endIndex, level)
+    }
+    guard let shallowest = headings.map(\.level).min(), shallowest < 3 else { return text }
+    var out = String.UnicodeScalarView(), from = text.unicodeScalars.startIndex
+    for heading in headings {
+        out += text.unicodeScalars[from..<heading.at]
+        out += String(repeating: "#", count: min(heading.level + 3 - shallowest, 6) - heading.level).unicodeScalars
+        from = heading.at
+    }
+    out += text.unicodeScalars[from...]
+    return String(out)
 }
 
 /// The text without the Unicode White_Space scalars at its end.

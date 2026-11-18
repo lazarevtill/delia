@@ -38,6 +38,32 @@ private let english = ExportLabels(transcript: "Transcript", minutes: "min", myN
     }
 }
 
+private struct SummaryExportCase: Decodable {
+    struct Labels: Decodable { let transcript: String; let minutes: String; let myNotes: String; let summary: String }
+    let rules: [String]; let note: String; let summary: String; let labels: Labels; let markdown: String
+}
+
+// spec: summary R17: the summary after My notes, its headings moved down under the section's own
+@Test func markdownExportWithASummaryReplaysEveryFixtureByteForByte() throws {
+    let folder = fixtures.deletingLastPathComponent().appending(path: "summary")
+    let cases = try FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "export").path).filter { $0.hasSuffix(".json") }.sorted()
+    #expect(cases.count >= 5, "fixtures/summary/export")
+    for name in cases {
+        let decoder = JSONDecoder()
+        let c = try decoder.decode(SummaryExportCase.self, from: shaped(Data(contentsOf: folder.appending(path: "export").appending(path: name)),
+                                                                        SummaryShapes.export, name))
+        #expect(c.rules == ["R17"])
+        let note = try decoder.decode(WindowsNote.self, from: Data(contentsOf: folder.appending(path: c.note)))
+        let expected = try Data(contentsOf: folder.appending(path: c.markdown))
+        let out = markdownExport(title: note.title, startLocal: note.startLocal, startMs: note.startMs, endMs: note.endMs, myNotes: note.myNotes,
+            speakers: note.speakers.map { NoteSpeaker(id: $0.id, name: $0.name, color: 0, isMe: $0.id == "me") },
+            lines: note.lines.map { NoteLine(id: $0.id, speaker: $0.speaker, startMs: $0.startMs, endMs: $0.endMs, text: $0.text) },
+            labels: ExportLabels(transcript: c.labels.transcript, minutes: c.labels.minutes, myNotes: c.labels.myNotes, summary: c.labels.summary),
+            summary: c.summary)
+        #expect(Data(out.utf8) == expected, "\(name)")
+    }
+}
+
 // spec: note R4
 @Test func markdownExportSplitsAtLineFeedsAndTrimsWhiteSpaceScalars() {
     // "\r\n" is one Swift Character and " \u{301}" is a space carrying an accent: the rule splits at U+000A and trims
@@ -62,4 +88,15 @@ private let english = ExportLabels(transcript: "Transcript", minutes: "min", myN
     let groups = groupByDay([("3", "2026-11-06 10:00"), ("2", "2026-11-06 09:00"), ("1", "2026-11-05 23:59"), ("0", "2026-11-06 08:00")])
     #expect(groups == [DayGroup(day: "2026-11-06", ids: ["3", "2", "0"]), DayGroup(day: "2026-11-05", ids: ["1"])])
     #expect(groupByDay([]).isEmpty)
+}
+
+// spec: summary R17: a heading is found and moved down on a line that ends at CRLF, LF or a lone CR, as the page reads it
+@Test func theSummarysHeadingsMoveDownAtEveryLineEnd() {
+    let export = { (summary: String) in
+        markdownExport(title: "x", startLocal: "", startMs: 0, endMs: nil, myNotes: "", speakers: [], lines: [],
+                       labels: ExportLabels(transcript: "Transcript", minutes: "min", myNotes: "My notes", summary: "Summary"), summary: summary)
+    }
+    #expect(export("## One\r# Two") == "# x\n\n_ · 1 min_\n\n## Summary\n\n#### One\r### Two\n")
+    #expect(export("## One\r\n# Two") == "# x\n\n_ · 1 min_\n\n## Summary\n\n#### One\n### Two\n")
+    #expect(export("# One\n## Two") == "# x\n\n_ · 1 min_\n\n## Summary\n\n### One\n#### Two\n")
 }
