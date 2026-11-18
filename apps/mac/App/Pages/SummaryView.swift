@@ -34,6 +34,8 @@ struct SummaryView: View {
     /// The answer, by its slot, and the text Copy put on the pasteboard last; the email's text too long for a mail link.
     @State private var copied: (key: String, text: String)?
     @State private var mailLong: String?
+    /// The follow-up last asked for here, scrolled into view once it is written.
+    @State private var asked: String?
     @Environment(\.openSettings) private var openSettings
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -51,9 +53,15 @@ struct SummaryView: View {
             }
             // The one scroll of this side: the answers, under Write summary, which stays in view.
             if roomy, let file {
-                ScrollView { answers(file, running: run != nil).frame(maxWidth: .infinity, alignment: .leading) }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(maxHeight: .infinity)
+                ScrollViewReader { proxy in
+                    ScrollView { answers(file, running: run != nil).frame(maxWidth: .infinity, alignment: .leading) }
+                        .scrollBounceBehavior(.basedOnSize)
+                        // A follow-up asked for comes into view once it is written, with no animation.
+                        .onChange(of: asked.flatMap { kind in file.followUps[kind].map { "\(kind) \($0.createdMs)" } }) { _, written in
+                            if written != nil, let kind = asked { proxy.scrollTo(kind, anchor: .top) }
+                        }
+                }
+                .frame(maxHeight: .infinity)
             }
         }
         .frame(maxHeight: roomy ? .infinity : nil, alignment: .top)
@@ -129,7 +137,7 @@ struct SummaryView: View {
                 // R15: each follow-up takes the summary with it.
                 HStack {
                     ForEach(kinds, id: \.self) { kind in
-                        Button(followUpName(kind)) { runtime.summaries.followUp(id, kind) }.disabled(running)
+                        Button(followUpName(kind)) { if runtime.summaries.followUp(id, kind) == nil { asked = kind } }.disabled(running)
                     }
                 }
                 .padding(.vertical, 12)
@@ -149,7 +157,7 @@ struct SummaryView: View {
     @ViewBuilder private func answer(_ saved: SummaryAnswer, slot: SummarySlot, key: String, title: String?) -> some View {
         let id = note.header.id, summaries = runtime.summaries, work = runtime.settingsWork
         Group {
-            if let title { Text(title).font(.subheadline.bold()).accessibilityAddTraits(.isHeader) } else { Color.clear.frame(height: 0) }
+            if let title { Text(title).font(.subheadline.bold()).accessibilityAddTraits(.isHeader).id(key) } else { Color.clear.frame(height: 0) }
         }
         .padding(.top, 12).card(.top, runtime.mascot.colours.mode(scheme))
         ForEach(runtime.noteSummary.rows(saved.text)) { row in

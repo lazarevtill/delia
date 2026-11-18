@@ -704,13 +704,13 @@ struct UICheckConfig: Decodable {
         try require(pressAccessibilityElement(w, label: task), "summary-tick")
         try await until("summary-ticked") { runtime.summaries.saved[id] == 2 && nodes().first { $0.role == "AXCheckBox" && $0.label == task }?.value == "1" }
         try require(await file()?.summary?.text.contains("- [x] Book the venue") == true, "summary-tick-saved")
+        // A time is a link in its text, and to VoiceOver the text's action, as here.
+        try require(performAccessibilityAction(w, label: task, action: S.summaryTimeShow(clockText(1000))), "summary-time")
+        try await until("summary-time-shown") { runtime.ui.shownLine?.note == id && runtime.ui.showTranscript && viewport.noteID == id }
         try require(pressAccessibilityElement(w, label: S.summaryFollowUpActions()), "summary-actions")
         try await until("summary-actions-written") { UIRunCheckRules.shows(nodes(), "Two tasks came up. Both are due this week.") }
         try require(pressAccessibilityElement(w, label: S.summaryFollowUpEmail()), "summary-email")
         try await until("summary-email-written") { UIRunCheckRules.shows(nodes(), S.summaryOpenMail()) }
-        // A time is a link in its text, and to VoiceOver the text's action, as here.
-        try require(performAccessibilityAction(w, label: task, action: S.summaryTimeShow(clockText(1000))), "summary-time")
-        try await until("summary-time-shown") { runtime.ui.shownLine?.note == id && runtime.ui.showTranscript && viewport.noteID == id }
         try accessibilityTree(w).write(to: report.appending(path: "summary-tree.txt"), atomically: true, encoding: .utf8)
         try await images(w, "summary")
         // Apple Intelligence turned off: the run waits, with the card of that state and Cancel, and writes nothing.
