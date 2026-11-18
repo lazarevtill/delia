@@ -20,11 +20,12 @@ struct AppleTextModel: TextModel {
         var count: @Sendable (_ system: String, _ user: String, _ maxPoints: Int?) async -> (instructions: Int?, prompt: Int?)
         /// The answer as it is written: the whole text so far after each part.
         var write: @Sendable (_ system: String, _ user: String) -> any AsyncSequence<String, any Error>
-        /// Notes of at most `maxPoints` points as they are written: the points so far after each part.
-        var notes: @Sendable (_ system: String, _ user: String, _ maxPoints: Int) -> any AsyncSequence<[NotePoint], any Error>
+        /// Notes of at most `maxPoints` points, of at most `maxTokens` tokens in all, as they are written: the whole points
+        /// so far after each part.
+        var notes: @Sendable (_ system: String, _ user: String, _ maxPoints: Int, _ maxTokens: Int) -> any AsyncSequence<[NotePoint], any Error>
     }
 
-    static func apple(_ model: SystemLanguageModel = .default, pointChars: Int) -> Operations {
+    static func apple(_ model: SystemLanguageModel = .default) -> Operations {
         Operations(
             availability: { model.availability },
             // Observations yields after a change; withObservationTracking's onChange runs before it, with the old value.
@@ -36,37 +37,39 @@ struct AppleTextModel: TextModel {
                 let instructions = try? await model.tokenCount(for: Instructions(system))
                 var prompt = try? await model.tokenCount(for: Prompt(user))
                 if let maxPoints, let counted = prompt { // the schema goes into the prompt
-                    prompt = try? await counted + model.tokenCount(for: notesSchema(maxPoints: maxPoints, pointChars: pointChars))
+                    prompt = try? await counted + model.tokenCount(for: notesSchema(maxPoints: maxPoints))
                 }
                 return (instructions, prompt)
             },
             // A session for this request alone, and no maximumResponseTokens: an answer cut short would end without an error.
             write: { system, user in LanguageModelSession(model: model, instructions: system).streamResponse(to: user).map { $0.content } },
-            notes: { system, user, maxPoints in
+            // Guided notes show whether they were cut, so they may have maximumResponseTokens: the points cut off are dropped.
+            notes: { system, user, maxPoints, maxTokens in
                 // A schema that cannot be built is a request that cannot be written; its error is `failed`.
-                guard let schema = try? notesSchema(maxPoints: maxPoints, pointChars: pointChars) else {
+                guard let schema = try? notesSchema(maxPoints: maxPoints) else {
                     return AsyncThrowingStream<[NotePoint], any Error> { $0.finish(throwing: CocoaError(.featureUnsupported)) }
                 }
-                return LanguageModelSession(model: model, instructions: system).streamResponse(to: user, schema: schema).map { points($0.rawContent) }
+                return LanguageModelSession(model: model, instructions: system)
+                    .streamResponse(to: user, schema: schema, options: GenerationOptions(maximumResponseTokens: maxTokens)).map { points($0.rawContent) }
             })
     }
 
     /// Guided notes: one array `points` of at most `maxPoints` items, each a `time` as the transcript writes it, `m:ss` or
-    /// `h:mm:ss`, and a `point` of one line of at most `pointChars` characters. The decoder keeps to it, so no answer runs
-    /// past it.
-    static func notesSchema(maxPoints: Int, pointChars: Int) throws -> GenerationSchema {
-        let time = DynamicGenerationSchema(type: String.self, guides: [.pattern(try Regex(#"(\d{1,2}:[0-5]\d|[0-5]?\d):[0-5]\d"#))])
-        let point = DynamicGenerationSchema(type: String.self, guides: [.pattern(try Regex("[^\\n]{1,\(pointChars)}"))])
+    /// `h:mm:ss`, and a `point`. The decoder keeps to it. A point has no guide: a pattern bounding its length kept the
+    /// model's service compiling for minutes, so the request's maximumResponseTokens bounds the notes instead.
+    static func notesSchema(maxPoints: Int) throws -> GenerationSchema {
+        let time = DynamicGenerationSchema(type: String.self, guides: [.pattern(try Regex(#"\d{1,2}:[0-5]\d(:[0-5]\d)?"#))])
+        let point = DynamicGenerationSchema(type: String.self)
         let item = DynamicGenerationSchema(name: "point", properties: [.init(name: "time", schema: time), .init(name: "point", schema: point)])
         let points = DynamicGenerationSchema(arrayOf: item, minimumElements: 1, maximumElements: maxPoints)
         return try GenerationSchema(root: DynamicGenerationSchema(name: "notes", properties: [.init(name: "points", schema: points)]), dependencies: [])
     }
 
-    /// The whole points of notes written so far; one whose time or sentence has not come yet is left out.
+    /// The whole points of notes written so far; one not yet whole, or cut off, is left out.
     static func points(_ content: GeneratedContent) -> [NotePoint] {
         guard case .structure(let properties, _) = content.kind, case .array(let items)? = properties["points"]?.kind else { return [] }
         return items.compactMap { item in
-            guard case .structure(let fields, _) = item.kind, case .string(let time)? = fields["time"]?.kind,
+            guard item.isComplete, case .structure(let fields, _) = item.kind, case .string(let time)? = fields["time"]?.kind,
                   case .string(let point)? = fields["point"]?.kind else { return nil }
             return NotePoint(time: time, point: point)
         }
@@ -77,7 +80,7 @@ struct AppleTextModel: TextModel {
 
     init(limits: SummaryMacConfig.Apple, operations: Operations? = nil) {
         self.limits = limits
-        self.operations = operations ?? Self.apple(pointChars: limits.pointChars)
+        self.operations = operations ?? Self.apple()
     }
 
     var state: TextModelState { Self.state(operations.availability()) }
@@ -108,7 +111,7 @@ struct AppleTextModel: TextModel {
     }
 
     func notes(system: String, user: String, maxPoints: Int) async -> Result<[NotePoint], TextModelFailure> {
-        let written = await generate(system, user, maxPoints: maxPoints, { operations.notes(system, user, maxPoints) }, began: { !$0.isEmpty })
+        let written = await generate(system, user, maxPoints: maxPoints, { operations.notes(system, user, maxPoints, limits.responseTokens) }, began: { !$0.isEmpty })
         return written.flatMap { points in
             let kept = (points ?? []).filter { !whiteSpaceTrimmed($0.point).isEmpty }
             return kept.isEmpty ? .failure(.empty) : .success(kept)

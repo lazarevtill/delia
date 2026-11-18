@@ -14,12 +14,15 @@ private final class Counted: TextModel {
     let operations: AppleTextModel.Operations
     /// The answer or the notes so far of the request being written.
     let text: Shared<String>, points: Shared<[NotePoint]>
+    /// The error the request being written ended with, if any.
+    let failure: Shared<String>
     let asked = Mutex<[String]>([])
     /// The most tokens a request held: its instructions, its prompt and its answer.
     let worst = Mutex(0)
     let partSystem: String
-    init(_ model: any TextModel, operations: AppleTextModel.Operations, text: Shared<String>, points: Shared<[NotePoint]>, partSystem: String) {
-        self.model = model; self.operations = operations; self.text = text; self.points = points; self.partSystem = partSystem
+    init(_ model: any TextModel, operations: AppleTextModel.Operations, text: Shared<String>, points: Shared<[NotePoint]>, failure: Shared<String>,
+         partSystem: String) {
+        self.model = model; self.operations = operations; self.text = text; self.points = points; self.failure = failure; self.partSystem = partSystem
     }
     var state: TextModelState { model.state }
     var states: AsyncStream<TextModelState> { model.states }
@@ -42,6 +45,7 @@ private final class Counted: TextModel {
         let number = asked.withLock { $0.append(user); return $0.count }
         let kind = system != partSystem ? "final" : user.contains("Transcript, part ") ? "part" : "merge"
         let counts = await operations.count(system, user, maxPoints)
+        failure.value = ""
         let begun = ContinuousClock.now
         let result = await run()
         let seconds = (ContinuousClock.now - begun).components.seconds, (text, raw) = written()
@@ -50,7 +54,7 @@ private final class Counted: TextModel {
         worst.withLock { $0 = max($0, sum) }
         let outcome = switch result {
         case .success: "answer"
-        case .failure(let failure): "failed \(failure.rawValue) after"
+        case .failure(let failure): "failed \(failure.rawValue) (\(self.failure.value)) after"
         }
         print("apple-long-call request \(number) \(kind) chars \(user.unicodeScalars.count) instructions \(counts.instructions ?? -1) "
               + "prompt \(counts.prompt ?? -1) \(outcome) chars \(text.unicodeScalars.count) tokens \(tokens ?? -1) sum \(sum) seconds \(seconds)")
@@ -59,19 +63,24 @@ private final class Counted: TextModel {
     }
 }
 
-/// What the model writes, each step so far also kept in `written`.
+/// What the model writes, each step so far also kept in `written`, and the error it ends with in `failure`.
 private struct Recorded<Element: Sendable>: AsyncSequence {
-    let answer: any AsyncSequence<Element, any Error>, written: Shared<Element>
+    let answer: any AsyncSequence<Element, any Error>, written: Shared<Element>, failure: Shared<String>
     struct AsyncIterator: AsyncIteratorProtocol {
         var answer: any AsyncIteratorProtocol<Element, any Error>
-        let written: Shared<Element>
+        let written: Shared<Element>, failure: Shared<String>
         mutating func next() async throws -> Element? {
-            let step = try await answer.next()
-            if let step { written.value = step }
-            return step
+            do {
+                let step = try await answer.next()
+                if let step { written.value = step }
+                return step
+            } catch {
+                failure.value = String(reflecting: error)
+                throw error
+            }
         }
     }
-    func makeAsyncIterator() -> AsyncIterator { AsyncIterator(answer: answer.makeAsyncIterator(), written: written) }
+    func makeAsyncIterator() -> AsyncIterator { AsyncIterator(answer: answer.makeAsyncIterator(), written: written, failure: failure) }
 }
 
 private let people = ["Anna", "Sam", "Priya", "Leo"]
@@ -179,14 +188,14 @@ func aRepetitiveHourInA4096TokenContext() async throws { try await anHourLongCal
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     let mac = try JSONDecoder().decode(SummaryMacConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary-mac.json")))
-    let apple = AppleTextModel.apple(pointChars: mac.apple.pointChars), text = Shared(""), points = Shared<[NotePoint]>([])
+    let apple = AppleTextModel.apple(), text = Shared(""), points = Shared<[NotePoint]>([]), failure = Shared("")
     let size = context ?? apple.contextSize()
     var operations = apple
     operations.contextSize = { size }
-    operations.write = { system, user in Recorded(answer: apple.write(system, user), written: text) }
-    operations.notes = { system, user, most in Recorded(answer: apple.notes(system, user, most), written: points) }
+    operations.write = { system, user in Recorded(answer: apple.write(system, user), written: text, failure: failure) }
+    operations.notes = { system, user, most, cap in Recorded(answer: apple.notes(system, user, most, cap), written: points, failure: failure) }
     let model = Counted(AppleTextModel(limits: mac.apple, operations: operations), operations: apple, text: text, points: points,
-                        partSystem: mac.apple.partSystem)
+                        failure: failure, partSystem: mac.apple.partSystem)
     let runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model), runner = runtime.summaries, store = runtime.recording.store
     var note = try await store.create(startMs: 1, title: "Product sync", startLocal: "2026-11-18 09:00", status: .ready)
     note.body.speakers = people.enumerated().map { NoteSpeaker(id: "s\($0)", name: $1, color: $0, isMe: $0 == 0) }
