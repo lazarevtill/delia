@@ -4347,7 +4347,8 @@
       "ru": "Словарь",
       "es": "Vocabulario",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.vocabulary-detail": {
@@ -4358,12 +4359,21 @@
         "windows"
       ]
     },
+    "settings.vocabulary-hint": {
+      "en": "Delia writes these names and terms your way in every call it transcribes from now on, and in a call you transcribe again.",
+      "ru": "Delia пишет эти имена и термины по-вашему в каждом звонке, который расшифрует с этого момента, и в звонке, который вы расшифруете заново.",
+      "es": "Delia escribe estos nombres y términos a tu manera en cada llamada que transcriba desde ahora y en la que vuelvas a transcribir.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "settings.vocabulary-heard": {
       "en": "Heard as",
       "ru": "Слышится как",
       "es": "Se oye como",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.vocabulary-written": {
@@ -4371,7 +4381,8 @@
       "ru": "Писать как",
       "es": "Escribir como",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.vocabulary-add": {
@@ -4379,7 +4390,8 @@
       "ru": "Добавить слово",
       "es": "Añadir palabra",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.vocabulary-remove": {
@@ -4387,7 +4399,8 @@
       "ru": "Удалить",
       "es": "Quitar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.vocabulary-save": {
@@ -4395,7 +4408,8 @@
       "ru": "Сохранить словарь",
       "es": "Guardar vocabulario",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.vocabulary-saved": {
@@ -4403,7 +4417,8 @@
       "ru": "Сохранено.",
       "es": "Guardado.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "vocabulary.error.blank": {
@@ -4411,7 +4426,8 @@
       "ru": "Для каждого слова нужно указать, как оно слышится и как его писать.",
       "es": "Cada palabra necesita cómo se oye y cómo escribirla.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "vocabulary.error.long": {
@@ -4419,7 +4435,8 @@
       "ru": "Слово или фраза — не длиннее {0} символов.",
       "es": "Una palabra o frase puede tener como máximo {0} caracteres.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "vocabulary.error.twice": {
@@ -4427,7 +4444,8 @@
       "ru": "Одно и то же слово указано дважды; оставьте одно.",
       "es": "La misma palabra aparece dos veces; deja una.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "vocabulary.error.full": {
@@ -4435,7 +4453,8 @@
       "ru": "В словаре может быть не больше {0} слов.",
       "es": "El vocabulario puede tener como máximo {0} palabras.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "vocabulary.error.newer": {
@@ -4443,7 +4462,8 @@
       "ru": "Словарь сохранила более новая версия Delia, поэтому эта его не меняет.",
       "es": "Una versión más reciente de Delia guardó el vocabulario, así que esta lo deja como está.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "vocabulary.error.save": {
@@ -4452,6 +4472,14 @@
       "es": "No se pudo guardar ni leer el vocabulario: {0}",
       "platforms": [
         "windows"
+      ]
+    },
+    "vocabulary.not-saved": {
+      "en": "Delia couldn't read or save your words, so nothing changed; try again.",
+      "ru": "Delia не удалось прочитать или сохранить ваши слова, поэтому ничего не изменилось; попробуйте ещё раз.",
+      "es": "Delia no pudo leer ni guardar tus palabras, así que no cambió nada; inténtalo de nuevo.",
+      "platforms": [
+        "mac"
       ]
     },
     "export.highlights": {

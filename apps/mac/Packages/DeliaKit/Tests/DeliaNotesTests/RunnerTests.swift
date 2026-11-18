@@ -104,6 +104,17 @@ private func released(_ pool:DecoderPool,_ count:Counts) async {
     #expect(saved.body.lines.allSatisfy{!$0.id.hasPrefix("live-")})
     #expect(!saved.body.speakers.contains{$0.id=="others"})
 }
+// spec: vocabulary R3: the lines a run saves ready are written by the vocabulary saved then; the live lines before were not
+@Test(.timeLimit(.minutes(1))) func aRunSavesItsLinesWrittenByTheVocabulary() async throws {
+    let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
+    #expect(try await store.load(id).body.lines.map(\.text)==["old"])
+    let pool=DecoderPool(plans:fakePlans,factory:{_ in FakeDecoder(Counts())})
+    let io=RunIO(length:{_ in 40000},read:speech,diarize:{_,_,_ in []},sweep:{RetentionUpdate()},publish:{_ in},
+        vocabulary:{[VocabularyEntry(heard:"hello",written:"Hi")]})
+    try await NoteRunner(store:store,pool:pool).run(id:id,purpose:.stopped,parameters:parameters(diarize:false),io:io)
+    let lines=try await store.load(id).body.lines
+    #expect(!lines.isEmpty && lines.allSatisfy{$0.text.hasPrefix("Hi") && !$0.text.contains("hello")})
+}
 // spec: recording R5 R8 R31
 @Test(.timeLimit(.minutes(1))) func saveBeforeSweepAndDeleteFailureStaysReady() async throws {
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}

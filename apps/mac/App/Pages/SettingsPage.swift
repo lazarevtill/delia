@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Settings, the standard macOS Settings window (⌘, and the app menu): Recording, the microphone and the call's sound
 /// (recording R41) and meeting detection's switches (detection R6); Recordings' audio, the most audio kept and the days kept
-/// (recording R43); Hide filler words (fillers R2); Shortcut, Record and Stop's (recording R28); General, launch at login
+/// (recording R43); Hide filler words (fillers R2); Vocabulary (vocabulary R1); Shortcut, Record and Stop's (recording R28);
+/// General, launch at login
 /// (setup R19); and
 /// Troubleshooting, the setup steps (setup R14), closed unless a step failed.
 struct SettingsPage: View {
@@ -32,6 +33,7 @@ struct SettingsPage: View {
             }
             AudioRetentionSection(runtime: runtime)
             FillersSection(runtime: runtime)
+            VocabularySection(vocabulary: runtime.vocabulary, work: runtime.settingsWork)
             Section(S.settingsShortcutSection()) {
                 // The setting is observed, so a saved change shows at once.
                 ShortcutRecorder(shortcut: runtime.recordShortcut) { change($0) }

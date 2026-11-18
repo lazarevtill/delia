@@ -234,6 +234,9 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     })
 
     try await shoot(SettingsPage(runtime: rest), "12-settings", to: folder, settings: true)
+    // Vocabulary with two saved rows (vocabulary R1).
+    #expect(await rest.vocabulary.save([VocabularyEntry(heard: "konkord", written: "Concord"), VocabularyEntry(heard: "delia app", written: "Delia")]) == nil)
+    try await shoot(SettingsPage(runtime: rest), "12b-settings-vocabulary", to: folder, settings: true)
     rest.setup.modelStart = { _ in true }
     rest.setup.start()
     rest.setup.modelAvailability("parakeet-ultra-coreml", state: .failed("model-load-or-download")) // a set lost after it was ready

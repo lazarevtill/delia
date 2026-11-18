@@ -1,0 +1,31 @@
+// The user's vocabulary file, `vocabulary.json` in the data folder (docs/specs/vocabulary.md R1).
+
+import DeliaCore
+import Foundation
+import Testing
+import DeliaStore
+
+private let limits = VocabularyLimits(maxEntries: 2, maxChars: 12)
+
+// spec: vocabulary R1
+@Test func noVocabularyFileIsNoneASaveReadsBackABadFileIsSetAsideAndANewerOneIsLeftAlone() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "delia-vocabulary-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let dir = try DataDir.at(root), file = root.appending(path: "vocabulary.json")
+    #expect(try loadVocabulary(dir, limits: limits) == .none)
+    let entries = [VocabularyEntry(heard: "concord", written: "Konkord")]
+    try saveVocabulary(dir, entries, limits: limits)
+    #expect(try loadVocabulary(dir, limits: limits) == .file(entries))
+    // What `vocabularyChecked` would not leave as it is, and keys this version does not know, are set aside.
+    for bad in [#"{"version": 1, "entries": [{"heard": " x", "written": "y"}]}"#, #"{"version": 1, "entries": [], "hotwords": true}"#, "{"] {
+        try Data(bad.utf8).write(to: file)
+        #expect(try loadVocabulary(dir, limits: limits) == .none)
+        #expect(FileManager.default.fileExists(atPath: file.path + ".bad") && !FileManager.default.fileExists(atPath: file.path))
+    }
+    #expect(throws: (any Error).self) { try saveVocabulary(dir, [VocabularyEntry(heard: " x", written: "y")], limits: limits) }
+    let newer = Data(#"{"version": 2, "entries": [], "hotwords": true}"#.utf8)
+    try newer.write(to: file)
+    #expect(try loadVocabulary(dir, limits: limits) == .newer)
+    #expect(throws: (any Error).self) { try saveVocabulary(dir, [], limits: limits) }
+    #expect(try Data(contentsOf: file) == newer)
+}

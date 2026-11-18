@@ -1715,4 +1715,102 @@ enum S {
         let es = "Quitar del clip"
         return pick(en, ru, es)
     }
+
+    static func settingsVocabulary() -> String {
+        let en = "Vocabulary"
+        let ru = "Словарь"
+        let es = "Vocabulario"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVocabularyHint() -> String {
+        let en = "Delia writes these names and terms your way in every call it transcribes from now on, and in a call you transcribe again."
+        let ru = "Delia пишет эти имена и термины по-вашему в каждом звонке, который расшифрует с этого момента, и в звонке, который вы расшифруете заново."
+        let es = "Delia escribe estos nombres y términos a tu manera en cada llamada que transcriba desde ahora y en la que vuelvas a transcribir."
+        return pick(en, ru, es)
+    }
+
+    static func settingsVocabularyHeard() -> String {
+        let en = "Heard as"
+        let ru = "Слышится как"
+        let es = "Se oye como"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVocabularyWritten() -> String {
+        let en = "Write as"
+        let ru = "Писать как"
+        let es = "Escribir como"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVocabularyAdd() -> String {
+        let en = "Add word"
+        let ru = "Добавить слово"
+        let es = "Añadir palabra"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVocabularyRemove() -> String {
+        let en = "Remove"
+        let ru = "Удалить"
+        let es = "Quitar"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVocabularySave() -> String {
+        let en = "Save vocabulary"
+        let ru = "Сохранить словарь"
+        let es = "Guardar vocabulario"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVocabularySaved() -> String {
+        let en = "Saved."
+        let ru = "Сохранено."
+        let es = "Guardado."
+        return pick(en, ru, es)
+    }
+
+    static func vocabularyErrorBlank() -> String {
+        let en = "Each word needs both how it is heard and how to write it."
+        let ru = "Для каждого слова нужно указать, как оно слышится и как его писать."
+        let es = "Cada palabra necesita cómo se oye y cómo escribirla."
+        return pick(en, ru, es)
+    }
+
+    static func vocabularyErrorLong(_ a0: String) -> String {
+        let en = "A word or phrase can be at most {0} characters."
+        let ru = "Слово или фраза — не длиннее {0} символов."
+        let es = "Una palabra o frase puede tener como máximo {0} caracteres."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func vocabularyErrorTwice() -> String {
+        let en = "The same word is heard twice; keep one."
+        let ru = "Одно и то же слово указано дважды; оставьте одно."
+        let es = "La misma palabra aparece dos veces; deja una."
+        return pick(en, ru, es)
+    }
+
+    static func vocabularyErrorFull(_ a0: String) -> String {
+        let en = "The vocabulary can have at most {0} words."
+        let ru = "В словаре может быть не больше {0} слов."
+        let es = "El vocabulario puede tener como máximo {0} palabras."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func vocabularyErrorNewer() -> String {
+        let en = "A newer version of Delia saved the vocabulary, so this one leaves it as it is."
+        let ru = "Словарь сохранила более новая версия Delia, поэтому эта его не меняет."
+        let es = "Una versión más reciente de Delia guardó el vocabulario, así que esta lo deja como está."
+        return pick(en, ru, es)
+    }
+
+    static func vocabularyNotSaved() -> String {
+        let en = "Delia couldn't read or save your words, so nothing changed; try again."
+        let ru = "Delia не удалось прочитать или сохранить ваши слова, поэтому ничего не изменилось; попробуйте ещё раз."
+        let es = "Delia no pudo leer ni guardar tus palabras, así que no cambió nada; inténtalo de nuevo."
+        return pick(en, ru, es)
+    }
 }

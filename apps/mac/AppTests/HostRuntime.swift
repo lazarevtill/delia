@@ -32,6 +32,7 @@ import SwiftUI
     let fillerWords: [String]
     let insightLimits: InsightLimits
     let player: NotePlayer
+    let vocabulary: VocabularySettings
     private(set) lazy var hotKeys = HotKey.Registry { [weak self] in if let self { toggleRecording(self, library) } }
     /// Launch at login over stand-ins, so the host never registers with macOS.
     let login: LaunchAtLogin
@@ -78,6 +79,7 @@ import SwiftUI
         let playback: PlaybackConfig = try json("config/playback.json")
         try playback.validate()
         player = NotePlayer(config: playback, lines: { transcription.transcript.lines })
+        vocabulary = VocabularySettings(dir: dir, limits: try json("config/vocabulary.json"), taken: { transcription.coordinator.vocabulary = $0 })
         liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
         library = NotesLibrary(store: store, load: { try await store.load($0) }, list: list.map { list in { try await list(store) } })
         search = NoteSearch(library: library, limits: (try json("config/notes.json") as NotesConfig).search, read: { try store.read($0) })
