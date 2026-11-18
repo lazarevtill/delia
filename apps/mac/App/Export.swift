@@ -60,9 +60,7 @@ enum ExportPreparation { case ready(StoredNote), failed(String) }
     switch await prepareExport(note, saver: runtime.saver, store: runtime.recording.store) {
     case .failed(let message): return message
     case .ready(let saved):
-        let marks: [Mark]
-        do { marks = try await runtime.marks.exported(saved.header.id) }
-        catch { appLog.error("export-marks-failed \((error as NSError).code, privacy: .public)"); return S.noteActionFailed() }
+        let marks = await runtime.marks.exported(saved.header.id)
         return await exportWithSheet(saved, fillers: runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil, marks: marks, window: window)
     }
 }

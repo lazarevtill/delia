@@ -82,11 +82,14 @@ import Observation
     /// R2: Remove.
     func remove(_ id: String, _ line: NoteLine) { change(id, line, marked: false, comment: nil) }
 
-    /// R3: the marks the export lists, once the changes asked for have been saved; none when a newer version wrote them.
-    func exported(_ id: String) async throws -> [Mark] {
+    /// R3: the marks the export lists, once the changes asked for have been saved; none when a newer version wrote them or
+    /// they cannot be read or set aside, so the note still goes out with its My notes and transcript, while the page keeps
+    /// saying why from its own read.
+    func exported(_ id: String) async -> [Mark] {
         await saving?.value
-        guard case .marks(let marks) = try await store.marks(id, limits: limits) else { return [] }
-        return marks
+        do { if case .marks(let marks) = try await store.marks(id, limits: limits) { return marks } }
+        catch { appLog.error("export-marks-failed \((error as NSError).code, privacy: .public)") }
+        return []
     }
 
     /// One change, queued after every change before it and saved whole; the marks as saved show when their note is still
