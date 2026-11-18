@@ -66,7 +66,7 @@ public func validateDownloadRows(_ rows: [DownloadRow]) throws {
         }
     }
 }
-private final class RefuseAutomaticRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+final class RefuseAutomaticRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?)->Void) {completionHandler(nil)}
 }
