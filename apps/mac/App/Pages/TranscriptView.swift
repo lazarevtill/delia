@@ -1,6 +1,7 @@
 // The transcript with the follow rule (recording R34, R35): follow only from the bottom, keep the first visible line's
 // time and offset while reading, "Jump to live" returns, the final transcript keeps the position by time. In a ready
-// note the user names a speaker and fixes a line's words in place (note R19, R20).
+// note the user names a speaker and fixes a line's words in place (note R19, R20). While Hide filler words is on, each line
+// is shown without its filler words and a line of nothing else is left out (fillers R2); an edit takes the saved words.
 
 import AppKit
 import DeliaCore
@@ -23,6 +24,10 @@ struct TranscriptView: View {
     final class Typed { var text = "" }
     /// The AppKit scroll view the transcript is hosted in; restores scroll it directly.
     @State private var scroller = Scroller()
+    /// The reader's place as last taken at a change of Hide filler words: kept through a change that leaves no line to show,
+    /// as an empty view is no place the reader chose (fillers R2), and forgotten at a line's edit and at a new transcript.
+    @State private var held = Held()
+    final class Held { var place: (atBottom: Bool, first: String, offset: Double)? }
     /// Between this view's appearance and its disappearance: a window can briefly hold both the inline and the
     /// inspector transcript, and the one taken down reports geometry that is not the reader's place.
     @State private var shown = false
@@ -34,6 +39,14 @@ struct TranscriptView: View {
     /// the reader's place.
     private var current: Bool { shown && runtime.library.selection == .note(noteID) }
     private var viewport: TranscriptViewport { runtime.viewport }
+    /// The filler words the lines are shown without while Hide filler words is on, nil while it is off (fillers R2).
+    private var fillers: [String]? { runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil }
+    /// The lines shown: while filler words are hidden, without the lines of nothing else. The viewport keeps the reader's
+    /// place among these.
+    private func shownLines(_ fillers: [String]?) -> [NoteLine] {
+        guard let fillers else { return model.lines }
+        return model.lines.filter { !onlyFillers($0.text, fillers: fillers) }
+    }
 
     var body: some View {
         let names = Dictionary(model.speakers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -42,16 +55,23 @@ struct TranscriptView: View {
         let box = typed
         let actions = LineActions(edit: { id in if editingLine != id { finishOpenEdit() }; keepingPlace { editingLine = id } }, end: endEdit, typed: { (text: String) in box.text = text },
                                   name: { naming = $0 }, rename: renameSpeaker,
-                                  register: { [ui = runtime.ui, noteID] kind, finish in ui.openEdits[kind + " " + noteID] = finish })
+                                  register: { [ui = runtime.ui, noteID] kind, finish in ui.openEdits[kind + " " + noteID] = finish },
+                                  play: { [player = runtime.player] in player.playFrom($0) }, choose: { [player = runtime.player] in player.toggleClip($0) })
+        // While the note's recording is loaded, a line's time plays from it, the line heard is marked and lines are chosen for a
+        // clip (playback R2, R4); the player's state is the shown note's only, as transcripts share line ids.
+        let player = runtime.player, playable = player.noteID == noteID && player.player != nil
+        let heard = playable ? player.heard : nil, chosen = playable ? player.clip : []
         // Read here, so a restore re-renders the rows and every one measures again with the new generation.
         let generation = viewport.restoreGeneration, openGeneration = viewport.openGeneration
+        let fillers = self.fillers, lines = shownLines(fillers)
         ScrollView {
             // The named space is the content's own, so row frames do not move with the scroll offset.
             LazyVStack(alignment: .leading, spacing: 8) {
-                ForEach(model.lines, id: \.id) { line in
+                ForEach(lines, id: \.id) { line in
                     let speaker = names[line.speaker]
-                    LineRow(line: line, speaker: speaker, colour: speakerColour(speaker?.color ?? 0), editable: editable,
-                            editing: editingLine == line.id, naming: naming == line.id, field: field, outline: outline, actions: actions)
+                    LineRow(line: line, fillers: fillers, speaker: speaker, colour: speakerColour(speaker?.color ?? 0), editable: editable,
+                            editing: editingLine == line.id, naming: naming == line.id, playable: playable, heard: heard == line.id,
+                            chosen: chosen.contains(line.id), field: field, outline: outline, actions: actions)
                         .equatable()
                         .id(line.id)
                         .onGeometryChange(for: RowMeasure.self) { RowMeasure(frame: $0.frame(in: .named("transcript")), generation: generation, opened: openGeneration) } action: {
@@ -67,25 +87,49 @@ struct TranscriptView: View {
                 if current { viewport.viewport(viewport.visible, contentHeight: $0.height) }
             }
         }
-        .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, rect in
+        .onScrollGeometryChange(for: CGRect.self) { unobscured($0.visibleRect, top: $0.contentInsets.top) } action: { _, rect in
             scroller.seen(rect.minY)
             guard current else { return }
             viewport.scroll = scroller.request // the view reporting geometry is the one on screen
             if let target = scroller.target, abs(rect.minY - target) <= 1 { viewport.applied(at: rect.minY); scroller.target = nil }
             viewport.viewport(rect, contentHeight: viewport.contentHeight); publishAnchor()
         }
-        .onChange(of: model.followRevision) { viewport.restore(model.follow, lines: model.lines) }
-        .onChange(of: model.lines.map(\.id)) { viewport.lines(model.lines) }
+        // The transcript's height, which open Speaker insights over it take at most half of (insights R2).
+        .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { [ui = runtime.ui] _, height in
+            if current { ui.transcriptHeight = height }
+        }
+        // A new transcript, as Transcribe Again's, whose ids can stand for other times, forgets the place kept for the switch.
+        .onChange(of: model.followRevision) {
+            held.place = nil
+            if runtime.player.noteID == noteID { runtime.player.clearClip() } // a new transcript chooses no line for a clip (playback R4)
+            viewport.restore(shownFollow(model.follow, shown: lines, all: model.lines), lines: lines)
+        }
+        .onChange(of: lines.map(\.id)) {
+            viewport.lines(lines)
+            // A line chosen for a clip that leaves the transcript, as one edited down to a filler, is no longer chosen (playback R4).
+            if runtime.player.noteID == noteID { runtime.player.keepClip(Set(lines.map(\.id))) }
+        }
+        // A saved change of Hide filler words keeps the reader on their row at its offset, or the nearest row shown when theirs
+        // goes (fillers R2): the place is taken now, before the new rows are laid out, and restored once they are, as the lazy
+        // stack moves the reader's row only then. With no row shown now, the place from before the rows went stays.
+        .onChange(of: fillers != nil) {
+            if let first = viewport.firstVisibleID {
+                // The offset measured for that row; a row going from view has lost its frame already, and comes back at its top.
+                held.place = (viewport.atBottom, first, viewport.frames[first].map { Double(viewport.visible.minY - $0.minY) } ?? 0)
+            }
+            guard let place = held.place else { return }
+            DispatchQueue.main.async { restorePlace(atBottom: place.atBottom, first: place.first, offset: place.offset, relaidOut: true) }
+        }
         // No animation: the reader's place moves only as far as it must, which also honours Reduce Motion.
         .safeAreaInset(edge: .bottom) {
             if !viewport.atBottom, runtime.feed.summary?.noteID == noteID {
-                Button(S.notesJumpToLive()) { viewport.restore(.bottom, lines: model.lines) }.padding(8)
+                Button(S.notesJumpToLive()) { viewport.restore(.bottom, lines: lines) }.padding(8)
             }
         }
-        .onAppear { shown = true; viewport.scroll = scroller.request; viewport.open(noteID, lines: model.lines) }
+        .onAppear { shown = true; viewport.scroll = scroller.request; viewport.open(noteID, lines: lines) }
         .onDisappear { shown = false; runtime.ui.openEdits["line " + noteID] = nil }
         .onChange(of: noteID) { old, _ in
-            runtime.ui.openEdits["line " + old] = nil; naming = nil; editingLine = nil; viewport.open(noteID, lines: model.lines)
+            runtime.ui.openEdits["line " + old] = nil; naming = nil; editingLine = nil; held.place = nil; viewport.open(noteID, lines: lines)
         }
         // While an edit is open, Transcribe Again can finish it first.
         .onChange(of: editingLine, initial: true) {
@@ -101,6 +145,7 @@ struct TranscriptView: View {
         keepingPlace { editingLine = nil }
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines), note = noteID, store = runtime.recording.store
         guard !text.isEmpty, text != line.text else { return }
+        held.place = nil // the place kept for the switch is from before the edit
         change { try await store.editLine(note, line: line.id, text: text) }
     }
     /// The open edit ends as Return would end it, with the words typed so far.
@@ -131,9 +176,17 @@ struct TranscriptView: View {
         let atBottom = viewport.atBottom, first = viewport.firstVisibleID
         let offset = first.flatMap { viewport.frames[$0] }.map { Double(viewport.visible.minY - $0.minY) }
         change()
+        restorePlace(atBottom: atBottom, first: first, offset: offset)
+    }
+    /// The reader's place from before a change, restored among the lines shown after it: a line no longer shown, as one
+    /// edited down to filler words, gives its place to the nearest one shown (fillers R2). After lines came or went
+    /// throughout (`relaidOut`), every frame from before is dropped, so the restore goes by estimate until the rows measure.
+    private func restorePlace(atBottom: Bool, first: String?, offset: Double?, relaidOut: Bool = false) {
         guard current else { return }
-        if atBottom { viewport.restore(.bottom, lines: model.lines) }
-        else if let first, let offset { viewport.restore(.anchor(lineID: first, offset: offset), lines: model.lines) }
+        if relaidOut { viewport.relaidOut() }
+        let lines = shownLines(fillers)
+        if atBottom { viewport.restore(.bottom, lines: lines) }
+        else if let first, let offset { viewport.restore(shownFollow(.anchor(lineID: first, offset: offset), shown: lines, all: model.lines), lines: lines) }
     }
     /// The AppKit scroll view SwiftUI hosts the transcript in. A restore scrolls it directly: a SwiftUI scroll position
     /// asked for while the rows move can be dropped, and its own write-back can move the view.
@@ -198,10 +251,13 @@ struct TranscriptView: View {
     let rename: (NoteSpeaker, String) -> Void
     /// Registers how an open field ends, or that it closed (`UIState.openEdits`).
     let register: (String, (@MainActor () -> Void)?) -> Void
+    /// Plays from a time, and chooses a line for a clip or no longer (playback R2, R4).
+    let play: (Int64) -> Void, choose: (String) -> Void
     init(edit: @escaping (String) -> Void, end: @escaping (NoteLine, String) -> Void, typed: @escaping (String) -> Void,
          name: @escaping (String?) -> Void, rename: @escaping (NoteSpeaker, String) -> Void,
-         register: @escaping (String, (@MainActor () -> Void)?) -> Void) {
+         register: @escaping (String, (@MainActor () -> Void)?) -> Void, play: @escaping (Int64) -> Void, choose: @escaping (String) -> Void) {
         self.edit = edit; self.end = end; self.typed = typed; self.name = name; self.rename = rename; self.register = register
+        self.play = play; self.choose = choose
     }
 }
 
@@ -210,16 +266,21 @@ struct TranscriptView: View {
 @MainActor var lineRowEvaluated: ((String) -> Void)?
 #endif
 
-/// One line: its time, its speaker in the note's colour, and its words, selectable and copyable. In a ready note (note
-/// R19, R20) a click on the speaker opens Rename speaker, and Edit text in the right-click menu, the pencil shown at the
-/// line's end while the pointer is on it, or VoiceOver's action edits the words in place: Return or clicking away saves,
-/// Esc cancels. Rows are equal when what they show is, so a change of one line, the one edited or named, or the pointer's
-/// row lays out that row alone and the lazy stack keeps every other row's measured height.
+/// One line: its time, its speaker in the note's colour, and its words, selectable and copyable, without their filler words
+/// while `fillers` holds them (fillers R2). In a ready note (note R19, R20) a click on the speaker opens Rename speaker, and
+/// Edit text in the right-click menu, the pencil shown at the line's end while the pointer is on it, or VoiceOver's action
+/// edits the words in place, the field holding them as saved, filler words too: Return or clicking away saves, Esc cancels.
+/// Rows are equal when what they show is, so a change of one line, the one edited or named, or the pointer's row lays out
+/// that row alone and the lazy stack keeps every other row's measured height.
 private struct LineRow: View, Equatable {
     let line: NoteLine
+    /// The filler words the line is shown without, nil while they show.
+    let fillers: [String]?
     let speaker: NoteSpeaker?
     let colour: Color
     let editable: Bool, editing: Bool, naming: Bool
+    /// The note's recording is loaded, this line is being heard, and it is chosen for a clip (playback R2, R4).
+    let playable: Bool, heard: Bool, chosen: Bool
     /// The field's surface and outline, as My notes has.
     let field: Color, outline: Color
     let actions: LineActions
@@ -228,21 +289,28 @@ private struct LineRow: View, Equatable {
     @State private var hadFocus = false
     @FocusState private var focused: Bool
     nonisolated static func == (a: LineRow, b: LineRow) -> Bool {
-        a.line == b.line && a.speaker == b.speaker && a.colour == b.colour && a.editable == b.editable && a.editing == b.editing
-            && a.naming == b.naming && a.field == b.field && a.outline == b.outline
+        a.line == b.line && a.fillers == b.fillers && a.speaker == b.speaker && a.colour == b.colour && a.editable == b.editable
+            && a.editing == b.editing && a.naming == b.naming && a.playable == b.playable && a.heard == b.heard && a.chosen == b.chosen
+            && a.field == b.field && a.outline == b.outline
     }
     var body: some View {
         #if DEBUG
         let _ = lineRowEvaluated?(line.id)
         #endif
+        let shown = fillers.map { withoutFillers(line.text, fillers: $0) } ?? line.text, clock = clockText(line.startMs)
         HStack(alignment: .top, spacing: 8) {
-            Text(clockText(line.startMs)).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+            let time = Text(clock).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+            if playable {
+                Button { actions.play(line.startMs) } label: { time }.buttonStyle(.plain).help(S.playbackSeek(clock))
+            } else { time }
             VStack(alignment: .leading, spacing: 2) {
                 speakerLabel
-                words
+                words(shown)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        // The line chosen for a clip, and the line being heard, on a tint of the outline's colour.
+        .background { if chosen || heard { RoundedRectangle(cornerRadius: 6).fill(outline.opacity(chosen ? 0.22 : 0.1)).padding(-4) } }
         // An overlay, so the pencil moves no row.
         .overlay(alignment: .topTrailing) {
             if editable, hovered, !editing {
@@ -251,12 +319,18 @@ private struct LineRow: View, Equatable {
             }
         }
         .onHover { hovered = editable && $0 }
-        .modifier(LineMenu(editable: editable, edit: { actions.edit(line.id) }, rename: speaker.map { _ in { actions.name(line.id) } }))
+        .modifier(LineMenu(editable: editable, edit: { actions.edit(line.id) }, rename: speaker.map { _ in { actions.name(line.id) } },
+                           clip: playable ? (chosen ? S.playbackDeselect() : S.playbackSelect(), { actions.choose(line.id) }) : nil))
         // One element: VoiceOver reads the time, the speaker and the words, which a selectable text would otherwise leave
         // out of a combined row; its actions name the speaker or edit the words. The field being edited is its own element.
         .accessibilityElement(children: editing ? .contain : .ignore)
-        .accessibilityLabel(clockText(line.startMs) + ", " + (speaker?.name ?? line.speaker) + ", " + line.text)
+        .accessibilityLabel(clock + ", " + (speaker?.name ?? line.speaker) + ", " + shown)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
         .accessibilityActions {
+            if playable {
+                Button(S.playbackSeek(clock)) { actions.play(line.startMs) }
+                Button(chosen ? S.playbackDeselect() : S.playbackSelect()) { actions.choose(line.id) }
+            }
             if editable {
                 Button(S.noteSpeakerRename()) { actions.name(line.id) }
                 Button(S.noteLineEdit()) { actions.edit(line.id) }
@@ -276,7 +350,7 @@ private struct LineRow: View, Equatable {
                 }
         } else { label }
     }
-    @ViewBuilder private var words: some View {
+    @ViewBuilder private func words(_ shown: String) -> some View {
         if editing {
             // A field on the editor's own surface, as My notes is, so it shows the words are being edited.
             // The binding's setter records each change as it is typed, so the open edit can be finished at any moment.
@@ -288,7 +362,7 @@ private struct LineRow: View, Equatable {
                 .onExitCommand { hadFocus = false; actions.end(line, line.text) }
                 .onAppear { focused = true }
         } else {
-            Text(line.text).textSelection(.enabled)
+            Text(shown).textSelection(.enabled)
         }
     }
 }
@@ -299,11 +373,16 @@ private struct LineMenu: ViewModifier {
     let editable: Bool
     let edit: () -> Void
     let rename: (() -> Void)?
+    /// Select for clip or Remove from clip, while the note's recording is loaded (playback R4).
+    let clip: (String, () -> Void)?
     func body(content: Content) -> some View {
-        if editable {
+        if editable || clip != nil {
             content.contextMenu {
-                Button(S.noteLineEdit(), action: edit)
-                if let rename { Button(S.noteSpeakerRename(), action: rename) }
+                if let clip { Button(clip.0, action: clip.1) }
+                if editable {
+                    Button(S.noteLineEdit(), action: edit)
+                    if let rename { Button(S.noteSpeakerRename(), action: rename) }
+                }
             }
         } else { content }
     }

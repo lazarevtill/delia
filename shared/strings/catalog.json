@@ -3382,6 +3382,7 @@
       "ru": "Статистика спикеров",
       "es": "Estadísticas de hablantes",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3390,6 +3391,7 @@
       "ru": "{0}% разговора",
       "es": "{0}% de la conversación",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3398,6 +3400,7 @@
       "ru": "Время речи {0}",
       "es": "Tiempo de habla {0}",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3406,6 +3409,7 @@
       "ru": "Самый длинный монолог {0}",
       "es": "Monólogo más largo {0}",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3414,6 +3418,7 @@
       "ru": "{0} слов в минуту",
       "es": "{0} palabras por minuto",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3422,6 +3427,7 @@
       "ru": "{0} слов в минуту, быстро",
       "es": "{0} palabras por minuto, rápido",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3430,6 +3436,7 @@
       "ru": "Вопросов: {0}",
       "es": "Preguntas: {0}",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3438,6 +3445,7 @@
       "ru": "Когда звучал голос: {0}",
       "es": "Cuándo habló {0}",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3627,6 +3635,7 @@
       "ru": "Скрывать слова-паразиты в расшифровках",
       "es": "Ocultar muletillas en las transcripciones",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3635,6 +3644,7 @@
       "ru": "Расшифровка и её экспорт не показывают «э», «эм» и подобные слова; в сохранённой расшифровке они остаются.",
       "es": "La transcripción y su exportación omiten «eh», «em» y similares; la transcripción guardada las conserva.",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3923,6 +3933,7 @@
       "ru": "Запись",
       "es": "Grabación",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3939,6 +3950,7 @@
       "ru": "Воспроизвести с {0}",
       "es": "Reproducir desde {0}",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3947,6 +3959,7 @@
       "ru": "Прослушать реплики: {0}",
       "es": "Reproducir lo que dijo {0}",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3963,6 +3976,7 @@
       "ru": "Выделите строки расшифровки, затем сохраните их как фрагмент.",
       "es": "Selecciona líneas de la transcripción y guárdalas como clip.",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3971,6 +3985,7 @@
       "ru": "Фрагмент сохранён: {0}",
       "es": "Clip guardado en {0}",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -3982,12 +3997,69 @@
         "windows"
       ]
     },
+    "playback.clip-not-saved": {
+      "en": "Delia couldn't save the clip; try again or choose another place.",
+      "ru": "Delia не удалось сохранить фрагмент; попробуйте ещё раз или выберите другое место.",
+      "es": "Delia no pudo guardar el clip; inténtalo de nuevo o elige otro lugar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "playback.clip-exists": {
+      "en": "A file with that name appeared meanwhile, so Delia left it as it was; save the clip again.",
+      "ru": "Тем временем появился файл с таким именем, поэтому Delia его не тронула; сохраните фрагмент ещё раз.",
+      "es": "Mientras tanto apareció un archivo con ese nombre, así que Delia lo dejó como estaba; guarda el clip de nuevo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "playback.clip-place": {
+      "en": "Delia can't save a clip in this place; choose another folder.",
+      "ru": "Delia не может сохранить фрагмент в этом месте; выберите другую папку.",
+      "es": "Delia no puede guardar un clip en este lugar; elige otra carpeta.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "playback.gone": {
       "en": "This call's recording is no longer kept.",
       "ru": "Запись этого звонка больше не хранится.",
       "es": "La grabación de esta llamada ya no se conserva.",
       "platforms": [
+        "mac",
         "windows"
+      ]
+    },
+    "playback.partial": {
+      "en": "Only part of this call can be heard, because part of its recording can't be read.",
+      "ru": "Слышна только часть звонка, потому что часть его записи не удаётся прочитать.",
+      "es": "Solo se oye parte de esta llamada, porque parte de su grabación no se puede leer.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "playback.clip-as": {
+      "en": "Save clip…",
+      "ru": "Сохранить фрагмент…",
+      "es": "Guardar clip…",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "playback.select": {
+      "en": "Select for clip",
+      "ru": "Выбрать для фрагмента",
+      "es": "Seleccionar para el clip",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "playback.deselect": {
+      "en": "Remove from clip",
+      "ru": "Убрать из фрагмента",
+      "es": "Quitar del clip",
+      "platforms": [
+        "mac"
       ]
     },
     "notes.import": {

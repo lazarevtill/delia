@@ -43,6 +43,21 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     #expect(held.value.detectMeetings && AppSettings(dir: dir).value.detectMeetings)
 }
 
+// "Hide filler words in transcripts" is on by default, also in a file written before it, and saved before it is taken; one
+// that cannot be saved changes nothing.
+// spec: fillers R2
+@MainActor @Test func hideFillersIsOnByDefaultAndSavedBeforeTaken() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    try Data(#"{"version": 1, "launchAtLoginRegistered": true}"#.utf8).write(to: dir.root.appending(path: "settings.json"))
+    let older = AppSettings(dir: dir)
+    #expect(older.value.hideFillers)
+    let held = AppSettings(dir: dir, write: { _, _ in throw POSIXError(.EIO) })
+    await #expect(throws: POSIXError.self) { try await held.update { $0.hideFillers = false } }
+    #expect(held.value.hideFillers && AppSettings(dir: dir).value.hideFillers)
+    try await older.update { $0.hideFillers = false }
+    #expect(!AppSettings(dir: dir).value.hideFillers)
+}
+
 // spec: recording R28
 @MainActor @Test func anUnreadableSettingsFileIsLeftAloneAndRefusesSaves() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Settings, the standard macOS Settings window (⌘, and the app menu): Recording, the microphone and the call's sound
 /// (recording R41) and meeting detection's switches (detection R6); Recordings' audio, the most audio kept and the days kept
-/// (recording R43); Webhook, its address, format, Test and Remove (webhook R1, R3); Shortcut, Record and Stop's (recording R28); General, launch at login (setup R19); and
+/// (recording R43); Webhook, its address, format, Test and Remove (webhook R1, R3); Hide filler words (fillers R2); Shortcut,
+/// Record and Stop's (recording R28); General, launch at login (setup R19); and
 /// Troubleshooting, the setup steps (setup R14), closed unless a step failed.
 struct SettingsPage: View {
     let runtime: AppRuntime
@@ -31,6 +32,7 @@ struct SettingsPage: View {
             }
             AudioRetentionSection(runtime: runtime)
             WebhookSection(runtime: runtime)
+            FillersSection(runtime: runtime)
             Section(S.settingsShortcutSection()) {
                 // The setting is observed, so a saved change shows at once.
                 ShortcutRecorder(shortcut: runtime.recordShortcut) { change($0) }
@@ -59,6 +61,25 @@ struct SettingsPage: View {
             case .persist?: problem = S.settingsShortcutNotSaved()
             case .taken?, .handler?: problem = S.settingsShortcutInUse(shortcut.display)
             }
+        }
+    }
+}
+
+/// Hide filler words in transcripts (fillers R2), saved before it is taken; the note page and Export follow it at once. A
+/// change that cannot be saved changes nothing and says so here; a recording never hears of it.
+private struct FillersSection: View {
+    let runtime: AppRuntime
+    @State private var failed = false
+    var body: some View {
+        Section {
+            Toggle(S.settingsFillers(), isOn: Binding(get: { runtime.appSettings.value.hideFillers }, set: { on in
+                runtime.settingsWork.run {
+                    do { try await runtime.appSettings.update { $0.hideFillers = on }; failed = false }
+                    catch { appLog.error("settings-save-failed"); failed = true }
+                }
+            }))
+            Text(S.settingsFillersDetail()).font(.caption).foregroundStyle(.secondary)
+            if failed { Text(S.captureChoiceNotSaved()).font(.caption) }
         }
     }
 }

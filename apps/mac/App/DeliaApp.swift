@@ -46,6 +46,11 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let login: LaunchAtLogin
     /// Meeting detection (docs/specs/detection.md): what it offers now, and the watch it runs while "Detect meetings" is on.
     let detection: MeetingDetection
+    /// The note page's filler words and the speaker insights' limits (docs/specs/fillers.md, docs/specs/insights.md).
+    let fillerWords: [String]
+    let insightLimits: InsightLimits
+    /// The note page's player over a kept recording (docs/specs/playback.md).
+    let player: NotePlayer
     /// The UI check's runtime (`-DeliaUICheck`, docs/platforms/mac.md): no setup steps until the check fails one, and no
     /// permission probes or requests, login registration, island bridges or global hot key; the check drives the app itself.
     let synthetic: Bool
@@ -55,12 +60,13 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                  mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, search: NoteSearch, webhook: WebhookController, feed: RecordingFeed,
                  saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController,
                  appSettings: AppSettings, shortcuts: ShortcutsConfig, retention: RetentionChoices, microphones: MicrophoneList, login: LaunchAtLogin,
-                 detection: MeetingDetection, synthetic: Bool) {
+                 detection: MeetingDetection, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.search = search; self.webhook = webhook; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
         self.appSettings = appSettings; self.shortcuts = shortcuts; self.retention = retention; self.microphones = microphones; self.login = login
-        self.detection = detection; self.synthetic = synthetic
+        self.detection = detection; self.fillerWords = fillerWords; self.insightLimits = insightLimits; self.player = player
+        self.synthetic = synthetic
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -86,6 +92,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let mascot = try MascotResources.load(.main)
             let meetings: MeetingRules, detectionConfig: DetectionConfig
             do { detectionConfig = try bundled("detection"); meetings = try detectionConfig.macRules() } catch { throw StartupFailure.checkConfiguration }
+            let fillers: FillerWords, insightLimits: InsightLimits, playback: PlaybackConfig
+            do { fillers = try bundled("fillers"); insightLimits = try bundled("insights"); playback = try bundled("playback"); try playback.validate() }
+            catch { throw StartupFailure.checkConfiguration }
             guard let gate = try SingleInstance.acquire(identifier: app.identifier, config: config) else { exit(0) }
             // Application data is opened or created only after path validation and the instance lease.
             let dir: DataDir
@@ -153,7 +162,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, search: search, webhook: webhook, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, appSettings: appSettings, shortcuts: shortcuts, retention: retention,
-                              microphones: microphones, login: login, detection: detection, synthetic: synthetic)
+                              microphones: microphones, login: login, detection: detection, fillerWords: fillers.words,
+                              insightLimits: insightLimits, player: NotePlayer(config: playback, lines: { transcription.transcript.lines }),
+                              synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)

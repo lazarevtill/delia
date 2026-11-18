@@ -8,13 +8,7 @@
   "collections": [
     "mac"
   ],
-  "fillers": [
-    "mac"
-  ],
   "import": [
-    "mac"
-  ],
-  "insights": [
     "mac"
   ],
   "mac-capture": [
@@ -39,9 +33,6 @@
     "mac"
   ],
   "people": [
-    "mac"
-  ],
-  "playback": [
     "mac"
   ],
   "shortcuts": [

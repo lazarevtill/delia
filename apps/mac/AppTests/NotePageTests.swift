@@ -412,6 +412,25 @@ import Testing
     #expect(v.pending == nil && v.anchor == kept && abs(y - (tops[700] + 12)) <= 1 && passes < 10, "\(passes) passes, at \(y)")
 }
 
+// spec: recording R34 fillers R2: a restore anchored on a line the transcript no longer shows moves to the next line shown, else
+// the one before, at its top; a line still shown, the bottom and none stay as they are, and a line gone altogether is none
+@MainActor @Test func aRestoreOnAHiddenLineMovesToTheNearestShownLine() {
+    let all = (0..<5).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 500), text: "Line \($0)") }
+    let shown = all.filter { $0.id != "l2" && $0.id != "l4" }
+    #expect(shownFollow(.anchor(lineID: "l2", offset: 12), shown: shown, all: all) == .anchor(lineID: "l3", offset: 0))
+    #expect(shownFollow(.anchor(lineID: "l4", offset: 12), shown: shown, all: all) == .anchor(lineID: "l3", offset: 0))
+    #expect(shownFollow(.anchor(lineID: "l1", offset: 12), shown: shown, all: all) == .anchor(lineID: "l1", offset: 12))
+    #expect(shownFollow(.anchor(lineID: "gone", offset: 12), shown: shown, all: all) == FollowAction.none)
+    #expect(shownFollow(.bottom, shown: shown, all: all) == .bottom && shownFollow(.none, shown: [], all: all) == FollowAction.none)
+}
+
+// spec: recording R34 insights R2: the reader's place is measured in the part of the transcript no bar covers, as Speaker
+// insights' over its top
+@MainActor @Test func theReadersViewportStartsBelowTheBarsOverTheTranscript() {
+    #expect(unobscured(CGRect(x: 0, y: -40, width: 300, height: 500), top: 120) == CGRect(x: 0, y: 80, width: 300, height: 380))
+    #expect(unobscured(CGRect(x: 0, y: 10, width: 300, height: 100), top: 140) == CGRect(x: 0, y: 150, width: 300, height: 0))
+}
+
 // spec: note R4 R11: export waits for the My notes save; typing then exporting at once exports the new text
 @MainActor @Test(.timeLimit(.minutes(1))) func exportAfterTypingWaitsForTheSaveAndExportsTheNewText() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -465,6 +484,27 @@ import Testing
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path) }
     await #expect(throws: (any Error).self) { try await exportMarkdown(ExportSnapshot(note), to: locked.appending(path: "x.md")) }
     #expect(try String(contentsOf: target, encoding: .utf8).hasPrefix("# Release planning"))
+}
+
+// spec: fillers R2: while Hide filler words is on, the export takes each line without its filler words and leaves out a line of
+// nothing else; the note keeps every word
+@MainActor @Test(.timeLimit(.minutes(1))) func exportLeavesOutFillerWordsWhileTheSwitchIsOn() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    var note = try await store.create(startMs: 0, title: "Call", startLocal: "2026-11-17 09:00", status: .ready)
+    note.header.endMs = 60000
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    note.body.lines = [NoteLine(id: "l1", speaker: "me", startMs: 0, endMs: 1000, text: "Um, we ship on Friday."),
+                       NoteLine(id: "l2", speaker: "me", startMs: 2000, endMs: 3000, text: "Uh...")]
+    try await store.save(note)
+    let target = dir.root.appending(path: "out.md")
+    #expect(runtime.appSettings.value.hideFillers)
+    try await exportMarkdown(ExportSnapshot(note, fillers: runtime.fillerWords), to: target)
+    let hidden = try String(contentsOf: target, encoding: .utf8)
+    #expect(hidden.hasSuffix("## \(S.exportTranscript())\n\n**Me** (0:00): We ship on Friday.\n"))
+    try await exportMarkdown(ExportSnapshot(note, fillers: nil), to: target)
+    #expect(try String(contentsOf: target, encoding: .utf8).contains("**Me** (0:00): Um, we ship on Friday.\n\n**Me** (0:02): Uh...\n"))
+    #expect(try await store.load(note.header.id).body.lines == note.body.lines)
 }
 
 // spec: note R11 R16 recording R34: the app's composition publishes every My notes save to the list, keeps the

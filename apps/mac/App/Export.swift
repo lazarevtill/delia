@@ -1,5 +1,6 @@
 // Export as Markdown (docs/specs/note.md R4, R9, R11): the pending My notes are saved first, through the one save
 // chain, and the file is written whole from a snapshot of the saved note, off the main actor; the note never changes.
+// While Hide filler words is on, the lines go without their filler words (docs/specs/fillers.md R2).
 
 import AppKit
 import DeliaCore
@@ -11,18 +12,28 @@ import UniformTypeIdentifiers
 struct ExportSnapshot: Sendable {
     let title: String, startLocal: String, startMs: Int64, endMs: Int64?, myNotes: String
     let speakers: [NoteSpeaker], lines: [NoteLine], labels: ExportLabels
-    @MainActor init(_ note: StoredNote) {
+    /// The filler words the lines go without, nil while Hide filler words is off.
+    let fillers: [String]?
+    @MainActor init(_ note: StoredNote, fillers: [String]? = nil) {
         title = note.header.title; startLocal = note.header.startLocal; startMs = note.header.startMs; endMs = note.header.endMs
         myNotes = note.body.myNotes; speakers = note.body.speakers; lines = note.body.lines
         labels = ExportLabels(transcript: S.exportTranscript(), minutes: S.exportMinutes(), myNotes: S.exportMyNotes())
+        self.fillers = fillers
     }
 }
 
 /// R4 and R9: the Markdown is built and written whole, through a temp beside the target, off the main actor.
 func exportMarkdown(_ snapshot: ExportSnapshot, to url: URL) async throws {
     try await Task.detached(priority: .userInitiated) {
+        // Fillers R2: each line by R1, and a line left with no word goes.
+        let lines = snapshot.fillers.map { words in
+            snapshot.lines.compactMap { line in
+                var line = line; line.text = withoutFillers(line.text, fillers: words)
+                return line.text.isEmpty ? nil : line
+            }
+        } ?? snapshot.lines
         let text = markdownExport(title: snapshot.title, startLocal: snapshot.startLocal, startMs: snapshot.startMs, endMs: snapshot.endMs,
-            myNotes: snapshot.myNotes, speakers: snapshot.speakers, lines: snapshot.lines, labels: snapshot.labels)
+            myNotes: snapshot.myNotes, speakers: snapshot.speakers, lines: lines, labels: snapshot.labels)
         try writeAtomic(Data(text.utf8), to: url)
     }.value
 }
@@ -45,20 +56,20 @@ enum ExportPreparation { case ready(StoredNote), failed(String) }
 @MainActor func exportNote(_ note: StoredNote, runtime: AppRuntime, window: NSWindow?) async -> String? {
     switch await prepareExport(note, saver: runtime.saver, store: runtime.recording.store) {
     case .failed(let message): return message
-    case .ready(let saved): return await exportWithSheet(saved, window: window)
+    case .ready(let saved): return await exportWithSheet(saved, fillers: runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil, window: window)
     }
 }
 
 /// Save As as a sheet on the window (modal without one), which confirms before overwriting; cancelling writes
 /// nothing. The result is the message the page shows, nil when cancelled.
-@MainActor func exportWithSheet(_ note: StoredNote, window: NSWindow?) async -> String? {
+@MainActor func exportWithSheet(_ note: StoredNote, fillers: [String]?, window: NSWindow?) async -> String? {
     let panel = NSSavePanel()
     panel.nameFieldStringValue = exportFileName(note.header.title, fallback: S.exportDefaultName())
     panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
     let response: NSApplication.ModalResponse
     if let window { response = await panel.beginSheetModal(for: window) } else { response = panel.runModal() }
     guard response == .OK, let url = panel.url else { return nil }
-    let snapshot = ExportSnapshot(note)
+    let snapshot = ExportSnapshot(note, fillers: fillers)
     do { try await exportMarkdown(snapshot, to: url); return S.notesExported(url.lastPathComponent) }
     catch {
         appLog.error("export-failed \((error as NSError).code, privacy: .public)")

@@ -5,12 +5,15 @@ import DeliaStore
 import SwiftUI
 
 /// The note as a document (Mac design 6, Phase 1): title, date, the capture and transcription status
-/// and actions, shown independently, My notes, and the transcript in an inspector (inline when the window is narrow).
+/// and actions, shown independently, My notes, and the transcript with Speaker insights over it in an inspector (inline when
+/// the window is narrow).
 struct NotePage: View {
     let runtime: AppRuntime
     let library: NotesLibrary
     @State private var text = ""
     @State private var hydratedID: String?
+    /// This page, as the player's owner: a page going away lets go only of the recording it loaded.
+    @State private var playerOwner = UUID()
     @FocusState private var editing: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -34,6 +37,7 @@ struct NotePage: View {
                         TitleField(runtime: runtime, library: library, header: note.header)
                         Text(note.header.startLocal + " · " + statusText(note.header, recording: runtime.feed.summary?.noteID)).font(.caption).foregroundStyle(.secondary)
                     }
+                    PlayerBar(runtime: runtime, note: note)
                     capture(note)
                     transcription(note)
                     Text(S.notesMyNotes()).font(.headline)
@@ -48,15 +52,14 @@ struct NotePage: View {
                         .accessibilityLabel(S.notesMyNotes())
                     if runtime.saver.failed.contains(note.header.id) { Text(S.noteSaveFailed()).font(.caption) }
                     if !runtime.ui.noteMessage.isEmpty { Text(runtime.ui.noteMessage).font(.caption) }
-                    if narrow && runtime.ui.showTranscript { TranscriptView(runtime: runtime, noteID: note.header.id, editable: transcriptEditable(note.header, closed: runtime.ui.transcriptClosed)).frame(minHeight: 200) }
+                    if narrow && runtime.ui.showTranscript { transcript(note).frame(minHeight: 200) }
                 }
                 .padding(24)
                 .frame(maxWidth: 720, alignment: .leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background { hexColor(tokens.bg).ignoresSafeArea() } // up under the toolbar, beside the inspector
                 .inspector(isPresented: Binding(get: { !narrow && runtime.ui.showTranscript }, set: { if !narrow { runtime.ui.showTranscript = $0 } })) {
-                    TranscriptView(runtime: runtime, noteID: note.header.id, editable: transcriptEditable(note.header, closed: runtime.ui.transcriptClosed))
-                        .inspectorColumnWidth(min: 260, ideal: 340)
+                    transcript(note).inspectorColumnWidth(min: 260, ideal: 340)
                 }
             }
             .toolbar {
@@ -82,7 +85,14 @@ struct NotePage: View {
                 runtime.liveVisibility.inspector(noteID: id, presented: runtime.ui.showTranscript)
             }
             .onChange(of: runtime.ui.showTranscript) { runtime.liveVisibility.inspector(noteID: note.header.id, presented: runtime.ui.showTranscript) }
+            // The player over the note's kept recording, loaded while the page shows a ready note whose audio is kept, and let go,
+            // paused first, when another note shows, the audio goes or the page does (playback R2).
+            .task(id: playerKey(note)) {
+                guard let key = playerKey(note), let folder = try? runtime.recording.store.folder(key) else { runtime.player.close(owner: playerOwner); return }
+                await runtime.player.open(key, tracks: note.header.recorded.map { folder.appending(path: $0.file) }, owner: playerOwner)
+            }
             .onDisappear {
+                runtime.player.close(owner: playerOwner)
                 Task { await runtime.saver.flush() }
                 runtime.liveVisibility.inspector(noteID: nil, presented: false)
             }
@@ -93,6 +103,16 @@ struct NotePage: View {
         }
     }
 
+    /// The note whose recording the player loads: a ready note that was recorded, while its audio is kept.
+    private func playerKey(_ note: StoredNote) -> String? {
+        note.header.status == .ready && !isDraft(note.header) && runtime.transcription.availability[note.header.id] == true ? note.header.id : nil
+    }
+    /// The transcript, with Speaker insights in a bar over it (insights R2), folded again for each note. A bar, not a stack:
+    /// the transcript's scroll view stays the inspector's own, so a line's edit field takes the cursor.
+    private func transcript(_ note: StoredNote) -> some View {
+        TranscriptView(runtime: runtime, noteID: note.header.id, editable: transcriptEditable(note.header, closed: runtime.ui.transcriptClosed))
+            .safeAreaBar(edge: .top, spacing: 0) { SpeakerInsightsView(runtime: runtime, header: note.header).id(note.header.id) }
+    }
     /// Capture: the controls for a draft or the recording note, with each source's state; a recorded note's warnings;
     /// the live transcript's warning while it records.
     @ViewBuilder private func capture(_ note: StoredNote) -> some View {
