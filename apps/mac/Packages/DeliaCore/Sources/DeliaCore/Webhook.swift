@@ -33,9 +33,10 @@ public func webhookHost(_ text: String) -> String? {
     return URLComponents(string: url)?.host?.lowercased()
 }
 
-/// This Mac alone (summary R12): `localhost` or a loopback address, where a server the user runs on the Mac is reached.
+/// This Mac alone (summary R12): `localhost`, with its root's dot or not, or a loopback address, where a server the user runs
+/// on the Mac is reached.
 public func isLoopbackHost(_ host: String) -> Bool {
-    if host.lowercased() == "localhost" { return true }
+    if ["localhost", "localhost."].contains(host.lowercased()) { return true }
     let bare = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
     var v4 = in_addr(), v6 = in6_addr()
     if inet_pton(AF_INET, bare, &v4) == 1 { return UInt32(bigEndian: v4.s_addr) >> 24 == 127 }
