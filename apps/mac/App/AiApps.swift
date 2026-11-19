@@ -250,18 +250,19 @@ func aiAppName(_ id: String) -> String {
     }
 }
 
-/// Runs `program` in a process group of its own, its input closed and its output dropped, never logged; at `seconds` the
-/// whole group gets SIGKILL. The process is always reaped. One that cannot start ends with -1 (Ruling 11).
+/// Runs `program` in a process group of its own, its input closed and its output dropped, never logged. Once it ends, or at
+/// `seconds`, the whole group gets SIGKILL, so nothing it started lives on, and then it is reaped. One that cannot start
+/// ends with -1 (Ruling 11).
 func runProgram(_ program: URL, _ arguments: [String], path: String, folder: URL, seconds: Double) async -> RunEnd {
     guard let pid = spawn(program, arguments, path: path, folder: folder, output: nil) else { return .ended(-1) }
     let race = Race()
     return await withCheckedContinuation { continuation in
         race.start(continuation)
         Thread.detachNewThread {
-            // Seen ended but not reaped, so its group stays its own until the race is decided.
+            // Seen ended but not reaped, so its group stays its own until it gets SIGKILL.
             var info = siginfo_t()
             while waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == -1, errno == EINTR {}
-            race.finish(.ended(info.si_code == CLD_EXITED ? info.si_status : -1))
+            race.finish(.ended(info.si_code == CLD_EXITED ? info.si_status : -1)) { _ = kill(-pid, SIGKILL) }
             var status: Int32 = 0
             while waitpid(pid, &status, 0) == -1, errno == EINTR {}
         }

@@ -266,6 +266,20 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     #expect(try await ended(bench.pids("pids")), "the program and its child have exited")
 }
 
+// A program that leaves a child behind, TERM ignored, and ends at once, with success or failure, takes its child with
+// it: its whole group gets SIGKILL before Delia reaps it.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func aProgramThatEndsAtOnceLeavesNoChildBehind() async throws {
+    for (id, program, status, outcome) in [("claude-code", "claude", 0, AiAppOutcome.added), ("codex", "codex", 1, .failed)] {
+        let bench = try Bench(); defer { bench.remove() }
+        let pids = bench.root.appending(path: "pids").path
+        try bench.program(bench.bin, program, "trap '' TERM\nsleep 60 &\necho $! >> '\(pids)'\nexit \(status)")
+        await bench.apps.connect(id)
+        #expect(bench.apps.outcomes[id] == outcome && bench.pids("pids").count == 2, "\(id)")
+        #expect(try await ended(bench.pids("pids")), "\(id): the children have exited")
+    }
+}
+
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func aProgramThatFailsShowsOneLineAndCopy() async throws {
     let bench = try Bench(); defer { bench.remove() }
