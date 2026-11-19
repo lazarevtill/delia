@@ -41,6 +41,7 @@ draft = json.loads((root / 'shared/fixtures/mac-note/draft.json').read_text())
 for source, note_id in (('valid-v2.json', ready['id']), ('draft.json', draft['header']['id'])):
     (folder / 'notes' / note_id).mkdir(parents=True)
     shutil.copyfile(root / 'shared/fixtures/mac-note' / source, folder / 'notes' / note_id / 'note.json')
+shutil.copyfile(root / 'shared/fixtures/summary/file/valid/full.json', folder / 'notes' / ready['id'] / 'summary.json')
 (folder / 'settings.json').write_text('{"version": 1, "mcpServer": true}\n')
 before = snapshot(folder)
 
@@ -56,6 +57,16 @@ if configuration == 'Release':
 
 # spec: mcp R2 R3 R5 R6 R8 R10
 mcp = json.loads((root / 'shared/config/mcp.json').read_text())
+strings = json.loads((root / 'shared/strings/catalog.json').read_text())['strings']
+
+
+def export_words(language):
+    """R10: the headings and minutes of the Mac's export in `language`, from the catalog."""
+    word = lambda key: strings[key][language]
+    return [f" {word('export.minutes')}_\n", f"\n## {word('export.my-notes')}\n", f"\n## {word('export.summary-mac')}\n",
+            f"\n## {word('export.transcript')}\n"]
+
+
 version = plistlib.loads((app / 'Contents/Info.plist').read_bytes())['CFBundleShortVersionString']
 requests = [
     {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'capabilities': {}}},
@@ -76,11 +87,21 @@ assert start['serverInfo'] == {'name': 'delia', 'title': 'Delia', 'version': ver
 calls = replies[1]['result']['structuredContent']['calls']
 assert [(c['id'], c['title'], c['start']) for c in calls] == [(ready['id'], ready['title'], ready['startLocal'])], calls
 text = replies[2]['result']['content'][0]['text']
-assert not replies[2]['result']['isError'] and text.startswith(f"# {ready['title']}\n\n_{ready['startLocal']} · ") and '\n## Transcript\n' in text, text
+assert not replies[2]['result']['isError'] and text.startswith(f"# {ready['title']}\n\n_{ready['startLocal']} · "), text
+assert all(words in text for words in export_words('en')), text
 assert replies[3]['error']['code'] == -32700 and replies[4]['result'] == {}, replies
 # The draft, typed before any call, reaches no reply.
 for words in (draft['header']['title'], draft['body']['myNotes']):
     assert words not in run.stdout.decode(), words
+
+# spec: mcp R10: in Russian, the call comes in the Russian words of the Mac's export, in a process of its own, so no test
+# process changes its language.
+read = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': 'read_call', 'arguments': {'id': ready['id']}}}
+russian = subprocess.run([str(helper), '-DeliaCheckData', str(folder), '-AppleLanguages', '(ru)'], capture_output=True, timeout=timeout,
+                         input=(json.dumps(requests[0]) + '\n' + json.dumps(read) + '\n').encode())
+assert russian.returncode == 0 and russian.stderr == b'', (russian.returncode, russian.stderr)
+text = json.loads(russian.stdout.decode().split('\n')[1])['result']['content'][0]['text']
+assert all(words in text for words in export_words('ru')), text
 
 # spec: mcp R3: a long line comes in many reads, each of which is searched for its line break once, so it is answered in
 # time; a search of the whole line again at each read took over a minute for these 8 MB.
@@ -107,4 +128,4 @@ assert many < few * 1.5, f'the helper kept {many - few} more bytes after 10,000 
 
 assert snapshot(folder) == before, 'the folder changed'
 shutil.rmtree(folder)
-print(f'check-mcp-helper: Debug answers {len(replies)} lines, a long one and 10,000 in the memory of 100, and changes nothing')
+print(f'check-mcp-helper: Debug answers {len(replies)} lines, a long one and 10,000 in the memory of 100, in English and Russian, and changes nothing')
