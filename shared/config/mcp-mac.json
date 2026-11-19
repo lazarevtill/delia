@@ -1,0 +1,50 @@
+{
+  "helper": "delia-mcp",
+  "shellSeconds": 5,
+  "commandSeconds": 20,
+  "shells": ["zsh", "bash", "sh", "ksh"],
+  "shellLine": "echo '<delia-path>'; /usr/bin/printenv PATH; echo '</delia-path>'",
+  "folders": ["~/.local/bin", "~/.claude/local", "/opt/homebrew/bin", "/usr/local/bin"],
+  "clients": [
+    {
+      "id": "claude-code",
+      "kind": "command",
+      "program": "claude",
+      "before": ["mcp", "remove", "--scope", "user", "delia"],
+      "arguments": ["mcp", "add", "--scope", "user", "--transport", "stdio", "delia", "--", "{0}"],
+      "copy": "claude mcp add --scope user --transport stdio delia -- {0}"
+    },
+    {
+      "id": "codex",
+      "kind": "command",
+      "program": "codex",
+      "before": ["mcp", "remove", "delia"],
+      "arguments": ["mcp", "add", "delia", "--", "{0}"],
+      "copy": "codex mcp add delia -- {0}"
+    },
+    {
+      "id": "claude-desktop",
+      "kind": "copy",
+      "bundleIds": ["com.anthropic.claudefordesktop"],
+      "copy": "{\"mcpServers\": {\"delia\": {\"command\": {0}}}}"
+    },
+    {
+      "id": "cursor",
+      "kind": "link",
+      "bundleIds": ["com.todesktop.230313mzl4w4u92"],
+      "link": "cursor://anysphere.cursor-deeplink/mcp/install?name=delia&config={0}",
+      "payload": "{\"command\": {0}}",
+      "encoding": "base64",
+      "copy": "{\"mcpServers\": {\"delia\": {\"command\": {0}}}}"
+    },
+    {
+      "id": "vscode",
+      "kind": "link",
+      "bundleIds": ["com.microsoft.VSCode"],
+      "link": "vscode:mcp/install?{0}",
+      "payload": "{\"name\": \"delia\", \"type\": \"stdio\", \"command\": {0}}",
+      "encoding": "percent",
+      "copy": "code --add-mcp {0}"
+    }
+  ]
+}
