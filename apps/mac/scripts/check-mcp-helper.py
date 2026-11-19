@@ -80,6 +80,14 @@ assert replies[3]['error']['code'] == -32700 and replies[4]['result'] == {}, rep
 # The draft, typed before any call, reaches no reply.
 for words in (draft['header']['title'], draft['body']['myNotes']):
     assert words not in run.stdout.decode(), words
+
+# spec: mcp R3: a long line comes in many reads, each of which is searched for its line break once, so it is answered in
+# time; a search of the whole line again at each read took over a minute for these 8 MB.
+meta = {'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {}}
+long_line = json.dumps({'jsonrpc': '2.0', 'id': 5, 'method': 'ping', 'params': {'_meta': meta, 'pad': 'x' * 8_000_000}}).encode() + b'\n'
+run = subprocess.run([str(helper), '-DeliaCheckData', str(folder)], input=long_line, capture_output=True, timeout=timeout)
+assert run.returncode == 0 and run.stderr == b'' and json.loads(run.stdout)['id'] == 5, (run.returncode, run.stdout[:200], run.stderr)
+
 assert snapshot(folder) == before, 'the folder changed'
 shutil.rmtree(folder)
-print(f'check-mcp-helper: Debug answers {len(replies)} lines over a check folder and changes nothing')
+print(f'check-mcp-helper: Debug answers {len(replies)} lines and a long one over a check folder and changes nothing')

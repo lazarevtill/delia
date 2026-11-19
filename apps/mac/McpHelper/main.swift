@@ -28,9 +28,12 @@ func emit(_ text: String) -> Bool {
 }
 
 /// R2, R3: one line in, at most one reply out, until the input ends or the app stops reading. The input is read as bytes
-/// split at line feeds: a line that is not UTF-8 is not JSON either, never one repaired as `readLine` would.
+/// split at line feeds: a line that is not UTF-8 is not JSON either, never one repaired as `readLine` would. Each byte is
+/// searched for a line feed once, and the lines served leave the buffer once a read, so a long line costs linear work.
 func serve(_ server: inout McpServer, parseError: String) {
     var pending: [UInt8] = [], block = [UInt8](repeating: 0, count: 65536), ended = false
+    // The next line starts at `start`; the bytes before `searched` hold no line feed after it.
+    var start = 0, searched = 0
     while !ended {
         let count = read(STDIN_FILENO, &block, block.count)
         if count < 0 && errno == EINTR { continue }
@@ -38,13 +41,15 @@ func serve(_ server: inout McpServer, parseError: String) {
         ended = count == 0
         pending += block[..<count]
         // At the end, a last line without its line break is a line too.
-        while let end = pending.firstIndex(of: 10) ?? (ended && !pending.isEmpty ? pending.endIndex : nil) {
-            var line = pending[..<end]
+        while let end = pending[searched...].firstIndex(of: 10) ?? (ended && start < pending.count ? pending.endIndex : nil) {
+            var line = pending[start..<end]
             while line.last == 13 { line = line.dropLast() }
             let reply = if let text = String(validating: line, as: UTF8.self) { server.handle(text) } else { parseError }
-            pending.removeSubrange(..<min(end + 1, pending.endIndex))
+            start = min(end + 1, pending.endIndex); searched = start
             if let reply, !emit(reply) { return }
         }
+        searched = pending.count
+        if start > 0 { pending.removeSubrange(..<start); searched -= start; start = 0 }
     }
 }
 
