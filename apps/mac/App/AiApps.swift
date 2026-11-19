@@ -349,6 +349,7 @@ final class ProcessGroups: Sendable {
     private let state = Mutex<(live: Set<pid_t>, closed: Bool)>(([], false))
     /// Starts a group with `spawn` and keeps it, under the lock Quit takes, so Quit never comes between the two; nil, with
     /// nothing started, once Quit has, and nil when it cannot start.
+    // shortcut: posix_spawn runs under the registry lock, so Quit waits for a spawn that stalls on a hung filesystem; move the exec into a registered launcher child if that is ever seen
     func start(_ spawn: () -> pid_t?) -> pid_t? {
         state.withLock { groups in
             guard !groups.closed, let pid = spawn() else { return nil }
