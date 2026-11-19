@@ -305,6 +305,13 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     for _ in 0..<500 where runner.problems[id] == nil { try await Task.sleep(for: .milliseconds(10)) }
     try await shoot(window(rest), "11m-note-summary-language", to: folder)
     refuse.value = false
+    // An AI server on this Mac that does not answer: its card says to check that it runs, never the internet.
+    rest.summaries.send = { _, _, _, _, _ in .failure(.network) }
+    await rest.engines.choose("ollama")
+    runner.write(id, template: "general")
+    for _ in 0..<500 where runner.running[id] != nil || runner.problems[id] == nil { try await Task.sleep(for: .milliseconds(10)) }
+    try await shoot(window(rest), "11n-note-summary-local-server", to: folder)
+    await rest.engines.choose("apple")
 
     try await shoot(SettingsPage(runtime: rest), "12-settings", to: folder, settings: true)
     // Vocabulary with two saved rows (vocabulary R1).
