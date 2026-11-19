@@ -150,3 +150,17 @@ private func toolText(_ line: String?) throws -> (String, Bool) {
     let (text, overRefused) = try search(over)
     #expect(overRefused && text == config.messages.badArguments)
 }
+
+// spec: mcp R3: a line in UTF-16, whose ASCII holds NUL bytes, or one starting with a byte order mark is no JSON, as Windows
+// reads it, though Foundation would guess its encoding and read it
+@Test func aLineInAnotherEncodingOrWithAByteOrderMarkIsNoJson() throws {
+    let config = try config()
+    var server = McpServer(config: config, library: Memory(on: true), version: "1", labels: english)
+    let request = #"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#
+    var utf16 = Data(); for unit in request.utf16 { utf16.append(UInt8(unit & 0xFF)); utf16.append(UInt8(unit >> 8)) }
+    for line in [String(decoding: utf16, as: UTF8.self), "\u{FEFF}" + request, #"{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":"\#u{0}"}}"#] {
+        let reply = try object(server.handle(line))
+        #expect(reply["id"] is NSNull && (reply["error"] as? [String: Any])?["code"] as? Int == -32700, "\(Array(line.utf8.prefix(8)))")
+    }
+    #expect(try object(server.handle(request))["result"] != nil)
+}

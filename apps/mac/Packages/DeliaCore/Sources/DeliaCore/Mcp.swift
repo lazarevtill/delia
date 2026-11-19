@@ -51,8 +51,10 @@ public struct McpServer {
     /// R3: the reply to one line of input, as one line, or nil for a blank line or a notification.
     public mutating func handle(_ line: String) -> String? {
         if line.unicodeScalars.allSatisfy(\.properties.isWhitespace) { return nil }
-        // A number past what a reply can write, such as 1e400, is no JSON, as Windows reads it.
-        guard let message = try? JSONSerialization.jsonObject(with: Data(line.utf8), options: .fragmentsAllowed),
+        // No JSON holds a NUL byte or starts with a byte order mark, though JSONSerialization would take either as another
+        // encoding; and a number past what a reply can write, such as 1e400, is none either, as Windows reads it.
+        guard !line.utf8.contains(0), !line.utf8.starts(with: [0xEF, 0xBB, 0xBF]),
+              let message = try? JSONSerialization.jsonObject(with: Data(line.utf8), options: .fragmentsAllowed),
               JSONSerialization.isValidJSONObject([message]) else { return Self.parseError(config) }
         return reply(message).map(Self.line)
     }
