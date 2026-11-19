@@ -567,7 +567,9 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     #expect(quitMustWait(runtime), "the switch is being saved")
     release.signal()
     try await waitUntil { running.value }
-    #expect(!quitMustWait(runtime), "the app's command is not waited for")
+    // Quit's wait leaves Settings' work a turn after the save ends; the command, held below, is still running then.
+    try await waitUntil { !quitMustWait(runtime) }
+    #expect(running.value && !finish.value, "the app's command runs, and is not waited for")
     finish.value = true
     await connecting.value
     #expect(apps.outcomes["claude-code"] == .added && mcpServerOn(root: dir.root))
