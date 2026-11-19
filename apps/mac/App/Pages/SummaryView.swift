@@ -63,12 +63,13 @@ struct SummaryView: View {
                         .background(hexColor(mode.surface), in: RoundedRectangle(cornerRadius: 8))
                         .overlay { if strong { RoundedRectangle(cornerRadius: 8).strokeBorder(hexColor(mode.text), lineWidth: 1) } }
                         .clipShape(RoundedRectangle(cornerRadius: 8))
-                        // A follow-up asked for comes into view once the answer its run saved is read, with no animation; one
-                        // whose run saves nothing scrolls nowhere.
-                        .onChange(of: revealStep(file, running: run != nil)) { _, step in
+                        // A follow-up asked for comes into view once the answer its run saved is read, with no animation, also
+                        // when its note shows again after the save; one whose run saves nothing scrolls nowhere.
+                        .onChange(of: revealStep, initial: true) { _, step in
                             let id = note.header.id
                             guard let step, step != .wait, let kind = runtime.noteSummary.revealing[id]?.kind else { return }
-                            if step == .reveal { proxy.scrollTo(kind, anchor: .top) }
+                            // On the next turn, as the scroll may be new, shown with its note again, and not laid out yet.
+                            if step == .reveal { Task { proxy.scrollTo(kind, anchor: .top) } }
                             runtime.noteSummary.revealing[id] = nil
                         }
                 }
@@ -210,10 +211,11 @@ struct SummaryView: View {
         runtime.noteSummary.openLink(url)
     }
 
-    /// R15: where the follow-up asked for on this page is: see `PendingReveal.step`.
-    private func revealStep(_ file: SummaryFile, running: Bool) -> PendingReveal.Step? {
-        let id = note.header.id
-        return runtime.noteSummary.revealing[id]?.step(file: file, running: running, written: runtime.summaries.written[id])
+    /// R15: where the follow-up asked for on this page is: see `PendingReveal.step`. It reads the run and the file itself, as
+    /// the scroll's content is worked out again on its own when `revealing` changes, with what the page drew last.
+    private var revealStep: PendingReveal.Step? {
+        let id = note.header.id, file: SummaryFile? = if case .file(let file)? = runtime.noteSummary.file(id) { file } else { nil }
+        return runtime.noteSummary.revealing[id]?.step(file: file, running: runtime.summaries.running[id] != nil, written: runtime.summaries.written[id])
     }
     /// The template picker's selection: what it shows, and the user's choice, kept with the saved summary's time.
     private func templateChoice(_ file: SummaryFile?) -> Binding<String> {

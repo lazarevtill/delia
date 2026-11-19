@@ -676,6 +676,45 @@ extension FocusedPageTests {
         #expect(runtime.summaries.written[id]?.run == asked.run)
     }
 
+    // spec: summary R15: a follow-up asked for on a note that is left before its answer is saved comes into view once that
+    // note shows again with its answer read, and is let go
+    @Test(.timeLimit(.minutes(1))) func aFollowUpAskedForComesIntoViewWhenItsNoteShowsAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let long = (0..<80).map { "Point \($0)." }.joined(separator: "\n\n") // the email's answer starts far below
+        let model = FakeTextModel(reply: { system, _ in .success(system.contains("follow-up email") ? emailText : long) })
+        let runtime = try summaryRuntime(dir, model: model), summary = runtime.noteSummary
+        let first = try await readySummaryNote(runtime, lines: ["We ship on Friday.", "I book it."]), second = try await readySummaryNote(runtime)
+        runtime.summaries.write(first, template: "general")
+        try await waitUntil { runtime.summaries.saved[first] == 1 && runtime.summaries.running[first] == nil }
+        runtime.appSettings.keep { $0.welcomed = true }
+        await runtime.library.reload()
+        await runtime.library.select(first)
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: NotePage(runtime: runtime, library: runtime.library))
+        window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless() // off screen; no input
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        func emailHeading() -> Bool { nodes(window, role: "AXHeading").contains { $0.label == followUpName("email") } }
+        try await waitUntil { if case .file(let file)? = summary.file(first) { file.summary != nil } else { false } }
+        try await waitUntil { shows(window, S.summaryRewrite()) }
+        model.hold()
+        // As the follow-up's button asks, which sits under the long summary, out of view.
+        #expect(runtime.summaries.followUp(first, "email") == nil)
+        summary.revealing[first] = PendingReveal(kind: "email", run: try #require(runtime.summaries.tokens[first]))
+        #expect(!emailHeading())
+        await runtime.library.select(second)
+        try await waitUntil { summary.file(second) != nil }
+        model.release()
+        try await waitUntil { runtime.summaries.saved[first] == 2 && runtime.summaries.running[first] == nil }
+        #expect(summary.revealing[first] != nil && runtime.summaries.problems[first] == nil, "asked for on the note's page, which is not shown")
+        await runtime.library.select(first)
+        try await waitUntil { if case .file(let file)? = summary.file(first) { file.followUps["email"] != nil } else { false } }
+        try await waitUntil { summary.revealing[first] == nil }
+        try await waitUntil { emailHeading() }
+    }
+
     // spec: summary R16: under Increase Contrast the answers' card keeps its outline, drawn once around the answers: its left
     // edge, down the length of the answers in view, is the text's colour, and without it the card's own
     @Test(.timeLimit(.minutes(1))) func theAnswersCardIsOutlinedUnderIncreaseContrast() async throws {
