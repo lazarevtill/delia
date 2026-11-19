@@ -191,7 +191,7 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     while runtime.recording.state != .idle { try await Task.sleep(for: .milliseconds(10)) }
     // The note of a start with no source becomes a draft, never removed (note R16).
     let notes = try await runtime.recording.store.list().notes
-    #expect(notes.count == 1 && notes.allSatisfy { isDraft($0.header) })
+    #expect(notes.count == 1 && notes.allSatisfy { $0.header.isDraft })
 }
 
 // A settings file from before the microphone choice keeps its values and reads as Automatic, with the call's sound on;

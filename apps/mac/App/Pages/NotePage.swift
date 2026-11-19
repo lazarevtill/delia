@@ -128,21 +128,21 @@ struct NotePage: View {
     }
     /// The note whose recording the player loads: a ready note that was recorded, while its audio is kept.
     private func playerKey(_ note: StoredNote) -> String? {
-        note.header.status == .ready && !isDraft(note.header) && runtime.transcription.availability[note.header.id] == true ? note.header.id : nil
+        note.header.status == .ready && !note.header.isDraft && runtime.transcription.availability[note.header.id] == true ? note.header.id : nil
     }
     /// The transcript, with Speaker insights in a bar over it (insights R2), folded again for each note, and Highlights in a
     /// bar under it (marks R3). Bars, not a stack: the transcript's scroll view stays the inspector's own, so a line's edit field
     /// takes the cursor.
     private func transcript(_ note: StoredNote) -> some View {
         TranscriptView(runtime: runtime, noteID: note.header.id, editable: transcriptEditable(note.header, closed: runtime.ui.transcriptClosed),
-                       markable: note.header.status == .ready && !isDraft(note.header))
+                       markable: note.header.status == .ready && !note.header.isDraft)
             .safeAreaBar(edge: .top, spacing: 0) { SpeakerInsightsView(runtime: runtime, header: note.header).id(note.header.id) }
             .safeAreaBar(edge: .bottom, spacing: 0) { HighlightsView(runtime: runtime, header: note.header).id(note.header.id) }
     }
     /// Capture: the controls for a draft or the recording note, with each source's state; a recorded note's warnings;
     /// the live transcript's warning while it records.
     @ViewBuilder private func capture(_ note: StoredNote) -> some View {
-        if isDraft(note.header) || runtime.recording.lastID == note.header.id && runtime.recording.state != .idle {
+        if note.header.isDraft || runtime.recording.lastID == note.header.id && runtime.recording.state != .idle {
             CaptureControls(runtime: runtime, library: library, visible: runtime.ui.windowOnScreen)
         } else {
             ForEach(note.header.sources, id: \.kind) { source in
@@ -176,7 +176,7 @@ struct NotePage: View {
                 if shown.retry {
                     Button(S.notesActionRetry()) { act { try await runtime.transcription.coordinator.accept(id: note.header.id, purpose: .retry) } }
                 }
-            } else if note.header.status == .ready, !isDraft(note.header), runtime.transcription.availability[note.header.id] == true {
+            } else if note.header.status == .ready, !note.header.isDraft, runtime.transcription.availability[note.header.id] == true {
                 // The user's changes to the transcript go with it, so the page asks first (note R20).
                 Menu(S.noteRetranscribe()) {
                     ForEach([(S.noteLanguageAuto(), MeetingLanguage.auto), (S.noteLanguageRu(), .ru)], id: \.1) { label, language in
@@ -330,7 +330,7 @@ struct TrashButton: View {
 /// written the transcription builds it again, a draft has none, and while Transcribe Again is decided and admitted
 /// (`closed`) it takes none either.
 func transcriptEditable(_ header: NoteHeader, closed: Set<String> = []) -> Bool {
-    header.status == .ready && !isDraft(header) && !closed.contains(header.id)
+    header.status == .ready && !header.isDraft && !closed.contains(header.id)
 }
 
 /// Transcribe Again (note R20): one request per note at a time; the note's transcript is closed to changes until the run is
@@ -367,7 +367,7 @@ func actionFailureText(_ error: any Error) -> String {
 }
 
 /// Export is offered for a ready note that was recorded: a draft has nothing but My notes yet.
-func canExport(_ header: NoteHeader) -> Bool { header.status == .ready && !isDraft(header) }
+func canExport(_ header: NoteHeader) -> Bool { header.status == .ready && !header.isDraft }
 
 struct ProgressLine: View {
     let progress: ProgressModel

@@ -148,7 +148,7 @@ extension FocusedPageTests {
         draft.body.myNotes = "Ask about the venue"
         draft = try await store.save(draft)
         let empty = try await store.create(startMs: 2000, title: "Empty", startLocal: "2026-11-18 10:00", status: .ready)
-        #expect(isDraft(draft.header) && summaryShown(draft, myNotes: draft.body.myNotes))
+        #expect(draft.header.isDraft && summaryShown(draft, myNotes: draft.body.myNotes))
         #expect(!summaryShown(empty, myNotes: "") && !summaryShown(empty, myNotes: " \n\u{2003}") && summaryShown(empty, myNotes: "x"))
         var processing = draft; processing.header.status = .processing
         #expect(!summaryShown(processing, myNotes: "x"), "a note that is not ready")

@@ -625,3 +625,10 @@ import Testing
     let technical = ["device", "input", "wav", "diariz", "asr", "model", "chunk", "parakeet", "gigaam", "disk", "-failed", "устройств", "модел", "диск"]
     for text in texts { #expect(!technical.contains { text.lowercased().contains($0) }, "\(text)") }
 }
+
+// spec: mcp R10: an AI app reads a call in the export's own words, as Export as Markdown writes them, with no highlights,
+// which are the window's own choice; check-mcp-helper.py reads them in Russian from the helper itself
+@MainActor @Test func readCallsWordsAreTheExportsWords() {
+    let labels = readCallLabels(), export = ExportSnapshot(StoredNote(header: NoteHeader(id: "1", title: "", startMs: 0, startLocal: ""))).labels
+    #expect(labels == ExportLabels(transcript: export.transcript, minutes: export.minutes, myNotes: export.myNotes, summary: export.summary))
+}

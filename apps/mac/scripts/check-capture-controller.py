@@ -39,6 +39,8 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'apps/mac/App/NoteSaver.swift', 'apps/mac/App/LiveVisibility.swift', 'apps/mac/App/Export.swift',
                      'apps/mac/App/TranscriptViewport.swift', 'apps/mac/App/QuitFlow.swift', 'apps/mac/App/AppCommands.swift',
                      'apps/mac/App/Pages/TranscriptView.swift', 'apps/mac/App/Pages/SpeakerInsightsView.swift', 'apps/mac/AppTests/NotePageTests.swift',
+                     # The words the helper for AI apps reads a call in, the export's own.
+                     'apps/mac/McpHelper/Labels.swift',
                      'apps/mac/App/NoteMarks.swift', 'apps/mac/App/Pages/HighlightsView.swift', 'apps/mac/AppTests/MarksTests.swift',
                      'apps/mac/App/NoteCollections.swift', 'apps/mac/App/Pages/CollectionsSettings.swift', 'apps/mac/AppTests/CollectionsTests.swift',
                      'apps/mac/App/NotePlayer.swift', 'apps/mac/App/Pages/PlayerBar.swift', 'apps/mac/AppTests/PlaybackTests.swift',

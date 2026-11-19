@@ -51,7 +51,7 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     let library = NotesLibrary(store: store, load: { try await store.load($0) })
     await library.reload(); await library.newNote()
     #expect(library.rows.count == 1 && library.selected?.header.title == S.noteNew() && library.selection == .note(library.rows[0].id))
-    #expect(library.selected.map { isDraft($0.header) } == true)
+    #expect(library.selected.map { $0.header.isDraft } == true)
     #expect(library.focusMyNotes == library.rows[0].id) // the note editor takes the cursor when it shows this note
     library.selection = .page(.home)
     #expect(library.focusMyNotes == nil)
