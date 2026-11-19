@@ -272,6 +272,16 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     #expect(try await ended(bench.pids("pids")), "the program and its child have exited")
 }
 
+// Once Quit has closed the registry, nothing is started at all: the check, the start and the keeping happen under the
+// lock Quit takes. The stand-in start counts its calls and never gives a real process.
+// spec: mcp R1
+@Test func afterQuitNothingStarts() {
+    let groups = ProcessGroups(), starts = Shared(0)
+    #expect(groups.start { starts.value += 1; return nil } == nil && starts.value == 1)
+    groups.endAll()
+    #expect(groups.start { starts.value += 1; return nil } == nil && starts.value == 1)
+}
+
 // A program that leaves a child behind, TERM ignored, and ends at once, with success or failure, takes its child with
 // it: its whole group gets SIGKILL before Delia reaps it.
 // spec: mcp R1

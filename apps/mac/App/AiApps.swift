@@ -265,10 +265,9 @@ func aiAppName(_ id: String) -> String {
 
 /// Runs `program` in a process group of its own, kept in `groups`, its input closed and its output dropped, never logged.
 /// Once it ends, or at `seconds`, or at Quit, the whole group gets SIGKILL, so nothing it started lives on, and then it is
-/// reaped. One that cannot start ends with -1 (Ruling 11).
+/// reaped. One that cannot start, or is not started as Quit has come, ends with -1 (Ruling 11).
 func runProgram(_ program: URL, _ arguments: [String], path: String, folder: URL, seconds: Double, groups: ProcessGroups) async -> RunEnd {
-    guard let pid = spawn(program, arguments, path: path, folder: folder, output: nil) else { return .ended(-1) }
-    groups.add(pid)
+    guard let pid = groups.start({ spawn(program, arguments, path: path, folder: folder, output: nil) }) else { return .ended(-1) }
     let race = Race()
     return await withCheckedContinuation { continuation in
         race.start(continuation)
@@ -293,10 +292,9 @@ func readLoginPath(_ shell: URL, line: String, seconds: Double, bytes: Int, fold
     var ends: [Int32] = [0, 0]
     guard pipe(&ends) == 0 else { return nil }
     let reader = FileHandle(fileDescriptor: ends[0], closeOnDealloc: true)
-    let started = spawn(shell, ["-l", "-i", "-c", line], path: nil, folder: folder, output: ends[1])
+    let started = groups.start { spawn(shell, ["-l", "-i", "-c", line], path: nil, folder: folder, output: ends[1]) }
     Darwin.close(ends[1])
     guard let pid = started else { return nil }
-    groups.add(pid)
     let reading = Reading(closing: Data(close.utf8), limit: bytes)
     let printed = await withCheckedContinuation { continuation in
         reading.start(continuation)
@@ -338,12 +336,17 @@ private func spawn(_ program: URL, _ arguments: [String], path: String?, folder:
 }
 
 /// The process groups Delia started for AI apps and has not reaped: the login shell, `claude` and `codex`. A leader is
-/// reaped only here, after its group got SIGKILL, so a group id is never another process's. Once Quit ends them all, a
-/// group that starts is stopped as it starts.
+/// reaped only here, after its group got SIGKILL, so a group id is never another process's. Once Quit ends them all,
+/// nothing starts.
 final class ProcessGroups: Sendable {
     private let state = Mutex<(live: Set<pid_t>, closed: Bool)>(([], false))
-    func add(_ pid: pid_t) {
-        if state.withLock({ $0.live.insert(pid); return $0.closed }) { end(pid) }
+    /// Starts a group with `spawn` and keeps it, under the lock Quit takes, so Quit never comes between the two; nil, with
+    /// nothing started, once Quit has, and nil when it cannot start.
+    func start(_ spawn: () -> pid_t?) -> pid_t? {
+        state.withLock { groups in
+            guard !groups.closed, let pid = spawn() else { return nil }
+            groups.live.insert(pid); return pid
+        }
     }
     /// Stops `pid`'s group with SIGKILL, sent under the lock Quit takes, so Quit never finds a group gone before its kill;
     /// then reaps `pid`. Only the first call for it does anything.
@@ -354,8 +357,8 @@ final class ProcessGroups: Sendable {
         }
         if mine { reap(pid) }
     }
-    /// Quit: every live group gets SIGKILL and the registry closes, under one lock; then their leaders are reaped, and any
-    /// that starts later is stopped as it starts.
+    /// Quit: every live group gets SIGKILL and the registry closes, under one lock, so nothing starts after; then their
+    /// leaders are reaped.
     func endAll() {
         let ending = state.withLock { groups in
             groups.closed = true
