@@ -625,3 +625,15 @@ import Testing
     let technical = ["device", "input", "wav", "diariz", "asr", "model", "chunk", "parakeet", "gigaam", "disk", "-failed", "устройств", "модел", "диск"]
     for text in texts { #expect(!technical.contains { text.lowercased().contains($0) }, "\(text)") }
 }
+
+// spec: mcp R10: an AI app reads a call in the export's own words, here in Russian, as Export as Markdown writes them, with
+// no highlights, which are the window's own choice
+@MainActor @Test func readCallsWordsInRussianAreTheExportsWords() {
+    let defaults = UserDefaults.standard, domain = UserDefaults.argumentDomain, kept = defaults.volatileDomain(forName: domain)
+    // Russian in this test process's own argument domain, never saved, and back before anything else runs on the main actor.
+    defaults.setVolatileDomain(kept.merging(["AppleLanguages": ["ru"]]) { $1 }, forName: domain)
+    let labels = readCallLabels(), export = ExportSnapshot(StoredNote(header: NoteHeader(id: "1", title: "", startMs: 0, startLocal: ""))).labels
+    defaults.setVolatileDomain(kept, forName: domain)
+    #expect(labels == ExportLabels(transcript: "Расшифровка", minutes: "мин", myNotes: "Мои заметки", summary: "Итоги"))
+    #expect(labels == ExportLabels(transcript: export.transcript, minutes: export.minutes, myNotes: export.myNotes, summary: export.summary))
+}

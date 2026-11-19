@@ -56,6 +56,12 @@ targets:
         group: Shared
         buildPhase: resources
     dependencies:
+      # The helper AI apps start (docs/specs/mcp.md R2), in Contents/MacOS beside the app's executable, signed as the app is.
+      - target: delia-mcp
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
       - package: DeliaCore
       - package: DeliaKit
         product: DeliaStore
@@ -95,6 +101,30 @@ targets:
         Release:
           SWIFT_COMPILATION_MODE: wholemodule
     scheme: {}
+  # The local MCP server's helper (docs/specs/mcp.md R2): DeliaCore and DeliaStore only, never AppKit, speech or audio.
+  delia-mcp:
+    type: tool
+    platform: macOS
+    configFiles:
+      Debug: Base.xcconfig
+      Release: Base.xcconfig
+    sources:
+      - path: McpHelper
+      - path: App/Generated/Strings.swift
+      - path: App/StartupChecks.swift
+    dependencies:
+      - package: DeliaCore
+      - package: DeliaKit
+        product: DeliaStore
+    settings:
+      base:
+        PRODUCT_NAME: delia-mcp
+        ARCHS: arm64
+        SWIFT_VERSION: "6.0"
+        DEAD_CODE_STRIPPING: YES
+      configs:
+        Release:
+          SWIFT_COMPILATION_MODE: wholemodule
   StartupTests:
     type: bundle.unit-test
     platform: macOS

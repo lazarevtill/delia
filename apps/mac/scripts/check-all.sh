@@ -1,7 +1,8 @@
 #!/bin/bash
 # Every Mac check, before every pull request (docs/operations/build.md): the shared checks, the diarizer's framework,
 # the tests of both Swift packages, the real-time object allowlist/self-tests, controller checks, privacy resources,
-# then the Xcode project, Debug/Release startup tests and both app builds. It stops at the first failure.
+# then the Xcode project, Debug/Release startup tests and both app builds, each with its helper for AI apps. It stops at the
+# first failure.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
@@ -28,9 +29,12 @@ fi
 python3 apps/mac/scripts/privacy-strings.py
 xcodegen --spec apps/mac/project.yml
 xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build
+# The helper for AI apps inside each build, run only over a check folder (docs/specs/mcp.md R2).
+python3 apps/mac/scripts/check-mcp-helper.py Debug
 # Startup isolation and error reporting compile and run in both configurations, without launching the app.
 for configuration in Debug Release; do
     xcodebuild -project apps/mac/Delia.xcodeproj -scheme StartupTests -configuration "$configuration" -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build-for-testing
     xcrun xctest "apps/mac/DerivedData/Build/Products/$configuration/StartupTests.xctest" 2>&1 | tee /dev/stderr | grep -E "Test run with [1-9][0-9]* tests? .*passed" > /dev/null
 done
 xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build
+python3 apps/mac/scripts/check-mcp-helper.py Release
