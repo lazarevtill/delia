@@ -415,11 +415,13 @@ struct UICheckConfig: Decodable {
         try require(!all().contains { $0.label == S.summaryBaseUrlMac() }, "summaries-advanced-closed")
         try await until("summaries-idle") { !engines.busy }
         // Get a key opens Claude's key page, held here as the check launch holds every link.
-        var opened: [URL] = []
-        runtime.noteSummary.openLink = { opened.append($0) }
+        var opened: [String] = []
+        runtime.noteSummary.openLink = { opened.append($0.absoluteString) }
+        await frame(settings)
         try require(pressAccessibilityElement(settings, label: S.summaryKeyGetMac(), after: summaries), "summaries-get-key")
-        try await until("summaries-key-page") { opened.map(\.absoluteString) == [engines.keyPages["anthropic"]] } // the press's action can come a turn later
+        try await until("summaries-key-opened") { !opened.isEmpty } // the press's action can come a turn later
         runtime.noteSummary.openLink = { _ in }
+        try require(opened == [engines.keyPages["anthropic"]], "summaries-key-page")
         try require(pressAccessibilityElement(settings, label: S.summaryAdvancedMac(), after: summaries), "summaries-advanced")
         try await until("summaries-advanced-open") { shows([S.summaryEndpoint(engines.chosen.endpoint)]) }
         let fields = [("AXTextField", S.summaryBaseUrlMac()), ("AXTextField", S.summaryModelMac()), ("AXTextField", S.summaryKey())]
