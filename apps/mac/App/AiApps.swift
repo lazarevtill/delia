@@ -99,7 +99,7 @@ func aiAppName(_ id: String) -> String {
 @MainActor @Observable final class AiApps {
     let config: AiAppsConfig
     private let settings: AppSettings
-    /// Where the switch Connect, Choose… and Copy save runs, so Quit waits for it; never their app's command.
+    /// Quit's wait, which Connect, Choose… and Copy hold from the click until their switch is saved; never their app's command.
     private let work: SettingsWork
     /// The switch as the helper reads it in `settings.json` (R2).
     @ObservationIgnored private let helperReads: @MainActor () -> Bool
@@ -192,37 +192,51 @@ func aiAppName(_ id: String) -> String {
         do { try await settings.update { $0.mcpServer = on }; notSaved = false }
         catch { appLog.error("settings-save-failed"); notSaved = true }
     }
+    // Connect, Choose… and Copy take Quit's wait at the click, before anything else runs, and let it go once the switch is
+    // saved, or needs no save, as `SummaryEngines.check` does; the app's command runs after, outside it.
+
     /// Connects app `id`: the switch is saved on first when the helper reads it off, then a command app's own remove and
     /// add run, or a link app's own install link opens.
-    func connect(_ id: String) async {
-        guard !mustMove, !running.contains(id), let client = config.clients.first(where: { $0.id == id }), client.kind != .copy else { return }
-        running.insert(id); defer { running.remove(id) }
-        outcomes[id] = nil
-        guard await turnOn() else { return }
-        if client.kind == .link {
-            outcomes[id] = installLink(client, helper: helper.path).map { open($0) } == true ? .finishIn : .notFound
-            return
+    @discardableResult func connect(_ id: String) -> Task<Void, Never> {
+        guard !mustMove, !running.contains(id), let client = config.clients.first(where: { $0.id == id }), client.kind != .copy else { return Task {} }
+        running.insert(id)
+        let saving = quitWaits()
+        return Task {
+            defer { running.remove(id) }
+            outcomes[id] = nil
+            guard await turnOn(saving) else { return }
+            if client.kind == .link {
+                outcomes[id] = installLink(client, helper: helper.path).map { open($0) } == true ? .finishIn : .notFound
+                return
+            }
+            shellPath = await loginPath()
+            guard let program = chosen[id] ?? find(client.program) else { outcomes[id] = .notFound; return }
+            outcomes[id] = await add(client, program)
         }
-        shellPath = await loginPath()
-        guard let program = chosen[id] ?? find(client.program) else { outcomes[id] = .notFound; return }
-        outcomes[id] = await add(client, program)
     }
     /// Choose…: the program the user picks for a command app Delia could not find, then its remove and add.
-    func chooseProgram(_ id: String) async {
-        guard !mustMove, !running.contains(id), let client = config.clients.first(where: { $0.id == id }), client.kind == .command else { return }
-        running.insert(id); defer { running.remove(id) }
-        guard let program = await choose(S.mcpNotFound(aiAppName(id))) else { return }
-        chosen[id] = program; outcomes[id] = nil
-        guard await turnOn() else { return }
-        outcomes[id] = await add(client, program)
+    @discardableResult func chooseProgram(_ id: String) -> Task<Void, Never> {
+        guard !mustMove, !running.contains(id), let client = config.clients.first(where: { $0.id == id }), client.kind == .command else { return Task {} }
+        running.insert(id)
+        let saving = quitWaits()
+        return Task {
+            defer { running.remove(id) }
+            guard let program = await choose(S.mcpNotFound(aiAppName(id))) else { saving.finish(); return }
+            chosen[id] = program; outcomes[id] = nil
+            guard await turnOn(saving) else { return }
+            outcomes[id] = await add(client, program)
+        }
     }
     /// Copy: the switch is saved on first when the helper reads it off, then the app's setup text goes on the pasteboard.
-    func copySetup(_ id: String) async {
-        guard !mustMove, let client = config.clients.first(where: { $0.id == id }) else { return }
-        outcomes[id] = nil
-        guard await turnOn() else { return }
-        copy(setupText(client, helper: helper.path))
-        outcomes[id] = .copied
+    @discardableResult func copySetup(_ id: String) -> Task<Void, Never> {
+        guard !mustMove, let client = config.clients.first(where: { $0.id == id }) else { return Task {} }
+        let saving = quitWaits()
+        return Task {
+            outcomes[id] = nil
+            guard await turnOn(saving) else { return }
+            copy(setupText(client, helper: helper.path))
+            outcomes[id] = .copied
+        }
     }
     /// Show Delia in Finder, for a Delia that must be moved first.
     func revealApp() { reveal(app) }
@@ -230,16 +244,18 @@ func aiAppName(_ id: String) -> String {
     /// started, get SIGKILL now and are reaped, and one that starts later is stopped as it starts.
     func endPrograms() { groups.endAll() }
 
-    /// Saves the switch on unless the helper reads it on already, in turn with Settings' other changes, so Quit waits for
-    /// the save; false when that save failed.
-    private func turnOn() async -> Bool {
+    /// Saves the switch on unless the helper reads it on already, then lets Quit's wait go; false when that save failed.
+    private func turnOn(_ saving: AsyncStream<Never>.Continuation) async -> Bool {
+        defer { saving.finish() }
         if helperReads() { return true }
-        return await withCheckedContinuation { saved in
-            work.run { [self] in
-                do { try await settings.update { $0.mcpServer = true }; notSaved = false; saved.resume(returning: true) }
-                catch { appLog.error("settings-save-failed"); notSaved = true; saved.resume(returning: false) }
-            }
-        }
+        do { try await settings.update { $0.mcpServer = true }; notSaved = false; return true }
+        catch { appLog.error("settings-save-failed"); notSaved = true; return false }
+    }
+    /// Quit's wait, taken now and held until the returned end is finished.
+    private func quitWaits() -> AsyncStream<Never>.Continuation {
+        let (held, saving) = AsyncStream.makeStream(of: Never.self)
+        work.run { for await _ in held {} }
+        return saving
     }
     private var folders: [URL] { config.folders.map { URL(filePath: NSString(string: $0).expandingTildeInPath) } }
     /// The program in the `folders`, then in the shell's `PATH`; a folder that is not a full path is never looked in.

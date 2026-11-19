@@ -160,11 +160,11 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     try bench.program(bench.bin, "claude", "exit 0")
     bench.apps.run = { _, _, _, _, _ in seen.value.append(saved()); return .ended(0) }
     #expect(!bench.apps.on)
-    await bench.apps.connect("claude-code")
+    await bench.apps.connect("claude-code").value
     #expect(seen.value == [true, true] && bench.apps.on && bench.apps.outcomes["claude-code"] == .added)
     try await bench.settings.update { $0.mcpServer = false }
     bench.apps.open = { _ in seen.value.append(saved()); return true }
-    await bench.apps.connect("cursor")
+    await bench.apps.connect("cursor").value
     #expect(seen.value == [true, true, true] && bench.apps.outcomes["cursor"] == .finishIn)
 }
 
@@ -172,7 +172,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
 @MainActor @Test(.timeLimit(.minutes(1))) func aSwitchThatCannotBeSavedRunsNothing() async throws {
     let bench = try Bench(write: { _, _ in throw POSIXError(.EIO) }); defer { bench.remove() }
     try bench.program(bench.bin, "claude", bench.records("claude.log"))
-    for id in ["claude-code", "cursor"] { await bench.apps.connect(id) }
+    for id in ["claude-code", "cursor"] { await bench.apps.connect(id).value }
     #expect(bench.runs("claude.log").isEmpty && bench.opened.isEmpty && bench.apps.outcomes.isEmpty)
     #expect(bench.apps.notSaved && !bench.apps.on)
 }
@@ -182,13 +182,13 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
 @MainActor @Test(.timeLimit(.minutes(1))) func copyTurnsTheSwitchOnFirst() async throws {
     let bench = try Bench(); defer { bench.remove() }
     #expect(!bench.apps.on)
-    await bench.apps.copySetup("claude-desktop")
+    await bench.apps.copySetup("claude-desktop").value
     let saved = AppSettings(dir: try DataDir.at(bench.root.appending(path: "data"))).value.mcpServer
     #expect(bench.apps.on && saved)
     #expect(bench.copied == [setupText(try client(bench.apps.config, "claude-desktop"), helper: bench.helper)])
     #expect(bench.apps.outcomes["claude-desktop"] == .copied)
     let refused = try Bench(write: { _, _ in throw POSIXError(.EIO) }); defer { refused.remove() }
-    await refused.apps.copySetup("cursor")
+    await refused.apps.copySetup("cursor").value
     #expect(refused.copied.isEmpty && refused.apps.notSaved && refused.apps.outcomes.isEmpty)
 }
 
@@ -198,7 +198,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
 @MainActor @Test(.timeLimit(.minutes(1))) func claudeCodeGetsTheConfigsExactArguments() async throws {
     let bench = try Bench(); defer { bench.remove() }
     try bench.program(bench.bin, "claude", bench.records("claude.log"))
-    await bench.apps.connect("claude-code")
+    await bench.apps.connect("claude-code").value
     let runs = bench.runs("claude.log")
     #expect(runs.map(\.arguments) == [try bench.words("claude-code", true), try bench.words("claude-code", false)])
     #expect(runs.allSatisfy { $0.folder == bench.home && $0.home == bench.root.path } && runs.count == 2)
@@ -210,7 +210,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
 @MainActor @Test(.timeLimit(.minutes(1))) func codexGetsTheConfigsExactArguments() async throws {
     let bench = try Bench(); defer { bench.remove() }
     try bench.program(bench.lib, "codex", bench.records("codex.log"))
-    await bench.apps.connect("codex")
+    await bench.apps.connect("codex").value
     let runs = bench.runs("codex.log")
     #expect(runs.map(\.arguments) == [try bench.words("codex", true), try bench.words("codex", false)])
     #expect(runs.allSatisfy { $0.folder == bench.home && $0.home == bench.root.path } && runs.count == 2)
@@ -234,12 +234,12 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
             esac
             """)
         for _ in 0..<2 {
-            await bench.apps.connect(id)
+            await bench.apps.connect(id).value
             #expect(bench.apps.outcomes[id] == .added, "\(id)")
             #expect(try String(contentsOfFile: entry, encoding: .utf8) == bench.helper + "\n", "\(id)")
         }
         bench.apps.helper = URL(filePath: "/Applications/Delia.app/Contents/MacOS/delia-mcp") // moved to Applications
-        await bench.apps.connect(id)
+        await bench.apps.connect(id).value
         #expect(bench.apps.outcomes[id] == .added && (try? String(contentsOfFile: entry, encoding: .utf8)) == bench.helper + "\n", "\(id)")
     }
 }
@@ -248,9 +248,9 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
 @MainActor @Test(.timeLimit(.minutes(1))) func aFailedAddAfterTheRemoveShowsOneLineAndCopy() async throws {
     let bench = try Bench(); defer { bench.remove() }
     try bench.program(bench.bin, "claude", #"[ "$2" = remove ] && exit 0; exit 1"#)
-    await bench.apps.connect("claude-code")
+    await bench.apps.connect("claude-code").value
     #expect(bench.apps.outcomes["claude-code"] == .failed && !bench.apps.mustMove)
-    await bench.apps.copySetup("claude-code")
+    await bench.apps.copySetup("claude-code").value
     let text = setupText(try client(bench.apps.config, "claude-code"), helper: bench.helper)
     #expect(bench.apps.outcomes["claude-code"] == .copied && bench.copied == [text])
 }
@@ -263,9 +263,9 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     let pids = bench.root.appending(path: "pids").path
     try bench.program(bench.bin, "claude", "trap '' TERM\necho $$ >> '\(pids)'\nsleep 60 &\necho $! >> '\(pids)'\nsleep 60")
     let start = ContinuousClock.now
-    let first = Task { await bench.apps.connect("claude-code") }
+    let first = Task { await bench.apps.connect("claude-code").value }
     try await waitUntil { bench.apps.running.contains("claude-code") && bench.pids("pids").count == 2 }
-    await bench.apps.connect("claude-code") // while the first runs
+    await bench.apps.connect("claude-code").value // while the first runs
     await first.value
     #expect(seconds(ContinuousClock.now - start) < 30) // both runs stopped at their limit, never at the fake's own end, 60 s on
     #expect(bench.apps.outcomes["claude-code"] == .slow && bench.pids("pids").count == 4)
@@ -290,7 +290,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
         let bench = try Bench(); defer { bench.remove() }
         let pids = bench.root.appending(path: "pids").path
         try bench.program(bench.bin, program, "trap '' TERM\nsleep 60 &\necho $! >> '\(pids)'\nexit \(status)")
-        await bench.apps.connect(id)
+        await bench.apps.connect(id).value
         #expect(bench.apps.outcomes[id] == outcome && bench.pids("pids").count == 2, "\(id)")
         #expect(try await ended(bench.pids("pids")), "\(id): the children have exited")
     }
@@ -306,7 +306,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     bench.apps.accountShell = { shell.path }; bench.apps.systemShells = { [shell.path] }
     try bench.program(bench.bin, "claude", "exit 0")
     let start = ContinuousClock.now
-    let connecting = Task { await bench.apps.connect("claude-code") }
+    let connecting = Task { await bench.apps.connect("claude-code").value }
     try await waitUntil { bench.pids("shell-pids").count == 2 }
     bench.apps.endPrograms() // Quit
     #expect(try await ended(bench.pids("shell-pids")), "the shell and its child have exited")
@@ -323,7 +323,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     let pids = bench.root.appending(path: "pids").path
     try bench.program(bench.bin, "codex", "trap '' TERM\necho $$ >> '\(pids)'\nsleep 60 &\necho $! >> '\(pids)'\nsleep 60")
     let start = ContinuousClock.now
-    let connecting = Task { await bench.apps.connect("codex") }
+    let connecting = Task { await bench.apps.connect("codex").value }
     try await waitUntil { bench.pids("pids").count == 2 }
     bench.apps.endPrograms() // Quit
     #expect(try await ended(bench.pids("pids")), "the program and its child have exited")
@@ -337,13 +337,13 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
 @MainActor @Test(.timeLimit(.minutes(1))) func aProgramThatFailsShowsOneLineAndCopy() async throws {
     let bench = try Bench(); defer { bench.remove() }
     try bench.program(bench.bin, "codex", "exit 3")
-    await bench.apps.connect("codex")
+    await bench.apps.connect("codex").value
     #expect(bench.apps.outcomes["codex"] == .failed)
     // One that cannot even start, as a script whose interpreter is not there.
     try bench.program(bench.bin, "codex", "", interpreter: "/nonexistent/interpreter")
-    await bench.apps.connect("codex")
+    await bench.apps.connect("codex").value
     #expect(bench.apps.outcomes["codex"] == .failed)
-    await bench.apps.copySetup("codex")
+    await bench.apps.copySetup("codex").value
     #expect(bench.apps.outcomes["codex"] == .copied && bench.copied.count == 1)
 }
 
@@ -363,7 +363,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
         """)
     bench.apps.accountShell = { shell.path }; bench.apps.systemShells = { ["/bin/zsh", shell.path] }
     try bench.program(shellBin, "claude", bench.records("claude.log"))
-    await bench.apps.connect("claude-code")
+    await bench.apps.connect("claude-code").value
     #expect(bench.apps.outcomes["claude-code"] == .added)
     #expect(try String(contentsOf: bench.root.appending(path: "shell-args"), encoding: .utf8) == ["-l", "-i", "-c", bench.apps.config.shellLine].map { $0 + "\n" }.joined())
     #expect(try String(contentsOf: bench.root.appending(path: "shell-home"), encoding: .utf8) == bench.home + "\n" + bench.root.path + "\n")
@@ -389,7 +389,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     try bench.program(bench.bin, "claude", "", interpreter: "/usr/bin/env delia-fake-node")
     try bench.program(bench.lib, "delia-fake-node", "shift\n" + bench.records("claude.log"))
     let start = ContinuousClock.now
-    await bench.apps.connect("claude-code")
+    await bench.apps.connect("claude-code").value
     #expect(seconds(ContinuousClock.now - start) < 30) // stopped at `shellSeconds`, never at the fake's own end, 60 s on
     #expect(bench.apps.outcomes["claude-code"] == .added)
     #expect(bench.runs("claude.log").map(\.arguments) == [try bench.words("claude-code", true), try bench.words("claude-code", false)])
@@ -415,7 +415,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     bench.apps.accountShell = { shell.path }; bench.apps.systemShells = { [shell.path] }
     try bench.program(bench.bin, "claude", bench.records("claude.log"))
     let start = ContinuousClock.now
-    await bench.apps.connect("claude-code")
+    await bench.apps.connect("claude-code").value
     #expect(seconds(ContinuousClock.now - start) < 15) // stopped at `shellBytes`, long before `shellSeconds`
     #expect(bench.apps.outcomes["claude-code"] == .added)
     #expect(bench.runs("claude.log").count == 2 && bench.runs("claude.log").allSatisfy { !$0.path.contains(shellBin.path) })
@@ -430,7 +430,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
         let shell = try bench.program(bench.root.appending(path: "shells"), name, "touch '\(bench.root.appending(path: "ran").path)'")
         bench.apps.accountShell = { shell.path }; bench.apps.systemShells = { [shell.path] }
         try bench.program(bench.bin, "claude", "exit 0")
-        await bench.apps.connect("claude-code")
+        await bench.apps.connect("claude-code").value
         #expect(bench.apps.outcomes["claude-code"] == .added, "\(name)")
         #expect(!FileManager.default.fileExists(atPath: bench.root.appending(path: "ran").path), "\(name)")
     }
@@ -442,7 +442,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     let shell = try bench.program(bench.root.appending(path: "shells"), "zsh", "touch '\(bench.root.appending(path: "ran").path)'")
     bench.apps.accountShell = { shell.path }; bench.apps.systemShells = { ["/bin/zsh", "/bin/bash"] }
     try bench.program(bench.bin, "claude", "exit 0")
-    await bench.apps.connect("claude-code")
+    await bench.apps.connect("claude-code").value
     #expect(bench.apps.outcomes["claude-code"] == .added)
     #expect(!FileManager.default.fileExists(atPath: bench.root.appending(path: "ran").path))
 }
@@ -450,18 +450,18 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func aProgramNotFoundOffersChooseAndRunsTheChosenOne() async throws {
     let bench = try Bench(); defer { bench.remove() }
-    await bench.apps.connect("claude-code")
+    await bench.apps.connect("claude-code").value
     #expect(bench.apps.outcomes["claude-code"] == .notFound)
     let chosen = try bench.program(bench.root.appending(path: "somewhere else"), "claude-latest", bench.records("claude.log"))
     let asked = Shared<[String]>([])
     bench.apps.choose = { asked.value.append($0); return chosen }
-    await bench.apps.chooseProgram("claude-code")
+    await bench.apps.chooseProgram("claude-code").value
     #expect(asked.value == [S.mcpNotFound(S.mcpAppClaudeCode())])
     #expect(bench.apps.outcomes["claude-code"] == .added)
     #expect(bench.runs("claude.log").map(\.arguments) == [try bench.words("claude-code", true), try bench.words("claude-code", false)])
     #expect(bench.runs("claude.log").allSatisfy { $0.path.hasPrefix(chosen.deletingLastPathComponent().path + ":") })
     // The next Connect runs the one chosen.
-    await bench.apps.connect("claude-code")
+    await bench.apps.connect("claude-code").value
     #expect(bench.runs("claude.log").count == 4)
 }
 
@@ -497,7 +497,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     }
     apps.isProgram = { FileManager.default.isExecutableFile(atPath: $0.path) }
     for row in apps.config.clients {
-        await apps.connect(row.id); await apps.chooseProgram(row.id); await apps.copySetup(row.id)
+        await apps.connect(row.id).value; await apps.chooseProgram(row.id).value; await apps.copySetup(row.id).value
     }
     apps.revealApp()
     #expect(apps.outcomes["claude-code"] == .copied && calls.value.isEmpty, "\(calls.value)")
@@ -513,7 +513,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     bench.apps.onReadOnlyVolume = { [app = bench.apps.app] in $0 == app }
     bench.apps.refresh()
     #expect(bench.apps.mustMove)
-    for row in bench.apps.config.clients { await bench.apps.connect(row.id); await bench.apps.copySetup(row.id) }
+    for row in bench.apps.config.clients { await bench.apps.connect(row.id).value; await bench.apps.copySetup(row.id).value }
     #expect(bench.runs("claude.log").isEmpty && bench.opened.isEmpty && bench.copied.isEmpty && bench.apps.outcomes.isEmpty && !bench.apps.on)
     bench.apps.revealApp()
     #expect(bench.revealed == [bench.apps.app] && bench.apps.app.lastPathComponent == "Delia.app")
@@ -521,7 +521,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     bench.apps.helper = URL(filePath: "/private/var/folders/xy/T/AppTranslocation/0A1B/d/Delia.app/Contents/MacOS/delia-mcp")
     bench.apps.refresh()
     #expect(bench.apps.mustMove)
-    await bench.apps.connect("claude-code")
+    await bench.apps.connect("claude-code").value
     #expect(bench.runs("claude.log").isEmpty && bench.apps.outcomes.isEmpty)
     bench.apps.helper = URL(filePath: "/Applications/Delia.app/Contents/MacOS/delia-mcp")
     bench.apps.refresh()
@@ -541,7 +541,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     apps.accountShell = { nil }; apps.isProgram = { $0.lastPathComponent == "claude" }
     apps.run = { _, _, _, folder, _ in folders.value.append(folder); return .ended(0) }
     #expect(apps.home == FileManager.default.homeDirectoryForCurrentUser)
-    await apps.connect("claude-code")
+    await apps.connect("claude-code").value
     #expect(folders.value == [FileManager.default.homeDirectoryForCurrentUser, FileManager.default.homeDirectoryForCurrentUser])
 }
 
@@ -561,7 +561,8 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
         return .ended(0)
     }
     #expect(!quitMustWait(runtime))
-    let connecting = Task { await apps.connect("claude-code") }
+    let connecting = apps.connect("claude-code") // the click
+    #expect(quitMustWait(runtime), "from the click, before any yield")
     try await waitUntil { held.value }
     #expect(quitMustWait(runtime), "the switch is being saved")
     release.signal()
@@ -570,6 +571,24 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     finish.value = true
     await connecting.value
     #expect(apps.outcomes["claude-code"] == .added && mcpServerOn(root: dir.root))
+}
+
+// Copy and Choose… take Quit's wait at the click too, before any yield, and let it go once their switch is saved.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func quitWaitsFromTheClickOfCopyAndChoose() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), apps = runtime.aiApps // held: its run and copy do nothing
+    apps.home = dir.root; apps.choose = { _ in URL(filePath: "/nonexistent/claude") }
+    let clicks: [(String, @MainActor () -> Task<Void, Never>)] = [("copy", { apps.copySetup("claude-desktop") }), ("choose", { apps.chooseProgram("claude-code") })]
+    for (name, click) in clicks {
+        try await runtime.appSettings.update { $0.mcpServer = false }
+        #expect(!quitMustWait(runtime), "\(name)")
+        let clicked = click()
+        #expect(quitMustWait(runtime), "\(name): from the click, before any yield")
+        await clicked.value
+        #expect(mcpServerOn(root: dir.root), "\(name)")
+        try await waitUntil { !quitMustWait(runtime) }
+    }
 }
 
 // Found apps come first, each group in the config's order; finding them runs no program.

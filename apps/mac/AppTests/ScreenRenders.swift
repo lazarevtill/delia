@@ -382,11 +382,11 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     apps.appURL = { $0 == "com.todesktop.230313mzl4w4u92" ? URL(filePath: "/Applications/Cursor.app") : nil }
     apps.isProgram = { $0.lastPathComponent == "claude" }
     apps.refresh()
-    for id in ["claude-code", "cursor"] { await apps.connect(id) }
-    await apps.copySetup("claude-desktop")
+    for id in ["claude-code", "cursor"] { await apps.connect(id).value }
+    await apps.copySetup("claude-desktop").value
     await rest.settingsWork.settle()
     try await shoot(aiApps(), "12k-settings-ai-apps-on", to: folder, settings: true)
-    await apps.connect("codex")
+    await apps.connect("codex").value
     try await shoot(aiApps(), "12l-settings-ai-apps-not-found", to: folder, settings: true)
     apps.onReadOnlyVolume = { _ in true }
     try await shoot(aiApps(), "12m-settings-ai-apps-move", to: folder, settings: true)

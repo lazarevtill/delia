@@ -41,10 +41,10 @@ private struct AiAppRow: View {
                 if running { ProgressView().controlSize(.small).accessibilityHidden(true) }
                 // A Connect runs until the app answers or its time limit; Quit waits for its switch's save, never for the app.
                 if client.kind != .copy {
-                    Button(S.mcpConnect()) { Task { await apps.connect(client.id) } }
+                    Button(S.mcpConnect()) { apps.connect(client.id) }
                         .disabled(running).accessibilityLabel(S.mcpConnectLabel(name))
                 }
-                Button(outcome == .copied ? S.mcpCopied() : S.mcpCopy()) { Task { await apps.copySetup(client.id) } }
+                Button(outcome == .copied ? S.mcpCopied() : S.mcpCopy()) { apps.copySetup(client.id) }
                     .accessibilityLabel(S.mcpCopyLabel(name))
             }
             switch outcome {
@@ -55,7 +55,7 @@ private struct AiAppRow: View {
             case .notFound?:
                 line(S.mcpNotFound(name))
                 if client.kind == .command {
-                    Button(S.mcpChoose()) { Task { await apps.chooseProgram(client.id) } }
+                    Button(S.mcpChoose()) { apps.chooseProgram(client.id) }
                         .disabled(running).accessibilityLabel(S.mcpChooseLabel(name))
                 }
             case .copied?:
