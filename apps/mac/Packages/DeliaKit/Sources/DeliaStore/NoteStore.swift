@@ -82,20 +82,8 @@ public actor NoteStore {
             throw error
         }
     }
-    private nonisolated func folders() throws -> [URL] {
-        try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]).filter {
-            let v = try $0.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-            return v.isDirectory == true && v.isSymbolicLink != true && NoteCodec.validID($0.lastPathComponent)
-        }
-    }
-    public nonisolated func folder(_ id: String) throws -> URL {
-        guard NoteCodec.validID(id) else { throw NoteFileError.invalid }
-        let url = root.appending(path: id, directoryHint: .isDirectory)
-        if FileManager.default.fileExists(atPath: url.path), try url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true {
-            throw NoteFileError.invalid
-        }
-        return url
-    }
+    private nonisolated func folders() throws -> [URL] { try noteFolders(root) }
+    public nonisolated func folder(_ id: String) throws -> URL { try noteFolder(root, id) }
     /// `status: .ready` makes a draft (note R16); the default is a recording's note.
     public func create(startMs: Int64, title: String, startLocal: String, status: NoteStatus = .recording) throws -> StoredNote {
         var number = startMs
@@ -139,27 +127,8 @@ public actor NoteStore {
     }
     /// The note as its file holds it, read off the actor and changing nothing, not even an invalid file's quarantine: for
     /// search, which reads many notes and must never hold a save (search R1). Atomic writes let it read beside them.
-    public nonisolated func read(_ id: String) throws -> StoredNote {
-        let note = try NoteCodec.decode(Data(contentsOf: folder(id).appending(path: "note.json")))
-        guard note.header.id == id else { throw NoteFileError.invalid }
-        return note
-    }
-    private nonisolated func readHeader(_ folder: URL) throws -> NoteHeader {
-        let file = try FileHandle(forReadingFrom: folder.appending(path: "note.json"))
-        defer { try? file.close() }
-        var bytes = Data()
-        while bytes.count <= limit {
-            guard let block = try file.read(upToCount: min(4096, limit + 1 - bytes.count)), !block.isEmpty else { throw NoteFileError.invalid }
-            if let newline = block.firstIndex(of: 10) {
-                bytes += block[..<newline]
-                let h = try NoteCodec.header(bytes)
-                guard h.id == folder.lastPathComponent else { throw NoteFileError.invalid }
-                return h
-            }
-            bytes += block
-        }
-        throw NoteFileError.tooLarge
-    }
+    public nonisolated func read(_ id: String) throws -> StoredNote { try readNote(folder(id)) }
+    private nonisolated func readHeader(_ folder: URL) throws -> NoteHeader { try readNoteHeader(folder, limit: limit) }
     public func list() async throws -> NoteListing {
         let folders = try folders()
         // Suspend the caller while independent bounded header reads use the system pool.
@@ -617,10 +586,7 @@ extension NoteStore {
     }
     /// Search R1: the saved summary's text, off the actor; nil for none, and for a file this version cannot read or a newer
     /// one wrote, which it leaves as it is: only `summary` sets a file aside.
-    public nonisolated func readSummary(_ id: String) -> String? {
-        guard let data = try? Data(contentsOf: folder(id).appending(path: "summary.json")) else { return nil }
-        return SummaryFile.parse(data)?.summary?.text
-    }
+    public nonisolated func readSummary(_ id: String) -> String? { (try? folder(id)).flatMap(readSummaryText) }
     /// R14, R15: `answer` saved in `slot`, the rest of the file as it was, only while the note is ready with the title, My
     /// notes, speakers and lines it was `readWith`, and `gate` still counts `edits` changes typed into it: checked and
     /// written under the gate's lock in one turn of the actor, so neither typing nor another change lands between the two.

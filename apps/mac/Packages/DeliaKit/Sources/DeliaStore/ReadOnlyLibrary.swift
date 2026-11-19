@@ -12,3 +12,91 @@ public func mcpServerOn(root: URL) -> Bool {
           let file = try? JSONDecoder().decode(Switch.self, from: data) else { return false }
     return file.version == 1 && file.mcpServer
 }
+
+/// R2, R7: the data folder at `root` read only, nil for none, which reads as the switch off. It never creates the folder,
+/// sets a file aside or removes a temp, as `NoteStore` does when the app opens it, and reads each header up to
+/// `headerLimit`, the bundled `recording.json`'s `mac.headerLimitBytes`.
+public struct ReadOnlyLibrary: McpLibrary {
+    let root: URL?, notes: URL?, headerLimit: Int
+    public init(root: URL?, headerLimit: Int) {
+        self.root = root; self.headerLimit = headerLimit
+        notes = root?.appending(path: "notes", directoryHint: .isDirectory)
+    }
+
+    public func switchOn() -> Bool { root.map(mcpServerOn) ?? false }
+
+    /// R7: the ready calls, newest first, as the notes list sorts them; a notes folder that is not there holds none, and a
+    /// note that cannot be read is left out, as the list leaves it.
+    public func calls() throws -> [NoteHeader] {
+        guard let notes else { return [] }
+        let folders: [URL]
+        do { folders = try noteFolders(notes) } catch CocoaError.fileReadNoSuchFile { return [] }
+        return folders.compactMap { try? readNoteHeader($0, limit: headerLimit) }.filter(isCall).sorted(by: NoteStore.listedFirst)
+    }
+
+    /// A ready call whole; nil for an id that is not a note's, has no file, or is no call.
+    public func call(_ id: String) throws -> StoredNote? {
+        guard let notes, NoteCodec.validID(id), let folder = try? noteFolder(notes, id) else { return nil }
+        do {
+            let note = try readNote(folder)
+            return isCall(note.header) ? note : nil
+        } catch CocoaError.fileReadNoSuchFile { return nil }
+    }
+
+    /// R7: the call's summary text; a summary file that is missing, broken or newer has none, and stays as it is.
+    public func summary(_ id: String) -> String? { notes.flatMap { try? noteFolder($0, id) }.flatMap(readSummaryText) }
+
+    /// R7: a ready note that is no draft, whose My notes were typed before any call.
+    private func isCall(_ header: NoteHeader) -> Bool { header.status == .ready && !header.isDraft }
+}
+
+/// The note folders in `notes`: folders, not links, named by a valid id. Reading only.
+func noteFolders(_ notes: URL) throws -> [URL] {
+    try FileManager.default.contentsOfDirectory(at: notes, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]).filter {
+        let v = try $0.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        return v.isDirectory == true && v.isSymbolicLink != true && NoteCodec.validID($0.lastPathComponent)
+    }
+}
+
+/// The folder of note `id` in `notes`; an id that is not valid, or a folder that is a link, throws.
+func noteFolder(_ notes: URL, _ id: String) throws -> URL {
+    guard NoteCodec.validID(id) else { throw NoteFileError.invalid }
+    let url = notes.appending(path: id, directoryHint: .isDirectory)
+    if FileManager.default.fileExists(atPath: url.path), try url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true {
+        throw NoteFileError.invalid
+    }
+    return url
+}
+
+/// The note in `folder` as its file holds it, changing nothing, not even an invalid file's quarantine: for search and the
+/// MCP server, which read many notes and must never hold a save (search R1). Atomic writes let it read beside them.
+func readNote(_ folder: URL) throws -> StoredNote {
+    let note = try NoteCodec.decode(Data(contentsOf: folder.appending(path: "note.json")))
+    guard note.header.id == folder.lastPathComponent else { throw NoteFileError.invalid }
+    return note
+}
+
+/// The header of the note in `folder`: its first line, read up to `limit` bytes, never the body.
+func readNoteHeader(_ folder: URL, limit: Int) throws -> NoteHeader {
+    let file = try FileHandle(forReadingFrom: folder.appending(path: "note.json"))
+    defer { try? file.close() }
+    var bytes = Data()
+    while bytes.count <= limit {
+        guard let block = try file.read(upToCount: min(4096, limit + 1 - bytes.count)), !block.isEmpty else { throw NoteFileError.invalid }
+        if let newline = block.firstIndex(of: 10) {
+            bytes += block[..<newline]
+            let h = try NoteCodec.header(bytes)
+            guard h.id == folder.lastPathComponent else { throw NoteFileError.invalid }
+            return h
+        }
+        bytes += block
+    }
+    throw NoteFileError.tooLarge
+}
+
+/// Search R1, mcp R7: the saved summary's text in `folder`; nil for none, and for a file this version cannot read or a newer
+/// one wrote, which it leaves as it is: only `NoteStore.summary` sets a file aside.
+func readSummaryText(_ folder: URL) -> String? {
+    guard let data = try? Data(contentsOf: folder.appending(path: "summary.json")) else { return nil }
+    return SummaryFile.parse(data)?.summary?.text
+}
