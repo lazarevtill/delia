@@ -25,7 +25,7 @@ struct UICheckConfig: Decodable {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
                     settings: @escaping @MainActor (OpenSettingsAction) -> Void) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries rename trash highlight summary search\n" }) {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries ai-apps rename trash highlight summary search\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
             catch {
@@ -338,6 +338,7 @@ struct UICheckConfig: Decodable {
         try accessibilityTree(settings).write(to: report.appending(path: "settings-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(settings).write(to: report.appending(path: "settings.png"))
         try await summaries(settings)
+        try await aiApps(settings)
         settings.performClose(nil)
         try await until("settings-close") { settingsWindow() == nil }
     }
@@ -473,6 +474,33 @@ struct UICheckConfig: Decodable {
         try await until("templates-delete-answer-enabled") { enabled(S.summaryTemplatesDelete(), after: heading) }
         try require(pressAccessibilityElement(settings, label: S.summaryTemplatesDelete(), after: heading), "templates-delete-answer")
         try await until("templates-deleted") { templates.mine.isEmpty && shows([builtIn]) && templates.chosenDefault == "general" }
+    }
+    /// Settings › AI apps against the check launch's held steps, so no program or shell runs, no link opens and nothing is
+    /// copied (mcp R1): the switch off with what it does, the provider sentence and the five apps, each control labelled
+    /// with its app's name and Claude with Copy only; the helper's path beside the app's executable, where the build puts
+    /// it; then Connect on Cursor, pressed through its own accessibility action, turns the switch on, saved, and says to
+    /// finish in Cursor, as the held link reads as opened. No menu is opened.
+    private func aiApps(_ settings: NSWindow) async throws {
+        let apps = runtime.aiApps
+        func all() -> [AccessibilityNode] { read(accessibilityNodes(settings)) }
+        func shows(_ texts: [String]) -> Bool { let nodes = all(); return texts.allSatisfy { UIRunCheckRules.shows(nodes, $0) } }
+        func toggle(_ value: String) -> Bool { all().contains { $0.role == "AXCheckBox" && $0.label == S.mcpSwitch() && $0.value == value } }
+        let names = apps.config.clients.map { aiAppName($0.id) }
+        try await until("ai-apps") { shows([S.mcpHeading(), S.mcpDetailMac(), S.mcpProvider()] + names) && apps.rows.count == 5 }
+        try require(!apps.on && !runtime.appSettings.value.mcpServer && toggle("0"), "ai-apps-off")
+        let controls = apps.config.clients.flatMap { row in
+            (row.kind == .copy ? [] : [S.mcpConnectLabel(aiAppName(row.id))]) + [S.mcpCopyLabel(aiAppName(row.id))]
+        }
+        try require(controls.allSatisfy { label in all().contains { $0.role == "AXButton" && $0.label == label } }, "ai-apps-labels")
+        try require(!all().contains { $0.label == S.mcpConnectLabel(S.mcpAppClaudeDesktop()) }, "ai-apps-claude-copy-only")
+        try require(apps.helper == Bundle.main.executableURL?.deletingLastPathComponent().appending(path: apps.config.helper), "ai-apps-helper")
+        await frame(settings)
+        try require(pressAccessibilityElement(settings, label: S.mcpConnectLabel(S.mcpAppCursor())), "ai-apps-connect")
+        try await until("ai-apps-connected") {
+            apps.on && runtime.appSettings.value.mcpServer && apps.outcomes["cursor"] == .finishIn && shows([S.mcpFinishIn(S.mcpAppCursor())]) && toggle("1")
+        }
+        try accessibilityTree(settings).write(to: report.appending(path: "settings-ai-apps-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(settings).write(to: report.appending(path: "settings-ai-apps.png"))
     }
     /// A setup step that fails: Home's one card says so with Try again, and Settings' Troubleshooting opens by itself and
     /// says the step below tells what to do. The model steps are claimed, so nothing downloads, and the two checks' ends
