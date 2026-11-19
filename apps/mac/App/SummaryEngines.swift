@@ -50,7 +50,7 @@ enum EngineSnapshot: Sendable {
     private(set) var problem: SummaryProblem?
     /// The engine's own message with that failure, shown under it in Settings only.
     private(set) var detail: String?
-    /// Check's answer: the engine's one word.
+    /// Test's answer: the engine's one word, which the page never shows; it says the engine is working.
     private(set) var answer: String?
     /// An action is saving or checking: one runs at a time, and Settings' fields wait for it.
     private(set) var busy = false
