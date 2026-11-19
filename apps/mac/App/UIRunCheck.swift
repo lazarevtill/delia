@@ -370,6 +370,7 @@ struct UICheckConfig: Decodable {
         func shows(_ texts: [String]) -> Bool { let nodes = all(); return texts.allSatisfy { UIRunCheckRules.shows(nodes, $0) } }
         // Webhook has an Address field too, so Summaries' fields are found after its heading.
         let summaries = S.summarySettingsHeadingMac()
+        let builtIn = S.summaryTemplatesBuiltInMac(S.summaryTemplateGeneral(), S.summaryTemplateOneOnOneMac(), S.summaryTemplateStandup())
         /// Whether the button labelled `label`, after the node labelled `after`, can be pressed.
         func enabled(_ label: String, after: String) -> Bool {
             var on = false, past = false
@@ -382,8 +383,7 @@ struct UICheckConfig: Decodable {
         }
         try await until("summaries") {
             shows([S.summarySettingsHeadingMac(), S.summaryEngineMac(), S.summaryEngineApple(), S.summaryAppleStays(),
-                   S.summaryCheckMac(), S.summaryTemplatesHeading(), S.summaryTemplatesDefault(), S.summaryTemplateGeneral(),
-                   S.summaryTemplateOneOnOneMac(), S.summaryTemplateStandup(), S.summaryTemplatesBuiltIn(), S.summaryTemplatesNone(), S.summaryTemplatesAdd()])
+                   S.summaryCheckMac(), S.summaryTemplatesHeading(), S.summaryTemplatesDefaultMac(), builtIn, S.summaryTemplatesAdd()])
         }
         try require(all().contains { $0.role == "AXPopUpButton" && $0.label == S.summaryEngineMac() }, "summaries-picker-label")
         try require(!shows([S.summaryCheckSendsMac()]), "summaries-apple-sends-nothing")
@@ -437,26 +437,29 @@ struct UICheckConfig: Decodable {
         try require(pressAccessibilityElement(settings, label: S.summaryTemplatesAdd()), "templates-add")
         try await until("templates-form") { all().contains { $0.role == "AXTextField" && $0.label == S.summaryTemplatesName() } }
         try require(typeIntoField(settings, label: S.summaryTemplatesName(), after: heading, "Sales call"), "templates-type-name")
-        try require(typeIntoField(settings, label: S.summaryTemplatesInstructions(), after: heading, "List the deal's next steps."), "templates-type-instructions")
+        try await until("templates-hint") { shows([S.summaryTemplatesHintMac()]) }
+        try require(typeIntoField(settings, label: S.summaryTemplatesInstructionsMac(), after: heading, "List the deal's next steps."), "templates-type-instructions")
         await frame(settings)
         try require(pressAccessibilityElement(settings, label: S.summaryTemplatesSave(), after: heading), "templates-save")
         try await until("templates-added") { templates.mine.map(\.name) == ["Sales call"] }
         runtime.settingsWork.run { await templates.chooseDefault("custom-1") }
         try await until("templates-default") { templates.chosenDefault == "custom-1" }
-        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesEdit(), after: heading), "templates-edit")
+        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesEditNamedMac("Sales call"), after: heading), "templates-edit")
         try await until("templates-edit-form") { all().contains { $0.role == "AXTextField" && $0.label == S.summaryTemplatesName() && $0.value == "Sales call" } }
         try require(typeIntoField(settings, label: S.summaryTemplatesName(), after: heading, "Sales"), "templates-type-rename")
         await frame(settings)
         try require(pressAccessibilityElement(settings, label: S.summaryTemplatesSave(), after: heading), "templates-save-edit")
-        try await until("templates-mine") { templates.mine.map(\.name) == ["Sales"] && shows(["Sales", S.summaryTemplatesEdit(), S.summaryTemplatesDelete()]) }
-        try await until("templates-delete-enabled") { enabled(S.summaryTemplatesDelete(), after: heading) }
-        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesDelete(), after: heading), "templates-delete")
-        try await until("templates-delete-ask") { shows([S.summaryTemplatesDeleteConfirmMac("Sales"), S.summaryTemplatesCancel()]) }
+        try await until("templates-mine") {
+            templates.mine.map(\.name) == ["Sales"] && shows(["Sales", S.summaryTemplatesEditNamedMac("Sales"), S.summaryTemplatesDeleteNamedMac("Sales")])
+        }
+        try await until("templates-delete-enabled") { enabled(S.summaryTemplatesDeleteNamedMac("Sales"), after: heading) }
+        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesDeleteNamedMac("Sales"), after: heading), "templates-delete")
+        try await until("templates-delete-ask") { shows([S.summaryTemplatesDeleteNoteMac("Sales"), S.summaryTemplatesCancel()]) }
         try accessibilityTree(settings).write(to: report.appending(path: "settings-templates-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(settings).write(to: report.appending(path: "settings-templates.png"))
         try await until("templates-delete-answer-enabled") { enabled(S.summaryTemplatesDelete(), after: heading) }
         try require(pressAccessibilityElement(settings, label: S.summaryTemplatesDelete(), after: heading), "templates-delete-answer")
-        try await until("templates-deleted") { templates.mine.isEmpty && shows([S.summaryTemplatesNone()]) && templates.chosenDefault == "general" }
+        try await until("templates-deleted") { templates.mine.isEmpty && shows([builtIn]) && templates.chosenDefault == "general" }
     }
     /// A setup step that fails: Home's one card says so with Try again, and Settings' Troubleshooting opens by itself and
     /// says the step below tells what to do. The model steps are claimed, so nothing downloads, and the two checks' ends

@@ -3550,7 +3550,14 @@
       "ru": "Ваши шаблоны записала более новая Delia; эта их не показывает и не меняет.",
       "es": "Una versión más reciente de Delia escribió tus plantillas; esta versión no muestra ninguna y no cambia nada.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.error.templates-newer-mac": {
+      "en": "Your templates were saved by a newer version of Delia, so update Delia to use them.",
+      "ru": "Ваши шаблоны сохранены более новой версией Delia, поэтому обновите Delia, чтобы ими пользоваться.",
+      "es": "Tus plantillas se guardaron con una versión más reciente de Delia, así que actualiza Delia para usarlas.",
+      "platforms": [
         "mac"
       ]
     },
@@ -3630,7 +3637,14 @@
       "ru": "Встроенный",
       "es": "Integrada",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.templates.built-in-mac": {
+      "en": "{0}, {1} and {2} come with Delia, and you can add your own below.",
+      "ru": "Шаблоны «{0}», «{1}» и «{2}» есть в Delia сразу, а свои можно добавить ниже.",
+      "es": "{0}, {1} y {2} vienen con Delia, y puedes agregar las tuyas abajo.",
+      "platforms": [
         "mac"
       ]
     },
@@ -3639,8 +3653,7 @@
       "ru": "Своих шаблонов пока нет.",
       "es": "Todavía no tienes plantillas propias.",
       "platforms": [
-        "windows",
-        "mac"
+        "windows"
       ]
     },
     "summary.templates.add": {
@@ -3661,12 +3674,28 @@
         "mac"
       ]
     },
+    "summary.templates.edit-named-mac": {
+      "en": "Edit {0}",
+      "ru": "Изменить «{0}»",
+      "es": "Editar {0}",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.templates.delete": {
       "en": "Delete",
       "ru": "Удалить",
       "es": "Eliminar",
       "platforms": [
         "windows",
+        "mac"
+      ]
+    },
+    "summary.templates.delete-named-mac": {
+      "en": "Delete {0}",
+      "ru": "Удалить «{0}»",
+      "es": "Eliminar {0}",
+      "platforms": [
         "mac"
       ]
     },
@@ -3678,6 +3707,14 @@
         "windows"
       ]
     },
+    "summary.templates.delete-note-mac": {
+      "en": "Deleting “{0}” keeps the summaries already written with it.",
+      "ru": "Если удалить «{0}», уже написанные по нему итоги останутся.",
+      "es": "Si eliminas “{0}”, los resúmenes ya escritos con ella se conservan.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.templates.name": {
       "en": "Name",
       "ru": "Название",
@@ -3687,12 +3724,27 @@
         "mac"
       ]
     },
+    "summary.templates.name-example-mac": {
+      "en": "Sales call",
+      "ru": "Звонок с клиентом",
+      "es": "Llamada de ventas",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.templates.instructions": {
       "en": "Instructions",
       "ru": "Инструкция",
       "es": "Instrucciones",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.templates.instructions-mac": {
+      "en": "What the summary should cover",
+      "ru": "Что должно быть в итогах",
+      "es": "Qué debe incluir el resumen",
+      "platforms": [
         "mac"
       ]
     },
@@ -3701,7 +3753,14 @@
       "ru": "Запрос или список вопросов, на которые движок ответит.",
       "es": "Una instrucción o una lista de preguntas para que el motor las responda.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.templates.hint-mac": {
+      "en": "Write it as you would ask a colleague, for example: decisions, who does what, open questions.",
+      "ru": "Напишите так, как попросили бы коллегу, например: решения, кто что делает, открытые вопросы.",
+      "es": "Escríbelo como se lo pedirías a un colega, por ejemplo: decisiones, quién hace qué, preguntas abiertas.",
+      "platforms": [
         "mac"
       ]
     },
@@ -3728,7 +3787,14 @@
       "ru": "Шаблон по умолчанию",
       "es": "Plantilla predeterminada",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.templates.default-mac": {
+      "en": "Template for new summaries",
+      "ru": "Шаблон для новых итогов",
+      "es": "Plantilla para nuevos resúmenes",
+      "platforms": [
         "mac"
       ]
     },
@@ -5047,14 +5113,6 @@
       "en": "Take the part after a question mark or a hash sign out of the address.",
       "ru": "Уберите из адреса часть после вопросительного знака или решётки.",
       "es": "Quita de la dirección la parte que va después del signo de interrogación o de la almohadilla.",
-      "platforms": [
-        "mac"
-      ]
-    },
-    "summary.templates.delete-confirm-mac": {
-      "en": "Delete {0} and keep the summaries written with it?",
-      "ru": "Удалить «{0}» и оставить итоги, написанные по нему?",
-      "es": "¿Eliminar {0} y conservar los resúmenes escritos con ella?",
       "platforms": [
         "mac"
       ]

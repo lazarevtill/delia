@@ -1919,10 +1919,10 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryErrorTemplatesNewer() -> String {
-        let en = "A newer Delia wrote your templates; this one shows none and changes nothing."
-        let ru = "Ваши шаблоны записала более новая Delia; эта их не показывает и не меняет."
-        let es = "Una versión más reciente de Delia escribió tus plantillas; esta versión no muestra ninguna y no cambia nada."
+    static func summaryErrorTemplatesNewerMac() -> String {
+        let en = "Your templates were saved by a newer version of Delia, so update Delia to use them."
+        let ru = "Ваши шаблоны сохранены более новой версией Delia, поэтому обновите Delia, чтобы ими пользоваться."
+        let es = "Tus plantillas se guardaron con una versión más reciente de Delia, así que actualiza Delia para usarlas."
         return pick(en, ru, es)
     }
 
@@ -1975,18 +1975,11 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryTemplatesBuiltIn() -> String {
-        let en = "Built in"
-        let ru = "Встроенный"
-        let es = "Integrada"
-        return pick(en, ru, es)
-    }
-
-    static func summaryTemplatesNone() -> String {
-        let en = "No templates of your own yet."
-        let ru = "Своих шаблонов пока нет."
-        let es = "Todavía no tienes plantillas propias."
-        return pick(en, ru, es)
+    static func summaryTemplatesBuiltInMac(_ a0: String, _ a1: String, _ a2: String) -> String {
+        let en = "{0}, {1} and {2} come with Delia, and you can add your own below."
+        let ru = "Шаблоны «{0}», «{1}» и «{2}» есть в Delia сразу, а свои можно добавить ниже."
+        let es = "{0}, {1} y {2} vienen con Delia, y puedes agregar las tuyas abajo."
+        return fill(pick(en, ru, es), [a0, a1, a2])
     }
 
     static func summaryTemplatesAdd() -> String {
@@ -2003,11 +1996,32 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryTemplatesEditNamedMac(_ a0: String) -> String {
+        let en = "Edit {0}"
+        let ru = "Изменить «{0}»"
+        let es = "Editar {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func summaryTemplatesDelete() -> String {
         let en = "Delete"
         let ru = "Удалить"
         let es = "Eliminar"
         return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesDeleteNamedMac(_ a0: String) -> String {
+        let en = "Delete {0}"
+        let ru = "Удалить «{0}»"
+        let es = "Eliminar {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryTemplatesDeleteNoteMac(_ a0: String) -> String {
+        let en = "Deleting “{0}” keeps the summaries already written with it."
+        let ru = "Если удалить «{0}», уже написанные по нему итоги останутся."
+        let es = "Si eliminas “{0}”, los resúmenes ya escritos con ella se conservan."
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func summaryTemplatesName() -> String {
@@ -2017,17 +2031,24 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryTemplatesInstructions() -> String {
-        let en = "Instructions"
-        let ru = "Инструкция"
-        let es = "Instrucciones"
+    static func summaryTemplatesNameExampleMac() -> String {
+        let en = "Sales call"
+        let ru = "Звонок с клиентом"
+        let es = "Llamada de ventas"
         return pick(en, ru, es)
     }
 
-    static func summaryTemplatesHint() -> String {
-        let en = "A prompt, or a list of questions for the engine to answer."
-        let ru = "Запрос или список вопросов, на которые движок ответит."
-        let es = "Una instrucción o una lista de preguntas para que el motor las responda."
+    static func summaryTemplatesInstructionsMac() -> String {
+        let en = "What the summary should cover"
+        let ru = "Что должно быть в итогах"
+        let es = "Qué debe incluir el resumen"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesHintMac() -> String {
+        let en = "Write it as you would ask a colleague, for example: decisions, who does what, open questions."
+        let ru = "Напишите так, как попросили бы коллегу, например: решения, кто что делает, открытые вопросы."
+        let es = "Escríbelo como se lo pedirías a un colega, por ejemplo: decisiones, quién hace qué, preguntas abiertas."
         return pick(en, ru, es)
     }
 
@@ -2045,10 +2066,10 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryTemplatesDefault() -> String {
-        let en = "Default template"
-        let ru = "Шаблон по умолчанию"
-        let es = "Plantilla predeterminada"
+    static func summaryTemplatesDefaultMac() -> String {
+        let en = "Template for new summaries"
+        let ru = "Шаблон для новых итогов"
+        let es = "Plantilla para nuevos resúmenes"
         return pick(en, ru, es)
     }
 
@@ -2904,13 +2925,6 @@ enum S {
         let ru = "Уберите из адреса часть после вопросительного знака или решётки."
         let es = "Quita de la dirección la parte que va después del signo de interrogación o de la almohadilla."
         return pick(en, ru, es)
-    }
-
-    static func summaryTemplatesDeleteConfirmMac(_ a0: String) -> String {
-        let en = "Delete {0} and keep the summaries written with it?"
-        let ru = "Удалить «{0}» и оставить итоги, написанные по нему?"
-        let es = "¿Eliminar {0} y conservar los resúmenes escritos con ella?"
-        return fill(pick(en, ru, es), [a0])
     }
 
     static func summaryTemplatesNoIdMac() -> String {

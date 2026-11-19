@@ -224,18 +224,21 @@ import Testing
     }
 
     // spec: summary R19 R20: Add template's fields and Save save what is typed; the default is chosen in its pop-up; Edit's Save
-    // renames; Delete asks first, and its question's Delete removes the template and the default goes back to the first built in
+    // renames; Delete says first what deleting keeps, and its Delete removes the template and the default goes back to the
+    // first built in; one line names the three built in, and each Edit and Delete is labelled with its template's name
     @Test(.timeLimit(.minutes(1))) func theTemplateControlsSaveWhatIsTyped() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try AppRuntime(dir: dir, reconcileModels: false), templates = runtime.templates
         _ = await templates.load().value
         let window = try await showSettings(runtime); defer { window.close() }
         let heading = S.summaryTemplatesHeading()
+        let builtIn = S.summaryTemplatesBuiltInMac(S.summaryTemplateGeneral(), S.summaryTemplateOneOnOneMac(), S.summaryTemplateStandup())
         try await idle(runtime)
+        #expect(shows(window, builtIn) && accessibilityNodes(window).contains { $0.role == "AXPopUpButton" && $0.label == S.summaryTemplatesDefaultMac() })
         #expect(pressAccessibilityElement(window, label: S.summaryTemplatesAdd()))
-        try await waitUntil { field(window, S.summaryTemplatesName()) != nil }
+        try await waitUntil { field(window, S.summaryTemplatesName()) != nil && shows(window, S.summaryTemplatesHintMac()) }
         #expect(typeIntoField(window, label: S.summaryTemplatesName(), "Sales call"))
-        #expect(typeIntoField(window, label: S.summaryTemplatesInstructions(), "List the next steps."))
+        #expect(typeIntoField(window, label: S.summaryTemplatesInstructionsMac(), "List the next steps."))
         try await idle(runtime)
         #expect(pressAccessibilityElement(window, label: S.summaryTemplatesSave(), after: heading))
         try await waitUntil { templates.mine.map(\.name) == ["Sales call"] && field(window, S.summaryTemplatesName()) == nil }
@@ -243,7 +246,7 @@ import Testing
         TemplatesSection(runtime: runtime).defaultTemplateChoice.wrappedValue = "custom-1" // the pop-up's own selection binding
         try await waitUntil { runtime.appSettings.value.summaryTemplate == "custom-1" }
         try await idle(runtime)
-        #expect(pressAccessibilityElement(window, label: S.summaryTemplatesEdit(), after: heading))
+        #expect(pressAccessibilityElement(window, label: S.summaryTemplatesEditNamedMac("Sales call"), after: heading))
         try await waitUntil { field(window, S.summaryTemplatesName()) == "Sales call" }
         #expect(typeIntoField(window, label: S.summaryTemplatesName(), "Sales"))
         try await idle(runtime)
@@ -251,12 +254,12 @@ import Testing
         try await waitUntil { templates.mine.map(\.name) == ["Sales"] }
         #expect(templates.instructions("custom-1") == "List the next steps.")
         try await idle(runtime)
-        #expect(pressAccessibilityElement(window, label: S.summaryTemplatesDelete(), after: heading))
-        try await waitUntil { shows(window, S.summaryTemplatesDeleteConfirmMac("Sales")) }
-        #expect(templates.mine.count == 1, "Delete asks first")
+        #expect(pressAccessibilityElement(window, label: S.summaryTemplatesDeleteNamedMac("Sales"), after: heading))
+        try await waitUntil { shows(window, S.summaryTemplatesDeleteNoteMac("Sales")) }
+        #expect(templates.mine.count == 1, "Delete says first what it keeps")
         try await idle(runtime)
         #expect(pressAccessibilityElement(window, label: S.summaryTemplatesDelete(), after: heading))
-        try await waitUntil { templates.mine.isEmpty && shows(window, S.summaryTemplatesNone()) }
+        try await waitUntil { templates.mine.isEmpty && shows(window, builtIn) }
         #expect(templates.chosenDefault == "general")
     }
 }

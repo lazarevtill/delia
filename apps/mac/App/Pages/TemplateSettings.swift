@@ -1,6 +1,8 @@
 // Spec: docs/specs/summary.md
-// Settings' Templates (R19, R20): the default template; the three built in; the user's own, each with Edit and Delete, which
-// asks first; and Add template, a name and instructions. A refused change keeps what was typed and says why.
+// Settings' Templates (R19, R20): the template for new summaries; one line naming the three built in; the user's own, each
+// with Edit and Delete, which says first what deleting keeps, and each labelled for VoiceOver with the template's name; and Add
+// template, a name and what the summary should cover, with an example of each. A refused change keeps what was typed and says
+// why.
 
 import DeliaCore
 import SwiftUI
@@ -22,16 +24,16 @@ struct TemplatesSection: View {
         let templates = runtime.templates
         Section(S.summaryTemplatesHeading()) {
             switch templates.read {
-            case .newer?: Text(S.summaryErrorTemplatesNewer()).font(.caption).fixedSize(horizontal: false, vertical: true)
+            case .newer?: Text(S.summaryErrorTemplatesNewerMac()).font(.caption).fixedSize(horizontal: false, vertical: true)
             case .templates?:
-                Picker(S.summaryTemplatesDefault(), selection: defaultTemplateChoice) {
+                Picker(S.summaryTemplatesDefaultMac(), selection: defaultTemplateChoice) {
                     ForEach(templates.all, id: \.id) { Text($0.name).tag($0.id) }
                 }
-                ForEach(templates.all.prefix(templates.all.count - templates.mine.count), id: \.id) { builtIn in
-                    LabeledContent(builtIn.name) { Text(S.summaryTemplatesBuiltIn()).foregroundStyle(.secondary) }
+                let builtIn = templates.all.prefix(templates.all.count - templates.mine.count).map(\.name)
+                if builtIn.count == 3 { // shortcut: the config's three built in, named in one line; a count of its own once it has more
+                    Text(S.summaryTemplatesBuiltInMac(builtIn[0], builtIn[1], builtIn[2])).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(templates.mine, id: \.id) { row($0) }
-                if templates.mine.isEmpty { Text(S.summaryTemplatesNone()).foregroundStyle(.secondary) }
                 if form != nil { editor() } else {
                     Button(S.summaryTemplatesAdd()) { form = (nil, "", ""); deleting = nil }
                 }
@@ -49,7 +51,7 @@ struct TemplatesSection: View {
     @ViewBuilder private func row(_ template: UserTemplate) -> some View {
         if deleting == template.id {
             VStack(alignment: .leading, spacing: 6) {
-                Text(S.summaryTemplatesDeleteConfirmMac(template.name)).fixedSize(horizontal: false, vertical: true)
+                Text(S.summaryTemplatesDeleteNoteMac(template.name)).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Button(S.summaryTemplatesDelete(), role: .destructive) {
                         let id = template.id
@@ -63,18 +65,20 @@ struct TemplatesSection: View {
                 Text(template.name)
                 Spacer()
                 Button(S.summaryTemplatesEdit()) { form = (template.id, template.name, template.instructions); deleting = nil }
+                    .accessibilityLabel(S.summaryTemplatesEditNamedMac(template.name))
                 Button(S.summaryTemplatesDelete()) { deleting = template.id }
+                    .accessibilityLabel(S.summaryTemplatesDeleteNamedMac(template.name))
             }
         }
     }
-    /// The form: the name, the instructions with their hint, Save and Cancel.
+    /// The form: the name, with an example, what the summary should cover, with its hint, Save and Cancel.
     @ViewBuilder private func editor() -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            TextField(S.summaryTemplatesName(), text: Binding(get: { form?.name ?? "" }, set: { form?.name = $0 }))
+            TextField(S.summaryTemplatesName(), text: Binding(get: { form?.name ?? "" }, set: { form?.name = $0 }), prompt: Text(S.summaryTemplatesNameExampleMac()))
                 .textFieldStyle(.roundedBorder)
-            TextField(S.summaryTemplatesInstructions(), text: Binding(get: { form?.instructions ?? "" }, set: { form?.instructions = $0 }), axis: .vertical)
+            TextField(S.summaryTemplatesInstructionsMac(), text: Binding(get: { form?.instructions ?? "" }, set: { form?.instructions = $0 }), axis: .vertical)
                 .textFieldStyle(.roundedBorder).lineLimit(3...8)
-            Text(S.summaryTemplatesHint()).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(S.summaryTemplatesHintMac()).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button(S.summaryTemplatesSave()) {
                     guard let typed = form else { return } // as typed at the click
