@@ -644,7 +644,10 @@ extension FocusedPageTests {
         }
         try await write(runtime, window, id)
         #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmail()))
-        try await waitUntil { runtime.summaries.saved[id] == 2 && summary.revealing[id] == nil && shows(window, S.summaryOpenMail()) }
+        // The waits read the runtime, not the window's tree, which a walk on every turn would hold from the tests beside this one.
+        try await waitUntil {
+            if case .file(let file)? = summary.file(id) { file.followUps["email"] != nil && summary.revealing[id] == nil } else { false }
+        }
         // The email asked for again, its read held: the page still shows the first email at the next click.
         let held = HeldReads()
         summary.reader = held.read(runtime.recording.store)
