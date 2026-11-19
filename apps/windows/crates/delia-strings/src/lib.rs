@@ -2916,7 +2916,7 @@ pub mod s {
 
     pub fn settings_collections_template() -> String {
         let en = "Summary template";
-        let ru = "Шаблон сводки";
+        let ru = "Шаблон резюме";
         let es = "Plantilla de resumen";
         pick(en, ru, es).to_string()
     }

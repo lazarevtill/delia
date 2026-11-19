@@ -438,7 +438,7 @@ import Testing
     let note = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready)
     let saver = NoteSaver(store: store, delayMs: 60_000) // no autosave delay elapses in this test
     saver.typed(id: note.header.id, text: "latest text")
-    guard case .ready(let saved) = await prepareExport(note, saver: saver, store: store) else { Issue.record("not ready"); return }
+    guard case .ready(let saved, _) = await prepareExport(note, saver: saver, store: store) else { Issue.record("not ready"); return }
     #expect(saved.body.myNotes == "latest text" && !saver.hasPending)
     let target = dir.root.appending(path: "out.md")
     try await exportMarkdown(ExportSnapshot(saved), to: target)
@@ -484,6 +484,41 @@ import Testing
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path) }
     await #expect(throws: (any Error).self) { try await exportMarkdown(ExportSnapshot(note), to: locked.appending(path: "x.md")) }
     #expect(try String(contentsOf: target, encoding: .utf8).hasPrefix("# Release planning"))
+}
+
+// spec: summary R17 marks R3: the export holds the saved summary after My notes and before Highlights, its headings moved
+// under the section's own
+@MainActor @Test(.timeLimit(.minutes(1))) func theExportHoldsTheSummaryBeforeHighlights() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+    let id = try await readySummaryNote(runtime, myNotes: "Ship it")
+    let note = try await store.load(id)
+    let answer = SummaryAnswer(text: "# Points\n\n- [x] Ship on Friday (0:00)", template: "general", preset: "apple", model: "", createdMs: 1)
+    _ = try await store.saveAnswer(id, slot: .summary, answer: answer, readWith: note, edits: 0, gate: EditGate())
+    let marks = [Mark(line: "l0", startMs: 0, comment: nil)]
+    guard case .ready(let saved, let summary) = await prepareExport(note, saver: runtime.saver, store: store) else { Issue.record("not ready"); return }
+    #expect(summary == answer.text)
+    let target = dir.root.appending(path: "out.md")
+    try await exportMarkdown(ExportSnapshot(saved, marks: marks, summary: summary), to: target)
+    let text = try String(contentsOf: target, encoding: .utf8)
+    let section = "## \(S.exportMyNotes())\n\nShip it\n\n## \(S.exportSummary())\n\n### Points\n\n- [x] Ship on Friday (0:00)\n\n## \(S.exportHighlights())\n"
+    #expect(text.contains(section))
+}
+
+// spec: summary R17: a summary file that can be neither read nor set aside stops the export with why; one a newer Delia wrote
+// exports as none
+@MainActor @Test(.timeLimit(.minutes(1))) func anUnreadableSummaryStopsTheExport() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+    let id = try await readySummaryNote(runtime), note = try await store.load(id)
+    let file = try store.folder(id).appending(path: "summary.json")
+    try Data(#"{"version": 3, "summary": null, "followUps": {}}"#.utf8).write(to: file)
+    guard case .ready(_, let summary) = await prepareExport(note, saver: runtime.saver, store: store) else { Issue.record("not ready"); return }
+    #expect(summary == nil)
+    try Data(#"{"version": 1, "summary": 3"#.utf8).write(to: file)
+    try FileManager.default.createDirectory(at: URL(filePath: file.path + ".bad/full"), withIntermediateDirectories: true)
+    guard case .failed(let message) = await prepareExport(note, saver: runtime.saver, store: store) else { Issue.record("exported"); return }
+    #expect(message == S.noteExportFailed())
 }
 
 // spec: fillers R2: while Hide filler words is on, the export takes each line without its filler words and leaves out a line of

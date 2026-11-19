@@ -43,7 +43,7 @@ struct SettingsPage: View {
             TemplatesSection(runtime: runtime)
             FillersSection(runtime: runtime)
             VocabularySection(vocabulary: runtime.vocabulary, work: runtime.settingsWork)
-            CollectionsSection(collections: runtime.collections)
+            CollectionsSection(collections: runtime.collections, templates: runtime.templates)
             Section(S.settingsShortcutSection()) {
                 // The setting is observed, so a saved change shows at once.
                 ShortcutRecorder(shortcut: runtime.recordShortcut) { change($0) }

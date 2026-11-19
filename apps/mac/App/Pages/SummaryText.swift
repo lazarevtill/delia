@@ -1,0 +1,85 @@
+// Spec: docs/specs/summary.md
+// An answer's rows on the note page (R16, R18, R22), read once by `NoteSummary` into rows: a heading, a paragraph or one
+// item of a list, drawn as SwiftUI views, never Markdown read by the system. A row's text is one `Text`, so it wraps, with its
+// bold, emphasis and code, and each transcript time in it a link of Delia's own scheme that the row takes itself and that never
+// reaches the system; nothing an engine writes is a link. A task's box is a checkbox of its own beside its text. Every text of
+// an answer is external (`external.`): the plain-words rule reads only Delia's own.
+
+import DeliaCore
+import Foundation
+import SwiftUI
+
+/// R22: the scheme of a time's link, which only a row of an answer opens; never a link that leaves Delia.
+private let timeScheme = "delia-time"
+/// R22: the link a time's text carries.
+func timeLink(_ ms: Int64) -> URL? { URL(string: timeScheme + ":" + String(ms)) }
+/// R22: the time a link of a row stands for; nil for any other link, which a row never opens.
+func timeMs(_ url: URL) -> Int64? { url.scheme == timeScheme ? Int64(url.absoluteString.dropFirst(timeScheme.count + 1)) : nil }
+
+struct AnswerRowView: View {
+    let row: AnswerRow
+    /// R18: a task ticked or unticked, by its number.
+    let tick: (_ task: Int, _ checked: Bool) -> Void
+    /// R22: a time's line shown in the transcript; nil while the note has no line to show.
+    let time: ((Int64) -> Void)?
+    var body: some View {
+        switch row.kind {
+        case .heading(let level, let runs):
+            line(runs).font(level == 1 ? .title3.bold() : level == 2 ? .headline : .subheadline.bold()).accessibilityAddTraits(.isHeader)
+        case .paragraph(let runs): line(runs)
+        case .item(let item, let number):
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let task = item.task {
+                    // R18: the box alone, labelled with the task's whole text, its times too; the times stay in the text.
+                    let label = String(shown(item.runs, links: false).characters)
+                    Toggle(isOn: Binding(get: { item.ticked }, set: { tick(task, $0) })) { EmptyView() }
+                        .toggleStyle(.checkbox).labelsHidden()
+                        .accessibilityLabel(whiteSpaceTrimmed(label).isEmpty ? S.summaryTaskMac() : label)
+                        .accessibilityIdentifier("external.summary-task")
+                } else {
+                    Text(number.map { "\($0)." } ?? "•").monospacedDigit().foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+                line(item.runs)
+            }
+        }
+    }
+
+    /// A row's text, wrapping, with its times as links of Delia's own scheme and as VoiceOver actions, “Show 0:42 in the
+    /// transcript”.
+    private func line(_ runs: [SummaryRun]) -> some View {
+        let text = shown(runs, links: time != nil), times = time == nil ? [] : runs.filter { $0.ms != nil }
+        return Text(text).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.openURL, OpenURLAction { url in
+                guard let ms = timeMs(url) else { return .discarded }
+                time?(ms)
+                return .handled
+            })
+            .accessibilityElement(children: .ignore).accessibilityLabel(String(text.characters))
+            .accessibilityIdentifier("external.summary-text")
+            .accessibilityActions {
+                ForEach(Array(times.enumerated()), id: \.offset) { _, run in
+                    Button(S.summaryTimeShow(run.text)) { if let ms = run.ms { time?(ms) } }
+                }
+            }
+    }
+    /// The runs' text with their styles. A time is in its parentheses, as written, and a link when it has a line to show; no
+    /// other text is a link.
+    private func shown(_ runs: [SummaryRun], links: Bool) -> AttributedString {
+        var out = AttributedString()
+        for run in runs {
+            var piece = AttributedString(run.text)
+            switch run.style {
+            case .bold: piece.inlinePresentationIntent = .stronglyEmphasized
+            case .emphasis: piece.inlinePresentationIntent = .emphasized
+            case .code: piece.inlinePresentationIntent = .code
+            case .plain: break
+            }
+            if let ms = run.ms {
+                if links { piece.link = timeLink(ms) }
+                if !run.listed { piece = AttributedString("(") + piece + AttributedString(")") }
+            }
+            out += piece
+        }
+        return out
+    }
+}

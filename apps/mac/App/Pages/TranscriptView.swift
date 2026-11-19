@@ -63,7 +63,9 @@ struct TranscriptView: View {
         // While the note's recording is loaded, a line's time plays from it, the line heard is marked and lines are chosen for a
         // clip (playback R2, R4); the player's state is the shown note's only, as transcripts share line ids.
         let player = runtime.player, playable = player.noteID == noteID && player.player != nil
-        let heard = playable ? player.heard : nil, chosen = playable ? player.clip : []
+        // With no line heard, the line a time showed is marked (summary R22).
+        let shownLine = runtime.ui.shownLine.flatMap { $0.note == noteID ? $0.line : nil }
+        let heard = (playable ? player.heard : nil) ?? shownLine, chosen = playable ? player.clip : []
         // Read here, so a restore re-renders the rows and every one measures again with the new generation.
         let generation = viewport.restoreGeneration, openGeneration = viewport.openGeneration
         let fillers = self.fillers, lines = shownLines(fillers)

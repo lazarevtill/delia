@@ -25,7 +25,7 @@ struct UICheckConfig: Decodable {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
                     settings: @escaping @MainActor (OpenSettingsAction) -> Void) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries rename trash highlight search\n" }) {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries rename trash highlight summary search\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
             catch {
@@ -100,6 +100,7 @@ struct UICheckConfig: Decodable {
         try await island(String(count * 1000))
         try await edit(count: count)
         try await highlight(count: count)
+        try await summary(count: count)
         try await search()
         try menu()
         if !unplain.isEmpty {
@@ -672,6 +673,69 @@ struct UICheckConfig: Decodable {
         try windowImage(w).write(to: report.appending(path: "highlight.png"))
         try require(performAccessibilityAction(w, label: label, action: S.notesUnhighlight()), "unhighlight-action")
         try await until("unhighlight") { runtime.marks.starred(id) == [] && !UIRunCheckRules.shows(nodes(), S.notesHighlights()) }
+    }
+
+    // MARK: Summary
+
+    /// Summary under My notes, against the stand-in model (summary R14 to R18, R21, R22): the renamed note, given a kept
+    /// recording of silence so its page has the player as most notes do, with Write summary, its answer on screen, a task
+    /// ticked through its own checkbox, List actions, Follow-up email with Open in mail app, and a time that shows its line;
+    /// then the newest note with Apple Intelligence turned off, whose run waits with the card of that state and Cancel. Every
+    /// own text passes the plain-words rule; the answers, of two sentences each, are external. Drawn in light and dark.
+    /// Nothing is sent or heard, and no link is opened.
+    private func summary(count: Int) async throws {
+        let id = String((count - 1) * 1000), waiting = String(count * 1000), store = runtime.recording.store
+        guard let model = runtime.engines.model as? FakeTextModel else { throw UICheckFailure.step("summary-fake-model") }
+        runtime.player.start = { _ in } // nothing is heard
+        let kept = try await store.update(id) { $0.header.recorded = [.microphone] }
+        try (wavHeader(4 * sampleRate) + Data(count: 8 * sampleRate)).write(to: store.folder(id).appending(path: CaptureSource.microphone.file))
+        runtime.library.noteChanged(kept)
+        show()
+        runtime.library.selection = .page(.home) // the note is read again as it opens, with its recording kept
+        await runtime.library.select(id)
+        try await until("summary-player") { runtime.player.noteID == id && runtime.player.player != nil }
+        try await until("summary-shown") { let all = nodes(); return [S.summaryHeading(), S.summaryWrite(), S.summaryStaysMac()].allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        guard let w = window() else { throw UICheckFailure.step("summary-window") }
+        try require(pressAccessibilityElement(w, label: S.summaryWrite()), "summary-write")
+        try await until("summary-written") { UIRunCheckRules.shows(nodes(), S.summaryRewrite()) && UIRunCheckRules.shows(nodes(), "We ship on Friday. Anna books the venue.") }
+        func file() async -> SummaryFile? { if case .file(let file)? = try? await store.summary(id) { file } else { nil } }
+        try require(await file()?.summary?.text.contains("- [ ] Book the venue") == true, "summary-saved")
+        let task = "Book the venue (0:01)" // the box's label: the task's whole text, its time too
+        try require(pressAccessibilityElement(w, label: task), "summary-tick")
+        try await until("summary-ticked") { runtime.summaries.saved[id] == 2 && nodes().first { $0.role == "AXCheckBox" && $0.label == task }?.value == "1" }
+        try require(await file()?.summary?.text.contains("- [x] Book the venue") == true, "summary-tick-saved")
+        // A time is a link in its text, and to VoiceOver the text's action, as here.
+        try require(performAccessibilityAction(w, label: task, action: S.summaryTimeShow(clockText(1000))), "summary-time")
+        try await until("summary-time-shown") { runtime.ui.shownLine?.note == id && runtime.ui.showTranscript && viewport.noteID == id }
+        try require(pressAccessibilityElement(w, label: S.summaryFollowUpActions()), "summary-actions")
+        try await until("summary-actions-written") { UIRunCheckRules.shows(nodes(), "Two tasks came up. Both are due this week.") }
+        try require(pressAccessibilityElement(w, label: S.summaryFollowUpEmail()), "summary-email")
+        try await until("summary-email-written") { UIRunCheckRules.shows(nodes(), S.summaryOpenMail()) }
+        try accessibilityTree(w).write(to: report.appending(path: "summary-tree.txt"), atomically: true, encoding: .utf8)
+        try await images(w, "summary")
+        // Apple Intelligence turned off: the run waits, with the card of that state and Cancel, and writes nothing.
+        model.set(.off)
+        await runtime.library.select(waiting)
+        try await until("summary-off-note") { UIRunCheckRules.shows(nodes(), S.summaryWrite()) }
+        try require(pressAccessibilityElement(w, label: S.summaryWrite()), "summary-off-write")
+        try await until("summary-off-card") {
+            let all = nodes()
+            return [S.summaryAppleOff(), S.summaryAppleOpenSettings(), S.summaryCancel()].allSatisfy { UIRunCheckRules.shows(all, $0) }
+        }
+        try await images(w, "summary-off")
+        try require(pressAccessibilityElement(w, label: S.summaryCancel()), "summary-off-cancel")
+        try await until("summary-off-cancelled") { runtime.summaries.running[waiting] == nil && !UIRunCheckRules.shows(nodes(), S.summaryAppleOff()) }
+        model.set(.ready)
+        try require(await runtime.recording.store.summary(waiting) == .file(SummaryFile()), "summary-off-nothing")
+    }
+    /// The window drawn in light and in dark, then in the system's appearance again.
+    private func images(_ w: NSWindow, _ name: String) async throws {
+        for (scheme, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            NSApp.appearance = NSAppearance(named: appearance)
+            await frame(w); await frame(w)
+            try windowImage(w).write(to: report.appending(path: "\(name)-\(scheme).png"))
+        }
+        NSApp.appearance = nil
     }
 
     // MARK: Search

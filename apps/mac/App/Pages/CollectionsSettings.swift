@@ -1,12 +1,13 @@
-// Settings' Collections (docs/specs/collections.md R1, R2): each collection's name with Rename and Delete collection, and its
-// rules with Add rule, Remove rule and Save rules; and Add collection. The Mac has no people yet, so Add rule adds a Title
-// contains rule, and no summary yet, so a collection names no template here.
+// Settings' Collections (docs/specs/collections.md R1, R2, R4): each collection's name with Rename and Delete collection, the
+// summary template its notes start at, and its rules with Add rule, Remove rule and Save rules; and Add collection. The Mac
+// has no people yet, so Add rule adds a Title contains rule.
 
 import DeliaCore
 import SwiftUI
 
 struct CollectionsSection: View {
     let collections: NoteCollections
+    let templates: NoteTemplates
     /// The name typed for a new collection.
     @State private var name = ""
     var body: some View {
@@ -16,7 +17,7 @@ struct CollectionsSection: View {
             case .newer?: Text(S.collectionsErrorNewer()).font(.caption)
             case .collections?:
                 if collections.list.isEmpty { Text(S.settingsCollectionsNone()).foregroundStyle(.secondary) }
-                ForEach(collections.list) { CollectionEditor(collections: collections, saved: $0) }
+                ForEach(collections.list) { CollectionEditor(collections: collections, templates: templates, saved: $0) }
                 HStack {
                     TextField(S.settingsCollectionsName(), text: $name, prompt: Text(S.settingsCollectionsName()))
                         .textFieldStyle(.roundedBorder).labelsHidden().onSubmit(add)
@@ -41,6 +42,7 @@ struct CollectionsSection: View {
 /// runs, the rules it took cannot change (R1, R5).
 private struct CollectionEditor: View {
     let collections: NoteCollections
+    let templates: NoteTemplates
     let saved: NoteCollection
     @State private var name: String?
     @State private var rules: [CollectionRule]?
@@ -54,6 +56,12 @@ private struct CollectionEditor: View {
                 Button(S.settingsCollectionsRename(), action: rename).disabled((name ?? saved.name) == saved.name).fixedSize()
                 Button(S.settingsCollectionsDelete(), systemImage: "trash") { collections.change(.delete(id: saved.id)) }
                     .labelStyle(.iconOnly).buttonStyle(.borderless).help(S.settingsCollectionsDelete())
+            }
+            // R4: the template its notes' Summary starts at; one deleted since shows as the default, as a note's picker takes it.
+            Picker(S.settingsCollectionsTemplate(), selection: Binding(get: { saved.template.flatMap { id in templates.all.contains { $0.id == id } ? id : nil } },
+                                                                       set: { collections.change(.template(id: saved.id, template: $0)) })) {
+                Text(S.settingsCollectionsTemplateDefault()).tag(String?.none)
+                ForEach(templates.all, id: \.id) { Text($0.name).tag(Optional($0.id)) }
             }
             Text(S.settingsCollectionsRules()).font(.caption).foregroundStyle(.secondary)
             ForEach(shown.indices, id: \.self) { index in

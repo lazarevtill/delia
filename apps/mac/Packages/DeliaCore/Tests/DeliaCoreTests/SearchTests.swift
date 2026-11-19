@@ -39,14 +39,17 @@ private func load() throws -> Fixture { try JSONDecoder().decode(Fixture.self, f
 }
 
 // spec: search R1
-@Test func aNoteIsReadAsTitleMyNotesAndTranscriptWithEachSpeakersName() {
+@Test func aNoteIsReadAsTitleMyNotesSummaryAndTranscriptWithEachSpeakersName() {
     var note = StoredNote(header: NoteHeader(id: "1", title: "Planning", startMs: 0, startLocal: "2026-11-17 09:00"))
     note.body.myNotes = "first\n\nsecond\r\nthird"
     note.body.speakers = [NoteSpeaker(id: "p1", name: "Ana", color: 0, isMe: false)]
     note.body.lines = [NoteLine(id: "a", speaker: "p1", startMs: 0, endMs: 1, text: "We ship."),
                        NoteLine(id: "b", speaker: "p9", startMs: 1, endMs: 2, text: "Who?")]
-    #expect(Search.fields(note) == [SearchLine("title", "Planning"), SearchLine("myNotes", "first"), SearchLine("myNotes", "second"),
-                                    SearchLine("myNotes", "third"), SearchLine("transcript", "Ana: We ship."), SearchLine("transcript", "p9: Who?")])
+    #expect(Search.fields(note, summary: nil) == [SearchLine("title", "Planning"), SearchLine("myNotes", "first"), SearchLine("myNotes", "second"),
+                                                  SearchLine("myNotes", "third"), SearchLine("transcript", "Ana: We ship."), SearchLine("transcript", "p9: Who?")])
+    #expect(Search.fields(note, summary: "## Points\n\n- [x] Ship (0:00)").filter { $0.field == "summary" }
+            == [SearchLine("summary", "## Points"), SearchLine("summary", "- [x] Ship (0:00)")])
+    #expect(Search.fields(note, summary: "Ship")[4] == SearchLine("summary", "Ship"), "after My notes, before the transcript")
 }
 
 // spec: search R1: characters are Unicode scalars, as Rust's `char`, so a combining accent and each part of a joined emoji

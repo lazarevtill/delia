@@ -40,7 +40,7 @@ struct HighlightsView: View {
         let name = runtime.transcription.transcript.speakers.first { $0.id == line.speaker }?.name ?? line.speaker
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Button(clock) { show(line, all: all) }
+                Button(clock) { showLine(line, of: header.id, shown: all, runtime: runtime) }
                     .buttonStyle(.plain).foregroundStyle(.tint).font(.system(.caption, design: .monospaced))
                     .help(S.notesHighlightShow(clock)).accessibilityLabel(S.notesHighlightShow(clock))
                 Text(name).font(.caption).bold()
@@ -60,10 +60,5 @@ struct HighlightsView: View {
                     .disabled(marks.draft(id, line) == nil).fixedSize() // its words whole; the field takes what is left
             }
         }
-    }
-    /// The line, scrolled to the top of the transcript, and played from while the note's recording is loaded (playback R2).
-    private func show(_ line: NoteLine, all: [NoteLine]) {
-        runtime.viewport.restore(.anchor(lineID: line.id, offset: 0), lines: all)
-        if runtime.player.noteID == header.id, runtime.player.player != nil { runtime.player.playFrom(line.startMs) }
     }
 }

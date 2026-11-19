@@ -12,7 +12,12 @@ public struct SummaryRun: Sendable, Equatable {
     public var style: Style
     /// R22: the time this run shows, `text` being its `m:ss` or `h:mm:ss`; nil for text.
     public var ms: Int64?
-    public init(_ text: String, style: Style = .plain, ms: Int64? = nil) { self.text = text; self.style = style; self.ms = ms }
+    /// R22 Mac: a time that shares its parentheses with other words, which stay text around it; a time alone in them took
+    /// them with it.
+    public var listed: Bool
+    public init(_ text: String, style: Style = .plain, ms: Int64? = nil, listed: Bool = false) {
+        self.text = text; self.style = style; self.ms = ms; self.listed = listed
+    }
 }
 
 /// R16: a list item; `task` is its number among the answer's tasks, from 0, nil for an item with no box.
@@ -28,26 +33,31 @@ public enum SummaryBlock: Sendable, Equatable {
     case list(ordered: Bool, items: [SummaryItem])
 }
 
-/// R16: the blocks of `text`. A tag, a link or an image stays text: nothing in an answer opens or runs by itself.
+/// R16: the blocks of `text`. A tag, a link and an image stay text: nothing in an answer opens or runs by itself.
 public func summaryBlocks(_ text: String) -> [SummaryBlock] {
     var out: [SummaryBlock] = [], paragraph: [String] = [], tasks = 0
+    // A list is gathered here and added once it ends, so a long one costs no more than its lines.
+    var list: (ordered: Bool, items: [SummaryItem])?
+    func endList() { if let ended = list { out.append(.list(ordered: ended.ordered, items: ended.items)); list = nil } }
     func flush() { if !paragraph.isEmpty { out.append(.paragraph(runs(paragraph.joined(separator: " ")))); paragraph = [] } }
     for line in answerLines(text) {
         switch classified(line) {
-        case .blank: flush()
-        case .heading(let level, let words): flush(); out.append(.heading(level: min(level, 3), runs: runs(withoutClosingHashes(words))))
-        case .text(let words): paragraph.append(String(Substring(words)))
+        case .blank: flush() // a list goes on past a blank line
+        case .heading(let level, let words): flush(); endList(); out.append(.heading(level: min(level, 3), runs: runs(withoutClosingHashes(words))))
+        case .text(let words):
+            if paragraph.isEmpty { endList() } // a paragraph after a list ends it
+            paragraph.append(String(Substring(words)))
         case .item(let ordered, let body, let box):
             flush()
             let item = box.map { box in
                 defer { tasks += 1 }
                 return SummaryItem(runs: runs(String(Substring(body))), task: tasks, ticked: line[line.index(after: box)] != " ")
             } ?? SummaryItem(runs: runs(String(Substring(body))))
-            if case .list(ordered, var items) = out.last { items.append(item); out[out.count - 1] = .list(ordered: ordered, items: items) }
-            else { out.append(.list(ordered: ordered, items: [item])) }
+            if list?.ordered != ordered { endList(); list = (ordered, []) }
+            list?.items.append(item)
         }
     }
-    flush()
+    flush(); endList()
     return out
 }
 
@@ -64,17 +74,36 @@ public func ticked(_ text: String, task: Int, checked: Bool) -> String? {
 }
 
 /// R22: `text` split into its plain text and its times, `(m:ss)` or `(h:mm:ss)` as the transcript writes them, each a time
-/// when its seconds, and with hours its minutes, are under 60.
+/// when its seconds, and with hours its minutes, are under 60. A time alone in its parentheses takes them with it.
+/// Mac: in parentheses that hold more than one time, as a list (`(0:01, 0:07)`, `(0:01 and 0:07)`) or a range
+/// (`(0:00–1:12)`), or a time and other words (`(2:30 onward)`), each time is one of its own (`listed`), and the
+/// parentheses and every other word stay text.
 public func timeParts(_ text: String) -> [SummaryRun] {
+    guard text.unicodeScalars.contains("(") else { return [SummaryRun(text)] }
     var parts: [SummaryRun] = [], at = text.startIndex
-    for match in timePattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-        let number = { (group: Int) in Range(match.range(at: group), in: text).map { Int64(text[$0]) } }
-        // Hours of any length, as `clockText` writes them; a time too large for a whole number of ms stays text.
-        guard let whole = Range(match.range, in: text), let minutes = number(2) ?? nil, let seconds = number(3) ?? nil,
-              seconds <= 59, let ms = milliseconds(number(1), minutes, seconds) else { continue }
+    for group in groupPattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+        guard let whole = Range(group.range, in: text) else { continue }
+        let inside = text.unicodeScalars.index(after: whole.lowerBound)..<text.unicodeScalars.index(before: whole.upperBound)
+        let times = clockPattern.matches(in: text, range: NSRange(inside, in: text)).compactMap { match -> (Range<String.Index>, Int64)? in
+            let number = { (g: Int) in Range(match.range(at: g), in: text).map { Int64(text[$0]) } }
+            // Hours of any length, as `clockText` writes them; a time too large for a whole number of ms stays text.
+            guard let range = Range(match.range, in: text), let minutes = number(2) ?? nil, let seconds = number(3) ?? nil,
+                  seconds <= 59, let ms = milliseconds(number(1), minutes, seconds) else { return nil }
+            return (range, ms)
+        }
+        guard !times.isEmpty else { continue }
         if whole.lowerBound > at { parts.append(SummaryRun(scalars(text, at..<whole.lowerBound))) }
-        let clock = text.unicodeScalars.index(after: whole.lowerBound)..<text.unicodeScalars.index(before: whole.upperBound)
-        parts.append(SummaryRun(scalars(text, clock), ms: ms))
+        if times.count == 1, times[0].0 == inside {
+            parts.append(SummaryRun(scalars(text, inside), ms: times[0].1))
+        } else {
+            var from = whole.lowerBound
+            for (range, ms) in times {
+                parts.append(SummaryRun(scalars(text, from..<range.lowerBound)))
+                parts.append(SummaryRun(scalars(text, range), ms: ms, listed: true))
+                from = range.upperBound
+            }
+            parts.append(SummaryRun(scalars(text, from..<whole.upperBound)))
+        }
         at = whole.upperBound
     }
     if at < text.endIndex || parts.isEmpty { parts.append(SummaryRun(scalars(text, at..<text.endIndex))) }
@@ -180,7 +209,10 @@ private let space = #"\t\n\u000B\f\r    -     　﻿"#
 // Constant patterns: they always compile.
 private let runPattern = try! NSRegularExpression(pattern: "`([^`]+)`|\\*\\*([^*]+)\\*\\*|\\*([^*" + space + "][^*]*)\\*"
     + "|(?<![A-Za-z0-9_])_([^_" + space + "][^_]*)_(?![A-Za-z0-9_])")
-private let timePattern = try! NSRegularExpression(pattern: #"\((?:([0-9]+):)?([0-9]{1,3}):([0-9]{2})\)"#)
+// R22: a pair of parentheses with no other inside, and in it a time as the transcript writes it, not part of a longer one.
+private let groupPattern = try! NSRegularExpression(pattern: #"\([^()]*\)"#)
+private let clockPattern = try! NSRegularExpression(pattern: #"(?<![0-9:])(?:([0-9]+):)?([0-9]{1,3}):([0-9]{2})(?![0-9:])"#)
+
 
 /// R22: a time's ms, with its minutes under 60 when it has hours; nil for hours that are no whole number or a time past the
 /// largest whole number of ms.
@@ -191,8 +223,49 @@ private func milliseconds(_ hours: Int64??, _ minutes: Int64, _ seconds: Int64) 
     return a || b ? nil : total
 }
 
-/// R16, R22: the runs of one line, its times split out of every run but code; no run is empty.
+/// R16, R22: the runs of one line, its times split out of every run but code; no run is empty. A code span and a link or an
+/// image are each taken whole, whichever opens first, and neither is searched for times or marks: a code span is code, and a
+/// link, `[text](address)` or `![text](address)`, its text with no bracket and its address's parentheses balanced to any
+/// depth, is text as written. Where each mark's partner is comes from one pass, so no text, however many marks it holds,
+/// costs more than its length.
 private func runs(_ text: String) -> [SummaryRun] {
+    guard text.unicodeScalars.contains(where: { "[`*_(".unicodeScalars.contains($0) }) else { return text.isEmpty ? [] : [SummaryRun(text)] }
+    let line = Array(text.unicodeScalars), count = line.count
+    func part(_ range: Range<Int>) -> String { String(String.UnicodeScalarView(line[range])) }
+    // The next backtick, and the next bracket of either kind, after each place; each opening parenthesis's closing one.
+    var tick = [Int?](repeating: nil, count: count + 1), bracket = tick, closing: [Int: Int] = [:], opened: [Int] = []
+    for i in stride(from: count - 1, through: 0, by: -1) {
+        tick[i] = line[i] == "`" ? i : tick[i + 1]
+        bracket[i] = line[i] == "[" || line[i] == "]" ? i : bracket[i + 1]
+    }
+    for i in 0..<count {
+        if line[i] == "(" { opened.append(i) } else if line[i] == ")", let o = opened.popLast() { closing[o] = i }
+    }
+    var out: [SummaryRun] = [], plain = 0, i = 0
+    while i < count {
+        if line[i] == "`", let close = tick[i + 1] {
+            // A span is a mark, text with no mark, and a mark; with no text between, the second mark may open one.
+            guard close > i + 1 else { i = close; continue }
+            out += marked(part(plain..<i))
+            out.append(SummaryRun(part((i + 1)..<close), style: .code))
+            i = close + 1; plain = i
+        } else if line[i] == "[", let end = bracket[i + 1], line[end] == "]", end + 1 < count, line[end + 1] == "(", let last = closing[end + 1] {
+            out += marked(part(plain..<i))
+            out.append(SummaryRun(part(i..<(last + 1))))
+            i = last + 1; plain = i
+        } else {
+            i += 1
+        }
+    }
+    out += marked(part(plain..<count))
+    // The text beside a link is one run with it, as it was written.
+    return out.reduce(into: []) { joined, run in
+        if let last = joined.last, last.style == .plain, last.ms == nil, run.style == .plain, run.ms == nil { joined[joined.count - 1].text += run.text }
+        else { joined.append(run) }
+    }
+}
+/// R16, R22: the runs of text with no link: bold, emphasis and code, and the times of every run but code.
+private func marked(_ text: String) -> [SummaryRun] {
     var out: [SummaryRun] = [], at = text.startIndex
     func push(_ part: String, _ style: SummaryRun.Style) {
         let pieces = style == .code ? [SummaryRun(part)] : timeParts(part)

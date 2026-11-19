@@ -50,11 +50,12 @@ public enum Search {
     /// R1: the query's words, split at white space, as `fold` gives them.
     public static func words(_ query: String) -> [String] { query.split(whereSeparator: \.isWhitespace).map { fold(String($0)) } }
 
-    /// R1: the lines a search reads: the title, the lines of My notes, and the transcript lines read as
-    /// `<speaker's name>: <text>`. The Mac has no summary yet.
-    public static func fields(_ note: StoredNote) -> [SearchLine] {
+    /// R1: the lines a search reads: the title, the lines of My notes, of the note's saved `summary`, and the transcript lines
+    /// read as `<speaker's name>: <text>`.
+    public static func fields(_ note: StoredNote, summary: String?) -> [SearchLine] {
         var lines = [SearchLine("title", note.header.title)]
         lines += note.body.myNotes.split(whereSeparator: \.isNewline).map { SearchLine("myNotes", String($0)) }
+        lines += (summary ?? "").split(whereSeparator: \.isNewline).map { SearchLine("summary", String($0)) }
         let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         lines += note.body.lines.map { SearchLine("transcript", "\(names[$0.speaker] ?? $0.speaker): \($0.text)") }
         return lines

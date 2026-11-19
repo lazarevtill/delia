@@ -48,6 +48,8 @@ import Observation
         // Returning to a note: restore its kept anchor once the rows exist.
         if let kept = anchors[id] { restore(followAction(wasAtBottom: false, anchor: kept, lines: lines), lines: lines) }
     }
+    /// Note `id` opens with `line` at the top of the transcript, as if the reader had left it there (summary R22).
+    func keep(_ id: String, at line: NoteLine) { anchors[id] = ViewportAnchor(timeMs: line.startMs, offset: 0) }
     /// The window is closing: the geometry its views still report while they are torn down is not the reader's place,
     /// so nothing is kept from it until the next open. The kept anchors stay.
     func close() {

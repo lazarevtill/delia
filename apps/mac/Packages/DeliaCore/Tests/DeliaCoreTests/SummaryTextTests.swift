@@ -126,3 +126,98 @@ private struct MailtoFixture: Decodable {
     ])])
     #expect(summaryBlocks("2 * 3 * 4") == [.paragraph([SummaryRun("2 * 3 * 4")])])
 }
+
+// Mac: the times one pair of parentheses holds, as a list or a range, or beside other words, are each a time of their own,
+// with the same line as a single time; the parentheses and every other word stay text.
+// spec: summary R22
+@Test func eachTimeInOnePairOfParenthesesIsATime() {
+    func t(_ clock: String, _ ms: Int64) -> SummaryRun { SummaryRun(clock, ms: ms, listed: true) }
+    #expect(timeParts("Agreed (0:01, 0:07).") == [SummaryRun("Agreed "), SummaryRun("("), t("0:01", 1000), SummaryRun(", "), t("0:07", 7000),
+                                                 SummaryRun(")"), SummaryRun(".")])
+    #expect(timeParts("(0:01 and 0:07)") == [SummaryRun("("), t("0:01", 1000), SummaryRun(" and "), t("0:07", 7000), SummaryRun(")")])
+    #expect(timeParts("(0:00–1:12)") == [SummaryRun("("), t("0:00", 0), SummaryRun("–"), t("1:12", 72000), SummaryRun(")")])
+    #expect(timeParts("(0:05, 1:00-1:30 и 2:00)").filter { $0.ms != nil }.map(\.ms) == [5000, 60000, 90000, 120000], "a mix, in Russian")
+    #expect(timeParts("(1:02:05 — 1:03:00)").filter { $0.ms != nil }.map(\.ms) == [3_725_000, 3_780_000], "hours")
+    #expect(timeParts("(2:30 onward)") == [SummaryRun("("), t("2:30", 150_000), SummaryRun(" onward)")])
+    #expect(timeParts("(0:01, 1:75)").filter { $0.ms != nil }.map(\.text) == ["0:01"], "a time past 59 seconds stays text")
+    #expect(timeParts("(1:15)") == [SummaryRun("1:15", ms: 75000)], "a time alone takes its parentheses, as before")
+    // In a link the list stays text, as the link does.
+    #expect(summaryBlocks("See [notes](https://example.com/(0:01, 0:07)) now") == [.paragraph([SummaryRun("See [notes](https://example.com/(0:01, 0:07)) now")])])
+}
+
+// A link or an image is text as written: never searched for a time or a mark.
+// spec: summary R16 R22
+@Test func aLinkOrAnImageIsTextNeverATime() {
+    #expect(summaryBlocks("[plan](https://example.com/(0:42))") == [.paragraph([SummaryRun("[plan](https://example.com/(0:42))")])])
+    #expect(summaryBlocks("- [ ] Read ![chart](https://example.com/(1:15)/**x**.png) (0:05)")
+            == [.list(ordered: false, items: [SummaryItem(runs: [SummaryRun("Read ![chart](https://example.com/(1:15)/**x**.png) "), SummaryRun("0:05", ms: 5000)],
+                                                          task: 0, ticked: false)])])
+}
+
+// A list as long as an answer can be is read in time that grows with its lines, never with their square: the work of the
+// thread that reads it, which other tests running beside it do not lengthen.
+// spec: summary R16
+@Test func aHundredThousandItemListIsReadAtOnce() {
+    func cpu() -> Double { var t = timespec(); clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return Double(t.tv_sec) + Double(t.tv_nsec) / 1e9 }
+    let text = String(repeating: "- a\n", count: 100_000)
+    let start = cpu()
+    let blocks = summaryBlocks(text)
+    let took = cpu() - start
+    guard case .list(_, let items)? = blocks.first else { Issue.record("no list"); return }
+    #expect(blocks.count == 1 && items.count == 100_000)
+    #expect(took < 0.5, "\(took) s of work") // about 0.16 s on the owner's Mac; a square would take minutes
+}
+
+// A link's or an image's address is taken whole, its parentheses nested to any depth, and nothing in it is a time.
+// spec: summary R16 R22
+@Test func aNestedLinkAddressIsTextAndHoldsNoTime() {
+    #expect(summaryBlocks("[plan](https://example.com/a(b(0:42)))") == [.paragraph([SummaryRun("[plan](https://example.com/a(b(0:42)))")])])
+    #expect(summaryBlocks("![c](x(y(z(1:15)))) then (0:05)")
+            == [.paragraph([SummaryRun("![c](x(y(z(1:15)))) then "), SummaryRun("0:05", ms: 5000)])])
+}
+
+// A code span is taken first and whole: no link and no time in it.
+// spec: summary R16 R22
+@Test func aCodeSpanIsTakenWholeBeforeLinksAndTimes() {
+    #expect(summaryBlocks("`See [plan](https://example.com) (0:42)`") == [.paragraph([SummaryRun("See [plan](https://example.com) (0:42)", style: .code)])])
+    #expect(summaryBlocks("Run `a(0:01)` then (0:02)") == [.paragraph([SummaryRun("Run "), SummaryRun("a(0:01)", style: .code), SummaryRun(" then "),
+                                                                       SummaryRun("0:02", ms: 2000)])])
+}
+
+// A code span and a link are each taken whole in the order they open: a link or an image opened first holds its code, its
+// times and its address as text as written, and a code span opened first holds its link.
+// spec: summary R16 R22
+@Test func whicheverOpensFirstOfACodeSpanAndALinkHoldsTheOther() {
+    let link = "[see `code`](https://example.com/(0:42))"
+    #expect(summaryBlocks(link) == [.paragraph([SummaryRun(link)])])
+    #expect(summaryBlocks("![a `chart` at (0:42)](https://example.com/c.png) then (0:05)")
+            == [.paragraph([SummaryRun("![a `chart` at (0:42)](https://example.com/c.png) then "), SummaryRun("0:05", ms: 5000)])])
+    #expect(summaryBlocks("`[see](https://example.com/(0:42))` and [x `y`](z)")
+            == [.paragraph([SummaryRun("[see](https://example.com/(0:42))", style: .code), SummaryRun(" and [x `y`](z)")])])
+}
+
+// Brackets and backticks that never close are read in one pass, mixed as they may be.
+// spec: summary R16 R22
+@Test func manyUnclosedBracketsAndBackticksAreReadAtOnce() {
+    func cpu() -> Double { var t = timespec(); clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return Double(t.tv_sec) + Double(t.tv_nsec) / 1e9 }
+    let text = String(repeating: "[a `b ", count: 8_000) + "(0:01)"
+    let start = cpu()
+    let blocks = summaryBlocks(text)
+    let took = cpu() - start
+    guard case .paragraph(let runs)? = blocks.first else { Issue.record("no paragraph"); return }
+    #expect(runs.last == SummaryRun("0:01", ms: 1000) && runs.filter { $0.style == .code }.count == 4_000)
+    #expect(took < 0.25, "\(took) s of work")
+}
+
+// Brackets that never close are read in one pass: 16,000 of them before a time, in a small part of a second of the thread's
+// own work.
+// spec: summary R16 R22
+@Test func sixteenThousandOpenBracketsAreReadAtOnce() {
+    func cpu() -> Double { var t = timespec(); clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return Double(t.tv_sec) + Double(t.tv_nsec) / 1e9 }
+    let text = String(repeating: "[", count: 16_000) + "(0:01)"
+    let start = cpu()
+    let blocks = summaryBlocks(text)
+    let took = cpu() - start
+    #expect(blocks == [.paragraph([SummaryRun(String(repeating: "[", count: 16_000)), SummaryRun("0:01", ms: 1000)])])
+    #expect(took < 0.25, "\(took) s of work")
+}

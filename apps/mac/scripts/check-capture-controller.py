@@ -60,6 +60,9 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'apps/mac/App/NoteTemplates.swift', 'apps/mac/App/Pages/SummarySettings.swift', 'apps/mac/App/Pages/TemplateSettings.swift',
                      'apps/mac/AppTests/SummaryRunnerTests.swift', 'apps/mac/AppTests/SummaryEnginesTests.swift', 'apps/mac/AppTests/TemplatesTests.swift',
                      'apps/mac/AppTests/AppleModelLongCallTests.swift', 'apps/mac/AppTests/SummarySettingsTests.swift',
+                     # The summary on the note page.
+                     'apps/mac/App/NoteSummary.swift', 'apps/mac/App/Pages/SummaryView.swift', 'apps/mac/App/Pages/SummaryText.swift',
+                     'apps/mac/AppTests/SummaryViewTests.swift',
                      'apps/mac/AppTests/ControllerHardwareTests.swift']:
         shutil.copyfile(repo / relative, tests / Path(relative).name)
     # The tests read these from the package root, as they read them from the checkout.

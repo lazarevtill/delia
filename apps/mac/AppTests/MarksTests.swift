@@ -109,7 +109,7 @@ import Testing
     try Data("{\"version\": 1, \"marks\": 3}".utf8).write(to: file)
     try FileManager.default.createDirectory(at: URL(filePath: file.path + ".bad/full"), withIntermediateDirectories: true)
     await marks.open(id)
-    guard case .ready(let saved) = await prepareExport(note, saver: runtime.saver, store: runtime.recording.store) else { Issue.record("not ready"); return }
+    guard case .ready(let saved, _) = await prepareExport(note, saver: runtime.saver, store: runtime.recording.store) else { Issue.record("not ready"); return }
     let exported = await marks.exported(id)
     #expect(exported.isEmpty && marks.notice(id) == S.marksUnreadable())
     let target = try tempDir().root.appending(path: "out.md")

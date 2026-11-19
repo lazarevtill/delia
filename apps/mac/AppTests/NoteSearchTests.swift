@@ -178,7 +178,7 @@ private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars:
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let (store, library) = try await library(dir, [("Ship one", "2026-11-16 09:00", ""), ("Ship two", "2026-11-16 10:00", ""),
                                                    ("Ship three", "2026-11-16 11:00", "")])
-    let one = Search.Text(Search.fields(try store.read("1"))).bytes
+    let one = Search.Text(Search.fields(try store.read("1"), summary: nil)).bytes
     let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 600_000, snippetChars: 160, queryMaxChars: 200, cacheBytes: one * 2),
                             read: { try store.read($0) })
     search.query = "ship"; await search.run()
@@ -218,4 +218,33 @@ private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars:
     search.resume()
     for _ in 0..<200 where search.matches != ["1", "2"] { try await Task.sleep(for: .milliseconds(5)) }
     #expect(search.matches == ["1", "2"])
+}
+
+// spec: search R1: a word of the saved summary finds the note, with the summary's line as its snippet
+@MainActor @Test(.timeLimit(.minutes(1))) func aWordOfTheSummaryFindsTheNote() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, [("Release planning", "2026-11-16 09:00", ""), ("Design review", "2026-11-17 10:00", "")])
+    let answer = SummaryAnswer(text: "## Points\n\n- [ ] Book the venue (0:00)", template: "general", preset: "apple", model: "", createdMs: 1)
+    _ = try await store.saveAnswer("2", slot: .summary, answer: answer, readWith: try await store.load("2"), edits: 0, gate: EditGate())
+    let search = NoteSearch(library: library, limits: limits, read: { try store.read($0) }, summary: { store.readSummary($0) })
+    search.query = "venue"; await search.run()
+    #expect(search.matches == ["2"] && search.snippets["2"] == "- [ ] Book the venue (0:00)")
+}
+
+// spec: search R1 R2: a summary saved after a search drops the note's kept text and runs the search again, which finds it; a
+// summary file that cannot be read finds nothing and is left where it is
+@MainActor @Test(.timeLimit(.minutes(1))) func aSummarySavedAfterASearchIsFoundAndAnUnreadableOneIsLeftAlone() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(reply: { _, _ in .success("Book the venue.") })
+    let runtime = try summaryRuntime(dir, model: model), search = runtime.search, store = runtime.recording.store
+    let id = try await readySummaryNote(runtime), other = try await readySummaryNote(runtime)
+    let bad = try store.folder(other).appending(path: "summary.json"), garbage = Data("{\"version\": 1, \"summary\": \"venue\"".utf8)
+    try garbage.write(to: bad)
+    await runtime.library.reload()
+    search.query = "venue"; await search.run()
+    #expect(search.matches == [] && search.cachedBytes > 0)
+    runtime.summaries.write(id, template: "general")
+    try await waitUntil { search.matches == [id] }
+    #expect(search.snippets[id] == "Book the venue.")
+    #expect(try Data(contentsOf: bad) == garbage && !FileManager.default.fileExists(atPath: bad.path + ".bad"))
 }

@@ -66,6 +66,12 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let engines: SummaryEngines
     let templates: NoteTemplates
     let summaries: SummaryRunner
+    /// The note page's summary file; a check launch opens no link and leaves the pasteboard alone.
+    private(set) lazy var noteSummary: NoteSummary = {
+        let summary = NoteSummary(store: recording.store)
+        if synthetic { summary.copy = { _ in }; summary.openLink = { _ in } }
+        return summary
+    }()
     /// The UI check's runtime (`-DeliaUICheck`, docs/platforms/mac.md): no setup steps until the check fails one, and no
     /// permission probes or requests, login registration, island bridges or global hot key; the check drives the app itself.
     let synthetic: Bool
@@ -158,7 +164,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let notesConfig: NotesConfig
             do { notesConfig = try bundled("notes") } catch { throw StartupFailure.checkConfiguration }
             guard notesConfig.search.valid else { throw StartupFailure.checkConfiguration }
-            let search = NoteSearch(library: library, limits: notesConfig.search, read: { try store.read($0) })
+            let search = NoteSearch(library: library, limits: notesConfig.search, read: { try store.read($0) }, summary: { store.readSummary($0) })
             let timings: AppTimings = try bundled("mac-capture-checks")
             let saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
             let webhookConfig: WebhookConfig
@@ -181,7 +187,12 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             // A check launch writes with a stand-in model, keeps keys in memory and sends nothing: the UI check answers its
             // sends itself.
             let checkLaunch = candidate != nil || synthetic
-            let textModel: any TextModel = checkLaunch ? FakeTextModel() : AppleTextModel(limits: summaryMac.apple)
+            let followUps = summaryConfig.prompt.followUps.map { ($0.id, $0.instructions) }, checkSystem = summaryConfig.check.system
+            let textModel: any TextModel = checkLaunch
+                ? FakeTextModel(reply: { system, _ in
+                    .success(checkLaunchAnswer(system == checkSystem ? "check" : followUps.first { system.hasSuffix($0.1) }?.0 ?? "summary"))
+                })
+                : AppleTextModel(limits: summaryMac.apple)
             let userAgent = net.userAgent
             let send: EngineSend
             if checkLaunch { send = { _, _, _, _, _ in .failure(.network) } }
@@ -193,6 +204,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                                           prompt: summaryConfig.prompt, settings: appSettings, work: settingsWork)
             templates.load()
             let summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, config: summaryConfig, mac: summaryMac)
+            search.follow { summaries.saved }
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                          island: island, collections: collections)
             // A check launch opens no real audio device unless it opts in (docs/development/hardware-tests.md).
@@ -458,4 +470,15 @@ private struct TrayLabel: View {
 private func trayImage(_ name: String) -> NSImage {
     guard let image = NSImage(named: name) else { preconditionFailure("tray resource missing") }
     image.size = NSSize(width: 18, height: 18); image.isTemplate = true; return image
+}
+
+/// A check launch's stand-in answers (docs/platforms/mac.md, The UI check): Check's one word, and a summary, a task list and
+/// an email of two sentences each, with tasks and transcript times where the note page shows them.
+private func checkLaunchAnswer(_ kind: String) -> String {
+    switch kind {
+    case "check": "OK"
+    case "actions": "Two tasks came up. Both are due this week.\n\n- [ ] Book the venue (0:01)\n- [ ] Send the draft (0:02)"
+    case "email": "Subject: Next steps\n\nThanks for today. We ship on Friday."
+    default: "We ship on Friday. Anna books the venue.\n\n## Action items\n\n- [ ] Book the venue (0:01)\n- [x] Send the draft (0:00)"
+    }
 }
