@@ -62,6 +62,13 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
         runs[id]?.cancel()
         runs[id] = nil; tokens[id] = nil; running[id] = nil; taken[id] = nil
     }
+    /// Note R17: a note gone to the Trash: its run stops, also one saving its answer, whose end then changes nothing, and
+    /// nothing of it stays.
+    func forget(_ id: String) {
+        runs[id]?.cancel()
+        runs[id] = nil; tokens[id] = nil; running[id] = nil; taken[id] = nil
+        problems[id] = nil; writers[id] = nil; saved[id] = nil; written[id] = nil
+    }
     /// R18: the `task`-th task of the answer in `slot` ticked or not, only while that answer is the one written at
     /// `createdMs`; the page shows a refusal beside that answer.
     func tick(_ id: String, slot: SummarySlot, createdMs: Int64, task: Int, checked: Bool) async -> SummaryProblem? {
@@ -90,14 +97,14 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
             let problem = await self.run(id, job, snapshot, instructions, edits: edits, token)
             guard self.tokens[id] == token else { return } // cancelled: the next run is not this one's
             self.runs[id] = nil; self.tokens[id] = nil; self.running[id] = nil; self.taken[id] = nil
-            if let problem { self.failed(id, problem, by: snapshot.writer) }
+            if let problem { self.failed(id, problem, by: snapshot.writer) } else { self.engines.noted(nil, by: snapshot.writer.engine) }
             let took = ContinuousClock.now - begun
             appLog.info("summary-run-ms \(took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000, privacy: .public)")
         }
         return nil
     }
     private func failed(_ id: String, _ problem: SummaryProblem, by writer: RunWriter) {
-        problems[id] = problem; writers[id] = writer
+        problems[id] = problem; writers[id] = writer; engines.noted(problem, by: writer.engine)
         appLog.error("summary-failed \(problem.code, privacy: .public)")
     }
 
@@ -142,6 +149,7 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
         catch SummaryStoreError.changed { return .changed }
         catch SummaryStoreError.newer { return .newer }
         catch { return (try? await store.load(id)) == nil ? .gone : .notSaved }
+        guard tokens[id] == token else { return nil } // its note went to the Trash while it saved
         saved[id, default: 0] += 1; written[id] = WrittenAnswer(run: token, createdMs: answer.createdMs)
         return nil
     }

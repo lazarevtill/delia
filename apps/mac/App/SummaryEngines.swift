@@ -60,6 +60,9 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     private(set) var message = ""
     /// What Save, Save key, Remove key or Check last ran into; nil otherwise.
     private(set) var problem: SummaryProblem?
+    /// The engine whose latest Test or run went wrong on its address or AI, so Settings opens Advanced around them; nil
+    /// once one of its Tests or runs works.
+    private(set) var addressFailed: String?
     /// The engine's own message with that failure, shown under it in Settings only.
     private(set) var detail: String?
     /// Test's answer: the engine's one word, which the page never shows; it says the engine is working.
@@ -178,7 +181,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         let key: String?
         switch await self.key(for: snapshot) { case .success(let found): key = found; case .failure(let problem): failed(problem, id); return }
         switch await ask(EngineRequest(system: config.check.system, user: config.check.user), snapshot, key: key, config: config, limits: limits, send: send) {
-        case .success(let word): answer = word
+        case .success(let word): answer = word; noted(nil, by: id)
         case .failure(let problem): failed(problem, id)
         }
     }
@@ -244,8 +247,12 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         case .noKey: S.summaryErrorNoKeySettingsMac(name)
         default: problem.words(name, onThisMac: view(id).onThisMac).text
         }
-        self.problem = problem
+        self.problem = problem; noted(problem, by: id)
         if case .engine(_, let said) = problem { detail = said }
+    }
+    /// A Test's or a run's end by engine `id`: what went wrong, or nil when it worked.
+    func noted(_ problem: SummaryProblem?, by id: String) {
+        if problem?.aboutAddress == true { addressFailed = id } else if addressFailed == id { addressFailed = nil }
     }
     private func turn() async {
         if !busy { busy = true; return }

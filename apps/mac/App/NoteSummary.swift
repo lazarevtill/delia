@@ -24,11 +24,18 @@ import Observation
     }
     /// Opens a link Delia made itself or keeps in its config: a mail draft, Apple Intelligence's settings or a key page.
     @ObservationIgnored var openLink: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// A check launch's page, whichever check it runs (`isCheckLaunch`): it opens no link and leaves the pasteboard alone.
+    let holdsOutside: Bool
     /// The follow-up asked for on each note's page, brought into view once the answer its run saved is read (R15).
     var revealing: [String: PendingReveal] = [:]
     @ObservationIgnored private var generation = 0
 
-    init(store: NoteStore) { reader = { try await store.summary($0) } }
+    /// `launch` is the launch's arguments, which say whether it is a check launch.
+    init(store: NoteStore, launch: [String]) {
+        reader = { try await store.summary($0) }
+        holdsOutside = isCheckLaunch(launch)
+        if holdsOutside { copy = { _ in }; openLink = { _ in } }
+    }
 
     /// Reads note `id`'s summary file; a read started before it, or for another note, is dropped when it answers. A file
     /// that can be neither read nor set aside reads as no summary, and a run then says why.

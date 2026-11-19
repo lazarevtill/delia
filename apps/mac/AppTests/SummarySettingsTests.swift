@@ -131,7 +131,7 @@ import Testing
         pick(runtime, "openai")
         try await waitUntil { engines.chosen.id == "openai" && shows(window, S.summaryKeyGetMac()) }
         try await idle(runtime)
-        #expect(field(window, S.summaryBaseUrlMac()) == nil, "closed again for ChatGPT, as it was never saved open")
+        #expect(field(window, S.summaryBaseUrlMac()) == "https://api.openai.com/v1", "open again: ChatGPT's latest Test failed on its AI")
     }
 
     // spec: summary R13: Test says what it sends, shows that it runs, and says the engine is working, never its word; why not
@@ -243,6 +243,30 @@ import Testing
         #expect(runtime.appSettings.value.summaryEngines["ollama"]?.model == "llama3")
         engine.release()
         try await waitUntil { engines.answer == "OK" }
+    }
+
+    // spec: summary R12 R14: when the chosen engine's latest run failed on its address or AI, as a note's card says before its
+    // Open Settings, Settings shows Advanced open around them; once a run with it works, Advanced starts closed again
+    @Test(.timeLimit(.minutes(1))) func aRunThatFailedOnTheAddressOpensAdvancedInSettings() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let works = Shared(false)
+        let engine = FakeEngine { _ in works.value ? (200, "Summary.") : (404, "no such model") }
+        let runtime = try summaryRuntime(dir, engine: engine), engines = runtime.engines
+        #expect(await engines.saveKey("openai", "sk-typed", base: "https://api.openai.com/v1", model: "gpt-typo"))
+        #expect(await engines.choose("openai"))
+        let id = try await readySummaryNote(runtime)
+        runtime.summaries.write(id, template: "general"); await runtime.summaries.runs[id]?.value
+        #expect(runtime.summaries.problems[id] == .engine(.notFound, detail: "no such model"))
+        let window = try await showSettings(runtime)
+        try await idle(runtime)
+        #expect(field(window, S.summaryModelMac()) == "gpt-typo", "opened by itself, around what needs fixing")
+        window.close()
+        works.value = true
+        runtime.summaries.write(id, template: "general"); await runtime.summaries.runs[id]?.value
+        #expect(runtime.summaries.problems[id] == nil)
+        let again = try await showSettings(runtime); defer { again.close() }
+        try await idle(runtime)
+        #expect(field(again, S.summaryModelMac()) == nil, "closed for ChatGPT once it works")
     }
 
     // spec: summary R13 webhook R3 setup R14: in the whole Settings, VoiceOver hears each Test by what it tests, and
