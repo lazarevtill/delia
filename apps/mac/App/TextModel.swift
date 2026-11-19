@@ -32,6 +32,8 @@ struct SummaryMacConfig: Decodable, Sendable {
     let apple: Apple
     let mergeRounds: Int
     let labels: Labels
+    /// The page where a person gets a key, by engine: Claude's and ChatGPT's, opened only on a click (summary R12).
+    let keyPages: [String: String]
 }
 
 /// Whether a model on this Mac can write now: `off` and `downloading` keep a run waiting, `unsupportedMac` fails it.

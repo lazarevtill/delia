@@ -18,6 +18,8 @@ struct EngineView: Equatable {
     let id, base, model, endpoint: String
     let host: String?
     let needsKey, keySaved, onDevice: Bool
+    /// An AI server the user runs: not Apple's model, and not a service a person signs up to, which needs a key.
+    var ownServer: Bool { !onDevice && !needsKey }
 }
 
 /// The engine a run takes at the click (ruling 11): Apple's model, or a server with its base taken again by R7.
@@ -44,6 +46,8 @@ enum EngineSnapshot: Sendable {
     nonisolated static let apple = "apple"
     /// What Save, Save key, Remove key or Check last ran into, in Delia's own words; empty otherwise.
     private(set) var message = ""
+    /// What Save, Save key, Remove key or Check last ran into; nil otherwise.
+    private(set) var problem: SummaryProblem?
     /// The engine's own message with that failure, shown under it in Settings only.
     private(set) var detail: String?
     /// Check's answer: the engine's one word.
@@ -59,8 +63,8 @@ enum EngineSnapshot: Sendable {
     let model: any TextModel
     let config: SummaryConfig
     let limits: EngineLimits
-    /// Apple Intelligence's pane in System Settings (`summary-mac.json`).
-    let appleSettingsURL: String
+    /// Apple Intelligence's pane in System Settings, and the page where a person gets a key, by engine (`summary-mac.json`).
+    let appleSettingsURL: String, keyPages: [String: String]
     private let settings: AppSettings
     /// Where a save Check makes runs, so Quit waits for it.
     private let work: SettingsWork
@@ -69,8 +73,9 @@ enum EngineSnapshot: Sendable {
 
     /// `keys` opens an engine's Keychain service by its id, once.
     init(settings: AppSettings, config: SummaryConfig, model: any TextModel, limits: EngineLimits, appleSettingsURL: String,
-         work: SettingsWork, keys: @escaping (String) -> WebhookKeys, send: @escaping EngineSend) {
+         keyPages: [String: String], work: SettingsWork, keys: @escaping (String) -> WebhookKeys, send: @escaping EngineSend) {
         self.settings = settings; self.config = config; self.model = model; self.limits = limits; self.appleSettingsURL = appleSettingsURL
+        self.keyPages = keyPages
         self.work = work; makeKeys = keys; self.send = send
     }
 
@@ -123,7 +128,7 @@ enum EngineSnapshot: Sendable {
         await turn(); defer { done() }
         clear()
         guard await edit(id, base: base, model: model) else { return false }
-        guard let host = view(id).host else { message = SummaryProblem.url(.invalid).words.text; return false }
+        guard let host = view(id).host else { failed(.url(.invalid)); return false }
         do { try await keychain(id) { try saveSummaryKey($0, typed, host: host) } }
         catch {
             if case WebhookKeys.Failure.lost = error { keyHosts[id] = nil } // the delete went through
@@ -216,11 +221,11 @@ enum EngineSnapshot: Sendable {
         guard preset(id) != nil, let host = try? await keychain(id, { try $0.read()?.host }) else { keyHosts[id] = nil; return }
         keyHosts[id] = host
     }
-    private func clear() { message = ""; detail = nil; answer = nil }
+    private func clear() { message = ""; problem = nil; detail = nil; answer = nil }
     /// A refusal in plain words, with the engine's own message when it gave one; the log gets its code alone.
     private func failed(_ problem: SummaryProblem) {
         appLog.error("summary-check-failed \(problem.code, privacy: .public)")
-        message = problem.words.text
+        message = problem.words.text; self.problem = problem
         if case .engine(_, let said) = problem { detail = said }
     }
     private func turn() async {
@@ -273,6 +278,9 @@ func engineName(_ id: String) -> String {
     case "llamacpp": S.summaryEngineLlamacpp()
     case "ollama": S.summaryEngineOllama()
     case "lmstudio": S.summaryEngineLmstudio()
-    default: S.summaryEngineCustom()
+    default: S.summaryEngineCustomMac()
     }
 }
+/// Where an engine's requests go, as a person knows it: a service by its name, a server the user runs by its address's host,
+/// or by its name while it has none (summary R12, R16).
+func engineTarget(_ engine: EngineView) -> String { engine.needsKey ? engineName(engine.id) : engine.host ?? engineName(engine.id) }

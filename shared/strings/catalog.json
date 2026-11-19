@@ -2521,6 +2521,14 @@
         "mac"
       ]
     },
+    "summary.settings.detail-named-mac": {
+      "en": "Delia sends a note's title, your notes and its transcript to {0} only when you click Write summary.",
+      "ru": "Delia отправляет заголовок заметки, ваши заметки и расшифровку в {0}, только когда вы нажимаете «Написать итоги».",
+      "es": "Delia envía el título de una nota, tus notas y su transcripción a {0} solo cuando haces clic en Escribir resumen.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.settings.detail": {
       "en": "Delia sends a note's title, people, agenda, your notes and its transcript only to the engine you choose, and only when you click.",
       "ru": "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку только выбранному сервису и только по нажатию.",
@@ -2604,7 +2612,22 @@
       "ru": "Другой сервер, совместимый с OpenAI",
       "es": "Otro servidor compatible con OpenAI",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.engine.section-own-mac": {
+      "en": "Your own AI server",
+      "ru": "Свой сервер ИИ",
+      "es": "Tu propio servidor de IA",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.engine.custom-mac": {
+      "en": "Another server",
+      "ru": "Другой сервер",
+      "es": "Otro servidor",
+      "platforms": [
         "mac"
       ]
     },
@@ -2613,7 +2636,22 @@
       "ru": "Адрес",
       "es": "Dirección",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.advanced-mac": {
+      "en": "Advanced",
+      "ru": "Дополнительно",
+      "es": "Avanzado",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.base-url-mac": {
+      "en": "Server address",
+      "ru": "Адрес сервера",
+      "es": "Dirección del servidor",
+      "platforms": [
         "mac"
       ]
     },
@@ -2643,12 +2681,51 @@
         "mac"
       ]
     },
+    "summary.key.prompt-mac": {
+      "en": "Paste your key here",
+      "ru": "Вставьте ключ сюда",
+      "es": "Pega tu clave aquí",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.key.prompt-saved-mac": {
+      "en": "Key saved; paste a new one to replace it",
+      "ru": "Ключ сохранён; вставьте новый, чтобы заменить",
+      "es": "Clave guardada; pega una nueva para reemplazarla",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.key.saved": {
       "en": "A key is saved for this address.",
       "ru": "Ключ для этого адреса сохранён.",
       "es": "Hay una clave guardada para esta dirección.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.key.saved-mac": {
+      "en": "Your key is saved in this Mac's Keychain.",
+      "ru": "Ваш ключ сохранён в связке ключей этого Mac.",
+      "es": "Tu clave está guardada en el Llavero de este Mac.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.key.hint-mac": {
+      "en": "A key is a long password you create in your {0} account; Delia keeps it in this Mac's Keychain and never shows it again.",
+      "ru": "Ключ — это длинный пароль, который вы создаёте в своём аккаунте {0}; Delia хранит его в связке ключей этого Mac и больше не показывает.",
+      "es": "Una clave es una contraseña larga que creas en tu cuenta de {0}; Delia la guarda en el Llavero de este Mac y no vuelve a mostrarla.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.key.get-mac": {
+      "en": "Get a key",
+      "ru": "Получить ключ",
+      "es": "Obtener una clave",
+      "platforms": [
         "mac"
       ]
     },
@@ -2657,8 +2734,7 @@
       "ru": "Ключ не сохранён.",
       "es": "No hay ninguna clave guardada.",
       "platforms": [
-        "windows",
-        "mac"
+        "windows"
       ]
     },
     "summary.key.save": {
@@ -2666,8 +2742,7 @@
       "ru": "Сохранить ключ",
       "es": "Guardar clave",
       "platforms": [
-        "windows",
-        "mac"
+        "windows"
       ]
     },
     "summary.key.remove": {
@@ -2693,7 +2768,22 @@
       "ru": "Проверить",
       "es": "Comprobar",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.check-mac": {
+      "en": "Test",
+      "ru": "Проверить работу",
+      "es": "Probar",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.checking-mac": {
+      "en": "Testing…",
+      "ru": "Проверяю…",
+      "es": "Probando…",
+      "platforms": [
         "mac"
       ]
     },
@@ -2702,7 +2792,30 @@
       "ru": "Сервис ответил: {0}",
       "es": "El motor respondió: {0}",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.check.ok-mac": {
+      "en": "{0} is working.",
+      "ru": "{0} работает.",
+      "es": "{0} funciona.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.check.sends-mac": {
+      "en": "Sends one fixed line with none of your notes.",
+      "ru": "Отправит одну готовую строку, без ваших заметок.",
+      "es": "Envía una línea fija, sin nada de tus notas.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.check.detail-mac": {
+      "en": "What the service said",
+      "ru": "Что ответил сервис",
+      "es": "Lo que respondió el servicio",
+      "platforms": [
         "mac"
       ]
     },
@@ -4665,14 +4778,6 @@
         "mac"
       ]
     },
-    "summary.settings.detail-mac": {
-      "en": "Delia sends a note's title, your notes and its transcript only to the service you choose, and only when you click.",
-      "ru": "Delia отправляет заголовок заметки, ваши заметки и расшифровку только выбранному сервису и только по нажатию.",
-      "es": "Delia envía el título de una nota, tus notas y su transcripción solo al servicio que elijas, y solo cuando haces clic.",
-      "platforms": [
-        "mac"
-      ]
-    },
     "summary.model-mac": {
       "en": "AI to use",
       "ru": "Какой ИИ использовать",
@@ -4809,6 +4914,14 @@
         "mac"
       ]
     },
+    "summary.apple.off-settings-mac": {
+      "en": "Apple Intelligence is turned off on this Mac; turn it on and Delia can write summaries without sending anything.",
+      "ru": "Apple Intelligence выключен на этом Mac; включите его, и Delia сможет писать итоги, ничего не отправляя.",
+      "es": "Apple Intelligence está desactivado en este Mac; actívalo y Delia podrá escribir resúmenes sin enviar nada.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.apple.open-settings": {
       "en": "Open Apple Intelligence settings",
       "ru": "Открыть настройки Apple Intelligence",
@@ -4825,10 +4938,26 @@
         "mac"
       ]
     },
+    "summary.apple.downloading-settings-mac": {
+      "en": "Apple Intelligence is still getting ready on this Mac.",
+      "ru": "Apple Intelligence ещё готовится на этом Mac.",
+      "es": "Apple Intelligence todavía se está preparando en este Mac.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.apple.unsupported-mac": {
       "en": "This Mac can't run Apple Intelligence.",
       "ru": "Этот Mac не поддерживает Apple Intelligence.",
       "es": "Este Mac no puede usar Apple Intelligence.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.apple.unsupported-settings-mac": {
+      "en": "This Mac can't run Apple Intelligence, so choose another above.",
+      "ru": "Этот Mac не поддерживает Apple Intelligence, поэтому выберите другой вариант выше.",
+      "es": "Este Mac no puede usar Apple Intelligence, así que elige otra opción arriba.",
       "platforms": [
         "mac"
       ]

@@ -116,7 +116,7 @@ import SwiftUI
         let net: TransferSettings = try json("config/net.json")
         engines = SummaryEngines(settings: appSettings, config: summaryConfig, model: textModel,
             limits: EngineLimits(connectSeconds: net.connectTimeoutSeconds, requestSeconds: summaryConfig.requestSeconds, maxAnswerBytes: summaryConfig.maxAnswerBytes),
-            appleSettingsURL: summaryMac.apple.settingsUrl, work: work, keys: summaryKeys, send: { _, _, _, _, _ in .failure(.network) })
+            appleSettingsURL: summaryMac.apple.settingsUrl, keyPages: summaryMac.keyPages, work: work, keys: summaryKeys, send: { _, _, _, _, _ in .failure(.network) })
         templates = NoteTemplates(store: TemplatesStore(dir: dir, limits: summaryConfig.customTemplates), limits: summaryConfig.customTemplates,
                                   prompt: summaryConfig.prompt, settings: appSettings, work: work)
         templates.load()

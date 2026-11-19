@@ -358,8 +358,9 @@ struct UICheckConfig: Decodable {
         return frames.count == 2 && frames.allSatisfy { settings.frame.contains(CGPoint(x: $0.midX, y: $0.midY)) }
     }
     /// Settings' Summaries and Templates against the check launch's stand-ins, so nothing leaves the Mac (summary R12, R13,
-    /// R16, R19, R20), through their own fields and buttons: Apple Intelligence first, with Check answered by the stand-in
-    /// model and the card of a model turned off; then Claude chosen, its key typed and saved, Check answered by a stand-in
+    /// R16, R19, R20), through their own fields and buttons: Apple Intelligence first, with Test answered by the stand-in
+    /// model, and Settings' sentence for a model turned off, with no Test; then Claude chosen, Advanced closed, Get a key's
+    /// page held, Advanced opened, its key typed and saved with the one Save, Test, with what it sends, answered by a stand-in
     /// engine, and the key removed; then a template added, edited, made the default and deleted through its question. No
     /// menu is opened, as menu tracking is modal, takes the keyboard and the pointer and needs Delia in front: an engine and
     /// the default are chosen as their pop-ups' selections choose them, and the App tests drive those selections.
@@ -381,42 +382,54 @@ struct UICheckConfig: Decodable {
         }
         try await until("summaries") {
             shows([S.summarySettingsHeadingMac(), S.summaryEngineMac(), S.summaryEngineApple(), S.summaryAppleStays(),
-                   S.summaryCheck(), S.summaryTemplatesHeading(), S.summaryTemplatesDefault(), S.summaryTemplateGeneral(),
+                   S.summaryCheckMac(), S.summaryTemplatesHeading(), S.summaryTemplatesDefault(), S.summaryTemplateGeneral(),
                    S.summaryTemplateOneOnOneMac(), S.summaryTemplateStandup(), S.summaryTemplatesBuiltIn(), S.summaryTemplatesNone(), S.summaryTemplatesAdd()])
         }
         try require(all().contains { $0.role == "AXPopUpButton" && $0.label == S.summaryEngineMac() }, "summaries-picker-label")
-        try require(pressAccessibilityElement(settings, label: S.summaryCheck()), "summaries-check-apple")
-        try await until("summaries-check-apple-answer") { engines.answer.map { shows([S.summaryCheckOk($0)]) } ?? false }
+        try require(!shows([S.summaryCheckSendsMac()]), "summaries-apple-sends-nothing")
+        try require(pressAccessibilityElement(settings, label: S.summaryCheckMac()), "summaries-check-apple")
+        try await until("summaries-check-apple-answer") { engines.answer != nil && shows([S.summaryCheckOkMac(S.summaryEngineApple())]) }
         guard let model = engines.model as? FakeTextModel else { throw UICheckFailure.step("summaries-fake-model") }
         model.set(.off)
-        try await until("summaries-apple-off") { shows([S.summaryAppleOff(), S.summaryAppleOpenSettings()]) }
+        try await until("summaries-apple-off") { shows([S.summaryAppleOffSettingsMac(), S.summaryAppleOpenSettings()]) && !shows([S.summaryCheckMac()]) }
         try windowImage(settings).write(to: report.appending(path: "settings-apple-off.png"))
         model.set(.ready)
-        try await until("summaries-apple-ready") { !shows([S.summaryAppleOff()]) }
+        try await until("summaries-apple-ready") { !shows([S.summaryAppleOffSettingsMac()]) && shows([S.summaryCheckMac()]) }
         // A stand-in engine answers Check in Claude's shape; nothing is sent.
         engines.send = { _, _, _, _, _ in .success((200, Data(#"{"content": [{"type": "text", "text": "OK"}], "stop_reason": "end_turn"}"#.utf8))) }
         runtime.settingsWork.run { await engines.choose("anthropic") }
+        let claude = engineName("anthropic")
         try await until("summaries-anthropic") {
-            shows([S.summaryEngineAnthropic(), S.summarySettingsDetailMac(), S.summaryBaseUrl(), S.summaryModelMac(), S.summaryEndpoint(engines.chosen.endpoint), S.summaryKey(),
-                   S.summaryKeyNone(), S.summaryKeySave(), S.summarySave()])
+            shows([claude, S.summarySettingsDetailNamedMac(claude), S.summaryAdvancedMac(), S.summaryKey(), S.summaryKeyHintMac(claude), S.summaryKeyGetMac(), S.summarySave()])
+                && !shows([S.summaryKeySavedMac()])
         }
-        let fields = [("AXTextField", S.summaryBaseUrl()), ("AXTextField", S.summaryModelMac()), ("AXTextField", S.summaryKey())]
-        try require(fields.allSatisfy { role, label in all().contains { $0.role == role && $0.label == label } }, "summaries-field-labels")
+        try require(!all().contains { $0.label == S.summaryBaseUrlMac() }, "summaries-advanced-closed")
         try await until("summaries-idle") { !engines.busy }
+        // Get a key opens Claude's key page, held here as the check launch holds every link.
+        var opened: [URL] = []
+        runtime.noteSummary.openLink = { opened.append($0) }
+        try require(pressAccessibilityElement(settings, label: S.summaryKeyGetMac(), after: summaries), "summaries-get-key")
+        runtime.noteSummary.openLink = { _ in }
+        try require(opened.map(\.absoluteString) == [engines.keyPages["anthropic"]], "summaries-key-page")
+        try require(pressAccessibilityElement(settings, label: S.summaryAdvancedMac(), after: summaries), "summaries-advanced")
+        try await until("summaries-advanced-open") { shows([S.summaryEndpoint(engines.chosen.endpoint)]) }
+        let fields = [("AXTextField", S.summaryBaseUrlMac()), ("AXTextField", S.summaryModelMac()), ("AXTextField", S.summaryKey())]
+        try require(fields.allSatisfy { role, label in all().contains { $0.role == role && $0.label == label } }, "summaries-field-labels")
         await frame(settings)
         try require(typeIntoField(settings, label: S.summaryKey(), after: summaries, "ui-check-key"), "summaries-type-key")
         await frame(settings)
-        try require(pressAccessibilityElement(settings, label: S.summaryKeySave()), "summaries-save-key")
+        try require(pressAccessibilityElement(settings, label: S.summarySave(), after: summaries), "summaries-save-key")
         try await until("summaries-key-saved") {
-            shows([S.summaryKeySaved(), S.summaryKeyRemove()]) && (try? engines.keys("anthropic").read())?.address == "ui-check-key"
+            shows([S.summaryKeySavedMac(), S.summaryKeyRemove()]) && (try? engines.keys("anthropic").read())?.address == "ui-check-key"
         }
         try require(!shows(["ui-check-key"]), "summaries-key-hidden")
-        try require(pressAccessibilityElement(settings, label: S.summaryCheck()), "summaries-check")
-        try await until("summaries-check-answer") { engines.answer == "OK" && shows([S.summaryCheckOk("OK")]) }
+        try require(shows([S.summaryCheckSendsMac()]), "summaries-check-sends")
+        try require(pressAccessibilityElement(settings, label: S.summaryCheckMac()), "summaries-check")
+        try await until("summaries-check-answer") { engines.answer == "OK" && shows([S.summaryCheckOkMac(claude)]) }
         try accessibilityTree(settings).write(to: report.appending(path: "settings-summaries-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(settings).write(to: report.appending(path: "settings-summaries.png"))
         try require(pressAccessibilityElement(settings, label: S.summaryKeyRemove()), "summaries-remove-key")
-        try await until("summaries-key-removed") { shows([S.summaryKeyNone()]) && (try? engines.keys("anthropic").read()) == nil }
+        try await until("summaries-key-removed") { !shows([S.summaryKeySavedMac()]) && (try? engines.keys("anthropic").read()) == nil }
         runtime.settingsWork.run { await engines.choose("apple") }
         try await until("summaries-apple-again") { shows([S.summaryAppleStays()]) && !engines.busy }
         // Templates: one added, edited, made the default, then deleted through its question.

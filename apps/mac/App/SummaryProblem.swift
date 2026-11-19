@@ -30,6 +30,14 @@ enum SummaryProblem: Error, Equatable {
         }
     }
 
+    /// About the address or the AI's name an engine has, which Settings keeps under Advanced, so Advanced opens by itself.
+    var aboutAddress: Bool {
+        switch self {
+        case .url, .keyHost, .engine(.notFound, _), .engine(.redirect, _), .engine(.insecure, _): true
+        default: false
+        }
+    }
+
     /// One sentence, and the one way to fix it when there is one.
     var words: (text: String, fix: SummaryFix?) {
         switch self {

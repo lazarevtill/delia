@@ -1583,6 +1583,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summarySettingsDetailNamedMac(_ a0: String) -> String {
+        let en = "Delia sends a note's title, your notes and its transcript to {0} only when you click Write summary."
+        let ru = "Delia отправляет заголовок заметки, ваши заметки и расшифровку в {0}, только когда вы нажимаете «Написать итоги»."
+        let es = "Delia envía el título de una nota, tus notas y su transcripción a {0} solo cuando haces clic en Escribir resumen."
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func summaryEngineAnthropic() -> String {
         let en = "Claude (Anthropic)"
         let ru = "Claude (Anthropic)"
@@ -1625,17 +1632,31 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryEngineCustom() -> String {
-        let en = "Another OpenAI-compatible server"
-        let ru = "Другой сервер, совместимый с OpenAI"
-        let es = "Otro servidor compatible con OpenAI"
+    static func summaryEngineSectionOwnMac() -> String {
+        let en = "Your own AI server"
+        let ru = "Свой сервер ИИ"
+        let es = "Tu propio servidor de IA"
         return pick(en, ru, es)
     }
 
-    static func summaryBaseUrl() -> String {
-        let en = "Address"
-        let ru = "Адрес"
-        let es = "Dirección"
+    static func summaryEngineCustomMac() -> String {
+        let en = "Another server"
+        let ru = "Другой сервер"
+        let es = "Otro servidor"
+        return pick(en, ru, es)
+    }
+
+    static func summaryAdvancedMac() -> String {
+        let en = "Advanced"
+        let ru = "Дополнительно"
+        let es = "Avanzado"
+        return pick(en, ru, es)
+    }
+
+    static func summaryBaseUrlMac() -> String {
+        let en = "Server address"
+        let ru = "Адрес сервера"
+        let es = "Dirección del servidor"
         return pick(en, ru, es)
     }
 
@@ -1653,24 +1674,38 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryKeySaved() -> String {
-        let en = "A key is saved for this address."
-        let ru = "Ключ для этого адреса сохранён."
-        let es = "Hay una clave guardada para esta dirección."
+    static func summaryKeyPromptMac() -> String {
+        let en = "Paste your key here"
+        let ru = "Вставьте ключ сюда"
+        let es = "Pega tu clave aquí"
         return pick(en, ru, es)
     }
 
-    static func summaryKeyNone() -> String {
-        let en = "No key saved."
-        let ru = "Ключ не сохранён."
-        let es = "No hay ninguna clave guardada."
+    static func summaryKeyPromptSavedMac() -> String {
+        let en = "Key saved; paste a new one to replace it"
+        let ru = "Ключ сохранён; вставьте новый, чтобы заменить"
+        let es = "Clave guardada; pega una nueva para reemplazarla"
         return pick(en, ru, es)
     }
 
-    static func summaryKeySave() -> String {
-        let en = "Save key"
-        let ru = "Сохранить ключ"
-        let es = "Guardar clave"
+    static func summaryKeySavedMac() -> String {
+        let en = "Your key is saved in this Mac's Keychain."
+        let ru = "Ваш ключ сохранён в связке ключей этого Mac."
+        let es = "Tu clave está guardada en el Llavero de este Mac."
+        return pick(en, ru, es)
+    }
+
+    static func summaryKeyHintMac(_ a0: String) -> String {
+        let en = "A key is a long password you create in your {0} account; Delia keeps it in this Mac's Keychain and never shows it again."
+        let ru = "Ключ — это длинный пароль, который вы создаёте в своём аккаунте {0}; Delia хранит его в связке ключей этого Mac и больше не показывает."
+        let es = "Una clave es una contraseña larga que creas en tu cuenta de {0}; Delia la guarda en el Llavero de este Mac y no vuelve a mostrarla."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryKeyGetMac() -> String {
+        let en = "Get a key"
+        let ru = "Получить ключ"
+        let es = "Obtener una clave"
         return pick(en, ru, es)
     }
 
@@ -1688,18 +1723,39 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
-    static func summaryCheck() -> String {
-        let en = "Check"
-        let ru = "Проверить"
-        let es = "Comprobar"
+    static func summaryCheckMac() -> String {
+        let en = "Test"
+        let ru = "Проверить работу"
+        let es = "Probar"
         return pick(en, ru, es)
     }
 
-    static func summaryCheckOk(_ a0: String) -> String {
-        let en = "The engine answered: {0}"
-        let ru = "Сервис ответил: {0}"
-        let es = "El motor respondió: {0}"
+    static func summaryCheckingMac() -> String {
+        let en = "Testing…"
+        let ru = "Проверяю…"
+        let es = "Probando…"
+        return pick(en, ru, es)
+    }
+
+    static func summaryCheckOkMac(_ a0: String) -> String {
+        let en = "{0} is working."
+        let ru = "{0} работает."
+        let es = "{0} funciona."
         return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryCheckSendsMac() -> String {
+        let en = "Sends one fixed line with none of your notes."
+        let ru = "Отправит одну готовую строку, без ваших заметок."
+        let es = "Envía una línea fija, sin nada de tus notas."
+        return pick(en, ru, es)
+    }
+
+    static func summaryCheckDetailMac() -> String {
+        let en = "What the service said"
+        let ru = "Что ответил сервис"
+        let es = "Lo que respondió el servicio"
+        return pick(en, ru, es)
     }
 
     static func summaryWriteMac() -> String {
@@ -2703,13 +2759,6 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summarySettingsDetailMac() -> String {
-        let en = "Delia sends a note's title, your notes and its transcript only to the service you choose, and only when you click."
-        let ru = "Delia отправляет заголовок заметки, ваши заметки и расшифровку только выбранному сервису и только по нажатию."
-        let es = "Delia envía el título de una nota, tus notas y su transcripción solo al servicio que elijas, y solo cuando haces clic."
-        return pick(en, ru, es)
-    }
-
     static func summaryModelMac() -> String {
         let en = "AI to use"
         let ru = "Какой ИИ использовать"
@@ -2829,6 +2878,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryAppleOffSettingsMac() -> String {
+        let en = "Apple Intelligence is turned off on this Mac; turn it on and Delia can write summaries without sending anything."
+        let ru = "Apple Intelligence выключен на этом Mac; включите его, и Delia сможет писать итоги, ничего не отправляя."
+        let es = "Apple Intelligence está desactivado en este Mac; actívalo y Delia podrá escribir resúmenes sin enviar nada."
+        return pick(en, ru, es)
+    }
+
     static func summaryAppleOpenSettings() -> String {
         let en = "Open Apple Intelligence settings"
         let ru = "Открыть настройки Apple Intelligence"
@@ -2843,10 +2899,24 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryAppleDownloadingSettingsMac() -> String {
+        let en = "Apple Intelligence is still getting ready on this Mac."
+        let ru = "Apple Intelligence ещё готовится на этом Mac."
+        let es = "Apple Intelligence todavía se está preparando en este Mac."
+        return pick(en, ru, es)
+    }
+
     static func summaryAppleUnsupportedMac() -> String {
         let en = "This Mac can't run Apple Intelligence."
         let ru = "Этот Mac не поддерживает Apple Intelligence."
         let es = "Este Mac no puede usar Apple Intelligence."
+        return pick(en, ru, es)
+    }
+
+    static func summaryAppleUnsupportedSettingsMac() -> String {
+        let en = "This Mac can't run Apple Intelligence, so choose another above."
+        let ru = "Этот Mac не поддерживает Apple Intelligence, поэтому выберите другой вариант выше."
+        let es = "Este Mac no puede usar Apple Intelligence, así que elige otra opción arriba."
         return pick(en, ru, es)
     }
 
