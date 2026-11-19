@@ -1689,9 +1689,9 @@ enum S {
     }
 
     static func summaryKeyPromptSavedMac() -> String {
-        let en = "Key saved; paste a new one to replace it"
-        let ru = "Ключ сохранён; вставьте новый, чтобы заменить"
-        let es = "Clave guardada; pega una nueva para reemplazarla"
+        let en = "Saved; paste a new key to replace it"
+        let ru = "Сохранён; вставьте новый, чтобы заменить"
+        let es = "Guardada; pega una nueva para reemplazarla"
         return pick(en, ru, es)
     }
 

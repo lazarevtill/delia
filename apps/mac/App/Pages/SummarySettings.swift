@@ -124,7 +124,9 @@ struct SummariesSection: View {
                         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("external.endpoint")
                 }
             }
-            LabeledContent(S.summaryKey()) {
+            // The key's own row, the field across it, so its prompt is whole in every language.
+            VStack(alignment: .leading, spacing: 6) {
+                Text(S.summaryKey()).accessibilityHidden(true) // the field below is labelled the same
                 HStack {
                     // Never shows a saved key: the field is only what is typed now.
                     SecureField(S.summaryKey(), text: Binding(get: { drafts.keys[engine.id] ?? "" }, set: { drafts.keys[engine.id] = $0 }),

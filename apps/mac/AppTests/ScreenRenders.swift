@@ -311,7 +311,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     #expect(await rest.vocabulary.save([VocabularyEntry(heard: "konkord", written: "Concord"), VocabularyEntry(heard: "delia app", written: "Delia")]) == nil)
     try await shoot(SettingsPage(runtime: rest), "12b-settings-vocabulary", to: folder, settings: true)
     // Summaries and Templates (summary R12, R13, R19, R20) alone: Apple Intelligence, then turned off, then Claude with a key
-    // saved and Check answered, then refused with the engine's message, and the user's own template with the default.
+    // saved and Test answered, then refused with the service's message folded, and the user's own template with the default.
     func summaries() -> some View {
         Form { SummariesSection(runtime: rest, drafts: SummaryDrafts()); TemplatesSection(runtime: rest) }.formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true)
     }
@@ -331,7 +331,21 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     rest.engines.send = { _, _, _, _, _ in .success((401, Data(#"{"error": {"message": "invalid x-api-key"}}"#.utf8))) }
     await rest.engines.check("anthropic", base: rest.engines.chosen.base, model: rest.engines.chosen.model).value
     try await shoot(summaries(), "12f-settings-summaries-refused", to: folder, settings: true)
+    // ChatGPT with no key saved, its Advanced closed; Ollama, a server of the user's, with Advanced open; and Add template's
+    // form, opened through its button's own accessibility press, with the window grown to hold it.
+    await rest.engines.choose("openai")
+    try await shoot(summaries(), "12g-settings-summaries-chatgpt", to: folder, settings: true)
+    await rest.engines.choose("ollama")
+    try await shoot(summaries(), "12h-settings-summaries-ollama", to: folder, settings: true)
     await rest.engines.choose("apple")
+    try await shoot(summaries(), "12i-settings-templates-form", to: folder, settings: true, act: { w in
+        #expect(pressAccessibilityElement(w, label: S.summaryTemplatesAdd()))
+        try await settle(10)
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let whole = w.contentView.map(scrolls)?.compactMap { $0.documentView?.frame.height }.max() ?? 0
+        w.setContentSize(NSSize(width: 480, height: whole + 24))
+        return []
+    })
     rest.setup.modelStart = { _ in true }
     rest.setup.start()
     rest.setup.modelAvailability("parakeet-ultra-coreml", state: .failed("model-load-or-download")) // a set lost after it was ready

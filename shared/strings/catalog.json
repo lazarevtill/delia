@@ -2789,9 +2789,9 @@
       ]
     },
     "summary.key.prompt-saved-mac": {
-      "en": "Key saved; paste a new one to replace it",
-      "ru": "Ключ сохранён; вставьте новый, чтобы заменить",
-      "es": "Clave guardada; pega una nueva para reemplazarla",
+      "en": "Saved; paste a new key to replace it",
+      "ru": "Сохранён; вставьте новый, чтобы заменить",
+      "es": "Guardada; pega una nueva para reemplazarla",
       "platforms": [
         "mac"
       ]
