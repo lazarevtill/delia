@@ -1,3 +1,4 @@
+import DeliaCore
 import Foundation
 import FoundationModels
 import NaturalLanguage
@@ -24,7 +25,12 @@ private final class Stand: Sendable {
     let counts: Mutex<(instructions: Int?, prompt: Int?)>
     /// The text written so far after each part, then the error the writing ends with, if any.
     let parts: Mutex<(texts: [String], error: (any Error)?)>
+    /// The notes written so far after each part, then the error the writing ends with, if any.
+    let points: Mutex<(lists: [AppleTextModel.Notes], error: (any Error)?)> =
+        Mutex(([AppleTextModel.Notes(points: [NotePoint(time: "0:05", point: "Ship on Friday.")], began: true)], nil))
     let writes = Mutex<[String]>([])
+    /// The most tokens each request of notes was allowed to write, and the times its schema offered.
+    let caps = Mutex<[Int]>([]), choices = Mutex<[[String]]>([])
     init(_ availability: SystemLanguageModel.Availability = .available, counts: (Int?, Int?) = (215, 1000),
          parts: [String] = ["Summary."], error: (any Error)? = nil) {
         self.availability = Mutex(availability); self.counts = Mutex(counts); self.parts = Mutex((parts, error))
@@ -35,7 +41,11 @@ private final class Stand: Sendable {
             availabilities: { AsyncStream { $0.yield(self.availability.withLock { $0 }) } },
             contextSize: { contextSize },
             languages: { written },
-            count: { _, _ in self.counts.withLock { $0 } },
+            // A schema counts as this model counted one of `m:ss` times, 123 tokens and 7 a time, so dropping it shows.
+            count: { _, _, schema in
+                let (instructions, prompt) = self.counts.withLock { $0 }
+                return (instructions, prompt, schema.map { 123 + 7 * timeChoices($0).count })
+            },
             write: { _, user in
                 self.writes.withLock { $0.append(user) }
                 let (texts, error) = self.parts.withLock { ($0.texts, $0.error) }
@@ -43,9 +53,31 @@ private final class Stand: Sendable {
                     for text in texts { continuation.yield(text) }
                     continuation.finish(throwing: error)
                 }
+            },
+            notes: { _, user, schema, cap in
+                self.writes.withLock { $0.append(user) }
+                self.caps.withLock { $0.append(cap) }
+                self.choices.withLock { $0.append(timeChoices(schema)) }
+                let (lists, error) = self.points.withLock { ($0.lists, $0.error) }
+                return AsyncThrowingStream { continuation in
+                    for list in lists { continuation.yield(list) }
+                    continuation.finish(throwing: error)
+                }
             })
     }
     func model() throws -> AppleTextModel { AppleTextModel(limits: try appleLimits(), operations: operations()) }
+}
+
+/// The times a notes schema lets the model choose.
+private func timeChoices(_ schema: GenerationSchema) -> [String] {
+    let json = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(schema))) as? [String: Any]
+    let item = ((json?["$defs"] as? [String: Any])?["point"] as? [String: Any])?["properties"] as? [String: [String: Any]]
+    return item?["time"]?["enum"] as? [String] ?? []
+}
+
+/// `count` one-second lines of `Yes.` from `0:00`, as a dense call's part writes them.
+private func denseLines(_ count: Int) -> String {
+    "Title: Sync\n\nTranscript, part 1 of 9:\n" + (0..<count).map { "M (\(clockText(Int64($0) * 1000))): Yes." }.joined(separator: "\n")
 }
 
 private func contextExceeded() -> any Error {
@@ -150,6 +182,148 @@ private func contextExceeded() -> any Error {
     stand.parts.withLock { $0 = (["\n- Ship", "\n- Ship on Friday.\n"], nil) }
     #expect(await model.answer(system: "S", user: "Title: Sync") == .success("- Ship on Friday."))
     #expect(stand.writes.withLock { $0.count } == 7)
+}
+
+// Notes are guided: at most `maxPoints` points, each one sentence and a time chosen from the times the request holds, as
+// it writes them, and a round's exactly one group of them for each note it reads; Delia reads the whole points the model
+// wrote, group by group, one not yet whole left out, and writes each as one line.
+// spec: summary R3
+@Test func notesAreGuidedToAtMostTheirPointsWithOneTimeEach() throws {
+    func json(_ schema: GenerationSchema) throws -> [String: Any]? { try JSONSerialization.jsonObject(with: JSONEncoder().encode(schema)) as? [String: Any] }
+    let part = "Title: Sync\n\nTranscript, part 1 of 2:\nAnna (0:05): We ship on Friday.\nSam (12:05): Leo (sic) owns it.\nAnna (1:02:03): Ship (0:05) again."
+    #expect(AppleTextModel.times(in: part, most: 40) == ["0:05", "12:05", "1:02:03"])
+    #expect(AppleTextModel.times(in: "Title: Sync\n\nNotes on the transcript, part 1 of 1:\n- Ship on Friday. (0:05)\n- Leo owns it. (59:59)", most: 40) == ["0:05", "59:59"])
+    let schema = try json(AppleTextModel.notesSchema(maxPoints: 7, times: ["0:05", "12:05"]))
+    let points = (schema?["properties"] as? [String: Any])?["points"] as? [String: Any]
+    #expect(points?["maxItems"] as? Int == 7 && points?["minItems"] as? Int == 1)
+    let item = ((schema?["$defs"] as? [String: Any])?["point"] as? [String: Any])?["properties"] as? [String: [String: Any]]
+    #expect(item?["time"]?["enum"] as? [String] == ["0:05", "12:05"] && item?["point"]?["type"] as? String == "string")
+    let untimed = ((try json(AppleTextModel.notesSchema(maxPoints: 7, times: []))?["$defs"] as? [String: Any])?["point"] as? [String: Any])?["properties"] as? [String: [String: Any]]
+    #expect(untimed?["time"]?["enum"] == nil && untimed?["time"]?["type"] as? String == "string")
+    // A round: a property for each note, in order, whose points offer only that note's own times.
+    let round = try json(AppleTextModel.roundSchema(maxPoints: 3, times: [["0:05", "0:09"], ["1:00"]]))
+    #expect(round?["x-order"] as? [String] == ["note1", "note2"] && round?["required"] as? [String] == ["note1", "note2"])
+    let defs = round?["$defs"] as? [String: [String: Any]]
+    for (i, times) in [["0:05", "0:09"], ["1:00"]].enumerated() {
+        let points = (round?["properties"] as? [String: [String: Any]])?["note\(i + 1)"]
+        #expect(points?["maxItems"] as? Int == 3 && points?["minItems"] as? Int == 1)
+        let ref = (points?["items"] as? [String: String])?["$ref"]?.split(separator: "/").last.map(String.init) ?? ""
+        let time = (defs?[ref]?["properties"] as? [String: [String: Any]])?["time"]
+        let named = (time?["$ref"] as? String)?.split(separator: "/").last.map(String.init)
+        #expect((time?["enum"] ?? named.flatMap { defs?[$0]?["enum"] }) as? [String] == times, "note \(i + 1) offers only its own times")
+    }
+    let rounded = try GeneratedContent(json: #"{"note1":[{"time":"0:05","point":"Ship."}],"note2":[{"time":"1:00","point":"Leo owns it."},{"time":"1:00","point":"Anna te"#)
+    #expect(AppleTextModel.notes(rounded) == AppleTextModel.Notes(groups: [[NotePoint(time: "0:05", point: "Ship.")], [NotePoint(time: "1:00", point: "Leo owns it.")]], began: true))
+    // Each note's times are thinned to a share of the round's choices.
+    let ten = (0..<10).map { "- Point \($0). (\(clockText(Int64($0) * 60_000)))" }.joined(separator: "\n")
+    let shared = AppleTextModel.noteTimes(Array(repeating: ten, count: 12), most: 40)
+    #expect(shared.count == 12 && shared.allSatisfy { $0.count == 3 && $0.first == "0:00" })
+    #expect(AppleTextModel.noteTimes([ten, ten], most: 40).allSatisfy { $0.count == 10 })
+    let partial = try GeneratedContent(json: #"{"points":[{"time":"0:05","point":"Ship on Friday."},{"time":"1:00","point":"Leo owns the rel"#)
+    #expect(AppleTextModel.notes(partial) == AppleTextModel.Notes(points: [NotePoint(time: "0:05", point: "Ship on Friday.")], began: true))
+    #expect(AppleTextModel.notes(try GeneratedContent(json: #"{"points":[{"time":"0:05","point":"Ship on Fri"#)) == AppleTextModel.Notes(points: [], began: true))
+    #expect(AppleTextModel.notes(try GeneratedContent(json: "{}")).began == false)
+    #expect(noteText([NotePoint(time: "0:05", point: " Ship on Friday. "), NotePoint(time: "1:02:03", point: "Anna owns the beta.")])
+            == "- Ship on Friday. (0:05)\n- Anna owns the beta. (1:02:03)")
+}
+
+// A dense call's times are thinned before they become choices: past `apple.timeChoices` (times the context's whole
+// multiples), only the first time in each window of seconds stays, in order, each still a time of the call.
+// spec: summary R3
+@Test func aDenseCallsTimesAreThinnedToTheFirstOfEachWindow() throws {
+    let limits = try appleLimits(), most = AppleTextModel.timeChoices(contextSize: 4096, limits: limits)
+    #expect(most == limits.timeChoices && AppleTextModel.timeChoices(contextSize: 8192, limits: limits) == 2 * limits.timeChoices)
+    let all = AppleTextModel.times(in: denseLines(500), most: 1000), kept = AppleTextModel.times(in: denseLines(500), most: most)
+    #expect(all.count == 500 && kept.count <= most && kept.count > most / 2 && kept.first == "0:00")
+    let seconds = kept.map { all.firstIndex(of: $0)! } // a line a second
+    #expect(seconds == seconds.sorted() && zip(seconds, seconds.dropFirst()).allSatisfy { $1 - $0 == 500 / most + 1 })
+    #expect(AppleTextModel.times(in: denseLines(30), most: most) == Array(all.prefix(30)), "a part under the most keeps every time")
+}
+
+// A time too large to count in seconds is no choice and never stops the thinning, in the title or in a line.
+// spec: summary R3
+@Test func aTimeTooLargeToCountIsNoChoice() {
+    let huge = "(9223372036854775807:00)", lines = (0..<40).map { "M (\(clockText(Int64($0) * 1000))): Yes." }
+    let text = "Title: Sync \(huge)\n\nTranscript, part 1 of 9:\n" + lines.joined(separator: "\n") + "\nM \(huge): No."
+    let thinned = AppleTextModel.times(in: text, most: 20), all = AppleTextModel.times(in: text, most: 100)
+    #expect(!thinned.isEmpty && thinned.count <= 20 && !thinned.contains { $0.hasPrefix("9223") })
+    #expect(all.count == 40 && !all.contains { $0.hasPrefix("9223") })
+}
+
+// The schema, its choices included, is counted with the instructions, the request and the room kept for notes,
+// `apple.noteTokens`, before writing: a dense part's hundreds of times are thinned so it still fits 4096 tokens; a request
+// that fits without its schema but not with it is refused unwritten; a count this macOS cannot make goes on.
+// spec: summary R3
+@Test func theSchemaIsCountedWithTheRequestAndTheRoomForNotes() async throws {
+    let limits = try appleLimits(), stand = Stand(counts: (119, 2516)), model = try stand.model()
+    #expect(await model.notes(system: "S", user: denseLines(500), maxPoints: 8, notes: nil) == .success([NotePoint(time: "0:05", point: "Ship on Friday.")]))
+    #expect(stand.choices.withLock { $0 } .last?.count ?? 0 <= limits.timeChoices && stand.caps.withLock { $0 } == [limits.noteTokens])
+    let room = 4096 - 119 - limits.noteTokens - 123 - 7 * 3 // three times leave this much for the request
+    stand.counts.withLock { $0 = (119, room + 1) }
+    let user = "Title: Sync\n\nTranscript, part 1 of 9:\nM (0:00): Yes.\nM (0:01): No.\nM (0:02): Yes."
+    #expect(await model.notes(system: "S", user: user, maxPoints: 8, notes: nil) == .failure(.tooLong), "over only with its schema")
+    stand.counts.withLock { $0 = (119, room) }
+    #expect(await model.notes(system: "S", user: user, maxPoints: 8, notes: nil) == .success([NotePoint(time: "0:05", point: "Ship on Friday.")]))
+    #expect(await model.answer(system: "S", user: user) == .failure(.tooLong), "an answer keeps the larger room")
+    stand.counts.withLock { $0 = (nil, nil) }
+    #expect(await model.notes(system: "S", user: user, maxPoints: 8, notes: nil) == .success([NotePoint(time: "0:05", point: "Ship on Friday.")]))
+    #expect(stand.writes.withLock { $0.count } == 3)
+}
+
+// A round's answer counts only when every note it read has a group with a whole point that has words: a group blank,
+// missing, or cut off at the cap before it came makes the round `cut`, and nothing of it goes on.
+// spec: summary R3
+@Test func aRoundWithoutEveryNotesGroupIsCut() async throws {
+    let stand = Stand(), model = try stand.model()
+    let ship = NotePoint(time: "0:05", point: "Ship."), leo = NotePoint(time: "1:00", point: "Leo owns it.")
+    let notes = ["- Ship on Friday. (0:05)", "- Leo owns the release. (1:00)"]
+    func round() async -> Result<[NotePoint], TextModelFailure> { await model.notes(system: "S", user: "Title: Sync", maxPoints: 6, notes: notes) }
+    stand.points.withLock { $0 = ([AppleTextModel.Notes(groups: [[ship], [leo]], began: true)], nil) }
+    #expect(await round() == .success([ship, leo]))
+    let blank = try GeneratedContent(json: #"{"note1":[{"time":"0:05","point":"Ship."}],"note2":[{"time":"1:00","point":" "}]}"#)
+    stand.points.withLock { $0 = ([AppleTextModel.notes(blank)], nil) }
+    #expect(await round() == .failure(.cut), "a blank group")
+    let capped = try GeneratedContent(json: #"{"note1":[{"time":"0:05","point":"Ship."}],"note2":[{"time":"1:00","point":"Leo ow"#)
+    stand.points.withLock { $0 = ([AppleTextModel.notes(capped)], nil) } // the stream ends at the cap, inside note2
+    #expect(await round() == .failure(.cut), "a group the cap cut off")
+    stand.points.withLock { $0 = ([AppleTextModel.Notes(groups: [[ship]], began: true)], nil) }
+    #expect(await round() == .failure(.cut), "a missing group")
+}
+
+// Notes are written as answers are: the context running out is `tooLong` before any output and `cut` once output began, inside the first point too;
+// no point is `empty`, a point with no words is left out, and a cancel is `failed`.
+// spec: summary R3, R6
+@Test(.timeLimit(.minutes(1))) func notesFailAsAnswersDo() async throws {
+    let stand = Stand(counts: (215, 1000)), model = try stand.model()
+    let ship = NotePoint(time: "0:05", point: "Ship on Friday.")
+    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8, notes: nil) == .success([ship]))
+    #expect(stand.caps.withLock { $0 } == [try appleLimits().noteTokens], "notes may write at most the room kept for them")
+    stand.points.withLock { $0 = ([], contextExceeded()) } // before any output
+    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8, notes: nil) == .failure(.tooLong))
+    stand.points.withLock { $0 = ([AppleTextModel.Notes(points: [], began: true)], contextExceeded()) } // inside the first point
+    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8, notes: nil) == .failure(.cut))
+    stand.points.withLock { $0 = ([AppleTextModel.Notes(points: [], began: false)], contextExceeded()) }
+    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8, notes: nil) == .failure(.tooLong))
+    stand.points.withLock { $0 = ([AppleTextModel.Notes(points: [ship], began: true)], contextExceeded()) } // after a whole point
+    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8, notes: nil) == .failure(.cut))
+    stand.points.withLock { $0 = ([AppleTextModel.Notes(points: [NotePoint(time: "0:05", point: " ")], began: true)], nil) }
+    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8, notes: nil) == .failure(.empty))
+    stand.points.withLock { $0 = ([AppleTextModel.Notes(points: [ship, NotePoint(time: "0:09", point: "\t")], began: true)], nil) }
+    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8, notes: nil) == .success([ship]))
+    var operations = stand.operations()
+    operations.notes = { _, _, _, _ in
+        let first = Flag()
+        return AsyncThrowingStream<AppleTextModel.Notes, any Error>(unfolding: {
+            if first.raise() { return AppleTextModel.Notes(points: [ship], began: true) }
+            try? await Task.sleep(for: .seconds(600)) // the cancel ends it early, and the stream with no error
+            return nil
+        })
+    }
+    let cancelled = AppleTextModel(limits: try appleLimits(), operations: operations)
+    let noting = Task { await cancelled.notes(system: "S", user: "Title: Sync", maxPoints: 8, notes: nil) }
+    try await Task.sleep(for: .milliseconds(50))
+    noting.cancel()
+    #expect(await noting.value == .failure(.failed))
 }
 
 // A request cancelled while its answer is being written is `failed`, never the text so far as an answer, also when the
