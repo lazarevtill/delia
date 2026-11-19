@@ -342,6 +342,11 @@ extension FocusedPageTests {
         #expect(pressAccessibilityElement(window, label: S.summaryOpenMail()))
         try await waitUntil { shows(window, S.summaryOpenMailLong()) }
         #expect(runtime.opened.last?.absoluteString == "mailto:?subject=Next%20steps" && runtime.copied.last?.hasPrefix(emailText) == true)
+        // The notice is for that email: once another replaces it, it goes.
+        long.value = false
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmail()))
+        try await waitUntil { runtime.summaries.saved[id] == 4 && !shows(window, "More. More.") && shows(window, S.summaryOpenMail()) }
+        #expect(!shows(window, S.summaryOpenMailLong()))
     }
 
     // spec: summary R16: a read that began before a save, or a tick, and answers after it never brings the earlier answer back
@@ -607,6 +612,24 @@ extension FocusedPageTests {
         #expect(pressAccessibilityElement(window, label: S.summaryWrite()))
         try await waitUntil { runtime.summaries.saved[id] == 1 && runtime.summaries.running[id] == nil }
         #expect(try await saved(runtime, id)?.summary?.template == "standup")
+    }
+
+    // spec: summary R15: a follow-up asked for comes into view only once another answer of it is saved; one whose run fails or
+    // is cancelled, and so saves nothing, scrolls nowhere and is let go
+    @Test func aFollowUpAskedForIsBroughtIntoViewOnlyOnceAnotherAnswerOfItIsSaved() {
+        func file(_ email: Int64?) -> SummaryFile {
+            SummaryFile(summary: SummaryAnswer(text: "S.", template: "general", preset: "p", model: "m", createdMs: 1),
+                        followUps: email.map { ["email": SummaryAnswer(text: "E.", template: nil, preset: "p", model: "m", createdMs: $0)] } ?? [:])
+        }
+        let again = PendingReveal(kind: "email", before: 100, saves: 3)
+        #expect(again.step(file: file(100), running: true, saves: 3) == .wait, "the answer there at the click")
+        #expect(again.step(file: file(100), running: false, saves: 4) == .wait, "saved, and the file not read again yet")
+        #expect(again.step(file: file(200), running: false, saves: 4) == .reveal)
+        #expect(again.step(file: file(100), running: false, saves: 3) == .drop, "failed or cancelled")
+        let first = PendingReveal(kind: "email", before: nil, saves: 1)
+        #expect(first.step(file: file(nil), running: true, saves: 1) == .wait)
+        #expect(first.step(file: file(50), running: false, saves: 2) == .reveal)
+        #expect(first.step(file: nil, running: false, saves: 1) == .drop)
     }
 
     // spec: summary R16: under Increase Contrast the answers' card keeps its outline, drawn once around the answers: its left

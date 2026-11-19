@@ -37,8 +37,8 @@ struct SummaryView: View {
     /// The answer, by its slot, and the text Copy put on the pasteboard last; the email's text too long for a mail link.
     @State private var copied: (key: String, text: String)?
     @State private var mailLong: String?
-    /// The follow-up last asked for here, scrolled into view once it is written.
-    @State private var asked: String?
+    /// The follow-up last asked for here, scrolled into view once another answer of it is written.
+    @State private var pending: PendingReveal?
     @Environment(\.openSettings) private var openSettings
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -65,9 +65,12 @@ struct SummaryView: View {
                         .background(hexColor(mode.surface), in: RoundedRectangle(cornerRadius: 8))
                         .overlay { if strong { RoundedRectangle(cornerRadius: 8).strokeBorder(hexColor(mode.text), lineWidth: 1) } }
                         .clipShape(RoundedRectangle(cornerRadius: 8))
-                        // A follow-up asked for comes into view once it is written, with no animation.
-                        .onChange(of: asked.flatMap { kind in file.followUps[kind].map { "\(kind) \($0.createdMs)" } }) { _, written in
-                            if written != nil, let kind = asked { proxy.scrollTo(kind, anchor: .top) }
+                        // A follow-up asked for comes into view once another answer of it is written, with no animation; one
+                        // that writes nothing scrolls nowhere.
+                        .onChange(of: pending?.step(file: file, running: run != nil, saves: runtime.summaries.saved[note.header.id, default: 0])) { _, step in
+                            guard let step, step != .wait, let kind = pending?.kind else { return }
+                            if step == .reveal { proxy.scrollTo(kind, anchor: .top) }
+                            pending = nil
                         }
                 }
                 .frame(maxHeight: .infinity)
@@ -146,7 +149,11 @@ struct SummaryView: View {
                 // R15: each follow-up takes the summary with it.
                 HStack {
                     ForEach(kinds, id: \.self) { kind in
-                        Button(followUpName(kind)) { if runtime.summaries.followUp(id, kind) == nil { asked = kind } }.disabled(running)
+                        Button(followUpName(kind)) {
+                            let before = file.followUps[kind]?.createdMs, saves = runtime.summaries.saved[id, default: 0]
+                            if runtime.summaries.followUp(id, kind) == nil { pending = PendingReveal(kind: kind, before: before, saves: saves) }
+                        }
+                        .disabled(running)
                     }
                 }
                 .padding(.horizontal, 12).padding(.bottom, 12)
@@ -222,6 +229,19 @@ struct SummaryView: View {
 
 /// R16: the template the user chose, with the saved summary's time when they chose it.
 struct PickedTemplate: Equatable { let id: String; let at: Int64? }
+
+/// A follow-up asked for on the page: its kind, the time of its answer at the click, and the count of the note's summary
+/// saves then.
+struct PendingReveal: Equatable {
+    enum Step: Equatable { case wait, reveal, drop }
+    let kind: String, before: Int64?, saves: Int
+    /// `reveal` once the file holds an answer of the kind other than the one at the click; `drop` once the run ended and
+    /// nothing was saved, as after a failure or a Cancel; else `wait`, also while a save is read again.
+    func step(file: SummaryFile?, running: Bool, saves now: Int) -> Step {
+        if let answer = file?.followUps[kind], answer.createdMs != before { return .reveal }
+        return !running && now == saves ? .drop : .wait
+    }
+}
 
 /// R16, R20, collections R4: the template the picker shows: the one the user `picked` while it is `listed` and the saved
 /// summary is still the one shown when it was picked (`saved`, its time), else where the picker starts.
