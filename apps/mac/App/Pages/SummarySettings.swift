@@ -30,7 +30,7 @@ struct SummariesSection: View {
     }
     var body: some View {
         let engines = runtime.engines, chosen = engines.chosen
-        Section(S.summarySettingsHeading()) {
+        Section(S.summarySettingsHeadingMac()) {
             Picker(S.summaryEngineMac(), selection: engineChoice) {
                 ForEach(engines.list, id: \.id) { Text(engineName($0.id)).tag($0.id) }
             }

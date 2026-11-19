@@ -505,9 +505,9 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func exportSummary() -> String {
+    static func exportSummaryMac() -> String {
         let en = "Summary"
-        let ru = "Резюме"
+        let ru = "Итоги"
         let es = "Resumen"
         return pick(en, ru, es)
     }
@@ -750,9 +750,9 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryErrorNothing() -> String {
+    static func summaryErrorNothingMac() -> String {
         let en = "This note has no transcript or notes to summarize."
-        let ru = "В этой заметке нет ни расшифровки, ни заметок для резюме."
+        let ru = "В этой заметке нет ни расшифровки, ни заметок, чтобы подвести итоги."
         let es = "Esta nota no tiene transcripción ni notas para resumir."
         return pick(en, ru, es)
     }
@@ -1569,16 +1569,16 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryHeading() -> String {
+    static func summaryHeadingMac() -> String {
         let en = "Summary"
-        let ru = "Резюме"
+        let ru = "Итоги"
         let es = "Resumen"
         return pick(en, ru, es)
     }
 
-    static func summarySettingsHeading() -> String {
+    static func summarySettingsHeadingMac() -> String {
         let en = "Summaries"
-        let ru = "Резюме встреч"
+        let ru = "Итоги встреч"
         let es = "Resúmenes"
         return pick(en, ru, es)
     }
@@ -1702,9 +1702,9 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
-    static func summaryWrite() -> String {
+    static func summaryWriteMac() -> String {
         let en = "Write summary"
-        let ru = "Написать резюме"
+        let ru = "Написать итоги"
         let es = "Escribir resumen"
         return pick(en, ru, es)
     }
@@ -2299,14 +2299,14 @@ enum S {
 
     static func noteWebhookSends(_ a0: String) -> String {
         let en = "Sends the title, start, length, your notes, summary and transcript to {0}."
-        let ru = "Отправит заголовок, начало, длительность, ваши заметки, резюме и расшифровку на {0}."
+        let ru = "Отправит заголовок, начало, длительность, ваши заметки, итоги и расшифровку на {0}."
         let es = "Envía el título, el inicio, la duración, tus notas, el resumen y la transcripción a {0}."
         return fill(pick(en, ru, es), [a0])
     }
 
     static func noteWebhookSendsSlack(_ a0: String) -> String {
         let en = "Sends the title, start, length and summary to {0}."
-        let ru = "Отправит заголовок, начало, длительность и резюме на {0}."
+        let ru = "Отправит заголовок, начало, длительность и итоги на {0}."
         let es = "Envía el título, el inicio, la duración y el resumen a {0}."
         return fill(pick(en, ru, es), [a0])
     }
@@ -2598,9 +2598,9 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func settingsCollectionsTemplate() -> String {
+    static func settingsCollectionsTemplateMac() -> String {
         let en = "Summary template"
-        let ru = "Шаблон резюме"
+        let ru = "Шаблон итогов"
         let es = "Plantilla de resumen"
         return pick(en, ru, es)
     }
@@ -2698,7 +2698,7 @@ enum S {
 
     static func summaryAppleStays() -> String {
         let en = "Apple Intelligence writes summaries on this Mac, and nothing is sent."
-        let ru = "Apple Intelligence пишет резюме на этом Mac, и ничего не отправляется."
+        let ru = "Apple Intelligence пишет итоги на этом Mac, и ничего не отправляется."
         let es = "Apple Intelligence escribe los resúmenes en este Mac y no se envía nada."
         return pick(en, ru, es)
     }
@@ -2775,7 +2775,7 @@ enum S {
 
     static func summaryErrorChangedMac() -> String {
         let en = "The note changed while the summary was written, so write it again."
-        let ru = "Заметка изменилась, пока писалось резюме, поэтому напишите его заново."
+        let ru = "Заметка изменилась, пока писались итоги, поэтому напишите их заново."
         let es = "La nota cambió mientras se escribía el resumen, así que vuelve a escribirlo."
         return pick(en, ru, es)
     }
@@ -2803,7 +2803,7 @@ enum S {
 
     static func summaryTemplatesDeleteConfirmMac(_ a0: String) -> String {
         let en = "Delete {0} and keep the summaries written with it?"
-        let ru = "Удалить «{0}» и оставить резюме, написанные по нему?"
+        let ru = "Удалить «{0}» и оставить итоги, написанные по нему?"
         let es = "¿Eliminar {0} y conservar los resúmenes escritos con ella?"
         return fill(pick(en, ru, es), [a0])
     }
@@ -2824,7 +2824,7 @@ enum S {
 
     static func summaryAppleOff() -> String {
         let en = "Apple Intelligence is turned off on this Mac, and Delia will write the summary once it is on."
-        let ru = "Apple Intelligence выключен на этом Mac, и Delia напишет резюме, когда его включат."
+        let ru = "Apple Intelligence выключен на этом Mac, и Delia напишет итоги, когда вы его включите."
         let es = "Apple Intelligence está desactivado en este Mac, y Delia escribirá el resumen cuando se active."
         return pick(en, ru, es)
     }
@@ -2838,7 +2838,7 @@ enum S {
 
     static func summaryAppleDownloading() -> String {
         let en = "Apple Intelligence is still getting ready, and Delia will write the summary when it is."
-        let ru = "Apple Intelligence ещё готовится, и Delia напишет резюме, когда он будет готов."
+        let ru = "Apple Intelligence ещё готовится, и Delia напишет итоги, когда он будет готов."
         let es = "Apple Intelligence todavía se está preparando, y Delia escribirá el resumen cuando esté listo."
         return pick(en, ru, es)
     }
@@ -2908,7 +2908,7 @@ enum S {
 
     static func summaryUnsavedMac() -> String {
         let en = "Delia couldn't save My notes, so no summary was written."
-        let ru = "Delia не удалось сохранить «Мои заметки», поэтому резюме не написано."
+        let ru = "Delia не удалось сохранить «Мои заметки», поэтому итоги не написаны."
         let es = "Delia no pudo guardar Mis notas, así que no se escribió ningún resumen."
         return pick(en, ru, es)
     }

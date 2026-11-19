@@ -368,7 +368,7 @@ struct UICheckConfig: Decodable {
         func all() -> [AccessibilityNode] { read(accessibilityNodes(settings)) }
         func shows(_ texts: [String]) -> Bool { let nodes = all(); return texts.allSatisfy { UIRunCheckRules.shows(nodes, $0) } }
         // Webhook has an Address field too, so Summaries' fields are found after its heading.
-        let summaries = S.summarySettingsHeading()
+        let summaries = S.summarySettingsHeadingMac()
         /// Whether the button labelled `label`, after the node labelled `after`, can be pressed.
         func enabled(_ label: String, after: String) -> Bool {
             var on = false, past = false
@@ -380,7 +380,7 @@ struct UICheckConfig: Decodable {
             return on
         }
         try await until("summaries") {
-            shows([S.summarySettingsHeading(), S.summaryEngineMac(), S.summaryEngineApple(), S.summaryAppleStays(),
+            shows([S.summarySettingsHeadingMac(), S.summaryEngineMac(), S.summaryEngineApple(), S.summaryAppleStays(),
                    S.summaryCheck(), S.summaryTemplatesHeading(), S.summaryTemplatesDefault(), S.summaryTemplateGeneral(),
                    S.summaryTemplateOneOnOneMac(), S.summaryTemplateStandup(), S.summaryTemplatesBuiltIn(), S.summaryTemplatesNone(), S.summaryTemplatesAdd()])
         }
@@ -694,9 +694,9 @@ struct UICheckConfig: Decodable {
         runtime.library.selection = .page(.home) // the note is read again as it opens, with its recording kept
         await runtime.library.select(id)
         try await until("summary-player") { runtime.player.noteID == id && runtime.player.player != nil }
-        try await until("summary-shown") { let all = nodes(); return [S.summaryHeading(), S.summaryWrite(), S.summaryStaysMac()].allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        try await until("summary-shown") { let all = nodes(); return [S.summaryHeadingMac(), S.summaryWriteMac(), S.summaryStaysMac()].allSatisfy { UIRunCheckRules.shows(all, $0) } }
         guard let w = window() else { throw UICheckFailure.step("summary-window") }
-        try require(pressAccessibilityElement(w, label: S.summaryWrite()), "summary-write")
+        try require(pressAccessibilityElement(w, label: S.summaryWriteMac()), "summary-write")
         try await until("summary-written") { UIRunCheckRules.shows(nodes(), S.summaryRewrite()) && UIRunCheckRules.shows(nodes(), "We ship on Friday. Anna books the venue.") }
         func file() async -> SummaryFile? { if case .file(let file)? = try? await store.summary(id) { file } else { nil } }
         try require(await file()?.summary?.text.contains("- [ ] Book the venue") == true, "summary-saved")
@@ -716,8 +716,8 @@ struct UICheckConfig: Decodable {
         // Apple Intelligence turned off: the run waits, with the card of that state and Cancel, and writes nothing.
         model.set(.off)
         await runtime.library.select(waiting)
-        try await until("summary-off-note") { UIRunCheckRules.shows(nodes(), S.summaryWrite()) }
-        try require(pressAccessibilityElement(w, label: S.summaryWrite()), "summary-off-write")
+        try await until("summary-off-note") { UIRunCheckRules.shows(nodes(), S.summaryWriteMac()) }
+        try require(pressAccessibilityElement(w, label: S.summaryWriteMac()), "summary-off-write")
         try await until("summary-off-card") {
             let all = nodes()
             return [S.summaryAppleOff(), S.summaryAppleOpenSettings(), S.summaryCancel()].allSatisfy { UIRunCheckRules.shows(all, $0) }

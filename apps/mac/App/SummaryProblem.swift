@@ -48,7 +48,7 @@ enum SummaryProblem: Error, Equatable {
         case .model(.empty): (S.summaryErrorEmpty(), nil)
         case .model(.busy): (S.summaryAppleBusy(), nil)
         case .model(.failed): (S.summaryAppleFailed(), nil)
-        case .request(.nothing): (S.summaryErrorNothing(), nil)
+        case .request(.nothing): (S.summaryErrorNothingMac(), nil)
         case .request(.tooLong): (S.summaryErrorTooLong(), .settings)
         case .url(.invalid): (S.summaryUrlInvalid(), .settings)
         case .url(.scheme): (S.summaryUrlScheme(), .settings)

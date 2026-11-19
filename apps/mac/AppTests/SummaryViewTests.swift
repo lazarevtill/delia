@@ -42,7 +42,7 @@ private func writer() -> FakeTextModel {
     window.setFrameOrigin(NSPoint(x: -4000, y: 0))
     window.orderFrontRegardless() // a window of the test process, off screen; no input
     NSApp.finishLaunching(); askOwnAccessibility()
-    try await waitUntil { runtime.noteSummary.file(id) != nil && (shows(window, S.summaryWrite()) || shows(window, S.summaryRewrite())) }
+    try await waitUntil { runtime.noteSummary.file(id) != nil && (shows(window, S.summaryWriteMac()) || shows(window, S.summaryRewrite())) }
     return window
 }
 @MainActor private func shows(_ window: NSWindow, _ text: String) -> Bool { UIRunCheckRules.shows(accessibilityNodes(window), text) }
@@ -66,8 +66,8 @@ private func writer() -> FakeTextModel {
 /// Writes note `id`'s summary through the page's own Write button and waits until it shows.
 @MainActor private func write(_ runtime: AppRuntime, _ window: NSWindow, _ id: String) async throws {
     let before = runtime.summaries.saved[id, default: 0]
-    try await waitUntil { shows(window, S.summaryWrite()) || shows(window, S.summaryRewrite()) }
-    #expect(pressAccessibilityElement(window, label: S.summaryWrite()) || pressAccessibilityElement(window, label: S.summaryRewrite()))
+    try await waitUntil { shows(window, S.summaryWriteMac()) || shows(window, S.summaryRewrite()) }
+    #expect(pressAccessibilityElement(window, label: S.summaryWriteMac()) || pressAccessibilityElement(window, label: S.summaryRewrite()))
     try await waitUntil { runtime.summaries.saved[id, default: 0] > before && runtime.summaries.running[id] == nil }
     try await waitUntil { shows(window, S.summaryRewrite()) }
 }
@@ -130,7 +130,7 @@ extension FocusedPageTests {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir), id = try await readySummaryNote(runtime)
         let window = try await page(runtime, id); defer { window.close() }
-        try await waitUntil { shows(window, S.summaryStaysMac()) && shows(window, S.summaryWrite()) }
+        try await waitUntil { shows(window, S.summaryStaysMac()) && shows(window, S.summaryWriteMac()) }
         #expect(await runtime.engines.choose("ollama"))
         try await waitUntil { shows(window, S.summarySendsMac("localhost")) && !shows(window, S.summaryStaysMac()) }
     }
@@ -157,9 +157,9 @@ extension FocusedPageTests {
         window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless()
         defer { window.close() }
         NSApp.finishLaunching(); askOwnAccessibility()
-        try await waitUntil { shows(window, S.summaryWrite()) }
+        try await waitUntil { shows(window, S.summaryWriteMac()) }
         await runtime.library.select(empty.header.id)
-        try await waitUntil { shows(window, "Empty") && !shows(window, S.summaryWrite()) }
+        try await waitUntil { shows(window, "Empty") && !shows(window, S.summaryWriteMac()) }
     }
 
     // spec: summary R6 R12 R14: why a run wrote nothing is one card of one sentence in plain words, with at most one button;
@@ -190,9 +190,9 @@ extension FocusedPageTests {
         let runtime = try summaryRuntime(dir, model: FakeTextModel(reply: { _, _ in .failure(.unsupportedLanguage) }))
         let id = try await readySummaryNote(runtime, lines: ["Мы выпускаем релиз в пятницу."])
         let window = try await page(runtime, id); defer { window.close() }
-        #expect(pressAccessibilityElement(window, label: S.summaryWrite()))
+        #expect(pressAccessibilityElement(window, label: S.summaryWriteMac()))
         try await waitUntil { shows(window, S.summaryAppleLanguage()) }
-        #expect(Set(nodes(window, role: "AXButton").map(\.label)) == [S.summaryWrite(), S.summaryChooseOther()])
+        #expect(Set(nodes(window, role: "AXButton").map(\.label)) == [S.summaryWriteMac(), S.summaryChooseOther()])
         #expect(runtime.opened.isEmpty)
     }
 
@@ -202,7 +202,7 @@ extension FocusedPageTests {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let model = FakeTextModel(state: .off), runtime = try summaryRuntime(dir, model: model), id = try await readySummaryNote(runtime)
         let window = try await page(runtime, id); defer { window.close() }
-        #expect(pressAccessibilityElement(window, label: S.summaryWrite()))
+        #expect(pressAccessibilityElement(window, label: S.summaryWriteMac()))
         try await waitUntil { shows(window, S.summaryAppleOff()) && shows(window, S.summaryAppleOpenSettings()) && shows(window, S.summaryCancel()) }
         #expect(pressAccessibilityElement(window, label: S.summaryAppleOpenSettings()))
         #expect(runtime.opened.map(\.absoluteString) == [runtime.engines.appleSettingsURL], "Apple Intelligence's pane, through the page's stand-in")
@@ -210,7 +210,7 @@ extension FocusedPageTests {
         try await waitUntil { shows(window, S.summaryAppleDownloading()) && !shows(window, S.summaryAppleOff()) }
         #expect(!shows(window, S.summaryAppleOpenSettings()) && shows(window, S.summaryCancel()))
         #expect(pressAccessibilityElement(window, label: S.summaryCancel()))
-        try await waitUntil { runtime.summaries.running[id] == nil && shows(window, S.summaryWrite()) && !shows(window, S.summaryAppleDownloading()) }
+        try await waitUntil { runtime.summaries.running[id] == nil && shows(window, S.summaryWriteMac()) && !shows(window, S.summaryAppleDownloading()) }
     }
 
     // spec: summary R16: a tag, a link and an image an answer holds are text, and nothing in it is clickable but its tasks and
@@ -309,9 +309,9 @@ extension FocusedPageTests {
         NSApp.finishLaunching(); askOwnAccessibility()
         for id in [kept, gone] {
             if id == gone { await runtime.library.select(gone) }
-            try await waitUntil { runtime.viewport.noteID == id && shows(window, S.summaryWrite()) }
+            try await waitUntil { runtime.viewport.noteID == id && shows(window, S.summaryWriteMac()) }
             if id == kept { try await waitUntil { runtime.player.noteID == kept && runtime.player.player != nil } }
-            #expect(pressAccessibilityElement(window, label: S.summaryWrite()))
+            #expect(pressAccessibilityElement(window, label: S.summaryWriteMac()))
             try await waitUntil { shows(window, "Book the venue (0:01)") }
             let restores = runtime.viewport.restoreGeneration
             #expect(performAccessibilityAction(window, label: "Book the venue (0:01)", action: S.summaryTimeShow("0:01")))
@@ -438,7 +438,7 @@ extension FocusedPageTests {
         // No summary yet: My notes fills the column, with Write summary under it, beside the player.
         try await waitUntil { runtime.player.noteID == id && runtime.player.player != nil && runtime.noteSummary.file(id) != nil }
         try await turns()
-        #expect(shows(window, S.summaryWrite()))
+        #expect(shows(window, S.summaryWriteMac()))
         runtime.summaries.write(id, template: "general") // as Write summary does
         try await waitUntil { runtime.summaries.saved[id] == 1 }
         runtime.summaries.write(id, template: "general") // refused: a card over the summary
@@ -453,7 +453,7 @@ extension FocusedPageTests {
             })
             return frame?.maxY
         }
-        let summary = try #require(top(S.summaryHeading())), notes = try #require(top(S.notesMyNotes()))
+        let summary = try #require(top(S.summaryHeadingMac())), notes = try #require(top(S.notesMyNotes()))
         let bottom = window.frame.minY, column = window.contentLayoutRect.height
         #expect(summary - bottom >= column * 0.45, "Summary's side: \(summary - bottom) of \(column)")
         #expect(notes - summary >= 100, "My notes keeps room to type: \(notes - summary)")
@@ -500,7 +500,7 @@ extension FocusedPageTests {
         #expect(await runtime.engines.choose("ollama"))
         let window = try await page(runtime, id); defer { window.close() }
         engine.hold()
-        #expect(pressAccessibilityElement(window, label: S.summaryWrite()))
+        #expect(pressAccessibilityElement(window, label: S.summaryWriteMac()))
         try await waitUntil { runtime.summaries.running[id] != nil && shows(window, S.summarySendsMac("localhost")) }
         #expect(await runtime.engines.choose("apple"))
         try await Task.sleep(for: .milliseconds(100))
@@ -517,7 +517,7 @@ extension FocusedPageTests {
         let runtime = try summaryRuntime(dir, model: FakeTextModel(reply: { _, _ in .success(long) })), id = try await readySummaryNote(runtime)
         let window = try await page(runtime, id); defer { window.close() }
         let start = ContinuousClock.now
-        #expect(pressAccessibilityElement(window, label: S.summaryWrite()))
+        #expect(pressAccessibilityElement(window, label: S.summaryWriteMac()))
         // The runtime is read, not the window's tree, while the answer is written and read.
         try await waitUntil { if case .file(let file)? = runtime.noteSummary.file(id) { file.summary != nil } else { false } }
         #expect(ContinuousClock.now - start < .seconds(5))
@@ -595,12 +595,12 @@ extension FocusedPageTests {
         }
         try await waitUntil { runtime.noteSummary.file(id) != nil }
         try await turns()
-        #expect(picker(window) == S.summaryTemplateGeneral() && shows(window, S.summaryWrite()))
+        #expect(picker(window) == S.summaryTemplateGeneral() && shows(window, S.summaryWriteMac()))
         runtime.ui.pickedTemplate(id).wrappedValue = PickedTemplate(id: "standup", at: nil) // as the pop-up's choice sets it
         try await turns()
         #expect(picker(window) == S.summaryTemplateStandup())
         model.hold()
-        #expect(pressAccessibilityElement(window, label: S.summaryWrite()))
+        #expect(pressAccessibilityElement(window, label: S.summaryWriteMac()))
         try await waitUntil { runtime.summaries.running[id] != nil }
         try await turns()
         #expect(shows(window, S.summaryCancel()) && picker(window) == S.summaryTemplateStandup(), "in the split")
@@ -608,8 +608,8 @@ extension FocusedPageTests {
         try await waitUntil { runtime.summaries.running[id] == nil }
         model.release()
         try await turns()
-        #expect(shows(window, S.summaryWrite()) && picker(window) == S.summaryTemplateStandup(), "back under My notes")
-        #expect(pressAccessibilityElement(window, label: S.summaryWrite()))
+        #expect(shows(window, S.summaryWriteMac()) && picker(window) == S.summaryTemplateStandup(), "back under My notes")
+        #expect(pressAccessibilityElement(window, label: S.summaryWriteMac()))
         try await waitUntil { runtime.summaries.saved[id] == 1 && runtime.summaries.running[id] == nil }
         #expect(try await saved(runtime, id)?.summary?.template == "standup")
     }

@@ -269,7 +269,7 @@ private final class Hold: Sendable {
     #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.notesWebhookSent())
     #expect((sent.last?.body["text"] as? String)?.hasSuffix("\n\nShip on Friday (1:21).") == true)
     for question in [S.noteWebhookSends("h"), S.noteWebhookSendsSlack("h")] {
-        #expect(question.localizedCaseInsensitiveContains(S.exportSummary()), "the question names all that goes")
+        #expect(question.localizedCaseInsensitiveContains(S.exportSummaryMac()), "the question names all that goes")
     }
     try Data(#"{"version": 3, "summary": null, "followUps": {}}"#.utf8).write(to: store.folder(id).appending(path: "summary.json"))
     #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.summaryErrorNewer() && sent.count == 2)

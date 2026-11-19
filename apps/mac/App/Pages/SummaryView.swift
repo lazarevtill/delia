@@ -47,7 +47,7 @@ struct SummaryView: View {
         let read = runtime.noteSummary.file(id), file: SummaryFile? = if case .file(let file)? = read { file } else { nil }
         let run = runner.running[id]
         VStack(alignment: .leading, spacing: 8) {
-            Text(S.summaryHeading()).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(S.summaryHeadingMac()).font(.headline).accessibilityAddTraits(.isHeader)
             if read == .newer {
                 Text(S.summaryErrorNewer()).font(.caption)
             } else if read != nil {
@@ -99,7 +99,7 @@ struct SummaryView: View {
                 }
                 Button(S.summaryCancel()) { runtime.summaries.cancel(id) }
             } else {
-                Button(file?.summary == nil ? S.summaryWrite() : S.summaryRewrite()) { runtime.summaries.write(id, template: template(file)) }
+                Button(file?.summary == nil ? S.summaryWriteMac() : S.summaryRewrite()) { runtime.summaries.write(id, template: template(file)) }
                     .buttonStyle(.borderedProminent)
             }
         }

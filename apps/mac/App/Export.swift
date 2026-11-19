@@ -24,7 +24,7 @@ struct ExportSnapshot: Sendable {
         title = note.header.title; startLocal = note.header.startLocal; startMs = note.header.startMs; endMs = note.header.endMs
         myNotes = note.body.myNotes; speakers = note.body.speakers; lines = note.body.lines
         labels = ExportLabels(transcript: S.exportTranscript(), minutes: S.exportMinutes(), myNotes: S.exportMyNotes(), highlights: S.exportHighlights(),
-                              summary: S.exportSummary())
+                              summary: S.exportSummaryMac())
         self.fillers = fillers; self.marks = marks; self.summary = summary
     }
 }

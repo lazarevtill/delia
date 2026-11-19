@@ -744,7 +744,14 @@
       "ru": "Резюме",
       "es": "Resumen",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "export.summary-mac": {
+      "en": "Summary",
+      "ru": "Итоги",
+      "es": "Resumen",
+      "platforms": [
         "mac"
       ]
     },
@@ -1210,7 +1217,14 @@
       "ru": "В этой заметке нет ни расшифровки, ни заметок для резюме.",
       "es": "Esta nota no tiene transcripción ni notas para resumir.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.error.nothing-mac": {
+      "en": "This note has no transcript or notes to summarize.",
+      "ru": "В этой заметке нет ни расшифровки, ни заметок, чтобы подвести итоги.",
+      "es": "Esta nota no tiene transcripción ni notas para resumir.",
+      "platforms": [
         "mac"
       ]
     },
@@ -2480,7 +2494,14 @@
       "ru": "Резюме",
       "es": "Resumen",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.heading-mac": {
+      "en": "Summary",
+      "ru": "Итоги",
+      "es": "Resumen",
+      "platforms": [
         "mac"
       ]
     },
@@ -2489,7 +2510,14 @@
       "ru": "Резюме встреч",
       "es": "Resúmenes",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.settings.heading-mac": {
+      "en": "Summaries",
+      "ru": "Итоги встреч",
+      "es": "Resúmenes",
+      "platforms": [
         "mac"
       ]
     },
@@ -2683,7 +2711,14 @@
       "ru": "Написать резюме",
       "es": "Escribir resumen",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.write-mac": {
+      "en": "Write summary",
+      "ru": "Написать итоги",
+      "es": "Escribir resumen",
+      "platforms": [
         "mac"
       ]
     },
@@ -4008,7 +4043,7 @@
     },
     "note.webhook.sends": {
       "en": "Sends the title, start, length, your notes, summary and transcript to {0}.",
-      "ru": "Отправит заголовок, начало, длительность, ваши заметки, резюме и расшифровку на {0}.",
+      "ru": "Отправит заголовок, начало, длительность, ваши заметки, итоги и расшифровку на {0}.",
       "es": "Envía el título, el inicio, la duración, tus notas, el resumen y la transcripción a {0}.",
       "platforms": [
         "mac"
@@ -4016,7 +4051,7 @@
     },
     "note.webhook.sends-slack": {
       "en": "Sends the title, start, length and summary to {0}.",
-      "ru": "Отправит заголовок, начало, длительность и резюме на {0}.",
+      "ru": "Отправит заголовок, начало, длительность и итоги на {0}.",
       "es": "Envía el título, el inicio, la duración y el resumen a {0}.",
       "platforms": [
         "mac"
@@ -4464,7 +4499,14 @@
       "ru": "Шаблон резюме",
       "es": "Plantilla de resumen",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "settings.collections-template-mac": {
+      "en": "Summary template",
+      "ru": "Шаблон итогов",
+      "es": "Plantilla de resumen",
+      "platforms": [
         "mac"
       ]
     },
@@ -4617,7 +4659,7 @@
     },
     "summary.apple.stays": {
       "en": "Apple Intelligence writes summaries on this Mac, and nothing is sent.",
-      "ru": "Apple Intelligence пишет резюме на этом Mac, и ничего не отправляется.",
+      "ru": "Apple Intelligence пишет итоги на этом Mac, и ничего не отправляется.",
       "es": "Apple Intelligence escribe los resúmenes en este Mac y no se envía nada.",
       "platforms": [
         "mac"
@@ -4705,7 +4747,7 @@
     },
     "summary.error.changed-mac": {
       "en": "The note changed while the summary was written, so write it again.",
-      "ru": "Заметка изменилась, пока писалось резюме, поэтому напишите его заново.",
+      "ru": "Заметка изменилась, пока писались итоги, поэтому напишите их заново.",
       "es": "La nota cambió mientras se escribía el resumen, así que vuelve a escribirlo.",
       "platforms": [
         "mac"
@@ -4737,7 +4779,7 @@
     },
     "summary.templates.delete-confirm-mac": {
       "en": "Delete {0} and keep the summaries written with it?",
-      "ru": "Удалить «{0}» и оставить резюме, написанные по нему?",
+      "ru": "Удалить «{0}» и оставить итоги, написанные по нему?",
       "es": "¿Eliminar {0} y conservar los resúmenes escritos con ella?",
       "platforms": [
         "mac"
@@ -4761,7 +4803,7 @@
     },
     "summary.apple.off": {
       "en": "Apple Intelligence is turned off on this Mac, and Delia will write the summary once it is on.",
-      "ru": "Apple Intelligence выключен на этом Mac, и Delia напишет резюме, когда его включат.",
+      "ru": "Apple Intelligence выключен на этом Mac, и Delia напишет итоги, когда вы его включите.",
       "es": "Apple Intelligence está desactivado en este Mac, y Delia escribirá el resumen cuando se active.",
       "platforms": [
         "mac"
@@ -4777,7 +4819,7 @@
     },
     "summary.apple.downloading": {
       "en": "Apple Intelligence is still getting ready, and Delia will write the summary when it is.",
-      "ru": "Apple Intelligence ещё готовится, и Delia напишет резюме, когда он будет готов.",
+      "ru": "Apple Intelligence ещё готовится, и Delia напишет итоги, когда он будет готов.",
       "es": "Apple Intelligence todavía se está preparando, y Delia escribirá el resumen cuando esté listo.",
       "platforms": [
         "mac"
@@ -4857,7 +4899,7 @@
     },
     "summary.unsaved-mac": {
       "en": "Delia couldn't save My notes, so no summary was written.",
-      "ru": "Delia не удалось сохранить «Мои заметки», поэтому резюме не написано.",
+      "ru": "Delia не удалось сохранить «Мои заметки», поэтому итоги не написаны.",
       "es": "Delia no pudo guardar Mis notas, así que no se escribió ningún resumen.",
       "platforms": [
         "mac"
