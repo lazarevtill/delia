@@ -78,6 +78,11 @@ func installLink(_ client: AiClient, helper: String) -> URL? {
 private let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 private func payload(_ client: AiClient, helper: String) -> String { (client.payload ?? "").replacingOccurrences(of: "{0}", with: jsonString(helper)) }
 
+/// Fires `stop` once `seconds` have passed: the clock a program's and the login shell's time limit run on.
+typealias TimeLimit = @Sendable (_ seconds: Double, _ stop: @escaping @Sendable () -> Void) -> Void
+/// The app's clock for time limits; a test gives its own, which fires when the test says.
+let wallClock: TimeLimit = { seconds, stop in DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: stop) }
+
 /// How a program Delia ran ended: with its status, or stopped at its time limit.
 enum RunEnd: Equatable, Sendable { case ended(Int32), timedOut }
 
@@ -109,8 +114,10 @@ func aiAppName(_ id: String) -> String {
     @ObservationIgnored var home = FileManager.default.homeDirectoryForCurrentUser
     /// The process groups a Connect started and Delia has not reaped, which Quit stops.
     @ObservationIgnored let groups = ProcessGroups()
-    /// Runs a program with its arguments, `PATH`, folder and time limit (`runProgram`).
-    @ObservationIgnored var run: @Sendable (URL, [String], String, URL, Double) async -> RunEnd
+    /// Runs a program with its arguments, `PATH`, folder, time limit and the limit's clock (`runProgram`).
+    @ObservationIgnored var run: @Sendable (URL, [String], String, URL, Double, @escaping TimeLimit) async -> RunEnd
+    /// The clock every time limit runs on: the wall clock; a test's own.
+    @ObservationIgnored var limit: TimeLimit = wallClock
     /// The account's shell, and the shells `/etc/shells` lists.
     @ObservationIgnored var accountShell: @MainActor () -> String? = { getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) } }
     @ObservationIgnored var systemShells: @MainActor () -> [String] = {
@@ -160,14 +167,14 @@ func aiAppName(_ id: String) -> String {
          outside: (AiApps) -> Void = { _ in }) {
         self.settings = settings; self.config = config; self.work = work; self.helperReads = helperReads
         helper = helperURL(.main, config); rows = config.clients
-        run = { [groups] in await runProgram($0, $1, path: $2, folder: $3, seconds: $4, groups: groups) }
+        run = { [groups] in await runProgram($0, $1, path: $2, folder: $3, seconds: $4, limit: $5, groups: groups) }
         outside(self)
         if isCheckLaunch(launch) { hold() }
     }
     /// Every outside step does nothing: no program or shell runs, no link opens, nothing is revealed, copied or chosen;
     /// no app is found, and a link reads as opened.
     func hold() {
-        run = { _, _, _, _, _ in .ended(0) }; accountShell = { nil }; systemShells = { [] }; isProgram = { _ in false }
+        run = { _, _, _, _, _, _ in .ended(0) }; accountShell = { nil }; systemShells = { [] }; isProgram = { _ in false }
         appURL = { _ in nil }; onReadOnlyVolume = { _ in false }; open = { _ in true }; reveal = { _ in }; copy = { _ in }; choose = { _ in nil }
     }
 
@@ -267,8 +274,8 @@ func aiAppName(_ id: String) -> String {
     /// The account's shell's `PATH`, asked only when its name is one of `shells` and `/etc/shells` lists it (Ruling 12).
     private func loginPath() async -> String? {
         guard let shell = accountShell(), config.shells.contains(URL(filePath: shell).lastPathComponent), systemShells().contains(shell) else { return nil }
-        return await readLoginPath(URL(filePath: shell), line: config.shellLine, seconds: config.shellSeconds, bytes: config.shellBytes, folder: home,
-                                   groups: groups)
+        return await readLoginPath(URL(filePath: shell), line: config.shellLine, seconds: config.shellSeconds, limit: limit, bytes: config.shellBytes,
+                                   folder: home, groups: groups)
     }
     /// A command app's own remove, its outcome ignored, then its add, both in the home folder, with the program's own
     /// folder, the `folders`, the shell's `PATH` and Delia's own as its `PATH` (Ruling 11).
@@ -277,8 +284,8 @@ func aiAppName(_ id: String) -> String {
         let path = ([program.deletingLastPathComponent().path] + folders.map(\.path) + [shellPath, ProcessInfo.processInfo.environment["PATH"]].compactMap { $0 })
             .joined(separator: ":")
         func filled(_ words: [String]) -> [String] { words.map { $0.replacingOccurrences(of: "{0}", with: helper) } }
-        if let before = client.before { _ = await run(program, filled(before), path, home, config.commandSeconds) }
-        switch await run(program, filled(client.arguments ?? []), path, home, config.commandSeconds) {
+        if let before = client.before { _ = await run(program, filled(before), path, home, config.commandSeconds, limit) }
+        switch await run(program, filled(client.arguments ?? []), path, home, config.commandSeconds, limit) {
         case .ended(0): return .added
         case .timedOut: return .slow
         case .ended: return .failed
@@ -287,9 +294,10 @@ func aiAppName(_ id: String) -> String {
 }
 
 /// Runs `program` in a process group of its own, kept in `groups`, its input closed and its output dropped, never logged.
-/// Once it ends, or at `seconds`, or at Quit, the whole group gets SIGKILL, so nothing it started lives on, and then it is
-/// reaped. One that cannot start, or is not started as Quit has come, ends with -1 (Ruling 11).
-func runProgram(_ program: URL, _ arguments: [String], path: String, folder: URL, seconds: Double, groups: ProcessGroups) async -> RunEnd {
+/// Once it ends, or at `seconds` on `limit`'s clock, or at Quit, the whole group gets SIGKILL, so nothing it started lives
+/// on, and then it is reaped. One that cannot start, or is not started as Quit has come, ends with -1 (Ruling 11).
+func runProgram(_ program: URL, _ arguments: [String], path: String, folder: URL, seconds: Double, limit: TimeLimit = wallClock,
+                groups: ProcessGroups) async -> RunEnd {
     guard let pid = groups.start({ spawn(program, arguments, path: path, folder: folder, output: nil) }) else { return .ended(-1) }
     let race = Race()
     return await withCheckedContinuation { continuation in
@@ -301,15 +309,16 @@ func runProgram(_ program: URL, _ arguments: [String], path: String, folder: URL
             while waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == -1, errno == EINTR {}
             race.finish(.ended(info.si_code == CLD_EXITED ? info.si_status : -1)) { groups.end(pid) }
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { race.finish(.timedOut) { groups.end(pid) } }
+        limit(seconds) { race.finish(.timedOut) { groups.end(pid) } }
     }
 }
 
 /// The `PATH` the login shell prints between the markers of `line`, its first and last quoted words, read until the
-/// closing marker, the end of what it prints or `seconds`; then the shell and everything in its group get SIGKILL, and
-/// the shell is reaped (Ruling 12). It runs as `<shell> -l -i -c <line>`, with its input closed and its errors dropped.
-/// A shell that prints more than `bytes` gives no answer. The shell's group is kept in `groups`, so Quit stops it too.
-func readLoginPath(_ shell: URL, line: String, seconds: Double, bytes: Int, folder: URL, groups: ProcessGroups) async -> String? {
+/// closing marker, the end of what it prints or `seconds` on `limit`'s clock; then the shell and everything in its group
+/// get SIGKILL, and the shell is reaped (Ruling 12). It runs as `<shell> -l -i -c <line>`, with its input closed and its
+/// errors dropped. A shell that prints more than `bytes` gives no answer. Its group is kept in `groups`, so Quit stops it.
+func readLoginPath(_ shell: URL, line: String, seconds: Double, limit: TimeLimit = wallClock, bytes: Int, folder: URL,
+                   groups: ProcessGroups) async -> String? {
     let quoted = line.split(separator: "'", omittingEmptySubsequences: false).enumerated().filter { $0.offset % 2 == 1 }.map { String($0.element) }
     guard let open = quoted.first, let close = quoted.last, quoted.count >= 2 else { return nil }
     var ends: [Int32] = [0, 0]
@@ -322,7 +331,7 @@ func readLoginPath(_ shell: URL, line: String, seconds: Double, bytes: Int, fold
     let printed = await withCheckedContinuation { continuation in
         reading.start(continuation)
         reader.readabilityHandler = { reading.add($0.availableData) }
-        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { reading.add(nil) }
+        limit(seconds) { reading.add(nil) }
     }
     reader.readabilityHandler = nil
     groups.end(pid)

@@ -89,9 +89,12 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
 /// A temporary folder with fake programs in it, and Settings › AI apps over a data folder there, every outside step a
 /// fake: no app installed, no shell, links, Finder, the pasteboard and the open panel held, and `folders` only the bench's
 /// own two. The helper's path has a space, a quote and Cyrillic in it. No real AI app, shell or link is ever run or opened.
+/// Its time limits fire only when the test says (`fire`), so a slow Mac never stops a fake before it is ready.
 @MainActor private final class Bench {
     let root: URL, bin: URL, lib: URL, settings: AppSettings, apps: AiApps
     var opened: [URL] = [], copied: [String] = [], revealed: [URL] = []
+    /// Each time limit set, in order: its seconds, and what it stops.
+    let limits = Shared<[(seconds: Double, stop: @Sendable () -> Void)]>([])
     init(shellSeconds: Double = 2, commandSeconds: Double = 5, write: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) }) throws {
         root = FileManager.default.temporaryDirectory.appending(path: "delia-ai-apps-" + UUID().uuidString, directoryHint: .isDirectory)
         bin = root.appending(path: "bin", directoryHint: .isDirectory); lib = root.appending(path: "lib", directoryHint: .isDirectory)
@@ -106,7 +109,10 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
         apps.accountShell = { nil }; apps.systemShells = { [] }; apps.appURL = { _ in nil }; apps.onReadOnlyVolume = { _ in false }
         apps.open = { [weak self] in self?.opened.append($0); return true }; apps.reveal = { [weak self] in self?.revealed.append($0) }
         apps.copy = { [weak self] in self?.copied.append($0) }; apps.choose = { _ in nil }
+        apps.limit = { [limits] seconds, stop in limits.value.append((seconds, stop)) }
     }
+    /// Fires the `index`th time limit set.
+    func fire(_ index: Int) { limits.value[index].stop() }
     func remove() { try? FileManager.default.removeItem(at: root) }
     var helper: String { apps.helper.path }
     /// The config's words for `id`, with `{0}` the helper's path.
@@ -150,7 +156,6 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     for _ in 0..<300 where pids.contains(where: { kill($0, 0) == 0 }) { try await Task.sleep(for: .milliseconds(10)) }
     return !pids.isEmpty && pids.allSatisfy { kill($0, 0) == -1 && errno == ESRCH }
 }
-private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18 }
 
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func connectTurnsTheSwitchOnBeforeAnythingRuns() async throws {
@@ -158,7 +163,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     let file = bench.root.appending(path: "data/settings.json"), seen = Shared<[Bool]>([])
     let saved: @Sendable () -> Bool = { (try? JSONDecoder().decode(MacSettings.self, from: Data(contentsOf: file)))?.mcpServer == true }
     try bench.program(bench.bin, "claude", "exit 0")
-    bench.apps.run = { _, _, _, _, _ in seen.value.append(saved()); return .ended(0) }
+    bench.apps.run = { _, _, _, _, _, _ in seen.value.append(saved()); return .ended(0) }
     #expect(!bench.apps.on)
     await bench.apps.connect("claude-code").value
     #expect(seen.value == [true, true] && bench.apps.on && bench.apps.outcomes["claude-code"] == .added)
@@ -259,16 +264,19 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
 // everything it started; a second click while it runs does nothing.
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func aProgramThatNeverEndsIsStoppedAtTheTimeLimit() async throws {
-    let bench = try Bench(commandSeconds: 3); defer { bench.remove() }
+    let bench = try Bench(commandSeconds: 20); defer { bench.remove() }
     let pids = bench.root.appending(path: "pids").path
     try bench.program(bench.bin, "claude", "trap '' TERM\necho $$ >> '\(pids)'\nsleep 60 &\necho $! >> '\(pids)'\nsleep 60")
-    let start = ContinuousClock.now
-    let first = Task { await bench.apps.connect("claude-code").value }
-    try await waitUntil { bench.apps.running.contains("claude-code") && bench.pids("pids").count == 2 }
-    await bench.apps.connect("claude-code").value // while the first runs
+    let first = bench.apps.connect("claude-code")
+    try await waitUntil { bench.pids("pids").count == 2 && bench.limits.value.count == 1 } // the remove is ready
+    await bench.apps.connect("claude-code").value // a second click while it runs
+    #expect(bench.apps.running == ["claude-code"] && bench.limits.value.count == 1, "the second click started nothing")
+    bench.fire(0)
+    try await waitUntil { bench.pids("pids").count == 4 && bench.limits.value.count == 2 } // the add is ready
+    bench.fire(1)
     await first.value
-    #expect(seconds(ContinuousClock.now - start) < 30) // both runs stopped at their limit, never at the fake's own end, 60 s on
-    #expect(bench.apps.outcomes["claude-code"] == .slow && bench.pids("pids").count == 4)
+    #expect(bench.limits.value.map(\.seconds) == [20, 20], "the configured limit, for both runs")
+    #expect(bench.apps.outcomes["claude-code"] == .slow)
     #expect(try await ended(bench.pids("pids")), "the program and its child have exited")
 }
 
@@ -305,13 +313,11 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     let shell = try bench.program(bench.root.appending(path: "shells"), "zsh", "trap '' TERM\necho $$ >> '\(pids)'\nsleep 60 &\necho $! >> '\(pids)'\nsleep 60")
     bench.apps.accountShell = { shell.path }; bench.apps.systemShells = { [shell.path] }
     try bench.program(bench.bin, "claude", "exit 0")
-    let start = ContinuousClock.now
-    let connecting = Task { await bench.apps.connect("claude-code").value }
+    let connecting = bench.apps.connect("claude-code")
     try await waitUntil { bench.pids("shell-pids").count == 2 }
-    bench.apps.endPrograms() // Quit
+    bench.apps.endPrograms() // Quit; the shell's limit never fires here
     #expect(try await ended(bench.pids("shell-pids")), "the shell and its child have exited")
     await connecting.value
-    #expect(seconds(ContinuousClock.now - start) < 15) // long before `shellSeconds`, 30
     #expect(bench.apps.outcomes["claude-code"] != .added)
 }
 
@@ -322,13 +328,11 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     let bench = try Bench(commandSeconds: 30); defer { bench.remove() }
     let pids = bench.root.appending(path: "pids").path
     try bench.program(bench.bin, "codex", "trap '' TERM\necho $$ >> '\(pids)'\nsleep 60 &\necho $! >> '\(pids)'\nsleep 60")
-    let start = ContinuousClock.now
-    let connecting = Task { await bench.apps.connect("codex").value }
+    let connecting = bench.apps.connect("codex")
     try await waitUntil { bench.pids("pids").count == 2 }
-    bench.apps.endPrograms() // Quit
+    bench.apps.endPrograms() // Quit; the program's limit never fires here
     #expect(try await ended(bench.pids("pids")), "the program and its child have exited")
     await connecting.value
-    #expect(seconds(ContinuousClock.now - start) < 15) // long before `commandSeconds`, 30
     #expect(bench.apps.outcomes["codex"] == .failed)
     #expect(try await ended(bench.pids("pids")), "nothing started after Quit lives on")
 }
@@ -375,7 +379,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
 // child; the `folders` still count, and a program that is a `#!/usr/bin/env` script finds its interpreter in one of them.
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func aShellThatNeverAnswersIsStoppedAndTheFoldersStillCount() async throws {
-    let bench = try Bench(shellSeconds: 3); defer { bench.remove() }
+    let bench = try Bench(shellSeconds: 20); defer { bench.remove() }
     let pids = bench.root.appending(path: "shell-pids").path
     let shell = try bench.program(bench.root.appending(path: "shells"), "bash", """
         trap '' TERM
@@ -388,9 +392,11 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     bench.apps.accountShell = { shell.path }; bench.apps.systemShells = { [shell.path] }
     try bench.program(bench.bin, "claude", "", interpreter: "/usr/bin/env delia-fake-node")
     try bench.program(bench.lib, "delia-fake-node", "shift\n" + bench.records("claude.log"))
-    let start = ContinuousClock.now
-    await bench.apps.connect("claude-code").value
-    #expect(seconds(ContinuousClock.now - start) < 30) // stopped at `shellSeconds`, never at the fake's own end, 60 s on
+    let connecting = bench.apps.connect("claude-code")
+    try await waitUntil { bench.pids("shell-pids").count == 2 && bench.limits.value.count == 1 } // the shell is ready
+    bench.fire(0)
+    await connecting.value
+    #expect(bench.limits.value.first?.seconds == 20, "the configured limit")
     #expect(bench.apps.outcomes["claude-code"] == .added)
     #expect(bench.runs("claude.log").map(\.arguments) == [try bench.words("claude-code", true), try bench.words("claude-code", false)])
     #expect(bench.pids("shell-pids").count == 2)
@@ -414,9 +420,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
         """)
     bench.apps.accountShell = { shell.path }; bench.apps.systemShells = { [shell.path] }
     try bench.program(bench.bin, "claude", bench.records("claude.log"))
-    let start = ContinuousClock.now
-    await bench.apps.connect("claude-code").value
-    #expect(seconds(ContinuousClock.now - start) < 15) // stopped at `shellBytes`, long before `shellSeconds`
+    await bench.apps.connect("claude-code").value // the shell's limit never fires here: `shellBytes` stops it
     #expect(bench.apps.outcomes["claude-code"] == .added)
     #expect(bench.runs("claude.log").count == 2 && bench.runs("claude.log").allSatisfy { !$0.path.contains(shellBin.path) })
     #expect(try await ended(bench.pids("shell-pids")), "the shell has exited")
@@ -480,7 +484,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
                       outside: { apps in
         apps.home = root; apps.accountShell = { nil }
         apps.isProgram = { _ in true }; apps.appURL = { _ in URL(filePath: "/Applications/Stand-in.app") }
-        apps.run = { _, _, _, _, _ in calls.value.append("run"); return .ended(0) }
+        apps.run = { _, _, _, _, _, _ in calls.value.append("run"); return .ended(0) }
         apps.open = { _ in calls.value.append("open"); return true }
         apps.reveal = { _ in calls.value.append("reveal") }
         apps.copy = { _ in calls.value.append("copy") }
@@ -528,7 +532,8 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     #expect(!bench.apps.mustMove)
 }
 
-// Outside a test, programs run in the user's home folder, with it as their `HOME`; no program is started here.
+// Outside a test, programs run in the user's home folder, with it as their `HOME`, and their limits on the wall clock; no
+// program is started here.
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func programsRunInTheUsersHomeFolder() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: "delia-ai-apps-" + UUID().uuidString, directoryHint: .isDirectory)
@@ -537,12 +542,17 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     config.folders = [root.path]
     let data = try DataDir.at(root.appending(path: "data"))
     let apps = AiApps(settings: AppSettings(dir: data), config: config, work: SettingsWork(), launch: [], helperReads: { mcpServerOn(root: data.root) })
-    let folders = Shared<[URL]>([])
+    let folders = Shared<[URL]>([]), clocks = Shared<[TimeLimit]>([])
     apps.accountShell = { nil }; apps.isProgram = { $0.lastPathComponent == "claude" }
-    apps.run = { _, _, _, folder, _ in folders.value.append(folder); return .ended(0) }
+    apps.run = { _, _, _, folder, _, limit in folders.value.append(folder); clocks.value.append(limit); return .ended(0) }
     #expect(apps.home == FileManager.default.homeDirectoryForCurrentUser)
     await apps.connect("claude-code").value
     #expect(folders.value == [FileManager.default.homeDirectoryForCurrentUser, FileManager.default.homeDirectoryForCurrentUser])
+    // The limits' clock is the wall clock: it fires once its seconds have passed, never before.
+    let clock = try #require(clocks.value.first), fired = Shared<ContinuousClock.Instant?>(nil), start = ContinuousClock.now
+    clock(0.1) { fired.value = .now }
+    try await waitUntil { fired.value != nil }
+    #expect(try #require(fired.value) - start >= .milliseconds(100))
 }
 
 // Quit waits for the switch a Connect saves, as it waits for the switch's own save and Copy's, and never for the app's
@@ -555,7 +565,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     let runtime = try AppRuntime(dir: dir, settingsWrite: { data, url in held.value = true; release.wait(); try writeAtomic(data, to: url) })
     let apps = runtime.aiApps, running = Shared(false), finish = Shared(false)
     apps.home = dir.root; apps.isProgram = { $0.lastPathComponent == "claude" }
-    apps.run = { _, _, _, _, _ in
+    apps.run = { _, _, _, _, _, _ in
         running.value = true
         while !finish.value { try? await Task.sleep(for: .milliseconds(5)) }
         return .ended(0)
