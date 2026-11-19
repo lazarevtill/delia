@@ -102,6 +102,8 @@ func aiAppName(_ id: String) -> String {
     @ObservationIgnored private let helperReads: @MainActor () -> Bool
     /// The helper beside the app's executable; a test moves it.
     @ObservationIgnored var helper: URL
+    /// The folder every program and the login shell run in, and their `HOME`: the user's home; a test's own folder.
+    @ObservationIgnored var home = FileManager.default.homeDirectoryForCurrentUser
     /// Runs a program with its arguments, `PATH`, folder and time limit (`runProgram`).
     @ObservationIgnored var run: @Sendable (URL, [String], String, URL, Double) async -> RunEnd = { await runProgram($0, $1, path: $2, folder: $3, seconds: $4) }
     /// The account's shell, and the shells `/etc/shells` lists.
@@ -232,12 +234,12 @@ func aiAppName(_ id: String) -> String {
     /// The account's shell's `PATH`, asked only when its name is one of `shells` and `/etc/shells` lists it (Ruling 12).
     private func loginPath() async -> String? {
         guard let shell = accountShell(), config.shells.contains(URL(filePath: shell).lastPathComponent), systemShells().contains(shell) else { return nil }
-        return await readLoginPath(URL(filePath: shell), line: config.shellLine, seconds: config.shellSeconds, folder: FileManager.default.homeDirectoryForCurrentUser)
+        return await readLoginPath(URL(filePath: shell), line: config.shellLine, seconds: config.shellSeconds, folder: home)
     }
     /// A command app's own remove, its outcome ignored, then its add, both in the home folder, with the program's own
     /// folder, the `folders`, the shell's `PATH` and Delia's own as its `PATH` (Ruling 11).
     private func add(_ client: AiClient, _ program: URL) async -> AiAppOutcome {
-        let helper = helper.path, home = FileManager.default.homeDirectoryForCurrentUser
+        let helper = helper.path, home = home
         let path = ([program.deletingLastPathComponent().path] + folders.map(\.path) + [shellPath, ProcessInfo.processInfo.environment["PATH"]].compactMap { $0 })
             .joined(separator: ":")
         func filled(_ words: [String]) -> [String] { words.map { $0.replacingOccurrences(of: "{0}", with: helper) } }
@@ -297,8 +299,8 @@ func readLoginPath(_ shell: URL, line: String, seconds: Double, folder: URL) asy
     return path.isEmpty ? nil : path
 }
 
-/// Starts `program` with `arguments` in a process group of its own, in `folder`, with Delia's environment and `path` as
-/// its `PATH`, its input closed, its output to `output` or dropped, its errors dropped, no other file of Delia's open, and
+/// Starts `program` with `arguments` in a process group of its own, in `folder`, with Delia's environment, `folder` as its
+/// `HOME` and `path` as its `PATH`, its input closed, its output to `output` or dropped, its errors dropped, no other file of Delia's open, and
 /// every signal as a new process has it; nil when it cannot start.
 private func spawn(_ program: URL, _ arguments: [String], path: String?, folder: URL, output: Int32?) -> pid_t? {
     var actions: posix_spawn_file_actions_t?, attributes: posix_spawnattr_t?
@@ -314,6 +316,7 @@ private func spawn(_ program: URL, _ arguments: [String], path: String?, folder:
     posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
     posix_spawnattr_setpgroup(&attributes, 0)
     var environment = ProcessInfo.processInfo.environment
+    environment["HOME"] = folder.path
     if let path { environment["PATH"] = path }
     let argv = ([program.path] + arguments).map { strdup($0) } + [nil], envp = environment.map { strdup($0.key + "=" + $0.value) } + [nil]
     defer { (argv + envp).forEach { free($0) } }

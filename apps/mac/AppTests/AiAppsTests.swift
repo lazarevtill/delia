@@ -102,6 +102,7 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
         self.settings = settings
         apps = AiApps(settings: settings, config: config, launch: [], helperReads: { settings.value.mcpServer })
         apps.helper = root.appending(path: #"My "Apps"/Делия's/Delia.app/Contents/MacOS/delia-mcp"#)
+        apps.home = root
         apps.accountShell = { nil }; apps.systemShells = { [] }; apps.appURL = { _ in nil }; apps.onReadOnlyVolume = { _ in false }
         apps.open = { [weak self] in self?.opened.append($0); return true }; apps.reveal = { [weak self] in self?.revealed.append($0) }
         apps.copy = { [weak self] in self?.copied.append($0) }; apps.choose = { _ in nil }
@@ -121,25 +122,29 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
         return file
     }
-    /// The script lines that add one run to `log`: each argument on its line, then its `PATH` and folder, then `==run==`.
+    /// The script lines that add one run to `log`: each argument on its line, then its `PATH`, folder and `HOME`, then
+    /// `==run==`.
     func records(_ log: String) -> String {
-        #"{ for a in "$@"; do printf '%s\n' "$a"; done; printf 'PATH=%s\nPWD=%s\n==run==\n' "$PATH" "$(pwd -P)"; } >> '"# + root.appending(path: log).path + "'"
+        #"{ for a in "$@"; do printf '%s\n' "$a"; done; printf 'PATH=%s\nPWD=%s\nHOME=%s\n==run==\n' "$PATH" "$(pwd -P)" "$HOME"; } >> '"# + root.appending(path: log).path + "'"
     }
-    /// Each run in `log`: its arguments, `PATH` and folder.
-    func runs(_ log: String) -> [(arguments: [String], path: String, folder: String)] {
+    /// Each run in `log`: its arguments, `PATH`, folder and `HOME`.
+    func runs(_ log: String) -> [(arguments: [String], path: String, folder: String, home: String)] {
         let text = (try? String(contentsOf: root.appending(path: log), encoding: .utf8)) ?? ""
         return text.components(separatedBy: "==run==\n").dropLast().map { run in
             var lines = run.components(separatedBy: "\n").dropLast()
-            let folder = String(lines.removeLast().dropFirst("PWD=".count)), path = String(lines.removeLast().dropFirst("PATH=".count))
-            return (Array(lines), path, folder)
+            let home = String(lines.removeLast().dropFirst("HOME=".count)), folder = String(lines.removeLast().dropFirst("PWD=".count))
+            let path = String(lines.removeLast().dropFirst("PATH=".count))
+            return (Array(lines), path, folder, home)
         }
     }
+    /// The bench's own folder as `pwd -P` gives it, `/private` included, which every program and shell here runs in as its
+    /// home.
+    var home: String { realpath(root.path, nil).map { real in defer { free(real) }; return String(cString: real) } ?? root.path }
     /// The process ids a fake wrote to `file`.
     func pids(_ file: String) -> [pid_t] {
         ((try? String(contentsOf: root.appending(path: file), encoding: .utf8)) ?? "").split(separator: "\n").compactMap { pid_t($0) }
     }
 }
-private var home: String { FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path }
 /// Whether every process in `pids` has ended and been reaped, waiting at most 3 s.
 private func ended(_ pids: [pid_t]) async throws -> Bool {
     for _ in 0..<300 where pids.contains(where: { kill($0, 0) == 0 }) { try await Task.sleep(for: .milliseconds(10)) }
@@ -187,7 +192,8 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     #expect(refused.copied.isEmpty && refused.apps.notSaved && refused.apps.outcomes.isEmpty)
 }
 
-// The helper's path, with a space, a quote and Cyrillic in it, is one argument; both run in the home folder.
+// The helper's path, with a space, a quote and Cyrillic in it, is one argument; both run in the home folder given, which
+// is also their `HOME`.
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func claudeCodeGetsTheConfigsExactArguments() async throws {
     let bench = try Bench(); defer { bench.remove() }
@@ -195,7 +201,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     await bench.apps.connect("claude-code")
     let runs = bench.runs("claude.log")
     #expect(runs.map(\.arguments) == [try bench.words("claude-code", true), try bench.words("claude-code", false)])
-    #expect(runs.allSatisfy { $0.folder == home } && runs.count == 2)
+    #expect(runs.allSatisfy { $0.folder == bench.home && $0.home == bench.root.path } && runs.count == 2)
     #expect(try bench.words("claude-code", false).last == bench.helper)
     #expect(bench.apps.outcomes["claude-code"] == .added)
 }
@@ -207,7 +213,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     await bench.apps.connect("codex")
     let runs = bench.runs("codex.log")
     #expect(runs.map(\.arguments) == [try bench.words("codex", true), try bench.words("codex", false)])
-    #expect(runs.allSatisfy { $0.folder == home } && runs.count == 2)
+    #expect(runs.allSatisfy { $0.folder == bench.home && $0.home == bench.root.path } && runs.count == 2)
     #expect(bench.apps.outcomes["codex"] == .added)
 }
 
@@ -302,6 +308,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     let shellBin = bench.root.appending(path: "shell bin", directoryHint: .isDirectory)
     let shell = try bench.program(bench.root.appending(path: "shells"), "zsh", """
         for a in "$@"; do printf '%s\\n' "$a"; done > '\(bench.root.appending(path: "shell-args").path)'
+        printf '%s\\n%s\\n' "$(pwd -P)" "$HOME" > '\(bench.root.appending(path: "shell-home").path)'
         echo 'Last login: today on ttys001'
         echo 'PATH=/not/this'
         PATH='\(shellBin.path):/usr/bin:/bin'; export PATH
@@ -312,6 +319,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     await bench.apps.connect("claude-code")
     #expect(bench.apps.outcomes["claude-code"] == .added)
     #expect(try String(contentsOf: bench.root.appending(path: "shell-args"), encoding: .utf8) == ["-l", "-i", "-c", bench.apps.config.shellLine].map { $0 + "\n" }.joined())
+    #expect(try String(contentsOf: bench.root.appending(path: "shell-home"), encoding: .utf8) == bench.home + "\n" + bench.root.path + "\n")
     let expected = [shellBin.path, bench.bin.path, bench.lib.path, shellBin.path, "/usr/bin", "/bin"].joined(separator: ":") + ":"
     #expect(bench.runs("claude.log").count == 2 && bench.runs("claude.log").allSatisfy { $0.path.hasPrefix(expected) })
 }
@@ -436,6 +444,23 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     bench.apps.helper = URL(filePath: "/Applications/Delia.app/Contents/MacOS/delia-mcp")
     bench.apps.refresh()
     #expect(!bench.apps.mustMove)
+}
+
+// Outside a test, programs run in the user's home folder, with it as their `HOME`; no program is started here.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func programsRunInTheUsersHomeFolder() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "delia-ai-apps-" + UUID().uuidString, directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: root) }
+    var config = try aiAppsConfig()
+    config.folders = [root.path]
+    let settings = AppSettings(dir: try DataDir.at(root.appending(path: "data")))
+    let apps = AiApps(settings: settings, config: config, launch: [], helperReads: { settings.value.mcpServer })
+    let folders = Shared<[URL]>([])
+    apps.accountShell = { nil }; apps.isProgram = { $0.lastPathComponent == "claude" }
+    apps.run = { _, _, _, folder, _ in folders.value.append(folder); return .ended(0) }
+    #expect(apps.home == FileManager.default.homeDirectoryForCurrentUser)
+    await apps.connect("claude-code")
+    #expect(folders.value == [FileManager.default.homeDirectoryForCurrentUser, FileManager.default.homeDirectoryForCurrentUser])
 }
 
 // Found apps come first, each group in the config's order; finding them runs no program.
