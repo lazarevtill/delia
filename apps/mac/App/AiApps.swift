@@ -1,8 +1,14 @@
 // Spec: docs/specs/mcp.md
-// Settings › AI apps (R1): the texts Copy gives and the links Connect opens for each AI app, with the full path of the
-// helper beside the app's executable, from `shared/config/mcp-mac.json`.
+// Settings › AI apps (R1): the switch, and each AI app connected on a click: Connect runs the app's own command or opens
+// its own install link, and Copy gives the text to paste, both with the full path of the helper beside the app's
+// executable, from `shared/config/mcp-mac.json`. Delia never writes another program's files. Every outside step is a
+// closure a test or a check launch holds: a check launch runs, opens, reveals and copies nothing.
 
+import AppKit
+import Darwin
 import Foundation
+import Observation
+import Synchronization
 
 /// `shared/config/mcp-mac.json`: the helper's name, the time limits, the shells Delia asks, the folders it looks in, and
 /// each AI app's setup, in the order Settings lists them.
@@ -70,3 +76,277 @@ func installLink(_ client: AiClient, helper: String) -> URL? {
 /// What a URL keeps as it is: ASCII letters and digits and `-._~`, never a letter of another alphabet.
 private let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 private func payload(_ client: AiClient, helper: String) -> String { (client.payload ?? "").replacingOccurrences(of: "{0}", with: jsonString(helper)) }
+
+/// How a program Delia ran ended: with its status, or stopped at its time limit.
+enum RunEnd: Equatable, Sendable { case ended(Int32), timedOut }
+
+/// The one line, or the one card, under an app's row after a click.
+enum AiAppOutcome: Equatable, Sendable { case added, finishIn, failed, slow, notFound, copied }
+
+/// The app's name, in the user's language where it has one.
+func aiAppName(_ id: String) -> String {
+    switch id {
+    case "claude-code": S.mcpAppClaudeCode()
+    case "codex": S.mcpAppCodex()
+    case "claude-desktop": S.mcpAppClaudeDesktop()
+    case "cursor": S.mcpAppCursor()
+    case "vscode": S.mcpAppVscode()
+    default: id
+    }
+}
+
+@MainActor @Observable final class AiApps {
+    let config: AiAppsConfig
+    private let settings: AppSettings
+    /// The switch as the helper reads it in `settings.json` (R2).
+    @ObservationIgnored private let helperReads: @MainActor () -> Bool
+    /// The helper beside the app's executable; a test moves it.
+    @ObservationIgnored var helper: URL
+    /// Runs a program with its arguments, `PATH`, folder and time limit (`runProgram`).
+    @ObservationIgnored var run: @Sendable (URL, [String], String, URL, Double) async -> RunEnd = { await runProgram($0, $1, path: $2, folder: $3, seconds: $4) }
+    /// The account's shell, and the shells `/etc/shells` lists.
+    @ObservationIgnored var accountShell: @MainActor () -> String? = { getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) } }
+    @ObservationIgnored var systemShells: @MainActor () -> [String] = {
+        ((try? String(contentsOfFile: "/etc/shells", encoding: .utf8)) ?? "").split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
+    }
+    /// Whether a file is a program Delia can run.
+    @ObservationIgnored var isProgram: @MainActor (URL) -> Bool = { file in
+        var folder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: file.path, isDirectory: &folder) && !folder.boolValue && FileManager.default.isExecutableFile(atPath: file.path)
+    }
+    /// Where the app with a bundle id is installed, nil when it is not.
+    @ObservationIgnored var appURL: @MainActor (String) -> URL? = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+    /// Whether a file is on a volume that cannot be written, as a disk image is wherever it is mounted.
+    @ObservationIgnored var onReadOnlyVolume: @MainActor (URL) -> Bool = { (try? $0.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) ?? false }
+    /// Opens a link, saying whether an app took it.
+    @ObservationIgnored var open: @MainActor (URL) -> Bool = { NSWorkspace.shared.open($0) }
+    /// Shows a file in Finder.
+    @ObservationIgnored var reveal: @MainActor (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+    /// Puts text on the pasteboard.
+    @ObservationIgnored var copy: @MainActor (String) -> Void = { NSPasteboard.general.clearContents(); NSPasteboard.general.setString($0, forType: .string) }
+    /// An open panel with `message`, giving the program the user chose.
+    @ObservationIgnored var choose: @MainActor (String) async -> URL? = { message in
+        let panel = NSOpenPanel()
+        panel.message = message; panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
+        return await panel.begin() == .OK ? panel.url : nil
+    }
+
+    /// The apps, found ones first, each group in the config's order; found is an installed app, or its program in one of
+    /// the `folders`, and no program is run to tell.
+    private(set) var rows: [AiClient]
+    private(set) var found: Set<String> = []
+    /// Delia runs from a disk image or from where macOS moved it, so a path given to an app would not last.
+    private(set) var mustMove = false
+    private(set) var outcomes: [String: AiAppOutcome] = [:]
+    /// The rows a click is connecting; a second click on one does nothing.
+    private(set) var running: Set<String> = []
+    /// The switch could not be saved.
+    private(set) var notSaved = false
+    /// The program chosen with Choose…, by row, while Delia runs, and the `PATH` the last Connect's shell gave.
+    @ObservationIgnored private var chosen: [String: URL] = [:]
+    @ObservationIgnored private var shellPath: String?
+
+    /// `launch` is the launch's arguments: a check launch holds every outside step.
+    init(settings: AppSettings, config: AiAppsConfig, launch: [String], helperReads: @escaping @MainActor () -> Bool) {
+        self.settings = settings; self.config = config; self.helperReads = helperReads
+        helper = helperURL(.main, config); rows = config.clients
+        if isCheckLaunch(launch) { hold() }
+    }
+    /// Every outside step does nothing: no program or shell runs, no link opens, nothing is revealed, copied or chosen;
+    /// no app is found, and a link reads as opened.
+    func hold() {
+        run = { _, _, _, _, _ in .ended(0) }; accountShell = { nil }; systemShells = { [] }; isProgram = { _ in false }
+        appURL = { _ in nil }; onReadOnlyVolume = { _ in false }; open = { _ in true }; reveal = { _ in }; copy = { _ in }; choose = { _ in nil }
+    }
+
+    /// The switch as Settings shows it: as saved, or as the helper reads it while settings take no change (R1).
+    var on: Bool { settings.writable ? settings.value.mcpServer : helperReads() }
+    var canChange: Bool { settings.writable }
+    /// `Delia.app`, three folders above the helper.
+    var app: URL { helper.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent() }
+
+    /// Finds the apps again, and where Delia runs from.
+    func refresh() {
+        mustMove = helper.path.contains("/AppTranslocation/") || onReadOnlyVolume(app)
+        let folders = folders
+        found = Set(config.clients.filter { client in
+            (client.bundleIds ?? []).contains { appURL($0) != nil }
+                || client.program.map { program in folders.contains { isProgram($0.appending(path: program)) } } ?? false
+        }.map(\.id))
+        rows = config.clients.filter { found.contains($0.id) } + config.clients.filter { !found.contains($0.id) }
+    }
+    /// Saved before it is taken; a save that fails leaves the switch as it was and says so.
+    func setSwitch(_ on: Bool) async {
+        do { try await settings.update { $0.mcpServer = on }; notSaved = false }
+        catch { appLog.error("settings-save-failed"); notSaved = true }
+    }
+    /// Connects app `id`: the switch is saved on first when the helper reads it off, then a command app's own remove and
+    /// add run, or a link app's own install link opens.
+    func connect(_ id: String) async {
+        guard !mustMove, !running.contains(id), let client = config.clients.first(where: { $0.id == id }), client.kind != .copy else { return }
+        running.insert(id); defer { running.remove(id) }
+        outcomes[id] = nil
+        guard await turnOn() else { return }
+        if client.kind == .link {
+            outcomes[id] = installLink(client, helper: helper.path).map { open($0) } == true ? .finishIn : .notFound
+            return
+        }
+        shellPath = await loginPath()
+        guard let program = chosen[id] ?? find(client.program) else { outcomes[id] = .notFound; return }
+        outcomes[id] = await add(client, program)
+    }
+    /// Choose…: the program the user picks for a command app Delia could not find, then its remove and add.
+    func chooseProgram(_ id: String) async {
+        guard !mustMove, !running.contains(id), let client = config.clients.first(where: { $0.id == id }), client.kind == .command else { return }
+        running.insert(id); defer { running.remove(id) }
+        guard let program = await choose(S.mcpNotFound(aiAppName(id))) else { return }
+        chosen[id] = program; outcomes[id] = nil
+        guard await turnOn() else { return }
+        outcomes[id] = await add(client, program)
+    }
+    /// Copy: the switch is saved on first when the helper reads it off, then the app's setup text goes on the pasteboard.
+    func copySetup(_ id: String) async {
+        guard !mustMove, let client = config.clients.first(where: { $0.id == id }) else { return }
+        outcomes[id] = nil
+        guard await turnOn() else { return }
+        copy(setupText(client, helper: helper.path))
+        outcomes[id] = .copied
+    }
+    /// Show Delia in Finder, for a Delia that must be moved first.
+    func revealApp() { reveal(app) }
+
+    /// Saves the switch on unless the helper reads it on already; false when that save failed.
+    private func turnOn() async -> Bool {
+        if helperReads() { return true }
+        do { try await settings.update { $0.mcpServer = true }; notSaved = false; return true }
+        catch { appLog.error("settings-save-failed"); notSaved = true; return false }
+    }
+    private var folders: [URL] { config.folders.map { URL(filePath: NSString(string: $0).expandingTildeInPath) } }
+    /// The program in the `folders`, then in the shell's `PATH`; a folder that is not a full path is never looked in.
+    private func find(_ program: String?) -> URL? {
+        guard let program else { return nil }
+        let shell = (shellPath ?? "").split(separator: ":").map(String.init).filter { $0.hasPrefix("/") }.map { URL(filePath: $0) }
+        return (folders + shell).map { $0.appending(path: program) }.first { isProgram($0) }
+    }
+    /// The account's shell's `PATH`, asked only when its name is one of `shells` and `/etc/shells` lists it (Ruling 12).
+    private func loginPath() async -> String? {
+        guard let shell = accountShell(), config.shells.contains(URL(filePath: shell).lastPathComponent), systemShells().contains(shell) else { return nil }
+        return await readLoginPath(URL(filePath: shell), line: config.shellLine, seconds: config.shellSeconds, folder: FileManager.default.homeDirectoryForCurrentUser)
+    }
+    /// A command app's own remove, its outcome ignored, then its add, both in the home folder, with the program's own
+    /// folder, the `folders`, the shell's `PATH` and Delia's own as its `PATH` (Ruling 11).
+    private func add(_ client: AiClient, _ program: URL) async -> AiAppOutcome {
+        let helper = helper.path, home = FileManager.default.homeDirectoryForCurrentUser
+        let path = ([program.deletingLastPathComponent().path] + folders.map(\.path) + [shellPath, ProcessInfo.processInfo.environment["PATH"]].compactMap { $0 })
+            .joined(separator: ":")
+        func filled(_ words: [String]) -> [String] { words.map { $0.replacingOccurrences(of: "{0}", with: helper) } }
+        if let before = client.before { _ = await run(program, filled(before), path, home, config.commandSeconds) }
+        switch await run(program, filled(client.arguments ?? []), path, home, config.commandSeconds) {
+        case .ended(0): return .added
+        case .timedOut: return .slow
+        case .ended: return .failed
+        }
+    }
+}
+
+/// Runs `program` in a process group of its own, its input closed and its output dropped, never logged; at `seconds` the
+/// whole group gets SIGKILL. The process is always reaped. One that cannot start ends with -1 (Ruling 11).
+func runProgram(_ program: URL, _ arguments: [String], path: String, folder: URL, seconds: Double) async -> RunEnd {
+    guard let pid = spawn(program, arguments, path: path, folder: folder, output: nil) else { return .ended(-1) }
+    let race = Race()
+    return await withCheckedContinuation { continuation in
+        race.start(continuation)
+        Thread.detachNewThread {
+            // Seen ended but not reaped, so its group stays its own until the race is decided.
+            var info = siginfo_t()
+            while waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == -1, errno == EINTR {}
+            race.finish(.ended(info.si_code == CLD_EXITED ? info.si_status : -1))
+            var status: Int32 = 0
+            while waitpid(pid, &status, 0) == -1, errno == EINTR {}
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { race.finish(.timedOut) { _ = kill(-pid, SIGKILL) } }
+    }
+}
+
+/// The `PATH` the login shell prints between the markers of `line`, its first and last quoted words, read until the
+/// closing marker, the end of what it prints or `seconds`; then the shell and everything in its group get SIGKILL, and
+/// the shell is reaped (Ruling 12). It runs as `<shell> -l -i -c <line>`, with its input closed and its errors dropped.
+func readLoginPath(_ shell: URL, line: String, seconds: Double, folder: URL) async -> String? {
+    let quoted = line.split(separator: "'", omittingEmptySubsequences: false).enumerated().filter { $0.offset % 2 == 1 }.map { String($0.element) }
+    guard let open = quoted.first, let close = quoted.last, quoted.count >= 2 else { return nil }
+    var ends: [Int32] = [0, 0]
+    guard pipe(&ends) == 0 else { return nil }
+    let reader = FileHandle(fileDescriptor: ends[0], closeOnDealloc: true)
+    let started = spawn(shell, ["-l", "-i", "-c", line], path: nil, folder: folder, output: ends[1])
+    Darwin.close(ends[1])
+    guard let pid = started else { return nil }
+    let reading = Reading(closing: Data(close.utf8))
+    let printed = await withCheckedContinuation { continuation in
+        reading.start(continuation)
+        reader.readabilityHandler = { reading.add($0.availableData) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { reading.add(nil) }
+    }
+    reader.readabilityHandler = nil
+    _ = kill(-pid, SIGKILL) // nobody has reaped the shell, so the group is still its own
+    Thread.detachNewThread { var status: Int32 = 0; while waitpid(pid, &status, 0) == -1, errno == EINTR {} }
+    let text = String(decoding: printed, as: UTF8.self)
+    guard let end = text.range(of: close), let start = text.range(of: open, options: .backwards, range: text.startIndex..<end.lowerBound) else { return nil }
+    let path = text[start.upperBound..<end.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+    return path.isEmpty ? nil : path
+}
+
+/// Starts `program` with `arguments` in a process group of its own, in `folder`, with Delia's environment and `path` as
+/// its `PATH`, its input closed, its output to `output` or dropped, its errors dropped, no other file of Delia's open, and
+/// every signal as a new process has it; nil when it cannot start.
+private func spawn(_ program: URL, _ arguments: [String], path: String?, folder: URL, output: Int32?) -> pid_t? {
+    var actions: posix_spawn_file_actions_t?, attributes: posix_spawnattr_t?
+    posix_spawn_file_actions_init(&actions); defer { posix_spawn_file_actions_destroy(&actions) }
+    posix_spawnattr_init(&attributes); defer { posix_spawnattr_destroy(&attributes) }
+    posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+    if let output { posix_spawn_file_actions_adddup2(&actions, output, 1) } else { posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0) }
+    posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
+    posix_spawn_file_actions_addchdir(&actions, folder.path)
+    var every = sigset_t(), none = sigset_t()
+    sigfillset(&every); sigemptyset(&none)
+    posix_spawnattr_setsigdefault(&attributes, &every); posix_spawnattr_setsigmask(&attributes, &none)
+    posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
+    posix_spawnattr_setpgroup(&attributes, 0)
+    var environment = ProcessInfo.processInfo.environment
+    if let path { environment["PATH"] = path }
+    let argv = ([program.path] + arguments).map { strdup($0) } + [nil], envp = environment.map { strdup($0.key + "=" + $0.value) } + [nil]
+    defer { (argv + envp).forEach { free($0) } }
+    var pid: pid_t = 0
+    return posix_spawn(&pid, program.path, &actions, &attributes, argv, envp) == 0 ? pid : nil
+}
+
+/// The first of a program's end and its time limit.
+private final class Race: Sendable {
+    private let state = Mutex<(done: Bool, waiting: CheckedContinuation<RunEnd, Never>?)>((false, nil))
+    func start(_ continuation: CheckedContinuation<RunEnd, Never>) { state.withLock { $0.waiting = continuation } }
+    /// Ends the race with `end` unless it has ended; `first` runs before, under the same lock, only when this ends it.
+    func finish(_ end: RunEnd, first: () -> Void = {}) {
+        state.withLock { race in
+            guard !race.done else { return }
+            race.done = true; first()
+            race.waiting?.resume(returning: end); race.waiting = nil
+        }
+    }
+}
+
+/// What the login shell printed, until the closing marker, the end of its output (an empty read) or the time limit (nil).
+// shortcut: what the shell prints is kept whole for its few seconds; bound it if a shell is ever seen printing without end.
+private final class Reading: Sendable {
+    private let closing: Data
+    private let state = Mutex<(printed: Data, waiting: CheckedContinuation<Data, Never>?)>((Data(), nil))
+    init(closing: Data) { self.closing = closing }
+    func start(_ continuation: CheckedContinuation<Data, Never>) { state.withLock { $0.waiting = continuation } }
+    func add(_ chunk: Data?) {
+        state.withLock { read in
+            guard let waiting = read.waiting else { return }
+            if let chunk { read.printed.append(chunk) }
+            guard chunk?.isEmpty != false || read.printed.range(of: closing) != nil else { return }
+            waiting.resume(returning: read.printed); read.waiting = nil
+        }
+    }
+}

@@ -1401,6 +1401,54 @@
         "windows"
       ]
     },
+    "mcp.not-found": {
+      "en": "Delia could not find {0} on this Mac.",
+      "ru": "Delia не нашла {0} на этом Mac.",
+      "es": "Delia no encontró {0} en este Mac.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.app.claude-code": {
+      "en": "Claude Code",
+      "ru": "Claude Code",
+      "es": "Claude Code",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.app.codex": {
+      "en": "Codex",
+      "ru": "Codex",
+      "es": "Codex",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.app.claude-desktop": {
+      "en": "Claude",
+      "ru": "Claude",
+      "es": "Claude",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.app.cursor": {
+      "en": "Cursor",
+      "ru": "Cursor",
+      "es": "Cursor",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.app.vscode": {
+      "en": "VS Code",
+      "ru": "VS Code",
+      "es": "VS Code",
+      "platforms": [
+        "mac"
+      ]
+    },
     "people.heading": {
       "en": "People",
       "ru": "Участники",

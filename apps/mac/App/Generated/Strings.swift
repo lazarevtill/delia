@@ -778,6 +778,48 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func mcpNotFound(_ a0: String) -> String {
+        let en = "Delia could not find {0} on this Mac."
+        let ru = "Delia не нашла {0} на этом Mac."
+        let es = "Delia no encontró {0} en este Mac."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpAppClaudeCode() -> String {
+        let en = "Claude Code"
+        let ru = "Claude Code"
+        let es = "Claude Code"
+        return pick(en, ru, es)
+    }
+
+    static func mcpAppCodex() -> String {
+        let en = "Codex"
+        let ru = "Codex"
+        let es = "Codex"
+        return pick(en, ru, es)
+    }
+
+    static func mcpAppClaudeDesktop() -> String {
+        let en = "Claude"
+        let ru = "Claude"
+        let es = "Claude"
+        return pick(en, ru, es)
+    }
+
+    static func mcpAppCursor() -> String {
+        let en = "Cursor"
+        let ru = "Cursor"
+        let es = "Cursor"
+        return pick(en, ru, es)
+    }
+
+    static func mcpAppVscode() -> String {
+        let en = "VS Code"
+        let ru = "VS Code"
+        let es = "VS Code"
+        return pick(en, ru, es)
+    }
+
     static func summaryUrlInvalidMac() -> String {
         let en = "Enter the server's address, such as https://api.example.com/v1."
         let ru = "Введите адрес сервера, например https://api.example.com/v1."

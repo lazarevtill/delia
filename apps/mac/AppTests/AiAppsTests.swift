@@ -83,3 +83,355 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
     #expect(object == ["name": "delia", "type": "stdio", "command": helper])
     #expect(!(link.query(percentEncoded: true) ?? "").contains { " \"{}:/".contains($0) })
 }
+
+// MARK: The flows
+
+/// A temporary folder with fake programs in it, and Settings › AI apps over a data folder there, every outside step a
+/// fake: no app installed, no shell, links, Finder, the pasteboard and the open panel held, and `folders` only the bench's
+/// own two. The helper's path has a space, a quote and Cyrillic in it. No real AI app, shell or link is ever run or opened.
+@MainActor private final class Bench {
+    let root: URL, bin: URL, lib: URL, settings: AppSettings, apps: AiApps
+    var opened: [URL] = [], copied: [String] = [], revealed: [URL] = []
+    init(shellSeconds: Double = 2, commandSeconds: Double = 5, write: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) }) throws {
+        root = FileManager.default.temporaryDirectory.appending(path: "delia-ai-apps-" + UUID().uuidString, directoryHint: .isDirectory)
+        bin = root.appending(path: "bin", directoryHint: .isDirectory); lib = root.appending(path: "lib", directoryHint: .isDirectory)
+        for folder in [bin, lib] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        var config = try aiAppsConfig()
+        config.folders = [bin.path, lib.path]; config.shellSeconds = shellSeconds; config.commandSeconds = commandSeconds
+        let settings = AppSettings(dir: try DataDir.at(root.appending(path: "data")), write: write)
+        self.settings = settings
+        apps = AiApps(settings: settings, config: config, launch: [], helperReads: { settings.value.mcpServer })
+        apps.helper = root.appending(path: #"My "Apps"/Делия's/Delia.app/Contents/MacOS/delia-mcp"#)
+        apps.accountShell = { nil }; apps.systemShells = { [] }; apps.appURL = { _ in nil }; apps.onReadOnlyVolume = { _ in false }
+        apps.open = { [weak self] in self?.opened.append($0); return true }; apps.reveal = { [weak self] in self?.revealed.append($0) }
+        apps.copy = { [weak self] in self?.copied.append($0) }; apps.choose = { _ in nil }
+    }
+    func remove() { try? FileManager.default.removeItem(at: root) }
+    var helper: String { apps.helper.path }
+    /// The config's words for `id`, with `{0}` the helper's path.
+    func words(_ id: String, _ before: Bool) throws -> [String] {
+        let row = try client(apps.config, id)
+        return ((before ? row.before : row.arguments) ?? []).map { $0.replacingOccurrences(of: "{0}", with: helper) }
+    }
+    /// A program `name` in `folder` that runs `body` with `interpreter`.
+    @discardableResult func program(_ folder: URL, _ name: String, _ body: String, interpreter: String = "/bin/sh") throws -> URL {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: name)
+        try Data(("#!" + interpreter + "\n" + body + "\n").utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        return file
+    }
+    /// The script lines that add one run to `log`: each argument on its line, then its `PATH` and folder, then `==run==`.
+    func records(_ log: String) -> String {
+        #"{ for a in "$@"; do printf '%s\n' "$a"; done; printf 'PATH=%s\nPWD=%s\n==run==\n' "$PATH" "$(pwd -P)"; } >> '"# + root.appending(path: log).path + "'"
+    }
+    /// Each run in `log`: its arguments, `PATH` and folder.
+    func runs(_ log: String) -> [(arguments: [String], path: String, folder: String)] {
+        let text = (try? String(contentsOf: root.appending(path: log), encoding: .utf8)) ?? ""
+        return text.components(separatedBy: "==run==\n").dropLast().map { run in
+            var lines = run.components(separatedBy: "\n").dropLast()
+            let folder = String(lines.removeLast().dropFirst("PWD=".count)), path = String(lines.removeLast().dropFirst("PATH=".count))
+            return (Array(lines), path, folder)
+        }
+    }
+    /// The process ids a fake wrote to `file`.
+    func pids(_ file: String) -> [pid_t] {
+        ((try? String(contentsOf: root.appending(path: file), encoding: .utf8)) ?? "").split(separator: "\n").compactMap { pid_t($0) }
+    }
+}
+private var home: String { FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path }
+/// Whether every process in `pids` has ended and been reaped, waiting at most 3 s.
+private func ended(_ pids: [pid_t]) async throws -> Bool {
+    for _ in 0..<300 where pids.contains(where: { kill($0, 0) == 0 }) { try await Task.sleep(for: .milliseconds(10)) }
+    return !pids.isEmpty && pids.allSatisfy { kill($0, 0) == -1 && errno == ESRCH }
+}
+private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18 }
+
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func connectTurnsTheSwitchOnBeforeAnythingRuns() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    let file = bench.root.appending(path: "data/settings.json"), seen = Shared<[Bool]>([])
+    let saved: @Sendable () -> Bool = { (try? JSONDecoder().decode(MacSettings.self, from: Data(contentsOf: file)))?.mcpServer == true }
+    try bench.program(bench.bin, "claude", "exit 0")
+    bench.apps.run = { _, _, _, _, _ in seen.value.append(saved()); return .ended(0) }
+    #expect(!bench.apps.on)
+    await bench.apps.connect("claude-code")
+    #expect(seen.value == [true, true] && bench.apps.on && bench.apps.outcomes["claude-code"] == .added)
+    try await bench.settings.update { $0.mcpServer = false }
+    bench.apps.open = { _ in seen.value.append(saved()); return true }
+    await bench.apps.connect("cursor")
+    #expect(seen.value == [true, true, true] && bench.apps.outcomes["cursor"] == .finishIn)
+}
+
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func aSwitchThatCannotBeSavedRunsNothing() async throws {
+    let bench = try Bench(write: { _, _ in throw POSIXError(.EIO) }); defer { bench.remove() }
+    try bench.program(bench.bin, "claude", bench.records("claude.log"))
+    for id in ["claude-code", "cursor"] { await bench.apps.connect(id) }
+    #expect(bench.runs("claude.log").isEmpty && bench.opened.isEmpty && bench.apps.outcomes.isEmpty)
+    #expect(bench.apps.notSaved && !bench.apps.on)
+}
+
+// Copy starts connecting its app, so it turns the switch on first, as Connect does; a save that fails copies nothing.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func copyTurnsTheSwitchOnFirst() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    #expect(!bench.apps.on)
+    await bench.apps.copySetup("claude-desktop")
+    let saved = AppSettings(dir: try DataDir.at(bench.root.appending(path: "data"))).value.mcpServer
+    #expect(bench.apps.on && saved)
+    #expect(bench.copied == [setupText(try client(bench.apps.config, "claude-desktop"), helper: bench.helper)])
+    #expect(bench.apps.outcomes["claude-desktop"] == .copied)
+    let refused = try Bench(write: { _, _ in throw POSIXError(.EIO) }); defer { refused.remove() }
+    await refused.apps.copySetup("cursor")
+    #expect(refused.copied.isEmpty && refused.apps.notSaved && refused.apps.outcomes.isEmpty)
+}
+
+// The helper's path, with a space, a quote and Cyrillic in it, is one argument; both run in the home folder.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func claudeCodeGetsTheConfigsExactArguments() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    try bench.program(bench.bin, "claude", bench.records("claude.log"))
+    await bench.apps.connect("claude-code")
+    let runs = bench.runs("claude.log")
+    #expect(runs.map(\.arguments) == [try bench.words("claude-code", true), try bench.words("claude-code", false)])
+    #expect(runs.allSatisfy { $0.folder == home } && runs.count == 2)
+    #expect(try bench.words("claude-code", false).last == bench.helper)
+    #expect(bench.apps.outcomes["claude-code"] == .added)
+}
+
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func codexGetsTheConfigsExactArguments() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    try bench.program(bench.lib, "codex", bench.records("codex.log"))
+    await bench.apps.connect("codex")
+    let runs = bench.runs("codex.log")
+    #expect(runs.map(\.arguments) == [try bench.words("codex", true), try bench.words("codex", false)])
+    #expect(runs.allSatisfy { $0.folder == home } && runs.count == 2)
+    #expect(bench.apps.outcomes["codex"] == .added)
+}
+
+// A fake that keeps one entry, refuses to add it again while it exists, as `claude mcp add` does, and fails to remove
+// one that is not there: Connect twice, and again after Delia moved, leaves one entry with the newest path, each time
+// added.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func connectingTwiceLeavesOneEntryAndSaysAdded() async throws {
+    for (id, program) in [("claude-code", "claude"), ("codex", "codex")] {
+        let bench = try Bench(); defer { bench.remove() }
+        let entry = bench.root.appending(path: "entry").path
+        try bench.program(bench.bin, program, """
+            for a in "$@"; do last="$a"; done
+            case "$2" in
+            remove) [ -f '\(entry)' ] || exit 1; rm '\(entry)';;
+            add) [ -f '\(entry)' ] && { echo "MCP server delia already exists" >&2; exit 1; }; printf '%s\\n' "$last" > '\(entry)';;
+            *) exit 2;;
+            esac
+            """)
+        for _ in 0..<2 {
+            await bench.apps.connect(id)
+            #expect(bench.apps.outcomes[id] == .added, "\(id)")
+            #expect(try String(contentsOfFile: entry, encoding: .utf8) == bench.helper + "\n", "\(id)")
+        }
+        bench.apps.helper = URL(filePath: "/Applications/Delia.app/Contents/MacOS/delia-mcp") // moved to Applications
+        await bench.apps.connect(id)
+        #expect(bench.apps.outcomes[id] == .added && (try? String(contentsOfFile: entry, encoding: .utf8)) == bench.helper + "\n", "\(id)")
+    }
+}
+
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func aFailedAddAfterTheRemoveShowsOneLineAndCopy() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    try bench.program(bench.bin, "claude", #"[ "$2" = remove ] && exit 0; exit 1"#)
+    await bench.apps.connect("claude-code")
+    #expect(bench.apps.outcomes["claude-code"] == .failed && !bench.apps.mustMove)
+    await bench.apps.copySetup("claude-code")
+    let text = setupText(try client(bench.apps.config, "claude-code"), helper: bench.helper)
+    #expect(bench.apps.outcomes["claude-code"] == .copied && bench.copied == [text])
+}
+
+// A program that never ends, ignores TERM and leaves a child behind is stopped at its time limit, both its runs, with
+// everything it started; a second click while it runs does nothing.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func aProgramThatNeverEndsIsStoppedAtTheTimeLimit() async throws {
+    let bench = try Bench(commandSeconds: 1); defer { bench.remove() }
+    let pids = bench.root.appending(path: "pids").path
+    try bench.program(bench.bin, "claude", "trap '' TERM\necho $$ >> '\(pids)'\nsleep 60 &\necho $! >> '\(pids)'\nsleep 60")
+    let start = ContinuousClock.now
+    let first = Task { await bench.apps.connect("claude-code") }
+    try await waitUntil { bench.apps.running.contains("claude-code") && bench.pids("pids").count == 2 }
+    await bench.apps.connect("claude-code") // while the first runs
+    await first.value
+    #expect(seconds(ContinuousClock.now - start) < 4)
+    #expect(bench.apps.outcomes["claude-code"] == .slow && bench.pids("pids").count == 4)
+    #expect(try await ended(bench.pids("pids")), "the program and its child have exited")
+}
+
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func aProgramThatFailsShowsOneLineAndCopy() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    try bench.program(bench.bin, "codex", "exit 3")
+    await bench.apps.connect("codex")
+    #expect(bench.apps.outcomes["codex"] == .failed)
+    // One that cannot even start, as a script whose interpreter is not there.
+    try bench.program(bench.bin, "codex", "", interpreter: "/nonexistent/interpreter")
+    await bench.apps.connect("codex")
+    #expect(bench.apps.outcomes["codex"] == .failed)
+    await bench.apps.copySetup("codex")
+    #expect(bench.apps.outcomes["codex"] == .copied && bench.copied.count == 1)
+}
+
+// A shell that prints a banner first: the `PATH` between the markers counts, and a program only it knows is found and
+// runs with its own folder, the `folders`, the shell's `PATH` and Delia's, in that order.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func theLoginShellsPathIsReadBetweenTheMarkers() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    let shellBin = bench.root.appending(path: "shell bin", directoryHint: .isDirectory)
+    let shell = try bench.program(bench.root.appending(path: "shells"), "zsh", """
+        for a in "$@"; do printf '%s\\n' "$a"; done > '\(bench.root.appending(path: "shell-args").path)'
+        echo 'Last login: today on ttys001'
+        echo 'PATH=/not/this'
+        PATH='\(shellBin.path):/usr/bin:/bin'; export PATH
+        eval "$4"
+        """)
+    bench.apps.accountShell = { shell.path }; bench.apps.systemShells = { ["/bin/zsh", shell.path] }
+    try bench.program(shellBin, "claude", bench.records("claude.log"))
+    await bench.apps.connect("claude-code")
+    #expect(bench.apps.outcomes["claude-code"] == .added)
+    #expect(try String(contentsOf: bench.root.appending(path: "shell-args"), encoding: .utf8) == ["-l", "-i", "-c", bench.apps.config.shellLine].map { $0 + "\n" }.joined())
+    let expected = [shellBin.path, bench.bin.path, bench.lib.path, shellBin.path, "/usr/bin", "/bin"].joined(separator: ":") + ":"
+    #expect(bench.runs("claude.log").count == 2 && bench.runs("claude.log").allSatisfy { $0.path.hasPrefix(expected) })
+}
+
+// A shell that never answers, ignores TERM and leaves a child holding its output is stopped at `shellSeconds` with its
+// child; the `folders` still count, and a program that is a `#!/usr/bin/env` script finds its interpreter in one of them.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func aShellThatNeverAnswersIsStoppedAndTheFoldersStillCount() async throws {
+    let bench = try Bench(shellSeconds: 1); defer { bench.remove() }
+    let pids = bench.root.appending(path: "shell-pids").path
+    let shell = try bench.program(bench.root.appending(path: "shells"), "bash", """
+        trap '' TERM
+        echo $$ >> '\(pids)'
+        sleep 60 &
+        echo $! >> '\(pids)'
+        echo 'Welcome'
+        sleep 60
+        """)
+    bench.apps.accountShell = { shell.path }; bench.apps.systemShells = { [shell.path] }
+    try bench.program(bench.bin, "claude", "", interpreter: "/usr/bin/env delia-fake-node")
+    try bench.program(bench.lib, "delia-fake-node", "shift\n" + bench.records("claude.log"))
+    let start = ContinuousClock.now
+    await bench.apps.connect("claude-code")
+    #expect(seconds(ContinuousClock.now - start) < 4)
+    #expect(bench.apps.outcomes["claude-code"] == .added)
+    #expect(bench.runs("claude.log").map(\.arguments) == [try bench.words("claude-code", true), try bench.words("claude-code", false)])
+    #expect(bench.pids("shell-pids").count == 2)
+    #expect(try await ended(bench.pids("shell-pids")), "the shell and its child have exited")
+}
+
+// fish and tcsh are never asked; the `folders` still count.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func aShellDeliaCannotAskIsNotRunAndTheFoldersStillCount() async throws {
+    for name in ["tcsh", "fish"] {
+        let bench = try Bench(); defer { bench.remove() }
+        let shell = try bench.program(bench.root.appending(path: "shells"), name, "touch '\(bench.root.appending(path: "ran").path)'")
+        bench.apps.accountShell = { shell.path }; bench.apps.systemShells = { [shell.path] }
+        try bench.program(bench.bin, "claude", "exit 0")
+        await bench.apps.connect("claude-code")
+        #expect(bench.apps.outcomes["claude-code"] == .added, "\(name)")
+        #expect(!FileManager.default.fileExists(atPath: bench.root.appending(path: "ran").path), "\(name)")
+    }
+}
+
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func aShellNotInTheSystemsListIsNotRun() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    let shell = try bench.program(bench.root.appending(path: "shells"), "zsh", "touch '\(bench.root.appending(path: "ran").path)'")
+    bench.apps.accountShell = { shell.path }; bench.apps.systemShells = { ["/bin/zsh", "/bin/bash"] }
+    try bench.program(bench.bin, "claude", "exit 0")
+    await bench.apps.connect("claude-code")
+    #expect(bench.apps.outcomes["claude-code"] == .added)
+    #expect(!FileManager.default.fileExists(atPath: bench.root.appending(path: "ran").path))
+}
+
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func aProgramNotFoundOffersChooseAndRunsTheChosenOne() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    await bench.apps.connect("claude-code")
+    #expect(bench.apps.outcomes["claude-code"] == .notFound)
+    let chosen = try bench.program(bench.root.appending(path: "somewhere else"), "claude-latest", bench.records("claude.log"))
+    let asked = Shared<[String]>([])
+    bench.apps.choose = { asked.value.append($0); return chosen }
+    await bench.apps.chooseProgram("claude-code")
+    #expect(asked.value == [S.mcpNotFound(S.mcpAppClaudeCode())])
+    #expect(bench.apps.outcomes["claude-code"] == .added)
+    #expect(bench.runs("claude.log").map(\.arguments) == [try bench.words("claude-code", true), try bench.words("claude-code", false)])
+    #expect(bench.runs("claude.log").allSatisfy { $0.path.hasPrefix(chosen.deletingLastPathComponent().path + ":") })
+    // The next Connect runs the one chosen.
+    await bench.apps.connect("claude-code")
+    #expect(bench.runs("claude.log").count == 4)
+}
+
+// A check launch's Settings runs no program or shell, opens no link, reveals nothing and leaves the pasteboard alone; the
+// config is made safe too, so a fault could reach nothing real.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func aCheckLaunchRunsOpensAndCopiesNothing() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "delia-ai-apps-" + UUID().uuidString, directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let bin = root.appending(path: "bin"), ran = root.appending(path: "ran").path
+    try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+    for name in ["claude", "codex"] {
+        try Data("#!/bin/sh\ntouch '\(ran)'\n".utf8).write(to: bin.appending(path: name))
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appending(path: name).path)
+    }
+    var config = try aiAppsConfig()
+    config.folders = [bin.path]; config.shells = []
+    config.clients = config.clients.map { var row = $0; row.link = row.link.map { _ in "x-delia-check-nothing:{0}" }; return row }
+    let settings = AppSettings(dir: try DataDir.at(root.appending(path: "data")))
+    let apps = AiApps(settings: settings, config: config, launch: ["Delia", "-DeliaCheckData", root.path], helperReads: { settings.value.mcpServer })
+    let pasteboard = NSPasteboard.general.changeCount
+    apps.refresh()
+    #expect(apps.found.isEmpty && !apps.mustMove && apps.rows.map(\.id) == config.clients.map(\.id))
+    for row in config.clients {
+        await apps.connect(row.id); await apps.chooseProgram(row.id); await apps.copySetup(row.id)
+    }
+    try #require(!FileManager.default.fileExists(atPath: ran) && NSPasteboard.general.changeCount == pasteboard)
+    #expect(apps.outcomes == ["claude-code": .copied, "codex": .copied, "claude-desktop": .copied, "cursor": .copied, "vscode": .copied])
+    #expect(apps.on) // the switch is Delia's own file, in the check's own folder
+    apps.revealApp()
+}
+
+// A Delia opened from a disk image, or from where macOS moved it, offers no Connect and no Copy; Show Delia in Finder
+// reveals it.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func aDeliaOnAReadOnlyVolumeOffersNoConnect() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    try bench.program(bench.bin, "claude", bench.records("claude.log"))
+    bench.apps.onReadOnlyVolume = { [app = bench.apps.app] in $0 == app }
+    bench.apps.refresh()
+    #expect(bench.apps.mustMove)
+    for row in bench.apps.config.clients { await bench.apps.connect(row.id); await bench.apps.copySetup(row.id) }
+    #expect(bench.runs("claude.log").isEmpty && bench.opened.isEmpty && bench.copied.isEmpty && bench.apps.outcomes.isEmpty && !bench.apps.on)
+    bench.apps.revealApp()
+    #expect(bench.revealed == [bench.apps.app] && bench.apps.app.lastPathComponent == "Delia.app")
+    bench.apps.onReadOnlyVolume = { _ in false }
+    bench.apps.helper = URL(filePath: "/private/var/folders/xy/T/AppTranslocation/0A1B/d/Delia.app/Contents/MacOS/delia-mcp")
+    bench.apps.refresh()
+    #expect(bench.apps.mustMove)
+    await bench.apps.connect("claude-code")
+    #expect(bench.runs("claude.log").isEmpty && bench.apps.outcomes.isEmpty)
+    bench.apps.helper = URL(filePath: "/Applications/Delia.app/Contents/MacOS/delia-mcp")
+    bench.apps.refresh()
+    #expect(!bench.apps.mustMove)
+}
+
+// Found apps come first, each group in the config's order; finding them runs no program.
+// spec: mcp R1
+@MainActor @Test func foundAppsComeFirst() throws {
+    let bench = try Bench(); defer { bench.remove() }
+    try bench.program(bench.lib, "codex", bench.records("codex.log"))
+    bench.apps.appURL = { $0 == "com.todesktop.230313mzl4w4u92" ? URL(filePath: "/Applications/Cursor.app") : nil }
+    #expect(bench.apps.rows.map(\.id) == ["claude-code", "codex", "claude-desktop", "cursor", "vscode"])
+    bench.apps.refresh()
+    #expect(bench.apps.rows.map(\.id) == ["codex", "cursor", "claude-code", "claude-desktop", "vscode"])
+    #expect(bench.apps.found == ["codex", "cursor"] && bench.runs("codex.log").isEmpty)
+}
