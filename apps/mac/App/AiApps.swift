@@ -105,8 +105,10 @@ func aiAppName(_ id: String) -> String {
     @ObservationIgnored var helper: URL
     /// The folder every program and the login shell run in, and their `HOME`: the user's home; a test's own folder.
     @ObservationIgnored var home = FileManager.default.homeDirectoryForCurrentUser
+    /// The process groups a Connect started and Delia has not reaped, which Quit stops.
+    @ObservationIgnored let groups = ProcessGroups()
     /// Runs a program with its arguments, `PATH`, folder and time limit (`runProgram`).
-    @ObservationIgnored var run: @Sendable (URL, [String], String, URL, Double) async -> RunEnd = { await runProgram($0, $1, path: $2, folder: $3, seconds: $4) }
+    @ObservationIgnored var run: @Sendable (URL, [String], String, URL, Double) async -> RunEnd
     /// The account's shell, and the shells `/etc/shells` lists.
     @ObservationIgnored var accountShell: @MainActor () -> String? = { getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) } }
     @ObservationIgnored var systemShells: @MainActor () -> [String] = {
@@ -154,6 +156,7 @@ func aiAppName(_ id: String) -> String {
     init(settings: AppSettings, config: AiAppsConfig, launch: [String], helperReads: @escaping @MainActor () -> Bool) {
         self.settings = settings; self.config = config; self.helperReads = helperReads
         helper = helperURL(.main, config); rows = config.clients
+        run = { [groups] in await runProgram($0, $1, path: $2, folder: $3, seconds: $4, groups: groups) }
         if isCheckLaunch(launch) { hold() }
     }
     /// Every outside step does nothing: no program or shell runs, no link opens, nothing is revealed, copied or chosen;
@@ -218,6 +221,9 @@ func aiAppName(_ id: String) -> String {
     }
     /// Show Delia in Finder, for a Delia that must be moved first.
     func revealApp() { reveal(app) }
+    /// Quit, which does not wait for a Connect: the login shell and the apps' programs still running, with what they
+    /// started, get SIGKILL now and are reaped, and one that starts later is stopped as it starts.
+    func endPrograms() { groups.endAll() }
 
     /// Saves the switch on unless the helper reads it on already; false when that save failed.
     private func turnOn() async -> Bool {
@@ -235,7 +241,8 @@ func aiAppName(_ id: String) -> String {
     /// The account's shell's `PATH`, asked only when its name is one of `shells` and `/etc/shells` lists it (Ruling 12).
     private func loginPath() async -> String? {
         guard let shell = accountShell(), config.shells.contains(URL(filePath: shell).lastPathComponent), systemShells().contains(shell) else { return nil }
-        return await readLoginPath(URL(filePath: shell), line: config.shellLine, seconds: config.shellSeconds, bytes: config.shellBytes, folder: home)
+        return await readLoginPath(URL(filePath: shell), line: config.shellLine, seconds: config.shellSeconds, bytes: config.shellBytes, folder: home,
+                                   groups: groups)
     }
     /// A command app's own remove, its outcome ignored, then its add, both in the home folder, with the program's own
     /// folder, the `folders`, the shell's `PATH` and Delia's own as its `PATH` (Ruling 11).
@@ -253,31 +260,31 @@ func aiAppName(_ id: String) -> String {
     }
 }
 
-/// Runs `program` in a process group of its own, its input closed and its output dropped, never logged. Once it ends, or at
-/// `seconds`, the whole group gets SIGKILL, so nothing it started lives on, and then it is reaped. One that cannot start
-/// ends with -1 (Ruling 11).
-func runProgram(_ program: URL, _ arguments: [String], path: String, folder: URL, seconds: Double) async -> RunEnd {
+/// Runs `program` in a process group of its own, kept in `groups`, its input closed and its output dropped, never logged.
+/// Once it ends, or at `seconds`, or at Quit, the whole group gets SIGKILL, so nothing it started lives on, and then it is
+/// reaped. One that cannot start ends with -1 (Ruling 11).
+func runProgram(_ program: URL, _ arguments: [String], path: String, folder: URL, seconds: Double, groups: ProcessGroups) async -> RunEnd {
     guard let pid = spawn(program, arguments, path: path, folder: folder, output: nil) else { return .ended(-1) }
+    groups.add(pid)
     let race = Race()
     return await withCheckedContinuation { continuation in
         race.start(continuation)
         Thread.detachNewThread {
-            // Seen ended but not reaped, so its group stays its own until it gets SIGKILL.
+            // Seen ended but not reaped, so its group stays its own until `groups.end` stops it and reaps it.
             var info = siginfo_t()
             while waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == -1, errno == EINTR {}
-            race.finish(.ended(info.si_code == CLD_EXITED ? info.si_status : -1)) { _ = kill(-pid, SIGKILL) }
-            var status: Int32 = 0
-            while waitpid(pid, &status, 0) == -1, errno == EINTR {}
+            race.finish(.ended(info.si_code == CLD_EXITED ? info.si_status : -1)) { groups.end(pid) }
+            groups.end(pid)
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { race.finish(.timedOut) { _ = kill(-pid, SIGKILL) } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { race.finish(.timedOut) { groups.end(pid) } }
     }
 }
 
 /// The `PATH` the login shell prints between the markers of `line`, its first and last quoted words, read until the
 /// closing marker, the end of what it prints or `seconds`; then the shell and everything in its group get SIGKILL, and
 /// the shell is reaped (Ruling 12). It runs as `<shell> -l -i -c <line>`, with its input closed and its errors dropped.
-/// A shell that prints more than `bytes` gives no answer.
-func readLoginPath(_ shell: URL, line: String, seconds: Double, bytes: Int, folder: URL) async -> String? {
+/// A shell that prints more than `bytes` gives no answer. The shell's group is kept in `groups`, so Quit stops it too.
+func readLoginPath(_ shell: URL, line: String, seconds: Double, bytes: Int, folder: URL, groups: ProcessGroups) async -> String? {
     let quoted = line.split(separator: "'", omittingEmptySubsequences: false).enumerated().filter { $0.offset % 2 == 1 }.map { String($0.element) }
     guard let open = quoted.first, let close = quoted.last, quoted.count >= 2 else { return nil }
     var ends: [Int32] = [0, 0]
@@ -286,6 +293,7 @@ func readLoginPath(_ shell: URL, line: String, seconds: Double, bytes: Int, fold
     let started = spawn(shell, ["-l", "-i", "-c", line], path: nil, folder: folder, output: ends[1])
     Darwin.close(ends[1])
     guard let pid = started else { return nil }
+    groups.add(pid)
     let reading = Reading(closing: Data(close.utf8), limit: bytes)
     let printed = await withCheckedContinuation { continuation in
         reading.start(continuation)
@@ -293,8 +301,7 @@ func readLoginPath(_ shell: URL, line: String, seconds: Double, bytes: Int, fold
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { reading.add(nil) }
     }
     reader.readabilityHandler = nil
-    _ = kill(-pid, SIGKILL) // nobody has reaped the shell, so the group is still its own
-    Thread.detachNewThread { var status: Int32 = 0; while waitpid(pid, &status, 0) == -1, errno == EINTR {} }
+    groups.end(pid)
     guard let printed else { return nil }
     let text = String(decoding: printed, as: UTF8.self)
     guard let end = text.range(of: close), let start = text.range(of: open, options: .backwards, range: text.startIndex..<end.lowerBound) else { return nil }
@@ -325,6 +332,25 @@ private func spawn(_ program: URL, _ arguments: [String], path: String?, folder:
     defer { (argv + envp).forEach { free($0) } }
     var pid: pid_t = 0
     return posix_spawn(&pid, program.path, &actions, &attributes, argv, envp) == 0 ? pid : nil
+}
+
+/// The process groups Delia started for AI apps and has not reaped: the login shell, `claude` and `codex`. A leader is
+/// reaped only here, after its group got SIGKILL, so a group id is never another process's. Once Quit ends them all, a
+/// group that starts is stopped as it starts.
+final class ProcessGroups: Sendable {
+    private let state = Mutex<(live: Set<pid_t>, closed: Bool)>(([], false))
+    func add(_ pid: pid_t) {
+        if state.withLock({ $0.live.insert(pid); return $0.closed }) { end(pid) }
+    }
+    /// Stops `pid`'s group with SIGKILL, then reaps `pid`; only the first call for it does anything.
+    func end(_ pid: pid_t) {
+        guard state.withLock({ $0.live.remove(pid) != nil }) else { return }
+        _ = kill(-pid, SIGKILL)
+        var status: Int32 = 0
+        while waitpid(pid, &status, 0) == -1, errno == EINTR {}
+    }
+    /// Quit: every live group is stopped and reaped, and any that starts later is stopped as it starts.
+    func endAll() { for pid in state.withLock({ $0.closed = true; return Array($0.live) }) { end(pid) } }
 }
 
 /// The first of a program's end and its time limit.

@@ -286,6 +286,43 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     }
 }
 
+// Quit while the login shell is asked, a shell that never answers, ignores TERM and leaves a child: the shell and its
+// child are stopped at once, long before `shellSeconds`, and a program started after Quit is stopped as it starts.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func quittingDuringTheShellLookupStopsTheShellAtOnce() async throws {
+    let bench = try Bench(shellSeconds: 30); defer { bench.remove() }
+    let pids = bench.root.appending(path: "shell-pids").path
+    let shell = try bench.program(bench.root.appending(path: "shells"), "zsh", "trap '' TERM\necho $$ >> '\(pids)'\nsleep 60 &\necho $! >> '\(pids)'\nsleep 60")
+    bench.apps.accountShell = { shell.path }; bench.apps.systemShells = { [shell.path] }
+    try bench.program(bench.bin, "claude", "exit 0")
+    let start = ContinuousClock.now
+    let connecting = Task { await bench.apps.connect("claude-code") }
+    try await waitUntil { bench.pids("shell-pids").count == 2 }
+    bench.apps.endPrograms() // Quit
+    #expect(try await ended(bench.pids("shell-pids")), "the shell and its child have exited")
+    await connecting.value
+    #expect(seconds(ContinuousClock.now - start) < 4)
+    #expect(bench.apps.outcomes["claude-code"] != .added)
+}
+
+// Quit while a client's command runs, one that never ends, ignores TERM and leaves a child: it and its child are stopped
+// at once, long before `commandSeconds`, and the add after it is stopped as it starts.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func quittingDuringAClientCommandStopsItAtOnce() async throws {
+    let bench = try Bench(commandSeconds: 30); defer { bench.remove() }
+    let pids = bench.root.appending(path: "pids").path
+    try bench.program(bench.bin, "codex", "trap '' TERM\necho $$ >> '\(pids)'\nsleep 60 &\necho $! >> '\(pids)'\nsleep 60")
+    let start = ContinuousClock.now
+    let connecting = Task { await bench.apps.connect("codex") }
+    try await waitUntil { bench.pids("pids").count == 2 }
+    bench.apps.endPrograms() // Quit
+    #expect(try await ended(bench.pids("pids")), "the program and its child have exited")
+    await connecting.value
+    #expect(seconds(ContinuousClock.now - start) < 4)
+    #expect(bench.apps.outcomes["codex"] == .failed)
+    #expect(try await ended(bench.pids("pids")), "nothing started after Quit lives on")
+}
+
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func aProgramThatFailsShowsOneLineAndCopy() async throws {
     let bench = try Bench(); defer { bench.remove() }
