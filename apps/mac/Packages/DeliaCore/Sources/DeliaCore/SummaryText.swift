@@ -223,52 +223,46 @@ private func milliseconds(_ hours: Int64??, _ minutes: Int64, _ seconds: Int64) 
     return a || b ? nil : total
 }
 
-/// R16, R22: the runs of one line, its times split out of every run but code; no run is empty. A code span is taken first
-/// and whole, then a link or an image, which is text as written; neither is searched for times or marks. Each mark is looked
-/// at once, so no text, however many marks it holds, costs more than its length.
+/// R16, R22: the runs of one line, its times split out of every run but code; no run is empty. A code span and a link or an
+/// image are each taken whole, whichever opens first, and neither is searched for times or marks: a code span is code, and a
+/// link, `[text](address)` or `![text](address)`, its text with no bracket and its address's parentheses balanced to any
+/// depth, is text as written. Where each mark's partner is comes from one pass, so no text, however many marks it holds,
+/// costs more than its length.
 private func runs(_ text: String) -> [SummaryRun] {
     guard text.unicodeScalars.contains(where: { "[`*_(".unicodeScalars.contains($0) }) else { return text.isEmpty ? [] : [SummaryRun(text)] }
-    let line = Array(text.unicodeScalars)
-    var out: [SummaryRun] = [], plain = 0, at = 0
-    while let open = line[at...].firstIndex(of: "`") {
-        // A span is a mark, text with no mark, and a mark; with no text between, the second mark may open one.
-        guard let close = line[(open + 1)...].firstIndex(of: "`") else { break }
-        guard close > open + 1 else { at = close; continue }
-        out += linked(line, plain..<open)
-        out.append(SummaryRun(String(String.UnicodeScalarView(line[(open + 1)..<close])), style: .code))
-        at = close + 1; plain = at
+    let line = Array(text.unicodeScalars), count = line.count
+    func part(_ range: Range<Int>) -> String { String(String.UnicodeScalarView(line[range])) }
+    // The next backtick, and the next bracket of either kind, after each place; each opening parenthesis's closing one.
+    var tick = [Int?](repeating: nil, count: count + 1), bracket = tick, closing: [Int: Int] = [:], opened: [Int] = []
+    for i in stride(from: count - 1, through: 0, by: -1) {
+        tick[i] = line[i] == "`" ? i : tick[i + 1]
+        bracket[i] = line[i] == "[" || line[i] == "]" ? i : bracket[i + 1]
     }
-    out += linked(line, plain..<line.count)
+    for i in 0..<count {
+        if line[i] == "(" { opened.append(i) } else if line[i] == ")", let o = opened.popLast() { closing[o] = i }
+    }
+    var out: [SummaryRun] = [], plain = 0, i = 0
+    while i < count {
+        if line[i] == "`", let close = tick[i + 1] {
+            // A span is a mark, text with no mark, and a mark; with no text between, the second mark may open one.
+            guard close > i + 1 else { i = close; continue }
+            out += marked(part(plain..<i))
+            out.append(SummaryRun(part((i + 1)..<close), style: .code))
+            i = close + 1; plain = i
+        } else if line[i] == "[", let end = bracket[i + 1], line[end] == "]", end + 1 < count, line[end + 1] == "(", let last = closing[end + 1] {
+            out += marked(part(plain..<i))
+            out.append(SummaryRun(part(i..<(last + 1))))
+            i = last + 1; plain = i
+        } else {
+            i += 1
+        }
+    }
+    out += marked(part(plain..<count))
     // The text beside a link is one run with it, as it was written.
     return out.reduce(into: []) { joined, run in
         if let last = joined.last, last.style == .plain, last.ms == nil, run.style == .plain, run.ms == nil { joined[joined.count - 1].text += run.text }
         else { joined.append(run) }
     }
-}
-/// R16: the runs of `range` of `line`, which holds no code span: each link or image, `[text](address)` or `![text](address)`,
-/// its text with no bracket and its address's parentheses balanced to any depth, is text as written; the rest is `marked`.
-private func linked(_ line: [Unicode.Scalar], _ range: Range<Int>) -> [SummaryRun] {
-    func text(_ part: Range<Int>) -> String { String(String.UnicodeScalarView(line[part])) }
-    guard !range.isEmpty else { return [] }
-    guard line[range].contains("[") else { return marked(text(range)) }
-    // Each opening parenthesis's closing one, matched in one pass.
-    var closing: [Int: Int] = [:], opened: [Int] = []
-    for i in range {
-        if line[i] == "(" { opened.append(i) } else if line[i] == ")", let o = opened.popLast() { closing[o] = i }
-    }
-    var out: [SummaryRun] = [], plain = range.lowerBound, i = range.lowerBound
-    while i < range.upperBound {
-        guard line[i] == "[" else { i += 1; continue }
-        var end = i + 1
-        while end < range.upperBound, line[end] != "]", line[end] != "[" { end += 1 } // a bracket inside ends the look here
-        guard end < range.upperBound, line[end] == "]" else { i = end; continue }
-        guard end + 1 < range.upperBound, line[end + 1] == "(", let last = closing[end + 1] else { i = end + 1; continue }
-        if i > plain { out += marked(text(plain..<i)) }
-        out.append(SummaryRun(text(i..<(last + 1))))
-        i = last + 1; plain = i
-    }
-    if plain < range.upperBound { out += marked(text(plain..<range.upperBound)) }
-    return out
 }
 /// R16, R22: the runs of text with no link: bold, emphasis and code, and the times of every run but code.
 private func marked(_ text: String) -> [SummaryRun] {

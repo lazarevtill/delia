@@ -184,6 +184,31 @@ private struct MailtoFixture: Decodable {
                                                                        SummaryRun("0:02", ms: 2000)])])
 }
 
+// A code span and a link are each taken whole in the order they open: a link or an image opened first holds its code, its
+// times and its address as text as written, and a code span opened first holds its link.
+// spec: summary R16 R22
+@Test func whicheverOpensFirstOfACodeSpanAndALinkHoldsTheOther() {
+    let link = "[see `code`](https://example.com/(0:42))"
+    #expect(summaryBlocks(link) == [.paragraph([SummaryRun(link)])])
+    #expect(summaryBlocks("![a `chart` at (0:42)](https://example.com/c.png) then (0:05)")
+            == [.paragraph([SummaryRun("![a `chart` at (0:42)](https://example.com/c.png) then "), SummaryRun("0:05", ms: 5000)])])
+    #expect(summaryBlocks("`[see](https://example.com/(0:42))` and [x `y`](z)")
+            == [.paragraph([SummaryRun("[see](https://example.com/(0:42))", style: .code), SummaryRun(" and [x `y`](z)")])])
+}
+
+// Brackets and backticks that never close are read in one pass, mixed as they may be.
+// spec: summary R16 R22
+@Test func manyUnclosedBracketsAndBackticksAreReadAtOnce() {
+    func cpu() -> Double { var t = timespec(); clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return Double(t.tv_sec) + Double(t.tv_nsec) / 1e9 }
+    let text = String(repeating: "[a `b ", count: 8_000) + "(0:01)"
+    let start = cpu()
+    let blocks = summaryBlocks(text)
+    let took = cpu() - start
+    guard case .paragraph(let runs)? = blocks.first else { Issue.record("no paragraph"); return }
+    #expect(runs.last == SummaryRun("0:01", ms: 1000) && runs.filter { $0.style == .code }.count == 4_000)
+    #expect(took < 0.25, "\(took) s of work")
+}
+
 // Brackets that never close are read in one pass: 16,000 of them before a time, in a small part of a second of the thread's
 // own work.
 // spec: summary R16 R22
