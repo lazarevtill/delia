@@ -259,7 +259,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
 // everything it started; a second click while it runs does nothing.
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func aProgramThatNeverEndsIsStoppedAtTheTimeLimit() async throws {
-    let bench = try Bench(commandSeconds: 1); defer { bench.remove() }
+    let bench = try Bench(commandSeconds: 3); defer { bench.remove() }
     let pids = bench.root.appending(path: "pids").path
     try bench.program(bench.bin, "claude", "trap '' TERM\necho $$ >> '\(pids)'\nsleep 60 &\necho $! >> '\(pids)'\nsleep 60")
     let start = ContinuousClock.now
@@ -267,7 +267,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     try await waitUntil { bench.apps.running.contains("claude-code") && bench.pids("pids").count == 2 }
     await bench.apps.connect("claude-code") // while the first runs
     await first.value
-    #expect(seconds(ContinuousClock.now - start) < 4)
+    #expect(seconds(ContinuousClock.now - start) < 2 * 3 + 2) // both runs stopped at their limit, none waited for to the end
     #expect(bench.apps.outcomes["claude-code"] == .slow && bench.pids("pids").count == 4)
     #expect(try await ended(bench.pids("pids")), "the program and its child have exited")
 }
@@ -365,7 +365,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
 // child; the `folders` still count, and a program that is a `#!/usr/bin/env` script finds its interpreter in one of them.
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func aShellThatNeverAnswersIsStoppedAndTheFoldersStillCount() async throws {
-    let bench = try Bench(shellSeconds: 1); defer { bench.remove() }
+    let bench = try Bench(shellSeconds: 3); defer { bench.remove() }
     let pids = bench.root.appending(path: "shell-pids").path
     let shell = try bench.program(bench.root.appending(path: "shells"), "bash", """
         trap '' TERM
@@ -380,7 +380,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     try bench.program(bench.lib, "delia-fake-node", "shift\n" + bench.records("claude.log"))
     let start = ContinuousClock.now
     await bench.apps.connect("claude-code")
-    #expect(seconds(ContinuousClock.now - start) < 4)
+    #expect(seconds(ContinuousClock.now - start) < 3 + 2)
     #expect(bench.apps.outcomes["claude-code"] == .added)
     #expect(bench.runs("claude.log").map(\.arguments) == [try bench.words("claude-code", true), try bench.words("claude-code", false)])
     #expect(bench.pids("shell-pids").count == 2)
