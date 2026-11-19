@@ -362,7 +362,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
 }
 
 // Settings › AI apps for a person to look at (mcp R1), opt-in with `DELIA_SCREENS` as above, on its own runtime and on the
-// held steps, so nothing runs, opens or is copied: the switch off with the five apps; on, with Claude Code and Cursor found
+// held steps, so nothing runs, opens or is copied: as it starts, the switch on with the five apps; with Claude Code and Cursor found
 // first, Connect's line on each and Claude's steps after Copy; Codex not found, with its card and Choose…; and a Delia
 // opened from a disk image, with its one card.
 @MainActor @Test(.timeLimit(.minutes(3))) func renderTheScreensOfAiAppsForAPersonToLookAt() async throws {
@@ -378,7 +378,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     func aiApps() -> some View {
         Form { AiAppsSection(apps: apps, work: rest.settingsWork) }.formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true)
     }
-    try await shoot(aiApps(), "12j-settings-ai-apps-off", to: folder, settings: true)
+    try await shoot(aiApps(), "12j-settings-ai-apps-new", to: folder, settings: true)
     apps.appURL = { $0 == "com.todesktop.230313mzl4w4u92" ? URL(filePath: "/Applications/Cursor.app") : nil }
     apps.isProgram = { $0.lastPathComponent == "claude" }
     apps.refresh()

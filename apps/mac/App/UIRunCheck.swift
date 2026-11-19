@@ -476,10 +476,11 @@ struct UICheckConfig: Decodable {
         try await until("templates-deleted") { templates.mine.isEmpty && shows([builtIn]) && templates.chosenDefault == "general" }
     }
     /// Settings › AI apps against the check launch's held steps, so no program or shell runs, no link opens and nothing is
-    /// copied (mcp R1): the switch off with what it does, the provider sentence and the five apps, each control labelled
-    /// with its app's name and Claude with Copy only; the helper beside the app's executable, a program there, as the build
-    /// puts it; then Connect on Cursor, pressed through its own accessibility action, turns the switch on, saved, and says to
-    /// finish in Cursor, as the held link reads as opened. No menu is opened.
+    /// copied (mcp R1): the switch on, as it is by default, with what it does, the provider sentence and the five apps, each
+    /// control labelled with its app's name and Claude with Copy only; the helper beside the app's executable, a program
+    /// there, as the build puts it; the switch turned off, saved and read so by the helper; then Connect on Cursor, pressed
+    /// through its own accessibility action, turns it on again, saved, and says to finish in Cursor, as the held link reads
+    /// as opened. No menu is opened.
     private func aiApps(_ settings: NSWindow) async throws {
         let apps = runtime.aiApps
         func all() -> [AccessibilityNode] { read(accessibilityNodes(settings)) }
@@ -487,7 +488,7 @@ struct UICheckConfig: Decodable {
         func toggle(_ value: String) -> Bool { all().contains { $0.role == "AXCheckBox" && $0.label == S.mcpSwitch() && $0.value == value } }
         let names = apps.config.clients.map { aiAppName($0.id) }
         try await until("ai-apps") { shows([S.mcpHeading(), S.mcpDetailMac(), S.mcpProvider()] + names) && apps.rows.count == 5 }
-        try require(!apps.on && !runtime.appSettings.value.mcpServer && toggle("0"), "ai-apps-off")
+        try require(apps.on && runtime.appSettings.value.mcpServer && apps.helperReads() && toggle("1"), "ai-apps-on")
         let controls = apps.config.clients.flatMap { row in
             (row.kind == .copy ? [] : [S.mcpConnectLabel(aiAppName(row.id))]) + [S.mcpCopyLabel(aiAppName(row.id))]
         }
@@ -495,6 +496,8 @@ struct UICheckConfig: Decodable {
         try require(!all().contains { $0.label == S.mcpConnectLabel(S.mcpAppClaudeDesktop()) }, "ai-apps-claude-copy-only")
         try require(apps.helper == Bundle.main.executableURL?.deletingLastPathComponent().appending(path: apps.config.helper)
                     && FileManager.default.isExecutableFile(atPath: apps.helper.path), "ai-apps-helper")
+        try require(pressAccessibilityElement(settings, label: S.mcpSwitch()), "ai-apps-switch")
+        try await until("ai-apps-off") { !apps.on && !runtime.appSettings.value.mcpServer && !apps.helperReads() && toggle("0") }
         await frame(settings)
         try require(pressAccessibilityElement(settings, label: S.mcpConnectLabel(S.mcpAppCursor())), "ai-apps-connect")
         try await until("ai-apps-connected") {
