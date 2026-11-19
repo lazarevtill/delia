@@ -167,3 +167,32 @@ private struct MailtoFixture: Decodable {
     #expect(blocks.count == 1 && items.count == 100_000)
     #expect(took < 0.5, "\(took) s of work") // about 0.16 s on the owner's Mac; a square would take minutes
 }
+
+// A link's or an image's address is taken whole, its parentheses nested to any depth, and nothing in it is a time.
+// spec: summary R16 R22
+@Test func aNestedLinkAddressIsTextAndHoldsNoTime() {
+    #expect(summaryBlocks("[plan](https://example.com/a(b(0:42)))") == [.paragraph([SummaryRun("[plan](https://example.com/a(b(0:42)))")])])
+    #expect(summaryBlocks("![c](x(y(z(1:15)))) then (0:05)")
+            == [.paragraph([SummaryRun("![c](x(y(z(1:15)))) then "), SummaryRun("0:05", ms: 5000)])])
+}
+
+// A code span is taken first and whole: no link and no time in it.
+// spec: summary R16 R22
+@Test func aCodeSpanIsTakenWholeBeforeLinksAndTimes() {
+    #expect(summaryBlocks("`See [plan](https://example.com) (0:42)`") == [.paragraph([SummaryRun("See [plan](https://example.com) (0:42)", style: .code)])])
+    #expect(summaryBlocks("Run `a(0:01)` then (0:02)") == [.paragraph([SummaryRun("Run "), SummaryRun("a(0:01)", style: .code), SummaryRun(" then "),
+                                                                       SummaryRun("0:02", ms: 2000)])])
+}
+
+// Brackets that never close are read in one pass: 16,000 of them before a time, in a small part of a second of the thread's
+// own work.
+// spec: summary R16 R22
+@Test func sixteenThousandOpenBracketsAreReadAtOnce() {
+    func cpu() -> Double { var t = timespec(); clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return Double(t.tv_sec) + Double(t.tv_nsec) / 1e9 }
+    let text = String(repeating: "[", count: 16_000) + "(0:01)"
+    let start = cpu()
+    let blocks = summaryBlocks(text)
+    let took = cpu() - start
+    #expect(blocks == [.paragraph([SummaryRun(String(repeating: "[", count: 16_000)), SummaryRun("0:01", ms: 1000)])])
+    #expect(took < 0.25, "\(took) s of work")
+}
