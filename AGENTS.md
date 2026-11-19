@@ -60,7 +60,7 @@ Delia fails, even if it works, when any of these happens:
   - a pre-meeting brief, only to that provider: the calendar meeting's title, people and agenda, and of the earlier calls with its people the page names before the click, what a question carries
   - a webhook, only to the address the user saved and only on a click: a call's title, start, length, people, agenda, notes, summary and transcript, or as a Slack message its title, start, length and summary; and on Test one fixed line with no call content
   - calendar reads, model downloads and the update check, which carry no call content
-  - with the local MCP server turned on by the user, what a connected client sends to its own provider
+  - with the local MCP server on, what an AI app the user connected sends to its own provider
 - **Telemetry** or analytics of any kind.
 - **Idle CPU** beyond two background tasks: the detection poll while detection is on, and the calendar refresh while a calendar is connected.
 - **Acting without a click,** except opt-in automatic recording for native meeting apps. Launch at login, on by default, is not an action on the user's behalf ([Guided setup](docs/specs/setup.md) R18).

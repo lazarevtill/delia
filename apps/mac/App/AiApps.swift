@@ -107,7 +107,7 @@ func aiAppName(_ id: String) -> String {
     /// Quit's wait, which Connect, Choose… and Copy hold from the click until their switch is saved; never their app's command.
     private let work: SettingsWork
     /// The switch as the helper reads it in `settings.json` (R2).
-    @ObservationIgnored private let helperReads: @MainActor () -> Bool
+    @ObservationIgnored let helperReads: @MainActor () -> Bool
     /// The helper beside the app's executable; a test moves it.
     @ObservationIgnored var helper: URL
     /// The folder every program and the login shell run in, and their `HOME`: the user's home; a test's own folder.

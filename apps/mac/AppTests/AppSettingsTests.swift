@@ -9,6 +9,12 @@ import Testing
 
 /// A fresh data folder under the temporary directory; the caller removes it.
 func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)) }
+/// `dir` with a settings file as an earlier launch saved it, so a test that holds the settings writer sees only its own
+/// saves, not the AI apps switch a first launch saves (mcp R1).
+func launchedBefore(_ dir: DataDir) throws -> DataDir {
+    try Data(#"{"version": 1, "launchAtLoginRegistered": false, "mcpServer": true}"#.utf8).write(to: dir.root.appending(path: "settings.json"))
+    return dir
+}
 
 // spec: recording R28
 @MainActor @Test func settingsAreSavedBeforeTakenAndABadFileIsQuarantined() async throws {
@@ -24,6 +30,7 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     try Data("{".utf8).write(to: dir.root.appending(path: "settings.json"))
     let recovered = AppSettings(dir: dir)
     var defaults = MacSettings(); defaults.retentionUnknown = true // the audio choices the bad file held are unknown (R43)
+    defaults.mcpServer = false // and AI apps get nothing until the user turns them on (mcp R1)
     #expect(recovered.value == defaults)
     #expect(FileManager.default.fileExists(atPath: dir.root.appending(path: "settings.json.bad").path))
 }
@@ -66,7 +73,8 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
     let held = AppSettings(dir: dir)
-    #expect(held.value == MacSettings())
+    var off = MacSettings(); off.mcpServer = false // AI apps get nothing from a file that cannot be read (mcp R1)
+    #expect(held.value == off)
     await #expect(throws: CocoaError.self) { try await held.update { $0.launchAtLoginRegistered = true } }
     #expect(!FileManager.default.fileExists(atPath: dir.root.appending(path: "settings.json.bad").path))
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
@@ -80,7 +88,8 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     try Data("{".utf8).write(to: file)
     try FileManager.default.createDirectory(at: dir.root.appending(path: "settings.json.bad"), withIntermediateDirectories: false)
     let settings = AppSettings(dir: dir)
-    #expect(settings.value == MacSettings())
+    var off = MacSettings(); off.mcpServer = false // AI apps get nothing from a bad file (mcp R1)
+    #expect(settings.value == off)
     await #expect(throws: CocoaError.self) { try await settings.update { $0.launchAtLoginRegistered = true } }
     #expect(try Data(contentsOf: file) == Data("{".utf8))
 }
@@ -403,7 +412,7 @@ final class FlushGate: @unchecked Sendable {
 
 // recording R28: Quit waits for a settings change a click started to be saved and applied, then lets Delia go
 @MainActor @Test(.timeLimit(.minutes(1))) func quitWaitsForASettingsChangeToBeSavedAndApplied() async throws {
-    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let dir = try launchedBefore(tempDir()); defer { try? FileManager.default.removeItem(at: dir.root) }
     let held = Mutex(false), release = DispatchSemaphore(value: 0)
     // The settings file's write is held on its worker, as a slow disk would hold it.
     let runtime = try AppRuntime(dir: dir, settingsWrite: { data, url in
@@ -444,38 +453,61 @@ final class FlushGate: @unchecked Sendable {
     #expect(!FileManager.default.fileExists(atPath: file.path + ".bad"))
 }
 
-// "Let AI apps read my calls" is off in a new file and in one written before it, and saved before it is taken, always
-// written; one that cannot be saved changes nothing.
-// spec: mcp R1
-@MainActor @Test func theAiAppsSwitchIsOffUntilSaved() async throws {
-    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let file = dir.root.appending(path: "settings.json")
-    #expect(!AppSettings(dir: dir).value.mcpServer)
-    try Data(#"{"version": 1, "launchAtLoginRegistered": true}"#.utf8).write(to: file)
-    let older = AppSettings(dir: dir)
-    #expect(!older.value.mcpServer && older.value.launchAtLoginRegistered)
-    try await older.update { $0.welcomed = true }
-    let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
-    #expect(saved?["mcpServer"] as? Bool == false) // always written
-    let held = AppSettings(dir: dir, write: { _, _ in throw POSIXError(.EIO) })
-    await #expect(throws: POSIXError.self) { try await held.update { $0.mcpServer = true } }
-    #expect(!held.value.mcpServer && !AppSettings(dir: dir).value.mcpServer)
-    try await older.update { $0.mcpServer = true }
-    #expect(AppSettings(dir: dir).value.mcpServer)
+/// What `settings.json` in `dir` holds as the AI apps switch, nil for none.
+private func savedSwitch(_ dir: DataDir) -> Bool? {
+    (try? JSONSerialization.jsonObject(with: Data(contentsOf: dir.root.appending(path: "settings.json"))) as? [String: Any])?["mcpServer"] as? Bool
 }
 
-// The helper reads the switch as Settings saved it: off until saved on, off again once saved off.
+// "Let AI apps read my calls" is on at a first launch and in a file written before it (owner, 2026-11-19), saved so at
+// once, and off once saved off; one that cannot be saved changes nothing.
 // spec: mcp R1
-@MainActor @Test func theHelperReadsTheSwitchAsSettingsSavedIt() async throws {
+@MainActor @Test(.timeLimit(.minutes(1))) func theAiAppsSwitchIsOnUntilTurnedOff() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let settings = AppSettings(dir: dir)
+    let file = dir.root.appending(path: "settings.json")
+    #expect(AppSettings(dir: dir).value.mcpServer)
+    try await waitUntil { savedSwitch(dir) == true }
+    try Data(#"{"version": 1, "launchAtLoginRegistered": true}"#.utf8).write(to: file)
+    let older = AppSettings(dir: dir)
+    #expect(older.value.mcpServer && older.value.launchAtLoginRegistered)
+    try await waitUntil { savedSwitch(dir) == true }
+    let held = AppSettings(dir: dir, write: { _, _ in throw POSIXError(.EIO) })
+    await #expect(throws: POSIXError.self) { try await held.update { $0.mcpServer = false } }
+    #expect(held.value.mcpServer && AppSettings(dir: dir).value.mcpServer)
+    try await older.update { $0.mcpServer = false }
+    #expect(!AppSettings(dir: dir).value.mcpServer && savedSwitch(dir) == false)
+}
+
+// The helper takes only a saved true: nothing before the first launch, on once it saved the default, as Settings saves
+// it after; and after a bad file, off for both until the user turns it on.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func theHelperReadsTheSwitchAsSettingsSavedIt() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     #expect(!mcpServerOn(root: dir.root))
-    try await settings.update { $0.welcomed = true }
+    let settings = AppSettings(dir: dir)
+    try await waitUntil { mcpServerOn(root: dir.root) }
+    try await settings.update { $0.mcpServer = false }
     #expect(!mcpServerOn(root: dir.root))
     try await settings.update { $0.mcpServer = true }
     #expect(mcpServerOn(root: dir.root))
-    try await settings.update { $0.mcpServer = false }
-    #expect(!mcpServerOn(root: dir.root))
+    try Data("{".utf8).write(to: dir.root.appending(path: "settings.json"))
+    let recovered = AppSettings(dir: dir)
+    #expect(!recovered.value.mcpServer && !mcpServerOn(root: dir.root))
+    try await recovered.update { $0.welcomed = true }
+    #expect(!mcpServerOn(root: dir.root) && savedSwitch(dir) == false)
+}
+
+// A first launch, or a file from before the switch, whose save of it fails shows it off, as the helper reads it, so
+// turning it on is a real save that can fail and say so.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func aSwitchThatCannotBeSavedAtLaunchShowsAsTheHelperReadsIt() async throws {
+    for older in [false, true] {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        if older { try Data(#"{"version": 1, "launchAtLoginRegistered": true}"#.utf8).write(to: dir.root.appending(path: "settings.json")) }
+        let failing = AppSettings(dir: dir, write: { _, _ in throw POSIXError(.EIO) })
+        try await waitUntil { !failing.value.mcpServer }
+        await #expect(throws: POSIXError.self) { try await failing.update { $0.mcpServer = true } }
+        #expect(!failing.value.mcpServer && !mcpServerOn(root: dir.root), "\(older)")
+    }
 }
 
 // A switch of another shape reads as off, and the file is never set aside.

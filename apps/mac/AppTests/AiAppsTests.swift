@@ -95,6 +95,7 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
     var opened: [URL] = [], copied: [String] = [], revealed: [URL] = []
     /// Each time limit set, in order: its seconds, and what it stops.
     let limits = Shared<[(seconds: Double, stop: @Sendable () -> Void)]>([])
+    /// The switch starts saved off, as a user who turned it off left it, so each test sees what turns it on (R1).
     init(shellSeconds: Double = 2, commandSeconds: Double = 5, write: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) }) throws {
         root = FileManager.default.temporaryDirectory.appending(path: "delia-ai-apps-" + UUID().uuidString, directoryHint: .isDirectory)
         bin = root.appending(path: "bin", directoryHint: .isDirectory); lib = root.appending(path: "lib", directoryHint: .isDirectory)
@@ -102,6 +103,7 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
         var config = try aiAppsConfig()
         config.folders = [bin.path, lib.path]; config.shellSeconds = shellSeconds; config.commandSeconds = commandSeconds
         let data = try DataDir.at(root.appending(path: "data"))
+        try saveSwitchOff(data.root)
         settings = AppSettings(dir: data, write: write)
         apps = AiApps(settings: settings, config: config, work: SettingsWork(), launch: [], helperReads: { mcpServerOn(root: data.root) })
         apps.helper = root.appending(path: #"My "Apps"/Делия's/Delia.app/Contents/MacOS/delia-mcp"#)
@@ -152,6 +154,11 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
     }
 }
 /// Whether every process in `pids` has ended and been reaped, waiting at most 3 s.
+/// A settings file with the AI apps switch saved off, which is on until the user turns it off.
+private func saveSwitchOff(_ root: URL) throws {
+    try Data(#"{"version": 1, "launchAtLoginRegistered": false, "mcpServer": false}"#.utf8).write(to: root.appending(path: "settings.json"))
+}
+
 private func ended(_ pids: [pid_t]) async throws -> Bool {
     for _ in 0..<300 where pids.contains(where: { kill($0, 0) == 0 }) { try await Task.sleep(for: .milliseconds(10)) }
     return !pids.isEmpty && pids.allSatisfy { kill($0, 0) == -1 && errno == ESRCH }
@@ -195,6 +202,27 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     let refused = try Bench(write: { _, _ in throw POSIXError(.EIO) }); defer { refused.remove() }
     await refused.apps.copySetup("cursor").value
     #expect(refused.copied.isEmpty && refused.apps.notSaved && refused.apps.outcomes.isEmpty)
+}
+
+// A settings file that cannot be read keeps AI apps off, as the helper reads it; Connect and Copy, whose save is refused,
+// run, open and copy nothing, and say it was not saved.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func anUnreadableSettingsFileConnectsNothing() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "delia-ai-apps-" + UUID().uuidString, directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let data = try DataDir.at(root.appending(path: "data")), file = data.root.appending(path: "settings.json")
+    try Data(#"{"version": 1, "launchAtLoginRegistered": false, "mcpServer": true}"#.utf8).write(to: file)
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
+    let settings = AppSettings(dir: data)
+    let apps = AiApps(settings: settings, config: try aiAppsConfig(), work: SettingsWork(), launch: [], helperReads: { mcpServerOn(root: data.root) })
+    let calls = Shared(0)
+    apps.home = root; apps.accountShell = { nil }; apps.isProgram = { $0.lastPathComponent == "claude" }
+    apps.run = { _, _, _, _, _, _ in calls.value += 1; return .ended(0) }
+    apps.open = { _ in calls.value += 1; return true }; apps.copy = { _ in calls.value += 1 }
+    #expect(!settings.writable && !settings.value.mcpServer && !apps.on)
+    await apps.connect("claude-code").value; await apps.connect("cursor").value; await apps.copySetup("claude-desktop").value
+    #expect(calls.value == 0 && apps.notSaved && !apps.on && apps.outcomes.isEmpty)
 }
 
 // The helper's path, with a space, a quote and Cyrillic in it, is one argument; both run in the home folder given, which
@@ -560,6 +588,7 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func quitWaitsForConnectsSwitchButNotItsCommand() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    try saveSwitchOff(dir.root)
     let held = Shared(false), release = DispatchSemaphore(value: 0)
     // The settings file's write is held on its worker, as a slow disk would hold it.
     let runtime = try AppRuntime(dir: dir, settingsWrite: { data, url in held.value = true; release.wait(); try writeAtomic(data, to: url) })

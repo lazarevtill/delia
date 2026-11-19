@@ -42,8 +42,8 @@ struct MacSettings: Codable, Equatable, Sendable {
     var summaryEngines: [String: EngineSetting] = [:]
     /// The default template, nil for the first built in (summary R20).
     var summaryTemplate: String?
-    /// "Let AI apps read my calls", which the helper for AI apps reads (mcp R1, R2).
-    var mcpServer = false
+    /// "Let AI apps read my calls", which the helper for AI apps reads (mcp R1, R2); on until turned off (owner, 2026-11-19).
+    var mcpServer = true
     init() {}
     private enum CodingKeys: String, CodingKey {
         case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
@@ -74,8 +74,8 @@ struct MacSettings: Codable, Equatable, Sendable {
         summaryEngine = (try? c.decodeIfPresent(String.self, forKey: .summaryEngine)) ?? nil
         summaryEngines = (try? c.decodeIfPresent([String: EngineSetting].self, forKey: .summaryEngines)) ?? [:]
         summaryTemplate = (try? c.decodeIfPresent(String.self, forKey: .summaryTemplate)) ?? nil
-        // Anything but true or false is off, never a file set aside.
-        mcpServer = ((try? c.decodeIfPresent(Bool.self, forKey: .mcpServer)) ?? nil) ?? false
+        // On when the file has none; anything but true or false is off, never a file set aside, as the helper reads it.
+        mcpServer = c.contains(.mcpServer) ? (try? c.decode(Bool.self, forKey: .mcpServer)) ?? false : true
     }
     // Automatic is written as `"microphone": null`.
     func encode(to encoder: any Encoder) throws {
@@ -124,11 +124,13 @@ struct EngineSetting: Codable, Equatable, Sendable {
 
     /// A missing file is the defaults. An invalid one is renamed `.bad` and the defaults apply. One that cannot be
     /// read, or an invalid one that cannot be renamed, is left alone; the defaults apply and saves are refused for
-    /// this launch (R28). `write` is `writeAtomic` unless a test holds it.
+    /// this launch (R28). After such a file, the AI apps switch is off until the user turns it on; a first launch, or a
+    /// file from before the switch, saves it on, its default, so the helper, which takes only a saved `true`, reads it
+    /// (mcp R1). `write` is `writeAtomic` unless a test holds it.
     init(dir: DataDir, write: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) }) {
         file = dir.root.appending(path: "settings.json")
         disk = SettingsDisk(write: write)
-        var loaded = MacSettings(), writable = true
+        var loaded = MacSettings(), writable = true, saveSwitch = false
         if FileManager.default.fileExists(atPath: file.path) {
             do {
                 let data = try Data(contentsOf: file)
@@ -136,8 +138,10 @@ struct EngineSetting: Codable, Equatable, Sendable {
                     let parsed = try JSONDecoder().decode(MacSettings.self, from: data)
                     guard parsed.version == 1 else { throw CocoaError(.fileReadCorruptFile) }
                     loaded = parsed
+                    saveSwitch = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["mcpServer"] == nil
                 } catch {
                     log.error("settings-invalid")
+                    loaded.mcpServer = false
                     // An original that could not be set aside must never be overwritten.
                     if rename(file.path, file.path + ".bad") != 0 {
                         let code = errno
@@ -149,20 +153,26 @@ struct EngineSetting: Codable, Equatable, Sendable {
                 }
             } catch {
                 log.error("settings-unreadable \((error as NSError).code, privacy: .public)")
-                writable = false
+                writable = false; loaded.mcpServer = false
             }
         } else if FileManager.default.fileExists(atPath: file.path + ".bad") {
             // A file was set aside and the save saying so never landed, as when it failed or Delia quit first: its audio
             // choices are still unknown. With neither file, this is a first launch, and the defaults hold.
-            loaded.retentionUnknown = true
+            loaded.retentionUnknown = true; loaded.mcpServer = false
+        } else {
+            saveSwitch = true
         }
         value = loaded; self.writable = writable
         // Before any sweep can read it: the defaults with the audio choices unknown, so no later launch sweeps by the
         // defaults a broken file never chose.
-        if loaded.retentionUnknown {
+        if loaded.retentionUnknown || saveSwitch {
             Task {
                 await turn(); defer { done() }
-                do { try await disk.write(value, to: file) } catch { log.error("settings-keep-failed") }
+                do { try await disk.write(value, to: file) } catch {
+                    log.error("settings-keep-failed")
+                    // Unsaved, the switch is what the helper reads, so turning it on is a real save that can fail.
+                    value.mcpServer = mcpServerOn(root: file.deletingLastPathComponent())
+                }
             }
         }
     }
