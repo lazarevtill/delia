@@ -168,7 +168,11 @@ struct EngineSetting: Codable, Equatable, Sendable {
         if loaded.retentionUnknown || saveSwitch {
             Task {
                 await turn(); defer { done() }
-                do { try await disk.write(value, to: file) } catch { log.error("settings-keep-failed") }
+                do { try await disk.write(value, to: file) } catch {
+                    log.error("settings-keep-failed")
+                    // Unsaved, the switch is what the helper reads, so turning it on is a real save that can fail.
+                    value.mcpServer = mcpServerOn(root: file.deletingLastPathComponent())
+                }
             }
         }
     }

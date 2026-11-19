@@ -496,6 +496,20 @@ private func savedSwitch(_ dir: DataDir) -> Bool? {
     #expect(!mcpServerOn(root: dir.root) && savedSwitch(dir) == false)
 }
 
+// A first launch, or a file from before the switch, whose save of it fails shows it off, as the helper reads it, so
+// turning it on is a real save that can fail and say so.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func aSwitchThatCannotBeSavedAtLaunchShowsAsTheHelperReadsIt() async throws {
+    for older in [false, true] {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        if older { try Data(#"{"version": 1, "launchAtLoginRegistered": true}"#.utf8).write(to: dir.root.appending(path: "settings.json")) }
+        let failing = AppSettings(dir: dir, write: { _, _ in throw POSIXError(.EIO) })
+        try await waitUntil { !failing.value.mcpServer }
+        await #expect(throws: POSIXError.self) { try await failing.update { $0.mcpServer = true } }
+        #expect(!failing.value.mcpServer && !mcpServerOn(root: dir.root), "\(older)")
+    }
+}
+
 // A switch of another shape reads as off, and the file is never set aside.
 // spec: mcp R1
 @MainActor @Test func aSwitchOfAnotherShapeIsOffAndTheFileStays() async throws {
