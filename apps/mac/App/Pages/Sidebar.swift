@@ -54,7 +54,7 @@ func statusText(_ header: NoteHeader, recording: String?) -> String {
     switch header.status {
     case .recording: header.id == recording ? S.notesStatusRecording() : S.notesStatusWaiting()
     case .processing: S.notesStatusWriting()
-    case .ready: isDraft(header) ? S.notesStatusDraft() : S.notesStatusReady()
+    case .ready: header.isDraft ? S.notesStatusDraft() : S.notesStatusReady()
     case .failed: S.notesStatusFailed()
     }
 }

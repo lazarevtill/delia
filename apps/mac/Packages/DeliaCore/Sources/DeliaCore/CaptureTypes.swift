@@ -45,6 +45,8 @@ public struct NoteHeader: Codable, Sendable, Equatable, Identifiable {
     public init(id: String, title: String, startMs: Int64, startLocal: String) {
         self.id = id; self.title = title; self.startMs = startMs; self.startLocal = startLocal
     }
+    /// A draft: ready, never recorded (note R16). Its My notes are no call's (mcp R7).
+    public var isDraft: Bool { status == .ready && recorded.isEmpty && endMs == nil }
 }
 public struct NoteFailure: Codable, Sendable, Equatable {
     public var code: String

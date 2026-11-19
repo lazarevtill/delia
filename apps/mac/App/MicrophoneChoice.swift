@@ -123,7 +123,7 @@ extension AppRuntime {
     /// (a draft or the recording), so the list stays short; the save runs off the main thread.
     func tipAppeared(_ id: String) {
         guard !appSettings.value.tipHeadphonesNotes.contains(id), ui.tipSeen.insert(id).inserted else { return }
-        let open = Set(library.rows.filter { isDraft($0.header) || $0.header.status == .recording }.map(\.id))
+        let open = Set(library.rows.filter { $0.header.isDraft || $0.header.status == .recording }.map(\.id))
         appSettings.keep { $0.tipHeadphonesNotes = $0.tipHeadphonesNotes.filter { open.contains($0) && $0 != id } + [id] }
         ui.tipNote = id
     }
