@@ -42,11 +42,13 @@ struct MacSettings: Codable, Equatable, Sendable {
     var summaryEngines: [String: EngineSetting] = [:]
     /// The default template, nil for the first built in (summary R20).
     var summaryTemplate: String?
+    /// "Let AI apps read my calls", which the helper for AI apps reads (mcp R1, R2).
+    var mcpServer = false
     init() {}
     private enum CodingKeys: String, CodingKey {
         case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
         case detectMeetings, recordMeetings, hideFillers, audioBudgetGb, keepAudioDays, retentionUnknown, webhookFormat
-        case summaryEngine, summaryEngines, summaryTemplate
+        case summaryEngine, summaryEngines, summaryTemplate, mcpServer
     }
     // A file from before a key existed keeps its other values and takes that key's default.
     init(from decoder: any Decoder) throws {
@@ -72,6 +74,8 @@ struct MacSettings: Codable, Equatable, Sendable {
         summaryEngine = (try? c.decodeIfPresent(String.self, forKey: .summaryEngine)) ?? nil
         summaryEngines = (try? c.decodeIfPresent([String: EngineSetting].self, forKey: .summaryEngines)) ?? [:]
         summaryTemplate = (try? c.decodeIfPresent(String.self, forKey: .summaryTemplate)) ?? nil
+        // Anything but true or false is off, never a file set aside.
+        mcpServer = ((try? c.decodeIfPresent(Bool.self, forKey: .mcpServer)) ?? nil) ?? false
     }
     // Automatic is written as `"microphone": null`.
     func encode(to encoder: any Encoder) throws {
@@ -94,6 +98,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encode(summaryEngine, forKey: .summaryEngine)
         try c.encode(summaryEngines, forKey: .summaryEngines)
         try c.encode(summaryTemplate, forKey: .summaryTemplate)
+        try c.encode(mcpServer, forKey: .mcpServer)
     }
 }
 
