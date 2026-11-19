@@ -63,6 +63,8 @@ pathlib.Path(output).write_text('{"complete": true}\n')
 # PATH fakes exercise the real sudo command boundary and a separate sudo/child PID.
 SUDO = r'''
 import os, pathlib, signal, subprocess, sys
+if sys.argv[1:] == ["--warm-up"]:
+    sys.exit(0)
 root = pathlib.Path(os.environ["TEST_ROOT"])
 assert sys.argv[1] == "-n", "sudo must never prompt"
 args = sys.argv[2:]
@@ -119,17 +121,26 @@ class SpeechEnergyCapture(unittest.TestCase):
     # The transcription bench's script sources this one and runs the same tests with its own script and process.
     script, process = SCRIPT, "delia-speech-bench"
 
+    @classmethod
+    def setUpClass(cls):
+        # One fake sudo for the class, started once here: a Mac that scans each new executable can hold its first start
+        # for seconds, past the harness's 2-second waits.
+        bin_dir = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(bin_dir.cleanup)
+        cls.bin = Path(bin_dir.name)
+        sudo = cls.bin / "sudo"
+        sudo.write_text(f"#!{sys.executable}\n" + SUDO)
+        sudo.chmod(0o755)
+        subprocess.run([str(sudo), "--warm-up"], check=True, timeout=60)
+
     def run_capture(self, mode, child_delay=0):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         (root / "sampler.py").write_text(SAMPLER)
         (root / "child.py").write_text(CHILD)
-        sudo = root / "sudo"
-        sudo.write_text(f"#!{sys.executable}\n" + SUDO)
-        sudo.chmod(0o755)
         env = dict(os.environ, TEST_ROOT=str(root), TEST_MODE=mode, TEST_PYTHON=sys.executable, TEST_PROCESS=self.process,
-                   TEST_CHILD_DELAY=str(child_delay), PATH=str(root) + os.pathsep + os.environ["PATH"])
+                   TEST_CHILD_DELAY=str(child_delay), PATH=str(self.bin) + os.pathsep + os.environ["PATH"])
         # A deliberately unterminated child must not keep communicate()'s pipes open after the script exits.
         with (root / "stdout.txt").open("w") as out, (root / "stderr.txt").open("w") as err:
             process = subprocess.Popen(["bash", "-c", HARNESS, "test", str(self.script)], cwd=ROOT,
