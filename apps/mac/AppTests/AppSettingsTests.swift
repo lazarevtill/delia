@@ -464,6 +464,20 @@ final class FlushGate: @unchecked Sendable {
     #expect(AppSettings(dir: dir).value.mcpServer)
 }
 
+// The helper reads the switch as Settings saved it: off until saved on, off again once saved off.
+// spec: mcp R1
+@MainActor @Test func theHelperReadsTheSwitchAsSettingsSavedIt() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let settings = AppSettings(dir: dir)
+    #expect(!mcpServerOn(root: dir.root))
+    try await settings.update { $0.welcomed = true }
+    #expect(!mcpServerOn(root: dir.root))
+    try await settings.update { $0.mcpServer = true }
+    #expect(mcpServerOn(root: dir.root))
+    try await settings.update { $0.mcpServer = false }
+    #expect(!mcpServerOn(root: dir.root))
+}
+
 // A switch of another shape reads as off, and the file is never set aside.
 // spec: mcp R1
 @MainActor @Test func aSwitchOfAnotherShapeIsOffAndTheFileStays() async throws {

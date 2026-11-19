@@ -477,8 +477,8 @@ struct UICheckConfig: Decodable {
     }
     /// Settings › AI apps against the check launch's held steps, so no program or shell runs, no link opens and nothing is
     /// copied (mcp R1): the switch off with what it does, the provider sentence and the five apps, each control labelled
-    /// with its app's name and Claude with Copy only; the helper's path beside the app's executable, where the build puts
-    /// it; then Connect on Cursor, pressed through its own accessibility action, turns the switch on, saved, and says to
+    /// with its app's name and Claude with Copy only; the helper beside the app's executable, a program there, as the build
+    /// puts it; then Connect on Cursor, pressed through its own accessibility action, turns the switch on, saved, and says to
     /// finish in Cursor, as the held link reads as opened. No menu is opened.
     private func aiApps(_ settings: NSWindow) async throws {
         let apps = runtime.aiApps
@@ -493,7 +493,8 @@ struct UICheckConfig: Decodable {
         }
         try require(controls.allSatisfy { label in all().contains { $0.role == "AXButton" && $0.label == label } }, "ai-apps-labels")
         try require(!all().contains { $0.label == S.mcpConnectLabel(S.mcpAppClaudeDesktop()) }, "ai-apps-claude-copy-only")
-        try require(apps.helper == Bundle.main.executableURL?.deletingLastPathComponent().appending(path: apps.config.helper), "ai-apps-helper")
+        try require(apps.helper == Bundle.main.executableURL?.deletingLastPathComponent().appending(path: apps.config.helper)
+                    && FileManager.default.isExecutableFile(atPath: apps.helper.path), "ai-apps-helper")
         await frame(settings)
         try require(pressAccessibilityElement(settings, label: S.mcpConnectLabel(S.mcpAppCursor())), "ai-apps-connect")
         try await until("ai-apps-connected") {

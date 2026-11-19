@@ -204,10 +204,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                                           prompt: summaryConfig.prompt, settings: appSettings, work: settingsWork)
             templates.load()
             let summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, config: summaryConfig, mac: summaryMac)
-            // shortcut: the switch as Delia saved it stands for the helper's own read until DeliaStore's mcpServerOn(root:)
-            // lands with the helper.
+            let root = dir.root
             let aiApps = AiApps(settings: appSettings, config: aiAppsConfig, launch: ProcessInfo.processInfo.arguments,
-                                helperReads: { appSettings.value.mcpServer })
+                                helperReads: { mcpServerOn(root: root) })
             search.follow { summaries.saved }
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                          island: island, collections: collections, summaries: summaries)

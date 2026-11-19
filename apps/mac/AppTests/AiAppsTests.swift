@@ -98,9 +98,9 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
         for folder in [bin, lib] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
         var config = try aiAppsConfig()
         config.folders = [bin.path, lib.path]; config.shellSeconds = shellSeconds; config.commandSeconds = commandSeconds
-        let settings = AppSettings(dir: try DataDir.at(root.appending(path: "data")), write: write)
-        self.settings = settings
-        apps = AiApps(settings: settings, config: config, launch: [], helperReads: { settings.value.mcpServer })
+        let data = try DataDir.at(root.appending(path: "data"))
+        settings = AppSettings(dir: data, write: write)
+        apps = AiApps(settings: settings, config: config, launch: [], helperReads: { mcpServerOn(root: data.root) })
         apps.helper = root.appending(path: #"My "Apps"/Делия's/Delia.app/Contents/MacOS/delia-mcp"#)
         apps.home = root
         apps.accountShell = { nil }; apps.systemShells = { [] }; apps.appURL = { _ in nil }; apps.onReadOnlyVolume = { _ in false }
@@ -462,9 +462,9 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
 @MainActor @Test(.timeLimit(.minutes(1))) func aCheckLaunchRunsOpensAndCopiesNothing() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: "delia-ai-apps-" + UUID().uuidString, directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: root) }
-    let settings = AppSettings(dir: try DataDir.at(root.appending(path: "data")))
+    let data = try DataDir.at(root.appending(path: "data")), settings = AppSettings(dir: data)
     let calls = Shared<[String]>([])
-    let apps = AiApps(settings: settings, config: try aiAppsConfig(), launch: ["Delia", "-DeliaCheckData", root.path], helperReads: { settings.value.mcpServer },
+    let apps = AiApps(settings: settings, config: try aiAppsConfig(), launch: ["Delia", "-DeliaCheckData", root.path], helperReads: { mcpServerOn(root: data.root) },
                       outside: { apps in
         apps.home = root; apps.accountShell = { nil }
         apps.isProgram = { _ in true }; apps.appURL = { _ in URL(filePath: "/Applications/Stand-in.app") }
@@ -515,8 +515,8 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     defer { try? FileManager.default.removeItem(at: root) }
     var config = try aiAppsConfig()
     config.folders = [root.path]
-    let settings = AppSettings(dir: try DataDir.at(root.appending(path: "data")))
-    let apps = AiApps(settings: settings, config: config, launch: [], helperReads: { settings.value.mcpServer })
+    let data = try DataDir.at(root.appending(path: "data"))
+    let apps = AiApps(settings: AppSettings(dir: data), config: config, launch: [], helperReads: { mcpServerOn(root: data.root) })
     let folders = Shared<[URL]>([])
     apps.accountShell = { nil }; apps.isProgram = { $0.lastPathComponent == "claude" }
     apps.run = { _, _, _, folder, _ in folders.value.append(folder); return .ended(0) }
