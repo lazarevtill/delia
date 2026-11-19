@@ -66,6 +66,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let engines: SummaryEngines
     let templates: NoteTemplates
     let summaries: SummaryRunner
+    /// Settings › AI apps: the switch and each app's Connect and Copy; a check launch's runs, opens and copies nothing
+    /// (docs/specs/mcp.md R1).
+    let aiApps: AiApps
     /// The note page's summary file; a check launch of any kind opens no link and leaves the pasteboard alone.
     private(set) lazy var noteSummary = NoteSummary(store: recording.store, launch: ProcessInfo.processInfo.arguments)
     /// The UI check's runtime (`-DeliaUICheck`, docs/platforms/mac.md): no setup steps until the check fails one, and no
@@ -79,7 +82,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                  appSettings: AppSettings, shortcuts: ShortcutsConfig, retention: RetentionChoices, microphones: MicrophoneList, login: LaunchAtLogin,
                  detection: MeetingDetection, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, markLimits: MarkLimits,
                  settingsWork: SettingsWork, collections: NoteCollections, vocabulary: VocabularySettings, importer: Importer,
-                 engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, synthetic: Bool) {
+                 engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, aiApps: AiApps, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.search = search; self.webhook = webhook; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
@@ -87,7 +90,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         self.detection = detection; self.fillerWords = fillerWords; self.insightLimits = insightLimits; self.player = player
         self.markLimits = markLimits; self.settingsWork = settingsWork; self.collections = collections
         self.vocabulary = vocabulary; self.importer = importer; self.synthetic = synthetic
-        self.engines = engines; self.templates = templates; self.summaries = summaries
+        self.engines = engines; self.templates = templates; self.summaries = summaries; self.aiApps = aiApps
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -115,8 +118,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             do { detectionConfig = try bundled("detection"); meetings = try detectionConfig.macRules() } catch { throw StartupFailure.checkConfiguration }
             let fillers: FillerWords, insightLimits: InsightLimits, playback: PlaybackConfig, markLimits: MarkLimits
             let collectionLimits: CollectionLimits, vocabularyLimits: VocabularyLimits, importConfig: ImportConfig
-            let summaryConfig: SummaryConfig, summaryMac: SummaryMacConfig, net: TransferSettings
+            let summaryConfig: SummaryConfig, summaryMac: SummaryMacConfig, net: TransferSettings, aiAppsConfig: AiAppsConfig
             do {
+                aiAppsConfig = try bundled("mcp-mac")
                 summaryConfig = try bundled("summary"); summaryMac = try bundled("summary-mac"); net = try bundled("net")
                 guard summaryMac.apple.contextTokens > 0, summaryConfig.partShare > 0, summaryConfig.partShare <= 1 else { throw CocoaError(.fileReadCorruptFile) }
                 fillers = try bundled("fillers"); insightLimits = try bundled("insights"); playback = try bundled("playback"); try playback.validate()
@@ -200,6 +204,10 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                                           prompt: summaryConfig.prompt, settings: appSettings, work: settingsWork)
             templates.load()
             let summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, config: summaryConfig, mac: summaryMac)
+            // shortcut: the switch as Delia saved it stands for the helper's own read until DeliaStore's mcpServerOn(root:)
+            // lands with the helper.
+            let aiApps = AiApps(settings: appSettings, config: aiAppsConfig, launch: ProcessInfo.processInfo.arguments,
+                                helperReads: { appSettings.value.mcpServer })
             search.follow { summaries.saved }
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                          island: island, collections: collections, summaries: summaries)
@@ -222,7 +230,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                               markLimits: markLimits, settingsWork: settingsWork, collections: collections, vocabulary: vocabulary,
                               importer: Importer(store: store, library: library, coordinator: transcription.coordinator,
                                                  publish: { transcription.noteSaved($0) }, config: importConfig),
-                              engines: engines, templates: templates, summaries: summaries, synthetic: synthetic)
+                              engines: engines, templates: templates, summaries: summaries, aiApps: aiApps, synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)

@@ -1342,7 +1342,8 @@
       "ru": "ИИ-приложения",
       "es": "Aplicaciones de IA",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "mcp.switch": {
@@ -1350,7 +1351,8 @@
       "ru": "Разрешить ИИ-приложениям читать мои звонки",
       "es": "Permitir que las aplicaciones de IA lean mis llamadas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "mcp.detail": {
@@ -1366,7 +1368,8 @@
       "ru": "Подключённое приложение может отправить прочитанное своему ИИ-провайдеру.",
       "es": "Una aplicación que conectes puede enviar lo que lee a su propio proveedor de IA.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "mcp.claude-code": {
@@ -1390,7 +1393,8 @@
       "ru": "Копировать",
       "es": "Copiar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "mcp.copied": {
@@ -1398,7 +1402,160 @@
       "ru": "Скопировано",
       "es": "Copiado",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.detail-mac": {
+      "en": "AI apps on this Mac can list, search and read your saved calls.",
+      "ru": "ИИ-приложения на этом Mac смогут видеть список ваших сохранённых звонков, искать в них и читать их.",
+      "es": "Las aplicaciones de IA de este Mac pueden ver la lista de tus llamadas guardadas, buscar en ellas y leerlas.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.connect": {
+      "en": "Connect",
+      "ru": "Подключить",
+      "es": "Conectar",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.choose": {
+      "en": "Choose…",
+      "ru": "Выбрать…",
+      "es": "Elegir…",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.connect-label": {
+      "en": "Connect {0}",
+      "ru": "Подключить {0}",
+      "es": "Conectar {0}",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.copy-label": {
+      "en": "Copy the setup text for {0}",
+      "ru": "Скопировать текст настройки для {0}",
+      "es": "Copiar el texto de configuración de {0}",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.choose-label": {
+      "en": "Choose where {0} is",
+      "ru": "Указать, где находится {0}",
+      "es": "Elegir dónde está {0}",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.added": {
+      "en": "Delia was added to {0}.",
+      "ru": "Delia добавлена в {0}.",
+      "es": "Delia se agregó a {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.finish-in": {
+      "en": "Finish in {0}.",
+      "ru": "Завершите подключение в {0}.",
+      "es": "Termina en {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.failed": {
+      "en": "{0} did not add Delia.",
+      "ru": "Не удалось добавить Delia в {0}.",
+      "es": "{0} no agregó Delia.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.slow": {
+      "en": "{0} took too long to answer.",
+      "ru": "{0} слишком долго не отвечает.",
+      "es": "{0} tardó demasiado en responder.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.paste-terminal": {
+      "en": "Paste it in Terminal and press Return.",
+      "ru": "Вставьте его в Терминал и нажмите Return.",
+      "es": "Pégalo en Terminal y pulsa Return.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.paste-settings": {
+      "en": "Paste it into the settings of {0}.",
+      "ru": "Вставьте его в настройки {0}.",
+      "es": "Pégalo en la configuración de {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.claude-step-1": {
+      "en": "In Claude, open Settings, then Developer, then Edit Config.",
+      "ru": "В Claude откройте Settings, затем Developer, затем Edit Config.",
+      "es": "En Claude, abre Settings, luego Developer y luego Edit Config.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.claude-step-2": {
+      "en": "Paste the text into the file that opens.",
+      "ru": "Вставьте текст в открывшийся файл.",
+      "es": "Pega el texto en el archivo que se abre.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.claude-step-3": {
+      "en": "If the file already lists other apps, put the delia part beside them.",
+      "ru": "Если в файле уже есть другие приложения, поставьте часть delia рядом с ними.",
+      "es": "Si el archivo ya tiene otras aplicaciones, pon la parte delia junto a ellas.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.claude-step-4": {
+      "en": "Save the file, then quit Claude and open it again.",
+      "ru": "Сохраните файл, затем закройте Claude и откройте его снова.",
+      "es": "Guarda el archivo, luego cierra Claude y vuelve a abrirlo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.move-first": {
+      "en": "To connect AI apps, move Delia to the Applications folder and open it from there.",
+      "ru": "Чтобы подключать ИИ-приложения, перенесите Delia в папку «Программы» и откройте её оттуда.",
+      "es": "Para conectar aplicaciones de IA, mueve Delia a la carpeta Aplicaciones y ábrela desde allí.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.show-in-finder": {
+      "en": "Show Delia in Finder",
+      "ru": "Показать Delia в Finder",
+      "es": "Mostrar Delia en Finder",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.not-saved": {
+      "en": "Delia couldn't save this change; try again.",
+      "ru": "Delia не удалось сохранить это изменение; попробуйте ещё раз.",
+      "es": "Delia no pudo guardar este cambio; inténtalo de nuevo.",
+      "platforms": [
+        "mac"
       ]
     },
     "mcp.not-found": {

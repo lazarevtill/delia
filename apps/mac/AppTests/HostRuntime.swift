@@ -42,6 +42,8 @@ import SwiftUI
     let engines: SummaryEngines
     let templates: NoteTemplates
     let summaries: SummaryRunner
+    /// Settings › AI apps, held: it runs, opens, reveals and copies nothing, and finds no app.
+    let aiApps: AiApps
     /// The note page's summary file, which reads through the store unless a test holds `reader`; it opens no link and leaves
     /// the pasteboard alone, keeping what it was given for a test to read.
     private(set) lazy var noteSummary: NoteSummary = {
@@ -122,6 +124,9 @@ import SwiftUI
         templates.load()
         summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, config: summaryConfig, mac: summaryMac)
         search.follow { [summaries] in summaries.saved }
+        let saved = appSettings
+        aiApps = AiApps(settings: saved, config: try json("config/mcp-mac.json"), launch: [], helperReads: { saved.value.mcpServer })
+        aiApps.hold()
         let art = mascot.art, colours = mascot.colours, settings = appSettings
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
         self.microphones = microphones
