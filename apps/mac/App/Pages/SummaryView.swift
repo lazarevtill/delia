@@ -29,8 +29,9 @@ struct SummaryView: View {
     let roomy: Bool
     /// A test sets Increase Contrast through this, as it cannot set the system's; the app reads the system's.
     var increasedContrast: Bool? = nil
-    /// R16: the template the user chose, and the saved summary's time when they chose it; nil follows the start.
-    @State private var picked: (id: String, at: Int64?)?
+    /// R16: the template the user chose for this note, and the saved summary's time when they chose it; nil follows the
+    /// start. The page keeps it above Summary's two layouts, so entering the split or leaving it keeps the choice.
+    @Binding var picked: PickedTemplate?
     /// R18: a refused tick, said beside the answer it was for, by its slot.
     @State private var refusals: [String: String] = [:]
     /// The answer, by its slot, and the text Copy put on the pasteboard last; the email's text too long for a mail link.
@@ -83,7 +84,7 @@ struct SummaryView: View {
     @ViewBuilder private func controls(_ file: SummaryFile?, run: (job: SummaryJob, phase: RunPhase)?) -> some View {
         let id = note.header.id, templates = runtime.templates, engine = runtime.engines.chosen
         HStack(spacing: 10) {
-            Picker(S.summaryTemplate(), selection: Binding(get: { template(file) }, set: { picked = ($0, file?.summary?.createdMs) })) {
+            Picker(S.summaryTemplate(), selection: templateChoice(file)) {
                 ForEach(templates.all, id: \.id) { Text($0.name).tag($0.id) }
             }
             .fixedSize()
@@ -202,6 +203,10 @@ struct SummaryView: View {
         runtime.noteSummary.openLink(url)
     }
 
+    /// The template picker's selection: what it shows, and the user's choice, kept with the saved summary's time.
+    private func templateChoice(_ file: SummaryFile?) -> Binding<String> {
+        Binding(get: { template(file) }, set: { picked = PickedTemplate(id: $0, at: file?.summary?.createdMs) })
+    }
     /// R16, R20, collections R4: the user's choice while it is listed and no newer summary was saved since, else the start.
     private func template(_ file: SummaryFile?) -> String {
         let templates = runtime.templates
@@ -215,9 +220,12 @@ struct SummaryView: View {
     }
 }
 
+/// R16: the template the user chose, with the saved summary's time when they chose it.
+struct PickedTemplate: Equatable { let id: String; let at: Int64? }
+
 /// R16, R20, collections R4: the template the picker shows: the one the user `picked` while it is `listed` and the saved
 /// summary is still the one shown when it was picked (`saved`, its time), else where the picker starts.
-func shownTemplate(picked: (id: String, at: Int64?)?, saved: Int64?, listed: [String], start: String) -> String {
+func shownTemplate(picked: PickedTemplate?, saved: Int64?, listed: [String], start: String) -> String {
     guard let picked, picked.at == saved, listed.contains(picked.id) else { return start }
     return picked.id
 }

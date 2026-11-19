@@ -47,12 +47,14 @@ struct NotePage: View {
                         VSplitView {
                             myNotes(note, tokens: tokens).padding(.bottom, 10).frame(minHeight: 110, maxHeight: .infinity)
                                 .background(SplitStart(first: 170))
-                            SummaryView(runtime: runtime, note: note, roomy: true).id(note.header.id).padding(.top, 10)
+                            SummaryView(runtime: runtime, note: note, roomy: true, picked: runtime.ui.pickedTemplate(note.header.id)).id(note.header.id).padding(.top, 10)
                                 .frame(minHeight: 240, maxHeight: .infinity)
                         }
                     } else {
                         myNotes(note, tokens: tokens)
-                        if summaryShown(note, myNotes: text) { SummaryView(runtime: runtime, note: note, roomy: false).id(note.header.id) }
+                        if summaryShown(note, myNotes: text) {
+                            SummaryView(runtime: runtime, note: note, roomy: false, picked: runtime.ui.pickedTemplate(note.header.id)).id(note.header.id)
+                        }
                     }
                     if narrow && runtime.ui.showTranscript { transcript(note).frame(minHeight: 200) }
                 }

@@ -36,7 +36,8 @@ private func writer() -> FakeTextModel {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: height), styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: .aqua)
-    window.contentView = NSHostingView(rootView: SummaryView(runtime: runtime, note: note, roomy: true, increasedContrast: strong).padding()
+    window.contentView = NSHostingView(rootView: SummaryView(runtime: runtime, note: note, roomy: true, increasedContrast: strong,
+                                                             picked: runtime.ui.pickedTemplate(id)).padding()
         .frame(width: 640, height: height - 20, alignment: .topLeading))
     window.setFrameOrigin(NSPoint(x: -4000, y: 0))
     window.orderFrontRegardless() // a window of the test process, off screen; no input
@@ -117,9 +118,9 @@ extension FocusedPageTests {
         #expect(picker(window) == "Sales", "the saved summary's template comes first")
         // The user's choice, as the pop-up's selection gives it: it stays until a newer summary or its template goes.
         let start = "custom-1", at = try await saved(runtime, id)?.summary?.createdMs
-        #expect(shownTemplate(picked: ("standup", at), saved: at, listed: ["general", "standup", start], start: start) == "standup")
-        #expect(shownTemplate(picked: ("standup", at), saved: (at ?? 0) + 1, listed: ["general", "standup", start], start: start) == start)
-        #expect(shownTemplate(picked: ("standup", at), saved: at, listed: ["general", start], start: start) == start)
+        #expect(shownTemplate(picked: PickedTemplate(id: "standup", at: at), saved: at, listed: ["general", "standup", start], start: start) == "standup")
+        #expect(shownTemplate(picked: PickedTemplate(id: "standup", at: at), saved: (at ?? 0) + 1, listed: ["general", "standup", start], start: start) == start)
+        #expect(shownTemplate(picked: PickedTemplate(id: "standup", at: at), saved: at, listed: ["general", start], start: start) == start)
         #expect(shownTemplate(picked: nil, saved: at, listed: ["general"], start: "general") == "general")
     }
 
@@ -567,6 +568,45 @@ extension FocusedPageTests {
         #expect(pressAccessibilityElement(window, label: "Book the venue (0:01)"))
         try await waitUntil { runtime.summaries.saved[id] == 2 && nodes(window, role: "AXCheckBox").first?.value == "1" }
         #expect(!shows(window, S.summaryCopied()) && shows(window, S.summaryCopy()))
+    }
+
+    // spec: summary R16 R20: the template the user chose stays chosen when a run gives Summary the larger side of the column
+    // and when Cancel gives it back, and the next Write summary writes with it
+    @Test(.timeLimit(.minutes(1))) func aChosenTemplateStaysWhenSummaryTakesTheLargerSideAndGivesItBack() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = writer(), runtime = try summaryRuntime(dir, model: model), id = try await readySummaryNote(runtime)
+        _ = await runtime.templates.load().value
+        runtime.appSettings.keep { $0.welcomed = true } // the window opens on its pages, not the welcome screen
+        await runtime.library.reload()
+        await runtime.library.select(id)
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let window = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: runtime, library: runtime.library)))
+        window.setContentSize(NSSize(width: 1100, height: 900))
+        window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless() // off screen; no input
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        func turns() async throws {
+            for _ in 0..<30 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
+        }
+        try await waitUntil { runtime.noteSummary.file(id) != nil }
+        try await turns()
+        #expect(picker(window) == S.summaryTemplateGeneral() && shows(window, S.summaryWrite()))
+        runtime.ui.pickedTemplate(id).wrappedValue = PickedTemplate(id: "standup", at: nil) // as the pop-up's choice sets it
+        try await turns()
+        #expect(picker(window) == S.summaryTemplateStandup())
+        model.hold()
+        #expect(pressAccessibilityElement(window, label: S.summaryWrite()))
+        try await waitUntil { runtime.summaries.running[id] != nil }
+        try await turns()
+        #expect(shows(window, S.summaryCancel()) && picker(window) == S.summaryTemplateStandup(), "in the split")
+        #expect(pressAccessibilityElement(window, label: S.summaryCancel()))
+        try await waitUntil { runtime.summaries.running[id] == nil }
+        model.release()
+        try await turns()
+        #expect(shows(window, S.summaryWrite()) && picker(window) == S.summaryTemplateStandup(), "back under My notes")
+        #expect(pressAccessibilityElement(window, label: S.summaryWrite()))
+        try await waitUntil { runtime.summaries.saved[id] == 1 && runtime.summaries.running[id] == nil }
+        #expect(try await saved(runtime, id)?.summary?.template == "standup")
     }
 
     // spec: summary R16: under Increase Contrast the answers' card keeps its outline, drawn once around the answers: its left

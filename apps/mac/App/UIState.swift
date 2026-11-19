@@ -1,4 +1,5 @@
 import Observation
+import SwiftUI
 
 /// Window-level view state the controls share.
 @MainActor @Observable final class UIState {
@@ -12,6 +13,12 @@ import Observation
     var noteMessage = ""
     /// The line a time last showed in its note's transcript, marked there while no line is heard (summary R22).
     var shownLine: (note: String, line: String)?
+    /// The summary template the user chose on each note's page, kept while the window lives (summary R16).
+    var pickedTemplates: [String: PickedTemplate] = [:]
+    /// Note `id`'s choice, for its Summary in either layout.
+    func pickedTemplate(_ id: String) -> Binding<PickedTemplate?> {
+        Binding(get: { self.pickedTemplates[id] }, set: { self.pickedTemplates[id] = $0 })
+    }
     /// Text has the cursor in the key window (`TextFocus`): the menu's Move to Trash is off and leaves ⌘⌫ to the text.
     var textFocused = false
     /// The notes whose transcript takes no change of the user's while Transcribe Again decides and is admitted (note R20).
