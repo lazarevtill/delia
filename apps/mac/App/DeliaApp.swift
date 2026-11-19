@@ -205,7 +205,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             templates.load()
             let summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, config: summaryConfig, mac: summaryMac)
             let root = dir.root
-            let aiApps = AiApps(settings: appSettings, config: aiAppsConfig, launch: ProcessInfo.processInfo.arguments,
+            let aiApps = AiApps(settings: appSettings, config: aiAppsConfig, work: settingsWork, launch: ProcessInfo.processInfo.arguments,
                                 helperReads: { mcpServerOn(root: root) })
             search.follow { summaries.saved }
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,

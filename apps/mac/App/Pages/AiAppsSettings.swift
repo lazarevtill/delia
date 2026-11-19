@@ -8,7 +8,7 @@ import SwiftUI
 
 struct AiAppsSection: View {
     let apps: AiApps
-    /// Where the switch's and Copy's saves run, so Quit waits for them.
+    /// Where the switch's save runs, so Quit waits for it; Connect, Choose… and Copy save theirs there too.
     let work: SettingsWork
     var body: some View {
         Section(S.mcpHeading()) {
@@ -39,12 +39,12 @@ private struct AiAppRow: View {
             HStack {
                 Text(name).frame(maxWidth: .infinity, alignment: .leading)
                 if running { ProgressView().controlSize(.small).accessibilityHidden(true) }
-                // A Connect runs until the app answers or its time limit; Quit does not wait for the app.
+                // A Connect runs until the app answers or its time limit; Quit waits for its switch's save, never for the app.
                 if client.kind != .copy {
                     Button(S.mcpConnect()) { Task { await apps.connect(client.id) } }
                         .disabled(running).accessibilityLabel(S.mcpConnectLabel(name))
                 }
-                Button(outcome == .copied ? S.mcpCopied() : S.mcpCopy()) { work.run { await apps.copySetup(client.id) } }
+                Button(outcome == .copied ? S.mcpCopied() : S.mcpCopy()) { Task { await apps.copySetup(client.id) } }
                     .accessibilityLabel(S.mcpCopyLabel(name))
             }
             switch outcome {

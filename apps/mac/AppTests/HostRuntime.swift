@@ -125,7 +125,7 @@ import SwiftUI
         summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, config: summaryConfig, mac: summaryMac)
         search.follow { [summaries] in summaries.saved }
         let root = dir.root
-        aiApps = AiApps(settings: appSettings, config: try json("config/mcp-mac.json"), launch: [], helperReads: { mcpServerOn(root: root) })
+        aiApps = AiApps(settings: appSettings, config: try json("config/mcp-mac.json"), work: work, launch: [], helperReads: { mcpServerOn(root: root) })
         aiApps.hold()
         let art = mascot.art, colours = mascot.colours, settings = appSettings
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host

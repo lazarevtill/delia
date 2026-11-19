@@ -100,7 +100,7 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
         config.folders = [bin.path, lib.path]; config.shellSeconds = shellSeconds; config.commandSeconds = commandSeconds
         let data = try DataDir.at(root.appending(path: "data"))
         settings = AppSettings(dir: data, write: write)
-        apps = AiApps(settings: settings, config: config, launch: [], helperReads: { mcpServerOn(root: data.root) })
+        apps = AiApps(settings: settings, config: config, work: SettingsWork(), launch: [], helperReads: { mcpServerOn(root: data.root) })
         apps.helper = root.appending(path: #"My "Apps"/Делия's/Delia.app/Contents/MacOS/delia-mcp"#)
         apps.home = root
         apps.accountShell = { nil }; apps.systemShells = { [] }; apps.appURL = { _ in nil }; apps.onReadOnlyVolume = { _ in false }
@@ -476,7 +476,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     let calls = Shared<[String]>([]), bin = root.appending(path: "bin", directoryHint: .isDirectory)
     var config = try aiAppsConfig()
     config.folders = [bin.path]
-    let apps = AiApps(settings: settings, config: config, launch: ["Delia", "-DeliaCheckData", root.path], helperReads: { mcpServerOn(root: data.root) },
+    let apps = AiApps(settings: settings, config: config, work: SettingsWork(), launch: ["Delia", "-DeliaCheckData", root.path], helperReads: { mcpServerOn(root: data.root) },
                       outside: { apps in
         apps.home = root; apps.accountShell = { nil }
         apps.isProgram = { _ in true }; apps.appURL = { _ in URL(filePath: "/Applications/Stand-in.app") }
@@ -536,13 +536,40 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     var config = try aiAppsConfig()
     config.folders = [root.path]
     let data = try DataDir.at(root.appending(path: "data"))
-    let apps = AiApps(settings: AppSettings(dir: data), config: config, launch: [], helperReads: { mcpServerOn(root: data.root) })
+    let apps = AiApps(settings: AppSettings(dir: data), config: config, work: SettingsWork(), launch: [], helperReads: { mcpServerOn(root: data.root) })
     let folders = Shared<[URL]>([])
     apps.accountShell = { nil }; apps.isProgram = { $0.lastPathComponent == "claude" }
     apps.run = { _, _, _, folder, _ in folders.value.append(folder); return .ended(0) }
     #expect(apps.home == FileManager.default.homeDirectoryForCurrentUser)
     await apps.connect("claude-code")
     #expect(folders.value == [FileManager.default.homeDirectoryForCurrentUser, FileManager.default.homeDirectoryForCurrentUser])
+}
+
+// Quit waits for the switch a Connect saves, as it waits for the switch's own save and Copy's, and never for the app's
+// command, which runs after it.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func quitWaitsForConnectsSwitchButNotItsCommand() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let held = Shared(false), release = DispatchSemaphore(value: 0)
+    // The settings file's write is held on its worker, as a slow disk would hold it.
+    let runtime = try AppRuntime(dir: dir, settingsWrite: { data, url in held.value = true; release.wait(); try writeAtomic(data, to: url) })
+    let apps = runtime.aiApps, running = Shared(false), finish = Shared(false)
+    apps.home = dir.root; apps.isProgram = { $0.lastPathComponent == "claude" }
+    apps.run = { _, _, _, _, _ in
+        running.value = true
+        while !finish.value { try? await Task.sleep(for: .milliseconds(5)) }
+        return .ended(0)
+    }
+    #expect(!quitMustWait(runtime))
+    let connecting = Task { await apps.connect("claude-code") }
+    try await waitUntil { held.value }
+    #expect(quitMustWait(runtime), "the switch is being saved")
+    release.signal()
+    try await waitUntil { running.value }
+    #expect(!quitMustWait(runtime), "the app's command is not waited for")
+    finish.value = true
+    await connecting.value
+    #expect(apps.outcomes["claude-code"] == .added && mcpServerOn(root: dir.root))
 }
 
 // Found apps come first, each group in the config's order; finding them runs no program.

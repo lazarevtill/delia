@@ -99,6 +99,8 @@ func aiAppName(_ id: String) -> String {
 @MainActor @Observable final class AiApps {
     let config: AiAppsConfig
     private let settings: AppSettings
+    /// Where the switch Connect, Choose… and Copy save runs, so Quit waits for it; never their app's command.
+    private let work: SettingsWork
     /// The switch as the helper reads it in `settings.json` (R2).
     @ObservationIgnored private let helperReads: @MainActor () -> Bool
     /// The helper beside the app's executable; a test moves it.
@@ -154,9 +156,9 @@ func aiAppName(_ id: String) -> String {
 
     /// `launch` is the launch's arguments: a check launch holds every outside step, also those `outside` sets first, as a
     /// test's own stand-ins.
-    init(settings: AppSettings, config: AiAppsConfig, launch: [String], helperReads: @escaping @MainActor () -> Bool,
+    init(settings: AppSettings, config: AiAppsConfig, work: SettingsWork, launch: [String], helperReads: @escaping @MainActor () -> Bool,
          outside: (AiApps) -> Void = { _ in }) {
-        self.settings = settings; self.config = config; self.helperReads = helperReads
+        self.settings = settings; self.config = config; self.work = work; self.helperReads = helperReads
         helper = helperURL(.main, config); rows = config.clients
         run = { [groups] in await runProgram($0, $1, path: $2, folder: $3, seconds: $4, groups: groups) }
         outside(self)
@@ -228,11 +230,16 @@ func aiAppName(_ id: String) -> String {
     /// started, get SIGKILL now and are reaped, and one that starts later is stopped as it starts.
     func endPrograms() { groups.endAll() }
 
-    /// Saves the switch on unless the helper reads it on already; false when that save failed.
+    /// Saves the switch on unless the helper reads it on already, in turn with Settings' other changes, so Quit waits for
+    /// the save; false when that save failed.
     private func turnOn() async -> Bool {
         if helperReads() { return true }
-        do { try await settings.update { $0.mcpServer = true }; notSaved = false; return true }
-        catch { appLog.error("settings-save-failed"); notSaved = true; return false }
+        return await withCheckedContinuation { saved in
+            work.run { [self] in
+                do { try await settings.update { $0.mcpServer = true }; notSaved = false; saved.resume(returning: true) }
+                catch { appLog.error("settings-save-failed"); notSaved = true; saved.resume(returning: false) }
+            }
+        }
     }
     private var folders: [URL] { config.folders.map { URL(filePath: NSString(string: $0).expandingTildeInPath) } }
     /// The program in the `folders`, then in the shell's `PATH`; a folder that is not a full path is never looked in.
