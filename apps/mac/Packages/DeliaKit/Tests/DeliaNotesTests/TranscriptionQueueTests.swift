@@ -352,4 +352,15 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         #expect(seen.started==1);#expect(cancels.withLock{$0}==0)
         #expect(try await store.load(id).header.status == .ready) // the diarizer ran: a missing one would park it again
     }
+    // spec: recording R30
+    @Test @MainActor func aQueueWhoseCoordinatorIsGoneStopsRunning() async throws {
+        let pool=DecoderPool(plans:["engine":plan],factory:{_ in Words()})
+        var c:TranscriptionCoordinator?=coordinator(try store(),pool,Seen())
+        var queue:TranscriptionQueue?=c?.queue;c=nil
+        await queue?.modelReady(ModelReady(set:"engine",generation:1))
+        await queue?.enqueue(PendingTranscription(id:"gone",revision:0,engineSet:"engine"))
+        // With nothing left to run it, the request ends and the queue goes too, rather than retrying for ever.
+        weak var gone=queue;queue=nil
+        try await until{gone==nil}
+    }
 }
