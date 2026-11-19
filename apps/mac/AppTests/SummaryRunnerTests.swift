@@ -441,8 +441,9 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     let id = try await readySummaryNote(runtime), other = try await readySummaryNote(runtime)
     runner.write(id, template: "general")
     await finished(runtime, id)
-    #expect(runner.problems[id] == .engine(.server, detail: "overloaded"))
-    #expect(runner.problems[id]?.words.text == S.summaryErrorServerMac() && runner.problems[id]?.code == "engine-server")
+    #expect(runner.problems[id] == .engine(.server, detail: "overloaded") && runner.problems[id]?.code == "engine-server")
+    await runtime.engines.choose("apple")
+    #expect(runner.writers[id] == "ollama", "the run's own engine, whatever Settings chose since")
     failing.value = false
     runner.write(other, template: "general")
     await finished(runtime, other)

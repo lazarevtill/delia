@@ -107,8 +107,8 @@ struct SummaryView: View {
         Group {
             switch runtime.summaries.taken[id] {
             case .apple?: Text(S.summaryStaysMac())
-            case .server(_, _, _, _, let host, _, _)?: Text(S.summarySendsMac(host))
-            case nil: Text(engine.onDevice ? S.summaryStaysMac() : S.summarySendsMac(engine.host ?? engine.base))
+            case .server(let taken, _, _, _, let host, let needsKey, _)?: Text(S.summarySendsMac(needsKey ? engineName(taken) : host))
+            case nil: Text(engine.onDevice ? S.summaryStaysMac() : S.summarySendsMac(engineTarget(engine)))
             }
         }
         .font(.caption).foregroundStyle(.secondary)
@@ -116,7 +116,7 @@ struct SummaryView: View {
             // Ruling 9: the run waits for Apple Intelligence, with the card of its state now; Cancel is beside "Writing…".
             card(state == .off ? S.summaryAppleOff() : S.summaryAppleDownloading(), icon: "hourglass", button: state == .off ? appleButton : nil)
         } else if run == nil, let problem = runtime.summaries.problems[id] {
-            let words = problemCard(problem)
+            let words = problemCard(problem, writer: engineName(runtime.summaries.writers[id] ?? engine.id))
             card(words.text, icon: "exclamationmark.circle", button: words.button.map { button in
                 (button.label, { if button.fix == .appleSettings { appleButton.action() } else { openSettings() } })
             })
@@ -182,7 +182,7 @@ struct SummaryView: View {
                 // Quit waits for a tick as for any other change asked for (recording R28).
                 work.run {
                     if let problem = await summaries.tick(id, slot: slot, createdMs: saved.createdMs, task: task, checked: checked) {
-                        refusals[key] = problem.words.text
+                        refusals[key] = problem.words(engineName(runtime.engines.chosen.id)).text
                     }
                 }
             }, time: lines.isEmpty ? nil : { ms in if let line = lineForTime(ms, shown: lines) { showLine(line, of: id, shown: lines, runtime: runtime) } })
@@ -256,10 +256,11 @@ func shownTemplate(picked: PickedTemplate?, saved: Int64?, listed: [String], sta
     return picked.id
 }
 
-/// A problem's card: its one sentence, and its one button when it has a fix: Apple Intelligence's settings, another engine
-/// chosen in Settings when Apple Intelligence can't write it or the call is too long for the engine, else Settings.
-func problemCard(_ problem: SummaryProblem) -> (text: String, button: (label: String, fix: SummaryFix)?) {
-    let words = problem.words
+/// A problem's card: its one sentence, naming `writer`, who was asked, and its one button when it has a fix: Apple
+/// Intelligence's settings, another engine chosen in Settings when Apple Intelligence can't write it or the call is too long
+/// for the engine, else Settings.
+func problemCard(_ problem: SummaryProblem, writer: String) -> (text: String, button: (label: String, fix: SummaryFix)?) {
+    let words = problem.words(writer)
     guard let fix = words.fix else { return (words.text, nil) }
     switch (fix, problem) {
     case (.appleSettings, _): return (words.text, (S.summaryAppleOpenSettings(), fix))

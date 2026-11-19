@@ -1061,7 +1061,22 @@
       "ru": "Сервис не принял ключ.",
       "es": "El motor no aceptó la clave.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.error.unauthorized-mac": {
+      "en": "{0} didn't accept the key, so paste it again and save.",
+      "ru": "{0} не принял ключ, поэтому вставьте его ещё раз и сохраните.",
+      "es": "{0} no aceptó la clave, así que vuelve a pegarla y guárdala.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.unauthorized-note-mac": {
+      "en": "{0} didn't accept the key.",
+      "ru": "{0} не принял ключ.",
+      "es": "{0} no aceptó la clave.",
+      "platforms": [
         "mac"
       ]
     },
@@ -1094,7 +1109,14 @@
       "ru": "Сервис отклонил запрос.",
       "es": "El motor rechazó la solicitud.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.error.rejected-mac": {
+      "en": "{0} refused this request.",
+      "ru": "{0} отклонил этот запрос.",
+      "es": "{0} rechazó esta solicitud.",
+      "platforms": [
         "mac"
       ]
     },
@@ -1103,7 +1125,14 @@
       "ru": "Не удалось прочитать ответ сервиса.",
       "es": "No se pudo leer la respuesta del motor.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.error.invalid-mac": {
+      "en": "Delia couldn't read the answer from {0}, so try again.",
+      "ru": "Delia не удалось прочитать ответ {0}, поэтому попробуйте ещё раз.",
+      "es": "Delia no pudo leer la respuesta de {0}, así que inténtalo de nuevo.",
+      "platforms": [
         "mac"
       ]
     },
@@ -1112,7 +1141,14 @@
       "ru": "Сервис отказался отвечать.",
       "es": "El motor se negó a responder.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.error.refused-mac": {
+      "en": "{0} declined to write this.",
+      "ru": "{0} отказался это писать.",
+      "es": "{0} se negó a escribirlo.",
+      "platforms": [
         "mac"
       ]
     },
@@ -1121,7 +1157,14 @@
       "ru": "Сервис остановился, не закончив.",
       "es": "El motor se detuvo antes de terminar.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.error.cut-mac": {
+      "en": "{0} stopped before it finished, so try again.",
+      "ru": "{0} остановился, не закончив, поэтому попробуйте ещё раз.",
+      "es": "{0} se detuvo antes de terminar, así que inténtalo de nuevo.",
+      "platforms": [
         "mac"
       ]
     },
@@ -1130,7 +1173,14 @@
       "ru": "Сервис ответил без текста.",
       "es": "El motor respondió sin texto.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.error.empty-mac": {
+      "en": "{0} wrote nothing, so try again.",
+      "ru": "{0} ничего не написал, поэтому попробуйте ещё раз.",
+      "es": "{0} no escribió nada, así que inténtalo de nuevo.",
+      "platforms": [
         "mac"
       ]
     },
@@ -1148,7 +1198,14 @@
       "ru": "Сервис не ответил вовремя.",
       "es": "El motor no respondió a tiempo.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.error.timeout-mac": {
+      "en": "{0} didn't answer in time, so try again.",
+      "ru": "{0} не ответил вовремя, поэтому попробуйте ещё раз.",
+      "es": "{0} no respondió a tiempo, así que inténtalo de nuevo.",
+      "platforms": [
         "mac"
       ]
     },
@@ -1157,7 +1214,14 @@
       "ru": "Ответ сервиса слишком длинный.",
       "es": "La respuesta del motor era demasiado larga.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.error.too-large-mac": {
+      "en": "The answer from {0} was too long.",
+      "ru": "Ответ {0} слишком длинный.",
+      "es": "La respuesta de {0} era demasiado larga.",
+      "platforms": [
         "mac"
       ]
     },
@@ -1166,7 +1230,14 @@
       "ru": "Не удалось связаться с сервисом.",
       "es": "No se pudo conectar con el motor.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.error.network-mac": {
+      "en": "Delia couldn't reach {0}, so check your internet connection.",
+      "ru": "Delia не удалось связаться с {0}, поэтому проверьте подключение к интернету.",
+      "es": "Delia no pudo conectar con {0}, así que revisa tu conexión a internet.",
+      "platforms": [
         "mac"
       ]
     },
@@ -1233,7 +1304,14 @@
       "ru": "Этот звонок слишком длинный для этого сервиса даже по частям.",
       "es": "Esta llamada es demasiado larga para este motor, incluso leída por partes.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.error.too-long-mac": {
+      "en": "This call is too long for {0}.",
+      "ru": "Этот звонок слишком длинный для {0}.",
+      "es": "Esta llamada es demasiado larga para {0}.",
+      "platforms": [
         "mac"
       ]
     },
@@ -1498,7 +1576,14 @@
       "ru": "Введите адрес сервиса, например https://api.example.com/v1.",
       "es": "Ingresa la dirección del motor, por ejemplo https://api.example.com/v1.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.url.invalid-mac": {
+      "en": "Enter the server's address, such as https://api.example.com/v1.",
+      "ru": "Введите адрес сервера, например https://api.example.com/v1.",
+      "es": "Ingresa la dirección del servidor, por ejemplo https://api.example.com/v1.",
+      "platforms": [
         "mac"
       ]
     },
@@ -4803,41 +4888,41 @@
       ]
     },
     "summary.error.redirect-mac": {
-      "en": "The engine sent the request somewhere else, so check its address.",
-      "ru": "Сервис перенаправил запрос, поэтому проверьте адрес.",
-      "es": "El motor envió la solicitud a otro lugar, así que revisa su dirección.",
+      "en": "{0} sent the request somewhere else, so check its address.",
+      "ru": "{0} перенаправил запрос, поэтому проверьте адрес.",
+      "es": "{0} envió la solicitud a otro lugar, así que revisa su dirección.",
       "platforms": [
         "mac"
       ]
     },
     "summary.error.not-found-mac": {
-      "en": "The engine doesn't know this address or this AI.",
-      "ru": "Сервис не знает такого адреса или такого ИИ.",
-      "es": "El motor no reconoce esta dirección o esta IA.",
+      "en": "{0} doesn't know this address or this AI.",
+      "ru": "{0} не знает такого адреса или такого ИИ.",
+      "es": "{0} no reconoce esta dirección o esta IA.",
       "platforms": [
         "mac"
       ]
     },
     "summary.error.rate-limited-mac": {
-      "en": "The engine is busy or over its limit, so try again later.",
-      "ru": "Сервис занят или исчерпал лимит, поэтому попробуйте позже.",
-      "es": "El motor está ocupado o superó su límite, así que inténtalo más tarde.",
+      "en": "{0} is busy or over its limit, so try again later.",
+      "ru": "{0} занят или исчерпал лимит, поэтому попробуйте позже.",
+      "es": "{0} está ocupado o superó su límite, así que inténtalo más tarde.",
       "platforms": [
         "mac"
       ]
     },
     "summary.error.server-mac": {
-      "en": "The engine had a problem, so try again later.",
-      "ru": "У сервиса сбой, поэтому попробуйте позже.",
-      "es": "El motor tuvo un problema, así que inténtalo más tarde.",
+      "en": "{0} had a problem, so try again later.",
+      "ru": "У {0} сбой, поэтому попробуйте позже.",
+      "es": "{0} tuvo un problema, así que inténtalo más tarde.",
       "platforms": [
         "mac"
       ]
     },
     "summary.error.no-key-mac": {
-      "en": "This engine needs a key, which you add in Settings.",
-      "ru": "Этому сервису нужен ключ, его можно добавить в настройках.",
-      "es": "Este motor necesita una clave, que puedes agregar en Configuración.",
+      "en": "{0} needs a key, which you add in Settings.",
+      "ru": "Для {0} нужен ключ, его можно добавить в настройках.",
+      "es": "{0} necesita una clave, que puedes agregar en Configuración.",
       "platforms": [
         "mac"
       ]

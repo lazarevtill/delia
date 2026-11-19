@@ -125,7 +125,7 @@ extension FocusedPageTests {
     }
 
     // spec: summary R16: the line under Write summary says what goes where before any click: nothing for Apple Intelligence,
-    // else the host
+    // a server's host, or a service's name
     @Test(.timeLimit(.minutes(1))) func theLineUnderWriteSaysWhatGoesWhere() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir), id = try await readySummaryNote(runtime)
@@ -133,6 +133,8 @@ extension FocusedPageTests {
         try await waitUntil { shows(window, S.summaryStaysMac()) && shows(window, S.summaryWriteMac()) }
         #expect(await runtime.engines.choose("ollama"))
         try await waitUntil { shows(window, S.summarySendsMac("localhost")) && !shows(window, S.summaryStaysMac()) }
+        #expect(await runtime.engines.choose("anthropic"))
+        try await waitUntil { shows(window, S.summarySendsMac(S.summaryEngineAnthropic())) } // a service by the name the user chose
     }
 
     // spec: summary R1: Summary shows on a ready note with transcript lines or with My notes that hold text, a draft's
@@ -176,15 +178,19 @@ extension FocusedPageTests {
             + [.request(.nothing), .request(.tooLong), .url(.invalid), .url(.scheme), .url(.userinfo), .url(.query), .url(.insecure)]
             + [.noKey, .keyHost, .keychain, .template, .running, .changed, .answerChanged, .gone, .newer, .unsaved, .notSaved, .keyInAnswer]
         for problem in problems {
-            let card = problemCard(problem)
+            let card = problemCard(problem, writer: S.summaryEngineAnthropic())
             #expect(UIRunCheckRules.problems(card.text, plain).isEmpty, "\(problem.code): \(card.text)")
+            #expect(!card.text.localizedCaseInsensitiveContains("engine"), "named as the user chose it: \(card.text)")
             #expect(!card.text.contains("the engine's own words"), "no engine's message on the note page")
-            #expect((card.button == nil) == (problem.words.fix == nil))
+            #expect((card.button == nil) == (problem.words(S.summaryEngineAnthropic()).fix == nil))
             if let label = card.button?.label { #expect(UIRunCheckRules.problems(label, plain).isEmpty) }
         }
-        #expect(problemCard(.model(.unsupportedLanguage)).button?.label == S.summaryChooseOther())
-        #expect(problemCard(.noKey).button?.label == S.summaryOpenSettingsMac())
-        #expect(problemCard(.model(.off)).button?.label == S.summaryAppleOpenSettings())
+        #expect(problemCard(.model(.unsupportedLanguage), writer: S.summaryEngineApple()).button?.label == S.summaryChooseOther())
+        #expect(problemCard(.noKey, writer: S.summaryEngineAnthropic()).button?.label == S.summaryOpenSettingsMac())
+        #expect(problemCard(.model(.off), writer: S.summaryEngineApple()).button?.label == S.summaryAppleOpenSettings())
+        #expect(problemCard(.model(.refused), writer: S.summaryEngineApple()).text == S.summaryErrorRefusedMac(S.summaryEngineApple()))
+        #expect(problemCard(.engine(.unauthorized, detail: "invalid key"), writer: S.summaryEngineAnthropic()).text
+                == S.summaryErrorUnauthorizedNoteMac(S.summaryEngineAnthropic()))
         // Drawn: the card of a Russian call, and no button but its own beside Write summary.
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir, model: FakeTextModel(reply: { _, _ in .failure(.unsupportedLanguage) }))

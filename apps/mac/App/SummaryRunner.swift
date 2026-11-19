@@ -26,6 +26,8 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
     private(set) var taken: [String: EngineSnapshot] = [:]
     /// Why a note's last run wrote nothing, until its next run starts.
     private(set) var problems: [String: SummaryProblem] = [:]
+    /// The engine each of those runs asked, by its id, so the problem names it whatever Settings chose since.
+    private(set) var writers: [String: String] = [:]
     /// Counts each save and tick of a note's summary file, so a page reads it again.
     private(set) var saved: [String: Int] = [:]
     /// The answer a note's last run saved, by that run, so the page brings the answer it asked for into view (R15).
@@ -75,27 +77,27 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
     /// changes nothing of the run, and typing after it drops the answer.
     private func start(_ id: String, _ job: SummaryJob, instructions: String?) -> SummaryProblem? {
         guard running[id] == nil else { return .running }
-        problems[id] = nil
+        problems[id] = nil; writers[id] = nil
         let snapshot: EngineSnapshot
         switch engines.snapshot() {
         case .success(let taken): snapshot = taken
-        case .failure(let problem): failed(id, problem); return nil
+        case .failure(let problem): failed(id, problem, by: engines.chosen.id); return nil
         }
-        guard let instructions else { failed(id, .template); return nil }
+        guard let instructions else { failed(id, .template, by: snapshot.saved.preset); return nil }
         let edits = saver.gate.count(id), token = UUID(), begun = ContinuousClock.now
         running[id] = (job, .writing(part: 1, of: 1)); tokens[id] = token; taken[id] = snapshot
         runs[id] = Task {
             let problem = await self.run(id, job, snapshot, instructions, edits: edits, token)
             guard self.tokens[id] == token else { return } // cancelled: the next run is not this one's
             self.runs[id] = nil; self.tokens[id] = nil; self.running[id] = nil; self.taken[id] = nil
-            if let problem { self.failed(id, problem) }
+            if let problem { self.failed(id, problem, by: snapshot.saved.preset) }
             let took = ContinuousClock.now - begun
             appLog.info("summary-run-ms \(took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000, privacy: .public)")
         }
         return nil
     }
-    private func failed(_ id: String, _ problem: SummaryProblem) {
-        problems[id] = problem
+    private func failed(_ id: String, _ problem: SummaryProblem, by engine: String) {
+        problems[id] = problem; writers[id] = engine
         appLog.error("summary-failed \(problem.code, privacy: .public)")
     }
 

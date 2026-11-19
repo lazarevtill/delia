@@ -666,46 +666,53 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryErrorUnauthorized() -> String {
-        let en = "The engine did not accept the key."
-        let ru = "Сервис не принял ключ."
-        let es = "El motor no aceptó la clave."
-        return pick(en, ru, es)
+    static func summaryErrorUnauthorizedMac(_ a0: String) -> String {
+        let en = "{0} didn't accept the key, so paste it again and save."
+        let ru = "{0} не принял ключ, поэтому вставьте его ещё раз и сохраните."
+        let es = "{0} no aceptó la clave, así que vuelve a pegarla y guárdala."
+        return fill(pick(en, ru, es), [a0])
     }
 
-    static func summaryErrorRejected() -> String {
-        let en = "The engine refused the request."
-        let ru = "Сервис отклонил запрос."
-        let es = "El motor rechazó la solicitud."
-        return pick(en, ru, es)
+    static func summaryErrorUnauthorizedNoteMac(_ a0: String) -> String {
+        let en = "{0} didn't accept the key."
+        let ru = "{0} не принял ключ."
+        let es = "{0} no aceptó la clave."
+        return fill(pick(en, ru, es), [a0])
     }
 
-    static func summaryErrorInvalid() -> String {
-        let en = "The engine's answer could not be read."
-        let ru = "Не удалось прочитать ответ сервиса."
-        let es = "No se pudo leer la respuesta del motor."
-        return pick(en, ru, es)
+    static func summaryErrorRejectedMac(_ a0: String) -> String {
+        let en = "{0} refused this request."
+        let ru = "{0} отклонил этот запрос."
+        let es = "{0} rechazó esta solicitud."
+        return fill(pick(en, ru, es), [a0])
     }
 
-    static func summaryErrorRefused() -> String {
-        let en = "The engine declined to answer."
-        let ru = "Сервис отказался отвечать."
-        let es = "El motor se negó a responder."
-        return pick(en, ru, es)
+    static func summaryErrorInvalidMac(_ a0: String) -> String {
+        let en = "Delia couldn't read the answer from {0}, so try again."
+        let ru = "Delia не удалось прочитать ответ {0}, поэтому попробуйте ещё раз."
+        let es = "Delia no pudo leer la respuesta de {0}, así que inténtalo de nuevo."
+        return fill(pick(en, ru, es), [a0])
     }
 
-    static func summaryErrorCut() -> String {
-        let en = "The engine stopped before it finished."
-        let ru = "Сервис остановился, не закончив."
-        let es = "El motor se detuvo antes de terminar."
-        return pick(en, ru, es)
+    static func summaryErrorRefusedMac(_ a0: String) -> String {
+        let en = "{0} declined to write this."
+        let ru = "{0} отказался это писать."
+        let es = "{0} se negó a escribirlo."
+        return fill(pick(en, ru, es), [a0])
     }
 
-    static func summaryErrorEmpty() -> String {
-        let en = "The engine answered with no text."
-        let ru = "Сервис ответил без текста."
-        let es = "El motor respondió sin texto."
-        return pick(en, ru, es)
+    static func summaryErrorCutMac(_ a0: String) -> String {
+        let en = "{0} stopped before it finished, so try again."
+        let ru = "{0} остановился, не закончив, поэтому попробуйте ещё раз."
+        let es = "{0} se detuvo antes de terminar, así que inténtalo de nuevo."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryErrorEmptyMac(_ a0: String) -> String {
+        let en = "{0} wrote nothing, so try again."
+        let ru = "{0} ничего не написал, поэтому попробуйте ещё раз."
+        let es = "{0} no escribió nada, así que inténtalo de nuevo."
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func summaryErrorInsecure() -> String {
@@ -715,25 +722,25 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryErrorTimeout() -> String {
-        let en = "The engine did not answer in time."
-        let ru = "Сервис не ответил вовремя."
-        let es = "El motor no respondió a tiempo."
-        return pick(en, ru, es)
+    static func summaryErrorTimeoutMac(_ a0: String) -> String {
+        let en = "{0} didn't answer in time, so try again."
+        let ru = "{0} не ответил вовремя, поэтому попробуйте ещё раз."
+        let es = "{0} no respondió a tiempo, así que inténtalo de nuevo."
+        return fill(pick(en, ru, es), [a0])
     }
 
-    static func summaryErrorTooLarge() -> String {
-        let en = "The engine's answer was too long."
-        let ru = "Ответ сервиса слишком длинный."
-        let es = "La respuesta del motor era demasiado larga."
-        return pick(en, ru, es)
+    static func summaryErrorTooLargeMac(_ a0: String) -> String {
+        let en = "The answer from {0} was too long."
+        let ru = "Ответ {0} слишком длинный."
+        let es = "La respuesta de {0} era demasiado larga."
+        return fill(pick(en, ru, es), [a0])
     }
 
-    static func summaryErrorNetwork() -> String {
-        let en = "Could not reach the engine."
-        let ru = "Не удалось связаться с сервисом."
-        let es = "No se pudo conectar con el motor."
-        return pick(en, ru, es)
+    static func summaryErrorNetworkMac(_ a0: String) -> String {
+        let en = "Delia couldn't reach {0}, so check your internet connection."
+        let ru = "Delia не удалось связаться с {0}, поэтому проверьте подключение к интернету."
+        let es = "Delia no pudo conectar con {0}, así que revisa tu conexión a internet."
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func summaryErrorRunning() -> String {
@@ -757,17 +764,17 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryErrorTooLong() -> String {
-        let en = "This call is too long for this engine, even read in parts."
-        let ru = "Этот звонок слишком длинный для этого сервиса даже по частям."
-        let es = "Esta llamada es demasiado larga para este motor, incluso leída por partes."
-        return pick(en, ru, es)
+    static func summaryErrorTooLongMac(_ a0: String) -> String {
+        let en = "This call is too long for {0}."
+        let ru = "Этот звонок слишком длинный для {0}."
+        let es = "Esta llamada es demasiado larga para {0}."
+        return fill(pick(en, ru, es), [a0])
     }
 
-    static func summaryUrlInvalid() -> String {
-        let en = "Enter the engine's address, such as https://api.example.com/v1."
-        let ru = "Введите адрес сервиса, например https://api.example.com/v1."
-        let es = "Ingresa la dirección del motor, por ejemplo https://api.example.com/v1."
+    static func summaryUrlInvalidMac() -> String {
+        let en = "Enter the server's address, such as https://api.example.com/v1."
+        let ru = "Введите адрес сервера, например https://api.example.com/v1."
+        let es = "Ingresa la dirección del servidor, por ejemplo https://api.example.com/v1."
         return pick(en, ru, es)
     }
 
@@ -2780,39 +2787,39 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryErrorRedirectMac() -> String {
-        let en = "The engine sent the request somewhere else, so check its address."
-        let ru = "Сервис перенаправил запрос, поэтому проверьте адрес."
-        let es = "El motor envió la solicitud a otro lugar, así que revisa su dirección."
-        return pick(en, ru, es)
+    static func summaryErrorRedirectMac(_ a0: String) -> String {
+        let en = "{0} sent the request somewhere else, so check its address."
+        let ru = "{0} перенаправил запрос, поэтому проверьте адрес."
+        let es = "{0} envió la solicitud a otro lugar, así que revisa su dirección."
+        return fill(pick(en, ru, es), [a0])
     }
 
-    static func summaryErrorNotFoundMac() -> String {
-        let en = "The engine doesn't know this address or this AI."
-        let ru = "Сервис не знает такого адреса или такого ИИ."
-        let es = "El motor no reconoce esta dirección o esta IA."
-        return pick(en, ru, es)
+    static func summaryErrorNotFoundMac(_ a0: String) -> String {
+        let en = "{0} doesn't know this address or this AI."
+        let ru = "{0} не знает такого адреса или такого ИИ."
+        let es = "{0} no reconoce esta dirección o esta IA."
+        return fill(pick(en, ru, es), [a0])
     }
 
-    static func summaryErrorRateLimitedMac() -> String {
-        let en = "The engine is busy or over its limit, so try again later."
-        let ru = "Сервис занят или исчерпал лимит, поэтому попробуйте позже."
-        let es = "El motor está ocupado o superó su límite, así que inténtalo más tarde."
-        return pick(en, ru, es)
+    static func summaryErrorRateLimitedMac(_ a0: String) -> String {
+        let en = "{0} is busy or over its limit, so try again later."
+        let ru = "{0} занят или исчерпал лимит, поэтому попробуйте позже."
+        let es = "{0} está ocupado o superó su límite, así que inténtalo más tarde."
+        return fill(pick(en, ru, es), [a0])
     }
 
-    static func summaryErrorServerMac() -> String {
-        let en = "The engine had a problem, so try again later."
-        let ru = "У сервиса сбой, поэтому попробуйте позже."
-        let es = "El motor tuvo un problema, así que inténtalo más tarde."
-        return pick(en, ru, es)
+    static func summaryErrorServerMac(_ a0: String) -> String {
+        let en = "{0} had a problem, so try again later."
+        let ru = "У {0} сбой, поэтому попробуйте позже."
+        let es = "{0} tuvo un problema, así que inténtalo más tarde."
+        return fill(pick(en, ru, es), [a0])
     }
 
-    static func summaryErrorNoKeyMac() -> String {
-        let en = "This engine needs a key, which you add in Settings."
-        let ru = "Этому сервису нужен ключ, его можно добавить в настройках."
-        let es = "Este motor necesita una clave, que puedes agregar en Configuración."
-        return pick(en, ru, es)
+    static func summaryErrorNoKeyMac(_ a0: String) -> String {
+        let en = "{0} needs a key, which you add in Settings."
+        let ru = "Для {0} нужен ключ, его можно добавить в настройках."
+        let es = "{0} necesita una clave, que puedes agregar en Configuración."
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func summaryErrorKeyHostMac() -> String {

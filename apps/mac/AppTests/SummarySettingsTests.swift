@@ -156,6 +156,7 @@ import Testing
         try await idle(runtime)
         #expect(pressAccessibilityElement(window, label: S.summaryCheckMac()))
         try await waitUntil { engines.detail == "invalid key" && shows(window, S.summaryCheckDetailMac()) }
+        #expect(shows(window, S.summaryErrorUnauthorizedMac(S.summaryEngineOllama())), "what to do, naming who refused")
         #expect(!shows(window, "invalid key") && !shows(window, S.summaryCheckOkMac(S.summaryEngineOllama())), "folded")
         #expect(pressAccessibilityElement(window, label: S.summaryCheckDetailMac()))
         try await waitUntil { shows(window, "invalid key") }

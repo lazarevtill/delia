@@ -132,7 +132,7 @@ private final class Keychains: Sendable {
     #expect(body["model"] as? String == "llama3" && engines.answer == "OK" && engines.message.isEmpty)
     answering.value = false
     await engines.check("ollama", base: engines.chosen.base, model: "llama3").value
-    #expect(engines.answer == nil && engines.message == S.summaryErrorUnauthorized() && engines.detail == "bad key sk-5")
+    #expect(engines.answer == nil && engines.message == S.summaryErrorUnauthorizedMac(S.summaryEngineOllama()) && engines.detail == "bad key sk-5")
     // Apple's model answers on this Mac: nothing is sent.
     await engines.choose("apple")
     await engines.check("apple", base: "", model: "").value
@@ -179,7 +179,7 @@ private final class Keychains: Sendable {
     #expect(await runtime.engines.saveKey("openai", "sk-***", base: "https://api.openai.com/v1", model: "gpt-5"))
     await runtime.engines.choose("openai")
     await runtime.engines.check("openai", base: "https://api.openai.com/v1", model: "gpt-5").value
-    #expect(runtime.engines.message == S.summaryErrorUnauthorized() && runtime.engines.detail == nil && runtime.engines.answer == nil)
+    #expect(runtime.engines.message == S.summaryErrorUnauthorizedMac(S.summaryEngineOpenai()) && runtime.engines.detail == nil && runtime.engines.answer == nil)
     let id = try await readySummaryNote(runtime)
     runtime.summaries.write(id, template: "general"); await runtime.summaries.runs[id]?.value
     #expect(runtime.summaries.problems[id] == .engine(.unauthorized, detail: nil))

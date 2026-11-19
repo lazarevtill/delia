@@ -128,11 +128,11 @@ enum EngineSnapshot: Sendable {
         await turn(); defer { done() }
         clear()
         guard await edit(id, base: base, model: model) else { return false }
-        guard let host = view(id).host else { failed(.url(.invalid)); return false }
+        guard let host = view(id).host else { failed(.url(.invalid), id); return false }
         do { try await keychain(id) { try saveSummaryKey($0, typed, host: host) } }
         catch {
             if case WebhookKeys.Failure.lost = error { keyHosts[id] = nil } // the delete went through
-            failed(.keychain); return false
+            failed(.keychain, id); return false
         }
         keyHosts[id] = whiteSpaceTrimmed(typed).isEmpty ? nil : host
         return true
@@ -141,7 +141,7 @@ enum EngineSnapshot: Sendable {
     func removeKey(_ id: String) async {
         await turn(); defer { done() }
         clear()
-        do { try await keychain(id) { try $0.delete() } } catch { failed(.keychain); return }
+        do { try await keychain(id) { try $0.delete() } } catch { failed(.keychain, id); return }
         keyHosts[id] = nil
     }
     /// R13: `check.system` and `check.user` to engine `id`, its address and AI shown saved first, a settings change Quit waits
@@ -162,12 +162,12 @@ enum EngineSnapshot: Sendable {
     /// Check's request to engine `id`, after its save.
     private func sendCheck(_ id: String) async {
         let snapshot: EngineSnapshot
-        switch self.snapshot(id) { case .success(let taken): snapshot = taken; case .failure(let problem): failed(problem); return }
+        switch self.snapshot(id) { case .success(let taken): snapshot = taken; case .failure(let problem): failed(problem, id); return }
         let key: String?
-        switch await self.key(for: snapshot) { case .success(let found): key = found; case .failure(let problem): failed(problem); return }
+        switch await self.key(for: snapshot) { case .success(let found): key = found; case .failure(let problem): failed(problem, id); return }
         switch await ask(EngineRequest(system: config.check.system, user: config.check.user), snapshot, key: key, config: config, limits: limits, send: send) {
         case .success(let word): answer = word
-        case .failure(let problem): failed(problem)
+        case .failure(let problem): failed(problem, id)
         }
     }
 
@@ -207,10 +207,10 @@ enum EngineSnapshot: Sendable {
         let edited: (base: String, dropKey: Bool)
         switch editedBase(before: shown.base, typed: base) {
         case .success(let taken): edited = taken
-        case .failure(let error): failed(.url(error)); return false
+        case .failure(let error): failed(.url(error), id); return false
         }
         if edited.dropKey {
-            do { try await keychain(id) { try $0.delete() } } catch { failed(.keychain); return false }
+            do { try await keychain(id) { try $0.delete() } } catch { failed(.keychain, id); return false }
             keyHosts[id] = nil
         }
         do { try await settings.update { $0.summaryEngines[id] = EngineSetting(baseUrl: edited.base, model: whiteSpaceTrimmed(model)) } }
@@ -222,10 +222,12 @@ enum EngineSnapshot: Sendable {
         keyHosts[id] = host
     }
     private func clear() { message = ""; problem = nil; detail = nil; answer = nil }
-    /// A refusal in plain words, with the engine's own message when it gave one; the log gets its code alone.
-    private func failed(_ problem: SummaryProblem) {
+    /// A refusal of engine `id` in plain words, which name it; a key it did not accept is to be pasted again here. The
+    /// engine's own message comes with it when it gave one; the log gets its code alone.
+    private func failed(_ problem: SummaryProblem, _ id: String) {
         appLog.error("summary-check-failed \(problem.code, privacy: .public)")
-        message = problem.words.text; self.problem = problem
+        message = if case .engine(.unauthorized, _) = problem { S.summaryErrorUnauthorizedMac(engineName(id)) } else { problem.words(engineName(id)).text }
+        self.problem = problem
         if case .engine(_, let said) = problem { detail = said }
     }
     private func turn() async {
