@@ -473,8 +473,10 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     let root = FileManager.default.temporaryDirectory.appending(path: "delia-ai-apps-" + UUID().uuidString, directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: root) }
     let data = try DataDir.at(root.appending(path: "data")), settings = AppSettings(dir: data)
-    let calls = Shared<[String]>([])
-    let apps = AiApps(settings: settings, config: try aiAppsConfig(), launch: ["Delia", "-DeliaCheckData", root.path], helperReads: { mcpServerOn(root: data.root) },
+    let calls = Shared<[String]>([]), bin = root.appending(path: "bin", directoryHint: .isDirectory)
+    var config = try aiAppsConfig()
+    config.folders = [bin.path]
+    let apps = AiApps(settings: settings, config: config, launch: ["Delia", "-DeliaCheckData", root.path], helperReads: { mcpServerOn(root: data.root) },
                       outside: { apps in
         apps.home = root; apps.accountShell = { nil }
         apps.isProgram = { _ in true }; apps.appURL = { _ in URL(filePath: "/Applications/Stand-in.app") }
@@ -486,11 +488,19 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     })
     apps.refresh()
     #expect(apps.found.isEmpty && !apps.mustMove && apps.rows.map(\.id) == apps.config.clients.map(\.id))
+    // Program discovery put back, over fake programs in the test's own folder, so a Connect reaches `run` if the hold
+    // missed it.
+    try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+    for name in ["claude", "codex"] {
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: bin.appending(path: name))
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appending(path: name).path)
+    }
+    apps.isProgram = { FileManager.default.isExecutableFile(atPath: $0.path) }
     for row in apps.config.clients {
         await apps.connect(row.id); await apps.chooseProgram(row.id); await apps.copySetup(row.id)
     }
     apps.revealApp()
-    #expect(calls.value.isEmpty, "\(calls.value)")
+    #expect(apps.outcomes["claude-code"] == .copied && calls.value.isEmpty, "\(calls.value)")
     #expect(apps.on) // the switch is Delia's own file, in the check's own folder
 }
 
