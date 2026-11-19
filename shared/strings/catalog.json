@@ -1270,7 +1270,14 @@
       "ru": "Резюме этой заметки уже пишется.",
       "es": "Ya se está escribiendo el resumen de esta nota.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.error.running-mac": {
+      "en": "This note's summary is being written already, so wait for it or click Cancel.",
+      "ru": "Итоги этой заметки уже пишутся, поэтому подождите или нажмите «Отменить».",
+      "es": "Ya se está escribiendo el resumen de esta nota, así que espera o haz clic en Cancelar.",
+      "platforms": [
         "mac"
       ]
     },
@@ -1279,7 +1286,14 @@
       "ru": "Резюме этой заметки записала более новая Delia; эта его не трогает.",
       "es": "Una versión más reciente de Delia escribió el resumen de esta nota; esta versión lo deja como está.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.error.newer-mac": {
+      "en": "This summary was written by a newer version of Delia, so update Delia to use it.",
+      "ru": "Эти итоги написаны более новой версией Delia, поэтому обновите Delia, чтобы ими пользоваться.",
+      "es": "Este resumen lo escribió una versión más reciente de Delia, así que actualiza Delia para usarlo.",
+      "platforms": [
         "mac"
       ]
     },
@@ -2929,6 +2943,14 @@
         "mac"
       ]
     },
+    "summary.rewrite-ticks-mac": {
+      "en": "Writing again replaces this summary and its ticks.",
+      "ru": "Если написать заново, эти итоги и отметки заменятся.",
+      "es": "Escribir de nuevo reemplaza este resumen y sus marcas.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.cancel": {
       "en": "Cancel",
       "ru": "Отменить",
@@ -2951,6 +2973,14 @@
       "en": "Writing part {0} of {1}…",
       "ru": "Пишу часть {0} из {1}…",
       "es": "Escribiendo la parte {0} de {1}…",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.waiting-mac": {
+      "en": "Waiting for Apple Intelligence…",
+      "ru": "Жду Apple Intelligence…",
+      "es": "Esperando a Apple Intelligence…",
       "platforms": [
         "mac"
       ]
@@ -3031,6 +3061,14 @@
         "mac"
       ]
     },
+    "summary.follow-up.actions-mac": {
+      "en": "Write a task list",
+      "ru": "Составить список задач",
+      "es": "Escribir una lista de tareas",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.follow-up.email": {
       "en": "Follow-up email",
       "ru": "Письмо по итогам",
@@ -3040,12 +3078,44 @@
         "mac"
       ]
     },
+    "summary.follow-up.email-mac": {
+      "en": "Write an email after the call",
+      "ru": "Написать письмо по итогам",
+      "es": "Escribir un correo tras la llamada",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.copy": {
       "en": "Copy",
       "ru": "Копировать",
       "es": "Copiar",
       "platforms": [
         "windows",
+        "mac"
+      ]
+    },
+    "summary.copy.summary-mac": {
+      "en": "Copy the summary",
+      "ru": "Копировать итоги",
+      "es": "Copiar el resumen",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.copy.actions-mac": {
+      "en": "Copy the task list",
+      "ru": "Копировать список задач",
+      "es": "Copiar la lista de tareas",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.copy.email-mac": {
+      "en": "Copy the email",
+      "ru": "Копировать письмо",
+      "es": "Copiar el correo",
+      "platforms": [
         "mac"
       ]
     },
@@ -3857,7 +3927,14 @@
       "ru": "Открыть в почте",
       "es": "Abrir en el correo",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.open-mail-mac": {
+      "en": "Open in Mail",
+      "ru": "Открыть в Почте",
+      "es": "Abrir en Mail",
+      "platforms": [
         "mac"
       ]
     },
@@ -3866,7 +3943,14 @@
       "ru": "Письмо слишком длинное для почтовой ссылки: его текст скопирован, вставьте его.",
       "es": "El correo es demasiado largo para un enlace: su texto está en el portapapeles para pegarlo.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "summary.open-mail.long-mac": {
+      "en": "This email is too long to open in your mail app, so Delia copied it for you to paste into a new email.",
+      "ru": "Письмо слишком длинное, чтобы открыть его в почте, поэтому Delia его скопировала, чтобы вы вставили его в новое письмо.",
+      "es": "Este correo es demasiado largo para abrirlo en tu app de correo, así que Delia lo copió para que lo pegues en un correo nuevo.",
+      "platforms": [
         "mac"
       ]
     },
@@ -5064,9 +5148,9 @@
       ]
     },
     "summary.apple.template-long": {
-      "en": "This template is too long for Apple Intelligence.",
-      "ru": "Этот шаблон слишком длинный для Apple Intelligence.",
-      "es": "Esta plantilla es demasiado larga para Apple Intelligence.",
+      "en": "This template is too long for Apple Intelligence, so pick a shorter one.",
+      "ru": "Этот шаблон слишком длинный для Apple Intelligence, поэтому выберите шаблон короче.",
+      "es": "Esta plantilla es demasiado larga para Apple Intelligence, así que elige una más corta.",
       "platforms": [
         "mac"
       ]
@@ -5087,18 +5171,18 @@
         "mac"
       ]
     },
-    "summary.choose-other": {
-      "en": "Choose another in Settings",
-      "ru": "Выбрать другой в настройках",
-      "es": "Elegir otro en Configuración",
-      "platforms": [
-        "mac"
-      ]
-    },
     "summary.open-settings-mac": {
       "en": "Open Settings",
       "ru": "Открыть настройки",
       "es": "Abrir Configuración",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.choose-writer-mac": {
+      "en": "Choose who writes",
+      "ru": "Выбрать, кто пишет",
+      "es": "Elegir quién lo escribe",
       "platforms": [
         "mac"
       ]

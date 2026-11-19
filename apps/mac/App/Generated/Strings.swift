@@ -743,17 +743,17 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
-    static func summaryErrorRunning() -> String {
-        let en = "This note's summary is being written already."
-        let ru = "Резюме этой заметки уже пишется."
-        let es = "Ya se está escribiendo el resumen de esta nota."
+    static func summaryErrorRunningMac() -> String {
+        let en = "This note's summary is being written already, so wait for it or click Cancel."
+        let ru = "Итоги этой заметки уже пишутся, поэтому подождите или нажмите «Отменить»."
+        let es = "Ya se está escribiendo el resumen de esta nota, así que espera o haz clic en Cancelar."
         return pick(en, ru, es)
     }
 
-    static func summaryErrorNewer() -> String {
-        let en = "A newer Delia wrote this note's summary; this one leaves it as it is."
-        let ru = "Резюме этой заметки записала более новая Delia; эта его не трогает."
-        let es = "Una versión más reciente de Delia escribió el resumen de esta nota; esta versión lo deja como está."
+    static func summaryErrorNewerMac() -> String {
+        let en = "This summary was written by a newer version of Delia, so update Delia to use it."
+        let ru = "Эти итоги написаны более новой версией Delia, поэтому обновите Delia, чтобы ими пользоваться."
+        let es = "Este resumen lo escribió una versión más reciente de Delia, así que actualiza Delia para usarlo."
         return pick(en, ru, es)
     }
 
@@ -1779,6 +1779,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryRewriteTicksMac() -> String {
+        let en = "Writing again replaces this summary and its ticks."
+        let ru = "Если написать заново, эти итоги и отметки заменятся."
+        let es = "Escribir de nuevo reemplaza este resumen y sus marcas."
+        return pick(en, ru, es)
+    }
+
     static func summaryCancel() -> String {
         let en = "Cancel"
         let ru = "Отменить"
@@ -1798,6 +1805,13 @@ enum S {
         let ru = "Пишу часть {0} из {1}…"
         let es = "Escribiendo la parte {0} de {1}…"
         return fill(pick(en, ru, es), [a0, a1])
+    }
+
+    static func summaryWaitingMac() -> String {
+        let en = "Waiting for Apple Intelligence…"
+        let ru = "Жду Apple Intelligence…"
+        let es = "Esperando a Apple Intelligence…"
+        return pick(en, ru, es)
     }
 
     static func summarySendsMac(_ a0: String) -> String {
@@ -1842,6 +1856,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryFollowUpActionsMac() -> String {
+        let en = "Write a task list"
+        let ru = "Составить список задач"
+        let es = "Escribir una lista de tareas"
+        return pick(en, ru, es)
+    }
+
     static func summaryFollowUpEmail() -> String {
         let en = "Follow-up email"
         let ru = "Письмо по итогам"
@@ -1849,10 +1870,38 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryFollowUpEmailMac() -> String {
+        let en = "Write an email after the call"
+        let ru = "Написать письмо по итогам"
+        let es = "Escribir un correo tras la llamada"
+        return pick(en, ru, es)
+    }
+
     static func summaryCopy() -> String {
         let en = "Copy"
         let ru = "Копировать"
         let es = "Copiar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryCopySummaryMac() -> String {
+        let en = "Copy the summary"
+        let ru = "Копировать итоги"
+        let es = "Copiar el resumen"
+        return pick(en, ru, es)
+    }
+
+    static func summaryCopyActionsMac() -> String {
+        let en = "Copy the task list"
+        let ru = "Копировать список задач"
+        let es = "Copiar la lista de tareas"
+        return pick(en, ru, es)
+    }
+
+    static func summaryCopyEmailMac() -> String {
+        let en = "Copy the email"
+        let ru = "Копировать письмо"
+        let es = "Copiar el correo"
         return pick(en, ru, es)
     }
 
@@ -2108,17 +2157,17 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryOpenMail() -> String {
-        let en = "Open in mail app"
-        let ru = "Открыть в почте"
-        let es = "Abrir en el correo"
+    static func summaryOpenMailMac() -> String {
+        let en = "Open in Mail"
+        let ru = "Открыть в Почте"
+        let es = "Abrir en Mail"
         return pick(en, ru, es)
     }
 
-    static func summaryOpenMailLong() -> String {
-        let en = "The email is too long for a mail link: its text is on the clipboard to paste."
-        let ru = "Письмо слишком длинное для почтовой ссылки: его текст скопирован, вставьте его."
-        let es = "El correo es demasiado largo para un enlace: su texto está en el portapapeles para pegarlo."
+    static func summaryOpenMailLongMac() -> String {
+        let en = "This email is too long to open in your mail app, so Delia copied it for you to paste into a new email."
+        let ru = "Письмо слишком длинное, чтобы открыть его в почте, поэтому Delia его скопировала, чтобы вы вставили его в новое письмо."
+        let es = "Este correo es demasiado largo para abrirlo en tu app de correo, así que Delia lo copió para que lo pegues en un correo nuevo."
         return pick(en, ru, es)
     }
 
@@ -2942,9 +2991,9 @@ enum S {
     }
 
     static func summaryAppleTemplateLong() -> String {
-        let en = "This template is too long for Apple Intelligence."
-        let ru = "Этот шаблон слишком длинный для Apple Intelligence."
-        let es = "Esta plantilla es demasiado larga para Apple Intelligence."
+        let en = "This template is too long for Apple Intelligence, so pick a shorter one."
+        let ru = "Этот шаблон слишком длинный для Apple Intelligence, поэтому выберите шаблон короче."
+        let es = "Esta plantilla es demasiado larga para Apple Intelligence, así que elige una más corta."
         return pick(en, ru, es)
     }
 
@@ -2962,17 +3011,17 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryChooseOther() -> String {
-        let en = "Choose another in Settings"
-        let ru = "Выбрать другой в настройках"
-        let es = "Elegir otro en Configuración"
-        return pick(en, ru, es)
-    }
-
     static func summaryOpenSettingsMac() -> String {
         let en = "Open Settings"
         let ru = "Открыть настройки"
         let es = "Abrir Configuración"
+        return pick(en, ru, es)
+    }
+
+    static func summaryChooseWriterMac() -> String {
+        let en = "Choose who writes"
+        let ru = "Выбрать, кто пишет"
+        let es = "Elegir quién lo escribe"
         return pick(en, ru, es)
     }
 

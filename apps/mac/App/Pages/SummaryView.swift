@@ -1,9 +1,10 @@
 // Spec: docs/specs/summary.md
 // Summary under My notes (R1, R14 to R18, R20 to R22): the template, Write summary or Write again, and, before any click, what
-// goes where: nothing for Apple Intelligence, else the host. While a run goes on, "Writing…" and Cancel; while it waits for
-// Apple Intelligence, the card of its state and Cancel. Why the last run wrote nothing is one card with one sentence and at
-// most one button. Then the summary, List actions and Follow-up email, each answer with Copy and its tasks ticked on a
-// click; the email also with Open in mail app. Nothing is written or sent without a click.
+// goes where: nothing for Apple Intelligence, else a service's name or a server's host; while the summary has a task ticked,
+// that Write again replaces it. While a run goes on, "Writing…" and Cancel; while it waits for Apple Intelligence, "Waiting
+// for Apple Intelligence…", Cancel and the card of its state. Why the last run wrote nothing is one card with one sentence
+// and at most one button. Then the summary, Write a task list and Write a follow-up email, each answer with Copy and its
+// tasks ticked on a click; the email also with Open in Mail. Nothing is written or sent without a click.
 
 import AppKit
 import DeliaCore
@@ -49,7 +50,7 @@ struct SummaryView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(S.summaryHeadingMac()).font(.headline).accessibilityAddTraits(.isHeader)
             if read == .newer {
-                Text(S.summaryErrorNewer()).font(.caption)
+                Text(S.summaryErrorNewerMac()).font(.caption)
             } else if read != nil {
                 controls(file, run: run)
             }
@@ -93,9 +94,10 @@ struct SummaryView: View {
             .fixedSize()
             .disabled(run != nil)
             if let run {
-                if case .writing(let part, let count) = run.phase {
-                    ProgressView().controlSize(.small).accessibilityHidden(true)
-                    Text(count > 1 ? S.summaryWritingPart(String(part), String(count)) : S.summaryWriting())
+                ProgressView().controlSize(.small).accessibilityHidden(true)
+                switch run.phase {
+                case .writing(let part, let count): Text(count > 1 ? S.summaryWritingPart(String(part), String(count)) : S.summaryWriting())
+                case .waiting: Text(S.summaryWaitingMac()) // what Cancel stops, with the card of why under it
                 }
                 Button(S.summaryCancel()) { runtime.summaries.cancel(id) }
             } else {
@@ -112,6 +114,10 @@ struct SummaryView: View {
             }
         }
         .font(.caption).foregroundStyle(.secondary)
+        // Ruling 3: Write again replaces the summary shown, and so its ticks.
+        if run == nil, let summary = file?.summary, runtime.noteSummary.ticked(summary.text) {
+            Text(S.summaryRewriteTicksMac()).font(.caption).foregroundStyle(.secondary)
+        }
         if case .waiting(let state)? = run?.phase {
             // Ruling 9: the run waits for Apple Intelligence, with the card of its state now; Cancel is beside "Writing…".
             card(state == .off ? S.summaryAppleOff() : S.summaryAppleDownloading(), icon: "hourglass", button: state == .off ? appleButton : nil)
@@ -149,7 +155,7 @@ struct SummaryView: View {
                 // R15: each follow-up takes the summary with it.
                 HStack {
                     ForEach(kinds, id: \.self) { kind in
-                        Button(followUpName(kind)) {
+                        Button(followUpAction(kind)) {
                             if runtime.summaries.followUp(id, kind) == nil, let run = runtime.summaries.tokens[id] {
                                 runtime.noteSummary.revealing[id] = PendingReveal(kind: kind, run: run)
                             }
@@ -191,12 +197,16 @@ struct SummaryView: View {
         VStack(alignment: .leading, spacing: 8) {
             if let refusal = refusals[key] { Text(refusal).font(.caption).fixedSize(horizontal: false, vertical: true) }
             HStack {
-                Button(copied?.key == key && copied?.text == saved.text ? S.summaryCopied() : S.summaryCopy()) {
+                let done = copied?.key == key && copied?.text == saved.text
+                Button(done ? S.summaryCopied() : S.summaryCopy()) {
                     runtime.noteSummary.copy(saved.text); copied = (key, saved.text)
+                    AccessibilityNotification.Announcement(S.summaryCopied()).post()
                 }
-                if key == "email" { Button(S.summaryOpenMail()) { mail(saved.text) } }
+                // VoiceOver hears what each Copy takes, and that it took it.
+                .accessibilityLabel(copyLabel(key)).accessibilityValue(done ? S.summaryCopied() : "")
+                if key == "email" { Button(S.summaryOpenMailMac()) { mail(saved.text) } }
             }
-            if key == "email", mailLong == saved.text { Text(S.summaryOpenMailLong()).font(.caption).fixedSize(horizontal: false, vertical: true) }
+            if key == "email", mailLong == saved.text { Text(S.summaryOpenMailLongMac()).font(.caption).fixedSize(horizontal: false, vertical: true) }
         }
         .padding(.top, 8).padding(.bottom, 12).padding(.horizontal, 12)
     }
@@ -264,16 +274,33 @@ func problemCard(_ problem: SummaryProblem, writer: String) -> (text: String, bu
     guard let fix = words.fix else { return (words.text, nil) }
     switch (fix, problem) {
     case (.appleSettings, _): return (words.text, (S.summaryAppleOpenSettings(), fix))
-    case (.settings, .model), (.settings, .request(.tooLong)): return (words.text, (S.summaryChooseOther(), fix))
+    case (.settings, .model), (.settings, .request(.tooLong)): return (words.text, (S.summaryChooseWriterMac(), fix))
     case (.settings, _): return (words.text, (S.summaryOpenSettingsMac(), fix))
     }
 }
 
-/// A follow-up's name.
+/// A follow-up's name, its answer's heading.
 func followUpName(_ id: String) -> String {
     switch id {
     case "actions": S.summaryFollowUpActions()
     case "email": S.summaryFollowUpEmail()
     default: id
+    }
+}
+/// A follow-up's button, which asks for it to be written.
+func followUpAction(_ id: String) -> String {
+    switch id {
+    case "actions": S.summaryFollowUpActionsMac()
+    case "email": S.summaryFollowUpEmailMac()
+    default: id
+    }
+}
+/// What an answer's Copy takes, for VoiceOver.
+func copyLabel(_ key: String) -> String {
+    switch key {
+    case "summary": S.summaryCopySummaryMac()
+    case "actions": S.summaryCopyActionsMac()
+    case "email": S.summaryCopyEmailMac()
+    default: S.summaryCopy()
     }
 }

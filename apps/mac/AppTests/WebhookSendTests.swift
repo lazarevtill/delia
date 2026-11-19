@@ -272,5 +272,5 @@ private final class Hold: Sendable {
         #expect(question.localizedCaseInsensitiveContains(S.exportSummaryMac()), "the question names all that goes")
     }
     try Data(#"{"version": 3, "summary": null, "followUps": {}}"#.utf8).write(to: store.folder(id).appending(path: "summary.json"))
-    #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.summaryErrorNewer() && sent.count == 2)
+    #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.summaryErrorNewerMac() && sent.count == 2)
 }

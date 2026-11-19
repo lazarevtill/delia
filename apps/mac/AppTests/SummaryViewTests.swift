@@ -185,10 +185,13 @@ extension FocusedPageTests {
             #expect((card.button == nil) == (problem.words(S.summaryEngineAnthropic()).fix == nil))
             if let label = card.button?.label { #expect(UIRunCheckRules.problems(label, plain).isEmpty) }
         }
-        #expect(problemCard(.model(.unsupportedLanguage), writer: S.summaryEngineApple()).button?.label == S.summaryChooseOther())
+        #expect(problemCard(.model(.unsupportedLanguage), writer: S.summaryEngineApple()).button?.label == S.summaryChooseWriterMac())
         #expect(problemCard(.noKey, writer: S.summaryEngineAnthropic()).button?.label == S.summaryOpenSettingsMac())
         #expect(problemCard(.model(.off), writer: S.summaryEngineApple()).button?.label == S.summaryAppleOpenSettings())
         #expect(problemCard(.model(.refused), writer: S.summaryEngineApple()).text == S.summaryErrorRefusedMac(S.summaryEngineApple()))
+        let long = problemCard(.model(.instructionsTooLong), writer: S.summaryEngineApple())
+        #expect(long.text == S.summaryAppleTemplateLong() && long.button == nil, "the template picker is right above the card")
+        #expect(problemCard(.running, writer: S.summaryEngineApple()).text == S.summaryErrorRunningMac())
         #expect(problemCard(.engine(.unauthorized, detail: "invalid key"), writer: S.summaryEngineAnthropic()).text
                 == S.summaryErrorUnauthorizedNoteMac(S.summaryEngineAnthropic()))
         // Drawn: the card of a Russian call, and no button but its own beside Write summary.
@@ -198,7 +201,7 @@ extension FocusedPageTests {
         let window = try await page(runtime, id); defer { window.close() }
         #expect(pressAccessibilityElement(window, label: S.summaryWriteMac()))
         try await waitUntil { shows(window, S.summaryAppleLanguage()) }
-        #expect(Set(nodes(window, role: "AXButton").map(\.label)) == [S.summaryWriteMac(), S.summaryChooseOther()])
+        #expect(Set(nodes(window, role: "AXButton").map(\.label)) == [S.summaryWriteMac(), S.summaryChooseWriterMac()])
         #expect(runtime.opened.isEmpty)
     }
 
@@ -210,6 +213,7 @@ extension FocusedPageTests {
         let window = try await page(runtime, id); defer { window.close() }
         #expect(pressAccessibilityElement(window, label: S.summaryWriteMac()))
         try await waitUntil { shows(window, S.summaryAppleOff()) && shows(window, S.summaryAppleOpenSettings()) && shows(window, S.summaryCancel()) }
+        #expect(shows(window, S.summaryWaitingMac()), "what Cancel stops")
         #expect(pressAccessibilityElement(window, label: S.summaryAppleOpenSettings()))
         #expect(runtime.opened.map(\.absoluteString) == [runtime.engines.appleSettingsURL], "Apple Intelligence's pane, through the page's stand-in")
         model.set(.downloading)
@@ -217,6 +221,22 @@ extension FocusedPageTests {
         #expect(!shows(window, S.summaryAppleOpenSettings()) && shows(window, S.summaryCancel()))
         #expect(pressAccessibilityElement(window, label: S.summaryCancel()))
         try await waitUntil { runtime.summaries.running[id] == nil && shows(window, S.summaryWriteMac()) && !shows(window, S.summaryAppleDownloading()) }
+    }
+
+    // spec: summary R14 R18: Write again replaces the summary shown, and its ticks with it, so while it has a task ticked a line
+    // under the button says so; nothing stops the click
+    @Test(.timeLimit(.minutes(1))) func writeAgainSaysItReplacesTheTicks() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir, model: FakeTextModel(reply: { _, _ in .success("- [ ] Book the venue (0:01)") }))
+        let id = try await readySummaryNote(runtime, lines: ["We ship on Friday.", "I book it."])
+        let window = try await page(runtime, id); defer { window.close() }
+        try await write(runtime, window, id)
+        #expect(!shows(window, S.summaryRewriteTicksMac()))
+        #expect(pressAccessibilityElement(window, label: "Book the venue (0:01)"))
+        try await waitUntil { runtime.summaries.saved[id] == 2 && shows(window, S.summaryRewriteTicksMac()) }
+        try await write(runtime, window, id)
+        #expect(try await saved(runtime, id)?.summary?.text == "- [ ] Book the venue (0:01)", "the tick went with the summary it was in")
+        try await waitUntil { !shows(window, S.summaryRewriteTicksMac()) && nodes(window, role: "AXCheckBox").map(\.value) == ["0"] }
     }
 
     // spec: summary R16: a tag, a link and an image an answer holds are text, and nothing in it is clickable but its tasks and
@@ -230,7 +250,7 @@ extension FocusedPageTests {
         #expect(UIRunCheckRules.shows(all, "See <b>this</b>, [the plan](https://example.com/plan) and ![a chart](https://example.com/chart.png)."))
         #expect(!all.contains { $0.role == "AXLink" || $0.role == "AXImage" && !$0.label.isEmpty })
         #expect(nodes(window, role: "AXCheckBox").map(\.label) == ["Book the venue (0:01)", "Send the draft (0:00)"])
-        #expect(Set(nodes(window, role: "AXButton").map(\.label)) == [S.summaryRewrite(), S.summaryCopy(), S.summaryFollowUpActions(), S.summaryFollowUpEmail()],
+        #expect(Set(nodes(window, role: "AXButton").map(\.label)) == [S.summaryRewrite(), S.summaryCopySummaryMac(), S.summaryFollowUpActionsMac(), S.summaryFollowUpEmailMac()],
                 "a time is its text's own action, never a control of its own")
         #expect(all.filter { $0.label == "We ship on Friday. Anna books the venue." || $0.value == "We ship on Friday. Anna books the venue." }
             .allSatisfy { $0.identifier.hasPrefix("external.") }, "the answer's text is not Delia's own words")
@@ -247,7 +267,7 @@ extension FocusedPageTests {
         let ticked = summaryText.replacingOccurrences(of: "- [ ] Book the venue", with: "- [x] Book the venue")
         try await waitUntil { (try? Data(contentsOf: runtime.recording.store.folder(id).appending(path: "summary.json"))).flatMap(SummaryFile.parse)?.summary?.text == ticked }
         try await waitUntil { nodes(window, role: "AXCheckBox").map(\.value) == ["1", "1"] }
-        #expect(pressAccessibilityElement(window, label: S.summaryCopy()))
+        #expect(pressAccessibilityElement(window, label: S.summaryCopySummaryMac()))
         #expect(runtime.copied == [ticked] && shows(window, S.summaryCopied()))
     }
 
@@ -337,22 +357,22 @@ extension FocusedPageTests {
         let runtime = try summaryRuntime(dir, model: model), id = try await readySummaryNote(runtime)
         let window = try await page(runtime, id, height: 2600); defer { window.close() } // the long email whole, with its buttons
         try await write(runtime, window, id)
-        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmail()))
-        try await waitUntil { shows(window, S.summaryOpenMail()) }
-        #expect(pressAccessibilityElement(window, label: S.summaryOpenMail()))
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmailMac()))
+        try await waitUntil { shows(window, S.summaryOpenMailMac()) }
+        #expect(pressAccessibilityElement(window, label: S.summaryOpenMailMac()))
         let url = try #require(runtime.opened.last?.absoluteString)
-        #expect(url.hasPrefix("mailto:?subject=Next%20steps&body=") && runtime.copied.isEmpty && !shows(window, S.summaryOpenMailLong()))
+        #expect(url.hasPrefix("mailto:?subject=Next%20steps&body=") && runtime.copied.isEmpty && !shows(window, S.summaryOpenMailLongMac()))
         long.value = true
-        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmail()))
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmailMac()))
         try await waitUntil { runtime.summaries.saved[id] == 3 && shows(window, "More. More.") } // the page drew the long email
-        #expect(pressAccessibilityElement(window, label: S.summaryOpenMail()))
-        try await waitUntil { shows(window, S.summaryOpenMailLong()) }
+        #expect(pressAccessibilityElement(window, label: S.summaryOpenMailMac()))
+        try await waitUntil { shows(window, S.summaryOpenMailLongMac()) }
         #expect(runtime.opened.last?.absoluteString == "mailto:?subject=Next%20steps" && runtime.copied.last?.hasPrefix(emailText) == true)
         // The notice is for that email: once another replaces it, it goes.
         long.value = false
-        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmail()))
-        try await waitUntil { runtime.summaries.saved[id] == 4 && !shows(window, "More. More.") && shows(window, S.summaryOpenMail()) }
-        #expect(!shows(window, S.summaryOpenMailLong()))
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmailMac()))
+        try await waitUntil { runtime.summaries.saved[id] == 4 && !shows(window, "More. More.") && shows(window, S.summaryOpenMailMac()) }
+        #expect(!shows(window, S.summaryOpenMailLongMac()))
     }
 
     // spec: summary R16: a read that began before a save, or a tick, and answers after it never brings the earlier answer back
@@ -574,7 +594,7 @@ extension FocusedPageTests {
         let runtime = try summaryRuntime(dir, model: writer()), id = try await readySummaryNote(runtime, lines: ["We ship on Friday.", "I book it."])
         let window = try await page(runtime, id); defer { window.close() }
         try await write(runtime, window, id)
-        #expect(pressAccessibilityElement(window, label: S.summaryCopy()))
+        #expect(pressAccessibilityElement(window, label: S.summaryCopySummaryMac()))
         try await waitUntil { shows(window, S.summaryCopied()) }
         #expect(pressAccessibilityElement(window, label: "Book the venue (0:01)"))
         try await waitUntil { runtime.summaries.saved[id] == 2 && nodes(window, role: "AXCheckBox").first?.value == "1" }
@@ -649,7 +669,7 @@ extension FocusedPageTests {
             for _ in 0..<10 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
         }
         try await write(runtime, window, id)
-        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmail()))
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmailMac()))
         // The waits read the runtime, not the window's tree, which a walk on every turn would hold from the tests beside this one.
         try await waitUntil {
             if case .file(let file)? = summary.file(id) { file.followUps["email"] != nil && summary.revealing[id] == nil } else { false }
@@ -657,10 +677,10 @@ extension FocusedPageTests {
         // The email asked for again, its read held: the page still shows the first email at the next click.
         let held = HeldReads()
         summary.reader = held.read(runtime.recording.store)
-        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmail()))
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmailMac()))
         try await waitUntil { runtime.summaries.saved[id] == 3 && runtime.summaries.running[id] == nil && held.count == 1 }
         model.hold()
-        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmail()))
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmailMac()))
         try await waitUntil { runtime.summaries.running[id] != nil }
         let asked = try #require(summary.revealing[id])
         held.release(0) // the earlier run's email is read now
@@ -753,12 +773,14 @@ extension FocusedPageTests {
         let runtime = try summaryRuntime(dir, model: writer()), id = try await readySummaryNote(runtime, lines: ["We ship on Friday.", "I book it."])
         let window = try await page(runtime, id, height: 1400); defer { window.close() }
         try await write(runtime, window, id)
-        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpActions()))
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpActionsMac()))
         try await waitUntil { runtime.summaries.saved[id] == 2 && shows(window, S.summaryFollowUpActions()) }
-        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmail()))
-        try await waitUntil { runtime.summaries.saved[id] == 3 && shows(window, S.summaryOpenMail()) }
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmailMac()))
+        try await waitUntil { runtime.summaries.saved[id] == 3 && shows(window, S.summaryOpenMailMac()) }
         let controls = ["AXButton", "AXCheckBox", "AXPopUpButton"].flatMap { nodes(window, role: $0) }
         #expect(controls.count >= 11, "the template, Write again, three Copy, two follow-ups, Open in mail app, three boxes")
         #expect(controls.allSatisfy { !$0.label.isEmpty }, "\(controls.filter { $0.label.isEmpty }.map(\.line))")
+        let copies = nodes(window, role: "AXButton").map(\.label).filter { $0.hasPrefix(S.summaryCopy()) }
+        #expect(copies.sorted() == [S.summaryCopyActionsMac(), S.summaryCopyEmailMac(), S.summaryCopySummaryMac()].sorted(), "each Copy says what it takes")
     }
 }

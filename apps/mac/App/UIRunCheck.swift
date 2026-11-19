@@ -692,8 +692,9 @@ struct UICheckConfig: Decodable {
 
     /// Summary under My notes, against the stand-in model (summary R14 to R18, R21, R22): the renamed note, given a kept
     /// recording of silence so its page has the player as most notes do, with Write summary, its answer on screen, a task
-    /// ticked through its own checkbox, List actions, Follow-up email with Open in mail app, and a time that shows its line;
-    /// then the newest note with Apple Intelligence turned off, whose run waits with the card of that state and Cancel. Every
+    /// ticked through its own checkbox, with the line that Write again replaces it, Write a task list, Write a follow-up email
+    /// with Open in Mail, each Copy labelled with what it takes, and a time that shows its line; then the newest note with
+    /// Apple Intelligence turned off, whose run waits, saying so, with the card of that state and Cancel. Every
     /// own text passes the plain-words rule; the answers, of two sentences each, are external. Drawn in light and dark.
     /// Nothing is sent or heard, and no link is opened.
     private func summary(count: Int) async throws {
@@ -716,14 +717,17 @@ struct UICheckConfig: Decodable {
         let task = "Book the venue (0:01)" // the box's label: the task's whole text, its time too
         try require(pressAccessibilityElement(w, label: task), "summary-tick")
         try await until("summary-ticked") { runtime.summaries.saved[id] == 2 && nodes().first { $0.role == "AXCheckBox" && $0.label == task }?.value == "1" }
+        try await until("summary-ticks-line") { UIRunCheckRules.shows(nodes(), S.summaryRewriteTicksMac()) }
         try require(await file()?.summary?.text.contains("- [x] Book the venue") == true, "summary-tick-saved")
         // A time is a link in its text, and to VoiceOver the text's action, as here.
         try require(performAccessibilityAction(w, label: task, action: S.summaryTimeShow(clockText(1000))), "summary-time")
         try await until("summary-time-shown") { runtime.ui.shownLine?.note == id && runtime.ui.showTranscript && viewport.noteID == id }
-        try require(pressAccessibilityElement(w, label: S.summaryFollowUpActions()), "summary-actions")
+        try require(pressAccessibilityElement(w, label: S.summaryFollowUpActionsMac()), "summary-actions")
         try await until("summary-actions-written") { UIRunCheckRules.shows(nodes(), "Two tasks came up. Both are due this week.") }
-        try require(pressAccessibilityElement(w, label: S.summaryFollowUpEmail()), "summary-email")
-        try await until("summary-email-written") { UIRunCheckRules.shows(nodes(), S.summaryOpenMail()) }
+        try require(pressAccessibilityElement(w, label: S.summaryFollowUpEmailMac()), "summary-email")
+        try await until("summary-email-written") { UIRunCheckRules.shows(nodes(), S.summaryOpenMailMac()) }
+        let copies = nodes().filter { $0.role == "AXButton" && $0.label.hasPrefix(S.summaryCopy()) }.map(\.label)
+        try require(Set(copies) == [S.summaryCopySummaryMac(), S.summaryCopyActionsMac(), S.summaryCopyEmailMac()], "summary-copy-labels")
         try accessibilityTree(w).write(to: report.appending(path: "summary-tree.txt"), atomically: true, encoding: .utf8)
         try await images(w, "summary")
         // Apple Intelligence turned off: the run waits, with the card of that state and Cancel, and writes nothing.
@@ -733,7 +737,7 @@ struct UICheckConfig: Decodable {
         try require(pressAccessibilityElement(w, label: S.summaryWriteMac()), "summary-off-write")
         try await until("summary-off-card") {
             let all = nodes()
-            return [S.summaryAppleOff(), S.summaryAppleOpenSettings(), S.summaryCancel()].allSatisfy { UIRunCheckRules.shows(all, $0) }
+            return [S.summaryAppleOff(), S.summaryAppleOpenSettings(), S.summaryWaitingMac(), S.summaryCancel()].allSatisfy { UIRunCheckRules.shows(all, $0) }
         }
         try await images(w, "summary-off")
         try require(pressAccessibilityElement(w, label: S.summaryCancel()), "summary-off-cancel")

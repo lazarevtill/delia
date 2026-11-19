@@ -13,8 +13,9 @@ import Observation
 @MainActor @Observable final class NoteSummary {
     /// The newest read of the note shown: its id and what its file holds; nil until the read ends.
     private(set) var read: (id: String, file: SummaryRead)?
-    /// The rows of each answer of that read, by the answer's text.
+    /// The rows of each answer of that read, by the answer's text, and the answers with a task ticked.
     @ObservationIgnored private var parsed: [String: [AnswerRow]] = [:]
+    @ObservationIgnored private var ticks: Set<String> = []
     /// The store's `summary`, which sets aside a file it cannot read; a test holds it.
     @ObservationIgnored var reader: @Sendable (String) async throws -> SummaryRead
     /// Puts text on the pasteboard (R16, R21).
@@ -41,14 +42,19 @@ import Observation
             catch { appLog.error("summary-read-failed \((error as NSError).code, privacy: .public)"); file = .file(SummaryFile()) }
             let texts = if case .file(let saved) = file { [saved.summary?.text].compactMap { $0 } + saved.followUps.values.map(\.text) } else { [String]() }
             let rows = await Task.detached { Dictionary(texts.map { ($0, answerRows($0)) }, uniquingKeysWith: { a, _ in a }) }.value
+            let ticked = await Task.detached {
+                Set(rows.filter { $0.value.contains { if case .item(let item, _) = $0.kind { item.task != nil && item.ticked } else { false } } }.keys)
+            }.value
             guard mine == generation else { return }
-            parsed = rows; read = (id, file)
+            parsed = rows; ticks = ticked; read = (id, file)
         }
     }
     /// What the page shows of note `id`: its newest read, nil while it is not read.
     func file(_ id: String) -> SummaryRead? { read?.id == id ? read?.file : nil }
     /// The rows of an answer of the newest read; none for a text it did not read.
     func rows(_ text: String) -> [AnswerRow] { parsed[text] ?? [] }
+    /// Whether an answer of the newest read has a task ticked.
+    func ticked(_ text: String) -> Bool { ticks.contains(text) }
 }
 
 /// One row of an answer as the page draws it (R16): a heading, a paragraph, or one item of a list, with its number when the

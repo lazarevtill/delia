@@ -173,7 +173,7 @@ struct WebhookShown: Equatable, Sendable {
         let summary: String?
         switch try? await store.summary(id) {
         case .file(let file)?: summary = file.summary?.text
-        case .newer?: return S.summaryErrorNewer()
+        case .newer?: return S.summaryErrorNewerMac()
         case nil: return S.noteActionFailed()
         }
         guard current(shown) else { return S.webhookChanged() }
