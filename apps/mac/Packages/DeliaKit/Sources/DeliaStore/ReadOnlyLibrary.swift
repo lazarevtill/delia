@@ -4,24 +4,13 @@
 import DeliaCore
 import Foundation
 
-/// R1, R2: whether `settings.json` in `root` turns the server on, read as the app's settings read it: on with no file, or
-/// in an object of version 1 without `mcpServer`, the app's default (owner, 2026-11-19); otherwise `mcpServer` itself. A
-/// file that cannot be read, or one of another shape or value, reads as off, and stays as it is.
+/// R2: whether `settings.json` in `root` turns the server on: an object of version 1 whose `mcpServer` is true, read as the
+/// app's settings read it. No file, a file that cannot be read or one of another shape reads as off, and stays as it is.
 public func mcpServerOn(root: URL) -> Bool {
-    struct Switch: Decodable {
-        let on: Bool
-        enum Key: CodingKey { case version, mcpServer }
-        init(from decoder: any Decoder) throws {
-            let c = try decoder.container(keyedBy: Key.self)
-            let saved = c.contains(.mcpServer) ? try c.decode(Bool.self, forKey: .mcpServer) : true
-            on = try c.decode(Int.self, forKey: .version) == 1 && saved
-        }
-    }
-    let data: Data
-    do { data = try Data(contentsOf: root.appending(path: "settings.json")) } catch {
-        return (error as? CocoaError)?.code == .fileReadNoSuchFile
-    }
-    return (try? JSONDecoder().decode(Switch.self, from: data))?.on ?? false
+    struct Switch: Decodable { let version: Int, mcpServer: Bool }
+    guard let data = try? Data(contentsOf: root.appending(path: "settings.json")),
+          let file = try? JSONDecoder().decode(Switch.self, from: data) else { return false }
+    return file.version == 1 && file.mcpServer
 }
 
 /// R2, R7: the data folder at `root` read only, nil for none, which reads as the switch off. It never creates the folder,

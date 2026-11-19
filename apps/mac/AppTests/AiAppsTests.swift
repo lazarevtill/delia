@@ -204,6 +204,27 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     #expect(refused.copied.isEmpty && refused.apps.notSaved && refused.apps.outcomes.isEmpty)
 }
 
+// A settings file that cannot be read keeps AI apps off, as the helper reads it; Connect and Copy, whose save is refused,
+// run, open and copy nothing, and say it was not saved.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func anUnreadableSettingsFileConnectsNothing() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "delia-ai-apps-" + UUID().uuidString, directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let data = try DataDir.at(root.appending(path: "data")), file = data.root.appending(path: "settings.json")
+    try Data(#"{"version": 1, "launchAtLoginRegistered": false, "mcpServer": true}"#.utf8).write(to: file)
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
+    let settings = AppSettings(dir: data)
+    let apps = AiApps(settings: settings, config: try aiAppsConfig(), work: SettingsWork(), launch: [], helperReads: { mcpServerOn(root: data.root) })
+    let calls = Shared(0)
+    apps.home = root; apps.accountShell = { nil }; apps.isProgram = { $0.lastPathComponent == "claude" }
+    apps.run = { _, _, _, _, _, _ in calls.value += 1; return .ended(0) }
+    apps.open = { _ in calls.value += 1; return true }; apps.copy = { _ in calls.value += 1 }
+    #expect(!settings.writable && !settings.value.mcpServer && !apps.on)
+    await apps.connect("claude-code").value; await apps.connect("cursor").value; await apps.copySetup("claude-desktop").value
+    #expect(calls.value == 0 && apps.notSaved && !apps.on && apps.outcomes.isEmpty)
+}
+
 // The helper's path, with a space, a quote and Cyrillic in it, is one argument; both run in the home folder given, which
 // is also their `HOME`.
 // spec: mcp R1

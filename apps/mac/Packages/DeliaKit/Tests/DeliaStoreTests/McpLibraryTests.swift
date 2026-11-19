@@ -187,8 +187,8 @@ private func call(_ server: inout McpServer, _ tool: String) throws -> (String, 
     let (root, done) = try temporaryFolder(); defer { done() }
     let config = try config(), absent = root.appending(path: "absent", directoryHint: .isDirectory)
     var server = McpServer(config: config, library: ReadOnlyLibrary(root: absent, headerLimit: try headerLimit()), version: "1", labels: english)
-    let (none, refused) = try call(&server, #""name":"list_calls""#)
-    #expect(!refused && none == #"{"calls":[]}"#, "no settings file reads as on, as the app's default, with no calls")
+    let (off, refused) = try call(&server, #""name":"list_calls""#)
+    #expect(refused && off == config.messages.off, "no settings file reads as off")
     #expect(!FileManager.default.fileExists(atPath: absent.path), "nothing is created")
     // A data folder without a notes folder holds no calls, and none is made.
     try setSwitch(root, true)
@@ -302,11 +302,11 @@ private func readyCall(_ id: String, _ text: String, startMs: Int64) -> StoredNo
 // spec: mcp R2
 @Test func aSettingsFileOfAnotherVersionOrShapeReadsAsOff() throws {
     let (root, done) = try temporaryFolder(); defer { done() }
-    #expect(mcpServerOn(root: root), "no settings file: on, as the app's default")
+    #expect(!mcpServerOn(root: root), "no settings file")
     let file = root.appending(path: "settings.json")
     for (text, on) in [("{\"version\": 1, \"mcpServer\": true, \"welcomed\": true}", true), ("{\"version\": 1, \"mcpServer\": false}", false),
-                       ("{\"version\": 1}", true), ("{\"version\": 2, \"mcpServer\": true}", false),
-                       ("{\"version\": 1, \"mcpServer\": \"true\"}", false), ("{\"version\": 1, \"mcpServer\": 1}", false), ("{\"version\": 1, \"mcpServer\": null}", false),
+                       ("{\"version\": 1}", false), ("{\"version\": 2, \"mcpServer\": true}", false),
+                       ("{\"version\": 1, \"mcpServer\": \"true\"}", false), ("{\"version\": 1, \"mcpServer\": 1}", false),
                        ("{\"version\": true, \"mcpServer\": true}", false), ("not json", false),
                        ("[{\"version\": 1, \"mcpServer\": true}]", false)] {
         try Data(text.utf8).write(to: file)

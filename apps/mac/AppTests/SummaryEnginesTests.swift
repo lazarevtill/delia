@@ -188,7 +188,7 @@ private final class Keychains: Sendable {
 // spec: summary R13 recording R28: Check saves the address and AI shown as a settings change Quit waits for, and Quit does not
 // wait for the request after it
 @MainActor @Test(.timeLimit(.minutes(1))) func quitWaitsForChecksSaveButNotItsRequest() async throws {
-    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let dir = try launchedBefore(tempDir()); defer { try? FileManager.default.removeItem(at: dir.root) }
     let holding = Shared(false), held = Shared(false), release = DispatchSemaphore(value: 0)
     // The settings file's write is held on its worker, as a slow disk would hold it.
     let runtime = try AppRuntime(dir: dir, reconcileModels: false, settingsWrite: { data, url in
