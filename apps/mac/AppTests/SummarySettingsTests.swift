@@ -97,7 +97,7 @@ import Testing
         #expect(field(window, S.summaryBaseUrlMac()) == nil, "Advanced starts closed")
         #expect(runtime.opened.isEmpty)
         #expect(pressAccessibilityElement(window, label: S.summaryKeyGetMac()))
-        #expect(runtime.opened.map(\.absoluteString) == ["https://platform.openai.com/api-keys"])
+        try await waitUntil { runtime.opened.map(\.absoluteString) == ["https://platform.openai.com/api-keys"] }
         #expect(typeIntoField(window, label: S.summaryKey(), "sk-typed"))
         try await idle(runtime)
         #expect(pressAccessibilityElement(window, label: S.summarySave()))
@@ -133,7 +133,7 @@ import Testing
         try await waitUntil { shows(window, S.summaryAppleOffSettingsMac()) }
         #expect(!shows(window, S.summaryAppleStays()) && !shows(window, S.summaryCheckMac()))
         #expect(pressAccessibilityElement(window, label: S.summaryAppleOpenSettings()))
-        #expect(runtime.opened.map(\.absoluteString) == [engines.appleSettingsURL])
+        try await waitUntil { runtime.opened.map(\.absoluteString) == [engines.appleSettingsURL] }
         model.set(.downloading)
         try await waitUntil { shows(window, S.summaryAppleDownloadingSettingsMac()) }
         #expect(!shows(window, S.summaryAppleOpenSettings()) && !shows(window, S.summaryCheckMac()))

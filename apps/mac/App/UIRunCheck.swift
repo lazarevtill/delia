@@ -418,8 +418,8 @@ struct UICheckConfig: Decodable {
         var opened: [URL] = []
         runtime.noteSummary.openLink = { opened.append($0) }
         try require(pressAccessibilityElement(settings, label: S.summaryKeyGetMac(), after: summaries), "summaries-get-key")
+        try await until("summaries-key-page") { opened.map(\.absoluteString) == [engines.keyPages["anthropic"]] } // the press's action can come a turn later
         runtime.noteSummary.openLink = { _ in }
-        try require(opened.map(\.absoluteString) == [engines.keyPages["anthropic"]], "summaries-key-page")
         try require(pressAccessibilityElement(settings, label: S.summaryAdvancedMac(), after: summaries), "summaries-advanced")
         try await until("summaries-advanced-open") { shows([S.summaryEndpoint(engines.chosen.endpoint)]) }
         let fields = [("AXTextField", S.summaryBaseUrlMac()), ("AXTextField", S.summaryModelMac()), ("AXTextField", S.summaryKey())]
