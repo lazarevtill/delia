@@ -455,33 +455,33 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     #expect(bench.runs("claude.log").count == 4)
 }
 
-// A check launch's Settings runs no program or shell, opens no link, reveals nothing and leaves the pasteboard alone; the
-// config is made safe too, so a fault could reach nothing real.
+// A check launch's Settings runs no program or shell, opens no link, reveals nothing, chooses nothing and leaves the
+// pasteboard alone: stand-ins that record each of those steps, and that find every app, are in place before the check
+// launch holds them, so a step the hold misses is recorded, and nothing real could be reached either way.
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func aCheckLaunchRunsOpensAndCopiesNothing() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: "delia-ai-apps-" + UUID().uuidString, directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: root) }
-    let bin = root.appending(path: "bin"), ran = root.appending(path: "ran").path
-    try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
-    for name in ["claude", "codex"] {
-        try Data("#!/bin/sh\ntouch '\(ran)'\n".utf8).write(to: bin.appending(path: name))
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appending(path: name).path)
-    }
-    var config = try aiAppsConfig()
-    config.folders = [bin.path]; config.shells = []
-    config.clients = config.clients.map { var row = $0; row.link = row.link.map { _ in "x-delia-check-nothing:{0}" }; return row }
     let settings = AppSettings(dir: try DataDir.at(root.appending(path: "data")))
-    let apps = AiApps(settings: settings, config: config, launch: ["Delia", "-DeliaCheckData", root.path], helperReads: { settings.value.mcpServer })
-    let pasteboard = NSPasteboard.general.changeCount
+    let calls = Shared<[String]>([])
+    let apps = AiApps(settings: settings, config: try aiAppsConfig(), launch: ["Delia", "-DeliaCheckData", root.path], helperReads: { settings.value.mcpServer },
+                      outside: { apps in
+        apps.home = root; apps.accountShell = { nil }
+        apps.isProgram = { _ in true }; apps.appURL = { _ in URL(filePath: "/Applications/Stand-in.app") }
+        apps.run = { _, _, _, _, _ in calls.value.append("run"); return .ended(0) }
+        apps.open = { _ in calls.value.append("open"); return true }
+        apps.reveal = { _ in calls.value.append("reveal") }
+        apps.copy = { _ in calls.value.append("copy") }
+        apps.choose = { _ in calls.value.append("choose"); return URL(filePath: "/usr/bin/true") }
+    })
     apps.refresh()
-    #expect(apps.found.isEmpty && !apps.mustMove && apps.rows.map(\.id) == config.clients.map(\.id))
-    for row in config.clients {
+    #expect(apps.found.isEmpty && !apps.mustMove && apps.rows.map(\.id) == apps.config.clients.map(\.id))
+    for row in apps.config.clients {
         await apps.connect(row.id); await apps.chooseProgram(row.id); await apps.copySetup(row.id)
     }
-    try #require(!FileManager.default.fileExists(atPath: ran) && NSPasteboard.general.changeCount == pasteboard)
-    #expect(apps.outcomes == ["claude-code": .copied, "codex": .copied, "claude-desktop": .copied, "cursor": .copied, "vscode": .copied])
-    #expect(apps.on) // the switch is Delia's own file, in the check's own folder
     apps.revealApp()
+    #expect(calls.value.isEmpty, "\(calls.value)")
+    #expect(apps.on) // the switch is Delia's own file, in the check's own folder
 }
 
 // A Delia opened from a disk image, or from where macOS moved it, offers no Connect and no Copy; Show Delia in Finder

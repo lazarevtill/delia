@@ -152,11 +152,14 @@ func aiAppName(_ id: String) -> String {
     @ObservationIgnored private var chosen: [String: URL] = [:]
     @ObservationIgnored private var shellPath: String?
 
-    /// `launch` is the launch's arguments: a check launch holds every outside step.
-    init(settings: AppSettings, config: AiAppsConfig, launch: [String], helperReads: @escaping @MainActor () -> Bool) {
+    /// `launch` is the launch's arguments: a check launch holds every outside step, also those `outside` sets first, as a
+    /// test's own stand-ins.
+    init(settings: AppSettings, config: AiAppsConfig, launch: [String], helperReads: @escaping @MainActor () -> Bool,
+         outside: (AiApps) -> Void = { _ in }) {
         self.settings = settings; self.config = config; self.helperReads = helperReads
         helper = helperURL(.main, config); rows = config.clients
         run = { [groups] in await runProgram($0, $1, path: $2, folder: $3, seconds: $4, groups: groups) }
+        outside(self)
         if isCheckLaunch(launch) { hold() }
     }
     /// Every outside step does nothing: no program or shell runs, no link opens, nothing is revealed, copied or chosen;
