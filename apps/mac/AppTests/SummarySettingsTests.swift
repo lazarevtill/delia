@@ -35,6 +35,11 @@ import Testing
 /// opens a menu, as menu tracking is modal and takes the keyboard and the pointer.
 @MainActor private func pick(_ runtime: AppRuntime, _ id: String) { SummariesSection(runtime: runtime, drafts: shownDrafts).engineChoice.wrappedValue = id }
 @MainActor private func shows(_ window: NSWindow, _ text: String) -> Bool { UIRunCheckRules.shows(accessibilityNodes(window), text) }
+/// The value of the button labelled `label`, nil when there is none: Advanced's and the folded message's say whether they
+/// are open.
+@MainActor private func button(_ window: NSWindow, _ label: String) -> String? {
+    accessibilityNodes(window).first { $0.role == "AXButton" && $0.label == label }?.value
+}
 /// The value of the text field labelled `label`, nil when there is none.
 @MainActor private func field(_ window: NSWindow, _ label: String) -> String? {
     accessibilityNodes(window).first { $0.role == "AXTextField" && $0.label == label }?.value
@@ -52,8 +57,10 @@ import Testing
         pick(runtime, "openai")
         try await waitUntil { engines.chosen.id == "openai" && shows(window, S.summaryAdvancedMac()) }
         try await idle(runtime)
+        #expect(button(window, S.summaryAdvancedMac()) == S.settingsCollapsedMac(), "VoiceOver hears that it is closed")
         #expect(pressAccessibilityElement(window, label: S.summaryAdvancedMac()))
         try await waitUntil { shows(window, S.summaryEndpoint("https://api.openai.com/v1/chat/completions")) }
+        #expect(button(window, S.summaryAdvancedMac()) == S.settingsExpandedMac())
         #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "https://gateway.example.com/v1"))
         try await waitUntil { shows(window, S.summaryEndpoint("https://gateway.example.com/v1/chat/completions")) }
         #expect(runtime.appSettings.value.summaryEngines["openai"] == nil, "nothing is saved until a click")
@@ -73,7 +80,7 @@ import Testing
         #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "https://gateway.example.com/v1"))
         try await waitUntil { shows(window, S.summaryKeySavedMac()) }
         try await idle(runtime)
-        #expect(pressAccessibilityElement(window, label: S.summaryCheckMac()))
+        #expect(pressAccessibilityElement(window, label: S.summaryCheckNamedMac(S.summaryEngineOpenai())))
         try await waitUntil { engines.answer == "OK" && shows(window, S.summaryCheckOkMac(S.summaryEngineOpenai())) }
         #expect(!shows(window, "OK."), "never the AI's own word")
         try await idle(runtime)
@@ -85,7 +92,8 @@ import Testing
 
     // spec: summary R12 R16: for ChatGPT, what it gets names it, the key has its hint and Get a key, which opens its key page
     // only on its click, and the address and AI wait under Advanced, closed, which a problem with them opens; for a server
-    // the user runs Advanced is open, what it gets names its host, and Save saves the AI typed with no key
+    // the user runs on this Mac Advanced is open, what it gets names "the AI server on this Mac", and Save saves the AI typed
+    // with no key; Test with no key says to paste it above
     @Test(.timeLimit(.minutes(1))) func claudeAndChatGPTKeepTheAddressUnderAdvanced() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let engine = FakeEngine { _ in (404, "no such model") }, runtime = try summaryRuntime(dir, engine: engine), engines = runtime.engines
@@ -98,18 +106,23 @@ import Testing
         #expect(runtime.opened.isEmpty)
         #expect(pressAccessibilityElement(window, label: S.summaryKeyGetMac()))
         try await waitUntil { runtime.opened.map(\.absoluteString) == ["https://platform.openai.com/api-keys"] }
+        // Test with no key: paste it above, never "add it in Settings", said in Settings itself.
+        #expect(pressAccessibilityElement(window, label: S.summaryCheckNamedMac(S.summaryEngineOpenai())))
+        try await waitUntil { engines.message == S.summaryErrorNoKeySettingsMac(S.summaryEngineOpenai()) && shows(window, engines.message) }
+        try await idle(runtime)
         #expect(typeIntoField(window, label: S.summaryKey(), "sk-typed"))
         try await idle(runtime)
         #expect(pressAccessibilityElement(window, label: S.summarySave()))
         try await waitUntil { shows(window, S.summaryKeySavedMac()) }
         try await idle(runtime)
         #expect(field(window, S.summaryBaseUrlMac()) == nil)
-        #expect(pressAccessibilityElement(window, label: S.summaryCheckMac()))
+        #expect(pressAccessibilityElement(window, label: S.summaryCheckNamedMac(S.summaryEngineOpenai())))
         try await waitUntil { engines.problem == .engine(.notFound, detail: "no such model") && field(window, S.summaryBaseUrlMac()) == "https://api.openai.com/v1" }
         pick(runtime, "ollama")
         try await waitUntil { engines.chosen.id == "ollama" && field(window, S.summaryBaseUrlMac()) == "http://localhost:11434/v1" }
         try await idle(runtime)
-        #expect(shows(window, S.summarySettingsDetailNamedMac("localhost")) && !shows(window, S.summaryKeyGetMac()))
+        #expect(shows(window, S.summarySettingsDetailThisMacMac()) && !shows(window, S.summarySettingsDetailNamedMac("localhost")), "this Mac, not its host")
+        #expect(!shows(window, S.summaryKeyGetMac()))
         #expect(typeIntoField(window, label: S.summaryModelMac(), "llama3"))
         try await idle(runtime)
         #expect(pressAccessibilityElement(window, label: S.summarySave()))
@@ -131,35 +144,44 @@ import Testing
         let runtime = try summaryRuntime(dir, model: model, engine: engine), engines = runtime.engines
         let window = try await showSettings(runtime); defer { window.close() }
         try await waitUntil { shows(window, S.summaryAppleOffSettingsMac()) }
-        #expect(!shows(window, S.summaryAppleStays()) && !shows(window, S.summaryCheckMac()))
+        let apple = S.summaryCheckNamedMac(S.summaryEngineApple())
+        #expect(!shows(window, S.summaryAppleStays()) && button(window, apple) == nil)
         #expect(pressAccessibilityElement(window, label: S.summaryAppleOpenSettings()))
         try await waitUntil { runtime.opened.map(\.absoluteString) == [engines.appleSettingsURL] }
         model.set(.downloading)
         try await waitUntil { shows(window, S.summaryAppleDownloadingSettingsMac()) }
-        #expect(!shows(window, S.summaryAppleOpenSettings()) && !shows(window, S.summaryCheckMac()))
+        #expect(!shows(window, S.summaryAppleOpenSettings()) && button(window, apple) == nil)
         model.set(.unsupportedMac)
-        try await waitUntil { shows(window, S.summaryAppleUnsupportedSettingsMac()) && !shows(window, S.summaryCheckMac()) }
+        try await waitUntil { shows(window, S.summaryAppleUnsupportedSettingsMac()) && button(window, apple) == nil }
         model.set(.ready)
-        try await waitUntil { shows(window, S.summaryAppleStays()) && shows(window, S.summaryCheckMac()) }
+        try await waitUntil { shows(window, S.summaryAppleStays()) && button(window, apple) != nil }
         #expect(!shows(window, S.summaryCheckSendsMac()), "nothing is sent")
-        #expect(pressAccessibilityElement(window, label: S.summaryCheckMac()))
+        #expect(button(window, S.summaryCheckMac()) == nil, "VoiceOver hears what Test tests")
+        #expect(pressAccessibilityElement(window, label: apple))
         try await waitUntil { shows(window, S.summaryCheckOkMac(S.summaryEngineApple())) }
         await engines.choose("ollama")
         try await waitUntil { engines.chosen.id == "ollama" && shows(window, S.summaryCheckSendsMac()) }
         try await idle(runtime)
+        let ollama = S.summaryCheckNamedMac(S.summaryEngineOllama())
         engine.hold()
-        #expect(pressAccessibilityElement(window, label: S.summaryCheckMac()))
+        #expect(pressAccessibilityElement(window, label: ollama))
         try await waitUntil { shows(window, S.summaryCheckingMac()) }
         engine.release()
         try await waitUntil { shows(window, S.summaryCheckOkMac(S.summaryEngineOllama())) && !shows(window, S.summaryCheckingMac()) }
         refuse.value = true
         try await idle(runtime)
-        #expect(pressAccessibilityElement(window, label: S.summaryCheckMac()))
+        #expect(pressAccessibilityElement(window, label: ollama))
         try await waitUntil { engines.detail == "invalid key" && shows(window, S.summaryCheckDetailMac()) }
         #expect(shows(window, S.summaryErrorUnauthorizedMac(S.summaryEngineOllama())), "what to do, naming who refused")
         #expect(!shows(window, "invalid key") && !shows(window, S.summaryCheckOkMac(S.summaryEngineOllama())), "folded")
+        #expect(button(window, S.summaryCheckDetailMac()) == S.settingsCollapsedMac())
         #expect(pressAccessibilityElement(window, label: S.summaryCheckDetailMac()))
-        try await waitUntil { shows(window, "invalid key") }
+        try await waitUntil { shows(window, "invalid key") && button(window, S.summaryCheckDetailMac()) == S.settingsExpandedMac() }
+        // A server on this Mac that does not answer: check that it runs, never the internet.
+        engines.send = { _, _, _, _, _ in .failure(.network) }
+        try await idle(runtime)
+        #expect(pressAccessibilityElement(window, label: ollama))
+        try await waitUntil { engines.message == S.summaryErrorNetworkThisMacMac() && shows(window, engines.message) }
     }
 
     // spec: summary R16: a switch of engine that cannot be saved keeps the address typed, so it can be corrected, and empties the
@@ -214,13 +236,34 @@ import Testing
         try await idle(runtime)
         engine.hold()
         #expect(!quitMustWait(runtime))
-        #expect(pressAccessibilityElement(window, label: S.summaryCheckMac()))
+        #expect(pressAccessibilityElement(window, label: S.summaryCheckNamedMac(S.summaryEngineOllama())))
         #expect(quitMustWait(runtime), "from the click, before the main actor yields")
         try await waitUntil { engine.sent.count == 1 }
         #expect(!quitMustWait(runtime), "the engine's answer is no settings change")
         #expect(runtime.appSettings.value.summaryEngines["ollama"]?.model == "llama3")
         engine.release()
         try await waitUntil { engines.answer == "OK" }
+    }
+
+    // spec: summary R13 webhook R3 setup R14: in the whole Settings, VoiceOver hears each Test by what it tests, and
+    // Troubleshooting opens through an accessibility press, as VoiceOver's; nothing is pressed but through accessibility
+    @Test(.timeLimit(.minutes(1))) func settingsNamesEachTestAndTroubleshootingOpensByAPress() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false)
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        // Tall enough for every section's rows to be built.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 4000), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: SettingsPage(runtime: runtime))
+        window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless() // off screen; no input
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        try await waitUntil { shows(window, S.settingsTroubleshooting()) && button(window, S.summaryCheckNamedMac(S.summaryEngineApple())) != nil }
+        #expect(button(window, S.settingsWebhookTestNamedMac()) != nil && button(window, S.summaryCheckMac()) == nil)
+        #expect(!shows(window, S.setupStepOsVersion()), "closed")
+        #expect(pressAccessibilityElement(window, label: S.settingsTroubleshooting()))
+        try await waitUntil { shows(window, S.setupStepOsVersion()) }
+        #expect(button(window, S.settingsTroubleshooting()) == S.settingsExpandedMac())
     }
 
     // spec: summary R19 R20: Add template's fields and Save save what is typed; the default is chosen in its pop-up; Edit's Save

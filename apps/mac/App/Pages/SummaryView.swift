@@ -1,10 +1,11 @@
 // Spec: docs/specs/summary.md
 // Summary under My notes (R1, R14 to R18, R20 to R22): the template, Write summary or Write again, and, before any click, what
-// goes where: nothing for Apple Intelligence, else a service's name or a server's host; while the summary has a task ticked,
-// that Write again replaces it. While a run goes on, "Writing…" and Cancel; while it waits for Apple Intelligence, "Waiting
-// for Apple Intelligence…", Cancel and the card of its state. Why the last run wrote nothing is one card with one sentence
-// and at most one button. Then the summary, Write a task list and Write a follow-up email, each answer with Copy and its
-// tasks ticked on a click; the email also with Open in Mail. Nothing is written or sent without a click.
+// goes where: nothing for Apple Intelligence, else a service's name, the AI server on this Mac, or another server's host;
+// while the summary has a task ticked, that Write again replaces it. While a run goes on, "Writing…" and Cancel; while it
+// waits for Apple Intelligence, "Waiting for Apple Intelligence…", Cancel and the card of its state. Why the last run wrote
+// nothing is one card with one sentence and at most one button. Then the summary, Write a task list and Write an email after
+// the call, each answer with Copy and its tasks ticked on a click; the email also with Open in Mail. Nothing is written or
+// sent without a click.
 
 import AppKit
 import DeliaCore
@@ -109,8 +110,9 @@ struct SummaryView: View {
         Group {
             switch runtime.summaries.taken[id] {
             case .apple?: Text(S.summaryStaysMac())
-            case .server(let taken, _, _, _, let host, let needsKey, _)?: Text(S.summarySendsMac(needsKey ? engineName(taken) : host))
-            case nil: Text(engine.onDevice ? S.summaryStaysMac() : S.summarySendsMac(engineTarget(engine)))
+            case .server(let taken, _, _, _, let host, let needsKey, _)?:
+                Text(!needsKey && isLoopbackHost(host) ? S.summarySendsThisMacMac() : S.summarySendsMac(needsKey ? engineName(taken) : host))
+            case nil: Text(engine.onDevice ? S.summaryStaysMac() : engine.onThisMac ? S.summarySendsThisMacMac() : S.summarySendsMac(engineTarget(engine)))
             }
         }
         .font(.caption).foregroundStyle(.secondary)
@@ -122,7 +124,8 @@ struct SummaryView: View {
             // Ruling 9: the run waits for Apple Intelligence, with the card of its state now; Cancel is beside "Writing…".
             card(state == .off ? S.summaryAppleOff() : S.summaryAppleDownloading(), icon: "hourglass", button: state == .off ? appleButton : nil)
         } else if run == nil, let problem = runtime.summaries.problems[id] {
-            let words = problemCard(problem, writer: engineName(runtime.summaries.writers[id] ?? engine.id))
+            let writer = runtime.summaries.writers[id] ?? RunWriter(engine: engine.id, onThisMac: engine.onThisMac)
+            let words = problemCard(problem, writer: engineName(writer.engine), onThisMac: writer.onThisMac)
             card(words.text, icon: "exclamationmark.circle", button: words.button.map { button in
                 (button.label, { if button.fix == .appleSettings { appleButton.action() } else { openSettings() } })
             })
@@ -269,8 +272,8 @@ func shownTemplate(picked: PickedTemplate?, saved: Int64?, listed: [String], sta
 /// A problem's card: its one sentence, naming `writer`, who was asked, and its one button when it has a fix: Apple
 /// Intelligence's settings, another engine chosen in Settings when Apple Intelligence can't write it or the call is too long
 /// for the engine, else Settings.
-func problemCard(_ problem: SummaryProblem, writer: String) -> (text: String, button: (label: String, fix: SummaryFix)?) {
-    let words = problem.words(writer)
+func problemCard(_ problem: SummaryProblem, writer: String, onThisMac: Bool = false) -> (text: String, button: (label: String, fix: SummaryFix)?) {
+    let words = problem.words(writer, onThisMac: onThisMac)
     guard let fix = words.fix else { return (words.text, nil) }
     switch (fix, problem) {
     case (.appleSettings, _): return (words.text, (S.summaryAppleOpenSettings(), fix))

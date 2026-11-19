@@ -72,6 +72,7 @@ struct SummariesSection: View {
                         Task { await test.value; testing = false }
                     }
                     .disabled(engines.busy)
+                    .accessibilityLabel(S.summaryCheckNamedMac(engineName(chosen.id))) // Webhook has a Test of its own
                     if testing {
                         ProgressView().controlSize(.small).accessibilityHidden(true)
                         Text(S.summaryCheckingMac())
@@ -82,7 +83,7 @@ struct SummariesSection: View {
             if engines.answer != nil { Text(S.summaryCheckOkMac(engineName(chosen.id))) } // never the AI's own word
             if !engines.message.isEmpty { Text(engines.message).fixedSize(horizontal: false, vertical: true) }
             if let detail = engines.detail {
-                unfold(S.summaryCheckDetailMac(), open: saidOpen) { saidOpen.toggle() }
+                Unfold(title: S.summaryCheckDetailMac(), open: saidOpen) { saidOpen.toggle() }
                 if saidOpen {
                     Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("external.check-detail")
@@ -111,9 +112,10 @@ struct SummariesSection: View {
         let engines = runtime.engines, shown = fields(engine), preview = engines.view(engine.id, base: shown.base, model: shown.model)
         let typed = whiteSpaceTrimmed(drafts.keys[engine.id] ?? "")
         Group {
-            Text(S.summarySettingsDetailNamedMac(engineTarget(preview))).fixedSize(horizontal: false, vertical: true)
+            Text(preview.onThisMac ? S.summarySettingsDetailThisMacMac() : S.summarySettingsDetailNamedMac(engineTarget(preview)))
+                .fixedSize(horizontal: false, vertical: true)
             let open = advanced ?? engine.ownServer
-            unfold(S.summaryAdvancedMac(), open: open) { advanced = !open }
+            Unfold(title: S.summaryAdvancedMac(), open: open) { advanced = !open }
             if open {
                 TextField(S.summaryBaseUrlMac(), text: Binding(get: { fields(engine).base }, set: { drafts.typed = (engine.id, $0, fields(engine).model) }))
                     .textFieldStyle(.roundedBorder).accessibilityIdentifier("external.address")
@@ -164,14 +166,6 @@ struct SummariesSection: View {
             }
         }
         .disabled(engines.busy)
-    }
-    /// A title that shows or hides what is under it: a button of its own, not a form's disclosure group, whose triangle an
-    /// accessibility press, as VoiceOver's, does not open.
-    private func unfold(_ title: String, open: Bool, _ toggle: @escaping () -> Void) -> some View {
-        Button(action: toggle) {
-            Label { Text(title) } icon: { Image(systemName: "chevron.right").rotationEffect(.degrees(open ? 90 : 0)).accessibilityHidden(true) }
-        }
-        .buttonStyle(.borderless)
     }
     /// The address and AI the page shows for `engine`: as typed for it, else as saved.
     private func fields(_ engine: EngineView) -> (base: String, model: String) {

@@ -1241,6 +1241,14 @@
         "mac"
       ]
     },
+    "summary.error.network-this-mac-mac": {
+      "en": "Delia couldn't reach the AI server on this Mac, so check that it's running.",
+      "ru": "Delia не удалось связаться с сервером ИИ на этом Mac, поэтому проверьте, что он запущен.",
+      "es": "Delia no pudo conectar con el servidor de IA de este Mac, así que comprueba que esté en marcha.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.error.no-key": {
       "en": "This engine needs a key. Add it in Settings.",
       "ru": "Этому сервису нужен ключ. Добавьте его в настройках.",
@@ -2628,6 +2636,14 @@
         "mac"
       ]
     },
+    "summary.settings.detail-this-mac-mac": {
+      "en": "Delia sends a note's title, your notes and its transcript to the AI server on this Mac only when you click Write summary.",
+      "ru": "Delia отправляет заголовок заметки, ваши заметки и расшифровку на сервер ИИ на этом Mac, только когда вы нажимаете «Написать итоги».",
+      "es": "Delia envía el título de una nota, tus notas y su transcripción al servidor de IA de este Mac solo cuando haces clic en Escribir resumen.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.settings.detail": {
       "en": "Delia sends a note's title, people, agenda, your notes and its transcript only to the engine you choose, and only when you click.",
       "ru": "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку только выбранному сервису и только по нажатию.",
@@ -2878,6 +2894,14 @@
         "mac"
       ]
     },
+    "summary.check-named-mac": {
+      "en": "Test {0}",
+      "ru": "Проверить работу {0}",
+      "es": "Probar {0}",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.checking-mac": {
       "en": "Testing…",
       "ru": "Проверяю…",
@@ -2997,6 +3021,14 @@
       "en": "Sends the title, your notes and the transcript to {0}.",
       "ru": "Отправит заголовок, ваши заметки и расшифровку на {0}.",
       "es": "Envía el título, tus notas y la transcripción a {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.sends-this-mac-mac": {
+      "en": "Sends the title, your notes and the transcript to the AI server on this Mac.",
+      "ru": "Отправит заголовок, ваши заметки и расшифровку на сервер ИИ на этом Mac.",
+      "es": "Envía el título, tus notas y la transcripción al servidor de IA de este Mac.",
       "platforms": [
         "mac"
       ]
@@ -4337,6 +4369,30 @@
         "mac"
       ]
     },
+    "settings.webhook.test-named-mac": {
+      "en": "Test the webhook",
+      "ru": "Проверить вебхук",
+      "es": "Probar el webhook",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.expanded-mac": {
+      "en": "Expanded",
+      "ru": "Развёрнуто",
+      "es": "Expandido",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.collapsed-mac": {
+      "en": "Collapsed",
+      "ru": "Свёрнуто",
+      "es": "Contraído",
+      "platforms": [
+        "mac"
+      ]
+    },
     "settings.webhook.tested": {
       "en": "The webhook took the test.",
       "ru": "Вебхук принял проверку.",
@@ -5073,6 +5129,14 @@
       "en": "{0} needs a key, which you add in Settings.",
       "ru": "Для {0} нужен ключ, его можно добавить в настройках.",
       "es": "{0} necesita una clave, que puedes agregar en Configuración.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.no-key-settings-mac": {
+      "en": "{0} needs a key, so paste it above and save.",
+      "ru": "Для {0} нужен ключ, поэтому вставьте его выше и сохраните.",
+      "es": "{0} necesita una clave, así que pégala arriba y guárdala.",
       "platforms": [
         "mac"
       ]

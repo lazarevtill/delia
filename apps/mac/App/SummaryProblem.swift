@@ -38,13 +38,14 @@ enum SummaryProblem: Error, Equatable {
         }
     }
 
-    /// One sentence, and the one way to fix it when there is one; `writer` is the name of who was asked, as the user chose it.
-    func words(_ writer: String) -> (text: String, fix: SummaryFix?) {
+    /// One sentence, and the one way to fix it when there is one; `writer` is the name of who was asked, as the user chose it,
+    /// `onThisMac` whether it is a server the user runs on this Mac, which no internet connection reaches.
+    func words(_ writer: String, onThisMac: Bool = false) -> (text: String, fix: SummaryFix?) {
         switch self {
+        case .engine(.network, _), .send(.network): (onThisMac ? S.summaryErrorNetworkThisMacMac() : S.summaryErrorNetworkMac(writer), .settings)
         case .engine(let failure, _): (engineText(failure, writer), .settings)
         case .send(.timeout): (S.summaryErrorTimeoutMac(writer), nil)
         case .send(.tooLarge): (S.summaryErrorTooLargeMac(writer), nil)
-        case .send(.network): (S.summaryErrorNetworkMac(writer), .settings)
         case .model(.off): (S.summaryAppleOff(), .appleSettings)
         case .model(.downloading): (S.summaryAppleDownloading(), nil)
         case .model(.unsupportedMac): (S.summaryAppleUnsupportedMac(), .settings)

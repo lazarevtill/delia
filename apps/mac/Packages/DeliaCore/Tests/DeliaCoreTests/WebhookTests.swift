@@ -72,3 +72,13 @@ private func load() throws -> [String: Any] {
         #expect(!isLocalHost(host), "\(host)")
     }
 }
+
+// spec: summary R12: this Mac alone, a server the user runs on it, is `localhost` or a loopback address, never the user's network
+@Test func onlyLocalhostAndALoopbackAreThisMac() {
+    for host in ["localhost", "LOCALHOST", "127.0.0.1", "127.1.2.3", "::1", "[::1]"] {
+        #expect(isLoopbackHost(host), "\(host)")
+    }
+    for host in ["10.1.2.3", "192.168.1.20", "169.254.1.1", "fd12:3456::1", "fe80::1", "example.com", "localhost.example.com", "::2"] {
+        #expect(!isLoopbackHost(host), "\(host)")
+    }
+}

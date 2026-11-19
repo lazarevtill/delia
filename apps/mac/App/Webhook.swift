@@ -251,6 +251,7 @@ struct WebhookSection: View {
             HStack {
                 // Test is not a setting: Quit does not wait for its answer.
                 Button(S.settingsWebhookTest()) { Task { await webhook.test() } }
+                    .accessibilityLabel(S.settingsWebhookTestNamedMac()) // Summaries has a Test of its own
                 Button(S.settingsWebhookRemove()) { runtime.settingsWork.run { await webhook.remove() } }.disabled(webhook.busy)
             }
             .disabled(webhook.host == nil)

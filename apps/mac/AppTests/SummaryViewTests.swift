@@ -125,14 +125,16 @@ extension FocusedPageTests {
     }
 
     // spec: summary R16: the line under Write summary says what goes where before any click: nothing for Apple Intelligence,
-    // a server's host, or a service's name
+    // a server on this Mac as such, another server by its host, or a service by its name
     @Test(.timeLimit(.minutes(1))) func theLineUnderWriteSaysWhatGoesWhere() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir), id = try await readySummaryNote(runtime)
         let window = try await page(runtime, id); defer { window.close() }
         try await waitUntil { shows(window, S.summaryStaysMac()) && shows(window, S.summaryWriteMac()) }
         #expect(await runtime.engines.choose("ollama"))
-        try await waitUntil { shows(window, S.summarySendsMac("localhost")) && !shows(window, S.summaryStaysMac()) }
+        try await waitUntil { shows(window, S.summarySendsThisMacMac()) && !shows(window, S.summaryStaysMac()) } // never "localhost"
+        #expect(await runtime.engines.save("ollama", base: "http://192.168.1.20:11434/v1", model: ""))
+        try await waitUntil { shows(window, S.summarySendsMac("192.168.1.20")) } // a server elsewhere on the network by its host
         #expect(await runtime.engines.choose("anthropic"))
         try await waitUntil { shows(window, S.summarySendsMac(S.summaryEngineAnthropic())) } // a service by the name the user chose
     }
@@ -192,6 +194,12 @@ extension FocusedPageTests {
         let long = problemCard(.model(.instructionsTooLong), writer: S.summaryEngineApple())
         #expect(long.text == S.summaryAppleTemplateLong() && long.button == nil, "the template picker is right above the card")
         #expect(problemCard(.running, writer: S.summaryEngineApple()).text == S.summaryErrorRunningMac())
+        // A server on this Mac that does not answer: check that it runs, never the internet; another, the connection.
+        for network in [SummaryProblem.send(.network), .engine(.network, detail: nil)] {
+            #expect(problemCard(network, writer: S.summaryEngineOllama(), onThisMac: true).text == S.summaryErrorNetworkThisMacMac())
+            #expect(problemCard(network, writer: S.summaryEngineOpenai()).text == S.summaryErrorNetworkMac(S.summaryEngineOpenai()))
+        }
+        #expect(problemCard(.noKey, writer: S.summaryEngineOpenai()).text == S.summaryErrorNoKeyMac(S.summaryEngineOpenai()), "the card keeps Open Settings")
         #expect(problemCard(.engine(.unauthorized, detail: "invalid key"), writer: S.summaryEngineAnthropic()).text
                 == S.summaryErrorUnauthorizedNoteMac(S.summaryEngineAnthropic()))
         // Drawn: the card of a Russian call, and no button but its own beside Write summary.
@@ -527,10 +535,10 @@ extension FocusedPageTests {
         let window = try await page(runtime, id); defer { window.close() }
         engine.hold()
         #expect(pressAccessibilityElement(window, label: S.summaryWriteMac()))
-        try await waitUntil { runtime.summaries.running[id] != nil && shows(window, S.summarySendsMac("localhost")) }
+        try await waitUntil { runtime.summaries.running[id] != nil && shows(window, S.summarySendsThisMacMac()) }
         #expect(await runtime.engines.choose("apple"))
         try await Task.sleep(for: .milliseconds(100))
-        #expect(shows(window, S.summarySendsMac("localhost")) && !shows(window, S.summaryStaysMac()), "the run's own engine")
+        #expect(shows(window, S.summarySendsThisMacMac()) && !shows(window, S.summaryStaysMac()), "the run's own engine")
         engine.release()
         try await waitUntil { runtime.summaries.running[id] == nil && shows(window, S.summaryStaysMac()) }
     }

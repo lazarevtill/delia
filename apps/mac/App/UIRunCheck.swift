@@ -381,7 +381,7 @@ struct UICheckConfig: Decodable {
             })
             return on
         }
-        /// Whether a node labelled `label` comes after the node labelled `after`: Webhook has a Test of its own above Summaries.
+        /// Whether a node labelled `label` comes after the node labelled `after`, in Summaries.
         func present(_ label: String, after: String) -> Bool {
             var found = false, past = false
             _ = accessibilityNodes(settings, stop: { node, _ in
@@ -392,18 +392,18 @@ struct UICheckConfig: Decodable {
         }
         try await until("summaries") {
             shows([S.summarySettingsHeadingMac(), S.summaryEngineMac(), S.summaryEngineApple(), S.summaryAppleStays(),
-                   S.summaryCheckMac(), S.summaryTemplatesHeading(), S.summaryTemplatesDefaultMac(), builtIn, S.summaryTemplatesAdd()])
+                   S.summaryCheckNamedMac(S.summaryEngineApple()), S.summaryTemplatesHeading(), S.summaryTemplatesDefaultMac(), builtIn, S.summaryTemplatesAdd()])
         }
         try require(all().contains { $0.role == "AXPopUpButton" && $0.label == S.summaryEngineMac() }, "summaries-picker-label")
         try require(!shows([S.summaryCheckSendsMac()]), "summaries-apple-sends-nothing")
-        try require(pressAccessibilityElement(settings, label: S.summaryCheckMac(), after: summaries), "summaries-check-apple")
+        try require(pressAccessibilityElement(settings, label: S.summaryCheckNamedMac(S.summaryEngineApple()), after: summaries), "summaries-check-apple")
         try await until("summaries-check-apple-answer") { engines.answer != nil && shows([S.summaryCheckOkMac(S.summaryEngineApple())]) }
         guard let model = engines.model as? FakeTextModel else { throw UICheckFailure.step("summaries-fake-model") }
         model.set(.off)
-        try await until("summaries-apple-off") { shows([S.summaryAppleOffSettingsMac(), S.summaryAppleOpenSettings()]) && !present(S.summaryCheckMac(), after: summaries) }
+        try await until("summaries-apple-off") { shows([S.summaryAppleOffSettingsMac(), S.summaryAppleOpenSettings()]) && !present(S.summaryCheckNamedMac(S.summaryEngineApple()), after: summaries) }
         try windowImage(settings).write(to: report.appending(path: "settings-apple-off.png"))
         model.set(.ready)
-        try await until("summaries-apple-ready") { !shows([S.summaryAppleOffSettingsMac()]) && present(S.summaryCheckMac(), after: summaries) }
+        try await until("summaries-apple-ready") { !shows([S.summaryAppleOffSettingsMac()]) && present(S.summaryCheckNamedMac(S.summaryEngineApple()), after: summaries) }
         // A stand-in engine answers Check in Claude's shape; nothing is sent.
         engines.send = { _, _, _, _, _ in .success((200, Data(#"{"content": [{"type": "text", "text": "OK"}], "stop_reason": "end_turn"}"#.utf8))) }
         runtime.settingsWork.run { await engines.choose("anthropic") }
@@ -423,7 +423,9 @@ struct UICheckConfig: Decodable {
         runtime.noteSummary.openLink = { _ in }
         try require(opened == [engines.keyPages["anthropic"]], "summaries-key-page")
         try require(pressAccessibilityElement(settings, label: S.summaryAdvancedMac(), after: summaries), "summaries-advanced")
-        try await until("summaries-advanced-open") { shows([S.summaryEndpoint(engines.chosen.endpoint)]) }
+        try await until("summaries-advanced-open") {
+            shows([S.summaryEndpoint(engines.chosen.endpoint)]) && all().contains { $0.label == S.summaryAdvancedMac() && $0.value == S.settingsExpandedMac() }
+        }
         let fields = [("AXTextField", S.summaryBaseUrlMac()), ("AXTextField", S.summaryModelMac()), ("AXTextField", S.summaryKey())]
         try require(fields.allSatisfy { role, label in all().contains { $0.role == role && $0.label == label } }, "summaries-field-labels")
         await frame(settings)
@@ -435,7 +437,7 @@ struct UICheckConfig: Decodable {
         }
         try require(!shows(["ui-check-key"]), "summaries-key-hidden")
         try require(shows([S.summaryCheckSendsMac()]), "summaries-check-sends")
-        try require(pressAccessibilityElement(settings, label: S.summaryCheckMac(), after: summaries), "summaries-check")
+        try require(pressAccessibilityElement(settings, label: S.summaryCheckNamedMac(claude), after: summaries), "summaries-check")
         try await until("summaries-check-answer") { engines.answer == "OK" && shows([S.summaryCheckOkMac(claude)]) }
         try accessibilityTree(settings).write(to: report.appending(path: "settings-summaries-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(settings).write(to: report.appending(path: "settings-summaries.png"))

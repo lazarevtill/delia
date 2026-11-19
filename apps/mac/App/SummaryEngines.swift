@@ -20,6 +20,8 @@ struct EngineView: Equatable {
     let needsKey, keySaved, onDevice: Bool
     /// An AI server the user runs: not Apple's model, and not a service a person signs up to, which needs a key.
     var ownServer: Bool { !onDevice && !needsKey }
+    /// One the user runs on this Mac, at `localhost` or a loopback address, which the pages name as such, never by its host.
+    var onThisMac: Bool { ownServer && host.map(isLoopbackHost) == true }
 }
 
 /// The engine a run takes at the click (ruling 11): Apple's model, or a server with its base taken again by R7.
@@ -40,7 +42,17 @@ enum EngineSnapshot: Sendable {
         case .server(_, _, _, _, _, _, let chars): chars
         }
     }
+    /// Who a run with it asks, as its problem names them.
+    var writer: RunWriter {
+        switch self {
+        case .apple: RunWriter(engine: SummaryEngines.apple, onThisMac: false)
+        case .server(let id, _, _, _, let host, let needsKey, _): RunWriter(engine: id, onThisMac: !needsKey && isLoopbackHost(host))
+        }
+    }
 }
+
+/// Who a run asked: the engine's id, and whether it is a server the user runs on this Mac.
+struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool }
 
 @MainActor @Observable final class SummaryEngines {
     nonisolated static let apple = "apple"
@@ -222,11 +234,16 @@ enum EngineSnapshot: Sendable {
         keyHosts[id] = host
     }
     private func clear() { message = ""; problem = nil; detail = nil; answer = nil }
-    /// A refusal of engine `id` in plain words, which name it; a key it did not accept is to be pasted again here. The
+    /// A refusal of engine `id` in plain words, which name it; a key it lacks or did not accept is to be pasted here. The
     /// engine's own message comes with it when it gave one; the log gets its code alone.
     private func failed(_ problem: SummaryProblem, _ id: String) {
         appLog.error("summary-check-failed \(problem.code, privacy: .public)")
-        message = if case .engine(.unauthorized, _) = problem { S.summaryErrorUnauthorizedMac(engineName(id)) } else { problem.words(engineName(id)).text }
+        let name = engineName(id)
+        message = switch problem {
+        case .engine(.unauthorized, _): S.summaryErrorUnauthorizedMac(name)
+        case .noKey: S.summaryErrorNoKeySettingsMac(name)
+        default: problem.words(name, onThisMac: view(id).onThisMac).text
+        }
         self.problem = problem
         if case .engine(_, let said) = problem { detail = said }
     }

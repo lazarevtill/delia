@@ -108,7 +108,8 @@ private struct Troubleshooting: View {
     var body: some View {
         let failed = setup.states.contains { if case .failed = $0.1 { true } else { false } }
         Section {
-            DisclosureGroup(S.settingsTroubleshooting(), isExpanded: $open) {
+            Unfold(title: S.settingsTroubleshooting(), open: open) { open.toggle() }
+            if open {
                 // Once the opened section is there to scroll to.
                 if failed { Text(S.settingsTroubleshootingFailed()).font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4).onAppear(perform: reveal) }
                 StepList(setup: setup)
@@ -116,6 +117,21 @@ private struct Troubleshooting: View {
         }
         .id(Self.id)
         .onChange(of: failed, initial: true) { if failed { open = true } }
+    }
+}
+
+/// A title in a form that shows or hides the rows under it: a button of its own, not a disclosure group, whose triangle an
+/// accessibility press, as VoiceOver's, does not open in a grouped form. VoiceOver hears whether it is open.
+struct Unfold: View {
+    let title: String
+    let open: Bool
+    let toggle: () -> Void
+    var body: some View {
+        Button(action: toggle) {
+            Label { Text(title) } icon: { Image(systemName: "chevron.right").rotationEffect(.degrees(open ? 90 : 0)).accessibilityHidden(true) }
+        }
+        .buttonStyle(.borderless)
+        .accessibilityValue(open ? S.settingsExpandedMac() : S.settingsCollapsedMac())
     }
 }
 

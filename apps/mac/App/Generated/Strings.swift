@@ -743,6 +743,13 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func summaryErrorNetworkThisMacMac() -> String {
+        let en = "Delia couldn't reach the AI server on this Mac, so check that it's running."
+        let ru = "Delia не удалось связаться с сервером ИИ на этом Mac, поэтому проверьте, что он запущен."
+        let es = "Delia no pudo conectar con el servidor de IA de este Mac, así que comprueba que esté en marcha."
+        return pick(en, ru, es)
+    }
+
     static func summaryErrorRunningMac() -> String {
         let en = "This note's summary is being written already, so wait for it or click Cancel."
         let ru = "Итоги этой заметки уже пишутся, поэтому подождите или нажмите «Отменить»."
@@ -1597,6 +1604,13 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func summarySettingsDetailThisMacMac() -> String {
+        let en = "Delia sends a note's title, your notes and its transcript to the AI server on this Mac only when you click Write summary."
+        let ru = "Delia отправляет заголовок заметки, ваши заметки и расшифровку на сервер ИИ на этом Mac, только когда вы нажимаете «Написать итоги»."
+        let es = "Delia envía el título de una nota, tus notas y su transcripción al servidor de IA de este Mac solo cuando haces clic en Escribir resumen."
+        return pick(en, ru, es)
+    }
+
     static func summaryEngineAnthropic() -> String {
         let en = "Claude (Anthropic)"
         let ru = "Claude (Anthropic)"
@@ -1737,6 +1751,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryCheckNamedMac(_ a0: String) -> String {
+        let en = "Test {0}"
+        let ru = "Проверить работу {0}"
+        let es = "Probar {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func summaryCheckingMac() -> String {
         let en = "Testing…"
         let ru = "Проверяю…"
@@ -1819,6 +1840,13 @@ enum S {
         let ru = "Отправит заголовок, ваши заметки и расшифровку на {0}."
         let es = "Envía el título, tus notas y la transcripción a {0}."
         return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summarySendsThisMacMac() -> String {
+        let en = "Sends the title, your notes and the transcript to the AI server on this Mac."
+        let ru = "Отправит заголовок, ваши заметки и расшифровку на сервер ИИ на этом Mac."
+        let es = "Envía el título, tus notas y la transcripción al servidor de IA de este Mac."
+        return pick(en, ru, es)
     }
 
     static func summaryStaysMac() -> String {
@@ -2402,6 +2430,27 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func settingsWebhookTestNamedMac() -> String {
+        let en = "Test the webhook"
+        let ru = "Проверить вебхук"
+        let es = "Probar el webhook"
+        return pick(en, ru, es)
+    }
+
+    static func settingsExpandedMac() -> String {
+        let en = "Expanded"
+        let ru = "Развёрнуто"
+        let es = "Expandido"
+        return pick(en, ru, es)
+    }
+
+    static func settingsCollapsedMac() -> String {
+        let en = "Collapsed"
+        let ru = "Свёрнуто"
+        let es = "Contraído"
+        return pick(en, ru, es)
+    }
+
     static func settingsWebhookTested() -> String {
         let en = "The webhook took the test."
         let ru = "Вебхук принял проверку."
@@ -2889,6 +2938,13 @@ enum S {
         let en = "{0} needs a key, which you add in Settings."
         let ru = "Для {0} нужен ключ, его можно добавить в настройках."
         let es = "{0} necesita una clave, que puedes agregar en Configuración."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryErrorNoKeySettingsMac(_ a0: String) -> String {
+        let en = "{0} needs a key, so paste it above and save."
+        let ru = "Для {0} нужен ключ, поэтому вставьте его выше и сохраните."
+        let es = "{0} necesita una clave, así que pégala arriba y guárdala."
         return fill(pick(en, ru, es), [a0])
     }
 
