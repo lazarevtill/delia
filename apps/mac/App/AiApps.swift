@@ -345,15 +345,27 @@ final class ProcessGroups: Sendable {
     func add(_ pid: pid_t) {
         if state.withLock({ $0.live.insert(pid); return $0.closed }) { end(pid) }
     }
-    /// Stops `pid`'s group with SIGKILL, then reaps `pid`; only the first call for it does anything.
+    /// Stops `pid`'s group with SIGKILL, sent under the lock Quit takes, so Quit never finds a group gone before its kill;
+    /// then reaps `pid`. Only the first call for it does anything.
     func end(_ pid: pid_t) {
-        guard state.withLock({ $0.live.remove(pid) != nil }) else { return }
-        _ = kill(-pid, SIGKILL)
-        var status: Int32 = 0
-        while waitpid(pid, &status, 0) == -1, errno == EINTR {}
+        let mine = state.withLock { groups in
+            guard groups.live.remove(pid) != nil else { return false }
+            _ = kill(-pid, SIGKILL); return true
+        }
+        if mine { reap(pid) }
     }
-    /// Quit: every live group is stopped and reaped, and any that starts later is stopped as it starts.
-    func endAll() { for pid in state.withLock({ $0.closed = true; return Array($0.live) }) { end(pid) } }
+    /// Quit: every live group gets SIGKILL and the registry closes, under one lock; then their leaders are reaped, and any
+    /// that starts later is stopped as it starts.
+    func endAll() {
+        let ending = state.withLock { groups in
+            groups.closed = true
+            for pid in groups.live { _ = kill(-pid, SIGKILL) }
+            defer { groups.live = [] }
+            return Array(groups.live)
+        }
+        ending.forEach(reap)
+    }
+    private func reap(_ pid: pid_t) { var status: Int32 = 0; while waitpid(pid, &status, 0) == -1, errno == EINTR {} }
 }
 
 /// The first of a program's end and its time limit.
