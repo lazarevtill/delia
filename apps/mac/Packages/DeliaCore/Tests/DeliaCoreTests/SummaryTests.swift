@@ -55,19 +55,22 @@ private struct RequestFixture: Decodable {
 }
 
 // spec: summary R3: the Mac's rounds over the parts' notes pack each note whole, a note longer than a part being a part of
-// its own, and name the title and the part in each request
+// its own, at most `maxNotes` notes a part, separated by blank lines, and name the title and the part in each request
 @Test func notesArePackedWholeForAnotherRound() throws {
     #expect(packed(["aaaa", "bb", "cc", "dddddddddd", "e"], maxChars: 7) == [["aaaa", "bb"], ["cc"], ["dddddddddd"], ["e"]])
     #expect(packed(["Привет", "мир"], maxChars: 10) == [["Привет", "мир"]], "Unicode characters, not bytes")
     #expect(packed([], maxChars: 10).isEmpty)
+    #expect(packed(["aa", "bb", "cc"], maxChars: 6, separatorChars: 2) == [["aa", "bb"], ["cc"]])
+    #expect(packed(["a", "b", "c", "d", "e"], maxChars: 100, maxUnits: 2) == [["a", "b"], ["c", "d"], ["e"]])
     var prompt = try shippedConfig().prompt
     prompt.partSystem = "Write notes on this part."
     let notes = [" Point one (0:05).\n", "Point two (1:10).", String(repeating: "x", count: 30)]
-    let requests = mergeRequests(title: "Plan", notes: notes, prompt: prompt, label: "Notes on the transcript, part {0} of {1}:",
-                                 maxRequestChars: 50, partShare: 0.8)
-    #expect(requests == [
+    let parts = mergeParts(notes: notes, maxRequestChars: 50, partShare: 0.8)
+    #expect(parts == [["Point one (0:05).", "Point two (1:10)."], [notes[2]]])
+    #expect(mergeParts(notes: notes, maxRequestChars: 50, partShare: 0.8, maxNotes: 1).count == 3)
+    #expect(mergeRequests(title: "Plan", parts: parts, prompt: prompt, label: "Notes on the transcript, part {0} of {1}:") == [
         EngineRequest(system: "Write notes on this part.",
-                      user: "Title: Plan\n\nNotes on the transcript, part 1 of 2:\nPoint one (0:05).\nPoint two (1:10)."),
+                      user: "Title: Plan\n\nNotes on the transcript, part 1 of 2:\nPoint one (0:05).\n\nPoint two (1:10)."),
         EngineRequest(system: "Write notes on this part.", user: "Title: Plan\n\nNotes on the transcript, part 2 of 2:\n" + notes[2]),
     ])
 }

@@ -78,25 +78,30 @@ public func summaryFinal(_ note: SummaryNote, instructions: String, prompt: Summ
     return EngineRequest(system: prompt.system + "\n\n" + instructions, user: user)
 }
 
-/// R3's Mac line: the parts' notes, read in parts again when the last request does not fit. Each note is a unit, never cut,
-/// packed as R3 packs lines; each part goes with `partSystem` and `Title: <title>`, a blank line, `label` and its notes.
-public func mergeRequests(title: String, notes: [String], prompt: SummaryPrompt, label: String, maxRequestChars: Int,
-                          partShare: Double) -> [EngineRequest] {
-    let parts = packed(notes.map(whiteSpaceTrimmed), maxChars: Int(Double(maxRequestChars) * partShare))
-    return parts.enumerated().map { i, part in
+/// R3's Mac line: the parts' notes, read in parts again when the last request does not fit. Each note, trimmed, is a unit,
+/// never cut, packed as R3 packs lines, with a blank line between notes and at most `maxNotes` notes a part.
+public func mergeParts(notes: [String], maxRequestChars: Int, partShare: Double, maxNotes: Int = .max) -> [[String]] {
+    packed(notes.map(whiteSpaceTrimmed), maxChars: Int(Double(maxRequestChars) * partShare), separatorChars: 2, maxUnits: maxNotes)
+}
+
+/// R3's Mac line: each part of `mergeParts` goes with `partSystem` and `Title: <title>`, a blank line, `label` and its
+/// notes, separated by blank lines.
+public func mergeRequests(title: String, parts: [[String]], prompt: SummaryPrompt, label: String) -> [EngineRequest] {
+    parts.enumerated().map { i, part in
         EngineRequest(system: prompt.partSystem, user: prompt.labels.title + ": " + title + "\n\n"
-            + numbered(label, i + 1, parts.count) + "\n" + part.joined(separator: "\n"))
+            + numbered(label, i + 1, parts.count) + "\n" + part.joined(separator: "\n\n"))
     }
 }
 
-/// R3: the units in order, in parts whose text, the units joined by line breaks, is at most `maxChars` characters; a unit
-/// longer than that is a part of its own, never cut.
-public func packed(_ units: [String], maxChars: Int) -> [[String]] {
+/// R3: the units in order, in parts whose text, the units joined by `separatorChars` characters (a line break), is at most
+/// `maxChars` characters and holds at most `maxUnits` units; a unit longer than that is a part of its own, never cut.
+public func packed(_ units: [String], maxChars: Int, separatorChars: Int = 1, maxUnits: Int = .max) -> [[String]] {
     var parts: [[String]] = [], length = 0
     for unit in units {
         let chars = unit.unicodeScalars.count
-        if !parts.isEmpty, length + 1 + chars <= maxChars { parts[parts.count - 1].append(unit); length += 1 + chars }
-        else { parts.append([unit]); length = chars }
+        if let last = parts.last, last.count < maxUnits, length + separatorChars + chars <= maxChars {
+            parts[parts.count - 1].append(unit); length += separatorChars + chars
+        } else { parts.append([unit]); length = chars }
     }
     return parts
 }
