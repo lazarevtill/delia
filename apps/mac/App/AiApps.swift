@@ -272,11 +272,11 @@ func runProgram(_ program: URL, _ arguments: [String], path: String, folder: URL
     return await withCheckedContinuation { continuation in
         race.start(continuation)
         Thread.detachNewThread {
-            // Seen ended but not reaped, so its group stays its own until `groups.end` stops it and reaps it.
+            // Seen ended but not reaped, so its group stays its own until `groups.end` stops it and reaps it. Only the side
+            // that wins the race cleans up: once it has lost, `pid` may already be another process's.
             var info = siginfo_t()
             while waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == -1, errno == EINTR {}
             race.finish(.ended(info.si_code == CLD_EXITED ? info.si_status : -1)) { groups.end(pid) }
-            groups.end(pid)
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { race.finish(.timedOut) { groups.end(pid) } }
     }
