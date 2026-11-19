@@ -778,6 +778,216 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func mcpHeading() -> String {
+        let en = "AI apps"
+        let ru = "ИИ-приложения"
+        let es = "Aplicaciones de IA"
+        return pick(en, ru, es)
+    }
+
+    static func mcpSwitch() -> String {
+        let en = "Let AI apps read my calls"
+        let ru = "Разрешить ИИ-приложениям читать мои звонки"
+        let es = "Permitir que las aplicaciones de IA lean mis llamadas"
+        return pick(en, ru, es)
+    }
+
+    static func mcpProvider() -> String {
+        let en = "An app you connect can send what it reads to its own AI provider."
+        let ru = "Подключённое приложение может отправить прочитанное своему ИИ-провайдеру."
+        let es = "Una aplicación que conectes puede enviar lo que lee a su propio proveedor de IA."
+        return pick(en, ru, es)
+    }
+
+    static func mcpCopy() -> String {
+        let en = "Copy"
+        let ru = "Копировать"
+        let es = "Copiar"
+        return pick(en, ru, es)
+    }
+
+    static func mcpCopied() -> String {
+        let en = "Copied"
+        let ru = "Скопировано"
+        let es = "Copiado"
+        return pick(en, ru, es)
+    }
+
+    static func mcpDetailMac() -> String {
+        let en = "AI apps on this Mac can list, search and read your saved calls."
+        let ru = "ИИ-приложения на этом Mac смогут видеть список ваших сохранённых звонков, искать в них и читать их."
+        let es = "Las aplicaciones de IA de este Mac pueden ver la lista de tus llamadas guardadas, buscar en ellas y leerlas."
+        return pick(en, ru, es)
+    }
+
+    static func mcpConnect() -> String {
+        let en = "Connect"
+        let ru = "Подключить"
+        let es = "Conectar"
+        return pick(en, ru, es)
+    }
+
+    static func mcpChoose() -> String {
+        let en = "Choose…"
+        let ru = "Выбрать…"
+        let es = "Elegir…"
+        return pick(en, ru, es)
+    }
+
+    static func mcpConnectLabel(_ a0: String) -> String {
+        let en = "Connect {0}"
+        let ru = "Подключить {0}"
+        let es = "Conectar {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpCopyLabel(_ a0: String) -> String {
+        let en = "Copy the setup text for {0}"
+        let ru = "Скопировать текст настройки для {0}"
+        let es = "Copiar el texto de configuración de {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpChooseLabel(_ a0: String) -> String {
+        let en = "Choose where {0} is"
+        let ru = "Указать, где находится {0}"
+        let es = "Elegir dónde está {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpAdded(_ a0: String) -> String {
+        let en = "Delia was added to {0}."
+        let ru = "Delia добавлена в {0}."
+        let es = "Delia se agregó a {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpFinishIn(_ a0: String) -> String {
+        let en = "Finish in {0}."
+        let ru = "Завершите подключение в {0}."
+        let es = "Termina en {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpFailed(_ a0: String) -> String {
+        let en = "{0} did not add Delia."
+        let ru = "Не удалось добавить Delia в {0}."
+        let es = "{0} no agregó Delia."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpSlow(_ a0: String) -> String {
+        let en = "{0} took too long to answer."
+        let ru = "{0} слишком долго не отвечает."
+        let es = "{0} tardó demasiado en responder."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpPasteTerminal() -> String {
+        let en = "Paste it in Terminal and press Return."
+        let ru = "Вставьте его в Терминал и нажмите Return."
+        let es = "Pégalo en Terminal y pulsa Return."
+        return pick(en, ru, es)
+    }
+
+    static func mcpPasteSettings(_ a0: String) -> String {
+        let en = "Paste it into the settings of {0}."
+        let ru = "Вставьте его в настройки {0}."
+        let es = "Pégalo en la configuración de {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpClaudeStep1() -> String {
+        let en = "In Claude, open Settings, then Developer, then Edit Config."
+        let ru = "В Claude откройте Settings, затем Developer, затем Edit Config."
+        let es = "En Claude, abre Settings, luego Developer y luego Edit Config."
+        return pick(en, ru, es)
+    }
+
+    static func mcpClaudeStep2() -> String {
+        let en = "Paste the text into the file that opens."
+        let ru = "Вставьте текст в открывшийся файл."
+        let es = "Pega el texto en el archivo que se abre."
+        return pick(en, ru, es)
+    }
+
+    static func mcpClaudeStep3() -> String {
+        let en = "If the file already lists other apps, put the delia part beside them."
+        let ru = "Если в файле уже есть другие приложения, поставьте часть delia рядом с ними."
+        let es = "Si el archivo ya tiene otras aplicaciones, pon la parte delia junto a ellas."
+        return pick(en, ru, es)
+    }
+
+    static func mcpClaudeStep4() -> String {
+        let en = "Save the file, then quit Claude and open it again."
+        let ru = "Сохраните файл, затем закройте Claude и откройте его снова."
+        let es = "Guarda el archivo, luego cierra Claude y vuelve a abrirlo."
+        return pick(en, ru, es)
+    }
+
+    static func mcpMoveFirst() -> String {
+        let en = "To connect AI apps, move Delia to the Applications folder and open it from there."
+        let ru = "Чтобы подключать ИИ-приложения, перенесите Delia в папку «Программы» и откройте её оттуда."
+        let es = "Para conectar aplicaciones de IA, mueve Delia a la carpeta Aplicaciones y ábrela desde allí."
+        return pick(en, ru, es)
+    }
+
+    static func mcpShowInFinder() -> String {
+        let en = "Show Delia in Finder"
+        let ru = "Показать Delia в Finder"
+        let es = "Mostrar Delia en Finder"
+        return pick(en, ru, es)
+    }
+
+    static func mcpNotSaved() -> String {
+        let en = "Delia couldn't save this change; try again."
+        let ru = "Delia не удалось сохранить это изменение; попробуйте ещё раз."
+        let es = "Delia no pudo guardar este cambio; inténtalo de nuevo."
+        return pick(en, ru, es)
+    }
+
+    static func mcpNotFound(_ a0: String) -> String {
+        let en = "Delia could not find {0} on this Mac."
+        let ru = "Delia не нашла {0} на этом Mac."
+        let es = "Delia no encontró {0} en este Mac."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpAppClaudeCode() -> String {
+        let en = "Claude Code"
+        let ru = "Claude Code"
+        let es = "Claude Code"
+        return pick(en, ru, es)
+    }
+
+    static func mcpAppCodex() -> String {
+        let en = "Codex"
+        let ru = "Codex"
+        let es = "Codex"
+        return pick(en, ru, es)
+    }
+
+    static func mcpAppClaudeDesktop() -> String {
+        let en = "Claude"
+        let ru = "Claude"
+        let es = "Claude"
+        return pick(en, ru, es)
+    }
+
+    static func mcpAppCursor() -> String {
+        let en = "Cursor"
+        let ru = "Cursor"
+        let es = "Cursor"
+        return pick(en, ru, es)
+    }
+
+    static func mcpAppVscode() -> String {
+        let en = "VS Code"
+        let ru = "VS Code"
+        let es = "VS Code"
+        return pick(en, ru, es)
+    }
+
     static func summaryUrlInvalidMac() -> String {
         let en = "Enter the server's address, such as https://api.example.com/v1."
         let ru = "Введите адрес сервера, например https://api.example.com/v1."

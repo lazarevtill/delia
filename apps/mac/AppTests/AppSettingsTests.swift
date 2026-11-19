@@ -443,3 +443,50 @@ final class FlushGate: @unchecked Sendable {
     #expect(odd.summaryEngine == nil && odd.summaryEngines.isEmpty && odd.summaryTemplate == nil)
     #expect(!FileManager.default.fileExists(atPath: file.path + ".bad"))
 }
+
+// "Let AI apps read my calls" is off in a new file and in one written before it, and saved before it is taken, always
+// written; one that cannot be saved changes nothing.
+// spec: mcp R1
+@MainActor @Test func theAiAppsSwitchIsOffUntilSaved() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let file = dir.root.appending(path: "settings.json")
+    #expect(!AppSettings(dir: dir).value.mcpServer)
+    try Data(#"{"version": 1, "launchAtLoginRegistered": true}"#.utf8).write(to: file)
+    let older = AppSettings(dir: dir)
+    #expect(!older.value.mcpServer && older.value.launchAtLoginRegistered)
+    try await older.update { $0.welcomed = true }
+    let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+    #expect(saved?["mcpServer"] as? Bool == false) // always written
+    let held = AppSettings(dir: dir, write: { _, _ in throw POSIXError(.EIO) })
+    await #expect(throws: POSIXError.self) { try await held.update { $0.mcpServer = true } }
+    #expect(!held.value.mcpServer && !AppSettings(dir: dir).value.mcpServer)
+    try await older.update { $0.mcpServer = true }
+    #expect(AppSettings(dir: dir).value.mcpServer)
+}
+
+// The helper reads the switch as Settings saved it: off until saved on, off again once saved off.
+// spec: mcp R1
+@MainActor @Test func theHelperReadsTheSwitchAsSettingsSavedIt() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let settings = AppSettings(dir: dir)
+    #expect(!mcpServerOn(root: dir.root))
+    try await settings.update { $0.welcomed = true }
+    #expect(!mcpServerOn(root: dir.root))
+    try await settings.update { $0.mcpServer = true }
+    #expect(mcpServerOn(root: dir.root))
+    try await settings.update { $0.mcpServer = false }
+    #expect(!mcpServerOn(root: dir.root))
+}
+
+// A switch of another shape reads as off, and the file is never set aside.
+// spec: mcp R1
+@MainActor @Test func aSwitchOfAnotherShapeIsOffAndTheFileStays() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let file = dir.root.appending(path: "settings.json")
+    for odd in [#""yes""#, "1", "null", "[true]", #"{"on": true}"#] {
+        try Data(#"{"version": 1, "launchAtLoginRegistered": true, "mcpServer": \#(odd)}"#.utf8).write(to: file)
+        let read = AppSettings(dir: dir)
+        #expect(!read.value.mcpServer && read.value.launchAtLoginRegistered && read.writable, "\(odd)")
+        #expect(!FileManager.default.fileExists(atPath: file.path + ".bad"), "\(odd)")
+    }
+}

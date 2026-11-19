@@ -14,10 +14,12 @@ import Testing
 
 /// The window server's image of the test's own window, frame and toolbar included; the views' own drawing when it has
 /// none. shortcut: CGWindowListCreateImage is obsolete in the SDK and looked up at run time, as it still captures this
-/// process's own windows with no permission; ScreenCaptureKit once it can do that without Screen Recording access.
+/// process's own windows with no permission; ScreenCaptureKit once it can do that without Screen Recording access. While
+/// the screen is locked the window server's image is blank, so the views' own drawing is taken then.
 @MainActor private func image(_ window: NSWindow) throws -> Data {
     typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-    if let symbol = dlsym(dlopen(nil, RTLD_NOW), "CGWindowListCreateImage"),
+    let locked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
+    if !locked, let symbol = dlsym(dlopen(nil, RTLD_NOW), "CGWindowListCreateImage"),
        let image = unsafeBitCast(symbol, to: Capture.self)(.null, 1 << 3, UInt32(window.windowNumber), 1 << 0 | 1 << 3)?.takeRetainedValue(),
        let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) { return png }
     return try windowImage(window)
@@ -357,6 +359,37 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     rest.setup.start()
     rest.setup.modelAvailability("parakeet-ultra-coreml", state: .failed("model-load-or-download")) // a set lost after it was ready
     try await shoot(SettingsPage(runtime: rest), "13-settings-troubleshooting", to: folder, settings: true)
+}
+
+// Settings › AI apps for a person to look at (mcp R1), opt-in with `DELIA_SCREENS` as above, on its own runtime and on the
+// held steps, so nothing runs, opens or is copied: the switch off with the five apps; on, with Claude Code and Cursor found
+// first, Connect's line on each and Claude's steps after Copy; Codex not found, with its card and Choose…; and a Delia
+// opened from a disk image, with its one card.
+@MainActor @Test(.timeLimit(.minutes(3))) func renderTheScreensOfAiAppsForAPersonToLookAt() async throws {
+    guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
+    if let language = ProcessInfo.processInfo.environment["DELIA_SCREENS_LANG"] {
+        UserDefaults.standard.setVolatileDomain(["AppleLanguages": [language]], forName: UserDefaults.argumentDomain)
+    }
+    let folder = URL(filePath: out), root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let rest = try await runtime(root, "ai-apps"), apps = rest.aiApps
+    func aiApps() -> some View {
+        Form { AiAppsSection(apps: apps, work: rest.settingsWork) }.formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true)
+    }
+    try await shoot(aiApps(), "12j-settings-ai-apps-off", to: folder, settings: true)
+    apps.appURL = { $0 == "com.todesktop.230313mzl4w4u92" ? URL(filePath: "/Applications/Cursor.app") : nil }
+    apps.isProgram = { $0.lastPathComponent == "claude" }
+    apps.refresh()
+    for id in ["claude-code", "cursor"] { await apps.connect(id).value }
+    await apps.copySetup("claude-desktop").value
+    await rest.settingsWork.settle()
+    try await shoot(aiApps(), "12k-settings-ai-apps-on", to: folder, settings: true)
+    await apps.connect("codex").value
+    try await shoot(aiApps(), "12l-settings-ai-apps-not-found", to: folder, settings: true)
+    apps.onReadOnlyVolume = { _ in true }
+    try await shoot(aiApps(), "12m-settings-ai-apps-move", to: folder, settings: true)
 }
 
 // The island for a person to look at (recording R40, R42), opt-in with `DELIA_SCREENS` as above: each state closed and
