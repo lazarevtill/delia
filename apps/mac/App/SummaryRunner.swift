@@ -16,6 +16,8 @@ import Observation
 enum SummaryJob: Equatable { case summary(template: String), followUp(String) }
 /// Where a run is: waiting for Apple's model, or writing a request, a part of a long call or its last request.
 enum RunPhase: Equatable { case waiting(TextModelState), writing(part: Int, of: Int) }
+/// The answer a run saved: the run, and the answer's time, which a tick keeps.
+struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
 
 @MainActor @Observable final class SummaryRunner {
     /// The runs going on, by note.
@@ -26,11 +28,14 @@ enum RunPhase: Equatable { case waiting(TextModelState), writing(part: Int, of: 
     private(set) var problems: [String: SummaryProblem] = [:]
     /// Counts each save and tick of a note's summary file, so a page reads it again.
     private(set) var saved: [String: Int] = [:]
+    /// The answer a note's last run saved, by that run, so the page brings the answer it asked for into view (R15).
+    private(set) var written: [String: WrittenAnswer] = [:]
     @ObservationIgnored var send: EngineSend
     /// Each run's task by its note, which a test awaits; a Cancel takes it away at once.
     @ObservationIgnored private(set) var runs: [String: Task<Void, Never>] = [:]
-    /// Which run is a note's own: a run that was cancelled changes nothing of the next one.
-    @ObservationIgnored private var tokens: [String: UUID] = [:]
+    /// Which run is a note's own: a run that was cancelled changes nothing of the next one. The page takes the one a click
+    /// started, to know its answer.
+    @ObservationIgnored private(set) var tokens: [String: UUID] = [:]
     /// The notes whose answer is being saved: a Cancel then comes too late and is not taken.
     @ObservationIgnored private var saving: Set<String> = []
     private let engines: SummaryEngines, templates: NoteTemplates, store: NoteStore, saver: NoteSaver
@@ -135,7 +140,7 @@ enum RunPhase: Equatable { case waiting(TextModelState), writing(part: Int, of: 
         catch SummaryStoreError.changed { return .changed }
         catch SummaryStoreError.newer { return .newer }
         catch { return (try? await store.load(id)) == nil ? .gone : .notSaved }
-        saved[id, default: 0] += 1
+        saved[id, default: 0] += 1; written[id] = WrittenAnswer(run: token, createdMs: answer.createdMs)
         return nil
     }
 

@@ -37,8 +37,6 @@ struct SummaryView: View {
     /// The answer, by its slot, and the text Copy put on the pasteboard last; the email's text too long for a mail link.
     @State private var copied: (key: String, text: String)?
     @State private var mailLong: String?
-    /// The follow-up last asked for here, scrolled into view once another answer of it is written.
-    @State private var pending: PendingReveal?
     @Environment(\.openSettings) private var openSettings
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -65,12 +63,13 @@ struct SummaryView: View {
                         .background(hexColor(mode.surface), in: RoundedRectangle(cornerRadius: 8))
                         .overlay { if strong { RoundedRectangle(cornerRadius: 8).strokeBorder(hexColor(mode.text), lineWidth: 1) } }
                         .clipShape(RoundedRectangle(cornerRadius: 8))
-                        // A follow-up asked for comes into view once another answer of it is written, with no animation; one
-                        // that writes nothing scrolls nowhere.
-                        .onChange(of: pending?.step(file: file, running: run != nil, saves: runtime.summaries.saved[note.header.id, default: 0])) { _, step in
-                            guard let step, step != .wait, let kind = pending?.kind else { return }
+                        // A follow-up asked for comes into view once the answer its run saved is read, with no animation; one
+                        // whose run saves nothing scrolls nowhere.
+                        .onChange(of: revealStep(file, running: run != nil)) { _, step in
+                            let id = note.header.id
+                            guard let step, step != .wait, let kind = runtime.noteSummary.revealing[id]?.kind else { return }
                             if step == .reveal { proxy.scrollTo(kind, anchor: .top) }
-                            pending = nil
+                            runtime.noteSummary.revealing[id] = nil
                         }
                 }
                 .frame(maxHeight: .infinity)
@@ -150,8 +149,9 @@ struct SummaryView: View {
                 HStack {
                     ForEach(kinds, id: \.self) { kind in
                         Button(followUpName(kind)) {
-                            let before = file.followUps[kind]?.createdMs, saves = runtime.summaries.saved[id, default: 0]
-                            if runtime.summaries.followUp(id, kind) == nil { pending = PendingReveal(kind: kind, before: before, saves: saves) }
+                            if runtime.summaries.followUp(id, kind) == nil, let run = runtime.summaries.tokens[id] {
+                                runtime.noteSummary.revealing[id] = PendingReveal(kind: kind, run: run)
+                            }
                         }
                         .disabled(running)
                     }
@@ -210,6 +210,11 @@ struct SummaryView: View {
         runtime.noteSummary.openLink(url)
     }
 
+    /// R15: where the follow-up asked for on this page is: see `PendingReveal.step`.
+    private func revealStep(_ file: SummaryFile, running: Bool) -> PendingReveal.Step? {
+        let id = note.header.id
+        return runtime.noteSummary.revealing[id]?.step(file: file, running: running, written: runtime.summaries.written[id])
+    }
     /// The template picker's selection: what it shows, and the user's choice, kept with the saved summary's time.
     private func templateChoice(_ file: SummaryFile?) -> Binding<String> {
         Binding(get: { template(file) }, set: { picked = PickedTemplate(id: $0, at: file?.summary?.createdMs) })
@@ -230,16 +235,15 @@ struct SummaryView: View {
 /// R16: the template the user chose, with the saved summary's time when they chose it.
 struct PickedTemplate: Equatable { let id: String; let at: Int64? }
 
-/// A follow-up asked for on the page: its kind, the time of its answer at the click, and the count of the note's summary
-/// saves then.
+/// A follow-up asked for on the page: its kind, and the run the click started.
 struct PendingReveal: Equatable {
     enum Step: Equatable { case wait, reveal, drop }
-    let kind: String, before: Int64?, saves: Int
-    /// `reveal` once the file holds an answer of the kind other than the one at the click; `drop` once the run ended and
-    /// nothing was saved, as after a failure or a Cancel; else `wait`, also while a save is read again.
-    func step(file: SummaryFile?, running: Bool, saves now: Int) -> Step {
-        if let answer = file?.followUps[kind], answer.createdMs != before { return .reveal }
-        return !running && now == saves ? .drop : .wait
+    let kind: String, run: UUID
+    /// `reveal` once the file read holds the answer that run saved (`written`, the note's last run's); `drop` once the run
+    /// ended and saved none, as after a failure or a Cancel; else `wait`, also while an earlier run's save or a tick's is read.
+    func step(file: SummaryFile?, running: Bool, written: WrittenAnswer?) -> Step {
+        if let written, written.run == run { return file?.followUps[kind]?.createdMs == written.createdMs ? .reveal : .wait }
+        return running ? .wait : .drop
     }
 }
 

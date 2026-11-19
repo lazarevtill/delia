@@ -23,6 +23,8 @@ import Observation
     }
     /// Opens a link Delia made itself: a mail draft or Apple Intelligence's settings.
     @ObservationIgnored var openLink: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// The follow-up asked for on each note's page, brought into view once the answer its run saved is read (R15).
+    var revealing: [String: PendingReveal] = [:]
     @ObservationIgnored private var generation = 0
 
     init(store: NoteStore) { reader = { try await store.summary($0) } }

@@ -614,22 +614,63 @@ extension FocusedPageTests {
         #expect(try await saved(runtime, id)?.summary?.template == "standup")
     }
 
-    // spec: summary R15: a follow-up asked for comes into view only once another answer of it is saved; one whose run fails or
-    // is cancelled, and so saves nothing, scrolls nowhere and is let go
-    @Test func aFollowUpAskedForIsBroughtIntoViewOnlyOnceAnotherAnswerOfItIsSaved() {
+    // spec: summary R15: a follow-up asked for comes into view only once the answer its own run saved is read; an earlier
+    // run's answer and a tick, which keeps the answer's time, leave it waiting, and a run that fails or is cancelled, and so
+    // saves nothing, scrolls nowhere and is let go
+    @Test func aFollowUpAskedForIsBroughtIntoViewOnlyOnceItsOwnRunsAnswerIsRead() {
         func file(_ email: Int64?) -> SummaryFile {
             SummaryFile(summary: SummaryAnswer(text: "S.", template: "general", preset: "p", model: "m", createdMs: 1),
                         followUps: email.map { ["email": SummaryAnswer(text: "E.", template: nil, preset: "p", model: "m", createdMs: $0)] } ?? [:])
         }
-        let again = PendingReveal(kind: "email", before: 100, saves: 3)
-        #expect(again.step(file: file(100), running: true, saves: 3) == .wait, "the answer there at the click")
-        #expect(again.step(file: file(100), running: false, saves: 4) == .wait, "saved, and the file not read again yet")
-        #expect(again.step(file: file(200), running: false, saves: 4) == .reveal)
-        #expect(again.step(file: file(100), running: false, saves: 3) == .drop, "failed or cancelled")
-        let first = PendingReveal(kind: "email", before: nil, saves: 1)
-        #expect(first.step(file: file(nil), running: true, saves: 1) == .wait)
-        #expect(first.step(file: file(50), running: false, saves: 2) == .reveal)
-        #expect(first.step(file: nil, running: false, saves: 1) == .drop)
+        let earlier = UUID(), asked = PendingReveal(kind: "email", run: UUID())
+        let before = WrittenAnswer(run: earlier, createdMs: 200), own = WrittenAnswer(run: asked.run, createdMs: 300)
+        #expect(asked.step(file: file(100), running: true, written: nil) == .wait)
+        #expect(asked.step(file: file(200), running: true, written: before) == .wait, "the earlier run's answer, read after the click")
+        #expect(asked.step(file: file(300), running: false, written: own) == .reveal)
+        #expect(asked.step(file: file(200), running: false, written: own) == .wait, "saved, and the file not read again yet")
+        #expect(asked.step(file: file(200), running: false, written: before) == .drop, "failed or cancelled")
+        #expect(asked.step(file: nil, running: false, written: nil) == .drop)
+    }
+
+    // spec: summary R15: the email asked for again, while the read of the one asked for before it is held across the click,
+    // waits for its own run's answer: that earlier read, and a tick saved and read meanwhile, never bring it into view
+    @Test(.timeLimit(.minutes(1))) func aFollowUpAskedForAgainWaitsForItsOwnRunsAnswer() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = writer(), runtime = try summaryRuntime(dir, model: model), summary = runtime.noteSummary
+        let id = try await readySummaryNote(runtime, lines: ["We ship on Friday.", "I book it."])
+        let window = try await page(runtime, id, height: 2600); defer { window.close() }
+        func turns() async throws {
+            for _ in 0..<10 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
+        }
+        try await write(runtime, window, id)
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmail()))
+        try await waitUntil { runtime.summaries.saved[id] == 2 && summary.revealing[id] == nil && shows(window, S.summaryOpenMail()) }
+        // The email asked for again, its read held: the page still shows the first email at the next click.
+        let held = HeldReads()
+        summary.reader = held.read(runtime.recording.store)
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmail()))
+        try await waitUntil { runtime.summaries.saved[id] == 3 && runtime.summaries.running[id] == nil && held.count == 1 }
+        model.hold()
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmail()))
+        try await waitUntil { runtime.summaries.running[id] != nil }
+        let asked = try #require(summary.revealing[id])
+        held.release(0) // the earlier run's email is read now
+        try await waitUntil {
+            if case .file(let file)? = summary.file(id) { file.followUps["email"]?.createdMs == runtime.summaries.written[id]?.createdMs } else { false }
+        }
+        #expect(pressAccessibilityElement(window, label: "Book the venue (0:01)")) // a tick, saved and read while the run goes on
+        try await waitUntil { runtime.summaries.saved[id] == 4 && held.count == 2 }
+        held.release(1)
+        try await waitUntil { if case .file(let file)? = summary.file(id) { file.summary?.text.contains("- [x] Book the venue") == true } else { false } }
+        try await turns()
+        #expect(summary.revealing[id] == asked, "an earlier run's answer and a tick leave it waiting")
+        model.release()
+        try await waitUntil { runtime.summaries.saved[id] == 5 && runtime.summaries.running[id] == nil && held.count == 3 }
+        try await turns()
+        #expect(summary.revealing[id] == asked, "saved, not read yet")
+        held.release(2)
+        try await waitUntil { summary.revealing[id] == nil }
+        #expect(runtime.summaries.written[id]?.run == asked.run)
     }
 
     // spec: summary R16: under Increase Contrast the answers' card keeps its outline, drawn once around the answers: its left
