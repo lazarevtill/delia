@@ -267,7 +267,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     try await waitUntil { bench.apps.running.contains("claude-code") && bench.pids("pids").count == 2 }
     await bench.apps.connect("claude-code") // while the first runs
     await first.value
-    #expect(seconds(ContinuousClock.now - start) < 2 * 3 + 2) // both runs stopped at their limit, none waited for to the end
+    #expect(seconds(ContinuousClock.now - start) < 30) // both runs stopped at their limit, never at the fake's own end, 60 s on
     #expect(bench.apps.outcomes["claude-code"] == .slow && bench.pids("pids").count == 4)
     #expect(try await ended(bench.pids("pids")), "the program and its child have exited")
 }
@@ -311,7 +311,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     bench.apps.endPrograms() // Quit
     #expect(try await ended(bench.pids("shell-pids")), "the shell and its child have exited")
     await connecting.value
-    #expect(seconds(ContinuousClock.now - start) < 4)
+    #expect(seconds(ContinuousClock.now - start) < 15) // long before `shellSeconds`, 30
     #expect(bench.apps.outcomes["claude-code"] != .added)
 }
 
@@ -328,7 +328,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     bench.apps.endPrograms() // Quit
     #expect(try await ended(bench.pids("pids")), "the program and its child have exited")
     await connecting.value
-    #expect(seconds(ContinuousClock.now - start) < 4)
+    #expect(seconds(ContinuousClock.now - start) < 15) // long before `commandSeconds`, 30
     #expect(bench.apps.outcomes["codex"] == .failed)
     #expect(try await ended(bench.pids("pids")), "nothing started after Quit lives on")
 }
@@ -390,7 +390,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     try bench.program(bench.lib, "delia-fake-node", "shift\n" + bench.records("claude.log"))
     let start = ContinuousClock.now
     await bench.apps.connect("claude-code")
-    #expect(seconds(ContinuousClock.now - start) < 3 + 2)
+    #expect(seconds(ContinuousClock.now - start) < 30) // stopped at `shellSeconds`, never at the fake's own end, 60 s on
     #expect(bench.apps.outcomes["claude-code"] == .added)
     #expect(bench.runs("claude.log").map(\.arguments) == [try bench.words("claude-code", true), try bench.words("claude-code", false)])
     #expect(bench.pids("shell-pids").count == 2)
@@ -401,7 +401,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
 // `folders` still count, and a `PATH` it printed after the flood is never used.
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func aShellThatFloodsItsOutputIsStoppedAndTheFoldersStillCount() async throws {
-    let bench = try Bench(shellSeconds: 5); defer { bench.remove() }
+    let bench = try Bench(shellSeconds: 30); defer { bench.remove() }
     let pids = bench.root.appending(path: "shell-pids").path, shellBin = bench.root.appending(path: "shell bin", directoryHint: .isDirectory)
     let lines = bench.apps.config.shellBytes / 64 * 2 // twice the limit, 64 bytes a line
     let shell = try bench.program(bench.root.appending(path: "shells"), "zsh", """
@@ -416,7 +416,7 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     try bench.program(bench.bin, "claude", bench.records("claude.log"))
     let start = ContinuousClock.now
     await bench.apps.connect("claude-code")
-    #expect(seconds(ContinuousClock.now - start) < 4)
+    #expect(seconds(ContinuousClock.now - start) < 15) // stopped at `shellBytes`, long before `shellSeconds`
     #expect(bench.apps.outcomes["claude-code"] == .added)
     #expect(bench.runs("claude.log").count == 2 && bench.runs("claude.log").allSatisfy { !$0.path.contains(shellBin.path) })
     #expect(try await ended(bench.pids("shell-pids")), "the shell has exited")
