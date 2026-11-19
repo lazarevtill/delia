@@ -40,6 +40,8 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
     @ObservationIgnored private(set) var tokens: [String: UUID] = [:]
     /// The notes whose answer is being saved: a Cancel then comes too late and is not taken.
     @ObservationIgnored private var saving: Set<String> = []
+    /// The ticks of each note being saved; a note gone to the Trash drops them, so one that ends after it changes nothing.
+    @ObservationIgnored private var ticking: [String: Set<UUID>] = [:]
     private let engines: SummaryEngines, templates: NoteTemplates, store: NoteStore, saver: NoteSaver
     private let config: SummaryConfig, mac: SummaryMacConfig
 
@@ -67,17 +69,22 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
     func forget(_ id: String) {
         runs[id]?.cancel()
         runs[id] = nil; tokens[id] = nil; running[id] = nil; taken[id] = nil
-        problems[id] = nil; writers[id] = nil; saved[id] = nil; written[id] = nil
+        problems[id] = nil; writers[id] = nil; saved[id] = nil; written[id] = nil; ticking[id] = nil
     }
     /// R18: the `task`-th task of the answer in `slot` ticked or not, only while that answer is the one written at
     /// `createdMs`; the page shows a refusal beside that answer.
     func tick(_ id: String, slot: SummarySlot, createdMs: Int64, task: Int, checked: Bool) async -> SummaryProblem? {
-        do { _ = try await store.tick(id, slot: slot, createdMs: createdMs, task: task, checked: checked) }
-        catch SummaryStoreError.answerChanged, SummaryStoreError.noTask { return .answerChanged }
-        catch SummaryStoreError.newer { return .newer }
-        catch { appLog.error("summary-tick-failed"); return .notSaved }
-        saved[id, default: 0] += 1
-        return nil
+        let mine = UUID()
+        ticking[id, default: []].insert(mine)
+        let problem: SummaryProblem?
+        do { _ = try await store.tick(id, slot: slot, createdMs: createdMs, task: task, checked: checked); problem = nil }
+        catch SummaryStoreError.answerChanged, SummaryStoreError.noTask { problem = .answerChanged }
+        catch SummaryStoreError.newer { problem = .newer }
+        catch { appLog.error("summary-tick-failed"); problem = .notSaved }
+        guard ticking[id]?.remove(mine) != nil else { return nil } // its note went to the Trash while it saved
+        if ticking[id]?.isEmpty == true { ticking[id] = nil }
+        if problem == nil { saved[id, default: 0] += 1 }
+        return problem
     }
 
     /// Ruling 11: the engine and the edit count are taken here, before any wait, so a change of Settings after the click

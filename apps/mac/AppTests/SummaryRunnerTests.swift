@@ -524,3 +524,35 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     }
     #expect(!NoteSummary(store: store, launch: ["/Delia"]).holdsOutside)
 }
+
+// spec: summary R18 note R17: a tick still being saved when its note went to the Trash puts nothing back once it ends, and the
+// note, put back, ticks and writes again
+@MainActor @Test(.timeLimit(.minutes(1))) func aTickThatEndsAfterTheTrashPutsNothingBackAndAPutBackNoteWorks() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let holding = Shared(false), held = Shared(false)
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
+        if holding.value, url.lastPathComponent == "summary.json" {
+            held.value = true
+            while holding.value { Thread.sleep(forTimeInterval: 0.005) }
+        }
+        try writeAtomic(data, to: url)
+    }, textModel: FakeTextModel(reply: { _, _ in .success("- [ ] Book the venue") }))
+    let runner = runtime.summaries, id = try await readySummaryNote(runtime)
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    let created = try #require(try await file(runtime, id)?.summary?.createdMs)
+    holding.value = true
+    let tick = Task { await runner.tick(id, slot: .summary, createdMs: created, task: 0, checked: true) }
+    try await waitUntil { held.value } // the tick is being saved
+    runtime.library.didTrash(id) // as a move to the Trash that went through says so
+    #expect(runner.saved[id] == nil)
+    holding.value = false
+    #expect(await tick.value == nil)
+    #expect(runner.saved[id] == nil, "the late tick puts nothing back")
+    // Put back, as from the Trash: a tick and a run work again.
+    #expect(await runner.tick(id, slot: .summary, createdMs: created, task: 0, checked: false) == nil)
+    #expect(runner.saved[id] == 1)
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    #expect(runner.saved[id] == 2 && runner.problems[id] == nil)
+}
