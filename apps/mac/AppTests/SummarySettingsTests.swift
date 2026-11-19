@@ -269,6 +269,28 @@ import Testing
         #expect(field(again, S.summaryModelMac()) == nil, "closed for ChatGPT once it works")
     }
 
+    // spec: summary R12: each engine keeps whether its own latest run failed on its address or AI: Claude's failure leaves
+    // ChatGPT's Advanced open when Settings shows ChatGPT again, and closing it there still wins
+    @Test(.timeLimit(.minutes(1))) func oneEnginesAddressFailureLeavesAnothersAlone() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine { _ in (404, "no such model") }
+        let runtime = try summaryRuntime(dir, engine: engine), engines = runtime.engines
+        #expect(await engines.saveKey("openai", "sk-typed", base: "https://api.openai.com/v1", model: "gpt-typo"))
+        #expect(await engines.saveKey("anthropic", "sk-ant", base: "https://api.anthropic.com", model: "claude-typo"))
+        let id = try await readySummaryNote(runtime)
+        for chosen in ["openai", "anthropic"] {
+            #expect(await engines.choose(chosen))
+            runtime.summaries.write(id, template: "general"); await runtime.summaries.runs[id]?.value
+            #expect(runtime.summaries.problems[id] == .engine(.notFound, detail: "no such model"))
+        }
+        #expect(await engines.choose("openai"))
+        let window = try await showSettings(runtime); defer { window.close() }
+        try await idle(runtime)
+        #expect(field(window, S.summaryModelMac()) == "gpt-typo", "ChatGPT's own failure still opens it")
+        #expect(pressAccessibilityElement(window, label: S.summaryAdvancedMac()))
+        try await waitUntil { field(window, S.summaryModelMac()) == nil } // closing it wins
+    }
+
     // spec: summary R13 webhook R3 setup R14: in the whole Settings, VoiceOver hears each Test by what it tests, and
     // Troubleshooting opens through an accessibility press, as VoiceOver's; nothing is pressed but through accessibility
     @Test(.timeLimit(.minutes(1))) func settingsNamesEachTestAndTroubleshootingOpensByAPress() async throws {

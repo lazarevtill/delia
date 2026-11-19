@@ -115,7 +115,7 @@ struct SummariesSection: View {
             Text(preview.onThisMac ? S.summarySettingsDetailThisMacMac() : S.summarySettingsDetailNamedMac(engineTarget(preview)))
                 .fixedSize(horizontal: false, vertical: true)
             // Open for a server the user runs, and around an address or AI its latest Test or run went wrong on.
-            let open = advanced ?? (engine.ownServer || engines.addressFailed == engine.id)
+            let open = advanced ?? (engine.ownServer || engines.addressFailed.contains(engine.id))
             Unfold(title: S.summaryAdvancedMac(), open: open) { advanced = !open }
             if open {
                 TextField(S.summaryBaseUrlMac(), text: Binding(get: { fields(engine).base }, set: { drafts.typed = (engine.id, $0, fields(engine).model) }))

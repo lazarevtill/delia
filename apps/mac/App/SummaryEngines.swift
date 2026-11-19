@@ -60,9 +60,9 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     private(set) var message = ""
     /// What Save, Save key, Remove key or Check last ran into; nil otherwise.
     private(set) var problem: SummaryProblem?
-    /// The engine whose latest Test or run went wrong on its address or AI, so Settings opens Advanced around them; nil
-    /// once one of its Tests or runs works.
-    private(set) var addressFailed: String?
+    /// The engines whose latest Test or run went wrong on their address or AI, so Settings opens Advanced around them; one
+    /// leaves once a Test or a run of its own works.
+    private(set) var addressFailed: Set<String> = []
     /// The engine's own message with that failure, shown under it in Settings only.
     private(set) var detail: String?
     /// Test's answer: the engine's one word, which the page never shows; it says the engine is working.
@@ -252,7 +252,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     }
     /// A Test's or a run's end by engine `id`: what went wrong, or nil when it worked.
     func noted(_ problem: SummaryProblem?, by id: String) {
-        if problem?.aboutAddress == true { addressFailed = id } else if addressFailed == id { addressFailed = nil }
+        if problem?.aboutAddress == true { addressFailed.insert(id) } else { addressFailed.remove(id) }
     }
     private func turn() async {
         if !busy { busy = true; return }
