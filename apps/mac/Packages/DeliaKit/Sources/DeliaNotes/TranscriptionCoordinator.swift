@@ -45,7 +45,8 @@ private let runLog=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:
     /// The latest generation each set's setup work reported.
     private var generations:[String:Int]=[:]
     public lazy var queue=TranscriptionQueue(run:{[weak self] request in
-        guard let self else {throw CancellationError()};try await self.process(request)
+        // No coordinator, no run: a cancellation here would go back to the queue's front and run again at once, for ever.
+        guard let self else {return};try await self.process(request)
     },failed:{[weak self] request,code in
         runLog.error("\(code,privacy:.public)") // a run that ended on an error no step recorded, as a failed admission save
         guard let self else{return};await self.noteFailed(request)

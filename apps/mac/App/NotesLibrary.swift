@@ -208,16 +208,12 @@ import Observation
     }
     /// Record goes into the last-opened note while it is a draft, else into a new note.
     var recordTarget: String? {
-        guard let id = lastNoteID, let row = rows.first(where: { $0.id == id }), isDraft(row.header) else { return nil }
+        guard let id = lastNoteID, let row = rows.first(where: { $0.id == id }), row.header.isDraft else { return nil }
         return id
     }
     /// Open last note (recording R37): the newest note that is not a draft, which while recording is the recording.
-    var lastCallID: String? { rows.first { !isDraft($0.header) }?.id }
+    var lastCallID: String? { rows.first { !$0.header.isDraft }?.id }
 }
-
-/// A draft: ready, never recorded (note R16).
-func isDraft(_ header: NoteHeader) -> Bool { header.status == .ready && header.recorded.isEmpty && header.endMs == nil }
-
 
 /// The app's composition of the notes list: each durable change the recording controller, the transcription or the
 /// My notes saver publishes reaches the list and the recording feed, which also names the recording note for live

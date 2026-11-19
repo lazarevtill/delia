@@ -27,7 +27,7 @@ struct PlayerBar: View {
                 VStack(alignment: .leading, spacing: 8) { view; save }
             }
             if player.partial { Text(S.playbackPartial()).font(.caption).foregroundStyle(.secondary) }
-        } else if note.header.status == .ready, !isDraft(note.header),
+        } else if note.header.status == .ready, !note.header.isDraft,
                   runtime.transcription.availability[id] == false || player.unreadable == id {
             Text(S.playbackGone()).font(.caption).foregroundStyle(.secondary)
         }

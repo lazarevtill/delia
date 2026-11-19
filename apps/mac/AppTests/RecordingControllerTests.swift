@@ -630,7 +630,7 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     controller.record(); try await waitFor { controller.state == .idle }
     #expect(published == [.recording, .ready, .recording, .ready])
     let notes = try await store.list().notes
-    #expect(notes.count == 2 && notes.allSatisfy { isDraft($0.header) } && notes.contains { $0.id == draft.header.id })
+    #expect(notes.count == 2 && notes.allSatisfy { $0.header.isDraft } && notes.contains { $0.id == draft.header.id })
     controller.allowed = { [.microphone] }
     controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source, sounding: true) } }
     // The retry goes into the same draft: the failed start left none of its WAVs behind.
@@ -1110,15 +1110,15 @@ func aFailedStartKeepsTheMyNotesTypedMeanwhileAsADraft(autosaved: Bool) async th
     barrier.release()
     try await waitFor { controller.state == .idle }
     let kept = try await runtime.recording.store.load(id)
-    #expect(isDraft(kept.header) && kept.header.title == S.noteNew() && controller.message == S.captureNoSource())
-    #expect(runtime.library.rows.first { $0.id == id }.map { isDraft($0.header) } == true)
+    #expect(kept.header.isDraft && kept.header.title == S.noteNew() && controller.message == S.captureNoSource())
+    #expect(runtime.library.rows.first { $0.id == id }.map { $0.header.isDraft } == true)
     await runtime.saver.flush() // a pending text is kept and saves into the draft
     #expect(try await runtime.recording.store.load(id).body.myNotes == "Agenda" && !runtime.saver.hasPending)
     // A new note with no My notes becomes a draft as well.
     controller.configure = { session in await session.useOpening { _, _, _, _ in throw CaptureRuleError.invalid } }
     controller.record(); try await waitFor { controller.state == .idle }
     let left = try await runtime.recording.store.list().notes
-    #expect(left.count == 2 && left.allSatisfy { isDraft($0.header) } && left.contains { $0.id == id })
+    #expect(left.count == 2 && left.allSatisfy { $0.header.isDraft } && left.contains { $0.id == id })
 }
 
 // spec: note R16 recording R25: a new note whose start fails always becomes a draft, also when the user types while the
@@ -1143,8 +1143,8 @@ func aFailedStartKeepsTheMyNotesTypedMeanwhileAsADraft(autosaved: Bool) async th
     try await waitFor { controller.state == .idle }
     await runtime.saver.flush()
     let kept = try await runtime.recording.store.load(id)
-    #expect(isDraft(kept.header) && kept.header.title == S.noteNew() && kept.body.myNotes == "Typed meanwhile")
-    #expect(!runtime.saver.hasPending && runtime.saver.failed.isEmpty && runtime.library.rows.contains { $0.id == id && isDraft($0.header) })
+    #expect(kept.header.isDraft && kept.header.title == S.noteNew() && kept.body.myNotes == "Typed meanwhile")
+    #expect(!runtime.saver.hasPending && runtime.saver.failed.isEmpty && runtime.library.rows.contains { $0.id == id && $0.header.isDraft })
 }
 
 // spec: recording R30: "the transcript comes next" is about the note just recorded, and goes once that note is ready or
@@ -1238,7 +1238,7 @@ func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async
     controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try soundSystemHandle(source, start: status) } }
     controller.record(); try await waitFor { controller.state == .idle }
     let note = try await store.load(try #require(made))
-    #expect(isDraft(note.header) && note.header.title == S.noteNew(), "\(note.header.status) \(note.header.recorded)")
+    #expect(note.header.isDraft && note.header.title == S.noteNew(), "\(note.header.status) \(note.header.recorded)")
     #expect(controller.notice == (status == kAudioHardwareNotRunningError ? .soundSystemStopped : .noSource))
     #expect(controller.message != S.captureSaveFailed())
 }
@@ -1263,7 +1263,7 @@ func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async
     let id = try #require(controller.lastID)
     controller.stop(); try await waitFor { controller.state == .idle }
     let note = try await store.load(id)
-    #expect(isDraft(note.header), "\(note.header.status) \(note.header.recorded)")
+    #expect(note.header.isDraft, "\(note.header.status) \(note.header.recorded)")
     #expect(controller.notice == .noSource && controller.message == S.captureNoSource())
 }
 
