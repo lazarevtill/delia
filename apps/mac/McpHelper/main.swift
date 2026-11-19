@@ -44,9 +44,13 @@ func serve(_ server: inout McpServer, parseError: String) {
         while let end = pending[searched...].firstIndex(of: 10) ?? (ended && start < pending.count ? pending.endIndex : nil) {
             var line = pending[start..<end]
             while line.last == 13 { line = line.dropLast() }
-            let reply = if let text = String(validating: line, as: UTF8.self) { server.handle(text) } else { parseError }
+            // The request's Foundation objects go with its reply, never kept for the whole session.
+            let written = autoreleasepool {
+                let reply = if let text = String(validating: line, as: UTF8.self) { server.handle(text) } else { parseError }
+                return reply.map(emit) ?? true
+            }
             start = min(end + 1, pending.endIndex); searched = start
-            if let reply, !emit(reply) { return }
+            if !written { return }
         }
         searched = pending.count
         if start > 0 { pending.removeSubrange(..<start); searched -= start; start = 0 }

@@ -8,6 +8,7 @@ nothing in the folder; Release refuses the check folder, writes nothing and exit
 import json
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -88,6 +89,22 @@ long_line = json.dumps({'jsonrpc': '2.0', 'id': 5, 'method': 'ping', 'params': {
 run = subprocess.run([str(helper), '-DeliaCheckData', str(folder)], input=long_line, capture_output=True, timeout=timeout)
 assert run.returncode == 0 and run.stderr == b'' and json.loads(run.stdout)['id'] == 5, (run.returncode, run.stdout[:200], run.stderr)
 
+
+def peak(requests):
+    """The helper's peak memory in bytes, as `time -l` reports it, after `requests` reads of the ready call."""
+    read = {'jsonrpc': '2.0', 'method': 'tools/call', 'params': {'_meta': meta, 'name': 'read_call', 'arguments': {'id': ready['id']}}}
+    lines = b''.join(json.dumps(dict(read, id=i)).encode() + b'\n' for i in range(requests))
+    run = subprocess.run(['/usr/bin/time', '-l', str(helper), '-DeliaCheckData', str(folder)], input=lines, capture_output=True,
+                         timeout=timeout)
+    assert run.returncode == 0 and run.stdout.count(b'\n') == requests, (run.returncode, run.stderr[-500:])
+    return int(re.search(rb'(\d+)\s+maximum resident set size', run.stderr).group(1))
+
+
+# Each request's Foundation objects go with its reply: without a pool drained per request, 10,000 reads held about five
+# times the memory of 100.
+few, many = peak(100), peak(10_000)
+assert many < few * 1.5, f'the helper kept {many - few} more bytes after 10,000 requests than after 100'
+
 assert snapshot(folder) == before, 'the folder changed'
 shutil.rmtree(folder)
-print(f'check-mcp-helper: Debug answers {len(replies)} lines and a long one over a check folder and changes nothing')
+print(f'check-mcp-helper: Debug answers {len(replies)} lines, a long one and 10,000 in the memory of 100, and changes nothing')
