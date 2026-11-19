@@ -757,6 +757,30 @@ import Testing
         #expect(row.maxY <= panel + 1, "the line's top \(row.maxY) is below the panel's end \(panel)") // screen points, y up
     }
 
+    // spec: insights R2: the Speaker insights bar has a surface of its own over the transcript, so a line scrolled under it
+    // never shows through its words, in the window's own drawing, which the UI check keeps. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func aLineScrolledUnderTheInsightsBarNeverShowsThrough() async throws {
+        let (runtime, window, _, dir) = try await page(300, at: nil)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        try await until { accessibilityNodes(window).contains { $0.role == "AXDisclosureTriangle" } }
+        let toggle = try #require(accessibilityFrames(window) { $0.role == "AXDisclosureTriangle" }.first)
+        /// The bar's pixels, from its disclosure along the line's text, at the disclosure's height.
+        func bar() async throws -> [Int] {
+            for _ in 0..<10 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(20)) }
+            let view = try #require(window.contentView), image = try #require(NSBitmapImageRep(data: try windowImage(window)))
+            let scale = CGFloat(image.pixelsWide) / view.bounds.width, rect = window.convertFromScreen(toggle)
+            var pixels: [Int] = [], pixel = [Int](repeating: 0, count: 4)
+            for y in Int((view.bounds.height - rect.maxY) * scale)..<Int((view.bounds.height - rect.minY) * scale) {
+                for x in Int(rect.minX * scale)..<Int((rect.minX + 250) * scale) { image.getPixel(&pixel, atX: x, y: y); pixels += pixel }
+            }
+            return pixels
+        }
+        let start = try await bar()
+        try await read(runtime, "l150")
+        let scrolled = try await bar()
+        #expect(!start.isEmpty && scrolled == start, "the bar draws the same whatever lies under it")
+    }
+
     // spec: insights R2: open insights of ten speakers fit the transcript area: the disclosure stays in the window and the
     // transcript keeps room below it. Opened through its own accessibility press; no input is sent.
     @Test(.timeLimit(.minutes(1))) func openInsightsOfManySpeakersFitTheTranscriptArea() async throws {
