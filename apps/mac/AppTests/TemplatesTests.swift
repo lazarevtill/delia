@@ -40,7 +40,7 @@ import Testing
     let newer = try AppRuntime(dir: dir, reconcileModels: false).templates
     _ = await newer.load().value
     #expect(newer.read == .newer && newer.all.count == 3)
-    #expect(await !newer.change(.add(name: "Sales", instructions: "x")).value && newer.message == S.summaryErrorTemplatesNewer())
+    #expect(await !newer.change(.add(name: "Sales", instructions: "x")).value && newer.message == S.summaryErrorTemplatesNewerMac())
 }
 
 // spec: summary R20: the default is the template chosen, saved before it is taken, and the first built in once that template

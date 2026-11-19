@@ -501,7 +501,7 @@ import Testing
     let target = dir.root.appending(path: "out.md")
     try await exportMarkdown(ExportSnapshot(saved, marks: marks, summary: summary), to: target)
     let text = try String(contentsOf: target, encoding: .utf8)
-    let section = "## \(S.exportMyNotes())\n\nShip it\n\n## \(S.exportSummary())\n\n### Points\n\n- [x] Ship on Friday (0:00)\n\n## \(S.exportHighlights())\n"
+    let section = "## \(S.exportMyNotes())\n\nShip it\n\n## \(S.exportSummaryMac())\n\n### Points\n\n- [x] Ship on Friday (0:00)\n\n## \(S.exportHighlights())\n"
     #expect(text.contains(section))
 }
 

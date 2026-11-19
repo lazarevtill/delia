@@ -45,7 +45,7 @@ import SwiftUI
     /// The note page's summary file, which reads through the store unless a test holds `reader`; it opens no link and leaves
     /// the pasteboard alone, keeping what it was given for a test to read.
     private(set) lazy var noteSummary: NoteSummary = {
-        let summary = NoteSummary(store: recording.store)
+        let summary = NoteSummary(store: recording.store, launch: [])
         summary.copy = { [weak self] in self?.copied.append($0) }; summary.openLink = { [weak self] in self?.opened.append($0) }
         return summary
     }()
@@ -116,7 +116,7 @@ import SwiftUI
         let net: TransferSettings = try json("config/net.json")
         engines = SummaryEngines(settings: appSettings, config: summaryConfig, model: textModel,
             limits: EngineLimits(connectSeconds: net.connectTimeoutSeconds, requestSeconds: summaryConfig.requestSeconds, maxAnswerBytes: summaryConfig.maxAnswerBytes),
-            appleSettingsURL: summaryMac.apple.settingsUrl, work: work, keys: summaryKeys, send: { _, _, _, _, _ in .failure(.network) })
+            appleSettingsURL: summaryMac.apple.settingsUrl, keyPages: summaryMac.keyPages, work: work, keys: summaryKeys, send: { _, _, _, _, _ in .failure(.network) })
         templates = NoteTemplates(store: TemplatesStore(dir: dir, limits: summaryConfig.customTemplates), limits: summaryConfig.customTemplates,
                                   prompt: summaryConfig.prompt, settings: appSettings, work: work)
         templates.load()
@@ -129,7 +129,7 @@ import SwiftUI
                                   makeView: { AnyView(IslandView(island: $0, art: art, colours: colours,
                                                                  microphone: MicrophoneLine(list: microphones, settings: settings))) })
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                     island: island, collections: collections)
+                     island: island, collections: collections, summaries: summaries)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)
     }

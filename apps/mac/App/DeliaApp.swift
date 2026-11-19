@@ -66,12 +66,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let engines: SummaryEngines
     let templates: NoteTemplates
     let summaries: SummaryRunner
-    /// The note page's summary file; a check launch opens no link and leaves the pasteboard alone.
-    private(set) lazy var noteSummary: NoteSummary = {
-        let summary = NoteSummary(store: recording.store)
-        if synthetic { summary.copy = { _ in }; summary.openLink = { _ in } }
-        return summary
-    }()
+    /// The note page's summary file; a check launch of any kind opens no link and leaves the pasteboard alone.
+    private(set) lazy var noteSummary = NoteSummary(store: recording.store, launch: ProcessInfo.processInfo.arguments)
     /// The UI check's runtime (`-DeliaUICheck`, docs/platforms/mac.md): no setup steps until the check fails one, and no
     /// permission probes or requests, login registration, island bridges or global hot key; the check drives the app itself.
     let synthetic: Bool
@@ -199,14 +195,14 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             else { send = { await postEngine($0, headers: $1, body: $2, userAgent: userAgent, limits: $3, direct: $4) } }
             let engines = SummaryEngines(settings: appSettings, config: summaryConfig, model: textModel,
                 limits: EngineLimits(connectSeconds: net.connectTimeoutSeconds, requestSeconds: summaryConfig.requestSeconds, maxAnswerBytes: summaryConfig.maxAnswerBytes),
-                appleSettingsURL: summaryMac.apple.settingsUrl, work: settingsWork, keys: { summaryKeys(engine: $0, identifier: app.identifier, synthetic: checkLaunch) }, send: send)
+                appleSettingsURL: summaryMac.apple.settingsUrl, keyPages: summaryMac.keyPages, work: settingsWork, keys: { summaryKeys(engine: $0, identifier: app.identifier, synthetic: checkLaunch) }, send: send)
             let templates = NoteTemplates(store: TemplatesStore(dir: dir, limits: summaryConfig.customTemplates), limits: summaryConfig.customTemplates,
                                           prompt: summaryConfig.prompt, settings: appSettings, work: settingsWork)
             templates.load()
             let summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, config: summaryConfig, mac: summaryMac)
             search.follow { summaries.saved }
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                         island: island, collections: collections)
+                         island: island, collections: collections, summaries: summaries)
             // A check launch opens no real audio device unless it opts in (docs/development/hardware-tests.md).
             let realAudio = launchUsesRealAudio(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment,
                                                 hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))

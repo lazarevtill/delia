@@ -173,7 +173,7 @@ struct WebhookShown: Equatable, Sendable {
         let summary: String?
         switch try? await store.summary(id) {
         case .file(let file)?: summary = file.summary?.text
-        case .newer?: return S.summaryErrorNewer()
+        case .newer?: return S.summaryErrorNewerMac()
         case nil: return S.noteActionFailed()
         }
         guard current(shown) else { return S.webhookChanged() }
@@ -251,6 +251,7 @@ struct WebhookSection: View {
             HStack {
                 // Test is not a setting: Quit does not wait for its answer.
                 Button(S.settingsWebhookTest()) { Task { await webhook.test() } }
+                    .accessibilityLabel(S.settingsWebhookTestNamedMac()) // Summaries has a Test of its own
                 Button(S.settingsWebhookRemove()) { runtime.settingsWork.run { await webhook.remove() } }.disabled(webhook.busy)
             }
             .disabled(webhook.host == nil)

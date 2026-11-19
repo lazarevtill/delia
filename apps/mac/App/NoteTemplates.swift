@@ -95,7 +95,7 @@ import Observation
         case .full?: S.summaryTemplateErrorFull(String(limits.maxTemplates))
         case .missing?: S.summaryErrorTemplate()
         case .noId?: S.summaryTemplatesNoIdMac()
-        case .newer?: S.summaryErrorTemplatesNewer()
+        case .newer?: S.summaryErrorTemplatesNewerMac()
         case .unreadable?: S.summaryTemplatesUnreadableMac()
         case nil: S.noteChangeFailed()
         }

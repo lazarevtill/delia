@@ -441,8 +441,9 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     let id = try await readySummaryNote(runtime), other = try await readySummaryNote(runtime)
     runner.write(id, template: "general")
     await finished(runtime, id)
-    #expect(runner.problems[id] == .engine(.server, detail: "overloaded"))
-    #expect(runner.problems[id]?.words.text == S.summaryErrorServerMac() && runner.problems[id]?.code == "engine-server")
+    #expect(runner.problems[id] == .engine(.server, detail: "overloaded") && runner.problems[id]?.code == "engine-server")
+    await runtime.engines.choose("apple")
+    #expect(runner.writers[id] == RunWriter(engine: "ollama", onThisMac: true), "the run's own engine, whatever Settings chose since")
     failing.value = false
     runner.write(other, template: "general")
     await finished(runtime, other)
@@ -482,4 +483,76 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     await finished(runtime, id)
     let answer = try #require(try await file(runtime, id)?.summary)
     #expect(answer.preset == "apple" && answer.model == "" && answer.template == "one-on-one" && answer.text == "Summary.")
+}
+
+// spec: summary R14 note R17: a note moved to the Trash leaves nothing of its runs behind: its problem and who it named go,
+// and a run still saving when the move went through, which ends after it, puts nothing back
+@MainActor @Test(.timeLimit(.minutes(1))) func aTrashedNoteLeavesNothingOfItsRunsBehind() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let refuse = Shared(true), holding = Shared(false), held = Shared(false)
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
+        if holding.value, url.lastPathComponent == "summary.json" {
+            held.value = true
+            while holding.value { Thread.sleep(forTimeInterval: 0.005) }
+        }
+        try writeAtomic(data, to: url)
+    }, textModel: FakeTextModel(reply: { _, _ in refuse.value ? .failure(.refused) : .success("Summary.") }))
+    let runner = runtime.summaries, gone = try await readySummaryNote(runtime), late = try await readySummaryNote(runtime)
+    runner.write(gone, template: "general")
+    await finished(runtime, gone)
+    #expect(runner.problems[gone] == .model(.refused) && runner.writers[gone] != nil)
+    refuse.value = false; holding.value = true
+    runner.write(late, template: "general")
+    let run = try #require(runner.runs[late])
+    try await waitUntil { held.value } // the answer is being saved
+    // As a move to the Trash that went through says so (the test's store would move to the user's own Trash).
+    runtime.library.didTrash(gone); runtime.library.didTrash(late)
+    #expect(runner.problems[gone] == nil && runner.writers[gone] == nil && runner.running[late] == nil)
+    holding.value = false
+    await run.value
+    #expect(runner.saved[late] == nil && runner.written[late] == nil && runner.problems[late] == nil && runner.writers[late] == nil)
+    #expect(runner.saved[gone] == nil && runner.tokens[late] == nil && runner.taken[late] == nil)
+}
+
+// spec: summary R16 R21: a page of every check launch, a run check's and a check data folder's too, opens no link and copies
+// nothing; only a launch with no check opens and copies
+@MainActor @Test func everyCheckLaunchHoldsLinksAndThePasteboard() throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    for arguments in [["/Delia", "-DeliaCheckData", "/data", "-DeliaRunCheck", "/window.txt"], ["/Delia", "-DeliaUICheck", "/reports"]] {
+        #expect(NoteSummary(store: store, launch: arguments).holdsOutside, "\(arguments)")
+    }
+    #expect(!NoteSummary(store: store, launch: ["/Delia"]).holdsOutside)
+}
+
+// spec: summary R18 note R17: a tick still being saved when its note went to the Trash puts nothing back once it ends, and the
+// note, put back, ticks and writes again
+@MainActor @Test(.timeLimit(.minutes(1))) func aTickThatEndsAfterTheTrashPutsNothingBackAndAPutBackNoteWorks() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let holding = Shared(false), held = Shared(false)
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
+        if holding.value, url.lastPathComponent == "summary.json" {
+            held.value = true
+            while holding.value { Thread.sleep(forTimeInterval: 0.005) }
+        }
+        try writeAtomic(data, to: url)
+    }, textModel: FakeTextModel(reply: { _, _ in .success("- [ ] Book the venue") }))
+    let runner = runtime.summaries, id = try await readySummaryNote(runtime)
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    let created = try #require(try await file(runtime, id)?.summary?.createdMs)
+    holding.value = true
+    let tick = Task { await runner.tick(id, slot: .summary, createdMs: created, task: 0, checked: true) }
+    try await waitUntil { held.value } // the tick is being saved
+    runtime.library.didTrash(id) // as a move to the Trash that went through says so
+    #expect(runner.saved[id] == nil)
+    holding.value = false
+    #expect(await tick.value == nil)
+    #expect(runner.saved[id] == nil, "the late tick puts nothing back")
+    // Put back, as from the Trash: a tick and a run work again.
+    #expect(await runner.tick(id, slot: .summary, createdMs: created, task: 0, checked: false) == nil)
+    #expect(runner.saved[id] == 1)
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    #expect(runner.saved[id] == 2 && runner.problems[id] == nil)
 }

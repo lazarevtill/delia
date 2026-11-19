@@ -26,6 +26,8 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
     private(set) var taken: [String: EngineSnapshot] = [:]
     /// Why a note's last run wrote nothing, until its next run starts.
     private(set) var problems: [String: SummaryProblem] = [:]
+    /// Who each of those runs asked, so the problem names them whatever Settings chose since.
+    private(set) var writers: [String: RunWriter] = [:]
     /// Counts each save and tick of a note's summary file, so a page reads it again.
     private(set) var saved: [String: Int] = [:]
     /// The answer a note's last run saved, by that run, so the page brings the answer it asked for into view (R15).
@@ -38,6 +40,8 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
     @ObservationIgnored private(set) var tokens: [String: UUID] = [:]
     /// The notes whose answer is being saved: a Cancel then comes too late and is not taken.
     @ObservationIgnored private var saving: Set<String> = []
+    /// The ticks of each note being saved; a note gone to the Trash drops them, so one that ends after it changes nothing.
+    @ObservationIgnored private var ticking: [String: Set<UUID>] = [:]
     private let engines: SummaryEngines, templates: NoteTemplates, store: NoteStore, saver: NoteSaver
     private let config: SummaryConfig, mac: SummaryMacConfig
 
@@ -60,42 +64,54 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
         runs[id]?.cancel()
         runs[id] = nil; tokens[id] = nil; running[id] = nil; taken[id] = nil
     }
+    /// Note R17: a note gone to the Trash: its run stops, also one saving its answer, whose end then changes nothing, and
+    /// nothing of it stays.
+    func forget(_ id: String) {
+        runs[id]?.cancel()
+        runs[id] = nil; tokens[id] = nil; running[id] = nil; taken[id] = nil
+        problems[id] = nil; writers[id] = nil; saved[id] = nil; written[id] = nil; ticking[id] = nil
+    }
     /// R18: the `task`-th task of the answer in `slot` ticked or not, only while that answer is the one written at
     /// `createdMs`; the page shows a refusal beside that answer.
     func tick(_ id: String, slot: SummarySlot, createdMs: Int64, task: Int, checked: Bool) async -> SummaryProblem? {
-        do { _ = try await store.tick(id, slot: slot, createdMs: createdMs, task: task, checked: checked) }
-        catch SummaryStoreError.answerChanged, SummaryStoreError.noTask { return .answerChanged }
-        catch SummaryStoreError.newer { return .newer }
-        catch { appLog.error("summary-tick-failed"); return .notSaved }
-        saved[id, default: 0] += 1
-        return nil
+        let mine = UUID()
+        ticking[id, default: []].insert(mine)
+        let problem: SummaryProblem?
+        do { _ = try await store.tick(id, slot: slot, createdMs: createdMs, task: task, checked: checked); problem = nil }
+        catch SummaryStoreError.answerChanged, SummaryStoreError.noTask { problem = .answerChanged }
+        catch SummaryStoreError.newer { problem = .newer }
+        catch { appLog.error("summary-tick-failed"); problem = .notSaved }
+        guard ticking[id]?.remove(mine) != nil else { return nil } // its note went to the Trash while it saved
+        if ticking[id]?.isEmpty == true { ticking[id] = nil }
+        if problem == nil { saved[id, default: 0] += 1 }
+        return problem
     }
 
     /// Ruling 11: the engine and the edit count are taken here, before any wait, so a change of Settings after the click
     /// changes nothing of the run, and typing after it drops the answer.
     private func start(_ id: String, _ job: SummaryJob, instructions: String?) -> SummaryProblem? {
         guard running[id] == nil else { return .running }
-        problems[id] = nil
+        problems[id] = nil; writers[id] = nil
         let snapshot: EngineSnapshot
         switch engines.snapshot() {
         case .success(let taken): snapshot = taken
-        case .failure(let problem): failed(id, problem); return nil
+        case .failure(let problem): failed(id, problem, by: RunWriter(engine: engines.chosen.id, onThisMac: engines.chosen.onThisMac)); return nil
         }
-        guard let instructions else { failed(id, .template); return nil }
+        guard let instructions else { failed(id, .template, by: snapshot.writer); return nil }
         let edits = saver.gate.count(id), token = UUID(), begun = ContinuousClock.now
         running[id] = (job, .writing(part: 1, of: 1)); tokens[id] = token; taken[id] = snapshot
         runs[id] = Task {
             let problem = await self.run(id, job, snapshot, instructions, edits: edits, token)
             guard self.tokens[id] == token else { return } // cancelled: the next run is not this one's
             self.runs[id] = nil; self.tokens[id] = nil; self.running[id] = nil; self.taken[id] = nil
-            if let problem { self.failed(id, problem) }
+            if let problem { self.failed(id, problem, by: snapshot.writer) } else { self.engines.noted(nil, by: snapshot.writer.engine) }
             let took = ContinuousClock.now - begun
             appLog.info("summary-run-ms \(took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000, privacy: .public)")
         }
         return nil
     }
-    private func failed(_ id: String, _ problem: SummaryProblem) {
-        problems[id] = problem
+    private func failed(_ id: String, _ problem: SummaryProblem, by writer: RunWriter) {
+        problems[id] = problem; writers[id] = writer; engines.noted(problem, by: writer.engine)
         appLog.error("summary-failed \(problem.code, privacy: .public)")
     }
 
@@ -140,6 +156,7 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
         catch SummaryStoreError.changed { return .changed }
         catch SummaryStoreError.newer { return .newer }
         catch { return (try? await store.load(id)) == nil ? .gone : .notSaved }
+        guard tokens[id] == token else { return nil } // its note went to the Trash while it saved
         saved[id, default: 0] += 1; written[id] = WrittenAnswer(run: token, createdMs: answer.createdMs)
         return nil
     }

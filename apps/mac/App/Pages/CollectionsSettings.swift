@@ -58,7 +58,7 @@ private struct CollectionEditor: View {
                     .labelStyle(.iconOnly).buttonStyle(.borderless).help(S.settingsCollectionsDelete())
             }
             // R4: the template its notes' Summary starts at; one deleted since shows as the default, as a note's picker takes it.
-            Picker(S.settingsCollectionsTemplate(), selection: Binding(get: { saved.template.flatMap { id in templates.all.contains { $0.id == id } ? id : nil } },
+            Picker(S.settingsCollectionsTemplateMac(), selection: Binding(get: { saved.template.flatMap { id in templates.all.contains { $0.id == id } ? id : nil } },
                                                                        set: { collections.change(.template(id: saved.id, template: $0)) })) {
                 Text(S.settingsCollectionsTemplateDefault()).tag(String?.none)
                 ForEach(templates.all, id: \.id) { Text($0.name).tag(Optional($0.id)) }

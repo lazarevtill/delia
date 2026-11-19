@@ -16,6 +16,7 @@ struct SpeakerInsightsView: View {
                 InsightRows(runtime: runtime, header: header).padding(.top, 8)
             }
             .padding(.horizontal).padding(.vertical, 8)
+            .background(Color(nsColor: .windowBackgroundColor)) // the inspector's own, so a line scrolled under the bar never shows through its words
         }
     }
 }

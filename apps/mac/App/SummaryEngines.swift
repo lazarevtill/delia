@@ -18,6 +18,10 @@ struct EngineView: Equatable {
     let id, base, model, endpoint: String
     let host: String?
     let needsKey, keySaved, onDevice: Bool
+    /// An AI server the user runs: not Apple's model, and not a service a person signs up to, which needs a key.
+    var ownServer: Bool { !onDevice && !needsKey }
+    /// One the user runs on this Mac, at `localhost` or a loopback address, which the pages name as such, never by its host.
+    var onThisMac: Bool { ownServer && host.map(isLoopbackHost) == true }
 }
 
 /// The engine a run takes at the click (ruling 11): Apple's model, or a server with its base taken again by R7.
@@ -38,15 +42,30 @@ enum EngineSnapshot: Sendable {
         case .server(_, _, _, _, _, _, let chars): chars
         }
     }
+    /// Who a run with it asks, as its problem names them.
+    var writer: RunWriter {
+        switch self {
+        case .apple: RunWriter(engine: SummaryEngines.apple, onThisMac: false)
+        case .server(let id, _, _, _, let host, let needsKey, _): RunWriter(engine: id, onThisMac: !needsKey && isLoopbackHost(host))
+        }
+    }
 }
+
+/// Who a run asked: the engine's id, and whether it is a server the user runs on this Mac.
+struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool }
 
 @MainActor @Observable final class SummaryEngines {
     nonisolated static let apple = "apple"
     /// What Save, Save key, Remove key or Check last ran into, in Delia's own words; empty otherwise.
     private(set) var message = ""
+    /// What Save, Save key, Remove key or Check last ran into; nil otherwise.
+    private(set) var problem: SummaryProblem?
+    /// The engines whose latest Test or run went wrong on their address or AI, so Settings opens Advanced around them; one
+    /// leaves once a Test or a run of its own works.
+    private(set) var addressFailed: Set<String> = []
     /// The engine's own message with that failure, shown under it in Settings only.
     private(set) var detail: String?
-    /// Check's answer: the engine's one word.
+    /// Test's answer: the engine's one word, which the page never shows; it says the engine is working.
     private(set) var answer: String?
     /// An action is saving or checking: one runs at a time, and Settings' fields wait for it.
     private(set) var busy = false
@@ -59,8 +78,8 @@ enum EngineSnapshot: Sendable {
     let model: any TextModel
     let config: SummaryConfig
     let limits: EngineLimits
-    /// Apple Intelligence's pane in System Settings (`summary-mac.json`).
-    let appleSettingsURL: String
+    /// Apple Intelligence's pane in System Settings, and the page where a person gets a key, by engine (`summary-mac.json`).
+    let appleSettingsURL: String, keyPages: [String: String]
     private let settings: AppSettings
     /// Where a save Check makes runs, so Quit waits for it.
     private let work: SettingsWork
@@ -69,8 +88,9 @@ enum EngineSnapshot: Sendable {
 
     /// `keys` opens an engine's Keychain service by its id, once.
     init(settings: AppSettings, config: SummaryConfig, model: any TextModel, limits: EngineLimits, appleSettingsURL: String,
-         work: SettingsWork, keys: @escaping (String) -> WebhookKeys, send: @escaping EngineSend) {
+         keyPages: [String: String], work: SettingsWork, keys: @escaping (String) -> WebhookKeys, send: @escaping EngineSend) {
         self.settings = settings; self.config = config; self.model = model; self.limits = limits; self.appleSettingsURL = appleSettingsURL
+        self.keyPages = keyPages
         self.work = work; makeKeys = keys; self.send = send
     }
 
@@ -123,11 +143,11 @@ enum EngineSnapshot: Sendable {
         await turn(); defer { done() }
         clear()
         guard await edit(id, base: base, model: model) else { return false }
-        guard let host = view(id).host else { message = SummaryProblem.url(.invalid).words.text; return false }
+        guard let host = view(id).host else { failed(.url(.invalid), id); return false }
         do { try await keychain(id) { try saveSummaryKey($0, typed, host: host) } }
         catch {
             if case WebhookKeys.Failure.lost = error { keyHosts[id] = nil } // the delete went through
-            failed(.keychain); return false
+            failed(.keychain, id); return false
         }
         keyHosts[id] = whiteSpaceTrimmed(typed).isEmpty ? nil : host
         return true
@@ -136,7 +156,7 @@ enum EngineSnapshot: Sendable {
     func removeKey(_ id: String) async {
         await turn(); defer { done() }
         clear()
-        do { try await keychain(id) { try $0.delete() } } catch { failed(.keychain); return }
+        do { try await keychain(id) { try $0.delete() } } catch { failed(.keychain, id); return }
         keyHosts[id] = nil
     }
     /// R13: `check.system` and `check.user` to engine `id`, its address and AI shown saved first, a settings change Quit waits
@@ -157,12 +177,12 @@ enum EngineSnapshot: Sendable {
     /// Check's request to engine `id`, after its save.
     private func sendCheck(_ id: String) async {
         let snapshot: EngineSnapshot
-        switch self.snapshot(id) { case .success(let taken): snapshot = taken; case .failure(let problem): failed(problem); return }
+        switch self.snapshot(id) { case .success(let taken): snapshot = taken; case .failure(let problem): failed(problem, id); return }
         let key: String?
-        switch await self.key(for: snapshot) { case .success(let found): key = found; case .failure(let problem): failed(problem); return }
+        switch await self.key(for: snapshot) { case .success(let found): key = found; case .failure(let problem): failed(problem, id); return }
         switch await ask(EngineRequest(system: config.check.system, user: config.check.user), snapshot, key: key, config: config, limits: limits, send: send) {
-        case .success(let word): answer = word
-        case .failure(let problem): failed(problem)
+        case .success(let word): answer = word; noted(nil, by: id)
+        case .failure(let problem): failed(problem, id)
         }
     }
 
@@ -202,10 +222,10 @@ enum EngineSnapshot: Sendable {
         let edited: (base: String, dropKey: Bool)
         switch editedBase(before: shown.base, typed: base) {
         case .success(let taken): edited = taken
-        case .failure(let error): failed(.url(error)); return false
+        case .failure(let error): failed(.url(error), id); return false
         }
         if edited.dropKey {
-            do { try await keychain(id) { try $0.delete() } } catch { failed(.keychain); return false }
+            do { try await keychain(id) { try $0.delete() } } catch { failed(.keychain, id); return false }
             keyHosts[id] = nil
         }
         do { try await settings.update { $0.summaryEngines[id] = EngineSetting(baseUrl: edited.base, model: whiteSpaceTrimmed(model)) } }
@@ -216,12 +236,23 @@ enum EngineSnapshot: Sendable {
         guard preset(id) != nil, let host = try? await keychain(id, { try $0.read()?.host }) else { keyHosts[id] = nil; return }
         keyHosts[id] = host
     }
-    private func clear() { message = ""; detail = nil; answer = nil }
-    /// A refusal in plain words, with the engine's own message when it gave one; the log gets its code alone.
-    private func failed(_ problem: SummaryProblem) {
+    private func clear() { message = ""; problem = nil; detail = nil; answer = nil }
+    /// A refusal of engine `id` in plain words, which name it; a key it lacks or did not accept is to be pasted here. The
+    /// engine's own message comes with it when it gave one; the log gets its code alone.
+    private func failed(_ problem: SummaryProblem, _ id: String) {
         appLog.error("summary-check-failed \(problem.code, privacy: .public)")
-        message = problem.words.text
+        let name = engineName(id)
+        message = switch problem {
+        case .engine(.unauthorized, _): S.summaryErrorUnauthorizedMac(name)
+        case .noKey: S.summaryErrorNoKeySettingsMac(name)
+        default: problem.words(name, onThisMac: view(id).onThisMac).text
+        }
+        self.problem = problem; noted(problem, by: id)
         if case .engine(_, let said) = problem { detail = said }
+    }
+    /// A Test's or a run's end by engine `id`: what went wrong, or nil when it worked.
+    func noted(_ problem: SummaryProblem?, by id: String) {
+        if problem?.aboutAddress == true { addressFailed.insert(id) } else { addressFailed.remove(id) }
     }
     private func turn() async {
         if !busy { busy = true; return }
@@ -273,6 +304,9 @@ func engineName(_ id: String) -> String {
     case "llamacpp": S.summaryEngineLlamacpp()
     case "ollama": S.summaryEngineOllama()
     case "lmstudio": S.summaryEngineLmstudio()
-    default: S.summaryEngineCustom()
+    default: S.summaryEngineCustomMac()
     }
 }
+/// Where an engine's requests go, as a person knows it: a service by its name, a server the user runs by its address's host,
+/// or by its name while it has none (summary R12, R16).
+func engineTarget(_ engine: EngineView) -> String { engine.needsKey ? engineName(engine.id) : engine.host ?? engineName(engine.id) }
