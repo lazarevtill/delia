@@ -15,6 +15,7 @@ import Synchronization
 struct AiAppsConfig: Decodable, Sendable {
     var helper: String
     var shellSeconds: Double
+    var shellBytes: Int
     var commandSeconds: Double
     var shells: [String]
     var shellLine: String
@@ -234,7 +235,7 @@ func aiAppName(_ id: String) -> String {
     /// The account's shell's `PATH`, asked only when its name is one of `shells` and `/etc/shells` lists it (Ruling 12).
     private func loginPath() async -> String? {
         guard let shell = accountShell(), config.shells.contains(URL(filePath: shell).lastPathComponent), systemShells().contains(shell) else { return nil }
-        return await readLoginPath(URL(filePath: shell), line: config.shellLine, seconds: config.shellSeconds, folder: home)
+        return await readLoginPath(URL(filePath: shell), line: config.shellLine, seconds: config.shellSeconds, bytes: config.shellBytes, folder: home)
     }
     /// A command app's own remove, its outcome ignored, then its add, both in the home folder, with the program's own
     /// folder, the `folders`, the shell's `PATH` and Delia's own as its `PATH` (Ruling 11).
@@ -275,7 +276,8 @@ func runProgram(_ program: URL, _ arguments: [String], path: String, folder: URL
 /// The `PATH` the login shell prints between the markers of `line`, its first and last quoted words, read until the
 /// closing marker, the end of what it prints or `seconds`; then the shell and everything in its group get SIGKILL, and
 /// the shell is reaped (Ruling 12). It runs as `<shell> -l -i -c <line>`, with its input closed and its errors dropped.
-func readLoginPath(_ shell: URL, line: String, seconds: Double, folder: URL) async -> String? {
+/// A shell that prints more than `bytes` gives no answer.
+func readLoginPath(_ shell: URL, line: String, seconds: Double, bytes: Int, folder: URL) async -> String? {
     let quoted = line.split(separator: "'", omittingEmptySubsequences: false).enumerated().filter { $0.offset % 2 == 1 }.map { String($0.element) }
     guard let open = quoted.first, let close = quoted.last, quoted.count >= 2 else { return nil }
     var ends: [Int32] = [0, 0]
@@ -284,7 +286,7 @@ func readLoginPath(_ shell: URL, line: String, seconds: Double, folder: URL) asy
     let started = spawn(shell, ["-l", "-i", "-c", line], path: nil, folder: folder, output: ends[1])
     Darwin.close(ends[1])
     guard let pid = started else { return nil }
-    let reading = Reading(closing: Data(close.utf8))
+    let reading = Reading(closing: Data(close.utf8), limit: bytes)
     let printed = await withCheckedContinuation { continuation in
         reading.start(continuation)
         reader.readabilityHandler = { reading.add($0.availableData) }
@@ -293,6 +295,7 @@ func readLoginPath(_ shell: URL, line: String, seconds: Double, folder: URL) asy
     reader.readabilityHandler = nil
     _ = kill(-pid, SIGKILL) // nobody has reaped the shell, so the group is still its own
     Thread.detachNewThread { var status: Int32 = 0; while waitpid(pid, &status, 0) == -1, errno == EINTR {} }
+    guard let printed else { return nil }
     let text = String(decoding: printed, as: UTF8.self)
     guard let end = text.range(of: close), let start = text.range(of: open, options: .backwards, range: text.startIndex..<end.lowerBound) else { return nil }
     let path = text[start.upperBound..<end.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -338,19 +341,22 @@ private final class Race: Sendable {
     }
 }
 
-/// What the login shell printed, until the closing marker, the end of its output (an empty read) or the time limit (nil).
-// shortcut: what the shell prints is kept whole for its few seconds; bound it if a shell is ever seen printing without end.
+/// What the login shell printed, until the closing marker, the end of its output (an empty read) or the time limit (nil);
+/// nil past `limit` bytes. The marker is looked for only in each new read and the bytes before it that could start it.
 private final class Reading: Sendable {
-    private let closing: Data
-    private let state = Mutex<(printed: Data, waiting: CheckedContinuation<Data, Never>?)>((Data(), nil))
-    init(closing: Data) { self.closing = closing }
-    func start(_ continuation: CheckedContinuation<Data, Never>) { state.withLock { $0.waiting = continuation } }
+    private let closing: Data, limit: Int
+    private let state = Mutex<(printed: Data, waiting: CheckedContinuation<Data?, Never>?)>((Data(), nil))
+    init(closing: Data, limit: Int) { self.closing = closing; self.limit = limit }
+    func start(_ continuation: CheckedContinuation<Data?, Never>) { state.withLock { $0.waiting = continuation } }
     func add(_ chunk: Data?) {
         state.withLock { read in
             guard let waiting = read.waiting else { return }
-            if let chunk { read.printed.append(chunk) }
-            guard chunk?.isEmpty != false || read.printed.range(of: closing) != nil else { return }
-            waiting.resume(returning: read.printed); read.waiting = nil
+            func finish(_ answer: Data?) { waiting.resume(returning: answer); read.waiting = nil }
+            guard let chunk, !chunk.isEmpty else { return finish(read.printed) }
+            let from = max(0, read.printed.count - (closing.count - 1))
+            read.printed.append(chunk)
+            if read.printed.count > limit { finish(nil) }
+            else if read.printed.range(of: closing, in: from..<read.printed.count) != nil { finish(read.printed) }
         }
     }
 }

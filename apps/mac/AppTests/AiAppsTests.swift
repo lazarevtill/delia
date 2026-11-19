@@ -350,6 +350,31 @@ private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + D
     #expect(try await ended(bench.pids("shell-pids")), "the shell and its child have exited")
 }
 
+// A shell that floods what it prints past `shellBytes` before its markers is stopped there, its answer dropped; the
+// `folders` still count, and a `PATH` it printed after the flood is never used.
+// spec: mcp R1
+@MainActor @Test(.timeLimit(.minutes(1))) func aShellThatFloodsItsOutputIsStoppedAndTheFoldersStillCount() async throws {
+    let bench = try Bench(shellSeconds: 5); defer { bench.remove() }
+    let pids = bench.root.appending(path: "shell-pids").path, shellBin = bench.root.appending(path: "shell bin", directoryHint: .isDirectory)
+    let lines = bench.apps.config.shellBytes / 64 * 2 // twice the limit, 64 bytes a line
+    let shell = try bench.program(bench.root.appending(path: "shells"), "zsh", """
+        trap '' TERM
+        echo $$ >> '\(pids)'
+        i=0; while [ $i -lt \(lines) ]; do echo 012345678901234567890123456789012345678901234567890123456789012; i=$((i+1)); done
+        PATH='\(shellBin.path):/usr/bin:/bin'; export PATH
+        eval "$4"
+        sleep 60
+        """)
+    bench.apps.accountShell = { shell.path }; bench.apps.systemShells = { [shell.path] }
+    try bench.program(bench.bin, "claude", bench.records("claude.log"))
+    let start = ContinuousClock.now
+    await bench.apps.connect("claude-code")
+    #expect(seconds(ContinuousClock.now - start) < 4)
+    #expect(bench.apps.outcomes["claude-code"] == .added)
+    #expect(bench.runs("claude.log").count == 2 && bench.runs("claude.log").allSatisfy { !$0.path.contains(shellBin.path) })
+    #expect(try await ended(bench.pids("shell-pids")), "the shell has exited")
+}
+
 // fish and tcsh are never asked; the `folders` still count.
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func aShellDeliaCannotAskIsNotRunAndTheFoldersStillCount() async throws {

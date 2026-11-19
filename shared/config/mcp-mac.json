@@ -1,6 +1,7 @@
 {
   "helper": "delia-mcp",
   "shellSeconds": 5,
+  "shellBytes": 65536,
   "commandSeconds": 20,
   "shells": ["zsh", "bash", "sh", "ksh"],
   "shellLine": "echo '<delia-path>'; /usr/bin/printenv PATH; echo '</delia-path>'",
