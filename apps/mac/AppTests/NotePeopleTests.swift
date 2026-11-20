@@ -373,17 +373,18 @@ extension FocusedPageTests {
         let window = try await pageWindow(runtime, id); defer { window.close() }
         holding.value = true
         let long = String(repeating: "n", count: limits.maxNameChars + 1)
-        #expect(submit(window, long))
+        // Each field is read right after its Return, before anything else runs.
+        #expect(submit(window, long) && addField(window) == long, "the long name stays")
         #expect(runtime.people.notice(id) == S.peopleErrorTooLong(String(limits.maxNameChars)) && runtime.settingsWork.isEmpty)
-        #expect(submit(window, "Ana")) // the 30th, taken: the field empties, and its save waits
-        try await waitUntil { holding.held == 1 && addField(window) == "" }
-        #expect(submit(window, "Bo")) // a 31st, counting Ana still saving
+        #expect(submit(window, "Ana") && addField(window) == "", "the 30th is taken: the field empties at once")
+        try await waitUntil { holding.held == 1 } // its save waits
+        let calls = holding.calls
+        #expect(submit(window, "Bo") && addField(window) == "Bo", "a 31st, counting Ana still saving, stays")
         #expect(runtime.people.notice(id) == S.peopleErrorTooMany(String(limits.maxAttendees)))
-        try await waitUntil { addField(window) == "Bo" }
         holding.value = false
         await runtime.settingsWork.settle()
-        #expect(runtime.people.people(id)?.count == limits.maxAttendees && holding.held == 1 && addField(window) == "Bo")
-        #expect(runtime.people.unsaved.isEmpty)
+        #expect(holding.calls == calls, "the 31st queued no save")
+        #expect(runtime.people.people(id)?.count == limits.maxAttendees && addField(window) == "Bo" && runtime.people.unsaved.isEmpty)
     }
 
     // spec: people R3: a save that fails when its turn comes says so; the name taken is not put back, and what was typed since
@@ -429,9 +430,11 @@ extension FocusedPageTests {
 @MainActor private func addField(_ window: NSWindow) -> String? {
     accessibilityNodes(window).first { $0.role == "AXTextField" && $0.label == S.peopleAdd() }?.value
 }
-/// `text` typed into Add person through its own editor, then its own Return; no event is posted.
+/// `text` typed into Add person through its own editor, then its own Return, and the window drawn again at once, with no
+/// suspension, so what the Return did to the field shows; no event is posted.
 @MainActor private func submit(_ window: NSWindow, _ text: String) -> Bool {
     guard typeIntoField(window, label: S.peopleAdd(), text), let editor = window.firstResponder as? NSTextView else { return false }
     editor.insertNewline(nil)
+    window.contentView?.layoutSubtreeIfNeeded(); window.displayIfNeeded()
     return true
 }
