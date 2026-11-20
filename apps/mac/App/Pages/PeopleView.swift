@@ -1,7 +1,7 @@
 // Spec: docs/specs/people.md
 // People on the note page (R3), above My notes for every note, a draft too: the heading; once the note's file is read, each
-// person as a capsule with Remove, then Add person, a field that adds what is typed on Return and empties itself, the name
-// coming back when it is refused; and what the last change ran into, as one line under the row. The row wraps, and scrolls
+// person as a capsule with Remove, then Add person, a field that adds what is typed on Return, checked at the click, and
+// empties itself once the name is taken; and what the last change ran into, as one line under the row. The row wraps, and scrolls
 // once it is taller than `maxRowHeight`, so many long names never push My notes and Summary out of the window: a page taller
 // than its window made AppKit lay it out again and again until it stopped the app.
 
@@ -49,14 +49,9 @@ struct PeopleView: View {
         .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 3)
         .background(Capsule().fill(.quaternary))
     }
-    /// The field empties at once, and the name comes back only when it was refused or not saved and nothing was typed since:
-    /// SwiftUI never reports an edit its string equality holds equal, so a later comparison could not tell another spelling
-    /// of the same name typed meanwhile, and would empty it.
-    private func add() {
-        let name = typed, adding = runtime.people.add(id, name)
-        typed = ""
-        Task { if await !adding.value, typed.isEmpty { typed = name } }
-    }
+    /// As Windows' page: the name is checked at the click; one refused stays in the field, one taken empties it at once, and
+    /// nothing that ends later touches the field.
+    private func add() { if runtime.people.take(id, typed) { typed = "" } }
 }
 
 /// Lays its views out left to right, starting a new line when the next one would pass the width offered; a view wider than

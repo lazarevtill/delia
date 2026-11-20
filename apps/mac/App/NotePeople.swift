@@ -34,6 +34,9 @@ import Observation
     @ObservationIgnored private var token = UUID()
     /// Counts each note's moves to the Trash, so a change queued before one saves nothing and puts nothing back.
     @ObservationIgnored private var trashed: [String: Int] = [:]
+    /// Each shown note's people with its changes still queued, and how many are, which Add person's check reads, as Windows'
+    /// page holds its list with the changes made; gone once the last of them ends.
+    @ObservationIgnored private var ahead: [String: (file: MeetingFile, queued: Int)] = [:]
 
     init(store: NoteStore, limits: MeetingLimits, work: SettingsWork) {
         self.store = store; self.limits = limits; self.work = work
@@ -66,8 +69,25 @@ import Observation
         }
     }
 
-    /// Add person: the name typed, trimmed, after the people as saved when its turn comes. True when it was saved, or was
-    /// blank or there already, so the field empties.
+    /// Add person, at the click, as Windows' `addPerson`: the name typed, checked against the people shown with the changes
+    /// still queued; a name too long or one too many says why and queues nothing, and false keeps it in the field. A blank name
+    /// or one already there queues nothing; any other is queued. True when the field empties. Nil people, before the file is
+    /// read or while it takes no change, take nothing.
+    func take(_ id: String, _ typed: String) -> Bool {
+        guard noteID == id, let shown = ahead[id]?.file ?? currentFile else { return false }
+        do {
+            if try shown.adding(typed, limits: limits) != nil { add(id, typed) }
+            return true
+        } catch {
+            notices[id] = text(error)
+            return false
+        }
+    }
+    /// The shown note's file as read.
+    private var currentFile: MeetingFile? { if case .file(let file)? = read { file } else { nil } }
+
+    /// The name typed, trimmed, after the people as saved when its turn comes. True when it was saved, or was blank or there
+    /// already.
     @discardableResult func add(_ id: String, _ typed: String) -> Task<Bool, Never> {
         let limits = limits
         return change(id) { try $0.adding(typed, limits: limits) }
@@ -85,13 +105,19 @@ import Observation
     /// nothing of it stays.
     func forget(_ id: String) {
         trashed[id, default: 0] += 1
-        notices[id] = nil; unsaved.remove(id)
+        notices[id] = nil; unsaved.remove(id); ahead[id] = nil
     }
 
     /// One change, queued after every change before it and saved whole, then shown when its note is still shown.
     private func change(_ id: String, _ apply: @escaping @Sendable (MeetingFile) throws -> MeetingFile?) -> Task<Bool, Never> {
         let previous = saving, save = save, limits = limits, turn = trashed[id, default: 0]
+        if let base = ahead[id]?.file ?? (noteID == id ? currentFile : nil) {
+            ahead[id] = (((try? apply(base)) ?? nil) ?? base, (ahead[id]?.queued ?? 0) + 1)
+        }
         let task = Task { () -> Bool in
+            defer {
+                if let now = ahead[id] { ahead[id] = now.queued > 1 ? (now.file, now.queued - 1) : nil }
+            }
             await previous?.value
             guard trashed[id, default: 0] == turn else { return false }
             do {

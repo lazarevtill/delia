@@ -310,47 +310,76 @@ extension FocusedPageTests {
         #expect(split[summary]!.maxY - bottom >= 200, "Summary keeps its room: \(split[summary]!.maxY - bottom)")
     }
 
-    // spec: people R3: Add person empties its field as it takes the name, so another spelling of it typed while the save runs stays
-    // to be added; a name refused comes back to be corrected
-    @Test(.timeLimit(.minutes(1))) func aFinishedAddLeavesAnotherNameInTheField() async throws {
+    // spec: people R3: Add person checks the name at the click against the people shown with the changes still queued, as
+    // Windows' `addPerson` does: a name too long, or one past the most a call holds counting a change still saving, stays in
+    // the field, says why and queues nothing; a name taken empties the field at once, and nothing later touches it
+    @Test(.timeLimit(.minutes(1))) func aNameRefusedAtTheClickStaysInTheFieldAndQueuesNothing() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let holding = PeopleHold(), runtime = try peopleRuntime(dir, holding: holding), id = try await call(runtime)
-        runtime.appSettings.keep { $0.welcomed = true } // the window opens on its pages, not the welcome screen
-        await runtime.library.reload()
-        await runtime.library.select(id)
-        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
-        let window = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: runtime, library: runtime.library)))
-        window.setContentSize(NSSize(width: 1100, height: 700))
-        window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless() // off screen; no input
-        defer { window.close() }
-        NSApp.finishLaunching(); askOwnAccessibility()
-        func field() -> String? { accessibilityNodes(window).first { $0.role == "AXTextField" && $0.label == S.peopleAdd() }?.value }
-        func fieldFrame() -> CGRect {
-            var frame = CGRect.zero
-            _ = accessibilityNodes(window, stop: { node, object in
-                guard node.role == "AXTextField", node.label == S.peopleAdd() else { return false }
-                frame = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue ?? .zero; return true
-            })
-            return frame
-        }
-        try await waitUntil { fieldFrame().height > 0 } // laid out in its row, which sizes itself to what it holds
+        let limits = runtime.people.limits
+        _ = try await runtime.recording.store.changePeople(id, limits: limits) { _ in MeetingFile(attendees: (1..<limits.maxAttendees).map { "P\($0)" }) }
+        let window = try await pageWindow(runtime, id); defer { window.close() }
         holding.value = true
-        #expect(typeIntoField(window, label: S.peopleAdd(), "Ren\u{E9}"))
-        (window.firstResponder as? NSTextView)?.insertNewline(nil) // the field's own Return; no event is posted
-        try await waitUntil { holding.held == 1 }
-        #expect(typeIntoField(window, label: S.peopleAdd(), "Rene\u{301}"))
-        try await waitUntil { field().map { Array($0.unicodeScalars) } == Array("Rene\u{301}".unicodeScalars) }
+        let long = String(repeating: "n", count: limits.maxNameChars + 1)
+        #expect(submit(window, long))
+        #expect(runtime.people.notice(id) == S.peopleErrorTooLong(String(limits.maxNameChars)) && runtime.settingsWork.isEmpty)
+        #expect(submit(window, "Ana")) // the 30th, taken: the field empties, and its save waits
+        try await waitUntil { holding.held == 1 && addField(window) == "" }
+        #expect(submit(window, "Bo")) // a 31st, counting Ana still saving
+        #expect(runtime.people.notice(id) == S.peopleErrorTooMany(String(limits.maxAttendees)))
+        try await waitUntil { addField(window) == "Bo" }
         holding.value = false
         await runtime.settingsWork.settle()
-        try await waitUntil { runtime.people.people(id)?.count == 1 }
-        for _ in 0..<5 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } } // the add's own end
-        #expect(field().map { Array($0.unicodeScalars) } == Array("Rene\u{301}".unicodeScalars), "the other spelling stays to be added")
-        #expect(runtime.people.people(id).map { $0.map { Array($0.unicodeScalars) } } == [Array("Ren\u{E9}".unicodeScalars)])
-        // A name refused for its length comes back to be corrected.
-        let long = String(repeating: "n", count: runtime.people.limits.maxNameChars + 1)
-        #expect(typeIntoField(window, label: S.peopleAdd(), long))
-        (window.firstResponder as? NSTextView)?.insertNewline(nil)
-        try await waitUntil { runtime.people.notice(id) != nil && field() == long }
+        #expect(runtime.people.people(id)?.count == limits.maxAttendees && holding.held == 1 && addField(window) == "Bo")
+        #expect(runtime.people.unsaved.isEmpty)
+    }
+
+    // spec: people R3: a save that fails when its turn comes says so; the name taken is not put back, and what was typed since
+    // stays in the field, as on Windows
+    @Test(.timeLimit(.minutes(1))) func aFailedSaveSaysSoAndLeavesTheFieldAlone() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let holding = PeopleHold(), failing = Shared(true)
+        let runtime = try peopleRuntime(dir, holding: holding, failing: failing), id = try await call(runtime)
+        let window = try await pageWindow(runtime, id); defer { window.close() }
+        holding.value = true
+        #expect(submit(window, "Ana"))
+        try await waitUntil { holding.held == 1 && addField(window) == "" }
+        #expect(typeIntoField(window, label: S.peopleAdd(), "Bo"))
+        try await waitUntil { addField(window) == "Bo" }
+        holding.value = false
+        await runtime.settingsWork.settle()
+        #expect(runtime.people.notice(id) == S.noteChangeFailed() && runtime.people.unsaved == [id] && runtime.people.people(id) == [])
+        #expect(addField(window) == "Bo")
     }
 }
 
+/// The main window on note `id`'s page, off screen, once its Add person field is laid out in its row.
+@MainActor private func pageWindow(_ runtime: AppRuntime, _ id: String) async throws -> NSWindow {
+    runtime.appSettings.keep { $0.welcomed = true } // the window opens on its pages, not the welcome screen
+    await runtime.library.reload()
+    await runtime.library.select(id)
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let window = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: runtime, library: runtime.library)))
+    window.setContentSize(NSSize(width: 1100, height: 700))
+    window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless() // off screen; no input
+    NSApp.finishLaunching(); askOwnAccessibility()
+    try await waitUntil {
+        var frame = CGRect.zero
+        _ = accessibilityNodes(window, stop: { node, object in
+            guard node.role == "AXTextField", node.label == S.peopleAdd() else { return false }
+            frame = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue ?? .zero; return true
+        })
+        return frame.height > 0
+    }
+    return window
+}
+/// What Add person holds.
+@MainActor private func addField(_ window: NSWindow) -> String? {
+    accessibilityNodes(window).first { $0.role == "AXTextField" && $0.label == S.peopleAdd() }?.value
+}
+/// `text` typed into Add person through its own editor, then its own Return; no event is posted.
+@MainActor private func submit(_ window: NSWindow, _ text: String) -> Bool {
+    guard typeIntoField(window, label: S.peopleAdd(), text), let editor = window.firstResponder as? NSTextView else { return false }
+    editor.insertNewline(nil)
+    return true
+}
