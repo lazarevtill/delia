@@ -9,13 +9,14 @@ import DeliaCore
 import SwiftUI
 
 /// Ruling 12: what the plan is read again for: the question, the engine and Apple's model's state, the ready calls, a summary
-/// or people saved, and for one call its saved My notes; never a recording's changes. Nil while the window is closed.
+/// or people saved, and for one call its saved My notes; never a recording's changes. Nil while the window is closed; a window
+/// covered, or a locked screen, still reads it on a change, as nothing runs between changes.
 struct AskPlanKey: Equatable {
     let question: String, engine: EngineView, model: TextModelState?, calls: [String], summaries: [String: Int], people: [String: Int]
     let notes: String?
 }
 @MainActor func askPlanKey(_ runtime: AppRuntime, _ scope: AskScope, question: String, model: TextModelState?) -> AskPlanKey? {
-    guard runtime.ui.windowOnScreen else { return nil }
+    guard runtime.ui.windowOpen else { return nil }
     let calls = runtime.library.callIDs, engine = runtime.engines.chosen, saved = runtime.summaries.saved, people = runtime.people.saved
     switch scope {
     case .calls:
@@ -75,8 +76,8 @@ struct AskView: View {
             }
         }
         .task(id: askPlanKey(runtime, scope, question: question, model: model)) { await read() }
-        .task(id: runtime.ui.windowOnScreen) {
-            guard runtime.ui.windowOnScreen else { return }
+        .task(id: runtime.ui.windowOpen) {
+            guard runtime.ui.windowOpen else { return }
             for await state in runtime.engines.model.states { model = state }
         }
         .onDisappear { runtime.ask.leave(scope) }

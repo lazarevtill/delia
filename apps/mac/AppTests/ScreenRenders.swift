@@ -399,7 +399,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
                     : "The beta goes out on **Thursday** to the first forty people (Weekly planning with Anna, 0:07).\n\n- Anna drafts the welcome email (0:21)")
     })
     let rest = try await runtime(root, "ask", textModel: model), ask = rest.ask, store = rest.recording.store
-    rest.ui.windowOnScreen = true // the plan is read only while the window shows
+    rest.ui.windowOpen = true // the plan is read only while the window is open
     func window() -> MainWindow { MainWindow(runtime: rest, library: rest.library) }
     func tall(_ w: NSWindow) async throws {
         func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }

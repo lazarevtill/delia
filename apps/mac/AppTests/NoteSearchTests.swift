@@ -459,7 +459,7 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     var note = try await store.create(startMs: 1, title: "Release planning", startLocal: "2026-11-18 09:00", status: .ready)
     note.header.recorded = [.microphone]; note.header.endMs = 60001; note.body.myNotes = "Ship Friday"
     library.noteChanged(try await store.save(note))
-    runtime.ui.windowOnScreen = true
+    runtime.ui.windowOpen = true
     _ = askPlanKey(runtime, .calls, question: "", model: .ready)
     #expect(await runtime.ask.plan(.calls, question: "").ids == ["1"])
     runtime.search.query = "budget"
