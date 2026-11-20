@@ -77,3 +77,15 @@ private struct ChangesFixture: Decodable {
     #expect(domain.matches(title: "", people: ["ana@caf\u{E9}.example"]) && domain.matches(title: "", people: ["ana@sub.caf\u{E9}.example"]))
     #expect(!domain.matches(title: "", people: ["ana@cafe\u{301}.example"]) && !domain.matches(title: "", people: ["ana@sub.cafe\u{301}.example"]))
 }
+
+// spec: collections R2: a rule's words are trimmed of Unicode white space only, as Windows' `trim`, so a person's rule saved with
+// a leading zero-width space keeps it, reads back with it and matches only that person
+@Test func aRuleKeepsWhatWindowsTrimKeeps() throws {
+    let limits = CollectionLimits(maxCollections: 2, maxNameChars: 8, maxRules: 2, maxRuleChars: 12)
+    let added = try Collections().changed(.add(name: "Ana"), limits: limits)
+    let saved = try added.changed(.rules(id: "collection-1", rules: [CollectionRule(kind: "person", text: " \u{200B}Ana\n")]), limits: limits)
+    #expect(saved.collections.first?.rules.map { Array($0.text.unicodeScalars) } == [Array("\u{200B}Ana".unicodeScalars)])
+    let read = try #require(Collections.parse(saved.encoded(), limits: limits))
+    let rule = try #require(read.collections.first?.rules.first)
+    #expect(rule.matches(title: "", people: ["\u{200B}Ana"]) && !rule.matches(title: "", people: ["Ana"]))
+}

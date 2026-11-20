@@ -226,8 +226,12 @@ private func number(_ id: String) -> Int? {
 }
 /// A name as R1 compares it: trimmed, ignoring case.
 private func folded(_ name: String) -> String { trimmed(name).lowercased() }
-private func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-private func textOK(_ text: String, _ maxChars: Int) -> Bool { !text.isEmpty && trimmed(text) == text && text.unicodeScalars.count <= maxChars }
+/// Trimmed of Unicode white space only, as Windows' `trim`: Foundation's set also takes a zero-width space, which would change
+/// whom a person's rule matches.
+private func trimmed(_ text: String) -> String { whiteSpaceTrimmed(text) }
+private func textOK(_ text: String, _ maxChars: Int) -> Bool {
+    !text.isEmpty && trimmed(text).unicodeScalars.count == text.unicodeScalars.count && text.unicodeScalars.count <= maxChars
+}
 private func ruleOK(_ rule: CollectionRule, _ limits: CollectionLimits) -> Bool {
     ["title", "person"].contains(rule.kind) && textOK(rule.text, limits.maxRuleChars)
 }
