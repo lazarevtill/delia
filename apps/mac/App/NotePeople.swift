@@ -23,6 +23,8 @@ import Observation
     /// Counts each save of a note's meeting file, so what reads its people reads them again.
     private(set) var saved: [String: Int] = [:]
     let limits: MeetingLimits
+    /// One change saved through the store (`NoteStore.changePeople`); tests hold it, so no thread waits for them.
+    @ObservationIgnored var save: @Sendable (_ id: String, _ limits: MeetingLimits, _ change: @escaping @Sendable (MeetingFile) throws -> MeetingFile?) async throws -> MeetingFile
     private let store: NoteStore
     private let work: SettingsWork
     /// One chain of changes: each waits for the one before it.
@@ -31,7 +33,10 @@ import Observation
     /// Counts each note's moves to the Trash, so a change queued before one saves nothing and puts nothing back.
     @ObservationIgnored private var trashed: [String: Int] = [:]
 
-    init(store: NoteStore, limits: MeetingLimits, work: SettingsWork) { self.store = store; self.limits = limits; self.work = work }
+    init(store: NoteStore, limits: MeetingLimits, work: SettingsWork) {
+        self.store = store; self.limits = limits; self.work = work
+        save = { id, limits, change in try await store.changePeople(id, limits: limits, change) }
+    }
 
     /// The page shows note `id`: its file is read once the changes asked for before have been saved; only the newest read of
     /// the note shown is kept.
@@ -83,12 +88,12 @@ import Observation
 
     /// One change, queued after every change before it and saved whole, then shown when its note is still shown.
     private func change(_ id: String, _ apply: @escaping @Sendable (MeetingFile) throws -> MeetingFile?) -> Task<Bool, Never> {
-        let previous = saving, store = store, limits = limits, turn = trashed[id, default: 0]
+        let previous = saving, save = save, limits = limits, turn = trashed[id, default: 0]
         let task = Task { () -> Bool in
             await previous?.value
             guard trashed[id, default: 0] == turn else { return false }
             do {
-                let after = try await store.changePeople(id, limits: limits, apply)
+                let after = try await save(id, limits, apply)
                 guard trashed[id, default: 0] == turn else { return false }
                 notices[id] = nil; unsaved.remove(id); saved[id, default: 0] += 1
                 if noteID == id { read = .file(after) }

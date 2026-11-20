@@ -255,7 +255,7 @@ private func give(_ store: NoteStore, _ id: String, _ people: [String]) async th
     _ = try await store.changePeople(id, limits: meetingLimits) { _ in MeetingFile(attendees: people) }
 }
 /// The people of a note's meeting file as the search reads them, counting each read in `count`.
-private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Sendable (String) -> [String] {
+private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Sendable (String) async -> [String] {
     { id in
         count.value += 1
         if case .file(let file) = store.readMeeting(id, limits: meetingLimits) { return file.attendees }
@@ -389,19 +389,22 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let (store, library) = try await library(dir, [("A", "2026-11-16 09:00", "")])
     try await give(store, "1", ["Ana"])
-    let holdNext = Shared(true), holding = Shared(false), read = meetings(store)
-    // The first read takes the file as it was, then waits until the test lets it go.
+    let first = Mutex<(waiting: CheckedContinuation<Void, Never>?, done: Bool)>((nil, false)), read = meetings(store)
+    // The first read takes the file as it was, then waits until the test lets it go; no thread waits meanwhile.
     let search = NoteSearch(library: library, limits: limits, read: { try store.read($0) }, meeting: { id in
-        let people = read(id)
-        if holdNext.value { holdNext.value = false; holding.value = true; while holding.value { Thread.sleep(forTimeInterval: 0.005) } }
+        let people = await read(id)
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            let hold = first.withLock { s in guard !s.done else { return false }; s.done = true; s.waiting = waiter; return true }
+            if !hold { waiter.resume() }
+        }
         return people
     })
     search.filterShown = true
-    try await eventually { holding.value }
+    try await eventually { first.withLock { $0.waiting != nil } }
     try await give(store, "1", ["Ana", "Bo"])
     search.filterShown = false; search.filterShown = true // the filter opened again reads the list again
     try await eventually { search.people == ["Ana", "Bo"] }
-    holding.value = false
+    first.withLock { $0.waiting }?.resume()
     try await Task.sleep(for: .milliseconds(100))
     #expect(search.people == ["Ana", "Bo"])
 }

@@ -3,18 +3,46 @@
 import DeliaCore
 import DeliaStore
 import Foundation
+import Synchronization
 import Testing
 
-/// A runtime whose meeting-file writes wait while `holding` is set, counting each in `held`, then fail while `failing` is.
-@MainActor private func peopleRuntime(_ dir: DataDir, holding: Shared<Bool> = Shared(false), held: Shared<Int> = Shared(0),
-                                      failing: Shared<Bool> = Shared(false)) throws -> AppRuntime {
-    try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
-        if url.lastPathComponent == "meeting.json" {
-            if holding.value { held.value += 1; while holding.value { Thread.sleep(forTimeInterval: 0.005) } }
-            if failing.value { throw POSIXError(.EIO) }
+/// Holds each people save the page asks for while `value` is set, counting in `held` the saves that reached it, with no
+/// thread waiting: a thread held in a test starves the others the suite runs beside it.
+final class PeopleHold: Sendable {
+    private let state = Mutex<(on: Bool, held: Int, waiting: [CheckedContinuation<Void, Never>])>((false, 0, []))
+    var held: Int { state.withLock { $0.held } }
+    var value: Bool {
+        get { state.withLock { $0.on } }
+        set {
+            let go = state.withLock { s in s.on = newValue; defer { if !newValue { s.waiting = [] } }; return newValue ? [] : s.waiting }
+            go.forEach { $0.resume() }
         }
+    }
+    /// Puts the hold in front of `people`'s saves.
+    @MainActor func install(_ people: NotePeople) {
+        let save = people.save
+        people.save = { id, limits, change in
+            await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+                let go = self.state.withLock { s in
+                    guard s.on else { return true }
+                    s.held += 1; s.waiting.append(waiter); return false
+                }
+                if go { waiter.resume() }
+            }
+            return try await save(id, limits, change)
+        }
+    }
+}
+
+/// A runtime whose people saves wait while `holding` is set, counting each in `held`, and whose meeting-file writes fail while
+/// `failing` is.
+@MainActor private func peopleRuntime(_ dir: DataDir, holding: PeopleHold = PeopleHold(), failing: Shared<Bool> = Shared(false)) throws -> AppRuntime {
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
+        if failing.value, url.lastPathComponent == "meeting.json" { throw POSIXError(.EIO) }
         try writeAtomic(data, to: url)
     })
+    holding.install(runtime.people)
+    return runtime
 }
 /// A ready call that was recorded, by its id.
 @MainActor private func call(_ runtime: AppRuntime, _ startMs: Int64 = 1) async throws -> String {
@@ -27,12 +55,12 @@ import Testing
 // spec: people R3: the page offers no change before it has read the file, also while the read waits for a change queued
 @MainActor @Test(.timeLimit(.minutes(1))) func noChangeIsOfferedBeforeTheFileIsRead() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let holding = Shared(false), held = Shared(0), runtime = try peopleRuntime(dir, holding: holding, held: held)
+    let holding = PeopleHold(), runtime = try peopleRuntime(dir, holding: holding)
     let people = runtime.people, id = try await call(runtime)
     #expect(people.people(id) == nil)
     holding.value = true
     people.add(id, "Ana")
-    try await waitUntil { held.value == 1 }
+    try await waitUntil { holding.held == 1 }
     let opening = Task { await people.open(id) }
     try await Task.sleep(for: .milliseconds(50))
     #expect(people.people(id) == nil, "the read waits for the change queued")
@@ -60,12 +88,12 @@ import Testing
 // spec: people R3: changes made while one is still being saved land after it, in the order made
 @MainActor @Test(.timeLimit(.minutes(1))) func changesLandInTheOrderMade() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let holding = Shared(false), held = Shared(0), runtime = try peopleRuntime(dir, holding: holding, held: held)
+    let holding = PeopleHold(), runtime = try peopleRuntime(dir, holding: holding)
     let people = runtime.people, id = try await call(runtime)
     await people.open(id)
     holding.value = true
     people.add(id, "Ana"); people.add(id, "Bo"); people.remove(id, "Ana"); people.add(id, "Cy")
-    try await waitUntil { held.value == 1 }
+    try await waitUntil { holding.held == 1 }
     holding.value = false
     await runtime.settingsWork.settle()
     #expect(people.people(id) == ["Bo", "Cy"] && saved(runtime, id) == .file(MeetingFile(attendees: ["Bo", "Cy"])) && people.saved[id] == 4)
@@ -74,12 +102,12 @@ import Testing
 // spec: people R3: a change made before another note opens lands in its own note, and the page shows the note it opened
 @MainActor @Test(.timeLimit(.minutes(1))) func aChangeMadeBeforeAnotherNoteOpensLandsInItsOwnNote() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let holding = Shared(false), held = Shared(0), runtime = try peopleRuntime(dir, holding: holding, held: held)
+    let holding = PeopleHold(), runtime = try peopleRuntime(dir, holding: holding)
     let people = runtime.people, one = try await call(runtime, 1), two = try await call(runtime, 2)
     await people.open(one)
     holding.value = true
     people.add(one, "Ana")
-    try await waitUntil { held.value == 1 }
+    try await waitUntil { holding.held == 1 }
     let opening = Task { await people.open(two) }
     holding.value = false
     await opening.value; await runtime.settingsWork.settle()
@@ -91,13 +119,13 @@ import Testing
 // its failure said, and the list as saved shown
 @MainActor @Test(.timeLimit(.minutes(1))) func aPageOpenedBeforeASaveEndsShowsItAndHearsHowItEnded() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let holding = Shared(false), held = Shared(0), failing = Shared(false)
-    let runtime = try peopleRuntime(dir, holding: holding, held: held, failing: failing), people = runtime.people
+    let holding = PeopleHold(), failing = Shared(false)
+    let runtime = try peopleRuntime(dir, holding: holding, failing: failing), people = runtime.people
     let id = try await call(runtime), other = try await call(runtime, 2)
     await people.open(other)
     holding.value = true
     people.add(id, "Ana")
-    try await waitUntil { held.value == 1 }
+    try await waitUntil { holding.held == 1 }
     let opening = Task { await people.open(id) }
     holding.value = false
     await opening.value
@@ -105,7 +133,7 @@ import Testing
     await people.open(other)
     holding.value = true; failing.value = true
     people.remove(id, "Ana")
-    try await waitUntil { held.value == 2 }
+    try await waitUntil { holding.held == 2 }
     let back = Task { await people.open(id) }
     holding.value = false
     await back.value
@@ -149,7 +177,7 @@ import Testing
 // spec: people R3: Quit waits for every change queued, and the name is on disk before Delia ends
 @MainActor @Test(.timeLimit(.minutes(1))) func quitWaitsForEveryChangeQueued() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let holding = Shared(false), held = Shared(0), runtime = try peopleRuntime(dir, holding: holding, held: held)
+    let holding = PeopleHold(), runtime = try peopleRuntime(dir, holding: holding)
     let people = runtime.people, id = try await call(runtime)
     #expect(!quitMustWait(runtime))
     holding.value = true
@@ -157,7 +185,7 @@ import Testing
     #expect(quitMustWait(runtime))
     var finished = false
     let quitting = Task { let allowed = await settleBeforeQuit(runtime: runtime) { Issue.record("asked about My notes"); return .quitAnyway }; finished = true; return allowed }
-    try await waitUntil { held.value == 1 }
+    try await waitUntil { holding.held == 1 }
     try await Task.sleep(for: .milliseconds(100))
     #expect(!finished)
     holding.value = false
@@ -169,11 +197,11 @@ import Testing
 // back in the page
 @MainActor @Test(.timeLimit(.minutes(1))) func aNoteInTheTrashDropsItsChanges() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let holding = Shared(false), held = Shared(0), runtime = try peopleRuntime(dir, holding: holding, held: held)
+    let holding = PeopleHold(), runtime = try peopleRuntime(dir, holding: holding)
     let people = runtime.people, id = try await call(runtime)
     holding.value = true
     let writing = people.add(id, "Ana"), queued = people.add(id, "Bo")
-    try await waitUntil { held.value == 1 }
+    try await waitUntil { holding.held == 1 }
     runtime.library.didTrash(id) // as a move to the Trash that went through says so
     holding.value = false
     let (wrote, queuedSaved) = (await writing.value, await queued.value)

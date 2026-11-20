@@ -70,12 +70,12 @@ struct SearchLimits: Decodable {
     private let library: NotesLibrary
     private let read: @Sendable (String) throws -> StoredNote
     private let summary: @Sendable (String) -> String?
-    private let meeting: @Sendable (String) -> [String]
+    private let meeting: @Sendable (String) async -> [String]
 
     /// `read` is the store's `read`, which changes nothing and never waits for a save, `summary` its `readSummary` and
     /// `meeting` the people of its `readMeeting`, none for a file it cannot read, which set no file aside.
     init(library: NotesLibrary, limits: SearchLimits, read: @escaping @Sendable (String) throws -> StoredNote,
-         summary: @escaping @Sendable (String) -> String? = { _ in nil }, meeting: @escaping @Sendable (String) -> [String] = { _ in [] }) {
+         summary: @escaping @Sendable (String) -> String? = { _ in nil }, meeting: @escaping @Sendable (String) async -> [String] = { _ in [] }) {
         self.library = library; self.limits = limits; self.read = read; self.summary = summary; self.meeting = meeting
         library.changed = { [weak self] id, listed in self?.changed(id, listed: listed) }
     }
@@ -195,7 +195,7 @@ struct SearchLimits: Decodable {
     @concurrent private nonisolated static func find(_ ids: [String], words: [String], person: String?, kept: [String: Kept],
                                                      read: @escaping @Sendable (String) throws -> StoredNote,
                                                      summary: @escaping @Sendable (String) -> String?,
-                                                     meeting: @escaping @Sendable (String) -> [String], maxChars: Int,
+                                                     meeting: @escaping @Sendable (String) async -> [String], maxChars: Int,
                                                      room: Room) async -> Found {
         let cores = ProcessInfo.processInfo.activeProcessorCount, size = max(1, (ids.count + cores - 1) / cores)
         return await withTaskGroup(of: Found.self) { group in
@@ -208,7 +208,7 @@ struct SearchLimits: Decodable {
                         let note: Kept
                         if let known = kept[id] { note = known } else {
                             guard let stored = try? read(id) else { continue }
-                            note = Kept(text: Search.Text(Search.fields(stored, summary: summary(id))), people: meeting(id))
+                            note = Kept(text: Search.Text(Search.fields(stored, summary: summary(id))), people: await meeting(id))
                             if room.take(note.bytes) { found.read[id] = note }
                         }
                         if let person, !Search.passes(startLocal: "", people: note.people, filter: SearchFilter(person: person)) { continue }
@@ -225,18 +225,18 @@ struct SearchLimits: Decodable {
     }
 
     /// R2: the notes of `ids` one of whose people is `person`, reading their meeting files alone; it stops early when cancelled.
-    @concurrent private nonisolated static func attending(_ ids: [String], person: String, meeting: @escaping @Sendable (String) -> [String]) async -> Set<String> {
+    @concurrent private nonisolated static func attending(_ ids: [String], person: String, meeting: @escaping @Sendable (String) async -> [String]) async -> Set<String> {
         var found = Set<String>()
         for id in ids where !Task.isCancelled {
-            if Search.passes(startLocal: "", people: meeting(id), filter: SearchFilter(person: person)) { found.insert(id) }
+            if Search.passes(startLocal: "", people: await meeting(id), filter: SearchFilter(person: person)) { found.insert(id) }
         }
         return found
     }
     /// R2: everyone in the meeting files of `ids` once, by the first spelling read, sorted by name as the filter compares them.
-    @concurrent private nonisolated static func everyone(_ ids: [String], meeting: @escaping @Sendable (String) -> [String]) async -> [String] {
+    @concurrent private nonisolated static func everyone(_ ids: [String], meeting: @escaping @Sendable (String) async -> [String]) async -> [String] {
         var keys = Set<String>(), people: [(key: String, name: String)] = []
         for id in ids where !Task.isCancelled {
-            for name in meeting(id) {
+            for name in await meeting(id) {
                 let name = name.trimmingCharacters(in: .whitespacesAndNewlines), key = key(name)
                 if !name.isEmpty, keys.insert(key).inserted { people.append((key, name)) }
             }

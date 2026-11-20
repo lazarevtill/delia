@@ -811,14 +811,12 @@ extension FocusedPageTests {
     // removed before the click is no recipient, the draft is the clicked note's, and a removal that failed opens nothing
     @Test(.timeLimit(.minutes(1))) func aDraftWaitsForThePeopleStillSavingAlsoWhenAnotherNoteOpens() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-        let holding = Shared(false), held = Shared(0), failing = Shared(false)
+        let holding = PeopleHold(), failing = Shared(false)
         let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
-            if url.lastPathComponent == "meeting.json" {
-                if holding.value { held.value += 1; while holding.value { Thread.sleep(forTimeInterval: 0.005) } }
-                if failing.value { throw POSIXError(.EIO) }
-            }
+            if failing.value, url.lastPathComponent == "meeting.json" { throw POSIXError(.EIO) }
             try writeAtomic(data, to: url)
         }, textModel: writer())
+        holding.install(runtime.people)
         let id = try await readySummaryNote(runtime), other = try await readySummaryNote(runtime)
         #expect(await runtime.people.add(id, "ana@example.com").value)
         #expect(await runtime.people.add(id, "bo@example.org").value)
@@ -828,9 +826,9 @@ extension FocusedPageTests {
         try await waitUntil { shows(window, S.summaryOpenMailMac()) }
         holding.value = true
         runtime.people.remove(id, "ana@example.com")
-        try await waitUntil { held.value == 1 }
+        try await waitUntil { holding.held == 1 }
         #expect(pressAccessibilityElement(window, label: S.summaryOpenMailMac()))
-        // Another note opens while the removal saves; the store, held, answers it once the removal is saved.
+        // Another note opens while the removal saves.
         let opening = Task { await runtime.library.select(other) }, reading = Task { await runtime.people.open(other) }
         try await waitUntil { runtime.people.noteID == other }
         try await Task.sleep(for: .milliseconds(50))
