@@ -90,7 +90,8 @@ extension AskProblem {
     @ObservationIgnored private var token: UUID?
     let config: AskConfig
     private let engines: SummaryEngines, library: NotesLibrary, saver: NoteSaver, people: NotePeople
-    private let log: @MainActor (String) -> Void
+    /// Where a question's duration or code goes: the app's log, or a test's record.
+    @ObservationIgnored var log: @MainActor (String) -> Void
 
     init(engines: SummaryEngines, library: NotesLibrary, store: NoteStore, saver: NoteSaver, people: NotePeople, config: AskConfig,
          limits: MeetingLimits, log: @escaping @MainActor (String) -> Void = { appLog.info("\($0, privacy: .public)") }) {

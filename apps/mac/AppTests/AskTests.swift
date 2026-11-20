@@ -700,25 +700,6 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(askWords(.unsavedPeople, writer: apple).text == S.peopleUnsavedMac())
     }
 
-    // spec: ask R6: what goes is the call the click named, also when another note opens while its saves end
-    @MainActor @Test(.timeLimit(.minutes(1))) func whatGoesIsTheCallTheClickNamedAlsoWhenAnotherNoteOpens() async throws {
-        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime), store = runtime.recording.store
-        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
-        let other = try await call(runtime, "Retro", at: 2000, summary: "Went well.")
-        let named = await ask.plan(.call(id), question: "Who?"), gate = Gate()
-        runtime.saver.write = { id, text in await gate.wait(); return try await store.update(id) { $0.body.myNotes = text } }
-        runtime.saver.typed(id: id, text: "Budget")
-        let asking = Task { await ask.send(.call(id), question: "Who?", named: named) }
-        try await waitUntil { gate.waiting == 1 }
-        await runtime.library.select(other)
-        gate.open()
-        await asking.value
-        let user = try #require(model.requests.first?.user)
-        #expect(model.requests.count == 1 && user.contains("Planning") && user.contains("Budget") && !user.contains("Retro"))
-        #expect(ask.answers[.call(id)] != nil && ask.answers[.call(other)] == nil)
-    }
-
     // spec: ask R6: a call that does not fit even by its summary is named as too long, with the Settings button
     @MainActor @Test(.timeLimit(.minutes(1))) func aCallThatDoesNotFitEvenByItsSummaryIsNamedAsTooLong() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -958,5 +939,74 @@ extension FocusedPageTests {
         let nodes = accessibilityNodes(window).filter { $0.label == line || $0.value == line || $0.label == card || $0.value == card }
         #expect(!nodes.isEmpty && nodes.allSatisfy { $0.identifier.hasPrefix("external.") }, "\(nodes)")
     }
+
+    // spec: ask R3: Home left while its question is held by the server ends it; another page asks at once, and the late
+    // answer shows nothing and logs no failure
+    @Test(.timeLimit(.minutes(1))) func leavingHomeEndsItsQuestion() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let window = try await noteWindow(runtime, id); defer { window.close() }
+        runtime.library.selection = .page(.home)
+        try await leftWhileHeld(runtime, window, .calls, other: .call(id)) { runtime.library.selection = .note(id) }
+    }
+
+    // spec: ask R3 R6: another note opened while a question about one call is held ends it, and nothing is sent after
+    @Test(.timeLimit(.minutes(1))) func openingAnotherNoteEndsTheQuestionAboutOneCall() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let other = try await call(runtime, "Retro", at: 2000, summary: "Went well.")
+        let window = try await noteWindow(runtime, id); defer { window.close() }
+        runtime.library.askOpen = id
+        try await leftWhileHeld(runtime, window, .call(id), other: .calls) { await runtime.library.select(other) }
+    }
+
+    // spec: ask R6: Ask about this call folded while its question is held ends it
+    @Test(.timeLimit(.minutes(1))) func foldingAskAboutThisCallEndsItsQuestion() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let window = try await noteWindow(runtime, id); defer { window.close() }
+        runtime.library.askOpen = id
+        try await leftWhileHeld(runtime, window, .call(id), other: .calls) {
+            #expect(pressAccessibilityElement(window, label: S.askCallHeading()))
+        }
+    }
+
+    // spec: ask R3: the window closed, its content let go as the app lets it go, while a question is held ends it
+    @Test(.timeLimit(.minutes(1))) func closingTheWindowEndsItsQuestion() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let window = try await noteWindow(runtime, id); defer { window.close() }
+        runtime.library.selection = .page(.home)
+        try await leftWhileHeld(runtime, window, .calls, other: .call(id)) { window.contentView = nil }
+    }
+}
+
+/// Asks `scope` on the page `window` shows, once its line is read, through a server that holds the first request handed to it
+/// also when cancelled, as one that ignores a Cancel would, then leaves the page by `leave`: the question ends at once, a second
+/// scope, `other`, asks and is answered while the first is still held, and the first, let go, shows nothing and logs no failure.
+@MainActor private func leftWhileHeld(_ runtime: AppRuntime, _ window: NSWindow, _ scope: AskScope, other: AskScope,
+                                      leave: () async throws -> Void) async throws {
+    let ask = runtime.ask, gate = Gate(), sent = Shared(0), logged = Shared<[String]>([])
+    let answer = Data(#"{"choices":[{"message":{"content":"Friday."},"finish_reason":"stop"}]}"#.utf8)
+    runtime.engines.send = { _, _, _, _, _ in
+        sent.value += 1
+        if sent.value == 1 { await gate.wait() }
+        return .success((200, answer))
+    }
+    ask.log = { logged.value.append($0) }
+    #expect(await runtime.engines.choose("ollama"))
+    try await untilDrawn(window) { ask.plans[scope]?.target == .thisMacServer && ask.plans[scope]?.blocked == nil }
+    let named = try #require(ask.plans[scope])
+    let first = Task { await ask.send(scope, question: "When?", named: named) }
+    try await waitUntil { gate.waiting == 1 } // handed to the server
+    try await leave()
+    try await untilDrawn(window) { ask.asking == nil }
+    let second = await ask.plan(other, question: "Who?")
+    await ask.send(other, question: "Who?", named: second)
+    #expect(ask.answers[other]?.text == "Friday." && sent.value == 2 && gate.waiting == 1, "the first still held")
+    gate.open()
+    await first.value
+    #expect(ask.answers[scope] == nil && ask.problems[scope] == nil && ask.asking == nil)
+    #expect(logged.value.count == 1 && logged.value.allSatisfy { $0.hasPrefix("ask-ms ") }, "\(logged.value)")
 }
 
