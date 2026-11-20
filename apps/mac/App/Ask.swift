@@ -229,7 +229,8 @@ enum AskProblem: Equatable {
 
 extension NotesLibrary {
     /// R2: the ready calls, newest first: the ready notes that are no draft.
-    var callIDs: [String] { rows.filter { $0.header.status == .ready && !$0.header.isDraft }.map(\.id) }
+    var calls: [ListedNote] { rows.filter { $0.header.status == .ready && !$0.header.isDraft } }
+    var callIDs: [String] { calls.map(\.id) }
 }
 
 /// Ruling 8: Apple's model not ready, or refusing a request's language, in Ask's own words, with its one button.

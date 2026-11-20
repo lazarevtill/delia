@@ -679,13 +679,13 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         try await call(runtime, "Retro", at: 2000, status: .processing)
         func key() -> AskPlanKey? { askPlanKey(runtime, .calls, question: "When?", model: .ready) }
         let before = try #require(key())
-        #expect(key() == before && before.calls == ["1000"])
+        #expect(key() == before && before.calls.map(\.[0]) == ["1000"])
         runtime.library.noteChanged(try await store.update("2000") { $0.header.status = .ready })
         let ready = try #require(key())
-        #expect(ready != before && ready.calls == ["2000", "1000"])
+        #expect(ready != before && ready.calls.map(\.[0]) == ["2000", "1000"])
         runtime.library.noteRemoved(id)
         let gone = try #require(key())
-        #expect(gone != ready && gone.calls == ["2000"])
+        #expect(gone != ready && gone.calls.map(\.[0]) == ["2000"])
         runtime.summaries.write("2000", template: "general")
         await runtime.summaries.runs["2000"]?.value
         let summarised = try #require(key())
@@ -693,6 +693,18 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(await runtime.people.add("2000", "Ana Ruiz").value)
         #expect(key() != summarised && key()?.people["2000"] == 1)
         #expect(askPlanKey(runtime, .calls, question: "When?", model: .off) != key(), "Apple's model's state too")
+    }
+
+    // spec: ask R3: a call renamed reads the line again, on Home and on its page, as the line can name its title
+    @MainActor @Test(.timeLimit(.minutes(1))) func aRenameReadsTheLineAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), store = runtime.recording.store
+        runtime.ui.windowOpen = true
+        let id = try await call(runtime, "Planning", at: 1000)
+        let calls = askPlanKey(runtime, .calls, question: "When?", model: .ready), one = askPlanKey(runtime, .call(id), question: "Who?", model: .ready)
+        runtime.library.noteChanged(try await store.update(id) { $0.header.title = "Launch planning" })
+        #expect(askPlanKey(runtime, .calls, question: "When?", model: .ready) != calls)
+        #expect(askPlanKey(runtime, .call(id), question: "Who?", model: .ready) != one)
     }
 
     // spec: ask R3 R6: My notes shortened and saved read the one call's plan again, and the call that did not fit goes
