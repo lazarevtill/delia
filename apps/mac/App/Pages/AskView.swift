@@ -76,7 +76,8 @@ struct AskView: View {
                 }
             }
             if let plan, !asking { line(plan, shown: problem?.text) }
-            if let problem { noteCard(runtime, scheme: scheme, strong: contrast == .increased, problem.text, icon: "exclamationmark.circle", button: button(problem.fix)) }
+            if let problem { noteCard(runtime, scheme: scheme, strong: contrast == .increased, problem.text, icon: "exclamationmark.circle", button: button(problem.fix),
+                                   identifier: ask.problems[scope]?.title == nil ? "" : "external.ask-title") }
             if let answer = ask.answers[scope] {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(answer.rows) { AnswerRowView(row: $0, tick: nil, time: time).padding(.vertical, 3) }
@@ -107,6 +108,7 @@ struct AskView: View {
             if words.text != shown {
                 HStack(spacing: 10) {
                     Text(words.text).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier(block.title == nil ? "" : "external.ask-title") // a call's title is not Delia's words
                     if let button = button(words.fix) { Button(button.label, action: button.action) }
                 }
                 .font(.caption).foregroundStyle(.secondary)

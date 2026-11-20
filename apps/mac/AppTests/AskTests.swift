@@ -813,4 +813,21 @@ extension FocusedPageTests {
         try await untilShown(window, "Planning", S.askCallHeading())
         #expect(runtime.library.askOpen == nil && !UIRunCheckRules.shows(accessibilityNodes(window), S.askCallPlaceholder()))
     }
+
+    // spec: ask R3: a call's title inside Ask's own sentences, on the line and in the card, marks its node as not Delia's
+    // words, as the plain-words rule reads around it
+    @Test(.timeLimit(.minutes(1))) func aTitleInAsksSentencesIsMarkedAsNotDeliasWords() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), title = "Long call-review"
+        let id = try await call(runtime, title, at: 1000, lines: longLines(120))
+        let window = try await noteWindow(runtime, id); defer { window.close() }
+        runtime.library.selection = .page(.home)
+        try await waitUntil { runtime.ask.plans[.calls]?.blocked == .needsSummary(title: title) }
+        runtime.ask.problems[.calls] = .callTooLong(title: title)
+        let line = S.askNeedsSummaryMac(title), card = S.askTooLongMac(title, S.summaryEngineApple())
+        try await untilShown(window, line, card)
+        let nodes = accessibilityNodes(window).filter { $0.label == line || $0.value == line || $0.label == card || $0.value == card }
+        #expect(!nodes.isEmpty && nodes.allSatisfy { $0.identifier.hasPrefix("external.") }, "\(nodes)")
+    }
 }
+

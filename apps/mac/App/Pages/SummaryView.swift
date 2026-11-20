@@ -273,13 +273,14 @@ struct SummaryView: View {
     }
 }
 
-/// One sentence and at most one button, on the note's surface: why a run or a question wrote nothing.
+/// One sentence and at most one button, on the note's surface: why a run or a question wrote nothing. `identifier` marks a
+/// sentence that holds the user's own words, as a call's title, `external.`.
 @MainActor func noteCard(_ runtime: AppRuntime, scheme: ColorScheme, strong: Bool, _ text: String, icon: String,
-                         button: (label: String, action: () -> Void)?) -> some View {
+                         button: (label: String, action: () -> Void)?, identifier: String = "") -> some View {
     let mode = runtime.mascot.colours.mode(scheme)
     return HStack(spacing: 12) {
         Image(systemName: icon).foregroundStyle(hexColor(mode.recording)).accessibilityHidden(true)
-        Text(text).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+        Text(text).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier(identifier)
         if let button { Button(button.label, action: button.action) }
     }
     .padding(12)

@@ -34,6 +34,16 @@ struct AskEngine: Equatable {
     }
 }
 
+extension AskBlock {
+    /// The call's title the block's sentence holds, which is the user's own words.
+    var title: String? {
+        switch self {
+        case .needsSummary(let title), .callTooLong(let title): title
+        default: nil
+        }
+    }
+}
+
 /// R3: what a click would send, named before it: the calls by id and title, how many stay out, the request's user text and
 /// where it goes, and the engine it was read for; or why nothing can go. R6: `withoutTranscript` when one call goes by its
 /// summary alone, as its transcript does not fit with it.
@@ -51,6 +61,11 @@ struct AskAnswer {
 enum AskProblem: Equatable {
     case blank, running, changed, unsavedNotes, unsavedPeople, appleTooMuch, callTooLong(title: String)
     case failed(SummaryProblem)
+}
+
+extension AskProblem {
+    /// The call's title the problem's sentence holds, which is the user's own words.
+    var title: String? { if case .callTooLong(let title) = self { title } else { nil } }
 }
 
 @MainActor @Observable final class AskRunner {
