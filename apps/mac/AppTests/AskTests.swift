@@ -319,7 +319,18 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
             #expect(!ru.contains("сводк"), "\(key)")
             if en.contains("summary") { #expect(ru.contains("итог") && es.contains("resumen"), "\(key)") }
         }
-        #expect(strings["ask.left-mac"]?["ru"] as? String == "Звонки, которые не поместились и не войдут: {0}.")
+        #expect(strings["ask.left-mac"]?["ru"] as? String == "Не вошло звонков: {0}.")
+    }
+
+    // spec: ask R2: the count of the calls left out gives no reason, as some stay out for their size and some as they cannot be
+    // read now, in every language
+    @MainActor @Test func theCountOfCallsLeftOutGivesNoReason() throws {
+        let catalog = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "shared/strings/catalog.json"))) as? [String: Any])
+        let left = try #require((catalog["strings"] as? [String: [String: Any]])?["ask.left-mac"])
+        for (language, reason) in [("en", "fit"), ("ru", "помест"), ("es", "cab")] {
+            let text = try #require(left[language] as? String).lowercased()
+            #expect(!text.contains(reason) && text.contains("{0}"), "\(language): \(text)")
+        }
     }
 
     // spec: ask R4: with Apple's model the question is answered on this Mac, and the recorded send sees nothing

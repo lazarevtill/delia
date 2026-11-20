@@ -3250,9 +3250,9 @@ enum S {
     }
 
     static func askLeftMac(_ a0: String) -> String {
-        let en = "Calls that do not fit stay out: {0}."
-        let ru = "Звонки, которые не поместились и не войдут: {0}."
-        let es = "Las llamadas que no caben quedan fuera: {0}."
+        let en = "Calls left out: {0}."
+        let ru = "Не вошло звонков: {0}."
+        let es = "Llamadas que quedan fuera: {0}."
         return fill(pick(en, ru, es), [a0])
     }
 
