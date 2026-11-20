@@ -161,7 +161,7 @@ It starts from Stage 1 merged.
 
 ## Review focus
 
-- **One long call on Apple's model:** a newest call whose summary alone is over 4,500 characters must not block every question, and one with no summary must be named with what to do, never a bare "No call to ask about yet." `aCallTooLongAloneIsLeftOutAndTheNextGoes` and `aCallWithNoSummaryThatDoesNotFitIsNamedWithWhatToDo`, Stage 2.
+- **One long call on Apple's model:** a newest call whose summary alone is over 4,500 characters must not block every question, and one with no summary whose title, people, agenda and My notes fit alone but whose transcript does not must be named with what to do, never a bare "No call to ask about yet."; one whose non-transcript part already cannot fit alone is passed over and counted like a summarised one. `aCallTooLongAloneIsLeftOutAndTheNextGoes` and `aCallWithNoSummaryThatDoesNotFitIsNamedWithWhatToDo`, Stage 2.
 - **A Mac before macOS 26.4, or a count that fails:** the request goes by its characters, and a model that then refuses for size shows no half answer and is not asked again. `withNoCountAModelRunningOutAfterItBeganEndsTheRunWithNoPartialAnswerAndNoRetry` and `aCountAtTheExactBoundaryNeverStartsWritingOverTheWindow`, Stage 2.
 - **A person removed while a summary is written, or whose removal fails to save:** the earlier summary stays, and nothing goes out with a name the user took away. `anAnswerIsDroppedWhenThePeopleChangedMeanwhile`, `aFailedPeopleSaveWritesNoSummaryAndSaysSo` and `aDraftWaitsForThePeopleStillSavingAlsoWhenAnotherNoteOpens`, Stage 1.
 - **Ask on screen while Notes searches:** the search still hears the library, since Ask observes the rows and never takes `NotesLibrary.changed`. `searchStillHearsLibraryChangesWithAskOnScreen`, Stage 2.
