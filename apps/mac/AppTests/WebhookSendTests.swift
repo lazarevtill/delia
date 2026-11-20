@@ -275,8 +275,8 @@ private final class Hold: Sendable {
     #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.summaryErrorNewerMac() && sent.count == 2)
 }
 
-// spec: webhook R2: a call goes with its people and agenda as saved, once the people still being saved are saved; a
-// meeting file a newer Delia wrote is no people and no agenda, and the call goes
+// spec: webhook R2 R4: a call goes with its people and agenda as saved, once the people still being saved are saved; a
+// meeting file set aside goes as none; one a newer Delia wrote, or one that can be neither read nor set aside, sends nothing
 @MainActor @Test(.timeLimit(.minutes(1))) func aCallGoesWithItsPeopleAndAgenda() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let sent = Sent(), runtime = try runtime(dir, sent), webhook = runtime.webhook, store = runtime.recording.store
@@ -286,7 +286,16 @@ private final class Hold: Sendable {
     runtime.people.add(id, "bo@example.com")
     #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.notesWebhookSent())
     #expect(sent.last?.body["people"] as? [String] == ["Ana Ruiz", "bo@example.com"] && sent.last?.body["agenda"] as? String == "Plan the launch")
-    try Data(#"{"version": 2}"#.utf8).write(to: store.folder(id).appending(path: "meeting.json"))
+    let file = try store.folder(id).appending(path: "meeting.json")
+    try Data(#"{"version": 2}"#.utf8).write(to: file)
+    #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.webhookPeopleNewerMac() && sent.count == 1)
+    // A broken file that cannot be set aside, as when a folder takes its `.bad` name, sends nothing and stays.
+    try Data("not json".utf8).write(to: file)
+    try FileManager.default.createDirectory(at: URL(filePath: file.path + ".bad/full"), withIntermediateDirectories: true)
+    #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.webhookPeopleUnreadableMac() && sent.count == 1)
+    #expect(try Data(contentsOf: file) == Data("not json".utf8))
+    // Once it can be set aside, the call goes with no people and no agenda, as a summary file set aside goes with none.
+    try FileManager.default.removeItem(at: URL(filePath: file.path + ".bad"))
     #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.notesWebhookSent())
     #expect(sent.last?.body["people"] as? [String] == [] && sent.last?.body["agenda"] is NSNull && sent.count == 2)
 }

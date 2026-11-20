@@ -162,8 +162,8 @@ struct WebhookShown: Equatable, Sendable {
     }
     /// R4: the ready note `id`, as saved once the My notes still being typed and the people changes queued are saved, with
     /// its saved summary, people and agenda, to the destination and in the format the question showed, checked again after
-    /// each wait; what the note page says after. A people change that failed, a summary file a newer Delia wrote, or one that
-    /// can be neither read nor set aside, sends nothing; a meeting file of either kind is no people and no agenda. The main actor only
+    /// each wait; what the note page says after. A people change that failed, or a summary or meeting file a newer Delia
+    /// wrote or that can be neither read nor set aside, sends nothing; a file set aside goes as none. The main actor only
     /// checks: the note's lines become the body off it, and a Slack message never builds them.
     func send(_ id: String, to shown: WebhookShown) async -> String {
         guard current(shown) else { return S.webhookChanged() }
@@ -178,7 +178,12 @@ struct WebhookShown: Equatable, Sendable {
         case .newer?: return S.summaryErrorNewerMac()
         case nil: return S.noteActionFailed()
         }
-        let meeting = if case .file(let file)? = try? await store.meeting(id, limits: people.limits) { file } else { MeetingFile() }
+        let meeting: MeetingFile
+        switch try? await store.meeting(id, limits: people.limits) {
+        case .file(let file)?: meeting = file
+        case .newer?: return S.webhookPeopleNewerMac()
+        case nil: return S.webhookPeopleUnreadableMac()
+        }
         guard current(shown) else { return S.webhookChanged() }
         let label = S.exportMinutes(), chars = config.slackChars
         guard let body = try? await Task.detached(operation: {

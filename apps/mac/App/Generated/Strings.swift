@@ -1044,6 +1044,20 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func webhookPeopleNewerMac() -> String {
+        let en = "A newer version of Delia wrote this call's people, so nothing was sent."
+        let ru = "Участников этого звонка записала более новая версия Delia, поэтому ничего не отправлено."
+        let es = "Una versión más reciente de Delia escribió las personas de esta llamada, así que no se envió nada."
+        return pick(en, ru, es)
+    }
+
+    static func webhookPeopleUnreadableMac() -> String {
+        let en = "Delia couldn't read this call's people, so nothing was sent."
+        let ru = "Delia не удалось прочитать участников этого звонка, поэтому ничего не отправлено."
+        let es = "Delia no pudo leer las personas de esta llamada, así que no se envió nada."
+        return pick(en, ru, es)
+    }
+
     static func summaryUrlInvalidMac() -> String {
         let en = "Enter the server's address, such as https://api.example.com/v1."
         let ru = "Введите адрес сервера, например https://api.example.com/v1."

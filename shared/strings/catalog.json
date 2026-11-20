@@ -1684,6 +1684,22 @@
         "mac"
       ]
     },
+    "webhook.people-newer-mac": {
+      "en": "A newer version of Delia wrote this call's people, so nothing was sent.",
+      "ru": "Участников этого звонка записала более новая версия Delia, поэтому ничего не отправлено.",
+      "es": "Una versión más reciente de Delia escribió las personas de esta llamada, así que no se envió nada.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "webhook.people-unreadable-mac": {
+      "en": "Delia couldn't read this call's people, so nothing was sent.",
+      "ru": "Delia не удалось прочитать участников этого звонка, поэтому ничего не отправлено.",
+      "es": "Delia no pudo leer las personas de esta llamada, así que no se envió nada.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "ask.heading": {
       "en": "Ask about your calls",
       "ru": "Спросить о звонках",
