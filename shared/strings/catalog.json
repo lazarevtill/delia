@@ -1611,7 +1611,8 @@
       "ru": "Участники",
       "es": "Personas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "people.add": {
@@ -1619,7 +1620,8 @@
       "ru": "Добавить участника",
       "es": "Agregar persona",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "people.remove": {
@@ -1627,7 +1629,8 @@
       "ru": "Убрать: {0}",
       "es": "Quitar a {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "people.error.too-long": {
@@ -1635,7 +1638,8 @@
       "ru": "В имени не больше {0} символов.",
       "es": "Un nombre admite como máximo {0} caracteres.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "people.error.too-many": {
@@ -1643,7 +1647,8 @@
       "ru": "В звонке не больше {0} участников.",
       "es": "Una llamada admite como máximo {0} personas.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "people.unsaved": {
@@ -1659,7 +1664,40 @@
       "ru": "Участников этого звонка записала более новая версия Delia, поэтому эта версия их не меняет.",
       "es": "Una versión más reciente de Delia escribió las personas de esta llamada, así que esta versión las deja como están.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "people.unreadable-mac": {
+      "en": "Delia couldn't read this call's people, so it left their file as it is.",
+      "ru": "Delia не удалось прочитать участников этого звонка, поэтому их файл остался как есть.",
+      "es": "Delia no pudo leer las personas de esta llamada, así que dejó su archivo tal como está.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "people.unsaved-mac": {
+      "en": "Delia couldn't save this call's people, so nothing was sent.",
+      "ru": "Delia не удалось сохранить участников этого звонка, поэтому ничего не отправлено.",
+      "es": "Delia no pudo guardar las personas de esta llamada, así que no se envió nada.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "webhook.people-newer-mac": {
+      "en": "A newer version of Delia wrote this call's people, so nothing was sent.",
+      "ru": "Участников этого звонка записала более новая версия Delia, поэтому ничего не отправлено.",
+      "es": "Una versión más reciente de Delia escribió las personas de esta llamada, así que no se envió nada.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "webhook.people-unreadable-mac": {
+      "en": "Delia couldn't read this call's people, so nothing was sent.",
+      "ru": "Delia не удалось прочитать участников этого звонка, поэтому ничего не отправлено.",
+      "es": "Delia no pudo leer las personas de esta llamada, así que no se envió nada.",
+      "platforms": [
+        "mac"
       ]
     },
     "ask.heading": {
@@ -2834,17 +2872,17 @@
       ]
     },
     "summary.settings.detail-named-mac": {
-      "en": "Delia sends a note's title, your notes and its transcript to {0} only when you click Write summary.",
-      "ru": "Delia отправляет заголовок заметки, ваши заметки и расшифровку в {0}, только когда вы нажимаете «Написать итоги».",
-      "es": "Delia envía el título de una nota, tus notas y su transcripción a {0} solo cuando haces clic en Escribir resumen.",
+      "en": "Delia sends a note's title, people, agenda, your notes and its transcript to {0} only when you click Write summary.",
+      "ru": "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку в {0}, только когда вы нажимаете «Написать итоги».",
+      "es": "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción a {0} solo cuando haces clic en Escribir resumen.",
       "platforms": [
         "mac"
       ]
     },
     "summary.settings.detail-this-mac-mac": {
-      "en": "Delia sends a note's title, your notes and its transcript to the AI server on this Mac only when you click Write summary.",
-      "ru": "Delia отправляет заголовок заметки, ваши заметки и расшифровку на сервер ИИ на этом Mac, только когда вы нажимаете «Написать итоги».",
-      "es": "Delia envía el título de una nota, tus notas y su transcripción al servidor de IA de este Mac solo cuando haces clic en Escribir resumen.",
+      "en": "Delia sends a note's title, people, agenda, your notes and its transcript to the AI server on this Mac only when you click Write summary.",
+      "ru": "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку на сервер ИИ на этом Mac, только когда вы нажимаете «Написать итоги».",
+      "es": "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción al servidor de IA de este Mac solo cuando haces clic en Escribir resumen.",
       "platforms": [
         "mac"
       ]
@@ -3223,17 +3261,17 @@
       ]
     },
     "summary.sends-mac": {
-      "en": "Sends the title, your notes and the transcript to {0}.",
-      "ru": "Отправит заголовок, ваши заметки и расшифровку на {0}.",
-      "es": "Envía el título, tus notas y la transcripción a {0}.",
+      "en": "Sends the title, the people, the agenda, your notes and the transcript to {0}.",
+      "ru": "Отправит заголовок, участников, повестку, ваши заметки и расшифровку на {0}.",
+      "es": "Envía el título, las personas, la agenda, tus notas y la transcripción a {0}.",
       "platforms": [
         "mac"
       ]
     },
     "summary.sends-this-mac-mac": {
-      "en": "Sends the title, your notes and the transcript to the AI server on this Mac.",
-      "ru": "Отправит заголовок, ваши заметки и расшифровку на сервер ИИ на этом Mac.",
-      "es": "Envía el título, tus notas y la transcripción al servidor de IA de este Mac.",
+      "en": "Sends the title, the people, the agenda, your notes and the transcript to the AI server on this Mac.",
+      "ru": "Отправит заголовок, участников, повестку, ваши заметки и расшифровку на сервер ИИ на этом Mac.",
+      "es": "Envía el título, las personas, la agenda, tus notas y la transcripción al servidor de IA de este Mac.",
       "platforms": [
         "mac"
       ]
@@ -4161,7 +4199,8 @@
       "ru": "Участник",
       "es": "Persona",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.search.anyone": {
@@ -4169,7 +4208,8 @@
       "ru": "Любой",
       "es": "Cualquiera",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.search.from": {
@@ -4217,10 +4257,10 @@
         "mac"
       ]
     },
-    "notes.search.days": {
-      "en": "Filter by day",
-      "ru": "Отбор по дням",
-      "es": "Filtrar por día",
+    "notes.search.filter-mac": {
+      "en": "Filter by person or day",
+      "ru": "Отбор по участнику или дню",
+      "es": "Filtrar por persona o día",
       "platforms": [
         "mac"
       ]
@@ -4651,9 +4691,9 @@
       ]
     },
     "note.webhook.sends": {
-      "en": "Sends the title, start, length, your notes, summary and transcript to {0}.",
-      "ru": "Отправит заголовок, начало, длительность, ваши заметки, итоги и расшифровку на {0}.",
-      "es": "Envía el título, el inicio, la duración, tus notas, el resumen y la transcripción a {0}.",
+      "en": "Sends the title, start, length, people, agenda, your notes, summary and transcript to {0}.",
+      "ru": "Отправит заголовок, начало, длительность, участников, повестку, ваши заметки, итоги и расшифровку на {0}.",
+      "es": "Envía el título, el inicio, la duración, las personas, la agenda, tus notas, el resumen y la transcripción a {0}.",
       "platforms": [
         "mac"
       ]

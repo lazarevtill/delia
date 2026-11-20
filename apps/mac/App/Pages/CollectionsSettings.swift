@@ -1,6 +1,6 @@
 // Settings' Collections (docs/specs/collections.md R1, R2, R4): each collection's name with Rename and Delete collection, the
-// summary template its notes start at, and its rules with Add rule, Remove rule and Save rules; and Add collection. The Mac
-// has no people yet, so Add rule adds a Title contains rule.
+// summary template its notes start at, and its rules with Add rule, which offers a title's rule and a person's, Remove rule and
+// Save rules; and Add collection.
 
 import DeliaCore
 import SwiftUI
@@ -65,7 +65,7 @@ private struct CollectionEditor: View {
             }
             Text(S.settingsCollectionsRules()).font(.caption).foregroundStyle(.secondary)
             ForEach(shown.indices, id: \.self) { index in
-                let kind = shown[index].kind == "person" ? S.settingsCollectionsRulePerson() : S.settingsCollectionsRuleTitle()
+                let kind = ruleName(shown[index].kind)
                 HStack {
                     Text(kind).font(.caption).fixedSize()
                     TextField(kind, text: Binding(get: { (rules ?? saved.rules).indices.contains(index) ? (rules ?? saved.rules)[index].text : "" },
@@ -76,7 +76,10 @@ private struct CollectionEditor: View {
                 }
             }
             HStack {
-                Button(S.settingsCollectionsRuleAdd()) { edit { $0.append(CollectionRule(kind: "title", text: "")) } }
+                Menu(S.settingsCollectionsRuleAdd()) {
+                    ForEach(ruleKinds, id: \.self) { kind in Button(ruleName(kind)) { edit { $0.append(CollectionRule(kind: kind, text: "")) } } }
+                }
+                .fixedSize()
                 Spacer()
                 Button(S.settingsCollectionsRulesSave(), action: save).disabled(rules == nil || rules == saved.rules)
             }
@@ -94,3 +97,8 @@ private struct CollectionEditor: View {
         Task { if await saving.value, rules == typed { rules = nil }; self.saving = false }
     }
 }
+
+/// R2: the kinds of rule Add rule offers, in its order.
+let ruleKinds = ["title", "person"]
+/// A rule's kind as Settings names it.
+func ruleName(_ kind: String) -> String { kind == "person" ? S.settingsCollectionsRulePerson() : S.settingsCollectionsRuleTitle() }

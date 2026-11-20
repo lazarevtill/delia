@@ -39,6 +39,8 @@ struct SummaryView: View {
     /// The answer, by its slot, and the text Copy put on the pasteboard last; the email's text too long for a mail link.
     @State private var copied: (key: String, text: String)?
     @State private var mailLong: String?
+    /// The email Open in Mail took when the call's people could not be saved first, so nothing opened.
+    @State private var mailUnsaved: String?
     @Environment(\.openSettings) private var openSettings
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -207,21 +209,28 @@ struct SummaryView: View {
                 }
                 // VoiceOver hears what each Copy takes, and that it took it.
                 .accessibilityLabel(copyLabel(key)).accessibilityValue(done ? S.summaryCopied() : "")
-                if key == "email" { Button(S.summaryOpenMailMac()) { mail(saved.text) } }
+                if key == "email" { Button(S.summaryOpenMailMac()) { mail(id, saved.text) } }
             }
             if key == "email", mailLong == saved.text { Text(S.summaryOpenMailLongMac()).font(.caption).fixedSize(horizontal: false, vertical: true) }
+            if key == "email", mailUnsaved == saved.text { Text(S.peopleUnsavedMac()).font(.caption).fixedSize(horizontal: false, vertical: true) }
         }
         .padding(.top, 8).padding(.bottom, 12).padding(.horizontal, 12)
     }
-    /// R21: the email as a draft in the mail app, with no recipient until the Mac reads a call's people; a text too long for a
-    /// mail link goes on the pasteboard whole, and the page says so. Only a `mailto:` link within the limit is opened.
-    private func mail(_ text: String) {
-        let limits = runtime.engines.config.mailto
-        let draft = mailDraft(text, people: [], subjectLabels: limits.subjectLabels, maxChars: limits.maxChars)
-        mailLong = draft.cut ? text : nil
-        if draft.cut { runtime.noteSummary.copy(text) }
-        guard draft.url.hasPrefix("mailto:"), draft.url.utf8.count <= limits.maxChars, let url = URL(string: draft.url) else { return }
-        runtime.noteSummary.openLink(url)
+    /// R21: the email of note `id`, as the click took it, as a draft in the mail app, addressed to the call's people who are
+    /// addresses, read as saved once the changes queued are saved, never as the page shows them now; nothing opens when the
+    /// last change failed. A text too long for a mail link goes on the pasteboard whole, and the page says so. Only a
+    /// `mailto:` link within the limit is opened.
+    private func mail(_ id: String, _ text: String) {
+        let limits = runtime.engines.config.mailto, people = runtime.people, store = runtime.recording.store, summary = runtime.noteSummary
+        Task {
+            guard await people.settle(id) else { mailUnsaved = text; return }
+            let saved = if case .file(let file)? = try? await store.meeting(id, limits: people.limits) { file.attendees } else { [String]() }
+            let draft = mailDraft(text, people: saved, subjectLabels: limits.subjectLabels, maxChars: limits.maxChars)
+            mailUnsaved = nil; mailLong = draft.cut ? text : nil
+            if draft.cut { summary.copy(text) }
+            guard draft.url.hasPrefix("mailto:"), draft.url.utf8.count <= limits.maxChars, let url = URL(string: draft.url) else { return }
+            summary.openLink(url)
+        }
     }
 
     /// R15: where the follow-up asked for on this page is: see `PendingReveal.step`. It reads the run and the file itself, as

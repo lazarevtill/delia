@@ -1,6 +1,6 @@
 // Spec: docs/specs/summary.md
 // A note's summary and follow-ups on the Mac (R3, R13 to R15, R18), only on a click: the engine and the count of what was
-// typed into My notes taken at the click; My notes saved, the note read, R1 to R3's requests in order and, for a long call,
+// typed into My notes taken at the click; My notes and the people changes saved, the note and its people read, R1 to R3's requests in order and, for a long call,
 // the Mac's rounds; Apple's model waited for while it is off or getting ready, with no timer; the answer saved only while
 // nothing was typed and the note did not change. One run a note; a Cancel taken always wins. The log gets codes and
 // durations only.
@@ -42,11 +42,13 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
     @ObservationIgnored private var saving: Set<String> = []
     /// The ticks of each note being saved; a note gone to the Trash drops them, so one that ends after it changes nothing.
     @ObservationIgnored private var ticking: [String: Set<UUID>] = [:]
-    private let engines: SummaryEngines, templates: NoteTemplates, store: NoteStore, saver: NoteSaver
+    private let engines: SummaryEngines, templates: NoteTemplates, store: NoteStore, saver: NoteSaver, people: NotePeople
     private let config: SummaryConfig, mac: SummaryMacConfig
 
-    init(engines: SummaryEngines, templates: NoteTemplates, store: NoteStore, saver: NoteSaver, config: SummaryConfig, mac: SummaryMacConfig) {
-        self.engines = engines; self.templates = templates; self.store = store; self.saver = saver; self.config = config; self.mac = mac
+    init(engines: SummaryEngines, templates: NoteTemplates, store: NoteStore, saver: NoteSaver, people: NotePeople, config: SummaryConfig,
+         mac: SummaryMacConfig) {
+        self.engines = engines; self.templates = templates; self.store = store; self.saver = saver; self.people = people
+        self.config = config; self.mac = mac
         send = engines.send
     }
 
@@ -115,11 +117,13 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
         appLog.error("summary-failed \(problem.code, privacy: .public)")
     }
 
-    /// R14, R15: My notes saved, the note read, its requests answered, and the answer saved only while it still holds.
+    /// R14, R15: My notes and the people changes saved, the note and its people read, its requests answered, and the answer
+    /// saved only while it still holds.
     private func run(_ id: String, _ job: SummaryJob, _ snapshot: EngineSnapshot, _ instructions: String, edits: Int,
                      _ token: UUID) async -> SummaryProblem? {
         await saver.flush()
         if saver.failed.contains(id) { return .unsaved }
+        guard await people.settle(id) else { return .unsavedPeople } // R16: nothing goes with people the user did not mean
         guard let note = try? await store.load(id) else { return .gone }
         guard note.header.status == .ready else { return .changed }
         let summary: String?
@@ -133,8 +137,11 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
         case .success(let found): key = found
         case .failure(let problem): return problem
         }
+        // R1: the call's people and agenda as saved; a file a newer Delia wrote, or one that can be neither read nor set
+        // aside, is none, and the run goes on.
+        let meeting = if case .file(let file)? = try? await store.meeting(id, limits: people.limits) { file } else { MeetingFile() }
         let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        let request = SummaryNote(title: note.header.title, myNotes: note.body.myNotes,
+        let request = SummaryNote(title: note.header.title, people: meeting.attendees, agenda: meeting.agenda, myNotes: note.body.myNotes,
                                   lines: note.body.lines.map { SummaryLine(speaker: names[$0.speaker] ?? $0.speaker, startMs: $0.startMs, text: $0.text) },
                                   summary: summary)
         let text: String
@@ -152,7 +159,10 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
         case .followUp(let kind): slot = .followUp(kind); template = nil
         }
         let answer = SummaryAnswer(text: text, template: template, preset: preset, model: model, createdMs: Int64(Date().timeIntervalSince1970 * 1000))
-        do { _ = try await store.saveAnswer(id, slot: slot, answer: answer, readWith: note, edits: edits, gate: saver.gate) }
+        do {
+            _ = try await store.saveAnswer(id, slot: slot, answer: answer, readWith: note, people: meeting.attendees, agenda: meeting.agenda,
+                                           limits: people.limits, edits: edits, gate: saver.gate)
+        }
         catch SummaryStoreError.changed { return .changed }
         catch SummaryStoreError.newer { return .newer }
         catch { return (try? await store.load(id)) == nil ? .gone : .notSaved }

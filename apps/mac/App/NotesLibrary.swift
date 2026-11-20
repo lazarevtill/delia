@@ -220,12 +220,13 @@ import Observation
 /// visibility and keeps the live transcript's warning; the end of a recording ends the feed, and the note the page
 /// shows is handed to the transcription. A publication that moves a note from processing to ready shows notes-ready on
 /// the island: the status before is the one last published, or processing for a note queued by launch recovery, which
-/// is known before its run is scheduled, and goes to the collections to be sorted once (collections R3). The island's hover
+/// is known before its run is scheduled, and goes to the collections to be sorted once by its title and people, read without
+/// setting anything aside (collections R3, people R2). The island's hover
 /// card is live demand.
 /// `DeliaApp.swift` and the controller host's runtime both call it.
 @MainActor func connectNotes(recording: RecordingController, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
                              saver: NoteSaver, live: LiveVisibility, island: IslandController, collections: NoteCollections,
-                             summaries: SummaryRunner) {
+                             summaries: SummaryRunner, people: NotePeople) {
     var statuses: [String: NoteStatus] = [:]
     // `fromRecording`: the recording controller's own publication, the only one that may start the recording feed.
     let publish: (StoredNote, Bool) -> Void = { note, fromRecording in
@@ -235,11 +236,21 @@ import Observation
         library.noteChanged(note); feed.noteChanged(note, starts: fromRecording)
         if note.header.status == .ready || note.header.status == .failed { recording.transcriptSettled(id) }
         if live.recordingNoteID != feed.summary?.noteID { live.recordingNoteID = feed.summary?.noteID }
-        if previous == .processing, note.header.status == .ready { island.showReady(noteID: id); collections.sort(note) }
+        if previous == .processing, note.header.status == .ready {
+            island.showReady(noteID: id)
+            let store = recording.store, limits = people.limits
+            collections.sort(note) {
+                switch store.readMeeting(id, limits: limits) {
+                case .none: []
+                case .file(let file): file.attendees
+                case .unreadable: nil
+                }
+            }
+        }
     }
     island.hoverCardChanged = { live.hoverCard($0) }
     library.didSelect = { transcription.select($0) }
-    library.didTrash = { saver.forget($0); summaries.forget($0) }
+    library.didTrash = { saver.forget($0); summaries.forget($0); people.forget($0) }
     library.captureRetained = { recording.retainsCapture(of: $0) }
     recording.noteChanged = { publish($0, true) }
     transcription.noteSaved = { publish($0, false) }

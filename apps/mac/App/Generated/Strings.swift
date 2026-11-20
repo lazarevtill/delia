@@ -988,6 +988,76 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func peopleHeading() -> String {
+        let en = "People"
+        let ru = "Участники"
+        let es = "Personas"
+        return pick(en, ru, es)
+    }
+
+    static func peopleAdd() -> String {
+        let en = "Add person"
+        let ru = "Добавить участника"
+        let es = "Agregar persona"
+        return pick(en, ru, es)
+    }
+
+    static func peopleRemove(_ a0: String) -> String {
+        let en = "Remove {0}"
+        let ru = "Убрать: {0}"
+        let es = "Quitar a {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func peopleErrorTooLong(_ a0: String) -> String {
+        let en = "A name holds at most {0} characters."
+        let ru = "В имени не больше {0} символов."
+        let es = "Un nombre admite como máximo {0} caracteres."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func peopleErrorTooMany(_ a0: String) -> String {
+        let en = "A call holds at most {0} people."
+        let ru = "В звонке не больше {0} участников."
+        let es = "Una llamada admite como máximo {0} personas."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func peopleErrorNewer() -> String {
+        let en = "A newer version of Delia wrote this call's people, so this one leaves them as they are."
+        let ru = "Участников этого звонка записала более новая версия Delia, поэтому эта версия их не меняет."
+        let es = "Una versión más reciente de Delia escribió las personas de esta llamada, así que esta versión las deja como están."
+        return pick(en, ru, es)
+    }
+
+    static func peopleUnreadableMac() -> String {
+        let en = "Delia couldn't read this call's people, so it left their file as it is."
+        let ru = "Delia не удалось прочитать участников этого звонка, поэтому их файл остался как есть."
+        let es = "Delia no pudo leer las personas de esta llamada, así que dejó su archivo tal como está."
+        return pick(en, ru, es)
+    }
+
+    static func peopleUnsavedMac() -> String {
+        let en = "Delia couldn't save this call's people, so nothing was sent."
+        let ru = "Delia не удалось сохранить участников этого звонка, поэтому ничего не отправлено."
+        let es = "Delia no pudo guardar las personas de esta llamada, así que no se envió nada."
+        return pick(en, ru, es)
+    }
+
+    static func webhookPeopleNewerMac() -> String {
+        let en = "A newer version of Delia wrote this call's people, so nothing was sent."
+        let ru = "Участников этого звонка записала более новая версия Delia, поэтому ничего не отправлено."
+        let es = "Una versión más reciente de Delia escribió las personas de esta llamada, así que no se envió nada."
+        return pick(en, ru, es)
+    }
+
+    static func webhookPeopleUnreadableMac() -> String {
+        let en = "Delia couldn't read this call's people, so nothing was sent."
+        let ru = "Delia не удалось прочитать участников этого звонка, поэтому ничего не отправлено."
+        let es = "Delia no pudo leer las personas de esta llamada, así que no se envió nada."
+        return pick(en, ru, es)
+    }
+
     static func summaryUrlInvalidMac() -> String {
         let en = "Enter the server's address, such as https://api.example.com/v1."
         let ru = "Введите адрес сервера, например https://api.example.com/v1."
@@ -1808,16 +1878,16 @@ enum S {
     }
 
     static func summarySettingsDetailNamedMac(_ a0: String) -> String {
-        let en = "Delia sends a note's title, your notes and its transcript to {0} only when you click Write summary."
-        let ru = "Delia отправляет заголовок заметки, ваши заметки и расшифровку в {0}, только когда вы нажимаете «Написать итоги»."
-        let es = "Delia envía el título de una nota, tus notas y su transcripción a {0} solo cuando haces clic en Escribir resumen."
+        let en = "Delia sends a note's title, people, agenda, your notes and its transcript to {0} only when you click Write summary."
+        let ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку в {0}, только когда вы нажимаете «Написать итоги»."
+        let es = "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción a {0} solo cuando haces clic en Escribir resumen."
         return fill(pick(en, ru, es), [a0])
     }
 
     static func summarySettingsDetailThisMacMac() -> String {
-        let en = "Delia sends a note's title, your notes and its transcript to the AI server on this Mac only when you click Write summary."
-        let ru = "Delia отправляет заголовок заметки, ваши заметки и расшифровку на сервер ИИ на этом Mac, только когда вы нажимаете «Написать итоги»."
-        let es = "Delia envía el título de una nota, tus notas y su transcripción al servidor de IA de este Mac solo cuando haces clic en Escribir resumen."
+        let en = "Delia sends a note's title, people, agenda, your notes and its transcript to the AI server on this Mac only when you click Write summary."
+        let ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку на сервер ИИ на этом Mac, только когда вы нажимаете «Написать итоги»."
+        let es = "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción al servidor de IA de este Mac solo cuando haces clic en Escribir resumen."
         return pick(en, ru, es)
     }
 
@@ -2046,16 +2116,16 @@ enum S {
     }
 
     static func summarySendsMac(_ a0: String) -> String {
-        let en = "Sends the title, your notes and the transcript to {0}."
-        let ru = "Отправит заголовок, ваши заметки и расшифровку на {0}."
-        let es = "Envía el título, tus notas y la transcripción a {0}."
+        let en = "Sends the title, the people, the agenda, your notes and the transcript to {0}."
+        let ru = "Отправит заголовок, участников, повестку, ваши заметки и расшифровку на {0}."
+        let es = "Envía el título, las personas, la agenda, tus notas y la transcripción a {0}."
         return fill(pick(en, ru, es), [a0])
     }
 
     static func summarySendsThisMacMac() -> String {
-        let en = "Sends the title, your notes and the transcript to the AI server on this Mac."
-        let ru = "Отправит заголовок, ваши заметки и расшифровку на сервер ИИ на этом Mac."
-        let es = "Envía el título, tus notas y la transcripción al servidor de IA de este Mac."
+        let en = "Sends the title, the people, the agenda, your notes and the transcript to the AI server on this Mac."
+        let ru = "Отправит заголовок, участников, повестку, ваши заметки и расшифровку на сервер ИИ на этом Mac."
+        let es = "Envía el título, las personas, la agenda, tus notas y la transcripción al servidor de IA de este Mac."
         return pick(en, ru, es)
     }
 
@@ -2374,6 +2444,20 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func notesSearchPerson() -> String {
+        let en = "Person"
+        let ru = "Участник"
+        let es = "Persona"
+        return pick(en, ru, es)
+    }
+
+    static func notesSearchAnyone() -> String {
+        let en = "Anyone"
+        let ru = "Любой"
+        let es = "Cualquiera"
+        return pick(en, ru, es)
+    }
+
     static func notesSearchFrom() -> String {
         let en = "From"
         let ru = "С"
@@ -2409,10 +2493,10 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
-    static func notesSearchDays() -> String {
-        let en = "Filter by day"
-        let ru = "Отбор по дням"
-        let es = "Filtrar por día"
+    static func notesSearchFilterMac() -> String {
+        let en = "Filter by person or day"
+        let ru = "Отбор по участнику или дню"
+        let es = "Filtrar por persona o día"
         return pick(en, ru, es)
     }
 
@@ -2690,9 +2774,9 @@ enum S {
     }
 
     static func noteWebhookSends(_ a0: String) -> String {
-        let en = "Sends the title, start, length, your notes, summary and transcript to {0}."
-        let ru = "Отправит заголовок, начало, длительность, ваши заметки, итоги и расшифровку на {0}."
-        let es = "Envía el título, el inicio, la duración, tus notas, el resumen y la transcripción a {0}."
+        let en = "Sends the title, start, length, people, agenda, your notes, summary and transcript to {0}."
+        let ru = "Отправит заголовок, начало, длительность, участников, повестку, ваши заметки, итоги и расшифровку на {0}."
+        let es = "Envía el título, el inicio, la duración, las personas, la agenda, tus notas, el resumen y la transcripción a {0}."
         return fill(pick(en, ru, es), [a0])
     }
 

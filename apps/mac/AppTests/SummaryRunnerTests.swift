@@ -556,3 +556,78 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     await finished(runtime, id)
     #expect(runner.saved[id] == 2 && runner.problems[id] == nil)
 }
+
+// spec: summary R1: a summary request carries the call's people and agenda as saved, a person still being saved among them
+@MainActor @Test(.timeLimit(.minutes(1))) func aSummaryRequestCarriesThePeopleAndTheAgenda() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+    let id = try await readySummaryNote(runtime), labels = runtime.engines.config.prompt.labels
+    _ = try await runtime.recording.store.changePeople(id, limits: runtime.people.limits) { _ in
+        MeetingFile(attendees: ["Ana Ruiz"], agenda: "Plan the launch")
+    }
+    runtime.people.add(id, "Bo")
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    let user = try #require(model.requests.last?.user)
+    #expect(user.contains(labels.attendees + ": Ana Ruiz, Bo") && user.contains(labels.agenda + ":\nPlan the launch"))
+    #expect(runner.problems[id] == nil && runner.saved[id] == 1)
+}
+
+/// A summary run whose model is held, then a person removed from the call: the answer that comes is dropped, the earlier one
+/// stays, and the run says the note changed.
+@MainActor private func peopleChangedWhileHeld(_ job: (SummaryRunner, String) -> Void) async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+    let id = try await readySummaryNote(runtime)
+    #expect(await runtime.people.add(id, "Ana").value)
+    #expect(await runtime.people.add(id, "Bo").value)
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    let before = try #require(try await summaryBytes(runtime, id))
+    model.hold()
+    job(runner, id)
+    try await waitUntil { model.requests.count == 2 }
+    #expect(model.requests[1].user.contains("Ana, Bo"))
+    #expect(await runtime.people.remove(id, "Bo").value)
+    model.release()
+    await finished(runtime, id)
+    let after = try await summaryBytes(runtime, id)
+    #expect(runner.problems[id] == .changed && after == before)
+}
+
+// spec: summary R14: a person removed while the summary is written drops the answer, and the earlier summary stays
+@MainActor @Test(.timeLimit(.minutes(1))) func anAnswerIsDroppedWhenThePeopleChangedMeanwhile() async throws {
+    try await peopleChangedWhileHeld { runner, id in runner.write(id, template: "standup") }
+}
+
+// spec: summary R14: a person removed while a follow-up is written drops it, and the summary file stays as it was
+@MainActor @Test(.timeLimit(.minutes(1))) func aFollowUpIsDroppedWhenThePeopleChangedMeanwhile() async throws {
+    try await peopleChangedWhileHeld { runner, id in runner.followUp(id, "actions") }
+}
+
+// spec: summary R16: a people change that failed to save writes no summary: no request reaches Apple's model or a server,
+// and the page says why
+@MainActor @Test(.timeLimit(.minutes(1))) func aFailedPeopleSaveWritesNoSummaryAndSaysSo() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let failing = Shared(true), model = FakeTextModel(), engine = FakeEngine()
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
+        if failing.value, url.lastPathComponent == "meeting.json" { throw POSIXError(.EIO) }
+        try writeAtomic(data, to: url)
+    }, textModel: model)
+    runtime.summaries.send = engine.send; runtime.engines.send = engine.send
+    let runner = runtime.summaries, id = try await readySummaryNote(runtime)
+    runtime.people.add(id, "Ana")
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    #expect(runner.problems[id] == .unsavedPeople && model.requests.isEmpty && runner.saved[id] == nil)
+    #expect(runner.problems[id]?.words("Apple Intelligence").text == S.peopleUnsavedMac())
+    await runtime.engines.choose("ollama")
+    runner.followUp(id, "actions")
+    await finished(runtime, id)
+    #expect(runner.problems[id] == .unsavedPeople && engine.sent.isEmpty)
+    failing.value = false
+    runtime.people.add(id, "Ana")
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    #expect(runner.problems[id] == nil && engine.sent.count == 1)
+}

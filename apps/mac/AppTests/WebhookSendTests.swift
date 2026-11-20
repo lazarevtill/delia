@@ -261,7 +261,7 @@ private final class Hold: Sendable {
     let sent = Sent(), runtime = try runtime(dir, sent), webhook = runtime.webhook, store = runtime.recording.store
     let note = try await readyNote(store), id = note.header.id
     let answer = SummaryAnswer(text: "Ship on Friday (1:21).", template: "general", preset: "apple", model: "", createdMs: 1)
-    _ = try await store.saveAnswer(id, slot: .summary, answer: answer, readWith: note, edits: 0, gate: EditGate())
+    _ = try await store.saveAnswer(id, slot: .summary, answer: answer, readWith: note, people: [], agenda: nil, limits: MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAgendaChars: 2000), edits: 0, gate: EditGate())
     #expect(await webhook.save("https://hooks.example.com/abc"))
     #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.notesWebhookSent())
     #expect(sent.last?.body["summary"] as? String == "Ship on Friday (1:21).")
@@ -273,4 +273,47 @@ private final class Hold: Sendable {
     }
     try Data(#"{"version": 3, "summary": null, "followUps": {}}"#.utf8).write(to: store.folder(id).appending(path: "summary.json"))
     #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.summaryErrorNewerMac() && sent.count == 2)
+}
+
+// spec: webhook R2 R4: a call goes with its people and agenda as saved, once the people still being saved are saved; a
+// meeting file set aside goes as none; one a newer Delia wrote, or one that can be neither read nor set aside, sends nothing
+@MainActor @Test(.timeLimit(.minutes(1))) func aCallGoesWithItsPeopleAndAgenda() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let sent = Sent(), runtime = try runtime(dir, sent), webhook = runtime.webhook, store = runtime.recording.store
+    let id = try await readyNote(store).header.id
+    _ = try await store.changePeople(id, limits: runtime.people.limits) { _ in MeetingFile(attendees: ["Ana Ruiz"], agenda: "Plan the launch") }
+    #expect(await webhook.save("https://hooks.example.com/abc"))
+    runtime.people.add(id, "bo@example.com")
+    #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.notesWebhookSent())
+    #expect(sent.last?.body["people"] as? [String] == ["Ana Ruiz", "bo@example.com"] && sent.last?.body["agenda"] as? String == "Plan the launch")
+    let file = try store.folder(id).appending(path: "meeting.json")
+    try Data(#"{"version": 2}"#.utf8).write(to: file)
+    #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.webhookPeopleNewerMac() && sent.count == 1)
+    // A broken file that cannot be set aside, as when a folder takes its `.bad` name, sends nothing and stays.
+    try Data("not json".utf8).write(to: file)
+    try FileManager.default.createDirectory(at: URL(filePath: file.path + ".bad/full"), withIntermediateDirectories: true)
+    #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.webhookPeopleUnreadableMac() && sent.count == 1)
+    #expect(try Data(contentsOf: file) == Data("not json".utf8))
+    // Once it can be set aside, the call goes with no people and no agenda, as a summary file set aside goes with none.
+    try FileManager.default.removeItem(at: URL(filePath: file.path + ".bad"))
+    #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.notesWebhookSent())
+    #expect(sent.last?.body["people"] as? [String] == [] && sent.last?.body["agenda"] is NSNull && sent.count == 2)
+}
+
+// spec: webhook R4: a people change that failed to save sends nothing, and the page says why
+@MainActor @Test(.timeLimit(.minutes(1))) func aFailedPeopleSaveSendsNothing() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let failing = Shared(true), sent = Sent()
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
+        if failing.value, url.lastPathComponent == "meeting.json" { throw POSIXError(.EIO) }
+        try writeAtomic(data, to: url)
+    })
+    runtime.webhook.post = { url, body, _, direct in sent.posts.withLock { $0.append((url, body, direct)) }; return sent.answer }
+    let webhook = runtime.webhook, id = try await readyNote(runtime.recording.store).header.id
+    #expect(await webhook.save("https://hooks.example.com/abc"))
+    runtime.people.add(id, "Ana")
+    #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.peopleUnsavedMac() && sent.count == 0)
+    failing.value = false
+    runtime.people.add(id, "Ana")
+    #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.notesWebhookSent() && sent.last?.body["people"] as? [String] == ["Ana"])
 }
