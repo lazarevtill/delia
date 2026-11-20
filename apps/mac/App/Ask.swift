@@ -166,7 +166,7 @@ enum AskProblem: Equatable {
             else { return blocked(.callTooLong(title: call.title)) }
             return (AskPlan(ids: [id], titles: [call.title], left: 0, user: asked.user, target: target, blocked: nil), snapshot)
         }
-        let ids = library.rows.filter { $0.header.status == .ready && !$0.header.isDraft }.map(\.id)
+        let ids = library.callIDs
         var carried: [String] = [], titles: [String] = [], passed = 0, newestPassed: String?, stopped: (at: Int, title: String)?
         for (index, id) in ids.enumerated() {
             guard !Task.isCancelled else { break }
@@ -192,6 +192,11 @@ enum AskProblem: Equatable {
         case .server(let id, _, _, _, let host, let needsKey, _): !needsKey && isLoopbackHost(host) ? .thisMacServer : .named(needsKey ? engineName(id) : host)
         }
     }
+}
+
+extension NotesLibrary {
+    /// R2: the ready calls, newest first: the ready notes that are no draft.
+    var callIDs: [String] { rows.filter { $0.header.status == .ready && !$0.header.isDraft }.map(\.id) }
 }
 
 /// Ruling 8: Apple's model not ready, or refusing a request's language, in Ask's own words, with its one button.

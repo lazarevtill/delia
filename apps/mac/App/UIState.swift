@@ -19,6 +19,8 @@ import SwiftUI
     func pickedTemplate(_ id: String) -> Binding<PickedTemplate?> {
         Binding(get: { self.pickedTemplates[id] }, set: { self.pickedTemplates[id] = $0 })
     }
+    /// The note whose Ask about this call is open (ask R6); another note shows it folded.
+    var askOpen: String?
     /// Text has the cursor in the key window (`TextFocus`): the menu's Move to Trash is off and leaves ⌘⌫ to the text.
     var textFocused = false
     /// The notes whose transcript takes no change of the user's while Transcribe Again decides and is admitted (note R20).

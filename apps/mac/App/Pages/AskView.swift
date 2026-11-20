@@ -1,0 +1,140 @@
+// Spec: docs/specs/ask.md
+// Ask about your calls on Home and Ask about this call on a note's page (R3, R6): a field that asks on Return, and Ask, which
+// is Cancel while it answers; before any click, the plan's one line, where the question goes and what goes with it, or why
+// nothing can, with its one button; then the answer with the calls it was asked with and Copy, or why there is none in one
+// card. The plan is read again only when something it reads changes, and never while the window is closed (Ruling 12).
+
+import AppKit
+import DeliaCore
+import SwiftUI
+
+/// Ruling 12: what the plan is read again for: the question, the engine and Apple's model's state, the ready calls, a summary
+/// or people saved, and for one call its saved My notes; never a recording's changes. Nil while the window is closed.
+struct AskPlanKey: Equatable {
+    let question: String, engine: EngineView, model: TextModelState?, calls: [String], summaries: [String: Int], people: [String: Int]
+    let notes: String?
+}
+@MainActor func askPlanKey(_ runtime: AppRuntime, _ scope: AskScope, question: String, model: TextModelState?) -> AskPlanKey? {
+    guard runtime.ui.windowOnScreen else { return nil }
+    let calls = runtime.library.callIDs, engine = runtime.engines.chosen, saved = runtime.summaries.saved, people = runtime.people.saved
+    switch scope {
+    case .calls:
+        return AskPlanKey(question: question, engine: engine, model: model, calls: calls, summaries: saved, people: people, notes: nil)
+    case .call(let id):
+        let note = runtime.library.selected.flatMap { $0.header.id == id ? $0 : nil }
+        return AskPlanKey(question: question, engine: engine, model: model, calls: calls.filter { $0 == id }, summaries: [id: saved[id] ?? 0],
+                          people: [id: people[id] ?? 0], notes: note?.body.myNotes)
+    }
+}
+
+struct AskView: View {
+    let runtime: AppRuntime
+    let scope: AskScope
+    /// R6: an answer's transcript time shows its line, as the summary's times do; nil across calls.
+    var time: ((Int64) -> Void)? = nil
+    @State private var question = ""
+    /// Apple's model's state, followed only while the view shows.
+    @State private var model: TextModelState?
+    /// The answer Copy put on the pasteboard last.
+    @State private var copied: String?
+    @Environment(\.openSettings) private var openSettings
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let ask = runtime.ask, plan = ask.plans[scope], asking = ask.asking == scope, calls = scope == .calls
+        let placeholder = calls ? S.askPlaceholder() : S.askCallPlaceholder()
+        let problem = asking ? nil : ask.problems[scope].map { askWords($0, writer: ask.writers[scope] ?? chosenWriter) }
+        VStack(alignment: .leading, spacing: 8) {
+            if calls { Text(S.askHeading()).font(.headline).accessibilityAddTraits(.isHeader) }
+            HStack(spacing: 10) {
+                TextField(placeholder, text: $question).textFieldStyle(.roundedBorder).accessibilityLabel(placeholder).onSubmit(click).disabled(asking)
+                if asking {
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                    Text(S.askAsking()).foregroundStyle(.secondary)
+                    Button(S.summaryCancel()) { ask.cancel() }
+                } else {
+                    // Held while the plan is read or says nothing can go, so a click sends only what the page named.
+                    Button(S.askButton(), action: click).buttonStyle(.borderedProminent).disabled(plan == nil || plan?.blocked != nil)
+                }
+            }
+            if let plan, !asking { line(plan, shown: problem?.text) }
+            if let problem { noteCard(runtime, scheme: scheme, strong: contrast == .increased, problem.text, icon: "exclamationmark.circle", button: button(problem.fix)) }
+            if let answer = ask.answers[scope] {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(answer.rows) { AnswerRowView(row: $0, tick: nil, time: time).padding(.vertical, 3) }
+                }
+                Text(S.askFrom(answer.titles.joined(separator: ", "))).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("external.ask-from")
+                let done = copied == answer.text
+                Button(done ? S.askCopied() : S.askCopy()) {
+                    runtime.noteSummary.copy(answer.text); copied = answer.text
+                    AccessibilityNotification.Announcement(S.askCopied()).post()
+                }
+                .accessibilityValue(done ? S.askCopied() : "")
+            }
+        }
+        .task(id: askPlanKey(runtime, scope, question: question, model: model)) { await read() }
+        .task(id: runtime.ui.windowOnScreen) {
+            guard runtime.ui.windowOnScreen else { return }
+            for await state in runtime.engines.model.states { model = state }
+        }
+        .onDisappear { runtime.ask.leave(scope) }
+    }
+
+    /// Before any click, where the question goes and how many calls go with it, and how many stay out; or why nothing can go,
+    /// with its one button, unless the card under it says the same.
+    @ViewBuilder private func line(_ plan: AskPlan, shown: String?) -> some View {
+        if let block = plan.blocked {
+            let words = askBlockWords(block, scope: scope, engine: runtime.engines.chosen)
+            if words.text != shown {
+                HStack(spacing: 10) {
+                    Text(words.text).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    if let button = button(words.fix) { Button(button.label, action: button.action) }
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
+        } else {
+            let count = String(plan.ids.count)
+            Group {
+                switch (scope, plan.target) {
+                case (.calls, .onThisMac): Text(S.askStaysMac(count))
+                case (.calls, .thisMacServer): Text(S.askSendsThisMacMac(count))
+                case (.calls, .named(let name)): Text(S.askSends(count, name))
+                case (.call, .onThisMac): Text(S.askCallStaysMac())
+                case (.call, .thisMacServer): Text(S.askCallSendsThisMacMac())
+                case (.call, .named(let name)): Text(S.askCallSends(name))
+                }
+                if plan.left > 0 { Text(S.askLeftMac(String(plan.left))) }
+            }
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// A sentence's one button: Apple Intelligence's settings, or Settings, which holds Summaries.
+    private func button(_ fix: SummaryFix?) -> (label: String, action: () -> Void)? {
+        switch fix {
+        case .appleSettings?:
+            (S.summaryAppleOpenSettings(), { if let url = URL(string: runtime.engines.appleSettingsURL) { runtime.noteSummary.openLink(url) } })
+        case .settings?: (S.summaryOpenSettingsMac(), { openSettings() })
+        case nil: nil
+        }
+    }
+    private var chosenWriter: RunWriter { RunWriter(engine: runtime.engines.chosen.id, onThisMac: runtime.engines.chosen.onThisMac) }
+
+    /// Ask, or Return in the field: the plan the page shows, with the question as typed; a blank question says so.
+    private func click() {
+        guard runtime.ask.asking != scope, let plan = runtime.ask.plans[scope], plan.blocked == nil || whiteSpaceTrimmed(question).isEmpty else { return }
+        let question = question
+        Task { await runtime.ask.send(scope, question: question, named: plan) }
+    }
+
+    /// Ruling 12: `planDelayMs` after the last change, once for changes close together; the line is empty and Ask held meanwhile.
+    private func read() async {
+        guard askPlanKey(runtime, scope, question: question, model: model) != nil else { return }
+        runtime.ask.plans[scope] = nil
+        do { try await Task.sleep(for: .milliseconds(runtime.ask.config.planDelayMs)) } catch { return }
+        let plan = await runtime.ask.plan(scope, question: question)
+        if !Task.isCancelled { runtime.ask.plans[scope] = plan }
+    }
+}

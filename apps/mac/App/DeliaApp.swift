@@ -197,9 +197,11 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             // sends itself.
             let checkLaunch = candidate != nil || synthetic
             let followUps = summaryConfig.prompt.followUps.map { ($0.id, $0.instructions) }, checkSystem = summaryConfig.check.system
+            let askSystem = askConfig.system
             let textModel: any TextModel = checkLaunch
                 ? FakeTextModel(reply: { system, _ in
-                    .success(checkLaunchAnswer(system == checkSystem ? "check" : followUps.first { system.hasSuffix($0.1) }?.0 ?? "summary"))
+                    .success(checkLaunchAnswer(system == checkSystem ? "check" : system == askSystem ? "ask"
+                                               : followUps.first { system.hasSuffix($0.1) }?.0 ?? "summary"))
                 })
                 : AppleTextModel(limits: summaryMac.apple)
             let userAgent = net.userAgent
@@ -495,6 +497,7 @@ private func checkLaunchAnswer(_ kind: String) -> String {
     case "check": "OK"
     case "actions": "Two tasks came up. Both are due this week.\n\n- [ ] Book the venue (0:01)\n- [ ] Send the draft (0:02)"
     case "email": "Subject: Next steps\n\nThanks for today. We ship on Friday."
+    case "ask": "The calls say we ship on Friday (0:01)."
     default: "We ship on Friday. Anna books the venue.\n\n## Action items\n\n- [ ] Book the venue (0:01)\n- [x] Send the draft (0:00)"
     }
 }

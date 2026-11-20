@@ -5294,6 +5294,30 @@
         "windows"
       ]
     },
+    "ask.stays-mac": {
+      "en": "Apple Intelligence answers on this Mac from your newest calls: {0}.",
+      "ru": "Apple Intelligence ответит на этом Mac по вашим последним звонкам: {0}.",
+      "es": "Apple Intelligence responde en este Mac a partir de tus llamadas más recientes: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.sends-this-mac-mac": {
+      "en": "Sends your question and your newest calls to the AI server on this Mac: {0}.",
+      "ru": "Отправит ваш вопрос и последние звонки на сервер ИИ на этом Mac: {0}.",
+      "es": "Envía tu pregunta y tus llamadas más recientes al servidor de IA de este Mac: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.left-mac": {
+      "en": "Calls that do not fit stay out: {0}.",
+      "ru": "Не поместятся и останутся в стороне звонки: {0}.",
+      "es": "Las llamadas que no caben quedan fuera: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "ask.needs-summary-mac": {
       "en": "“{0}” has no summary yet, so write its summary and ask again.",
       "ru": "У звонка «{0}» ещё нет итогов, поэтому напишите их и спросите ещё раз.",
@@ -5378,6 +5402,22 @@
       "en": "Delia is answering another question, so wait for it or click Cancel.",
       "ru": "Delia отвечает на другой вопрос, поэтому подождите или нажмите «Отменить».",
       "es": "Delia está respondiendo otra pregunta, así que espera o haz clic en Cancelar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-stays-mac": {
+      "en": "Apple Intelligence answers on this Mac from this call.",
+      "ru": "Apple Intelligence ответит на этом Mac по этому звонку.",
+      "es": "Apple Intelligence responde en este Mac a partir de esta llamada.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-sends-this-mac-mac": {
+      "en": "Sends your question and this call to the AI server on this Mac.",
+      "ru": "Отправит ваш вопрос и этот звонок на сервер ИИ на этом Mac.",
+      "es": "Envía tu pregunta y esta llamada al servidor de IA de este Mac.",
       "platforms": [
         "mac"
       ]

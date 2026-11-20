@@ -3242,6 +3242,27 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func askStaysMac(_ a0: String) -> String {
+        let en = "Apple Intelligence answers on this Mac from your newest calls: {0}."
+        let ru = "Apple Intelligence ответит на этом Mac по вашим последним звонкам: {0}."
+        let es = "Apple Intelligence responde en este Mac a partir de tus llamadas más recientes: {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func askSendsThisMacMac(_ a0: String) -> String {
+        let en = "Sends your question and your newest calls to the AI server on this Mac: {0}."
+        let ru = "Отправит ваш вопрос и последние звонки на сервер ИИ на этом Mac: {0}."
+        let es = "Envía tu pregunta y tus llamadas más recientes al servidor de IA de este Mac: {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func askLeftMac(_ a0: String) -> String {
+        let en = "Calls that do not fit stay out: {0}."
+        let ru = "Не поместятся и останутся в стороне звонки: {0}."
+        let es = "Las llamadas que no caben quedan fuera: {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func askNeedsSummaryMac(_ a0: String) -> String {
         let en = "“{0}” has no summary yet, so write its summary and ask again."
         let ru = "У звонка «{0}» ещё нет итогов, поэтому напишите их и спросите ещё раз."
@@ -3316,6 +3337,20 @@ enum S {
         let en = "Delia is answering another question, so wait for it or click Cancel."
         let ru = "Delia отвечает на другой вопрос, поэтому подождите или нажмите «Отменить»."
         let es = "Delia está respondiendo otra pregunta, así que espera o haz clic en Cancelar."
+        return pick(en, ru, es)
+    }
+
+    static func askCallStaysMac() -> String {
+        let en = "Apple Intelligence answers on this Mac from this call."
+        let ru = "Apple Intelligence ответит на этом Mac по этому звонку."
+        let es = "Apple Intelligence responde en este Mac a partir de esta llamada."
+        return pick(en, ru, es)
+    }
+
+    static func askCallSendsThisMacMac() -> String {
+        let en = "Sends your question and this call to the AI server on this Mac."
+        let ru = "Отправит ваш вопрос и этот звонок на сервер ИИ на этом Mac."
+        let es = "Envía tu pregunta y esta llamada al servidor de IA de este Mac."
         return pick(en, ru, es)
     }
 

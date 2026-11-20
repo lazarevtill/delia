@@ -19,7 +19,7 @@ func summaryShown(_ note: StoredNote, myNotes: String) -> Bool {
 /// Summary takes the larger share of the column once it has something to read or say: a saved answer, a run going on, or
 /// why the last one wrote nothing. Before that it is its heading and Write summary under My notes.
 @MainActor func summaryNeedsRoom(_ runtime: AppRuntime, _ id: String) -> Bool {
-    if runtime.summaries.running[id] != nil || runtime.summaries.problems[id] != nil { return true }
+    if runtime.summaries.running[id] != nil || runtime.summaries.problems[id] != nil || runtime.ui.askOpen == id { return true }
     guard case .file(let file)? = runtime.noteSummary.file(id) else { return false }
     return file.summary != nil || !file.followUps.isEmpty
 }
@@ -57,11 +57,14 @@ struct SummaryView: View {
             } else if read != nil {
                 controls(file, run: run)
             }
+            if !roomy { askRow }
             // The one scroll of this side: the answers, under Write summary, which stays in view.
             if roomy, let file {
                 let mode = runtime.mascot.colours.mode(scheme)
                 ScrollViewReader { proxy in
-                    ScrollView { answers(file, running: run != nil).frame(maxWidth: .infinity, alignment: .leading) }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) { answers(file, running: run != nil); askRow }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
                         .scrollBounceBehavior(.basedOnSize)
                         // The answers' one card, drawn once around them on the note's surface, outlined under Increase Contrast.
                         .background(hexColor(mode.surface), in: RoundedRectangle(cornerRadius: 8))
@@ -136,18 +139,8 @@ struct SummaryView: View {
     private var appleButton: (label: String, action: () -> Void) {
         (S.summaryAppleOpenSettings(), { if let url = URL(string: runtime.engines.appleSettingsURL) { runtime.noteSummary.openLink(url) } })
     }
-    /// One sentence and at most one button, on the note's surface.
     private func card(_ text: String, icon: String, button: (label: String, action: () -> Void)?) -> some View {
-        let mode = runtime.mascot.colours.mode(scheme)
-        return HStack(spacing: 12) {
-            Image(systemName: icon).foregroundStyle(hexColor(mode.recording)).accessibilityHidden(true)
-            Text(text).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-            if let button { Button(button.label, action: button.action) }
-        }
-        .padding(12)
-        .background(hexColor(mode.surface), in: RoundedRectangle(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).stroke(strong ? hexColor(mode.text) : .secondary.opacity(0.25)) }
-        .accessibilityElement(children: .contain)
+        noteCard(runtime, scheme: scheme, strong: strong, text, icon: icon, button: button)
     }
 
     /// The summary, the follow-ups' buttons, and their answers, each with Copy: one lazy stack of rows, so an answer of any
@@ -196,7 +189,7 @@ struct SummaryView: View {
                         refusals[key] = problem.words(engineName(runtime.engines.chosen.id)).text
                     }
                 }
-            }, time: lines.isEmpty ? nil : { ms in if let line = lineForTime(ms, shown: lines) { showLine(line, of: id, shown: lines, runtime: runtime) } })
+            }, time: time)
             .padding(.vertical, 3).padding(.horizontal, 12)
         }
         VStack(alignment: .leading, spacing: 8) {
@@ -249,11 +242,45 @@ struct SummaryView: View {
         return shownTemplate(picked: picked, saved: file?.summary?.createdMs, listed: templates.all.map(\.id),
                              start: templates.start(saved: file?.summary?.template, collection: runtime.collections.of(note.header.id)?.template))
     }
+    /// R22: a time shows its line in the transcript; nil while the note has no line to show.
+    private var time: ((Int64) -> Void)? {
+        let id = note.header.id, lines = lines, runtime = runtime
+        return lines.isEmpty ? nil : { ms in if let line = lineForTime(ms, shown: lines) { showLine(line, of: id, shown: lines, runtime: runtime) } }
+    }
+    /// Ask R6: Ask about this call, folded under the summary and its follow-ups until clicked, for a ready call that is no draft;
+    /// open, it gives Summary the larger side of the column (`summaryNeedsRoom`), and another note shows it folded again.
+    @ViewBuilder private var askRow: some View {
+        let id = note.header.id
+        if note.header.status == .ready, !note.header.isDraft {
+            let open = runtime.ui.askOpen == id
+            VStack(alignment: .leading, spacing: 10) {
+                if roomy { Divider() }
+                Unfold(title: S.askCallHeading(), open: open) { runtime.ui.askOpen = open ? nil : id }
+                if open { AskView(runtime: runtime, scope: .call(id), time: time) }
+            }
+            .padding(roomy ? 12 : 0)
+        }
+    }
     /// R22: the transcript's lines as it shows them: a line of filler words alone is left out while they are hidden.
     private var lines: [NoteLine] {
         let fillers = runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil, model = runtime.transcription.transcript
         return (model.noteID == note.header.id ? model.lines : note.body.lines).filter { line in fillers.map { !onlyFillers(line.text, fillers: $0) } ?? true }
     }
+}
+
+/// One sentence and at most one button, on the note's surface: why a run or a question wrote nothing.
+@MainActor func noteCard(_ runtime: AppRuntime, scheme: ColorScheme, strong: Bool, _ text: String, icon: String,
+                         button: (label: String, action: () -> Void)?) -> some View {
+    let mode = runtime.mascot.colours.mode(scheme)
+    return HStack(spacing: 12) {
+        Image(systemName: icon).foregroundStyle(hexColor(mode.recording)).accessibilityHidden(true)
+        Text(text).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+        if let button { Button(button.label, action: button.action) }
+    }
+    .padding(12)
+    .background(hexColor(mode.surface), in: RoundedRectangle(cornerRadius: 10))
+    .overlay { RoundedRectangle(cornerRadius: 10).stroke(strong ? hexColor(mode.text) : .secondary.opacity(0.25)) }
+    .accessibilityElement(children: .contain)
 }
 
 /// R16: the template the user chose, with the saved summary's time when they chose it.

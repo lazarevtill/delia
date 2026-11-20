@@ -377,6 +377,78 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     try await shoot(SettingsPage(runtime: rest), "13-settings-troubleshooting", to: folder, settings: true)
 }
 
+// Ask anything for a person to look at (ask R3, R6), opt-in with `DELIA_SCREENS` as above, on its own runtime and the stand-in
+// model, so nothing is sent: Home with the plan for Apple Intelligence, a server's plan with a call left out, an answer with its
+// calls, a question asked blank, Apple Intelligence turned off; then a note's Ask about this call, open, with an answer. Each
+// question is typed and asked through the field's own editor and Ask's own press, in the window drawn, which is made as tall
+// as Home's content so Ask shows under the newest notes.
+@MainActor @Test(.timeLimit(.minutes(3))) func renderTheScreensOfAskForAPersonToLookAt() async throws {
+    guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
+    if let language = ProcessInfo.processInfo.environment["DELIA_SCREENS_LANG"] {
+        UserDefaults.standard.setVolatileDomain(["AppleLanguages": [language]], forName: UserDefaults.argumentDomain)
+    }
+    let folder = URL(filePath: out), root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
+    askOwnAccessibility()
+    let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+    let model = FakeTextModel(reply: { _, _ in
+        .success(ru ? "Бета уходит в **четверг** первым сорока людям (Weekly planning with Anna, 0:07).\n\n- Анна пишет приветственное письмо (0:21)"
+                    : "The beta goes out on **Thursday** to the first forty people (Weekly planning with Anna, 0:07).\n\n- Anna drafts the welcome email (0:21)")
+    })
+    let rest = try await runtime(root, "ask", textModel: model), ask = rest.ask, store = rest.recording.store
+    rest.ui.windowOnScreen = true // the plan is read only while the window shows
+    func window() -> MainWindow { MainWindow(runtime: rest, library: rest.library) }
+    func tall(_ w: NSWindow) async throws {
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let whole = w.contentView.map(scrolls)?.compactMap { $0.documentView?.frame.height }.max() ?? 0
+        w.setContentSize(NSSize(width: w.contentLayoutRect.width, height: max(700, whole + 60)))
+        try await settle(10)
+    }
+    func planned(_ scope: AskScope) async throws { for _ in 0..<300 where ask.plans[scope] == nil { try await Task.sleep(for: .milliseconds(10)) } }
+    func asked(_ w: NSWindow, _ scope: AskScope, _ placeholder: String, _ question: String) async throws {
+        #expect(typeIntoField(w, label: placeholder, question))
+        try await settle(30) // the plan for the question typed
+        try await planned(scope)
+        #expect(pressAccessibilityElement(w, label: S.askButton()))
+        for _ in 0..<300 where ask.answers[scope] == nil { try await Task.sleep(for: .milliseconds(10)) }
+        w.makeFirstResponder(nil)
+    }
+    let question = ru ? "Когда выходит бета?" : "When does the beta go out?"
+    try await shoot(window(), "14a-home-ask", to: folder, act: { w in try await planned(.calls); try await tall(w); return [] })
+    try await shoot(window(), "14c-home-ask-answer", to: folder, act: { w in
+        try await asked(w, .calls, S.askPlaceholder(), question); try await tall(w); return []
+    })
+    try await shoot(window(), "14d-home-ask-blank", to: folder, act: { w in
+        try await planned(.calls)
+        #expect(pressAccessibilityElement(w, label: S.askButton()))
+        for _ in 0..<300 where ask.problems[.calls] == nil { try await Task.sleep(for: .milliseconds(10)) }
+        try await tall(w); return []
+    })
+    ask.problems = [:] // the blank question's card goes with the next question; the next shot shows none
+    model.set(.off)
+    try await shoot(window(), "14e-home-ask-apple-off", to: folder, act: { w in try await planned(.calls); try await tall(w); return [] })
+    model.set(.ready)
+    // A server of the user's on another computer, which takes 21,600 characters: a call whose summary is longer stays out.
+    let oldest = try #require(rest.library.callIDs.last), read = try await store.load(oldest)
+    _ = try await store.saveAnswer(oldest, slot: .summary, answer: SummaryAnswer(text: String(repeating: "A long summary. ", count: 1500), template: "general",
+                                   preset: "apple", model: "", createdMs: 1), readWith: read, people: [], agenda: nil, limits: rest.people.limits,
+                                   edits: rest.saver.gate.count(oldest), gate: rest.saver.gate)
+    #expect(await rest.engines.save("custom", base: "https://ai.example.com/v1", model: "llama3"))
+    #expect(await rest.engines.choose("custom"))
+    try await shoot(window(), "14b-home-ask-server", to: folder, act: { w in try await planned(.calls); try await tall(w); return [] })
+    #expect(await rest.engines.choose("apple"))
+    // Ask about this call on the newest call's page, open, with an answer whose times show their line.
+    let id = try #require(rest.library.callIDs.first)
+    await rest.library.select(id)
+    rest.ui.askOpen = id
+    try await shoot(window(), "15-note-ask", to: folder, act: { w in
+        try await asked(w, .call(id), S.askCallPlaceholder(), ru ? "Кто пишет письмо?" : "Who writes the email?"); return []
+    })
+}
+
 // Settings › AI apps for a person to look at (mcp R1), opt-in with `DELIA_SCREENS` as above, on its own runtime and on the
 // held steps, so nothing runs, opens or is copied: as it starts, the switch on with the five apps; with Claude Code and Cursor found
 // first, Connect's line on each and Claude's steps after Copy; Codex not found, with its card and Choose…; and a Delia

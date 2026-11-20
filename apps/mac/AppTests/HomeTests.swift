@@ -91,3 +91,21 @@ private func steps(_ states: [String: StepState]) -> [(String, StepState)] {
     panel.orderFront(nil); defer { panel.close() }
     #expect(!windowKeepsDock([main, panel], closing: main))
 }
+
+// spec: ask R3: Home shows Ask only once the library holds a ready call: a draft, a recording and a note being written are none
+@MainActor @Test(.timeLimit(.minutes(1))) func askShowsOnlyOnceACallIsReady() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), library = runtime.library, store = runtime.recording.store
+    #expect(library.callIDs.isEmpty)
+    library.noteChanged(try await store.create(startMs: 1, title: "Draft", startLocal: "2026-11-18 09:00", status: .ready))
+    var call = try await store.create(startMs: 2, title: "Call", startLocal: "2026-11-18 10:00", status: .recording)
+    library.noteChanged(call)
+    #expect(library.callIDs.isEmpty)
+    call.header.status = .processing; call.header.recorded = [.microphone]; call.header.endMs = 60002
+    call = try await store.save(call); library.noteChanged(call)
+    #expect(library.callIDs.isEmpty)
+    call.header.status = .ready
+    library.noteChanged(try await store.save(call))
+    #expect(library.callIDs == ["2"])
+}
+

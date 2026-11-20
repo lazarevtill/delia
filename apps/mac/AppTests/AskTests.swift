@@ -556,3 +556,79 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
     await ask.send(.call(id), question: "Who?", named: plan)
     #expect(model.requests.isEmpty)
 }
+
+// MARK: When the plan is read (R3, Ruling 12)
+
+// spec: ask R3: the plan is read again when a call becomes ready or goes, a summary is saved or people are, and not while
+// nothing it reads changes
+@MainActor @Test(.timeLimit(.minutes(1))) func thePlanIsReadAgainWhenACallBecomesReadyOrGoes() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try summaryRuntime(dir), store = runtime.recording.store
+    runtime.ui.windowOnScreen = true
+    let id = try await call(runtime, "Planning", at: 1000)
+    try await call(runtime, "Retro", at: 2000, status: .processing)
+    func key() -> AskPlanKey? { askPlanKey(runtime, .calls, question: "When?", model: .ready) }
+    let before = try #require(key())
+    #expect(key() == before && before.calls == ["1000"])
+    runtime.library.noteChanged(try await store.update("2000") { $0.header.status = .ready })
+    let ready = try #require(key())
+    #expect(ready != before && ready.calls == ["2000", "1000"])
+    runtime.library.noteRemoved(id)
+    let gone = try #require(key())
+    #expect(gone != ready && gone.calls == ["2000"])
+    runtime.summaries.write("2000", template: "general")
+    await runtime.summaries.runs["2000"]?.value
+    let summarised = try #require(key())
+    #expect(summarised != gone && summarised.summaries["2000"] == 1)
+    #expect(await runtime.people.add("2000", "Ana Ruiz").value)
+    #expect(key() != summarised && key()?.people["2000"] == 1)
+    #expect(askPlanKey(runtime, .calls, question: "When?", model: .off) != key(), "Apple's model's state too")
+}
+
+// spec: ask R3 R6: My notes shortened and saved read the one call's plan again, and the call that did not fit goes
+@MainActor @Test(.timeLimit(.minutes(1))) func savedMyNotesThatChangeTheFitPlanTheOneCallAgain() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try summaryRuntime(dir), ask = runner(runtime)
+    runtime.ui.windowOnScreen = true
+    let id = try await call(runtime, "Planning", at: 1000, lines: [], myNotes: String(repeating: "n", count: 5000))
+    await runtime.library.select(id)
+    let before = try #require(askPlanKey(runtime, .call(id), question: "Who?", model: .ready))
+    #expect(await ask.plan(.call(id), question: "Who?").blocked == .callTooLong(title: "Planning"))
+    runtime.saver.typed(id: id, text: "Ana books the venue.")
+    #expect(askPlanKey(runtime, .call(id), question: "Who?", model: .ready) == before, "typing alone reads nothing")
+    await runtime.saver.flush()
+    let after = try #require(askPlanKey(runtime, .call(id), question: "Who?", model: .ready))
+    #expect(after != before && after.notes == "Ana books the venue.")
+    #expect(await ask.plan(.call(id), question: "Who?").ids == [id])
+}
+
+// spec: ask R3: a recording's changes, or a transcription's, read no plan
+@MainActor @Test(.timeLimit(.minutes(1))) func aRecordingsChangesPlanNothing() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try summaryRuntime(dir), store = runtime.recording.store
+    runtime.ui.windowOnScreen = true
+    let id = try await call(runtime, "Planning", at: 1000)
+    var live = try await store.create(startMs: 5000, title: "Live", startLocal: "2026-11-18 10:00", status: .recording)
+    runtime.library.noteChanged(live)
+    let calls = askPlanKey(runtime, .calls, question: "When?", model: .ready), one = askPlanKey(runtime, .call(id), question: "Who?", model: .ready)
+    for status in [NoteStatus.recording, .processing] {
+        live.header.status = status; live.header.title = "Live \(status)"
+        live.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        live.body.lines.append(NoteLine(id: "l\(live.body.lines.count)", speaker: "me", startMs: 0, endMs: 900, text: "A live line."))
+        live = try await store.save(live)
+        runtime.library.noteChanged(live)
+        #expect(askPlanKey(runtime, .calls, question: "When?", model: .ready) == calls, "\(status)")
+        #expect(askPlanKey(runtime, .call(id), question: "Who?", model: .ready) == one, "\(status)")
+    }
+}
+
+// spec: ask R3: while the window is closed the plan is not read, and its return reads it
+@MainActor @Test(.timeLimit(.minutes(1))) func nothingIsPlannedWhileTheWindowIsClosed() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try summaryRuntime(dir)
+    let id = try await call(runtime, "Planning", at: 1000)
+    runtime.ui.windowOnScreen = false
+    #expect(askPlanKey(runtime, .calls, question: "When?", model: .ready) == nil && askPlanKey(runtime, .call(id), question: "Who?", model: .ready) == nil)
+    runtime.ui.windowOnScreen = true
+    #expect(askPlanKey(runtime, .calls, question: "When?", model: .ready) != nil && askPlanKey(runtime, .call(id), question: "Who?", model: .ready) != nil)
+}

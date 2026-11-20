@@ -450,3 +450,22 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     search.picked = NoteSearch.pickerKey("Ana")
     #expect(search.person == nil && search.picked == nil)
 }
+
+// spec: search R2: Ask reads the rows and never takes `NotesLibrary.changed`, the one closure the search owns, so a set search
+// still runs again on a rename once Ask has planned
+@MainActor @Test(.timeLimit(.minutes(1))) func searchStillHearsLibraryChangesWithAskOnScreen() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, library = runtime.library
+    var note = try await store.create(startMs: 1, title: "Release planning", startLocal: "2026-11-18 09:00", status: .ready)
+    note.header.recorded = [.microphone]; note.header.endMs = 60001; note.body.myNotes = "Ship Friday"
+    library.noteChanged(try await store.save(note))
+    runtime.ui.windowOnScreen = true
+    _ = askPlanKey(runtime, .calls, question: "", model: .ready)
+    #expect(await runtime.ask.plan(.calls, question: "").ids == ["1"])
+    runtime.search.query = "budget"
+    await runtime.search.run()
+    #expect(runtime.search.matches == [])
+    library.noteChanged(try await store.update("1") { $0.header.title = "Budget review" })
+    try await waitUntil { runtime.search.matches == ["1"] }
+}
+
