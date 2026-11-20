@@ -282,6 +282,13 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(engine.sent.isEmpty && ask.problems[.calls] == .changed)
     }
 
+    // spec: ask R3: the sentence a click shows when what goes changed since the line holds for each reason it shows for: the
+    // calls, the engine or its AI, so it names none of them
+    @MainActor @Test func theChangedSentenceFitsEveryReason() {
+        let text = askWords(.changed, writer: apple).text.lowercased()
+        #expect(!["calls", "call", "engine", "ai", "apple"].contains { text.split(whereSeparator: { !$0.isLetter }).contains(Substring($0)) }, "\(text)")
+    }
+
     // spec: ask R4: with Apple's model the question is answered on this Mac, and the recorded send sees nothing
     @MainActor @Test(.timeLimit(.minutes(1))) func withApplesModelNothingReachesTheNetwork() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

@@ -3327,9 +3327,9 @@ enum S {
     }
 
     static func askErrorChangedMac() -> String {
-        let en = "Your calls changed meanwhile, so check what goes and click Ask again."
-        let ru = "Ваши звонки успели измениться, поэтому проверьте, что уйдёт, и нажмите «Спросить» ещё раз."
-        let es = "Tus llamadas cambiaron mientras tanto, así que revisa qué se envía y vuelve a hacer clic en Preguntar."
+        let en = "What goes with your question changed meanwhile, so check the line and click Ask again."
+        let ru = "То, что уйдёт с вопросом, успело измениться, поэтому проверьте строку под полем и нажмите «Спросить» ещё раз."
+        let es = "Lo que va con tu pregunta cambió mientras tanto, así que revisa la línea y vuelve a hacer clic en Preguntar."
         return pick(en, ru, es)
     }
 

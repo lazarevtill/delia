@@ -5391,9 +5391,9 @@
       ]
     },
     "ask.error.changed-mac": {
-      "en": "Your calls changed meanwhile, so check what goes and click Ask again.",
-      "ru": "Ваши звонки успели измениться, поэтому проверьте, что уйдёт, и нажмите «Спросить» ещё раз.",
-      "es": "Tus llamadas cambiaron mientras tanto, así que revisa qué se envía y vuelve a hacer clic en Preguntar.",
+      "en": "What goes with your question changed meanwhile, so check the line and click Ask again.",
+      "ru": "То, что уйдёт с вопросом, успело измениться, поэтому проверьте строку под полем и нажмите «Спросить» ещё раз.",
+      "es": "Lo que va con tu pregunta cambió mientras tanto, así que revisa la línea y vuelve a hacer clic en Preguntar.",
       "platforms": [
         "mac"
       ]
