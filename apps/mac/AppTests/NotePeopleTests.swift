@@ -267,24 +267,29 @@ extension FocusedPageTests {
         for name in names.dropFirst() { runtime.people.add(id, name) } // added while the page shows, as the field adds them
         await runtime.settingsWork.settle()
         for _ in 0..<30 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
-        func top(_ label: String) -> CGFloat? {
-            var frame: CGRect?
+        // The headings' tops, read in one walk of the window's tree that stops once it has them, so the main actor is free
+        // for the tests beside this one.
+        func tops() -> [String: CGFloat] {
+            let labels: Set = [S.peopleHeading(), S.notesMyNotes(), S.summaryHeadingMac()]
+            var found: [String: CGFloat] = [:]
             _ = accessibilityNodes(window, stop: { node, object in
-                guard node.role == "AXHeading", node.label == label else { return false }
-                frame = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue; return true
+                guard node.role == "AXHeading", labels.contains(node.label) else { return false }
+                found[node.label] = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue.maxY
+                return found.count == labels.count
             })
-            return frame?.maxY
+            return found
         }
-        let people = try #require(top(S.peopleHeading())), notes = try #require(top(S.notesMyNotes()))
-        let summary = try #require(top(S.summaryHeadingMac())), bottom = window.frame.minY
+        let first = tops(), bottom = window.frame.minY
+        let people = try #require(first[S.peopleHeading()]), notes = try #require(first[S.notesMyNotes()])
+        let summary = try #require(first[S.summaryHeadingMac()])
         #expect(people - notes <= 160, "the row scrolls in its own height: \(people - notes)")
         #expect(notes - summary >= 110, "My notes keeps room to type: \(notes - summary)")
         #expect(summary - bottom > 40, "Summary stays in the window: \(summary - bottom)")
         // A name refused for its length says so under the row, and the page still lays out.
         #expect(await !runtime.people.add(id, String(repeating: "n", count: runtime.people.limits.maxNameChars + 1)).value)
+        #expect(runtime.people.notice(id) == S.peopleErrorTooLong(String(runtime.people.limits.maxNameChars)))
         for _ in 0..<30 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
-        #expect(UIRunCheckRules.shows(accessibilityNodes(window), S.peopleErrorTooLong(String(runtime.people.limits.maxNameChars))))
-        let below = try #require(top(S.summaryHeadingMac()))
-        #expect(below - bottom > 40, "Summary stays in the window: \(below - bottom)")
+        let then = tops(), below = try #require(then[S.summaryHeadingMac()]), notesBelow = try #require(then[S.notesMyNotes()])
+        #expect(notesBelow < notes && below - bottom > 40, "the notice takes its line, and Summary stays in the window: \(below - bottom)")
     }
 }
