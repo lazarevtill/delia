@@ -3375,6 +3375,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func askUnreadableMac() -> String {
+        let en = "Delia can't read your calls now, so it can't answer questions about them."
+        let ru = "Delia сейчас не может прочитать ваши звонки, поэтому не может ответить на вопросы о них."
+        let es = "Delia no puede leer tus llamadas ahora, así que no puede responder preguntas sobre ellas."
+        return pick(en, ru, es)
+    }
+
     static func summaryTimeShow(_ a0: String) -> String {
         let en = "Show {0} in the transcript"
         let ru = "Показать {0} в расшифровке"

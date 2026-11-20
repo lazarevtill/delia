@@ -5453,6 +5453,14 @@
         "mac"
       ]
     },
+    "ask.unreadable-mac": {
+      "en": "Delia can't read your calls now, so it can't answer questions about them.",
+      "ru": "Delia сейчас не может прочитать ваши звонки, поэтому не может ответить на вопросы о них.",
+      "es": "Delia no puede leer tus llamadas ahora, así que no puede responder preguntas sobre ellas.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.time-show": {
       "en": "Show {0} in the transcript",
       "ru": "Показать {0} в расшифровке",

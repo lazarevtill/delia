@@ -113,6 +113,24 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(plan.ids == ["1000"] && plan.left == 0 && plan.user.hasSuffix("Call 1: Hiring (2026-11-18 09:00, 1 min)\nMy notes:\nHire two"))
     }
 
+    // spec: ask R2: a call that cannot be read now, or whose summary file cannot, stays out and is counted with the calls left
+    // out, and is never said to have nothing to ask about
+    @MainActor @Test(.timeLimit(.minutes(1))) func aCallThatCannotBeReadIsCountedNotCalledEmpty() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime), store = runtime.recording.store
+        let newer = Data(#"{"version": 99, "summary": null, "followUps": {}}"#.utf8)
+        let fine = try await call(runtime, "Sync", at: 1000, summary: "Budget stays."), unread = try await call(runtime, "Planning", at: 2000)
+        try newer.write(to: store.folder(unread).appending(path: "summary.json"))
+        let plan = await ask.plan(.calls, question: "When?")
+        #expect(plan.ids == [fine] && plan.left == 1 && plan.blocked == nil)
+        try newer.write(to: store.folder(fine).appending(path: "summary.json"))
+        let none = await ask.plan(.calls, question: "When?")
+        #expect(none.ids.isEmpty && none.blocked == .unreadable && none.left == 2)
+        let words = askBlockWords(try #require(none.blocked), scope: .calls, engine: runtime.engines.chosen)
+        #expect(words.text == S.askUnreadableMac() && words.text != S.askNone())
+        #expect(askBlockWords(.unreadable, scope: .call(unread), engine: runtime.engines.chosen).text == S.askCallUnreadableMac())
+    }
+
     // spec: ask R2: on a Mac whose model takes 5,000 characters, a question carries what fits 4,500 of them, and no more
     @MainActor @Test(.timeLimit(.minutes(1))) func applesModelCarriesOnlyWhatFitsItsWindow() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

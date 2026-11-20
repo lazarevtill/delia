@@ -197,20 +197,22 @@ enum AskProblem: Equatable {
                             withoutTranscript: !full && !call.lines.isEmpty), snapshot)
         }
         let ids = library.callIDs
-        var carried: [String] = [], titles: [String] = [], passed = 0, newestPassed: String?, stopped: (at: Int, title: String)?
+        var carried: [String] = [], titles: [String] = [], passed = 0, unread = 0, newestPassed: String?, stopped: (at: Int, title: String)?
         for (index, id) in ids.enumerated() {
             guard !Task.isCancelled else { break }
-            guard let call = await readCall(id), call.hasSomething else { continue } // one that cannot be read now is left out
+            // One that cannot be read now, or whose summary file cannot, is left out and counted.
+            guard let call = await readCall(id) else { unread += 1; continue }
+            guard call.hasSomething else { continue }
             // Ruling 7: a call nothing could make fit, by its summary or without its transcript, is passed over and counted.
             guard building.fitsAlone(call, withoutTranscript: true) else { passed += 1; newestPassed = newestPassed ?? call.title; continue }
             guard building.offer(call) == .carried else { stopped = (index, call.title); break }
             carried.append(id); titles.append(call.title)
         }
-        let left = passed + (stopped.map { ids.count - $0.at } ?? 0)
+        let left = passed + unread + (stopped.map { ids.count - $0.at } ?? 0)
         guard !carried.isEmpty else {
             // Nothing carried: the call that stopped the list would fit once summarised, as it fits alone without its transcript.
             if let stopped { return blocked(.needsSummary(title: stopped.title), left: left) }
-            return blocked(newestPassed.map { .callTooLong(title: $0) } ?? .none, left: left)
+            return blocked(newestPassed.map { .callTooLong(title: $0) } ?? (unread > 0 ? .unreadable : .none), left: left)
         }
         return (AskPlan(ids: carried, titles: titles, left: left, user: building.finish(left: left).user, target: target, blocked: nil,
                         engine: engine), snapshot)
@@ -263,7 +265,7 @@ func askBlockWords(_ block: AskBlock, scope: AskScope, engine: EngineView) -> (t
     switch block {
     case .tooLong: return (S.askErrorTooLongMac(), nil)
     case .none: return (scope == .calls ? S.askNone() : S.askCallNoneMac(), nil)
-    case .unreadable: return (S.askCallUnreadableMac(), nil)
+    case .unreadable: return (scope == .calls ? S.askUnreadableMac() : S.askCallUnreadableMac(), nil)
     case .needsSummary(let title): return (S.askNeedsSummaryMac(title), nil)
     case .callTooLong(let title): return (S.askTooLongMac(title, name), .settings)
     case .model(.off): return (S.askAppleOffMac(), .appleSettings)
