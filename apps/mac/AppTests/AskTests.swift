@@ -1,0 +1,1033 @@
+// Ask anything on the Mac (docs/specs/ask.md R2 to R4, R6): the runner over a temporary store, the stand-in model or Apple's
+// adapter over stand-ins, and a recorded send, so nothing is generated and no socket opens.
+import AppKit
+import DeliaCore
+import DeliaNet
+import DeliaStore
+import Foundation
+import FoundationModels
+import SwiftUI
+import Synchronization
+import Testing
+
+/// The package root, where check-capture-controller.py puts `shared/config/`.
+private let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+private let apple = RunWriter(engine: SummaryEngines.apple, onThisMac: false)
+
+/// A runner over `runtime`'s engines, notes and saves, whose log goes to `log`.
+@MainActor private func runner(_ runtime: AppRuntime, log: Shared<[String]> = Shared([])) -> AskRunner {
+    AskRunner(engines: runtime.engines, library: runtime.library, store: runtime.recording.store, saver: runtime.saver, people: runtime.people,
+              config: runtime.ask.config, limits: runtime.people.limits, log: { log.value.append($0) })
+}
+
+/// A call, ready unless `status` says otherwise, its id `startMs` and its place newest first, a minute long, with Me saying
+/// `lines` a second apart, its summary saved, and its people; listed as the store saved it.
+@MainActor @discardableResult private func call(_ runtime: AppRuntime, _ title: String, at startMs: Int64, lines: [String] = ["We ship on Friday."],
+                                                 myNotes: String = "", summary: String? = nil, people: [String] = [],
+                                                 status: NoteStatus = .ready) async throws -> String {
+    let store = runtime.recording.store
+    var note = try await store.create(startMs: startMs, title: title, startLocal: "2026-11-18 09:00", status: status)
+    note.header.recorded = [.microphone]; note.header.endMs = startMs + 60000; note.body.myNotes = myNotes
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    note.body.lines = lines.enumerated().map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: $1) }
+    let saved = try await store.save(note), id = saved.header.id
+    if let summary {
+        _ = try await store.saveAnswer(id, slot: .summary, answer: SummaryAnswer(text: summary, template: "general", preset: "apple", model: "", createdMs: 1),
+                                       readWith: saved, people: [], agenda: nil, limits: runtime.people.limits, edits: runtime.saver.gate.count(id),
+                                       gate: runtime.saver.gate)
+    }
+    if !people.isEmpty { _ = try await store.changePeople(id, limits: runtime.people.limits) { _ in MeetingFile(attendees: people) } }
+    runtime.library.noteChanged(saved)
+    return id
+}
+/// `count` lines of a long call, each about seventy characters as the request writes it.
+private func longLines(_ count: Int) -> [String] { Array(repeating: "We talked about the launch and the budget for a while.", count: count) }
+
+/// Holds a step until the test opens it, and counts who waits.
+private final class Gate: Sendable {
+    private let state = Mutex<(open: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
+    var waiting: Int { state.withLock { $0.waiting.count } }
+    func wait() async {
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            let go = state.withLock { s in if s.open { return true }; s.waiting.append(waiter); return false }
+            if go { waiter.resume() }
+        }
+    }
+    func open() { state.withLock { s in s.open = true; defer { s.waiting = [] }; return s.waiting }.forEach { $0.resume() } }
+}
+
+/// Apple's on-device model's limits as shipped.
+func shippedAppleLimits() throws -> SummaryMacConfig.Apple {
+    try JSONDecoder().decode(SummaryMacConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary-mac.json"))).apple
+}
+/// Apple's model as the adapter asks it, over stand-ins: a context of 4096 tokens, English, `counts` for the instructions and
+/// the request, and each `write` giving `parts` and then, with `overflow`, running out of its window; each write counted.
+func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overflow: Bool = false, writes: Shared<Int>) -> AppleTextModel.Operations {
+    AppleTextModel.Operations(
+        availability: { .available }, availabilities: { AsyncStream { $0.yield(.available) } }, contextSize: { 4096 }, languages: { ["en"] },
+        count: { _, _, _ in (counts.0, counts.1, nil) },
+        write: { _, _ in
+            writes.value += 1
+            return AsyncThrowingStream { continuation in
+                for part in parts { continuation.yield(part) }
+                continuation.finish(throwing: overflow ? LanguageModelSession.GenerationError.exceededContextWindowSize(.init(debugDescription: "")) : nil)
+            }
+        },
+        notes: { _, _, _, _ in AsyncThrowingStream { $0.finish() } })
+}
+
+/// One test at a time: each makes a whole runtime on the main actor, and the forty of them at once held it from the other
+/// tests of the full run for seconds.
+@MainActor @Suite(.serialized) struct AskRunnerTests {
+    // MARK: The plan (R2)
+
+    // spec: ask R2: the plan names the newest calls whose blocks fit, newest first, and counts every call from the first that does not
+    @MainActor @Test(.timeLimit(.minutes(1))) func thePlanNamesTheNewestCallsThatFitAndCountsTheRest() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir, model: FakeTextModel(maxRequestChars: 1000)), ask = runner(runtime)
+        for (i, title) in ["Oldest", "Older", "Newer", "Newest"].enumerated() {
+            try await call(runtime, title, at: Int64(i + 1) * 1000, summary: String(repeating: "s", count: 350))
+        }
+        let plan = await ask.plan(.calls, question: "")
+        #expect(plan.ids == ["4000", "3000"] && plan.titles == ["Newest", "Newer"] && plan.left == 2 && plan.target == .onThisMac && plan.blocked == nil)
+        #expect(plan.user.hasPrefix("Question: ?\n\nCall 1: Newest (2026-11-18 09:00, 1 min)\nSummary:\nsss") && plan.user.contains("\n\nCall 2: Newer"))
+        #expect(plan.user.unicodeScalars.count <= 900)
+    }
+
+    // spec: ask R2: a call with a summary goes by it, never by its transcript
+    @MainActor @Test(.timeLimit(.minutes(1))) func aSummaryGoesInPlaceOfItsTranscript() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime)
+        try await call(runtime, "Planning", at: 1000, lines: ["Never sent: it has a summary."], summary: "## Summary\nShip on Friday.")
+        let plan = await ask.plan(.calls, question: " When? ")
+        #expect(plan.user == "Question: When?\n\nCall 1: Planning (2026-11-18 09:00, 1 min)\nSummary:\n## Summary\nShip on Friday.")
+    }
+
+    // spec: ask R2: a call with neither a summary, My notes nor a line is passed over, and not counted
+    @MainActor @Test(.timeLimit(.minutes(1))) func aCallWithNothingToSayIsPassedOver() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime)
+        try await call(runtime, "Hiring", at: 1000, lines: [], myNotes: "Hire two")
+        try await call(runtime, "Empty", at: 2000, lines: [], myNotes: " \n ")
+        let plan = await ask.plan(.calls, question: "Who?")
+        #expect(plan.ids == ["1000"] && plan.left == 0 && plan.user.hasSuffix("Call 1: Hiring (2026-11-18 09:00, 1 min)\nMy notes:\nHire two"))
+    }
+
+    // spec: ask R2: a call that cannot be read now, or whose summary file cannot, stays out and is counted with the calls left
+    // out, and is never said to have nothing to ask about
+    @MainActor @Test(.timeLimit(.minutes(1))) func aCallThatCannotBeReadIsCountedNotCalledEmpty() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime), store = runtime.recording.store
+        let newer = Data(#"{"version": 99, "summary": null, "followUps": {}}"#.utf8)
+        let fine = try await call(runtime, "Sync", at: 1000, summary: "Budget stays."), unread = try await call(runtime, "Planning", at: 2000)
+        try newer.write(to: store.folder(unread).appending(path: "summary.json"))
+        let plan = await ask.plan(.calls, question: "When?")
+        #expect(plan.ids == [fine] && plan.left == 1 && plan.blocked == nil)
+        try newer.write(to: store.folder(fine).appending(path: "summary.json"))
+        let none = await ask.plan(.calls, question: "When?")
+        #expect(none.ids.isEmpty && none.blocked == .unreadable && none.left == 2)
+        let words = askBlockWords(try #require(none.blocked), scope: .calls, engine: runtime.engines.chosen)
+        #expect(words.text == S.askUnreadableMac() && words.text != S.askNone())
+        #expect(askBlockWords(.unreadable, scope: .call(unread), engine: runtime.engines.chosen).text == S.askCallUnreadableMac())
+    }
+
+    // spec: ask R2: on a Mac whose model takes 5,000 characters, a question carries what fits 4,500 of them, and no more
+    @MainActor @Test(.timeLimit(.minutes(1))) func applesModelCarriesOnlyWhatFitsItsWindow() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(maxRequestChars: 5000), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime)
+        for i in 1...3 { try await call(runtime, "Call \(i)", at: Int64(i) * 1000, summary: String(repeating: "s", count: 2000)) }
+        let plan = await ask.plan(.calls, question: "When?")
+        #expect(plan.ids == ["3000", "2000"] && plan.left == 1 && plan.user.unicodeScalars.count <= 4500)
+        await ask.send(.calls, question: "When?", named: plan)
+        #expect(model.requests.count == 1 && model.requests[0].user == plan.user)
+    }
+
+    // spec: ask R2: a newest call whose summary does not fit even alone is passed over and counted, and the older calls go
+    @MainActor @Test(.timeLimit(.minutes(1))) func aCallTooLongAloneIsLeftOutAndTheNextGoes() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime)
+        try await call(runtime, "Sync", at: 1000, summary: "Budget stays.")
+        try await call(runtime, "Retro", at: 2000, summary: "Ship Friday.")
+        try await call(runtime, "Quarterly planning", at: 3000, summary: String(repeating: "s", count: 4400))
+        let plan = await ask.plan(.calls, question: "What did we decide about the launch?")
+        #expect(plan.ids == ["2000", "1000"] && plan.left == 1 && plan.blocked == nil && !plan.user.contains("Quarterly"))
+    }
+
+    // spec: ask R2: a newest call with no summary whose transcript does not fit, but whose title, people, agenda and My notes do,
+    // stops the list and is named with what to do
+    @MainActor @Test(.timeLimit(.minutes(1))) func aCallWithNoSummaryThatDoesNotFitIsNamedWithWhatToDo() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime)
+        try await call(runtime, "Sync", at: 1000, summary: "Budget stays.")
+        try await call(runtime, "Retro", at: 2000, summary: "Ship Friday.")
+        try await call(runtime, "Long call", at: 3000, lines: longLines(120), myNotes: "Venue", people: ["Ana Ruiz"])
+        let plan = await ask.plan(.calls, question: "When?")
+        #expect(plan.ids.isEmpty && plan.blocked == .needsSummary(title: "Long call") && plan.left == 3)
+        let words = askBlockWords(try #require(plan.blocked), scope: .calls, engine: runtime.engines.chosen)
+        #expect(words.text == S.askNeedsSummaryMac("Long call") && words.fix == nil && words.text != S.askNone())
+    }
+
+    // spec: ask R2: a newest call with no summary whose My notes alone do not fit is passed over and counted, never named with
+    // "write its summary", and the older calls go
+    @MainActor @Test(.timeLimit(.minutes(1))) func aCallWithNoSummaryWhoseMyNotesAloneAreTooLongIsLeftOutAndTheNextGoes() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime)
+        try await call(runtime, "Sync", at: 1000, summary: "Budget stays.")
+        try await call(runtime, "Retro", at: 2000, lines: ["Ship Friday."])
+        try await call(runtime, "Notes", at: 3000, myNotes: String(repeating: "n", count: 5000))
+        let plan = await ask.plan(.calls, question: "When?")
+        #expect(plan.ids == ["2000", "1000"] && plan.left == 1 && plan.blocked == nil)
+    }
+
+    // spec: ask R2: when every call is too long alone, the newest is named, with the button that opens Settings
+    @MainActor @Test(.timeLimit(.minutes(1))) func whenEveryCallIsTooLongAloneTheNewestIsNamedWithTheSettingsButton() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime)
+        try await call(runtime, "Older", at: 1000, summary: String(repeating: "s", count: 5000))
+        try await call(runtime, "Newest", at: 2000, summary: String(repeating: "s", count: 5000))
+        let plan = await ask.plan(.calls, question: "When?")
+        #expect(plan.ids.isEmpty && plan.blocked == .callTooLong(title: "Newest") && plan.left == 2)
+        let words = askBlockWords(try #require(plan.blocked), scope: .calls, engine: runtime.engines.chosen)
+        #expect(words.text == S.askTooLongMac("Newest", S.summaryEngineApple()) && words.fix == .settings)
+    }
+
+    // spec: ask R2: a call that fits alone but not after the calls carried stops the list, and no older call goes
+    @MainActor @Test(.timeLimit(.minutes(1))) func aCallThatFitsAloneButNotAfterTheOthersStopsTheList() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime)
+        try await call(runtime, "C", at: 1000, summary: "Short.")
+        try await call(runtime, "B", at: 2000, summary: String(repeating: "b", count: 4300))
+        try await call(runtime, "A", at: 3000, summary: String(repeating: "a", count: 200))
+        let plan = await ask.plan(.calls, question: "When?")
+        #expect(plan.ids == ["3000"] && plan.left == 2 && plan.blocked == nil)
+    }
+
+    // spec: ask R3: the plan is read with its task: a new keystroke cancels it, and the read stops between calls
+    @MainActor @Test(.timeLimit(.minutes(1))) func aNewKeystrokeStopsTheReadBetweenCalls() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime), gate = Gate(), reads = Shared<[String]>([])
+        for i in 1...3 { try await call(runtime, "Call \(i)", at: Int64(i) * 1000) }
+        let read = ask.readCall
+        ask.readCall = { id in
+            reads.value.append(id)
+            if id == "2000" { await gate.wait() }
+            return await read(id)
+        }
+        let planning = Task { await ask.plan(.calls, question: "W") }
+        try await waitUntil { gate.waiting == 1 }
+        planning.cancel()
+        gate.open()
+        _ = await planning.value
+        #expect(reads.value == ["3000", "2000"])
+    }
+
+    // MARK: The click (R3, R4)
+
+    // spec: ask R3: a click sends the question with exactly the calls the page named, and the answer shows with them
+    @MainActor @Test(.timeLimit(.minutes(1))) func aClickSendsOnlyTheCallsThePageNamed() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(reply: { _, _ in .success("Friday, from **Planning**.") }), runtime = try summaryRuntime(dir, model: model)
+        let ask = runner(runtime)
+        try await call(runtime, "Sync", at: 1000, summary: "Budget stays.")
+        try await call(runtime, "Planning", at: 2000, summary: "Ship Friday.")
+        let named = await ask.plan(.calls, question: "When do we ship?")
+        await ask.send(.calls, question: "When do we ship?", named: named)
+        #expect(model.requests.count == 1 && model.requests[0].system == ask.config.system && model.requests[0].user == named.user)
+        let answer = try #require(ask.answers[.calls])
+        #expect(answer.text == "Friday, from **Planning**." && answer.titles == ["Planning", "Sync"] && !answer.rows.isEmpty)
+        #expect(ask.problems[.calls] == nil && ask.asking == nil)
+    }
+
+    // spec: ask R3: a call that finished transcribing between the line and the click sends nothing, and the page names it
+    @MainActor @Test(.timeLimit(.minutes(1))) func aCallThatBecameReadyMeanwhileSendsNothingAndIsNamedAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime)
+        try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        try await call(runtime, "Retro", at: 2000, status: .processing)
+        let named = await ask.plan(.calls, question: "When?")
+        #expect(named.ids == ["1000"])
+        runtime.library.noteChanged(try await runtime.recording.store.update("2000") { $0.header.status = .ready })
+        await ask.send(.calls, question: "When?", named: named)
+        #expect(model.requests.isEmpty && ask.problems[.calls] == .changed && ask.plans[.calls]?.ids == ["2000", "1000"])
+        #expect(askWords(.changed, writer: apple).text == S.askErrorChangedMac())
+    }
+
+    // spec: ask R3: the plan of an empty field names the calls and where they go; a click on it asks nothing and says so
+    @MainActor @Test(.timeLimit(.minutes(1))) func aBlankQuestionNamesTheCallsAndSendsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime)
+        try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let named = await ask.plan(.calls, question: " \n ")
+        #expect(named.ids == ["1000"] && named.target == .onThisMac && named.blocked == nil)
+        await ask.send(.calls, question: " \n ", named: named)
+        #expect(model.requests.isEmpty && ask.problems[.calls] == .blank && askWords(.blank, writer: apple).text == S.askErrorBlank())
+    }
+
+    // spec: ask R3 R4: the plan named Apple's model and Settings then chose a server: nothing is sent, to either
+    @MainActor @Test(.timeLimit(.minutes(1))) func anEngineChangedMeanwhileSendsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), engine = FakeEngine(), runtime = try summaryRuntime(dir, model: model, engine: engine), ask = runner(runtime)
+        try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let named = await ask.plan(.calls, question: "When?")
+        #expect(named.target == .onThisMac)
+        #expect(await runtime.engines.choose("ollama"))
+        await ask.send(.calls, question: "When?", named: named)
+        #expect(engine.sent.isEmpty && model.requests.isEmpty && ask.problems[.calls] == .changed && ask.plans[.calls]?.target == .thisMacServer)
+    }
+
+    // spec: ask R3 R4: a click while My notes are saving, then Settings choosing another server the line names alike, sends
+    // nothing; nor does a click after the server's AI changed
+    @MainActor @Test(.timeLimit(.minutes(1))) func anEngineTheLineNamesAlikeSendsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), ask = runner(runtime), store = runtime.recording.store
+        #expect(await runtime.engines.choose("ollama"))
+        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let named = await ask.plan(.call(id), question: "Who?"), gate = Gate()
+        #expect(named.target == .thisMacServer)
+        runtime.saver.write = { id, text in await gate.wait(); return try await store.update(id) { $0.body.myNotes = text } }
+        runtime.saver.typed(id: id, text: "Budget")
+        let asking = Task { await ask.send(.call(id), question: "Who?", named: named) }
+        try await waitUntil { gate.waiting == 1 }
+        #expect(await runtime.engines.choose("litellm"))
+        gate.open()
+        await asking.value
+        #expect(engine.sent.isEmpty && ask.problems[.call(id)] == .changed && ask.plans[.call(id)]?.target == .thisMacServer)
+        #expect(ask.plans[.call(id)]?.engine?.preset == "litellm" && named.engine?.preset == "ollama")
+        #expect(await runtime.engines.choose("ollama"))
+        let again = await ask.plan(.calls, question: "When?"), shown = runtime.engines.chosen
+        #expect(await runtime.engines.save("ollama", base: shown.base, model: "another-ai"))
+        await ask.send(.calls, question: "When?", named: again)
+        #expect(engine.sent.isEmpty && ask.problems[.calls] == .changed)
+    }
+
+    // spec: ask R3: the sentence a click shows when what goes changed since the line holds for each reason it shows for: the
+    // calls, the engine or its AI, so it names none of them
+    @MainActor @Test func theChangedSentenceFitsEveryReason() {
+        let text = askWords(.changed, writer: apple).text.lowercased()
+        #expect(!["calls", "call", "engine", "ai", "apple"].contains { text.split(whereSeparator: { !$0.isLetter }).contains(Substring($0)) }, "\(text)")
+    }
+
+    // spec: ask R3: the Mac's Ask speaks the Mac's words: in Russian the summary is «итоги», as the Mac's summary keys say,
+    // never «сводка», and in Spanish «resumen»; and its count of the calls left out reads plainly in Russian
+    @MainActor @Test func askSpeaksTheMacsWordsForTheSummary() throws {
+        let catalog = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "shared/strings/catalog.json"))) as? [String: Any])
+        let strings = try #require(catalog["strings"] as? [String: [String: Any]])
+        let mac = strings.filter { $0.key.hasPrefix("ask.") && ($0.value["platforms"] as? [String])?.contains("mac") == true }
+        #expect(mac.count >= 30)
+        for (key, value) in mac {
+            let en = (value["en"] as? String ?? "").lowercased(), ru = (value["ru"] as? String ?? "").lowercased(), es = (value["es"] as? String ?? "").lowercased()
+            #expect(!ru.contains("сводк"), "\(key)")
+            if en.contains("summary") { #expect(ru.contains("итог") && es.contains("resumen"), "\(key)") }
+        }
+        #expect(strings["ask.left-mac"]?["ru"] as? String == "Не вошло звонков: {0}.")
+    }
+
+    // spec: ask R2: the count of the calls left out gives no reason, as some stay out for their size and some as they cannot be
+    // read now, in every language
+    @MainActor @Test func theCountOfCallsLeftOutGivesNoReason() throws {
+        let catalog = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "shared/strings/catalog.json"))) as? [String: Any])
+        let left = try #require((catalog["strings"] as? [String: [String: Any]])?["ask.left-mac"])
+        for (language, reason) in [("en", "fit"), ("ru", "помест"), ("es", "cab")] {
+            let text = try #require(left[language] as? String).lowercased()
+            #expect(!text.contains(reason) && text.contains("{0}"), "\(language): \(text)")
+        }
+    }
+
+    // spec: ask R4: with Apple's model the question is answered on this Mac, and the recorded send sees nothing
+    @MainActor @Test(.timeLimit(.minutes(1))) func withApplesModelNothingReachesTheNetwork() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), engine = FakeEngine(), runtime = try summaryRuntime(dir, model: model, engine: engine), ask = runner(runtime)
+        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        await ask.send(.calls, question: "When?", named: await ask.plan(.calls, question: "When?"))
+        await ask.send(.call(id), question: "Who?", named: await ask.plan(.call(id), question: "Who?"))
+        #expect(model.requests.count == 2 && ask.answers[.calls] != nil && ask.answers[.call(id)] != nil && engine.sent.isEmpty)
+    }
+
+    // spec: ask R3 R4: a server gets the system text and the user text the page named, with the key saved for its host, and
+    // nothing of a call left out
+    @MainActor @Test(.timeLimit(.minutes(1))) func aServerGetsTheQuestionAndTheNamedCallsWithItsKeyBoundToItsHost() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime), seen = Shared<[(url: URL, headers: [String: String], body: Data)]>([])
+        let answer = Data(#"{"choices":[{"message":{"content":"Friday."},"finish_reason":"stop"}]}"#.utf8)
+        runtime.engines.send = { url, headers, body, _, _ in seen.value.append((url, headers, body)); return .success((200, answer)) }
+        #expect(await runtime.engines.choose("litellm"))
+        let shown = runtime.engines.chosen
+        #expect(await runtime.engines.saveKey("litellm", "sk-ask-check", base: shown.base, model: shown.model))
+        try await call(runtime, "Old call", at: 1000, summary: String(repeating: "o", count: 22000))
+        try await call(runtime, "Planning", at: 2000, summary: "Ship Friday.")
+        let named = await ask.plan(.calls, question: "When?")
+        #expect(named.ids == ["2000"] && named.left == 1 && named.target == .thisMacServer)
+        await ask.send(.calls, question: "When?", named: named)
+        let sent = try #require(seen.value.first)
+        #expect(seen.value.count == 1 && sent.url.host() == "localhost" && sent.headers["authorization"] == "Bearer sk-ask-check")
+        let messages = try #require((try JSONSerialization.jsonObject(with: sent.body) as? [String: Any])?["messages"] as? [[String: String]])
+        #expect(messages.compactMap { $0["content"] } == [ask.config.system, named.user])
+        let body = String(decoding: sent.body, as: UTF8.self)
+        #expect(!body.contains("Old call") && !body.contains("oooo") && ask.answers[.calls]?.text == "Friday.")
+    }
+
+    // spec: ask R3: one question at a time in the whole app, about one call or across calls
+    @MainActor @Test(.timeLimit(.minutes(1))) func oneQuestionAtATime() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime)
+        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let named = await ask.plan(.calls, question: "When?"), one = await ask.plan(.call(id), question: "Who?")
+        model.hold()
+        let first = Task { await ask.send(.calls, question: "When?", named: named) }
+        try await waitUntil { model.requests.count == 1 }
+        #expect(ask.asking == .calls)
+        await ask.send(.call(id), question: "Who?", named: one)
+        #expect(ask.problems[.call(id)] == .running && model.requests.count == 1)
+        #expect(askWords(.running, writer: apple).text == S.askErrorRunningMac())
+        model.release()
+        await first.value
+        #expect(ask.answers[.calls] != nil && ask.asking == nil && ask.problems[.calls] == nil)
+    }
+
+    // spec: ask R3: Cancel ends the question at once; an answer that comes after it is dropped, and nothing shows as a failure
+    @MainActor @Test(.timeLimit(.minutes(1))) func aCancelledQuestionShowsNoAnswerAndNoFailure() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), engine = FakeEngine(), runtime = try summaryRuntime(dir, model: model, engine: engine)
+        let logged = Shared<[String]>([]), ask = runner(runtime, log: logged)
+        try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        model.hold()
+        let named = await ask.plan(.calls, question: "When?")
+        let first = Task { await ask.send(.calls, question: "When?", named: named) }
+        try await waitUntil { model.requests.count == 1 }
+        ask.cancel()
+        #expect(ask.asking == nil)
+        await first.value
+        model.release()
+        #expect(ask.answers[.calls] == nil && ask.problems[.calls] == nil)
+        // A server that answers after the Cancel, as one that ignores it would.
+        #expect(await runtime.engines.choose("ollama"))
+        engine.hold(cancellable: false)
+        let server = await ask.plan(.calls, question: "When?")
+        let second = Task { await ask.send(.calls, question: "When?", named: server) }
+        try await waitUntil { engine.sent.count == 1 }
+        ask.cancel()
+        engine.release()
+        await second.value
+        #expect(ask.answers[.calls] == nil && ask.problems[.calls] == nil && ask.asking == nil && logged.value.isEmpty)
+    }
+
+    // spec: ask R6: the line said the transcript stays out, and My notes shortened while they save let it fit: the click sends
+    // nothing, the line says the transcript goes, and a new click is needed
+    @MainActor @Test(.timeLimit(.minutes(1))) func aTranscriptTheLineLeftOutIsNotSentWhenItFitsMeanwhile() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime), store = runtime.recording.store
+        let id = try await call(runtime, "Planning", at: 1000, lines: longLines(45), myNotes: String(repeating: "n", count: 2000), summary: "Ship Friday.")
+        let named = await ask.plan(.call(id), question: "Who?"), gate = Gate()
+        #expect(named.ids == [id] && named.withoutTranscript)
+        runtime.saver.write = { id, text in await gate.wait(); return try await store.update(id) { $0.body.myNotes = text } }
+        runtime.saver.typed(id: id, text: "Hi")
+        let asking = Task { await ask.send(.call(id), question: "Who?", named: named) }
+        try await waitUntil { gate.waiting == 1 }
+        gate.open()
+        await asking.value
+        #expect(model.requests.isEmpty && ask.problems[.call(id)] == .changed)
+        #expect(ask.plans[.call(id)]?.withoutTranscript == false && ask.plans[.call(id)]?.user.contains("Transcript:") == true)
+    }
+
+    // spec: ask R3 R4: an AI, or an address, that differs from the one the line was read for only in how an accent is written
+    // is another engine: the click sends nothing
+    @MainActor @Test(.timeLimit(.minutes(1))) func anEngineThatDiffersOnlyInHowAnAccentIsWrittenSendsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), ask = runner(runtime), engines = runtime.engines
+        try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        #expect(await engines.choose("ollama"))
+        let base = engines.chosen.base
+        #expect(await engines.save("ollama", base: base, model: "caf\u{E9}"))
+        let byModel = await ask.plan(.calls, question: "When?")
+        // Through another AI, as a save of one Swift holds equal changes nothing.
+        #expect(await engines.save("ollama", base: base, model: "other"))
+        #expect(await engines.save("ollama", base: base, model: "cafe\u{301}"))
+        #expect(engines.chosen.model.unicodeScalars.elementsEqual("cafe\u{301}".unicodeScalars))
+        await ask.send(.calls, question: "When?", named: byModel)
+        #expect(engine.sent.isEmpty && ask.problems[.calls] == .changed)
+        #expect(await engines.save("ollama", base: "http://localhost:11434/caf\u{E9}/v1", model: "llama3"))
+        let byPath = await ask.plan(.calls, question: "When?")
+        #expect(await engines.save("ollama", base: "http://localhost:11434/other/v1", model: "llama3"))
+        #expect(await engines.save("ollama", base: "http://localhost:11434/cafe\u{301}/v1", model: "llama3"))
+        await ask.send(.calls, question: "When?", named: byPath)
+        #expect(engine.sent.isEmpty && ask.problems[.calls] == .changed, "\(String(describing: byPath.engine)) \(engines.chosen.base)")
+    }
+
+    // spec: ask R3: leaving a page ends its question as Cancel does: an answer that comes after is dropped, no failure shows,
+    // another page can ask at once, and nothing of the page stays, its plan included; the window closed leaves every page
+    @MainActor @Test(.timeLimit(.minutes(1))) func leavingThePageEndsItsQuestionAndKeepsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), ask = runner(runtime)
+        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        #expect(await runtime.engines.choose("ollama"))
+        engine.hold(cancellable: false) // a server that answers after it is let go
+        let named = await ask.plan(.calls, question: "When?")
+        ask.plans[.calls] = named // as the page shows it
+        let asking = Task { await ask.send(.calls, question: "When?", named: named) }
+        try await waitUntil { engine.sent.count == 1 }
+        ask.leave(.calls)
+        #expect(ask.asking == nil && ask.plans[.calls] == nil)
+        engine.release()
+        await asking.value
+        #expect(ask.answers[.calls] == nil && ask.problems[.calls] == nil && engine.sent.count == 1)
+        let one = await ask.plan(.call(id), question: "Who?")
+        await ask.send(.call(id), question: "Who?", named: one)
+        #expect(ask.answers[.call(id)] != nil && ask.problems[.call(id)] == nil)
+        ask.plans[.call(id)] = one
+        ask.leaveAll()
+        #expect(ask.plans.isEmpty && ask.answers.isEmpty && ask.asking == nil)
+    }
+
+    // spec: ask R3: a failure is said in the summary's words, naming who was asked
+    @MainActor @Test(.timeLimit(.minutes(1))) func aFailureIsShownInTheSummarysWords() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(reply: { _ in (500, "boom") }), runtime = try summaryRuntime(dir, engine: engine), ask = runner(runtime)
+        try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        #expect(await runtime.engines.choose("ollama"))
+        await ask.send(.calls, question: "When?", named: await ask.plan(.calls, question: "When?"))
+        #expect(ask.problems[.calls] == .failed(.engine(.server, detail: "boom")) && ask.answers[.calls] == nil)
+        let words = askWords(try #require(ask.problems[.calls]), writer: try #require(ask.writers[.calls]))
+        #expect(words.text == S.summaryErrorServerMac(S.summaryEngineOllama()) && words.fix == .settings)
+    }
+
+    // spec: ask R2 R3: Apple's count refusing the request before it writes is too much for it to read at once, with the button
+    // that opens Settings, and nothing is written
+    @MainActor @Test(.timeLimit(.minutes(1))) func applesCountRefusingTheRequestSaysItWasTooMuchWithTheSettingsButton() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let writes = Shared(0), model = AppleTextModel(limits: try shippedAppleLimits(), operations: appleOperations(counts: (215, 3000), writes: writes))
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model), ask = runner(runtime)
+        try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        await ask.send(.calls, question: "When?", named: await ask.plan(.calls, question: "When?"))
+        #expect(ask.problems[.calls] == .appleTooMuch && ask.answers[.calls] == nil && writes.value == 0)
+        let words = askWords(.appleTooMuch, writer: apple)
+        #expect(words.text == S.askAppleTooMuchMac() && words.fix == .settings)
+    }
+
+    // spec: ask R2 R3: with no count, the request goes by its characters; the model running out of its window after part of the
+    // answer is the size refusal, with nothing of the partial answer shown and nothing asked again
+    @MainActor @Test(.timeLimit(.minutes(1))) func withNoCountAModelRunningOutAfterItBeganEndsTheRunWithNoPartialAnswerAndNoRetry() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let writes = Shared(0)
+        let model = AppleTextModel(limits: try shippedAppleLimits(), operations: appleOperations(counts: (nil, nil), parts: ["Ship on"], overflow: true, writes: writes))
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model), ask = runner(runtime)
+        try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        await ask.send(.calls, question: "When?", named: await ask.plan(.calls, question: "When?"))
+        #expect(ask.problems[.calls] == .appleTooMuch && ask.answers[.calls] == nil && writes.value == 1)
+        #expect(askWords(.appleTooMuch, writer: apple).fix == .settings)
+    }
+
+    // spec: ask R2 R3: a question about one call refused for size names that call as too long, with the Settings button
+    @MainActor @Test(.timeLimit(.minutes(1))) func oneCallRefusedForSizeIsNamedAsTooLong() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let writes = Shared(0), model = AppleTextModel(limits: try shippedAppleLimits(), operations: appleOperations(counts: (215, 3000), writes: writes))
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model), ask = runner(runtime)
+        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        await ask.send(.call(id), question: "Who?", named: await ask.plan(.call(id), question: "Who?"))
+        #expect(ask.problems[.call(id)] == .callTooLong(title: "Planning") && writes.value == 0)
+        let words = askWords(.callTooLong(title: "Planning"), writer: apple)
+        #expect(words.text == S.askTooLongMac("Planning", S.summaryEngineApple()) && words.fix == .settings)
+    }
+
+    // spec: ask R3: Apple Intelligence turned off while it answers ends the question in Ask's words, never the summary's promise,
+    // and nothing is asked again once it is back
+    @MainActor @Test(.timeLimit(.minutes(1))) func aModelTurnedOffDuringAQuestionSaysSoInAsksWordsAndAsksNothingAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let off = Shared(false), model = FakeTextModel(reply: { _, _ in off.value ? .failure(.off) : .success("Friday.") })
+        let runtime = try summaryRuntime(dir, model: model), ask = runner(runtime)
+        try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let named = await ask.plan(.calls, question: "When?")
+        model.hold()
+        let asking = Task { await ask.send(.calls, question: "When?", named: named) }
+        try await waitUntil { model.requests.count == 1 }
+        model.set(.off); off.value = true
+        model.release()
+        await asking.value
+        #expect(ask.problems[.calls] == .failed(.model(.off)))
+        let words = askWords(try #require(ask.problems[.calls]), writer: apple)
+        #expect(words.text == S.askAppleOffMac() && words.text != S.summaryAppleOff() && words.fix == .appleSettings)
+        model.set(.ready); off.value = false
+        #expect(await ask.plan(.calls, question: "When?").blocked == nil)
+        #expect(model.requests.count == 1)
+    }
+
+    // spec: ask R3: Apple's model not ready holds Ask with Ask's own sentence and its one button; a language it does not write is
+    // said the same way; nothing waits for it
+    @MainActor @Test(.timeLimit(.minutes(1))) func applesModelNotReadyHoldsAskWithAsksOwnSentenceAndItsOneButton() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(reply: { _, _ in .failure(.unsupportedLanguage) }), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime)
+        try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let states: [(TextModelState, String, SummaryFix?)] = [(.off, S.askAppleOffMac(), .appleSettings), (.downloading, S.askAppleDownloadingMac(), nil),
+                                                               (.unsupportedMac, S.askAppleUnsupportedMac(), .settings)]
+        for (state, text, fix) in states {
+            model.set(state)
+            let plan = await ask.plan(.calls, question: "When?")
+            #expect(plan.blocked == .model(state) && plan.ids.isEmpty, "\(state)")
+            let words = askBlockWords(try #require(plan.blocked), scope: .calls, engine: runtime.engines.chosen)
+            #expect(words.text == text && words.fix == fix, "\(state)")
+            await ask.send(.calls, question: "When?", named: plan)
+            #expect(ask.problems[.calls] == nil, "\(state): the line says it")
+        }
+        #expect(model.requests.isEmpty)
+        model.set(.ready)
+        await ask.send(.calls, question: "¿Cuándo?", named: await ask.plan(.calls, question: "¿Cuándo?"))
+        let words = askWords(try #require(ask.problems[.calls]), writer: apple)
+        #expect(words.text == S.askAppleLanguageMac() && words.text != S.summaryAppleLanguage() && words.fix == .settings)
+    }
+
+    // spec: ask R3: the log keeps a question's duration or its failure's code, never the question, the answer, a title or a name
+    @MainActor @Test(.timeLimit(.minutes(1))) func nothingIsLoggedButADurationOrACode() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let fail = Shared(false), model = FakeTextModel(reply: { _, _ in fail.value ? .failure(.refused) : .success("Secret answer.") })
+        let logged = Shared<[String]>([]), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime, log: logged)
+        let id = try await call(runtime, "Secret title", at: 1000, summary: "Secret summary.", people: ["Secret Person"])
+        await ask.send(.calls, question: "Secret question?", named: await ask.plan(.calls, question: "Secret question?"))
+        fail.value = true
+        await ask.send(.call(id), question: "Secret question?", named: await ask.plan(.call(id), question: "Secret question?"))
+        #expect(logged.value.count == 2)
+        #expect(logged.value[0].wholeMatch(of: /ask-ms \d+/) != nil && logged.value[1] == "ask-failed model-refused")
+        #expect(!logged.value.contains { $0.contains("Secret") })
+    }
+
+    // MARK: One call (R6)
+
+    // spec: ask R6: a question about one call carries its summary and then its transcript when they fit
+    @MainActor @Test(.timeLimit(.minutes(1))) func aQuestionAboutOneCallCarriesItsSummaryAndItsTranscriptWhenTheyFit() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime)
+        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        try await call(runtime, "Newer", at: 2000, summary: "Not this one.")
+        let plan = await ask.plan(.call(id), question: "Who said Friday?")
+        #expect(plan.ids == [id] && plan.titles == ["Planning"] && plan.left == 0 && plan.blocked == nil)
+        #expect(plan.user == "Question: Who said Friday?\n\nCall 1: Planning (2026-11-18 09:00, 1 min)\nSummary:\nShip Friday.\nTranscript:\nMe (0:00): We ship on Friday.")
+        await ask.send(.call(id), question: "Who said Friday?", named: plan)
+        #expect(model.requests.count == 1 && model.requests[0].user == plan.user && ask.answers[.call(id)]?.titles == ["Planning"])
+    }
+
+    // spec: ask R6: a call too long with its transcript goes by its summary alone
+    @MainActor @Test(.timeLimit(.minutes(1))) func aCallTooLongWithItsTranscriptGoesByItsSummaryAlone() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime)
+        let id = try await call(runtime, "Planning", at: 1000, lines: longLines(120), summary: "Ship Friday.")
+        let plan = await ask.plan(.call(id), question: "When?")
+        #expect(plan.ids == [id] && plan.user.hasSuffix("Summary:\nShip Friday.") && !plan.user.contains("Transcript:"))
+    }
+
+    // spec: ask R6: the line under a question about one call says what goes: its notes, summary and transcript, or, when only
+    // its summary fits, its notes and summary without its transcript
+    @MainActor @Test(.timeLimit(.minutes(1))) func theOneCallLineSaysWhenOnlyTheSummaryGoes() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime)
+        #expect(await runtime.engines.save("custom", base: "https://ai.example.com/v1", model: "llama3"))
+        #expect(await runtime.engines.choose("custom"))
+        let long = try await call(runtime, "Planning", at: 1000, lines: longLines(400), summary: "Ship Friday.")
+        let short = try await call(runtime, "Retro", at: 2000, summary: "Went well.")
+        let cut = await ask.plan(.call(long), question: "Who?"), whole = await ask.plan(.call(short), question: "Who?")
+        #expect(cut.ids == [long] && !cut.user.contains("Transcript:") && whole.user.contains("Transcript:"))
+        #expect(askLine(cut, scope: .call(long)) == [S.askCallSendsNoTranscriptMac("ai.example.com")])
+        #expect(askLine(whole, scope: .call(short)) == [S.askCallSendsMac("ai.example.com")])
+    }
+
+    // spec: ask R6: wherever it goes, the line under a question about one call names the call as a whole, never a list of its
+    // parts that leaves out its people and agenda or promises a summary it does not have, and says when its transcript stays out
+    @MainActor @Test(.timeLimit(.minutes(1))) func theOneCallLineNamesTheCallWhole() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime), engines = runtime.engines
+        let full = try await call(runtime, "Planning", at: 1000, myNotes: "Venue", summary: "Ship Friday.")
+        _ = try await runtime.recording.store.changePeople(full, limits: runtime.people.limits) { _ in MeetingFile(attendees: ["Ana Ruiz"], agenda: "Ship date") }
+        let bare = try await call(runtime, "Retro", at: 2000)
+        let cut = try await call(runtime, "Launch", at: 3000, lines: longLines(400), summary: "Ship Friday.")
+        #expect(await engines.save("custom", base: "https://ai.example.com/v1", model: "llama3"))
+        for engine in ["apple", "ollama", "custom"] {
+            #expect(await engines.choose(engine))
+            for id in [full, bare] {
+                let plan = await ask.plan(.call(id), question: "Who?"), line = askLine(plan, scope: .call(id)).joined(separator: " ")
+                #expect(plan.ids == [id] && !plan.withoutTranscript, "\(engine) \(id)")
+                #expect(!line.contains("summary") && !line.contains("notes") && !line.contains("transcript"), "\(engine): \(line)")
+            }
+            let plan = await ask.plan(.call(cut), question: "Who?"), line = askLine(plan, scope: .call(cut)).joined(separator: " ")
+            #expect(plan.withoutTranscript && line.hasSuffix("without its transcript.") && !line.contains("summary"), "\(engine): \(line)")
+        }
+    }
+
+    // spec: ask R6: a click first waits for the My notes typed and the people changes still saving, and sends them
+    @MainActor @Test(.timeLimit(.minutes(1))) func aQuestionAboutOneCallWaitsForMyNotesAndThePeopleStillSaving() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime), store = runtime.recording.store
+        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let named = await ask.plan(.call(id), question: "Who?")
+        let notes = Gate(), people = Gate(), save = runtime.people.save
+        runtime.saver.write = { id, text in await notes.wait(); return try await store.update(id) { $0.body.myNotes = text } }
+        runtime.people.save = { id, limits, change in await people.wait(); return try await save(id, limits, change) }
+        runtime.saver.typed(id: id, text: "Budget")
+        runtime.people.add(id, "Ana Ruiz")
+        let asking = Task { await ask.send(.call(id), question: "Who?", named: named) }
+        try await waitUntil { notes.waiting == 1 && people.waiting == 1 }
+        #expect(model.requests.isEmpty)
+        notes.open()
+        try await waitUntil { runtime.saver.failed.isEmpty && !runtime.saver.hasPending }
+        #expect(model.requests.isEmpty, "the people are still saving")
+        people.open()
+        await asking.value
+        #expect(model.requests.count == 1)
+        let user = try #require(model.requests.first?.user)
+        #expect(user.contains("People: Ana Ruiz") && user.contains("My notes:\nBudget"))
+    }
+
+    // spec: ask R6: My notes that could not be saved ask nothing and say so, the people saving well
+    @MainActor @Test(.timeLimit(.minutes(1))) func aFailedMyNotesSaveAsksNothingAndSaysMyNotes() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime)
+        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        runtime.saver.write = { _, _ in throw CocoaError(.fileWriteNoPermission) }
+        runtime.saver.typed(id: id, text: "Budget")
+        #expect(await runtime.people.add(id, "Ana Ruiz").value)
+        await ask.send(.call(id), question: "Who?", named: await ask.plan(.call(id), question: "Who?"))
+        #expect(ask.problems[.call(id)] == .unsavedNotes && model.requests.isEmpty)
+        #expect(askWords(.unsavedNotes, writer: apple).text == S.askUnsavedNotesMac())
+    }
+
+    // spec: ask R6: people that could not be saved ask nothing and say so, My notes saving well
+    @MainActor @Test(.timeLimit(.minutes(1))) func aFailedPeopleSaveAsksNothingAndSaysThePeople() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime)
+        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        runtime.people.save = { _, _, _ in throw CocoaError(.fileWriteNoPermission) }
+        #expect(await runtime.people.add(id, "Ana Ruiz").value == false)
+        runtime.saver.typed(id: id, text: "Budget")
+        await ask.send(.call(id), question: "Who?", named: await ask.plan(.call(id), question: "Who?"))
+        #expect(ask.problems[.call(id)] == .unsavedPeople && model.requests.isEmpty)
+        #expect(try await runtime.recording.store.load(id).body.myNotes == "Budget")
+        #expect(askWords(.unsavedPeople, writer: apple).text == S.peopleUnsavedMac())
+    }
+
+    // spec: ask R6: a call that does not fit even by its summary is named as too long, with the Settings button
+    @MainActor @Test(.timeLimit(.minutes(1))) func aCallThatDoesNotFitEvenByItsSummaryIsNamedAsTooLong() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime)
+        let id = try await call(runtime, "Planning", at: 1000, summary: String(repeating: "s", count: 5000))
+        let plan = await ask.plan(.call(id), question: "Who?")
+        #expect(plan.ids.isEmpty && plan.blocked == .callTooLong(title: "Planning"))
+        let words = askBlockWords(try #require(plan.blocked), scope: .call(id), engine: runtime.engines.chosen)
+        #expect(words.text == S.askTooLongMac("Planning", S.summaryEngineApple()) && words.fix == .settings)
+    }
+
+    // spec: ask R6: a call that carries nothing says so, and Ask sends nothing
+    @MainActor @Test(.timeLimit(.minutes(1))) func aCallThatCarriesNothingSaysSo() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime)
+        let id = try await call(runtime, "Planning", at: 1000, lines: [])
+        let plan = await ask.plan(.call(id), question: "Who?")
+        #expect(plan.ids.isEmpty && plan.blocked == AskBlock.none)
+        #expect(askBlockWords(.none, scope: .call(id), engine: runtime.engines.chosen).text == S.askCallNoneMac())
+        await ask.send(.call(id), question: "Who?", named: plan)
+        #expect(model.requests.isEmpty)
+    }
+
+    // MARK: When the plan is read (R3, Ruling 12)
+
+    // spec: ask R3: the plan is read again when a call becomes ready or goes, a summary is saved or people are, and not while
+    // nothing it reads changes
+    @MainActor @Test(.timeLimit(.minutes(1))) func thePlanIsReadAgainWhenACallBecomesReadyOrGoes() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), store = runtime.recording.store
+        runtime.ui.windowOpen = true
+        let id = try await call(runtime, "Planning", at: 1000)
+        try await call(runtime, "Retro", at: 2000, status: .processing)
+        func key() -> AskPlanKey? { askPlanKey(runtime, .calls, question: "When?", model: .ready) }
+        let before = try #require(key())
+        #expect(key() == before && before.calls.map(\.[0]) == ["1000"])
+        runtime.library.noteChanged(try await store.update("2000") { $0.header.status = .ready })
+        let ready = try #require(key())
+        #expect(ready != before && ready.calls.map(\.[0]) == ["2000", "1000"])
+        runtime.library.noteRemoved(id)
+        let gone = try #require(key())
+        #expect(gone != ready && gone.calls.map(\.[0]) == ["2000"])
+        runtime.summaries.write("2000", template: "general")
+        await runtime.summaries.runs["2000"]?.value
+        let summarised = try #require(key())
+        #expect(summarised != gone && summarised.summaries["2000"] == 1)
+        #expect(await runtime.people.add("2000", "Ana Ruiz").value)
+        #expect(key() != summarised && key()?.people["2000"] == 1)
+        #expect(askPlanKey(runtime, .calls, question: "When?", model: .off) != key(), "Apple's model's state too")
+    }
+
+    // spec: ask R3: a call renamed reads the line again, on Home and on its page, as the line can name its title
+    @MainActor @Test(.timeLimit(.minutes(1))) func aRenameReadsTheLineAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), store = runtime.recording.store
+        runtime.ui.windowOpen = true
+        let id = try await call(runtime, "Planning", at: 1000)
+        let calls = askPlanKey(runtime, .calls, question: "When?", model: .ready), one = askPlanKey(runtime, .call(id), question: "Who?", model: .ready)
+        runtime.library.noteChanged(try await store.update(id) { $0.header.title = "Launch planning" })
+        #expect(askPlanKey(runtime, .calls, question: "When?", model: .ready) != calls)
+        #expect(askPlanKey(runtime, .call(id), question: "Who?", model: .ready) != one)
+    }
+
+    // spec: ask R3 R6: a transcript line's words, or a speaker's name, saved as the note page saves them, read the line again,
+    // on the call's page and across calls: a call too long with its transcript then goes
+    @MainActor @Test(.timeLimit(.minutes(1))) func aSavedTranscriptOrSpeakerChangeReadsTheLineAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime), store = runtime.recording.store
+        runtime.ui.windowOpen = true
+        func keys() -> [AskPlanKey?] { [askPlanKey(runtime, .call("1000"), question: "Who?", model: .ready), askPlanKey(runtime, .calls, question: "Who?", model: .ready)] }
+        let id = try await call(runtime, "Planning", at: 1000, lines: [String(repeating: "word ", count: 120)] + longLines(60))
+        #expect(await ask.plan(.call(id), question: "Who?").blocked == .callTooLong(title: "Planning"))
+        var before = keys()
+        #expect(await runtime.saver.change { try await store.editLine(id, line: "l0", text: "Short.") }.value != nil)
+        #expect(keys()[0] != before[0] && keys()[1] != before[1])
+        #expect(await ask.plan(.call(id), question: "Who?").ids == [id])
+        runtime.library.noteChanged(try await store.renameSpeaker(id, speaker: "me", to: "Me, with a name long enough to grow every line"))
+        #expect(await ask.plan(.call(id), question: "Who?").blocked == .callTooLong(title: "Planning"))
+        before = keys()
+        #expect(await runtime.saver.change { try await store.renameSpeaker(id, speaker: "me", to: "Ana") }.value != nil)
+        #expect(keys()[0] != before[0] && keys()[1] != before[1])
+        #expect(await ask.plan(.call(id), question: "Who?").ids == [id])
+    }
+
+    // spec: ask R3 R6: My notes shortened and saved read the one call's plan again, and the call that did not fit goes
+    @MainActor @Test(.timeLimit(.minutes(1))) func savedMyNotesThatChangeTheFitPlanTheOneCallAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime)
+        runtime.ui.windowOpen = true
+        let id = try await call(runtime, "Planning", at: 1000, lines: [], myNotes: String(repeating: "n", count: 5000))
+        await runtime.library.select(id)
+        let before = try #require(askPlanKey(runtime, .call(id), question: "Who?", model: .ready))
+        #expect(await ask.plan(.call(id), question: "Who?").blocked == .callTooLong(title: "Planning"))
+        runtime.saver.typed(id: id, text: "Ana books the venue.")
+        #expect(askPlanKey(runtime, .call(id), question: "Who?", model: .ready) == before, "typing alone reads nothing")
+        await runtime.saver.flush()
+        let after = try #require(askPlanKey(runtime, .call(id), question: "Who?", model: .ready))
+        #expect(after != before && after.notes == "Ana books the venue.")
+        #expect(await ask.plan(.call(id), question: "Who?").ids == [id])
+    }
+
+    // spec: ask R3: a recording's changes, or a transcription's, read no plan
+    @MainActor @Test(.timeLimit(.minutes(1))) func aRecordingsChangesPlanNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), store = runtime.recording.store
+        runtime.ui.windowOpen = true
+        let id = try await call(runtime, "Planning", at: 1000)
+        var live = try await store.create(startMs: 5000, title: "Live", startLocal: "2026-11-18 10:00", status: .recording)
+        runtime.library.noteChanged(live)
+        let calls = askPlanKey(runtime, .calls, question: "When?", model: .ready), one = askPlanKey(runtime, .call(id), question: "Who?", model: .ready)
+        for status in [NoteStatus.recording, .processing] {
+            live.header.status = status; live.header.title = "Live \(status)"
+            live.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+            live.body.lines.append(NoteLine(id: "l\(live.body.lines.count)", speaker: "me", startMs: 0, endMs: 900, text: "A live line."))
+            live = try await store.save(live)
+            runtime.library.noteChanged(live)
+            #expect(askPlanKey(runtime, .calls, question: "When?", model: .ready) == calls, "\(status)")
+            #expect(askPlanKey(runtime, .call(id), question: "Who?", model: .ready) == one, "\(status)")
+        }
+    }
+
+    // spec: ask R3: while the window is closed the plan is not read, and its return reads it
+    @MainActor @Test(.timeLimit(.minutes(1))) func nothingIsPlannedWhileTheWindowIsClosed() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir)
+        let id = try await call(runtime, "Planning", at: 1000)
+        runtime.ui.windowOpen = false
+        #expect(askPlanKey(runtime, .calls, question: "When?", model: .ready) == nil && askPlanKey(runtime, .call(id), question: "Who?", model: .ready) == nil)
+        runtime.ui.windowOpen = true
+        #expect(askPlanKey(runtime, .calls, question: "When?", model: .ready) != nil && askPlanKey(runtime, .call(id), question: "Who?", model: .ready) != nil)
+    }
+}
+
+// MARK: The page (R3, R6), one window at a time
+
+/// The main window on note `id`, the window open as the app opens it, off screen, with no input.
+@MainActor private func noteWindow(_ runtime: AppRuntime, _ id: String) async throws -> NSWindow {
+    runtime.appSettings.keep { $0.welcomed = true } // the window opens on its pages, not the welcome screen
+    runtime.ui.windowOpen = true
+    await runtime.library.select(id)
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let window = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: runtime, library: runtime.library)))
+    window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless() // off screen; no input
+    NSApp.finishLaunching(); askOwnAccessibility()
+    return window
+}
+/// Waits until the window shows every one of `texts`, its tree read every 50 ms so the walks leave the main actor to the
+/// tests beside this one; at most 10 s.
+@MainActor private func untilShown(_ window: NSWindow, line: Int = #line, _ texts: String...) async throws {
+    let limit = ContinuousClock.now + .seconds(10)
+    while !(texts.allSatisfy { UIRunCheckRules.shows(accessibilityNodes(window), $0) }) {
+        guard ContinuousClock.now < limit else { throw WaitTimedOut(line: line) }
+        try await Task.sleep(for: .milliseconds(50))
+    }
+}
+
+/// Waits until `condition` holds, the window's tree read every 50 ms, as an off-screen window runs its views' changes only when
+/// it is drawn or read; at most 10 s.
+@MainActor private func untilDrawn(_ window: NSWindow, line: Int = #line, _ condition: () -> Bool) async throws {
+    let limit = ContinuousClock.now + .seconds(10)
+    while !condition() {
+        guard ContinuousClock.now < limit else { throw WaitTimedOut(line: line) }
+        _ = accessibilityNodes(window)
+        try await Task.sleep(for: .milliseconds(50))
+    }
+}
+/// Whether the button labelled `label` can be pressed.
+@MainActor private func enabled(_ window: NSWindow, _ label: String) -> Bool {
+    var on = false
+    _ = accessibilityNodes(window, stop: { node, object in
+        guard node.role == "AXButton", node.label == label else { return false }
+        on = object.value(forKey: "accessibilityEnabled") as? Bool ?? false; return true
+    })
+    return on
+}
+
+extension FocusedPageTests {
+    // spec: ask R3: Home's Ask reads its plan `planDelayMs` after it shows, holds Ask and shows no line while the plan is read,
+    // and reads nothing while the window is closed; open again, it reads it again
+    @Test(.timeLimit(.minutes(1))) func asksViewReadsItsPlanAfterTheDelayHoldsAskMeanwhileAndNothingWhileClosed() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runtime.ask, gate = Gate()
+        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let reads = Shared<[ContinuousClock.Instant]>([]), read = ask.readCall
+        ask.readCall = { id in
+            reads.value.append(.now)
+            await gate.wait()
+            return await read(id)
+        }
+        let window = try await noteWindow(runtime, id); defer { window.close() }
+        let shown = ContinuousClock.now
+        runtime.library.selection = .page(.home)
+        try await untilDrawn(window) { gate.waiting == 1 }
+        let first = try #require(reads.value.first)
+        #expect(first - shown >= .milliseconds(ask.config.planDelayMs), "read \(first - shown) after Home showed")
+        #expect(ask.plans[.calls] == nil && !enabled(window, S.askButton()) && !UIRunCheckRules.shows(accessibilityNodes(window), S.askStaysMac("1")))
+        gate.open()
+        try await untilDrawn(window) { ask.plans[.calls]?.ids == [id] && enabled(window, S.askButton()) }
+        try await untilShown(window, S.askStaysMac("1"))
+        runtime.ui.windowOpen = false
+        try await untilDrawn(window) { ask.plans[.calls] == nil }
+        let count = reads.value.count
+        runtime.library.noteChanged(try await runtime.recording.store.update(id) { $0.header.title = "Launch planning" })
+        // Nothing can show that a read did not happen, so the window is read for three times the delay, then the reads counted.
+        let until = ContinuousClock.now + .milliseconds(3 * ask.config.planDelayMs)
+        try await untilDrawn(window) { ContinuousClock.now >= until }
+        #expect(reads.value.count == count && ask.plans[.calls] == nil)
+        runtime.ui.windowOpen = true
+        try await untilDrawn(window) { reads.value.count > count && ask.plans[.calls]?.ids == [id] }
+    }
+
+    // spec: ask R6: on a call whose summary file a newer Delia wrote, Ask about this call keeps its row and its fold when
+    // opened, and says in its own words why the call is left out
+    @Test(.timeLimit(.minutes(1))) func askOnACallWhoseSummaryIsNewerKeepsItsRowAndSaysWhy() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), id = try await call(runtime, "Planning", at: 1000)
+        try Data(#"{"version": 99, "summary": null, "followUps": {}}"#.utf8).write(to: runtime.recording.store.folder(id).appending(path: "summary.json"))
+        let window = try await noteWindow(runtime, id); defer { window.close() }
+        try await waitUntil { runtime.noteSummary.file(id) == .newer }
+        try await untilShown(window, S.askCallHeading())
+        #expect(pressAccessibilityElement(window, label: S.askCallHeading()))
+        try await waitUntil { runtime.library.askOpen == id && runtime.ask.plans[.call(id)] != nil }
+        #expect(runtime.ask.plans[.call(id)]?.blocked == .unreadable)
+        try await untilShown(window, S.askCallHeading(), S.askCallPlaceholder(), S.askCallUnreadableMac())
+        #expect(pressAccessibilityElement(window, label: S.askCallHeading()))
+        try await waitUntil { runtime.library.askOpen == nil }
+    }
+
+    // spec: ask R6: Ask about this call folds again for each note: open on A, B shows it folded, and A shown again too
+    @Test(.timeLimit(.minutes(1))) func askAboutThisCallFoldsAgainForEachNote() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), a = try await call(runtime, "Planning", at: 1000), b = try await call(runtime, "Retro", at: 2000)
+        let window = try await noteWindow(runtime, a); defer { window.close() }
+        try await untilShown(window, S.askCallHeading())
+        #expect(pressAccessibilityElement(window, label: S.askCallHeading()))
+        try await waitUntil { runtime.library.askOpen == a }
+        try await untilShown(window, S.askCallPlaceholder())
+        await runtime.library.select(b)
+        #expect(runtime.library.askOpen == nil)
+        try await untilShown(window, "Retro", S.askCallHeading())
+        await runtime.library.select(a)
+        try await untilShown(window, "Planning", S.askCallHeading())
+        #expect(runtime.library.askOpen == nil && !UIRunCheckRules.shows(accessibilityNodes(window), S.askCallPlaceholder()))
+    }
+
+    // spec: ask R3: a call's title inside Ask's own sentences, on the line and in the card, marks its node as not Delia's
+    // words, as the plain-words rule reads around it
+    @Test(.timeLimit(.minutes(1))) func aTitleInAsksSentencesIsMarkedAsNotDeliasWords() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), title = "Long call-review"
+        let id = try await call(runtime, title, at: 1000, lines: longLines(120))
+        let window = try await noteWindow(runtime, id); defer { window.close() }
+        runtime.library.selection = .page(.home)
+        try await waitUntil { runtime.ask.plans[.calls]?.blocked == .needsSummary(title: title) }
+        runtime.ask.problems[.calls] = .callTooLong(title: title)
+        let line = S.askNeedsSummaryMac(title), card = S.askTooLongMac(title, S.summaryEngineApple())
+        try await untilShown(window, line, card)
+        let nodes = accessibilityNodes(window).filter { $0.label == line || $0.value == line || $0.label == card || $0.value == card }
+        #expect(!nodes.isEmpty && nodes.allSatisfy { $0.identifier.hasPrefix("external.") }, "\(nodes)")
+    }
+
+    // spec: ask R3: Home left while its question is held by the server ends it; another page asks at once, and the late
+    // answer shows nothing and logs no failure
+    @Test(.timeLimit(.minutes(1))) func leavingHomeEndsItsQuestion() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let window = try await noteWindow(runtime, id); defer { window.close() }
+        runtime.library.selection = .page(.home)
+        try await leftWhileHeld(runtime, window, .calls, other: .call(id)) { runtime.library.selection = .note(id) }
+    }
+
+    // spec: ask R3 R6: another note opened while a question about one call is held ends it, and nothing is sent after
+    @Test(.timeLimit(.minutes(1))) func openingAnotherNoteEndsTheQuestionAboutOneCall() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let other = try await call(runtime, "Retro", at: 2000, summary: "Went well.")
+        let window = try await noteWindow(runtime, id); defer { window.close() }
+        runtime.library.askOpen = id
+        try await leftWhileHeld(runtime, window, .call(id), other: .calls) { await runtime.library.select(other) }
+    }
+
+    // spec: ask R6: Ask about this call folded while its question is held ends it
+    @Test(.timeLimit(.minutes(1))) func foldingAskAboutThisCallEndsItsQuestion() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let window = try await noteWindow(runtime, id); defer { window.close() }
+        runtime.library.askOpen = id
+        try await leftWhileHeld(runtime, window, .call(id), other: .calls) {
+            #expect(pressAccessibilityElement(window, label: S.askCallHeading()))
+        }
+    }
+
+    // spec: ask R3: the window closed, its content let go as the app lets it go, while a question is held ends it
+    @Test(.timeLimit(.minutes(1))) func closingTheWindowEndsItsQuestion() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let window = try await noteWindow(runtime, id); defer { window.close() }
+        runtime.library.selection = .page(.home)
+        try await leftWhileHeld(runtime, window, .calls, other: .call(id)) { window.contentView = nil }
+    }
+}
+
+/// Asks `scope` on the page `window` shows, once its line is read, through a server that holds the first request handed to it
+/// also when cancelled, as one that ignores a Cancel would, then leaves the page by `leave`: the question ends at once, a second
+/// scope, `other`, asks and is answered while the first is still held, and the first, let go, shows nothing and logs no failure.
+@MainActor private func leftWhileHeld(_ runtime: AppRuntime, _ window: NSWindow, _ scope: AskScope, other: AskScope,
+                                      leave: () async throws -> Void) async throws {
+    let ask = runtime.ask, gate = Gate(), sent = Shared(0), logged = Shared<[String]>([])
+    let answer = Data(#"{"choices":[{"message":{"content":"Friday."},"finish_reason":"stop"}]}"#.utf8)
+    runtime.engines.send = { _, _, _, _, _ in
+        sent.value += 1
+        if sent.value == 1 { await gate.wait() }
+        return .success((200, answer))
+    }
+    ask.log = { logged.value.append($0) }
+    #expect(await runtime.engines.choose("ollama"))
+    try await untilDrawn(window) { ask.plans[scope]?.target == .thisMacServer && ask.plans[scope]?.blocked == nil }
+    let named = try #require(ask.plans[scope])
+    let first = Task { await ask.send(scope, question: "When?", named: named) }
+    try await waitUntil { gate.waiting == 1 } // handed to the server
+    try await leave()
+    try await untilDrawn(window) { ask.asking == nil }
+    let second = await ask.plan(other, question: "Who?")
+    await ask.send(other, question: "Who?", named: second)
+    #expect(ask.answers[other]?.text == "Friday." && sent.value == 2 && gate.waiting == 1, "the first still held")
+    gate.open()
+    await first.value
+    #expect(ask.answers[scope] == nil && ask.problems[scope] == nil && ask.asking == nil)
+    #expect(logged.value.count == 1 && logged.value.allSatisfy { $0.hasPrefix("ask-ms ") }, "\(logged.value)")
+}
+

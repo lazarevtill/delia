@@ -25,7 +25,7 @@ struct UICheckConfig: Decodable {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
                     settings: @escaping @MainActor (OpenSettingsAction) -> Void) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries ai-apps rename trash highlight people summary search\n" }) {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries ai-apps rename trash highlight people summary ask ask-call search\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
             catch {
@@ -66,6 +66,8 @@ struct UICheckConfig: Decodable {
     private(set) var descend: (AccessibilityNode) -> Bool = { _ in true }
     /// Every visible text that is not plain, with why.
     private var unplain: Set<String> = []
+    /// The requests a server got during the Ask steps, which hold every send: none, as Apple Intelligence answers.
+    private var askSends = 0
     private let clock = ContinuousClock()
     private var model: TranscriptModel { runtime.transcription.transcript }
     private var viewport: TranscriptViewport { runtime.viewport }
@@ -102,6 +104,7 @@ struct UICheckConfig: Decodable {
         try await highlight(count: count)
         try await people(count: count)
         try await summary(count: count)
+        try await ask(count: count)
         try await search()
         try menu()
         if !unplain.isEmpty {
@@ -835,6 +838,63 @@ struct UICheckConfig: Decodable {
             try windowImage(w).write(to: report.appending(path: "\(name)-\(scheme).png"))
         }
         NSApp.appearance = nil
+    }
+
+    // MARK: Ask
+
+    /// Ask about your calls on Home, then Ask about this call on the renamed note's page, against the stand-in model (ask R3,
+    /// R4, R6): with nothing typed, the line names Apple Intelligence and how many calls go; a question set into the field
+    /// through its own editor and Ask pressed through its own action shows the answer with the calls it was asked with and
+    /// Copy; the model got that question with exactly the calls the line named, and a server nothing. Every own text passes
+    /// the plain-words rule.
+    private func ask(count: Int) async throws {
+        guard let model = runtime.engines.model as? FakeTextModel else { throw UICheckFailure.step("ask-fake-model") }
+        let ask = runtime.ask
+        runtime.engines.send = { [self] _, _, _, _, _ in await MainActor.run { askSends += 1 }; return .failure(.network) }
+        func shows(_ texts: String...) -> Bool { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        /// The question typed into the field labelled `placeholder`, Ask pressed once the plan of that question is read, and
+        /// the answer shown: what the model got is that plan's text, and the image shows the field and the answer.
+        func asked(_ w: NSWindow, _ scope: AskScope, _ placeholder: String, _ name: String) async throws {
+            let question = "When do we ship?", before = model.requests.count
+            try require(typeIntoField(w, label: placeholder, question), name + "-type")
+            try await until(name + "-planned") { ask.plans[scope]?.user.hasPrefix(ask.config.labels.question + ": " + question) == true }
+            let plan = try planned(scope, name)
+            try require(pressAccessibilityElement(w, label: S.askButton()), name + "-press")
+            try await until(name + "-answered") { ask.answers[scope] != nil && shows(S.askCopy(), S.askFrom(plan.titles.joined(separator: ", "))) }
+            try require(model.requests.count == before + 1 && model.requests.last?.system == ask.config.system && model.requests.last?.user == plan.user,
+                        name + "-request")
+            try require(askSends == 0, name + "-sent-nothing")
+            w.makeFirstResponder(nil)
+            func fields(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
+            if let document = w.contentView.map(fields)?.first(where: { $0.placeholderString == placeholder })?.enclosingScrollView?.documentView {
+                document.scrollToVisible(NSRect(x: 0, y: document.isFlipped ? document.bounds.maxY - 1 : 0, width: 1, height: 1))
+            }
+            await frame(w)
+            try accessibilityTree(w).write(to: report.appending(path: name == "ask" ? "home-ask-tree.txt" : "note-ask-tree.txt"), atomically: true, encoding: .utf8)
+            try windowImage(w).write(to: report.appending(path: name == "ask" ? "home-ask.png" : "note-ask.png"))
+        }
+        /// The plan the page shows for `scope`: Apple Intelligence's, with calls to go.
+        func planned(_ scope: AskScope, _ name: String) throws -> AskPlan {
+            guard let plan = ask.plans[scope], plan.blocked == nil, plan.target == .onThisMac, !plan.ids.isEmpty else { throw UICheckFailure.step(name + "-plan") }
+            return plan
+        }
+        show()
+        runtime.library.selection = .page(.home)
+        guard let w = window() else { throw UICheckFailure.step("ask-window") }
+        try await until("ask") { ask.plans[.calls] != nil && shows(S.askHeading()) }
+        let plan = try planned(.calls, "ask")
+        try await until("ask-line") { shows(S.askStaysMac(String(plan.ids.count))) && (plan.left == 0 || shows(S.askLeftMac(String(plan.left)))) }
+        try await asked(w, .calls, S.askPlaceholder(), "ask")
+        // The renamed note's Ask about this call, opened through its own press.
+        let id = String((count - 1) * 1000)
+        await runtime.library.select(id)
+        try await until("ask-call-note") { shows(S.askCallHeading()) }
+        try require(pressAccessibilityElement(w, label: S.askCallHeading()), "ask-call-open")
+        try await until("ask-call") { runtime.library.askOpen == id && ask.plans[.call(id)] != nil && shows(S.askCallStaysMac()) }
+        _ = try planned(.call(id), "ask-call")
+        try await asked(w, .call(id), S.askCallPlaceholder(), "ask-call")
+        try require(pressAccessibilityElement(w, label: S.askCallHeading()), "ask-call-close")
+        try await until("ask-call-closed") { runtime.library.askOpen == nil && ask.answers[.call(id)] == nil }
     }
 
     // MARK: Search

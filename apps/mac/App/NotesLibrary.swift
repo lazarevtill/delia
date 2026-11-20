@@ -36,6 +36,9 @@ import Observation
     }
     /// Rename in a list's menu: the note opens with its title being edited (note R18).
     func rename(_ id: String) { focusTitle = id; selection = .note(id) }
+    /// The note whose Ask about this call is open (ask R6): any other note or page shown folds it, so a note shown again shows
+    /// it folded, and so does the window closed.
+    var askOpen: String?
     /// The note Move to Trash asks about, until the question is answered (note R17).
     var trashAsked: ListedNote?
     /// The last Move to Trash failed; the window says so and the alert clears it.
@@ -60,6 +63,7 @@ import Observation
         didSet {
             guard selection != oldValue else { return }
             loadToken = UUID() // every navigation invalidates an outstanding read
+            askOpen = nil
             if selection != focusMyNotes.map(Selection.note) { focusMyNotes = nil }
             if selection != focusTitle.map(Selection.note) { focusTitle = nil }
             switch selection {
@@ -128,8 +132,11 @@ import Observation
     func noteChanged(_ note: StoredNote) { publish(.changed(note)) }
     func audioKeptChanged(_ id: String, _ kept: Bool) { publish(.audio(id, kept)) }
     /// A title, a line's words or a speaker's name the user changed, after the note's own publication: a search that is
-    /// set runs again (search R2), which a My notes save or a live line never does.
-    func noteEdited(_ id: String) { changed(id, true) }
+    /// set runs again (search R2), which a My notes save or a live line never does, and Ask reads its line again (`edits`).
+    func noteEdited(_ id: String) { edits[id, default: 0] += 1; changed(id, true) }
+    /// Counts each saved change of a note's title, a line's words or a speaker's name, never a live line's, so Ask's line, whose
+    /// size they change, is read again (ask R3).
+    private(set) var edits: [String: Int] = [:]
     private func publish(_ change: Change) {
         duringListing?.append(change)
         let listed: (String, Bool)?

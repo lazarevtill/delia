@@ -184,6 +184,29 @@ private func contextExceeded() -> any Error {
     #expect(stand.writes.withLock { $0.count } == 7)
 }
 
+// A question on Apple's model is counted before it is written: instructions, request and the room kept for the answer that
+// fill the context exactly are written; one token more is too long, and nothing is written.
+// spec: ask R2
+@Test func aCountAtTheExactBoundaryNeverStartsWritingOverTheWindow() async throws {
+    let limits = try appleLimits(), request = 4096 - 215 - limits.responseTokens
+    let fits = Stand(counts: (215, request)), over = Stand(counts: (215, request + 1))
+    #expect(await AppleTextModel(limits: limits, operations: fits.operations()).answer(system: "S", user: "Question: When?") == .success("Summary."))
+    #expect(fits.writes.withLock { $0.count } == 1)
+    #expect(await AppleTextModel(limits: limits, operations: over.operations()).answer(system: "S", user: "Question: When?") == .failure(.tooLong))
+    #expect(over.writes.withLock { $0.isEmpty })
+}
+
+// Before macOS 26.4, or when the count fails, there is no count: the request goes on by its characters alone.
+// spec: ask R2
+@Test func withNoCountTheRequestGoesOnByItsCharacters() async throws {
+    let long = "Question: When?\n\n" + String(repeating: "Call notes. ", count: 370) // about 4,500 characters
+    for counts in [(Int?.none, Int?.none), (215, nil)] {
+        let stand = Stand(counts: counts)
+        #expect(await AppleTextModel(limits: try appleLimits(), operations: stand.operations()).answer(system: "S", user: long) == .success("Summary."))
+        #expect(stand.writes.withLock { $0 } == [long])
+    }
+}
+
 // Notes are guided: at most `maxPoints` points, each one sentence and a time chosen from the times the request holds, as
 // it writes them, and a round's exactly one group of them for each note it reads; Delia reads the whole points the model
 // wrote, group by group, one not yet whole left out, and writes each as one line.

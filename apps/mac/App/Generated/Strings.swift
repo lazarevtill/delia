@@ -1058,6 +1058,76 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func askHeading() -> String {
+        let en = "Ask about your calls"
+        let ru = "Спросить о звонках"
+        let es = "Pregunta sobre tus llamadas"
+        return pick(en, ru, es)
+    }
+
+    static func askPlaceholder() -> String {
+        let en = "A question about your calls"
+        let ru = "Вопрос о ваших звонках"
+        let es = "Una pregunta sobre tus llamadas"
+        return pick(en, ru, es)
+    }
+
+    static func askButton() -> String {
+        let en = "Ask"
+        let ru = "Спросить"
+        let es = "Preguntar"
+        return pick(en, ru, es)
+    }
+
+    static func askAsking() -> String {
+        let en = "Asking…"
+        let ru = "Спрашиваю…"
+        let es = "Preguntando…"
+        return pick(en, ru, es)
+    }
+
+    static func askSends(_ a0: String, _ a1: String) -> String {
+        let en = "Sends your question to {1} with the notes on the newest calls: {0}."
+        let ru = "Отправит ваш вопрос на {1} вместе с записями о последних звонках: {0}."
+        let es = "Envía tu pregunta a {1} junto con las notas de las llamadas más recientes: {0}."
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
+    static func askNone() -> String {
+        let en = "No call to ask about yet."
+        let ru = "Пока не о чем спрашивать: звонков нет."
+        let es = "Todavía no hay llamadas sobre las que preguntar."
+        return pick(en, ru, es)
+    }
+
+    static func askFrom(_ a0: String) -> String {
+        let en = "From: {0}"
+        let ru = "По звонкам: {0}"
+        let es = "Según las llamadas: {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func askCopy() -> String {
+        let en = "Copy"
+        let ru = "Копировать"
+        let es = "Copiar"
+        return pick(en, ru, es)
+    }
+
+    static func askCopied() -> String {
+        let en = "Copied"
+        let ru = "Скопировано"
+        let es = "Copiado"
+        return pick(en, ru, es)
+    }
+
+    static func askErrorBlank() -> String {
+        let en = "Type a question first."
+        let ru = "Сначала введите вопрос."
+        let es = "Primero escribe una pregunta."
+        return pick(en, ru, es)
+    }
+
     static func summaryUrlInvalidMac() -> String {
         let en = "Enter the server's address, such as https://api.example.com/v1."
         let ru = "Введите адрес сервера, например https://api.example.com/v1."
@@ -3148,6 +3218,181 @@ enum S {
         let en = "Any"
         let ru = "Любая"
         let es = "Cualquiera"
+        return pick(en, ru, es)
+    }
+
+    static func askCallHeading() -> String {
+        let en = "Ask about this call"
+        let ru = "Спросить об этом звонке"
+        let es = "Preguntar sobre esta llamada"
+        return pick(en, ru, es)
+    }
+
+    static func askCallPlaceholder() -> String {
+        let en = "A question about this call"
+        let ru = "Вопрос об этом звонке"
+        let es = "Una pregunta sobre esta llamada"
+        return pick(en, ru, es)
+    }
+
+    static func askStaysMac(_ a0: String) -> String {
+        let en = "Apple Intelligence answers on this Mac from your newest calls: {0}."
+        let ru = "Apple Intelligence ответит на этом Mac по вашим последним звонкам: {0}."
+        let es = "Apple Intelligence responde en este Mac a partir de tus llamadas más recientes: {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func askSendsThisMacMac(_ a0: String) -> String {
+        let en = "Sends your question and your newest calls to the AI server on this Mac: {0}."
+        let ru = "Отправит ваш вопрос и последние звонки на сервер ИИ на этом Mac: {0}."
+        let es = "Envía tu pregunta y tus llamadas más recientes al servidor de IA de este Mac: {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func askLeftMac(_ a0: String) -> String {
+        let en = "Calls left out: {0}."
+        let ru = "Не вошло звонков: {0}."
+        let es = "Llamadas que quedan fuera: {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func askNeedsSummaryMac(_ a0: String) -> String {
+        let en = "“{0}” has no summary yet, so write its summary and ask again."
+        let ru = "У звонка «{0}» ещё нет итогов, поэтому напишите их и спросите ещё раз."
+        let es = "«{0}» aún no tiene resumen, así que escribe su resumen y vuelve a preguntar."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func askTooLongMac(_ a0: String, _ a1: String) -> String {
+        let en = "“{0}” is too long for {1}."
+        let ru = "Звонок «{0}» слишком длинный для {1}."
+        let es = "«{0}» es demasiado larga para {1}."
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
+    static func askAppleTooMuchMac() -> String {
+        let en = "That was too much for Apple Intelligence to read at once."
+        let ru = "Это слишком много, чтобы Apple Intelligence прочитал всё сразу."
+        let es = "Era demasiado para que Apple Intelligence lo leyera de una vez."
+        return pick(en, ru, es)
+    }
+
+    static func askUnsavedNotesMac() -> String {
+        let en = "Delia couldn't save My notes, so nothing was asked."
+        let ru = "Delia не удалось сохранить «Мои заметки», поэтому вопрос не задан."
+        let es = "Delia no pudo guardar Mis notas, así que no se preguntó nada."
+        return pick(en, ru, es)
+    }
+
+    static func askAppleOffMac() -> String {
+        let en = "Apple Intelligence is turned off on this Mac, so turn it on and ask again."
+        let ru = "Apple Intelligence выключен на этом Mac, поэтому включите его и спросите ещё раз."
+        let es = "Apple Intelligence está desactivado en este Mac, así que actívalo y vuelve a preguntar."
+        return pick(en, ru, es)
+    }
+
+    static func askAppleDownloadingMac() -> String {
+        let en = "Apple Intelligence is still getting ready on this Mac, so ask again in a moment."
+        let ru = "Apple Intelligence ещё готовится на этом Mac, поэтому спросите ещё раз чуть позже."
+        let es = "Apple Intelligence todavía se está preparando en este Mac, así que vuelve a preguntar en un momento."
+        return pick(en, ru, es)
+    }
+
+    static func askAppleUnsupportedMac() -> String {
+        let en = "This Mac can't run Apple Intelligence, so choose another AI in Settings."
+        let ru = "Этот Mac не поддерживает Apple Intelligence, поэтому выберите другой ИИ в настройках."
+        let es = "Este Mac no puede usar Apple Intelligence, así que elige otra IA en Configuración."
+        return pick(en, ru, es)
+    }
+
+    static func askAppleLanguageMac() -> String {
+        let en = "Apple Intelligence can't answer in this language yet."
+        let ru = "Apple Intelligence пока не умеет отвечать на этом языке."
+        let es = "Apple Intelligence todavía no puede responder en este idioma."
+        return pick(en, ru, es)
+    }
+
+    static func askErrorTooLongMac() -> String {
+        let en = "This question is too long, so make it shorter."
+        let ru = "Вопрос слишком длинный, поэтому сократите его."
+        let es = "Esta pregunta es demasiado larga, así que acórtala."
+        return pick(en, ru, es)
+    }
+
+    static func askErrorChangedMac() -> String {
+        let en = "What goes with your question changed meanwhile, so check the line and click Ask again."
+        let ru = "То, что уйдёт с вопросом, успело измениться, поэтому проверьте строку под полем и нажмите «Спросить» ещё раз."
+        let es = "Lo que va con tu pregunta cambió mientras tanto, así que revisa la línea y vuelve a hacer clic en Preguntar."
+        return pick(en, ru, es)
+    }
+
+    static func askErrorRunningMac() -> String {
+        let en = "Delia is answering another question, so wait for it or click Cancel."
+        let ru = "Delia отвечает на другой вопрос, поэтому подождите или нажмите «Отменить»."
+        let es = "Delia está respondiendo otra pregunta, así que espera o haz clic en Cancelar."
+        return pick(en, ru, es)
+    }
+
+    static func askCallStaysMac() -> String {
+        let en = "Apple Intelligence answers on this Mac from this call."
+        let ru = "Apple Intelligence ответит на этом Mac по этому звонку."
+        let es = "Apple Intelligence responde en este Mac a partir de esta llamada."
+        return pick(en, ru, es)
+    }
+
+    static func askCallStaysNoTranscriptMac() -> String {
+        let en = "Apple Intelligence answers on this Mac from this call, without its transcript."
+        let ru = "Apple Intelligence ответит на этом Mac по этому звонку, без расшифровки."
+        let es = "Apple Intelligence responde en este Mac a partir de esta llamada, sin la transcripción."
+        return pick(en, ru, es)
+    }
+
+    static func askCallSendsThisMacMac() -> String {
+        let en = "Sends your question and this call to the AI server on this Mac."
+        let ru = "Отправит ваш вопрос и этот звонок на сервер ИИ на этом Mac."
+        let es = "Envía tu pregunta y esta llamada al servidor de IA de este Mac."
+        return pick(en, ru, es)
+    }
+
+    static func askCallSendsThisMacNoTranscriptMac() -> String {
+        let en = "Sends your question and this call to the AI server on this Mac, without its transcript."
+        let ru = "Отправит ваш вопрос и этот звонок на сервер ИИ на этом Mac, без расшифровки."
+        let es = "Envía tu pregunta y esta llamada al servidor de IA de este Mac, sin la transcripción."
+        return pick(en, ru, es)
+    }
+
+    static func askCallSendsMac(_ a0: String) -> String {
+        let en = "Sends your question and this call to {0}."
+        let ru = "Отправит ваш вопрос и этот звонок на {0}."
+        let es = "Envía tu pregunta y esta llamada a {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func askCallSendsNoTranscriptMac(_ a0: String) -> String {
+        let en = "Sends your question and this call to {0}, without its transcript."
+        let ru = "Отправит ваш вопрос и этот звонок на {0}, без расшифровки."
+        let es = "Envía tu pregunta y esta llamada a {0}, sin la transcripción."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func askCallNoneMac() -> String {
+        let en = "This call has nothing to ask about yet."
+        let ru = "В этом звонке пока не о чем спросить."
+        let es = "Esta llamada todavía no tiene nada sobre lo que preguntar."
+        return pick(en, ru, es)
+    }
+
+    static func askCallUnreadableMac() -> String {
+        let en = "Delia can't read this call now, so it can't answer questions about it."
+        let ru = "Delia сейчас не может прочитать этот звонок, поэтому не может ответить на вопросы о нём."
+        let es = "Delia no puede leer esta llamada ahora, así que no puede responder preguntas sobre ella."
+        return pick(en, ru, es)
+    }
+
+    static func askUnreadableMac() -> String {
+        let en = "Delia can't read your calls now, so it can't answer questions about them."
+        let ru = "Delia сейчас не может прочитать ваши звонки, поэтому не может ответить на вопросы о них."
+        let es = "Delia no puede leer tus llamadas ahora, así que no puede responder preguntas sobre ellas."
         return pick(en, ru, es)
     }
 

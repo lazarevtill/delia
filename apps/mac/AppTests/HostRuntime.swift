@@ -43,6 +43,8 @@ import SwiftUI
     let engines: SummaryEngines
     let templates: NoteTemplates
     let summaries: SummaryRunner
+    /// Ask over the same stand-in model and `send` as the summaries.
+    let ask: AskRunner
     /// Settings › AI apps, held: it runs, opens, reveals and copies nothing, and finds no app.
     let aiApps: AiApps
     /// The note page's summary file, which reads through the store unless a test holds `reader`; it opens no link and leaves
@@ -128,6 +130,8 @@ import SwiftUI
                                   prompt: summaryConfig.prompt, settings: appSettings, work: work)
         templates.load()
         summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, people: people, config: summaryConfig, mac: summaryMac)
+        ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, config: try json("config/ask.json"),
+                        limits: people.limits)
         search.follow { [summaries] in summaries.saved }
         search.followPeople { [people] in people.saved }
         let root = dir.root

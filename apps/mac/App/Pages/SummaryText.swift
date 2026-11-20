@@ -18,8 +18,8 @@ func timeMs(_ url: URL) -> Int64? { url.scheme == timeScheme ? Int64(url.absolut
 
 struct AnswerRowView: View {
     let row: AnswerRow
-    /// R18: a task ticked or unticked, by its number.
-    let tick: (_ task: Int, _ checked: Bool) -> Void
+    /// R18: a task ticked or unticked, by its number; nil for an answer that is not saved, whose boxes take no tick.
+    let tick: ((_ task: Int, _ checked: Bool) -> Void)?
     /// R22: a time's line shown in the transcript; nil while the note has no line to show.
     let time: ((Int64) -> Void)?
     var body: some View {
@@ -32,8 +32,8 @@ struct AnswerRowView: View {
                 if let task = item.task {
                     // R18: the box alone, labelled with the task's whole text, its times too; the times stay in the text.
                     let label = String(shown(item.runs, links: false).characters)
-                    Toggle(isOn: Binding(get: { item.ticked }, set: { tick(task, $0) })) { EmptyView() }
-                        .toggleStyle(.checkbox).labelsHidden()
+                    Toggle(isOn: Binding(get: { item.ticked }, set: { tick?(task, $0) })) { EmptyView() }
+                        .toggleStyle(.checkbox).labelsHidden().disabled(tick == nil)
                         .accessibilityLabel(whiteSpaceTrimmed(label).isEmpty ? S.summaryTaskMac() : label)
                         .accessibilityIdentifier("external.summary-task")
                 } else {

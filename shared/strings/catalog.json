@@ -1705,7 +1705,8 @@
       "ru": "Спросить о звонках",
       "es": "Pregunta sobre tus llamadas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.placeholder": {
@@ -1713,7 +1714,8 @@
       "ru": "Вопрос о ваших звонках",
       "es": "Una pregunta sobre tus llamadas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.button": {
@@ -1721,7 +1723,8 @@
       "ru": "Спросить",
       "es": "Preguntar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.asking": {
@@ -1729,7 +1732,8 @@
       "ru": "Спрашиваю…",
       "es": "Preguntando…",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.sends": {
@@ -1737,7 +1741,8 @@
       "ru": "Отправит ваш вопрос на {1} вместе с записями о последних звонках: {0}.",
       "es": "Envía tu pregunta a {1} junto con las notas de las llamadas más recientes: {0}.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.left": {
@@ -1753,7 +1758,8 @@
       "ru": "Пока не о чем спрашивать: звонков нет.",
       "es": "Todavía no hay llamadas sobre las que preguntar.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.choose-engine": {
@@ -1769,7 +1775,8 @@
       "ru": "По звонкам: {0}",
       "es": "Según las llamadas: {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.copy": {
@@ -1777,7 +1784,8 @@
       "ru": "Копировать",
       "es": "Copiar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.copied": {
@@ -1785,7 +1793,8 @@
       "ru": "Скопировано",
       "es": "Copiado",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.error.blank": {
@@ -1793,7 +1802,8 @@
       "ru": "Сначала введите вопрос.",
       "es": "Primero escribe una pregunta.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.error.too-long": {
@@ -5254,7 +5264,8 @@
       "ru": "Спросить об этом звонке",
       "es": "Preguntar sobre esta llamada",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.call-placeholder": {
@@ -5262,7 +5273,8 @@
       "ru": "Вопрос об этом звонке",
       "es": "Una pregunta sobre esta llamada",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.call-sends": {
@@ -5279,6 +5291,190 @@
       "es": "Esta llamada todavía no tiene nada sobre lo que preguntar, o es demasiado larga para el motor.",
       "platforms": [
         "windows"
+      ]
+    },
+    "ask.stays-mac": {
+      "en": "Apple Intelligence answers on this Mac from your newest calls: {0}.",
+      "ru": "Apple Intelligence ответит на этом Mac по вашим последним звонкам: {0}.",
+      "es": "Apple Intelligence responde en este Mac a partir de tus llamadas más recientes: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.sends-this-mac-mac": {
+      "en": "Sends your question and your newest calls to the AI server on this Mac: {0}.",
+      "ru": "Отправит ваш вопрос и последние звонки на сервер ИИ на этом Mac: {0}.",
+      "es": "Envía tu pregunta y tus llamadas más recientes al servidor de IA de este Mac: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.left-mac": {
+      "en": "Calls left out: {0}.",
+      "ru": "Не вошло звонков: {0}.",
+      "es": "Llamadas que quedan fuera: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.needs-summary-mac": {
+      "en": "“{0}” has no summary yet, so write its summary and ask again.",
+      "ru": "У звонка «{0}» ещё нет итогов, поэтому напишите их и спросите ещё раз.",
+      "es": "«{0}» aún no tiene resumen, así que escribe su resumen y vuelve a preguntar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.too-long-mac": {
+      "en": "“{0}” is too long for {1}.",
+      "ru": "Звонок «{0}» слишком длинный для {1}.",
+      "es": "«{0}» es demasiado larga para {1}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.apple-too-much-mac": {
+      "en": "That was too much for Apple Intelligence to read at once.",
+      "ru": "Это слишком много, чтобы Apple Intelligence прочитал всё сразу.",
+      "es": "Era demasiado para que Apple Intelligence lo leyera de una vez.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.unsaved-notes-mac": {
+      "en": "Delia couldn't save My notes, so nothing was asked.",
+      "ru": "Delia не удалось сохранить «Мои заметки», поэтому вопрос не задан.",
+      "es": "Delia no pudo guardar Mis notas, así que no se preguntó nada.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.apple.off-mac": {
+      "en": "Apple Intelligence is turned off on this Mac, so turn it on and ask again.",
+      "ru": "Apple Intelligence выключен на этом Mac, поэтому включите его и спросите ещё раз.",
+      "es": "Apple Intelligence está desactivado en este Mac, así que actívalo y vuelve a preguntar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.apple.downloading-mac": {
+      "en": "Apple Intelligence is still getting ready on this Mac, so ask again in a moment.",
+      "ru": "Apple Intelligence ещё готовится на этом Mac, поэтому спросите ещё раз чуть позже.",
+      "es": "Apple Intelligence todavía se está preparando en este Mac, así que vuelve a preguntar en un momento.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.apple.unsupported-mac": {
+      "en": "This Mac can't run Apple Intelligence, so choose another AI in Settings.",
+      "ru": "Этот Mac не поддерживает Apple Intelligence, поэтому выберите другой ИИ в настройках.",
+      "es": "Este Mac no puede usar Apple Intelligence, así que elige otra IA en Configuración.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.apple.language-mac": {
+      "en": "Apple Intelligence can't answer in this language yet.",
+      "ru": "Apple Intelligence пока не умеет отвечать на этом языке.",
+      "es": "Apple Intelligence todavía no puede responder en este idioma.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.error.too-long-mac": {
+      "en": "This question is too long, so make it shorter.",
+      "ru": "Вопрос слишком длинный, поэтому сократите его.",
+      "es": "Esta pregunta es demasiado larga, así que acórtala.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.error.changed-mac": {
+      "en": "What goes with your question changed meanwhile, so check the line and click Ask again.",
+      "ru": "То, что уйдёт с вопросом, успело измениться, поэтому проверьте строку под полем и нажмите «Спросить» ещё раз.",
+      "es": "Lo que va con tu pregunta cambió mientras tanto, así que revisa la línea y vuelve a hacer clic en Preguntar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.error.running-mac": {
+      "en": "Delia is answering another question, so wait for it or click Cancel.",
+      "ru": "Delia отвечает на другой вопрос, поэтому подождите или нажмите «Отменить».",
+      "es": "Delia está respondiendo otra pregunta, así que espera o haz clic en Cancelar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-stays-mac": {
+      "en": "Apple Intelligence answers on this Mac from this call.",
+      "ru": "Apple Intelligence ответит на этом Mac по этому звонку.",
+      "es": "Apple Intelligence responde en este Mac a partir de esta llamada.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-stays-no-transcript-mac": {
+      "en": "Apple Intelligence answers on this Mac from this call, without its transcript.",
+      "ru": "Apple Intelligence ответит на этом Mac по этому звонку, без расшифровки.",
+      "es": "Apple Intelligence responde en este Mac a partir de esta llamada, sin la transcripción.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-sends-this-mac-mac": {
+      "en": "Sends your question and this call to the AI server on this Mac.",
+      "ru": "Отправит ваш вопрос и этот звонок на сервер ИИ на этом Mac.",
+      "es": "Envía tu pregunta y esta llamada al servidor de IA de este Mac.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-sends-this-mac-no-transcript-mac": {
+      "en": "Sends your question and this call to the AI server on this Mac, without its transcript.",
+      "ru": "Отправит ваш вопрос и этот звонок на сервер ИИ на этом Mac, без расшифровки.",
+      "es": "Envía tu pregunta y esta llamada al servidor de IA de este Mac, sin la transcripción.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-sends-mac": {
+      "en": "Sends your question and this call to {0}.",
+      "ru": "Отправит ваш вопрос и этот звонок на {0}.",
+      "es": "Envía tu pregunta y esta llamada a {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-sends-no-transcript-mac": {
+      "en": "Sends your question and this call to {0}, without its transcript.",
+      "ru": "Отправит ваш вопрос и этот звонок на {0}, без расшифровки.",
+      "es": "Envía tu pregunta y esta llamada a {0}, sin la transcripción.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-none-mac": {
+      "en": "This call has nothing to ask about yet.",
+      "ru": "В этом звонке пока не о чем спросить.",
+      "es": "Esta llamada todavía no tiene nada sobre lo que preguntar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-unreadable-mac": {
+      "en": "Delia can't read this call now, so it can't answer questions about it.",
+      "ru": "Delia сейчас не может прочитать этот звонок, поэтому не может ответить на вопросы о нём.",
+      "es": "Delia no puede leer esta llamada ahora, así que no puede responder preguntas sobre ella.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.unreadable-mac": {
+      "en": "Delia can't read your calls now, so it can't answer questions about them.",
+      "ru": "Delia сейчас не может прочитать ваши звонки, поэтому не может ответить на вопросы о них.",
+      "es": "Delia no puede leer tus llamadas ahora, así que no puede responder preguntas sobre ellas.",
+      "platforms": [
+        "mac"
       ]
     },
     "summary.time-show": {

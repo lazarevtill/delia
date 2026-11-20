@@ -3,7 +3,8 @@ import DeliaCore
 import SwiftUI
 
 /// Home (Mac design 6, 12): at most one problem card, the mascot, one big Record button with the shortcut and the
-/// microphone under it, one quiet line while Delia gets ready, and the five newest notes. Never a step list.
+/// microphone under it, one quiet line while Delia gets ready, the five newest notes, and once a call is ready Ask about your
+/// calls (ask R3). Never a step list.
 struct HomePage: View {
     let runtime: AppRuntime
     let library: NotesLibrary
@@ -13,6 +14,8 @@ struct HomePage: View {
                 ProblemCard(runtime: runtime).padding(.bottom, 8)
                 Recorder(runtime: runtime, library: library).padding(.top, 16)
                 RecentNotes(library: library, recording: runtime.feed.summary?.noteID).padding(.top, 40)
+                // Ask R3, Ruling 11: only once the library holds a ready call, so a new user's Home stays as it is.
+                if !library.callIDs.isEmpty { AskView(runtime: runtime, scope: .calls).padding(.top, 32) }
             }
             .frame(maxWidth: 520)
             .padding(.horizontal, 32).padding(.top, 16).padding(.bottom, 32)
