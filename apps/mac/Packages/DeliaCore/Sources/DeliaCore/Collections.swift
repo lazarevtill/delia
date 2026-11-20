@@ -18,19 +18,21 @@ public struct CollectionRule: Codable, Sendable, Equatable {
 
     /// R3: whether a note with `title` and `people` matches the rule, ignoring case and `ё`/`е` as search does: a title that
     /// holds the words, one of the people whose name or address is the words, or, for words that start with `@`, a person's
-    /// address whose domain is that domain or one under it.
+    /// address whose domain is that domain or one under it. Names and domains are compared byte for byte once folded, as
+    /// Windows compares them, so a composed and a decomposed accent are two.
     public func matches(title: String, people: [String]) -> Bool {
+        let bytes = { (text: String) in Array(Search.fold(text).utf8) }
         switch kind {
         case "title": return Search.offset(of: Search.fold(text), in: Search.fold(title)) != nil
-        case "person" where text.hasPrefix("@"):
-            let domain = Search.fold(String(text.dropFirst()))
+        case "person" where text.unicodeScalars.first == "@":
+            let domain = bytes(String(String.UnicodeScalarView(text.unicodeScalars.dropFirst())))
             return people.contains { person in
-                let folded = Search.fold(person)
-                guard let at = folded.lastIndex(of: "@") else { return false }
-                let host = folded[folded.index(after: at)...]
-                return host == domain || host.hasSuffix("." + domain)
+                let folded = bytes(person)
+                guard let at = folded.lastIndex(of: UInt8(ascii: "@")) else { return false }
+                let host = folded[(at + 1)...]
+                return host.elementsEqual(domain) || host.reversed().starts(with: ([UInt8(ascii: ".")] + domain).reversed())
             }
-        case "person": return people.contains { Search.fold($0) == Search.fold(text) }
+        case "person": let words = bytes(text); return people.contains { bytes($0) == words }
         default: return false
         }
     }

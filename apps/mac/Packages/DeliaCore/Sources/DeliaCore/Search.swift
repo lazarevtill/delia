@@ -75,13 +75,16 @@ public enum Search {
     }
 
     /// R2: whether a call that started at `startLocal` (`YYYY-MM-DD HH:MM`) with `people` passes the filter: its day is
-    /// within `from` and `to`, both included, and one of its people is the person, compared trimmed as `fold` gives them.
+    /// within `from` and `to`, both included, and one of its people is the person, compared as `personKey` gives them.
     public static func passes(startLocal: String, people: [String], filter: SearchFilter) -> Bool {
         let day = String(startLocal.prefix(10))
-        let key = { (name: String) in fold(name.trimmingCharacters(in: .whitespacesAndNewlines)) }
         return filter.from.map { day >= $0 } ?? true && filter.to.map { day <= $0 } ?? true
-            && filter.person.map { person in people.contains { key($0) == key(person) } } ?? true
+            && filter.person.map { person in let key = personKey(person); return people.contains { personKey($0) == key } } ?? true
     }
+    /// R2: a person as the filter compares one, as Windows does: trimmed of Unicode white space (`whiteSpaceTrimmed`, as Rust's
+    /// `trim`), folded, and then byte for byte, never by Swift's string equality, which holds a composed and a decomposed
+    /// accent equal.
+    public static func personKey(_ name: String) -> [UInt8] { Array(fold(whiteSpaceTrimmed(name)).utf8) }
 
     /// R1: the line, trimmed, when it holds a word, cut to `max` characters around its first word that matches. A
     /// character is a Unicode scalar, as Rust's `char`, so the cut is the one Windows makes.

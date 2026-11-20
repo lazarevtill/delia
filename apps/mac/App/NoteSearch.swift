@@ -27,7 +27,7 @@ struct SearchLimits: Decodable {
     var from: String? { didSet { if from != oldValue { schedule() } } }
     var to: String? { didSet { if to != oldValue { schedule() } } }
     /// The person picked, nil for Anyone; each change searches `delayMs` later, as a day does (R2).
-    var person: String? { didSet { if person != oldValue { schedule() } } }
+    var person: String? { didSet { if person.map(scalars) != oldValue.map(scalars) { schedule() } } }
     /// Everyone in the calls' people once, compared as the filter compares them, sorted by name (R2): read when the filter
     /// opens, read again while it is open or a person is picked, and dropped when the window closes.
     private(set) var people: [String] = []
@@ -133,7 +133,7 @@ struct SearchLimits: Decodable {
             let list = await Self.everyone(ids, meeting: meeting)
             guard let self, mine == peopleRead else { return }
             people = list
-            if let picked = person { person = list.first { Self.key($0) == Self.key(picked) } }
+            if let picked = person { let key = Search.personKey(picked); person = list.first { Search.personKey($0) == key } }
         }
     }
     private func schedule() {
@@ -232,17 +232,19 @@ struct SearchLimits: Decodable {
         }
         return found
     }
-    /// R2: everyone in the meeting files of `ids` once, by the first spelling read, sorted by name as the filter compares them.
+    /// R2: everyone in the meeting files of `ids` once, by the first spelling read, trimmed, sorted by name as the filter
+    /// compares them (`Search.personKey`).
     @concurrent private nonisolated static func everyone(_ ids: [String], meeting: @escaping @Sendable (String) async -> [String]) async -> [String] {
-        var keys = Set<String>(), people: [(key: String, name: String)] = []
+        var keys = Set<[UInt8]>(), people: [(key: [UInt8], name: String)] = []
         for id in ids where !Task.isCancelled {
             for name in await meeting(id) {
-                let name = name.trimmingCharacters(in: .whitespacesAndNewlines), key = key(name)
+                let name = whiteSpaceTrimmed(name), key = Search.personKey(name)
                 if !name.isEmpty, keys.insert(key).inserted { people.append((key, name)) }
             }
         }
-        return people.sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }.map(\.name)
+        return people.sorted { $0.key.lexicographicallyPrecedes($1.key) }.map(\.name)
     }
-    /// A name as the filter compares it (`Search.passes`): trimmed and folded.
-    private nonisolated static func key(_ name: String) -> String { Search.fold(name.trimmingCharacters(in: .whitespacesAndNewlines)) }
 }
+
+/// A text's Unicode scalars, which tell apart what Swift's string equality holds equal.
+private func scalars(_ text: String) -> [Unicode.Scalar] { Array(text.unicodeScalars) }

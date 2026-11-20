@@ -68,3 +68,12 @@ private struct ChangesFixture: Decodable {
     #expect(throws: CollectionError.noId) { try last.changed(.add(name: "Sales"), limits: limits) }
     #expect(try last.changed(.move(note: "1", collection: nil), limits: limits).notes["1"] == .some(nil))
 }
+
+// spec: collections R2 R3: a person's rule compares as Windows compares, byte for byte once folded: a composed and a decomposed
+// accent are two names, in a name and in an address's domain
+@Test func aPersonRuleComparesAsWindowsDoes() {
+    let name = CollectionRule(kind: "person", text: "Ren\u{E9}"), domain = CollectionRule(kind: "person", text: "@caf\u{E9}.example")
+    #expect(name.matches(title: "", people: ["REN\u{C9}"]) && !name.matches(title: "", people: ["Rene\u{301}"]))
+    #expect(domain.matches(title: "", people: ["ana@caf\u{E9}.example"]) && domain.matches(title: "", people: ["ana@sub.caf\u{E9}.example"]))
+    #expect(!domain.matches(title: "", people: ["ana@cafe\u{301}.example"]) && !domain.matches(title: "", people: ["ana@sub.cafe\u{301}.example"]))
+}

@@ -408,3 +408,23 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     try await Task.sleep(for: .milliseconds(100))
     #expect(search.people == ["Ana", "Bo"])
 }
+
+// spec: search R2: people are told apart as Windows tells them: a composed and a decomposed accent are two people, in the list,
+// the filter and the person picked, and a leading zero-width space is kept
+@MainActor @Test(.timeLimit(.minutes(1))) func twoSpellingsOfAnAccentAreTwoPeople() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, [("A", "2026-11-16 09:00", ""), ("B", "2026-11-16 10:00", ""), ("C", "2026-11-16 11:00", "")])
+    try await give(store, "1", ["Ren\u{E9}"]); try await give(store, "2", ["Rene\u{301}"]); try await give(store, "3", ["\u{200B}Ana"])
+    let search = NoteSearch(library: library, limits: limits, read: { try store.read($0) }, meeting: meetings(store))
+    let scalars = { (names: [String]) in names.map { Array($0.unicodeScalars) } }
+    search.person = "Ren\u{E9}"; search.filterShown = true
+    try await eventually { search.people.count == 3 }
+    #expect(scalars(search.people) == scalars(["Rene\u{301}", "Ren\u{E9}", "\u{200B}Ana"]))
+    #expect(search.person.map { Array($0.unicodeScalars) } == Array("Ren\u{E9}".unicodeScalars), "the picked spelling stays")
+    await search.run()
+    #expect(search.matches == ["1"])
+    search.person = "Rene\u{301}"; await search.run()
+    #expect(search.matches == ["2"])
+    search.person = "Ana"; await search.run()
+    #expect(search.matches == [])
+}

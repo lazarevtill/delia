@@ -60,3 +60,14 @@ private func load() throws -> Fixture { try JSONDecoder().decode(Fixture.self, f
     let emoji = Search.Text([SearchLine("transcript", "Me: 👩\u{200D}👩\u{200D}👧 family plan budget")])
     #expect(Search.found(emoji, words: Search.words("family"), maxChars: 10, perCall: 1) == [SearchLine("transcript", "…\u{200D}👩\u{200D}👧 famil…")])
 }
+
+// spec: search R2: a person is compared as Windows compares one: trimmed of Unicode white space only and folded, then byte for
+// byte, so a composed and a decomposed accent are two people and a leading zero-width space is kept
+@Test func aPersonIsComparedAsWindowsComparesOne() {
+    let composed = SearchFilter(person: "Ren\u{E9}"), decomposed = SearchFilter(person: "Rene\u{301}")
+    #expect(Search.passes(startLocal: "2026-11-18 09:00", people: [" REN\u{C9} "], filter: composed))
+    #expect(!Search.passes(startLocal: "2026-11-18 09:00", people: ["Rene\u{301}"], filter: composed))
+    #expect(!Search.passes(startLocal: "2026-11-18 09:00", people: ["Ren\u{E9}"], filter: decomposed))
+    #expect(!Search.passes(startLocal: "2026-11-18 09:00", people: ["\u{200B}Ana"], filter: SearchFilter(person: "Ana")))
+    #expect(Search.passes(startLocal: "2026-11-18 09:00", people: ["\u{200B}Ana"], filter: SearchFilter(person: "\u{200B}ana")))
+}
