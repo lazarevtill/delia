@@ -394,42 +394,51 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
     askOwnAccessibility()
     let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
-    let model = FakeTextModel(reply: { _, _ in
-        .success(ru ? "Бета уходит в **четверг** первым сорока людям (Weekly planning with Anna, 0:07).\n\n- Анна пишет приветственное письмо (0:21)"
-                    : "The beta goes out on **Thursday** to the first forty people (Weekly planning with Anna, 0:07).\n\n- Anna drafts the welcome email (0:21)")
-    })
+    let answer = ru ? "Бета уходит в **четверг** первым сорока людям (Weekly planning with Anna, 0:07).\n\n- Анна пишет приветственное письмо (0:21)"
+                    : "The beta goes out on **Thursday** to the first forty people (Weekly planning with Anna, 0:07).\n\n- Anna drafts the welcome email (0:21)"
+    let model = FakeTextModel(reply: { _, _ in .success(answer) })
     let rest = try await runtime(root, "ask", textModel: model), ask = rest.ask, store = rest.recording.store
     rest.ui.windowOpen = true // the plan is read only while the window is open
     func window() -> MainWindow { MainWindow(runtime: rest, library: rest.library) }
-    func tall(_ w: NSWindow) async throws {
+    func tall(_ w: NSWindow) {
         func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
         let whole = w.contentView.map(scrolls)?.compactMap { $0.documentView?.frame.height }.max() ?? 0
-        w.setContentSize(NSSize(width: w.contentLayoutRect.width, height: max(700, whole + 60)))
-        try await settle(10)
+        w.setContentSize(NSSize(width: w.contentLayoutRect.width, height: max(700, whole + 60))) // drawn by `shoot` after `act`
     }
-    func planned(_ scope: AskScope) async throws { for _ in 0..<300 where ask.plans[scope] == nil { try await Task.sleep(for: .milliseconds(10)) } }
+    /// The plan the page shows for `question` as typed, going to `target`, held by `blocked` or none; the window's own plan,
+    /// as the one before goes with its window.
+    func planned(_ scope: AskScope, _ question: String, _ target: AskTarget, blocked: AskBlock? = nil) async throws {
+        let line = ask.config.labels.question + ": " + (question.isEmpty ? "?" : question)
+        try await waitUntil {
+            guard let plan = ask.plans[scope] else { return false }
+            return plan.target == target && plan.blocked == blocked && (blocked != nil || plan.user.hasPrefix(line))
+        }
+    }
+    /// `question` typed into the field labelled `placeholder` through its own editor, Ask pressed once the line for it is read,
+    /// and the stand-in model's answer shown.
     func asked(_ w: NSWindow, _ scope: AskScope, _ placeholder: String, _ question: String) async throws {
-        #expect(typeIntoField(w, label: placeholder, question))
-        try await settle(30) // the plan for the question typed
-        try await planned(scope)
-        #expect(pressAccessibilityElement(w, label: S.askButton()))
-        for _ in 0..<300 where ask.answers[scope] == nil { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(typeIntoField(w, label: placeholder, question))
+        try await planned(scope, question, .onThisMac)
+        try #require(pressAccessibilityElement(w, label: S.askButton()))
+        try await waitUntil { ask.answers[scope]?.text == answer }
         w.makeFirstResponder(nil)
     }
     let question = ru ? "Когда выходит бета?" : "When does the beta go out?"
-    try await shoot(window(), "14a-home-ask", to: folder, act: { w in try await planned(.calls); try await tall(w); return [] })
+    try await shoot(window(), "14a-home-ask", to: folder, act: { w in try await planned(.calls, "", .onThisMac); tall(w); return [] })
     try await shoot(window(), "14c-home-ask-answer", to: folder, act: { w in
-        try await asked(w, .calls, S.askPlaceholder(), question); try await tall(w); return []
+        try await asked(w, .calls, S.askPlaceholder(), question); tall(w); return []
     })
     try await shoot(window(), "14d-home-ask-blank", to: folder, act: { w in
-        try await planned(.calls)
-        #expect(pressAccessibilityElement(w, label: S.askButton()))
-        for _ in 0..<300 where ask.problems[.calls] == nil { try await Task.sleep(for: .milliseconds(10)) }
-        try await tall(w); return []
+        try await planned(.calls, "", .onThisMac)
+        try #require(pressAccessibilityElement(w, label: S.askButton()))
+        try await waitUntil { ask.problems[.calls] == .blank }
+        tall(w); return []
     })
     ask.problems = [:] // the blank question's card goes with the next question; the next shot shows none
     model.set(.off)
-    try await shoot(window(), "14e-home-ask-apple-off", to: folder, act: { w in try await planned(.calls); try await tall(w); return [] })
+    try await shoot(window(), "14e-home-ask-apple-off", to: folder, act: { w in
+        try await planned(.calls, "", .onThisMac, blocked: .model(.off)); tall(w); return []
+    })
     model.set(.ready)
     // A server of the user's on another computer, which takes 21,600 characters: a call whose summary is longer stays out.
     let oldest = try #require(rest.library.callIDs.last), read = try await store.load(oldest)
@@ -438,7 +447,11 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
                                    edits: rest.saver.gate.count(oldest), gate: rest.saver.gate)
     #expect(await rest.engines.save("custom", base: "https://ai.example.com/v1", model: "llama3"))
     #expect(await rest.engines.choose("custom"))
-    try await shoot(window(), "14b-home-ask-server", to: folder, act: { w in try await planned(.calls); try await tall(w); return [] })
+    try await shoot(window(), "14b-home-ask-server", to: folder, act: { w in
+        try await planned(.calls, "", .named("ai.example.com"))
+        #expect(ask.plans[.calls]?.left == 1)
+        tall(w); return []
+    })
     #expect(await rest.engines.choose("apple"))
     // Ask about this call on the newest call's page, open, with an answer whose times show their line.
     let id = try #require(rest.library.callIDs.first)
