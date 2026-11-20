@@ -139,8 +139,9 @@ extension AskProblem {
         }
         let (fresh, snapshot) = await read(scope, question)
         guard token == mine else { return }
+        // What the line named: the calls, where they go, the engine, and for one call whether its transcript goes.
         guard let snapshot, fresh.blocked == nil, !fresh.ids.isEmpty, fresh.ids == named.ids, fresh.target == named.target,
-              fresh.engine == named.engine else {
+              fresh.engine == named.engine, fresh.withoutTranscript == named.withoutTranscript else {
             plans[scope] = fresh
             if case .model? = fresh.blocked {} else { problems[scope] = .changed } // a model not ready says so on the plan's line
             return

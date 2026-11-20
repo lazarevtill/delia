@@ -400,6 +400,24 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(ask.answers[.calls] == nil && ask.problems[.calls] == nil && ask.asking == nil && logged.value.isEmpty)
     }
 
+    // spec: ask R6: the line said the transcript stays out, and My notes shortened while they save let it fit: the click sends
+    // nothing, the line says the transcript goes, and a new click is needed
+    @MainActor @Test(.timeLimit(.minutes(1))) func aTranscriptTheLineLeftOutIsNotSentWhenItFitsMeanwhile() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime), store = runtime.recording.store
+        let id = try await call(runtime, "Planning", at: 1000, lines: longLines(45), myNotes: String(repeating: "n", count: 2000), summary: "Ship Friday.")
+        let named = await ask.plan(.call(id), question: "Who?"), gate = Gate()
+        #expect(named.ids == [id] && named.withoutTranscript)
+        runtime.saver.write = { id, text in await gate.wait(); return try await store.update(id) { $0.body.myNotes = text } }
+        runtime.saver.typed(id: id, text: "Hi")
+        let asking = Task { await ask.send(.call(id), question: "Who?", named: named) }
+        try await waitUntil { gate.waiting == 1 }
+        gate.open()
+        await asking.value
+        #expect(model.requests.isEmpty && ask.problems[.call(id)] == .changed)
+        #expect(ask.plans[.call(id)]?.withoutTranscript == false && ask.plans[.call(id)]?.user.contains("Transcript:") == true)
+    }
+
     // spec: ask R3: leaving a page ends its question as Cancel does: an answer that comes after is dropped, no failure shows,
     // another page can ask at once, and nothing of the page stays, its plan included; the window closed leaves every page
     @MainActor @Test(.timeLimit(.minutes(1))) func leavingThePageEndsItsQuestionAndKeepsNothing() async throws {
