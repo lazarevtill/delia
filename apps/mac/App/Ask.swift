@@ -21,10 +21,22 @@ enum AskBlock: Equatable {
     case tooLong, none, needsSummary(title: String), callTooLong(title: String), model(TextModelState), engine(SummaryProblem)
 }
 
+/// The engine a plan was read for, with no secret in it: Apple's model, or a server by its preset, protocol, address as R7
+/// takes it and AI, so a click sends only to the engine the page was read for, also when two are named alike.
+struct AskEngine: Equatable {
+    let preset: String, engine: EngineProtocol?, base: String, model: String
+    init(_ snapshot: EngineSnapshot) {
+        switch snapshot {
+        case .apple: (preset, engine, base, model) = (SummaryEngines.apple, nil, "", "")
+        case .server(let id, let engine, let base, let model, _, _, _): (preset, self.engine, self.base, self.model) = (id, engine, base, model)
+        }
+    }
+}
+
 /// R3: what a click would send, named before it: the calls by id and title, how many stay out, the request's user text and
-/// where it goes; or why nothing can go.
+/// where it goes, and the engine it was read for; or why nothing can go.
 struct AskPlan: Equatable {
-    var ids: [String], titles: [String], left: Int, user: String, target: AskTarget, blocked: AskBlock?
+    var ids: [String], titles: [String], left: Int, user: String, target: AskTarget, blocked: AskBlock?, engine: AskEngine?
 }
 
 /// An answer, with its rows read once off the main actor, and the titles of the calls it was asked with.
@@ -100,7 +112,8 @@ enum AskProblem: Equatable {
         }
         let (fresh, snapshot) = await read(scope, question)
         guard token == mine else { return }
-        guard let snapshot, fresh.blocked == nil, !fresh.ids.isEmpty, fresh.ids == named.ids, fresh.target == named.target else {
+        guard let snapshot, fresh.blocked == nil, !fresh.ids.isEmpty, fresh.ids == named.ids, fresh.target == named.target,
+              fresh.engine == named.engine else {
             plans[scope] = fresh
             if case .model? = fresh.blocked {} else { problems[scope] = .changed } // a model not ready says so on the plan's line
             return
@@ -148,11 +161,11 @@ enum AskProblem: Equatable {
         case .failure(let problem):
             let chosen = engines.chosen
             let target: AskTarget = chosen.onDevice ? .onThisMac : chosen.onThisMac ? .thisMacServer : .named(engineTarget(chosen))
-            return (AskPlan(ids: [], titles: [], left: 0, user: "", target: target, blocked: .engine(problem)), nil)
+            return (AskPlan(ids: [], titles: [], left: 0, user: "", target: target, blocked: .engine(problem), engine: nil), nil)
         }
-        let target = Self.target(snapshot)
+        let target = Self.target(snapshot), engine = AskEngine(snapshot)
         func blocked(_ block: AskBlock, left: Int = 0) -> (AskPlan, EngineSnapshot?) {
-            (AskPlan(ids: [], titles: [], left: left, user: "", target: target, blocked: block), snapshot)
+            (AskPlan(ids: [], titles: [], left: left, user: "", target: target, blocked: block, engine: engine), snapshot)
         }
         if case .apple(let model) = snapshot, model.state != .ready { return blocked(.model(model.state)) }
         let typed = whiteSpaceTrimmed(question).isEmpty ? "?" : question
@@ -164,7 +177,7 @@ enum AskProblem: Equatable {
             guard let call = await readCall(id), call.hasSomething else { return blocked(.none) }
             guard let asked = askOne(labels: config.labels, question: typed, call: call, maxChars: maxChars), asked.taken == 1
             else { return blocked(.callTooLong(title: call.title)) }
-            return (AskPlan(ids: [id], titles: [call.title], left: 0, user: asked.user, target: target, blocked: nil), snapshot)
+            return (AskPlan(ids: [id], titles: [call.title], left: 0, user: asked.user, target: target, blocked: nil, engine: engine), snapshot)
         }
         let ids = library.callIDs
         var carried: [String] = [], titles: [String] = [], passed = 0, newestPassed: String?, stopped: (at: Int, title: String)?
@@ -182,7 +195,8 @@ enum AskProblem: Equatable {
             if let stopped { return blocked(.needsSummary(title: stopped.title), left: left) }
             return blocked(newestPassed.map { .callTooLong(title: $0) } ?? .none, left: left)
         }
-        return (AskPlan(ids: carried, titles: titles, left: left, user: building.finish(left: left).user, target: target, blocked: nil), snapshot)
+        return (AskPlan(ids: carried, titles: titles, left: left, user: building.finish(left: left).user, target: target, blocked: nil,
+                        engine: engine), snapshot)
     }
 
     /// Where a request to `snapshot` goes, as the page names it.

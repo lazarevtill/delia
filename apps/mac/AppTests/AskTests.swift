@@ -255,6 +255,31 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(engine.sent.isEmpty && model.requests.isEmpty && ask.problems[.calls] == .changed && ask.plans[.calls]?.target == .thisMacServer)
     }
 
+    // spec: ask R3 R4: a click while My notes are saving, then Settings choosing another server the line names alike, sends
+    // nothing; nor does a click after the server's AI changed
+    @MainActor @Test(.timeLimit(.minutes(1))) func anEngineTheLineNamesAlikeSendsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), ask = runner(runtime), store = runtime.recording.store
+        #expect(await runtime.engines.choose("ollama"))
+        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let named = await ask.plan(.call(id), question: "Who?"), gate = Gate()
+        #expect(named.target == .thisMacServer)
+        runtime.saver.write = { id, text in await gate.wait(); return try await store.update(id) { $0.body.myNotes = text } }
+        runtime.saver.typed(id: id, text: "Budget")
+        let asking = Task { await ask.send(.call(id), question: "Who?", named: named) }
+        try await waitUntil { gate.waiting == 1 }
+        #expect(await runtime.engines.choose("litellm"))
+        gate.open()
+        await asking.value
+        #expect(engine.sent.isEmpty && ask.problems[.call(id)] == .changed && ask.plans[.call(id)]?.target == .thisMacServer)
+        #expect(ask.plans[.call(id)]?.engine?.preset == "litellm" && named.engine?.preset == "ollama")
+        #expect(await runtime.engines.choose("ollama"))
+        let again = await ask.plan(.calls, question: "When?"), shown = runtime.engines.chosen
+        #expect(await runtime.engines.save("ollama", base: shown.base, model: "another-ai"))
+        await ask.send(.calls, question: "When?", named: again)
+        #expect(engine.sent.isEmpty && ask.problems[.calls] == .changed)
+    }
+
     // spec: ask R4: with Apple's model the question is answered on this Mac, and the recorded send sees nothing
     @MainActor @Test(.timeLimit(.minutes(1))) func withApplesModelNothingReachesTheNetwork() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
