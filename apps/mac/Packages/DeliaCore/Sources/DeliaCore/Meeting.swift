@@ -40,8 +40,11 @@ public struct MeetingFile: Sendable, Equatable {
 
     /// The version this app writes and reads (R1).
     public static let version = 1
-    /// R2: the file's version, when it is a JSON object with a whole-number `version`, so a newer one is left as it is.
-    public static func version(_ data: Data) -> Int? { Marks.version(data) }
+    /// R2: the file's version, when it is a JSON object whose `version` is a JSON whole number, as Windows' `as_i64` takes
+    /// it (`2.0` and `2e0` are none), so a newer one is left as it is.
+    public static func version(_ data: Data) -> Int? {
+        (try? JSONSerialization.jsonObject(with: data) as? [String: Any]).flatMap { whole($0["version"]) }.flatMap { Int(exactly: $0) }
+    }
 
     /// R1: the file as this version reads it, as Windows' serde reads it; nil for a file that is not an object, holds a key
     /// other than its four or an event key other than its three, has a value of another type, a number with a fraction or a

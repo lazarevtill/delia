@@ -143,3 +143,33 @@ private func listing(_ file: URL) throws -> [String] {
     _ = try NoteStore(dir: DataDir.at(store.folder("1").deletingLastPathComponent().deletingLastPathComponent()), headerLimit: 262144)
     #expect(!FileManager.default.fileExists(atPath: temp.path))
 }
+
+// spec: people R1 R2: the file is read as strictly as Windows' serde reads it: a repeated key at any depth, a trailing comma,
+// a byte-order mark or UTF-16, and a number that is not a whole number, a version among them, are refused: set aside by the read
+// that may, and unreadable, with every byte left, to the read that changes nothing
+@Test func whatWindowsRefusesIsRefused() async throws {
+    let (store, file, done) = try await store(); defer { done() }
+    let bad = URL(filePath: file.path + ".bad")
+    let valid = #"{"version": 1, "attendees": ["Ana"], "agenda": null, "event": null}"#
+    let refused: [(String, Data)] = [
+        ("a repeated key", Data(#"{"version": 1, "attendees": ["Ana"], "attendees": ["Bo"], "agenda": null, "event": null}"#.utf8)),
+        ("a repeated event key", Data(#"{"version": 1, "attendees": [], "agenda": null, "event": {"id": "e", "startMs": 1, "endMs": 2, "endMs": 3}}"#.utf8)),
+        ("a trailing comma", Data(#"{"version": 1, "attendees": [], "agenda": null, "event": null,}"#.utf8)),
+        ("a trailing comma in a list", Data(#"{"version": 1, "attendees": ["Ana",], "agenda": null, "event": null}"#.utf8)),
+        ("a byte-order mark", Data([0xEF, 0xBB, 0xBF]) + Data(valid.utf8)),
+        ("UTF-16", try #require(valid.data(using: .utf16LittleEndian))),
+        ("a version of 1.0", Data(#"{"version": 1.0, "attendees": [], "agenda": null, "event": null}"#.utf8)),
+        ("a version of 2.0", Data(#"{"version": 2.0, "attendees": [], "agenda": null, "event": null}"#.utf8)),
+        ("a version of 2e0", Data(#"{"version": 2e0, "attendees": [], "agenda": null, "event": null}"#.utf8)),
+        ("a start of 1e1", Data(#"{"version": 1, "attendees": [], "agenda": null, "event": {"id": "e", "startMs": 1e1, "endMs": 20}}"#.utf8)),
+    ]
+    #expect(MeetingFile.parse(Data(valid.utf8), limits: limits) != nil)
+    for (name, bytes) in refused {
+        try? FileManager.default.removeItem(at: bad)
+        try bytes.write(to: file)
+        #expect(store.readMeeting("1", limits: limits) == .unreadable, "\(name)")
+        #expect(try Data(contentsOf: file) == bytes && !FileManager.default.fileExists(atPath: bad.path), "\(name)")
+        #expect(try await store.meeting("1", limits: limits) == .file(MeetingFile()), "\(name)")
+        #expect(!FileManager.default.fileExists(atPath: file.path) && (try? Data(contentsOf: bad)) == bytes, "\(name)")
+    }
+}

@@ -641,14 +641,15 @@ public enum MeetingStoreError: Error, Sendable, Equatable { case newer, invalid 
 // A note's meeting file, `meeting.json` beside its note file (docs/specs/people.md R1 to R4): read and changed on this actor,
 // each change applied to what is saved when its turn comes and saved whole before it returns.
 extension NoteStore {
-    /// R2: a missing file is none; one this version cannot read is renamed to `meeting.json.bad`, replacing an earlier one,
-    /// and is none; one a newer version wrote is left as it is. One that cannot be set aside throws, so nothing writes over it.
+    /// R2: a missing file is none; one this version cannot read, by the strict reader too, is renamed to `meeting.json.bad`,
+    /// replacing an earlier one, and is none; one a newer version wrote is left as it is, whatever syntax it holds. One that
+    /// cannot be set aside throws, so nothing writes over it.
     public func meeting(_ id: String, limits: MeetingLimits) throws -> MeetingRead {
         let url = try folder(id).appending(path: "meeting.json")
         let data: Data
         do { data = try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile { return .file(MeetingFile()) }
         if let version = MeetingFile.version(data), version > MeetingFile.version { return .newer }
-        if let file = MeetingFile.parse(data, limits: limits) { return .file(file) }
+        if (try? JSONGuard.check(data)) != nil, let file = MeetingFile.parse(data, limits: limits) { return .file(file) }
         guard Darwin.rename(url.path, url.path + ".bad") == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         return .file(MeetingFile())
     }

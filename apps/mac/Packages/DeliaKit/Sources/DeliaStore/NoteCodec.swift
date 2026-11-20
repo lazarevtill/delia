@@ -116,8 +116,9 @@ final class ParseCount: Sendable {
     func add() { value.withLock { $0 += 1 } }
 }
 /// Reject duplicates at every depth and non-integer numeric tokens before JSONDecoder can discard them. `tree` also
-/// returns what it read: objects, arrays, strings, Int64 numbers, Bool and NSNull.
-private struct JSONGuard {
+/// returns what it read: objects, arrays, strings, Int64 numbers, Bool and NSNull. The meeting file's reads check with it too
+/// (people R1), as Windows' serde refuses what it refuses.
+struct JSONGuard {
     var bytes: [UInt8]
     var i = 0
     let build: Bool

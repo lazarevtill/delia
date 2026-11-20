@@ -50,6 +50,10 @@ private func shipped() throws -> MeetingLimits {
     let newer = try Data(contentsOf: folder.appending(path: "file/newer.json"))
     #expect(MeetingFile.version(newer) == 2 && MeetingFile.version > 0 && MeetingFile.version < 2)
     #expect(MeetingFile.parse(newer, limits: try shipped()) == nil)
+    // A version is a JSON whole number only, as Windows' `as_i64` reads it: `2.0`, `2e0` and `true` are none.
+    for text in [#"{"version": 2.0, "attendees": []}"#, #"{"version": 2e0, "attendees": []}"#, #"{"version": true}"#, "[2]"] {
+        #expect(MeetingFile.version(Data(text.utf8)) == nil, "\(text)")
+    }
 }
 
 // spec: people R1: a file the reader would refuse is never encoded, so it is never written
