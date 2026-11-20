@@ -98,8 +98,17 @@ enum AskProblem: Equatable {
         task = nil; token = nil; asking = nil
     }
 
-    /// The page of `scope` is left: its answer goes.
-    func leave(_ scope: AskScope) { answers[scope] = nil }
+    /// The page of `scope` is left: its question ends as Cancel ends it, so no other page waits on a Cancel it cannot see, and
+    /// nothing of the page stays in memory: its plan and its answer go.
+    func leave(_ scope: AskScope) {
+        if asking == scope { cancel() }
+        answers[scope] = nil; plans[scope] = nil
+    }
+    /// The window closed: every page is left.
+    func leaveAll() {
+        if asking != nil { cancel() }
+        answers = [:]; plans = [:]
+    }
 
     private func run(_ scope: AskScope, _ question: String, _ named: AskPlan, _ mine: UUID) async {
         defer { if token == mine { token = nil; asking = nil; task = nil } }

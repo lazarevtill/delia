@@ -358,6 +358,31 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(ask.answers[.calls] == nil && ask.problems[.calls] == nil && ask.asking == nil && logged.value.isEmpty)
     }
 
+    // spec: ask R3: leaving a page ends its question as Cancel does: an answer that comes after is dropped, no failure shows,
+    // another page can ask at once, and nothing of the page stays, its plan included; the window closed leaves every page
+    @MainActor @Test(.timeLimit(.minutes(1))) func leavingThePageEndsItsQuestionAndKeepsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), ask = runner(runtime)
+        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        #expect(await runtime.engines.choose("ollama"))
+        engine.hold(cancellable: false) // a server that answers after it is let go
+        let named = await ask.plan(.calls, question: "When?")
+        ask.plans[.calls] = named // as the page shows it
+        let asking = Task { await ask.send(.calls, question: "When?", named: named) }
+        try await waitUntil { engine.sent.count == 1 }
+        ask.leave(.calls)
+        #expect(ask.asking == nil && ask.plans[.calls] == nil)
+        engine.release()
+        await asking.value
+        #expect(ask.answers[.calls] == nil && ask.problems[.calls] == nil && engine.sent.count == 1)
+        let one = await ask.plan(.call(id), question: "Who?")
+        await ask.send(.call(id), question: "Who?", named: one)
+        #expect(ask.answers[.call(id)] != nil && ask.problems[.call(id)] == nil)
+        ask.plans[.call(id)] = one
+        ask.leaveAll()
+        #expect(ask.plans.isEmpty && ask.answers.isEmpty && ask.asking == nil)
+    }
+
     // spec: ask R3: a failure is said in the summary's words, naming who was asked
     @MainActor @Test(.timeLimit(.minutes(1))) func aFailureIsShownInTheSummarysWords() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
