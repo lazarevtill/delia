@@ -179,15 +179,18 @@ fn present<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<bool>, D
     bool::deserialize(value).map(Some)
 }
 
-/// Mcp R1: the text of a file from before the switch, `bytes`, as its own JSON object with `"mcpServer": true` added and
-/// each other value kept; none when it is not an object this version can write back so that the server reads it on.
-fn with_switch(bytes: &[u8]) -> Option<String> {
-    let mut object =
-        serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(bytes).ok()?;
-    object.insert("mcpServer".into(), true.into());
-    let mut text = serde_json::to_string_pretty(&object).ok()?;
-    text.push('\n');
-    reads_on(text.as_bytes()).then_some(text)
+/// Mcp R1: a file from before the switch, `bytes`, with `"mcpServer": true` added at the start of its object and every
+/// other byte kept, so no value is rewritten; none when it is not an object, as a list, or the server would not read the
+/// switch on.
+fn with_switch(bytes: &[u8]) -> Option<Vec<u8>> {
+    let start = bytes.iter().position(|b| !b.is_ascii_whitespace())?;
+    if bytes[start] != b'{' {
+        return None;
+    }
+    let mut text = bytes[..=start].to_vec();
+    text.extend_from_slice(b"\n  \"mcpServer\": true,");
+    text.extend_from_slice(&bytes[start + 1..]);
+    reads_on(&text).then_some(text)
 }
 
 /// Mcp R1: nothing at `path`, not even a link; any other answer counts as something there.
@@ -277,7 +280,7 @@ pub fn load_settings(dir: &DataDir) -> Settings {
     };
     settings.mcp_server = true;
     let saved = match before_switch {
-        Some(text) => write_atomic(&path, text.as_bytes()),
+        Some(text) => write_atomic(&path, &text),
         None => save_settings(dir, &settings),
     };
     if let Err(e) = saved {
@@ -427,6 +430,19 @@ mod tests {
         let saved: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(saved, kept);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            format!("{{\n  \"mcpServer\": true,{}", &older[1..])
+        );
+        // Numbers this version would round, or cannot hold, stay as they are written.
+        let numbers = "{\"version\": 1, \"future\": 18446744073709551617, \"far\": 1e400}";
+        std::fs::write(&file, numbers).unwrap();
+        assert!(load_settings(&dir).mcp_server);
+        assert!(mcp_server_on(dir.root()));
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            format!("{{\n  \"mcpServer\": true,{}", &numbers[1..])
+        );
         // A switch saved off stays off, and the launch writes nothing.
         let off = "{\"version\": 1, \"mcpServer\": false}";
         std::fs::write(&file, off).unwrap();
@@ -439,23 +455,18 @@ mod tests {
     // spec: recording R28
     #[test]
     fn a_file_from_before_the_mcp_switch_it_cannot_be_added_to_stays_and_the_switch_is_off() {
-        // Both read as settings, but neither is an object that can be written back whole: a number too large to keep,
-        // and a list.
-        for older in [
-            "{\"version\": 1, \"launchAtLoginRegistered\": true, \"future\": 1e400}",
-            "[1, true]",
-        ] {
-            let dir = dir("mcp-cannot-add");
-            let file = dir.root().join("settings.json");
-            std::fs::write(&file, older).unwrap();
-            let loaded = load_settings(&dir);
-            assert!(!loaded.mcp_server, "{older}");
-            assert!(loaded.launch_at_login_registered, "{older}");
-            assert_eq!(std::fs::read_to_string(&file).unwrap(), older);
-            assert!(!dir.root().join("settings.json.bad").exists(), "{older}");
-            assert!(!mcp_server_on(dir.root()), "{older}");
-            let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
-        }
+        // A list reads as settings too, but is not an object the switch can be added to.
+        let older = "[1, true]";
+        let dir = dir("mcp-cannot-add");
+        let file = dir.root().join("settings.json");
+        std::fs::write(&file, older).unwrap();
+        let loaded = load_settings(&dir);
+        assert!(!loaded.mcp_server);
+        assert!(loaded.launch_at_login_registered);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), older);
+        assert!(!dir.root().join("settings.json.bad").exists());
+        assert!(!mcp_server_on(dir.root()));
+        let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
     }
 
     // spec: mcp R1
