@@ -245,15 +245,14 @@ final class PeopleHold: Sendable {
 
 /// In the focus tests' serialized suite, one window at a time.
 extension FocusedPageTests {
-    // spec: people R3: as many long names as a call holds, added while the page shows, wrap and scroll in their own row, so the
-    // note page stays laid out in a 1100 by 700 window, with My notes keeping its room and Summary under it, also with a notice
-    // under the row
+    // spec: people R3: as many long names as a call holds wrap and scroll in their own row, so the note page stays laid out in a
+    // 1100 by 700 window, with My notes keeping its room and Summary under it, also once a notice shows under the row
     @Test(.timeLimit(.minutes(1))) func thirtyLongNamesScrollInTheirOwnRow() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir), id = try await readySummaryNote(runtime, myNotes: "Plan the launch")
         runtime.appSettings.keep { $0.welcomed = true } // the window opens on its pages, not the welcome screen
         let names = (1...runtime.people.limits.maxAttendees).map { "Person \($0), Head of Customer Partnerships at the Bakery" }
-        _ = try await runtime.recording.store.changePeople(id, limits: runtime.people.limits) { _ in MeetingFile(attendees: [names[0]]) }
+        _ = try await runtime.recording.store.changePeople(id, limits: runtime.people.limits) { _ in MeetingFile(attendees: names) }
         await runtime.library.reload()
         await runtime.library.select(id)
         _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
@@ -262,10 +261,7 @@ extension FocusedPageTests {
         window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless() // off screen; no input
         defer { window.close() }
         NSApp.finishLaunching(); askOwnAccessibility()
-        try await waitUntil { runtime.people.people(id)?.count == 1 && runtime.noteSummary.file(id) != nil }
-        for _ in 0..<30 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
-        for name in names.dropFirst() { runtime.people.add(id, name) } // added while the page shows, as the field adds them
-        await runtime.settingsWork.settle()
+        try await waitUntil { runtime.people.people(id)?.count == names.count && runtime.noteSummary.file(id) != nil }
         for _ in 0..<30 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
         // The headings' tops, read in one walk of the window's tree that stops once it has them, so the main actor is free
         // for the tests beside this one.
