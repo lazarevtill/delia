@@ -36,6 +36,9 @@ import Observation
     }
     /// Rename in a list's menu: the note opens with its title being edited (note R18).
     func rename(_ id: String) { focusTitle = id; selection = .note(id) }
+    /// The note whose Ask about this call is open (ask R6): any other note or page shown folds it, so a note shown again shows
+    /// it folded, and so does the window closed.
+    var askOpen: String?
     /// The note Move to Trash asks about, until the question is answered (note R17).
     var trashAsked: ListedNote?
     /// The last Move to Trash failed; the window says so and the alert clears it.
@@ -60,6 +63,7 @@ import Observation
         didSet {
             guard selection != oldValue else { return }
             loadToken = UUID() // every navigation invalidates an outstanding read
+            askOpen = nil
             if selection != focusMyNotes.map(Selection.note) { focusMyNotes = nil }
             if selection != focusTitle.map(Selection.note) { focusTitle = nil }
             switch selection {

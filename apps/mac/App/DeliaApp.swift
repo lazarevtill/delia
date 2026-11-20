@@ -456,7 +456,7 @@ private struct TrayLabel: View {
     }
     func windowWillClose(_ notification: Notification) {
         AppRuntime.shared.ui.windowOnScreen = false; AppRuntime.shared.ui.windowOpen = false
-        AppRuntime.shared.ask.leaveAll() // nothing of Ask stays for pages nobody sees
+        AppRuntime.shared.ask.leaveAll(); AppRuntime.shared.library.askOpen = nil // nothing of Ask stays for pages nobody sees
         AppRuntime.shared.viewport.close() // the views' teardown is not where the reader is
         AppRuntime.shared.search.suspend() // nothing searches, and no text is held, for a list nobody sees
         Task { await AppRuntime.shared.saver.flush() } // the note page's text goes to disk with the window

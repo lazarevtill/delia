@@ -890,11 +890,11 @@ struct UICheckConfig: Decodable {
         await runtime.library.select(id)
         try await until("ask-call-note") { shows(S.askCallHeading()) }
         try require(pressAccessibilityElement(w, label: S.askCallHeading()), "ask-call-open")
-        try await until("ask-call") { runtime.ui.askOpen == id && ask.plans[.call(id)] != nil && shows(S.askCallStaysMac()) }
+        try await until("ask-call") { runtime.library.askOpen == id && ask.plans[.call(id)] != nil && shows(S.askCallStaysMac()) }
         _ = try planned(.call(id), "ask-call")
         try await asked(w, .call(id), S.askCallPlaceholder(), "ask-call")
         try require(pressAccessibilityElement(w, label: S.askCallHeading()), "ask-call-close")
-        try await until("ask-call-closed") { runtime.ui.askOpen == nil && ask.answers[.call(id)] == nil }
+        try await until("ask-call-closed") { runtime.library.askOpen == nil && ask.answers[.call(id)] == nil }
     }
 
     // MARK: Search

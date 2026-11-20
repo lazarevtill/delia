@@ -443,7 +443,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     // Ask about this call on the newest call's page, open, with an answer whose times show their line.
     let id = try #require(rest.library.callIDs.first)
     await rest.library.select(id)
-    rest.ui.askOpen = id
+    rest.library.askOpen = id
     try await shoot(window(), "15-note-ask", to: folder, act: { w in
         try await asked(w, .call(id), S.askCallPlaceholder(), ru ? "Кто пишет письмо?" : "Who writes the email?"); return []
     })

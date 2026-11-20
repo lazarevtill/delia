@@ -723,10 +723,27 @@ extension FocusedPageTests {
         try await waitUntil { runtime.noteSummary.file(id) == .newer }
         try await untilShown(window, S.askCallHeading())
         #expect(pressAccessibilityElement(window, label: S.askCallHeading()))
-        try await waitUntil { runtime.ui.askOpen == id && runtime.ask.plans[.call(id)] != nil }
+        try await waitUntil { runtime.library.askOpen == id && runtime.ask.plans[.call(id)] != nil }
         #expect(runtime.ask.plans[.call(id)]?.blocked == .unreadable)
         try await untilShown(window, S.askCallHeading(), S.askCallPlaceholder(), S.askCallUnreadableMac())
         #expect(pressAccessibilityElement(window, label: S.askCallHeading()))
-        try await waitUntil { runtime.ui.askOpen == nil }
+        try await waitUntil { runtime.library.askOpen == nil }
+    }
+
+    // spec: ask R6: Ask about this call folds again for each note: open on A, B shows it folded, and A shown again too
+    @Test(.timeLimit(.minutes(1))) func askAboutThisCallFoldsAgainForEachNote() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), a = try await call(runtime, "Planning", at: 1000), b = try await call(runtime, "Retro", at: 2000)
+        let window = try await noteWindow(runtime, a); defer { window.close() }
+        try await untilShown(window, S.askCallHeading())
+        #expect(pressAccessibilityElement(window, label: S.askCallHeading()))
+        try await waitUntil { runtime.library.askOpen == a }
+        try await untilShown(window, S.askCallPlaceholder())
+        await runtime.library.select(b)
+        #expect(runtime.library.askOpen == nil)
+        try await untilShown(window, "Retro", S.askCallHeading())
+        await runtime.library.select(a)
+        try await untilShown(window, "Planning", S.askCallHeading())
+        #expect(runtime.library.askOpen == nil && !UIRunCheckRules.shows(accessibilityNodes(window), S.askCallPlaceholder()))
     }
 }

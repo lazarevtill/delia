@@ -19,7 +19,7 @@ func summaryShown(_ note: StoredNote, myNotes: String) -> Bool {
 /// Summary takes the larger share of the column once it has something to read or say: a saved answer, a run going on, or
 /// why the last one wrote nothing. Before that it is its heading and Write summary under My notes.
 @MainActor func summaryNeedsRoom(_ runtime: AppRuntime, _ id: String) -> Bool {
-    if runtime.summaries.running[id] != nil || runtime.summaries.problems[id] != nil || runtime.ui.askOpen == id { return true }
+    if runtime.summaries.running[id] != nil || runtime.summaries.problems[id] != nil || runtime.library.askOpen == id { return true }
     guard case .file(let file)? = runtime.noteSummary.file(id) else { return false }
     return file.summary != nil || !file.followUps.isEmpty
 }
@@ -257,10 +257,10 @@ struct SummaryView: View {
     @ViewBuilder private var askRow: some View {
         let id = note.header.id
         if note.header.status == .ready, !note.header.isDraft {
-            let open = runtime.ui.askOpen == id
+            let open = runtime.library.askOpen == id
             VStack(alignment: .leading, spacing: 10) {
                 if roomy { Divider() }
-                Unfold(title: S.askCallHeading(), open: open) { runtime.ui.askOpen = open ? nil : id }
+                Unfold(title: S.askCallHeading(), open: open) { runtime.library.askOpen = open ? nil : id }
                 if open { AskView(runtime: runtime, scope: .call(id), time: time) }
             }
             .padding(roomy ? 12 : 0)
