@@ -676,4 +676,22 @@ extension NoteStore {
         guard let folder = try? folder(id) else { return .unreadable }
         return DeliaStore.readMeeting(folder, limits: limits)
     }
+    /// Ask R2: the call a question reads, off the actor, changing nothing and never waiting for a save: a ready note that is
+    /// no draft, with its summary and its people and agenda, its lines by their speakers' names. Nil when it is no call, cannot
+    /// be read now, or its summary file cannot be, so it never goes by its transcript in place of a summary it has; a meeting
+    /// file it cannot read is no people.
+    public nonisolated func readAskCall(_ id: String, limits: MeetingLimits) -> AskCall? {
+        guard let folder = try? folder(id), let note = try? readNote(folder), note.header.status == .ready, !note.header.isDraft else { return nil }
+        let summary: String?
+        switch readSummaryState(folder) {
+        case .none: summary = nil
+        case .text(let text): summary = text
+        case .unreadable: return nil
+        }
+        let meeting = if case .file(let file) = DeliaStore.readMeeting(folder, limits: limits) { file } else { MeetingFile() }
+        let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        return AskCall(title: note.header.title, start: note.header.startLocal, minutes: callMinutes(startMs: note.header.startMs, endMs: note.header.endMs),
+                       people: meeting.attendees, agenda: meeting.agenda, myNotes: note.body.myNotes, summary: summary,
+                       lines: note.body.lines.map { SummaryLine(speaker: names[$0.speaker] ?? $0.speaker, startMs: $0.startMs, text: $0.text) })
+    }
 }
