@@ -430,3 +430,22 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     search.person = "Ana"; await search.run()
     #expect(search.matches == [])
 }
+
+// spec: search R2: the person picker tells the two spellings of an accent apart: each is a choice of its own, by its bytes, and
+// picking it picks that spelling; a choice no longer in the list picks no one
+@MainActor @Test(.timeLimit(.minutes(1))) func thePickerPicksEachSpellingOfAnAccent() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, [("A", "2026-11-16 09:00", ""), ("B", "2026-11-16 10:00", "")])
+    try await give(store, "1", ["Ren\u{E9}"]); try await give(store, "2", ["Rene\u{301}"])
+    let search = NoteSearch(library: library, limits: manual, read: { try store.read($0) }, meeting: meetings(store))
+    search.filterShown = true
+    try await waitUntil { search.people.count == 2 }
+    let keys = search.people.map(NoteSearch.pickerKey)
+    #expect(Set(keys).count == 2, "two choices")
+    for (name, key) in zip(search.people, keys) {
+        search.picked = key
+        #expect(search.person.map { Array($0.unicodeScalars) } == Array(name.unicodeScalars) && search.picked == key)
+    }
+    search.picked = NoteSearch.pickerKey("Ana")
+    #expect(search.person == nil && search.picked == nil)
+}

@@ -31,6 +31,14 @@ struct SearchLimits: Decodable {
     /// Everyone in the calls' people once, compared as the filter compares them, sorted by name (R2): read when the filter
     /// opens, read again while it is open or a person is picked, and dropped when the window closes.
     private(set) var people: [String] = []
+    /// The person picker's selection: the person picked, by `pickerKey`, so two spellings Swift's string equality holds equal
+    /// are two choices; a key no one in the list has picks no one.
+    var picked: [UInt8]? {
+        get { person.map(Self.pickerKey) }
+        set { person = newValue.flatMap { key in people.first { Self.pickerKey($0) == key } } }
+    }
+    /// A person as the picker tells them apart: their UTF-8 bytes.
+    nonisolated static func pickerKey(_ name: String) -> [UInt8] { Array(name.utf8) }
     /// The filter is open, so its person list is read now and kept up to date.
     var filterShown = false { didSet { if filterShown, !oldValue { readPeople() } } }
     /// The Collection filter's collection, nil for Any: it narrows the list the search leaves, so it searches nothing

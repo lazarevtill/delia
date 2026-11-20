@@ -98,9 +98,9 @@ private struct SearchFilters: View {
     var body: some View {
         Form {
             // A person's name is not Delia's words.
-            Picker(S.notesSearchPerson(), selection: $search.person) {
-                Text(S.notesSearchAnyone()).tag(String?.none)
-                ForEach(Array(search.people.enumerated()), id: \.offset) { Text($0.element).tag(Optional($0.element)) }
+            Picker(S.notesSearchPerson(), selection: $search.picked) {
+                Text(S.notesSearchAnyone()).tag([UInt8]?.none)
+                ForEach(Array(search.people.enumerated()), id: \.offset) { Text($0.element).tag(Optional(NoteSearch.pickerKey($0.element))) }
             }
             .accessibilityIdentifier("external.person-filter")
             day(S.notesSearchFrom(), \.from)
