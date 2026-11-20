@@ -139,7 +139,8 @@ struct AskView: View {
 
     /// Ruling 12: `planDelayMs` after the last change, once for changes close together; the line is empty and Ask held meanwhile.
     private func read() async {
-        guard askPlanKey(runtime, scope, question: question, model: model) != nil else { return }
+        // The window closed: nothing is read, and the plan goes, as nothing of a page nobody sees stays.
+        guard askPlanKey(runtime, scope, question: question, model: model) != nil else { runtime.ask.plans[scope] = nil; return }
         runtime.ask.plans[scope] = nil
         do { try await Task.sleep(for: .milliseconds(runtime.ask.config.planDelayMs)) } catch { return }
         let plan = await runtime.ask.plan(scope, question: question)

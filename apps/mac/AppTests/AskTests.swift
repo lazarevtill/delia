@@ -779,7 +779,61 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
     }
 }
 
+/// Waits until `condition` holds, the window's tree read every 50 ms, as an off-screen window runs its views' changes only when
+/// it is drawn or read; at most 10 s.
+@MainActor private func untilDrawn(_ window: NSWindow, line: Int = #line, _ condition: () -> Bool) async throws {
+    let limit = ContinuousClock.now + .seconds(10)
+    while !condition() {
+        guard ContinuousClock.now < limit else { throw WaitTimedOut(line: line) }
+        _ = accessibilityNodes(window)
+        try await Task.sleep(for: .milliseconds(50))
+    }
+}
+/// Whether the button labelled `label` can be pressed.
+@MainActor private func enabled(_ window: NSWindow, _ label: String) -> Bool {
+    var on = false
+    _ = accessibilityNodes(window, stop: { node, object in
+        guard node.role == "AXButton", node.label == label else { return false }
+        on = object.value(forKey: "accessibilityEnabled") as? Bool ?? false; return true
+    })
+    return on
+}
+
 extension FocusedPageTests {
+    // spec: ask R3: Home's Ask reads its plan `planDelayMs` after it shows, holds Ask and shows no line while the plan is read,
+    // and reads nothing while the window is closed; open again, it reads it again
+    @Test(.timeLimit(.minutes(1))) func asksViewReadsItsPlanAfterTheDelayHoldsAskMeanwhileAndNothingWhileClosed() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runtime.ask, gate = Gate()
+        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let reads = Shared<[ContinuousClock.Instant]>([]), read = ask.readCall
+        ask.readCall = { id in
+            reads.value.append(.now)
+            await gate.wait()
+            return await read(id)
+        }
+        let window = try await noteWindow(runtime, id); defer { window.close() }
+        let shown = ContinuousClock.now
+        runtime.library.selection = .page(.home)
+        try await untilDrawn(window) { gate.waiting == 1 }
+        let first = try #require(reads.value.first)
+        #expect(first - shown >= .milliseconds(ask.config.planDelayMs), "read \(first - shown) after Home showed")
+        #expect(ask.plans[.calls] == nil && !enabled(window, S.askButton()) && !UIRunCheckRules.shows(accessibilityNodes(window), S.askStaysMac("1")))
+        gate.open()
+        try await untilDrawn(window) { ask.plans[.calls]?.ids == [id] && enabled(window, S.askButton()) }
+        try await untilShown(window, S.askStaysMac("1"))
+        runtime.ui.windowOpen = false
+        try await untilDrawn(window) { ask.plans[.calls] == nil }
+        let count = reads.value.count
+        runtime.library.noteChanged(try await runtime.recording.store.update(id) { $0.header.title = "Launch planning" })
+        // Nothing can show that a read did not happen, so the window is read for three times the delay, then the reads counted.
+        let until = ContinuousClock.now + .milliseconds(3 * ask.config.planDelayMs)
+        try await untilDrawn(window) { ContinuousClock.now >= until }
+        #expect(reads.value.count == count && ask.plans[.calls] == nil)
+        runtime.ui.windowOpen = true
+        try await untilDrawn(window) { reads.value.count > count && ask.plans[.calls]?.ids == [id] }
+    }
+
     // spec: ask R6: on a call whose summary file a newer Delia wrote, Ask about this call keeps its row and its fold when
     // opened, and says in its own words why the call is left out
     @Test(.timeLimit(.minutes(1))) func askOnACallWhoseSummaryIsNewerKeepsItsRowAndSaysWhy() async throws {
