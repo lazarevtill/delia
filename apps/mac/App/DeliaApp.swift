@@ -56,6 +56,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     /// The note page's highlights and their limits (docs/specs/marks.md).
     let markLimits: MarkLimits
     private(set) lazy var marks = NoteMarks(store: recording.store, limits: markLimits, work: settingsWork)
+    /// The note page's people, which the runs that send a call wait for (docs/specs/people.md R3).
+    let people: NotePeople
     /// The user's collections (docs/specs/collections.md).
     let collections: NoteCollections
     /// The user's vocabulary, which each run that saves a note ready writes its lines by (docs/specs/vocabulary.md).
@@ -82,7 +84,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                  appSettings: AppSettings, shortcuts: ShortcutsConfig, retention: RetentionChoices, microphones: MicrophoneList, login: LaunchAtLogin,
                  detection: MeetingDetection, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, markLimits: MarkLimits,
                  settingsWork: SettingsWork, collections: NoteCollections, vocabulary: VocabularySettings, importer: Importer,
-                 engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, aiApps: AiApps, synthetic: Bool) {
+                 engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, aiApps: AiApps, people: NotePeople, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.search = search; self.webhook = webhook; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
@@ -90,7 +92,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         self.detection = detection; self.fillerWords = fillerWords; self.insightLimits = insightLimits; self.player = player
         self.markLimits = markLimits; self.settingsWork = settingsWork; self.collections = collections
         self.vocabulary = vocabulary; self.importer = importer; self.synthetic = synthetic
-        self.engines = engines; self.templates = templates; self.summaries = summaries; self.aiApps = aiApps
+        self.engines = engines; self.templates = templates; self.summaries = summaries; self.aiApps = aiApps; self.people = people
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -117,7 +119,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let meetings: MeetingRules, detectionConfig: DetectionConfig
             do { detectionConfig = try bundled("detection"); meetings = try detectionConfig.macRules() } catch { throw StartupFailure.checkConfiguration }
             let fillers: FillerWords, insightLimits: InsightLimits, playback: PlaybackConfig, markLimits: MarkLimits
-            let collectionLimits: CollectionLimits, vocabularyLimits: VocabularyLimits, importConfig: ImportConfig
+            let collectionLimits: CollectionLimits, vocabularyLimits: VocabularyLimits, importConfig: ImportConfig, peopleLimits: MeetingLimits
             let summaryConfig: SummaryConfig, summaryMac: SummaryMacConfig, net: TransferSettings, aiAppsConfig: AiAppsConfig
             do {
                 aiAppsConfig = try bundled("mcp-mac")
@@ -125,7 +127,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 guard summaryMac.apple.contextTokens > 0, summaryConfig.partShare > 0, summaryConfig.partShare <= 1 else { throw CocoaError(.fileReadCorruptFile) }
                 fillers = try bundled("fillers"); insightLimits = try bundled("insights"); playback = try bundled("playback"); try playback.validate()
                 markLimits = try bundled("marks"); collectionLimits = try bundled("collections")
-                vocabularyLimits = try bundled("vocabulary"); importConfig = try bundled("import")
+                vocabularyLimits = try bundled("vocabulary"); importConfig = try bundled("import"); peopleLimits = try bundled("people")
             }
             catch { throw StartupFailure.checkConfiguration }
             guard let gate = try SingleInstance.acquire(identifier: app.identifier, config: config) else { exit(0) }
@@ -137,6 +139,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let store = candidate == nil ? try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
                 : try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, trashItem: checkTrash(dir.root))
             let appSettings = AppSettings(dir: dir)
+            let settingsWork = SettingsWork()
+            let people = NotePeople(store: store, limits: peopleLimits, work: settingsWork)
             let permissions = PermissionController(config: config, name: app.displayName)
             let modelSteps: ModelStepConfig = try bundled("model-steps-mac")
             let setup = try SetupController(dir: dir, config: bundled("setup"), modelSteps: modelSteps.steps)
@@ -181,7 +185,6 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 makeView: { AnyView(IslandView(island: $0, art: mascot.art, colours: mascot.colours,
                                                microphone: MicrophoneLine(list: microphones, settings: appSettings))) })
             island.levels = { try await recording.readLevels() }
-            let settingsWork = SettingsWork()
             let collections = NoteCollections(store: CollectionsStore(dir: dir, limits: collectionLimits), limits: collectionLimits, work: settingsWork)
             collections.load()
             // A check launch writes with a stand-in model, keeps keys in memory and sends nothing: the UI check answers its
@@ -209,7 +212,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                                 helperReads: { mcpServerOn(root: root) })
             search.follow { summaries.saved }
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                         island: island, collections: collections, summaries: summaries)
+                         island: island, collections: collections, summaries: summaries, people: people)
             // A check launch opens no real audio device unless it opts in (docs/development/hardware-tests.md).
             let realAudio = launchUsesRealAudio(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment,
                                                 hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
@@ -229,7 +232,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                               markLimits: markLimits, settingsWork: settingsWork, collections: collections, vocabulary: vocabulary,
                               importer: Importer(store: store, library: library, coordinator: transcription.coordinator,
                                                  publish: { transcription.noteSaved($0) }, config: importConfig),
-                              engines: engines, templates: templates, summaries: summaries, aiApps: aiApps, synthetic: synthetic)
+                              engines: engines, templates: templates, summaries: summaries, aiApps: aiApps, people: people, synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)

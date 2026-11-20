@@ -988,6 +988,34 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func peopleErrorTooLong(_ a0: String) -> String {
+        let en = "A name holds at most {0} characters."
+        let ru = "В имени не больше {0} символов."
+        let es = "Un nombre admite como máximo {0} caracteres."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func peopleErrorTooMany(_ a0: String) -> String {
+        let en = "A call holds at most {0} people."
+        let ru = "В звонке не больше {0} участников."
+        let es = "Una llamada admite como máximo {0} personas."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func peopleErrorNewer() -> String {
+        let en = "A newer version of Delia wrote this call's people, so this one leaves them as they are."
+        let ru = "Участников этого звонка записала более новая версия Delia, поэтому эта версия их не меняет."
+        let es = "Una versión más reciente de Delia escribió las personas de esta llamada, así que esta versión las deja como están."
+        return pick(en, ru, es)
+    }
+
+    static func peopleUnreadableMac() -> String {
+        let en = "Delia couldn't read this call's people, so it left their file as it is."
+        let ru = "Delia не удалось прочитать участников этого звонка, поэтому их файл остался как есть."
+        let es = "Delia no pudo leer las personas de esta llamada, así que dejó su archivo tal como está."
+        return pick(en, ru, es)
+    }
+
     static func summaryUrlInvalidMac() -> String {
         let en = "Enter the server's address, such as https://api.example.com/v1."
         let ru = "Введите адрес сервера, например https://api.example.com/v1."

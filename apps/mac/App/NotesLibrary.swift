@@ -225,7 +225,7 @@ import Observation
 /// `DeliaApp.swift` and the controller host's runtime both call it.
 @MainActor func connectNotes(recording: RecordingController, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
                              saver: NoteSaver, live: LiveVisibility, island: IslandController, collections: NoteCollections,
-                             summaries: SummaryRunner) {
+                             summaries: SummaryRunner, people: NotePeople) {
     var statuses: [String: NoteStatus] = [:]
     // `fromRecording`: the recording controller's own publication, the only one that may start the recording feed.
     let publish: (StoredNote, Bool) -> Void = { note, fromRecording in
@@ -239,7 +239,7 @@ import Observation
     }
     island.hoverCardChanged = { live.hoverCard($0) }
     library.didSelect = { transcription.select($0) }
-    library.didTrash = { saver.forget($0); summaries.forget($0) }
+    library.didTrash = { saver.forget($0); summaries.forget($0); people.forget($0) }
     library.captureRetained = { recording.retainsCapture(of: $0) }
     recording.noteChanged = { publish($0, true) }
     transcription.noteSaved = { publish($0, false) }

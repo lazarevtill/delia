@@ -42,6 +42,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      # The words the helper for AI apps reads a call in, the export's own.
                      'apps/mac/McpHelper/Labels.swift',
                      'apps/mac/App/NoteMarks.swift', 'apps/mac/App/Pages/HighlightsView.swift', 'apps/mac/AppTests/MarksTests.swift',
+                     'apps/mac/App/NotePeople.swift', 'apps/mac/AppTests/NotePeopleTests.swift',
                      'apps/mac/App/NoteCollections.swift', 'apps/mac/App/Pages/CollectionsSettings.swift', 'apps/mac/AppTests/CollectionsTests.swift',
                      'apps/mac/App/NotePlayer.swift', 'apps/mac/App/Pages/PlayerBar.swift', 'apps/mac/AppTests/PlaybackTests.swift',
                      'apps/mac/App/Vocabulary.swift', 'apps/mac/AppTests/VocabularySettingsTests.swift',
@@ -76,7 +77,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'shared/config/mac-capture-checks.json', 'shared/config/shortcuts.json', 'shared/config/retention.json', 'shared/config/notes.json', 'shared/config/webhook.json', 'shared/config/plain-language.json',
                      'shared/config/fillers.json', 'shared/config/insights.json', 'shared/config/playback.json', 'shared/config/vocabulary.json',
                      'shared/config/import.json', 'shared/config/marks.json', 'shared/config/collections.json', 'shared/config/summary-mac.json', 'shared/config/summary.json',
-                     'shared/config/mcp-mac.json',
+                     'shared/config/mcp-mac.json', 'shared/config/people.json',
                      'shared/brand/mascot/delia-base.svg', 'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg']:
         (package / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo / relative, package / relative)

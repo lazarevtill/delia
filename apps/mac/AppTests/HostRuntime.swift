@@ -36,6 +36,7 @@ import SwiftUI
     let player: NotePlayer
     let markLimits: MarkLimits
     private(set) lazy var marks = NoteMarks(store: recording.store, limits: markLimits, work: settingsWork)
+    let people: NotePeople
     let collections: NoteCollections
     let vocabulary: VocabularySettings
     let importer: Importer
@@ -87,6 +88,7 @@ import SwiftUI
         markLimits = try json("config/marks.json")
         let work = SettingsWork(), collectionLimits: CollectionLimits = try json("config/collections.json")
         settingsWork = work
+        people = NotePeople(store: store, limits: try json("config/people.json"), work: work)
         collections = NoteCollections(store: CollectionsStore(dir: dir, limits: collectionLimits), limits: collectionLimits, work: work)
         collections.load()
         retention = try json("config/retention.json")
@@ -134,7 +136,7 @@ import SwiftUI
                                   makeView: { AnyView(IslandView(island: $0, art: art, colours: colours,
                                                                  microphone: MicrophoneLine(list: microphones, settings: settings))) })
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                     island: island, collections: collections, summaries: summaries)
+                     island: island, collections: collections, summaries: summaries, people: people)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)
     }

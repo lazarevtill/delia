@@ -1,0 +1,196 @@
+// The note page's people (docs/specs/people.md R3): read when the page shows a note, each change saved at once, in the order
+// made, to the note it was made in; a failure said and the saved list shown; Quit and the runs that send a call waiting.
+import DeliaCore
+import DeliaStore
+import Foundation
+import Testing
+
+/// A runtime whose meeting-file writes wait while `holding` is set, counting each in `held`, then fail while `failing` is.
+@MainActor private func peopleRuntime(_ dir: DataDir, holding: Shared<Bool> = Shared(false), held: Shared<Int> = Shared(0),
+                                      failing: Shared<Bool> = Shared(false)) throws -> AppRuntime {
+    try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
+        if url.lastPathComponent == "meeting.json" {
+            if holding.value { held.value += 1; while holding.value { Thread.sleep(forTimeInterval: 0.005) } }
+            if failing.value { throw POSIXError(.EIO) }
+        }
+        try writeAtomic(data, to: url)
+    })
+}
+/// A ready call that was recorded, by its id.
+@MainActor private func call(_ runtime: AppRuntime, _ startMs: Int64 = 1) async throws -> String {
+    var note = try await runtime.recording.store.create(startMs: startMs, title: "Call", startLocal: "2026-11-18 09:00", status: .ready)
+    note.header.recorded = [.microphone]; note.header.endMs = startMs + 60000
+    return try await runtime.recording.store.save(note).header.id
+}
+@MainActor private func saved(_ runtime: AppRuntime, _ id: String) -> MeetingState { runtime.recording.store.readMeeting(id, limits: runtime.people.limits) }
+
+// spec: people R3: the page offers no change before it has read the file, also while the read waits for a change queued
+@MainActor @Test(.timeLimit(.minutes(1))) func noChangeIsOfferedBeforeTheFileIsRead() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let holding = Shared(false), held = Shared(0), runtime = try peopleRuntime(dir, holding: holding, held: held)
+    let people = runtime.people, id = try await call(runtime)
+    #expect(people.people(id) == nil)
+    holding.value = true
+    people.add(id, "Ana")
+    try await waitUntil { held.value == 1 }
+    let opening = Task { await people.open(id) }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(people.people(id) == nil, "the read waits for the change queued")
+    holding.value = false
+    await opening.value
+    #expect(people.people(id) == ["Ana"] && people.people("2") == nil)
+}
+
+// spec: people R3: a name is saved at once, trimmed, shown as saved, counted, and is there after a relaunch
+@MainActor @Test(.timeLimit(.minutes(1))) func aNameIsSavedAtOnceAndShownAsSaved() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try peopleRuntime(dir), people = runtime.people, id = try await call(runtime)
+    await people.open(id)
+    #expect(people.people(id) == [] && people.saved[id] == nil)
+    let saving = people.add(id, "  Ana Ruiz ")
+    #expect(quitMustWait(runtime), "a change being saved is pending")
+    #expect(await saving.value)
+    #expect(people.people(id) == ["Ana Ruiz"] && people.saved[id] == 1 && people.notice(id) == nil)
+    #expect(saved(runtime, id) == .file(MeetingFile(attendees: ["Ana Ruiz"])))
+    let again = try AppRuntime(dir: dir, reconcileModels: false)
+    await again.people.open(id)
+    #expect(again.people.people(id) == ["Ana Ruiz"])
+}
+
+// spec: people R3: changes made while one is still being saved land after it, in the order made
+@MainActor @Test(.timeLimit(.minutes(1))) func changesLandInTheOrderMade() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let holding = Shared(false), held = Shared(0), runtime = try peopleRuntime(dir, holding: holding, held: held)
+    let people = runtime.people, id = try await call(runtime)
+    await people.open(id)
+    holding.value = true
+    people.add(id, "Ana"); people.add(id, "Bo"); people.remove(id, "Ana"); people.add(id, "Cy")
+    try await waitUntil { held.value == 1 }
+    holding.value = false
+    await runtime.settingsWork.settle()
+    #expect(people.people(id) == ["Bo", "Cy"] && saved(runtime, id) == .file(MeetingFile(attendees: ["Bo", "Cy"])) && people.saved[id] == 4)
+}
+
+// spec: people R3: a change made before another note opens lands in its own note, and the page shows the note it opened
+@MainActor @Test(.timeLimit(.minutes(1))) func aChangeMadeBeforeAnotherNoteOpensLandsInItsOwnNote() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let holding = Shared(false), held = Shared(0), runtime = try peopleRuntime(dir, holding: holding, held: held)
+    let people = runtime.people, one = try await call(runtime, 1), two = try await call(runtime, 2)
+    await people.open(one)
+    holding.value = true
+    people.add(one, "Ana")
+    try await waitUntil { held.value == 1 }
+    let opening = Task { await people.open(two) }
+    holding.value = false
+    await opening.value; await runtime.settingsWork.settle()
+    #expect(people.people(two) == [] && people.people(one) == nil)
+    #expect(saved(runtime, one) == .file(MeetingFile(attendees: ["Ana"])) && saved(runtime, two) == MeetingState.none)
+}
+
+// spec: people R3: a page opened on the note before its change is saved shows it once saved, and hears how a later one ended:
+// its failure said, and the list as saved shown
+@MainActor @Test(.timeLimit(.minutes(1))) func aPageOpenedBeforeASaveEndsShowsItAndHearsHowItEnded() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let holding = Shared(false), held = Shared(0), failing = Shared(false)
+    let runtime = try peopleRuntime(dir, holding: holding, held: held, failing: failing), people = runtime.people
+    let id = try await call(runtime), other = try await call(runtime, 2)
+    await people.open(other)
+    holding.value = true
+    people.add(id, "Ana")
+    try await waitUntil { held.value == 1 }
+    let opening = Task { await people.open(id) }
+    holding.value = false
+    await opening.value
+    #expect(people.people(id) == ["Ana"])
+    await people.open(other)
+    holding.value = true; failing.value = true
+    people.remove(id, "Ana")
+    try await waitUntil { held.value == 2 }
+    let back = Task { await people.open(id) }
+    holding.value = false
+    await back.value
+    #expect(people.notice(id) == S.noteChangeFailed() && people.people(id) == ["Ana"] && people.unsaved == [id])
+}
+
+// spec: people R3: a save that fails says why and shows the file as it is, until a change of that note is saved; a name too
+// long or one too many is refused, saying so, and is no failed save
+@MainActor @Test(.timeLimit(.minutes(1))) func aFailedSaveSaysWhyAndShowsTheFileAsItIs() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let failing = Shared(false), runtime = try peopleRuntime(dir, failing: failing), people = runtime.people, id = try await call(runtime)
+    await people.open(id)
+    #expect(await people.add(id, "Ana").value)
+    failing.value = true
+    #expect(await !people.remove(id, "Ana").value)
+    #expect(people.notice(id) == S.noteChangeFailed() && people.people(id) == ["Ana"] && people.unsaved.contains(id))
+    failing.value = false
+    #expect(await people.add(id, "Bo").value)
+    #expect(people.notice(id) == nil && people.unsaved.isEmpty && people.people(id) == ["Ana", "Bo"])
+    let long = String(repeating: "x", count: people.limits.maxNameChars + 1)
+    #expect(await !people.add(id, long).value)
+    #expect(people.notice(id) == S.peopleErrorTooLong(String(people.limits.maxNameChars)) && people.unsaved.isEmpty)
+    for n in 2..<people.limits.maxAttendees { #expect(await people.add(id, "P\(n)").value) }
+    #expect(await !people.add(id, "One more").value)
+    #expect(people.notice(id) == S.peopleErrorTooMany(String(people.limits.maxAttendees)) && people.unsaved.isEmpty)
+}
+
+// spec: people R3: a file a newer version wrote shows no people, says so and takes no change
+@MainActor @Test(.timeLimit(.minutes(1))) func aNewerFileShowsNoPeopleAndTakesNoChange() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try peopleRuntime(dir), people = runtime.people, id = try await call(runtime)
+    let file = try runtime.recording.store.folder(id).appending(path: "meeting.json"), newer = Data(#"{"version": 2, "people": []}"#.utf8)
+    try newer.write(to: file)
+    await people.open(id)
+    #expect(people.people(id) == nil && people.notice(id) == S.peopleErrorNewer())
+    #expect(await !people.add(id, "Ana").value)
+    let bytes = try Data(contentsOf: file)
+    #expect(people.notice(id) == S.peopleErrorNewer() && people.unsaved.isEmpty && bytes == newer)
+}
+
+// spec: people R3: Quit waits for every change queued, and the name is on disk before Delia ends
+@MainActor @Test(.timeLimit(.minutes(1))) func quitWaitsForEveryChangeQueued() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let holding = Shared(false), held = Shared(0), runtime = try peopleRuntime(dir, holding: holding, held: held)
+    let people = runtime.people, id = try await call(runtime)
+    #expect(!quitMustWait(runtime))
+    holding.value = true
+    people.add(id, "Ana"); people.add(id, "Bo")
+    #expect(quitMustWait(runtime))
+    var finished = false
+    let quitting = Task { let allowed = await settleBeforeQuit(runtime: runtime) { Issue.record("asked about My notes"); return .quitAnyway }; finished = true; return allowed }
+    try await waitUntil { held.value == 1 }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(!finished)
+    holding.value = false
+    #expect(await quitting.value && finished)
+    #expect(saved(runtime, id) == .file(MeetingFile(attendees: ["Ana", "Bo"])) && !quitMustWait(runtime))
+}
+
+// spec: people R3 note R17: a note gone to the Trash drops the changes queued for it, and one saving as it went puts nothing
+// back in the page
+@MainActor @Test(.timeLimit(.minutes(1))) func aNoteInTheTrashDropsItsChanges() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let holding = Shared(false), held = Shared(0), runtime = try peopleRuntime(dir, holding: holding, held: held)
+    let people = runtime.people, id = try await call(runtime)
+    holding.value = true
+    let writing = people.add(id, "Ana"), queued = people.add(id, "Bo")
+    try await waitUntil { held.value == 1 }
+    runtime.library.didTrash(id) // as a move to the Trash that went through says so
+    holding.value = false
+    let (wrote, queuedSaved) = (await writing.value, await queued.value)
+    #expect(!wrote && !queuedSaved)
+    #expect(saved(runtime, id) == .file(MeetingFile(attendees: ["Ana"])), "the write under way ends; the one queued is dropped")
+    #expect(people.saved[id] == nil && people.notice(id) == nil && people.unsaved.isEmpty)
+}
+
+// spec: people R3 summary R16: settle waits for a note's changes queued, and is false only for a note whose last save failed
+@MainActor @Test(.timeLimit(.minutes(1))) func settleTellsWhetherThatNotesPeopleWereSaved() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let failing = Shared(true), runtime = try peopleRuntime(dir, failing: failing), people = runtime.people
+    let one = try await call(runtime, 1), two = try await call(runtime, 2)
+    people.add(one, "Ana")
+    #expect(await !people.settle(one))
+    #expect(await people.settle(two))
+    failing.value = false
+    people.add(one, "Ana")
+    #expect(await people.settle(one) && saved(runtime, one) == .file(MeetingFile(attendees: ["Ana"])))
+}
