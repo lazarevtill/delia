@@ -42,13 +42,14 @@ import Observation
             catch { self.failed(error); return false }
         }
     }
-    /// R3: a note that became ready goes, once, to the first collection with a rule its title matches; the Mac has no
-    /// people yet, so a person's rule matches nothing. A failure shows as a change's does; the note stays ready, and its
-    /// sorting is not tried again.
-    func sort(_ note: StoredNote) {
+    /// R3: a note that became ready goes, once, to the first collection with a rule its title and people match, its people
+    /// read off the main actor by `people`, nil for a meeting file that cannot be read, which leaves the note unsorted. A
+    /// failure shows as a change's does; the note stays ready, and its sorting is not tried again.
+    func sort(_ note: StoredNote, people read: @escaping @Sendable () -> [String]?) {
         let id = note.header.id, title = note.header.title
         queue { [store] in
-            do { if let saved = try await store.sort(note: id, title: title, people: []) { self.read = .collections(saved) } }
+            guard let people = await Task.detached(operation: read).value else { return true }
+            do { if let saved = try await store.sort(note: id, title: title, people: people) { self.read = .collections(saved) } }
             catch { self.failed(error) }
             return true
         }
