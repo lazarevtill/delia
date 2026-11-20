@@ -5282,8 +5282,7 @@
       "ru": "Отправляет ваш вопрос в {0} вместе с заметками, сводкой и расшифровкой этого звонка.",
       "es": "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.",
       "platforms": [
-        "windows",
-        "mac"
+        "windows"
       ]
     },
     "ask.call-none": {
@@ -5312,7 +5311,7 @@
     },
     "ask.left-mac": {
       "en": "Calls that do not fit stay out: {0}.",
-      "ru": "Не поместятся и останутся в стороне звонки: {0}.",
+      "ru": "Звонки, которые не поместились и не войдут: {0}.",
       "es": "Las llamadas que no caben quedan fuera: {0}.",
       "platforms": [
         "mac"
@@ -5418,6 +5417,14 @@
       "en": "Sends your question and this call to the AI server on this Mac.",
       "ru": "Отправит ваш вопрос и этот звонок на сервер ИИ на этом Mac.",
       "es": "Envía tu pregunta y esta llamada al servidor de IA de este Mac.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-sends-mac": {
+      "en": "Sends your question to {0} with this call's notes, summary and transcript.",
+      "ru": "Отправит ваш вопрос на {0} вместе с заметками, итогами и расшифровкой этого звонка.",
+      "es": "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.",
       "platforms": [
         "mac"
       ]

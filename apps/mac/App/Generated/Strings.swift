@@ -3235,13 +3235,6 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func askCallSends(_ a0: String) -> String {
-        let en = "Sends your question to {0} with this call's notes, summary and transcript."
-        let ru = "Отправляет ваш вопрос в {0} вместе с заметками, сводкой и расшифровкой этого звонка."
-        let es = "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada."
-        return fill(pick(en, ru, es), [a0])
-    }
-
     static func askStaysMac(_ a0: String) -> String {
         let en = "Apple Intelligence answers on this Mac from your newest calls: {0}."
         let ru = "Apple Intelligence ответит на этом Mac по вашим последним звонкам: {0}."
@@ -3258,7 +3251,7 @@ enum S {
 
     static func askLeftMac(_ a0: String) -> String {
         let en = "Calls that do not fit stay out: {0}."
-        let ru = "Не поместятся и останутся в стороне звонки: {0}."
+        let ru = "Звонки, которые не поместились и не войдут: {0}."
         let es = "Las llamadas que no caben quedan fuera: {0}."
         return fill(pick(en, ru, es), [a0])
     }
@@ -3352,6 +3345,13 @@ enum S {
         let ru = "Отправит ваш вопрос и этот звонок на сервер ИИ на этом Mac."
         let es = "Envía tu pregunta y esta llamada al servidor de IA de este Mac."
         return pick(en, ru, es)
+    }
+
+    static func askCallSendsMac(_ a0: String) -> String {
+        let en = "Sends your question to {0} with this call's notes, summary and transcript."
+        let ru = "Отправит ваш вопрос на {0} вместе с заметками, итогами и расшифровкой этого звонка."
+        let es = "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada."
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func askCallSendsSummaryMac(_ a0: String) -> String {

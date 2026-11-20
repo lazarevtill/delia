@@ -289,6 +289,21 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(!["calls", "call", "engine", "ai", "apple"].contains { text.split(whereSeparator: { !$0.isLetter }).contains(Substring($0)) }, "\(text)")
     }
 
+    // spec: ask R3: the Mac's Ask speaks the Mac's words: in Russian the summary is «итоги», as the Mac's summary keys say,
+    // never «сводка», and in Spanish «resumen»; and its count of the calls left out reads plainly in Russian
+    @MainActor @Test func askSpeaksTheMacsWordsForTheSummary() throws {
+        let catalog = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "shared/strings/catalog.json"))) as? [String: Any])
+        let strings = try #require(catalog["strings"] as? [String: [String: Any]])
+        let mac = strings.filter { $0.key.hasPrefix("ask.") && ($0.value["platforms"] as? [String])?.contains("mac") == true }
+        #expect(mac.count >= 30)
+        for (key, value) in mac {
+            let en = (value["en"] as? String ?? "").lowercased(), ru = (value["ru"] as? String ?? "").lowercased(), es = (value["es"] as? String ?? "").lowercased()
+            #expect(!ru.contains("сводк"), "\(key)")
+            if en.contains("summary") { #expect(ru.contains("итог") && es.contains("resumen"), "\(key)") }
+        }
+        #expect(strings["ask.left-mac"]?["ru"] as? String == "Звонки, которые не поместились и не войдут: {0}.")
+    }
+
     // spec: ask R4: with Apple's model the question is answered on this Mac, and the recorded send sees nothing
     @MainActor @Test(.timeLimit(.minutes(1))) func withApplesModelNothingReachesTheNetwork() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -538,7 +553,7 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         let cut = await ask.plan(.call(long), question: "Who?"), whole = await ask.plan(.call(short), question: "Who?")
         #expect(cut.ids == [long] && !cut.user.contains("Transcript:") && whole.user.contains("Transcript:"))
         #expect(askLine(cut, scope: .call(long)) == [S.askCallSendsSummaryMac("ai.example.com")])
-        #expect(askLine(whole, scope: .call(short)) == [S.askCallSends("ai.example.com")])
+        #expect(askLine(whole, scope: .call(short)) == [S.askCallSendsMac("ai.example.com")])
     }
 
     // spec: ask R6: a click first waits for the My notes typed and the people changes still saving, and sends them

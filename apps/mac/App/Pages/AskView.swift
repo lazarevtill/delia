@@ -38,7 +38,7 @@ func askLine(_ plan: AskPlan, scope: AskScope) -> [String] {
     case (.calls, .named(let name)): S.askSends(count, name)
     case (.call, .onThisMac): S.askCallStaysMac()
     case (.call, .thisMacServer): S.askCallSendsThisMacMac()
-    case (.call, .named(let name)): plan.withoutTranscript ? S.askCallSendsSummaryMac(name) : S.askCallSends(name)
+    case (.call, .named(let name)): plan.withoutTranscript ? S.askCallSendsSummaryMac(name) : S.askCallSendsMac(name)
     }
     return plan.left > 0 ? [sends, S.askLeftMac(String(plan.left))] : [sends]
 }
