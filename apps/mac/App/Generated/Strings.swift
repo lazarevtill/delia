@@ -2430,6 +2430,20 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func notesSearchPerson() -> String {
+        let en = "Person"
+        let ru = "Участник"
+        let es = "Persona"
+        return pick(en, ru, es)
+    }
+
+    static func notesSearchAnyone() -> String {
+        let en = "Anyone"
+        let ru = "Любой"
+        let es = "Cualquiera"
+        return pick(en, ru, es)
+    }
+
     static func notesSearchFrom() -> String {
         let en = "From"
         let ru = "С"
@@ -2465,10 +2479,10 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
-    static func notesSearchDays() -> String {
-        let en = "Filter by day"
-        let ru = "Отбор по дням"
-        let es = "Filtrar por día"
+    static func notesSearchFilterMac() -> String {
+        let en = "Filter by person or day"
+        let ru = "Отбор по участнику или дню"
+        let es = "Filtrar por persona o día"
         return pick(en, ru, es)
     }
 

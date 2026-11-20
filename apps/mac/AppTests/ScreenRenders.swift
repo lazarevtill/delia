@@ -203,7 +203,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
     askOwnAccessibility()
     try await shoot(window(rest), "10c-notes-days", to: folder, act: { w in
-        #expect(pressAccessibilityElement(w, label: S.notesSearchDays()))
+        #expect(pressAccessibilityElement(w, label: S.notesSearchFilterMac()))
         try await settle(20)
         return NSApp.windows.filter { $0 !== w && $0.isVisible && String(describing: type(of: $0)).contains("Popover") }
     })

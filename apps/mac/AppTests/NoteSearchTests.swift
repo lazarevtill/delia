@@ -248,3 +248,160 @@ private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars:
     #expect(search.snippets[id] == "Book the venue.")
     #expect(try Data(contentsOf: bad) == garbage && !FileManager.default.fileExists(atPath: bad.path + ".bad"))
 }
+
+private let meetingLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAgendaChars: 2000)
+/// Gives note `id` these people, as a page's change saves them.
+private func give(_ store: NoteStore, _ id: String, _ people: [String]) async throws {
+    _ = try await store.changePeople(id, limits: meetingLimits) { _ in MeetingFile(attendees: people) }
+}
+/// The people of a note's meeting file as the search reads them, counting each read in `count`.
+private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Sendable (String) -> [String] {
+    { id in
+        count.value += 1
+        if case .file(let file) = store.readMeeting(id, limits: meetingLimits) { return file.attendees }
+        return []
+    }
+}
+@MainActor private func eventually(_ condition: () -> Bool) async throws {
+    for _ in 0..<400 where !condition() { try await Task.sleep(for: .milliseconds(5)) }
+}
+
+// spec: search R2: a person keeps only the calls one of whose people they are, compared trimmed and folded as search compares,
+// with the words and the days too
+@MainActor @Test(.timeLimit(.minutes(1))) func aPersonKeepsOnlyTheirCalls() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, [("Release planning", "2026-11-16 09:00", "budget"), ("Design review", "2026-11-17 10:00", "budget"),
+                                                   ("Kickoff", "2026-11-17 11:00", "")])
+    try await give(store, "1", ["Ana Ruiz", "Bo"]); try await give(store, "2", ["Bo"]); try await give(store, "3", ["ANA RUIZ"])
+    let search = NoteSearch(library: library, limits: limits, read: { try store.read($0) }, meeting: meetings(store))
+    search.person = "ana ruiz"; await search.run()
+    #expect(search.isSet && search.matches == ["1", "3"] && search.snippets.isEmpty)
+    search.query = "budget"; await search.run()
+    #expect(search.matches == ["1"])
+    search.query = ""; search.from = "2026-11-17"; await search.run()
+    #expect(search.matches == ["3"])
+    search.clear(); await search.run()
+    #expect(search.person == nil && search.matches == nil)
+}
+
+// spec: search R2: the person list holds everyone in the calls' people once, compared as the filter compares them, sorted by
+// name, read when the filter opens
+@MainActor @Test(.timeLimit(.minutes(1))) func thePersonListHoldsEveryoneOnceSortedByName() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, [("A", "2026-11-16 09:00", ""), ("B", "2026-11-16 10:00", ""), ("C", "2026-11-16 11:00", "")])
+    try await give(store, "1", ["Bo", "ana"]); try await give(store, "2", ["Ёлка", "Cy"]); try await give(store, "3", ["Ana", "елка"])
+    let search = NoteSearch(library: library, limits: limits, read: { try store.read($0) }, meeting: meetings(store))
+    #expect(search.people.isEmpty)
+    search.filterShown = true
+    try await eventually { !search.people.isEmpty }
+    #expect(search.people == ["Ana", "Bo", "Cy", "елка"], "the newest call's spelling first")
+}
+
+// spec: search R2 people R2: a call whose meeting file cannot be read has no people, and the file stays as it is
+@MainActor @Test(.timeLimit(.minutes(1))) func aCallWhoseMeetingFileCannotBeReadHasNoPeopleAndTheFileStays() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, [("A", "2026-11-16 09:00", ""), ("B", "2026-11-16 10:00", "")])
+    try await give(store, "2", ["Ana"])
+    let file = try store.folder("1").appending(path: "meeting.json"), broken = Data(#"{"version": 1, "attendees": ["Ana", "ana"]}"#.utf8)
+    try broken.write(to: file)
+    let search = NoteSearch(library: library, limits: limits, read: { try store.read($0) }, meeting: meetings(store))
+    search.filterShown = true; search.person = "Ana"; await search.run()
+    try await eventually { !search.people.isEmpty }
+    #expect(search.matches == ["2"] && search.people == ["Ana"])
+    search.query = "friday"; await search.run()
+    #expect(search.matches == ["2"])
+    let bytes = try Data(contentsOf: file)
+    #expect(bytes == broken && !FileManager.default.fileExists(atPath: file.path + ".bad"))
+}
+
+// spec: search R2: a call's people saved run a set search again
+@MainActor @Test(.timeLimit(.minutes(1))) func savingPeopleRunsTheSearchAgain() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, search = runtime.search
+    for start in [1, 2] as [Int64] { _ = try await store.create(startMs: start, title: "Call", startLocal: "2026-11-16 09:00", status: .ready) }
+    await runtime.library.reload()
+    #expect(await runtime.people.add("1", "Ana").value)
+    search.person = "Ana"; await search.run()
+    #expect(search.matches == ["1"])
+    #expect(await runtime.people.add("2", "ana").value)
+    try await eventually { search.matches == ["1", "2"] }
+    #expect(search.matches == ["1", "2"])
+}
+
+// spec: search R2: while no search is set and the filter is closed, nothing reads a note or a meeting file, also when the
+// list changes or a call's people are saved
+@MainActor @Test(.timeLimit(.minutes(1))) func nothingIsReadWhileNoSearchIsSet() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, [("A", "2026-11-16 09:00", ""), ("B", "2026-11-16 10:00", "")])
+    let notes = Shared(0), reads = Shared(0)
+    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 5, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20),
+                            read: { notes.value += 1; return try store.read($0) }, meeting: meetings(store, count: reads))
+    let people = NotePeople(store: store, limits: meetingLimits, work: SettingsWork())
+    search.followPeople { people.saved }
+    #expect(await people.add("1", "Ana").value)
+    library.noteChanged(try await store.update("2") { $0.header.title = "B renamed" })
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(notes.value == 0 && reads.value == 0 && search.matches == nil && search.people.isEmpty)
+}
+
+// spec: search R2: a person with no words reads only the meeting files of the notes the days leave, and keeps nothing
+@MainActor @Test(.timeLimit(.minutes(1))) func aPersonWithNoWordsReadsOnlyTheMeetingFilesAndKeepsNothing() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, [("A", "2026-11-16 09:00", ""), ("B", "2026-11-17 10:00", ""), ("C", "2026-11-17 11:00", "")])
+    try await give(store, "2", ["Ana"])
+    let notes = Shared(0), reads = Shared(0)
+    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 600_000, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20),
+                            read: { notes.value += 1; return try store.read($0) }, meeting: meetings(store, count: reads))
+    search.person = "Ana"; search.from = "2026-11-17"; await search.run()
+    #expect(search.matches == ["2"] && notes.value == 0 && reads.value == 2 && search.cachedBytes == 0)
+}
+
+// spec: search R2: a person removed from their last call clears the filter, and the list comes back
+@MainActor @Test(.timeLimit(.minutes(1))) func aPersonRemovedFromTheirLastCallClearsTheFilter() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, search = runtime.search
+    for start in [1, 2] as [Int64] { _ = try await store.create(startMs: start, title: "Call", startLocal: "2026-11-16 09:00", status: .ready) }
+    await runtime.library.reload()
+    #expect(await runtime.people.add("1", "Ana").value)
+    search.person = "Ana"; await search.run()
+    #expect(search.matches == ["1"])
+    #expect(await runtime.people.remove("1", "Ana").value)
+    try await eventually { search.person == nil && search.matches == nil }
+    #expect(search.person == nil && search.matches == nil && search.people.isEmpty)
+}
+
+// spec: search R2: the person picked takes the list's spelling of the same person when it is read again: the newest call's
+@MainActor @Test(.timeLimit(.minutes(1))) func aPersonsSpellingChangedIsTakenFromTheList() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, search = runtime.search
+    for start in [1, 2] as [Int64] { _ = try await store.create(startMs: start, title: "Call", startLocal: "2026-11-16 09:00", status: .ready) }
+    await runtime.library.reload()
+    #expect(await runtime.people.add("1", "ana ruiz").value)
+    search.person = "ana ruiz"; await search.run()
+    #expect(search.matches == ["1"])
+    #expect(await runtime.people.add("2", "Ana Ruiz").value)
+    try await eventually { search.person == "Ana Ruiz" && search.matches == ["1", "2"] }
+    #expect(search.person == "Ana Ruiz" && search.people == ["Ana Ruiz"] && search.matches == ["1", "2"])
+}
+
+// spec: search R2: a read of the person list that answers after a newer one never brings back its earlier list
+@MainActor @Test(.timeLimit(.minutes(1))) func aLateReadOfThePeopleNeverReplacesANewerOne() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, [("A", "2026-11-16 09:00", "")])
+    try await give(store, "1", ["Ana"])
+    let holdNext = Shared(true), holding = Shared(false), read = meetings(store)
+    // The first read takes the file as it was, then waits until the test lets it go.
+    let search = NoteSearch(library: library, limits: limits, read: { try store.read($0) }, meeting: { id in
+        let people = read(id)
+        if holdNext.value { holdNext.value = false; holding.value = true; while holding.value { Thread.sleep(forTimeInterval: 0.005) } }
+        return people
+    })
+    search.filterShown = true
+    try await eventually { holding.value }
+    try await give(store, "1", ["Ana", "Bo"])
+    search.filterShown = false; search.filterShown = true // the filter opened again reads the list again
+    try await eventually { search.people == ["Ana", "Bo"] }
+    holding.value = false
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(search.people == ["Ana", "Bo"])
+}

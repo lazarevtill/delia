@@ -4183,7 +4183,8 @@
       "ru": "Участник",
       "es": "Persona",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.search.anyone": {
@@ -4191,7 +4192,8 @@
       "ru": "Любой",
       "es": "Cualquiera",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.search.from": {
@@ -4239,10 +4241,10 @@
         "mac"
       ]
     },
-    "notes.search.days": {
-      "en": "Filter by day",
-      "ru": "Отбор по дням",
-      "es": "Filtrar por día",
+    "notes.search.filter-mac": {
+      "en": "Filter by person or day",
+      "ru": "Отбор по участнику или дню",
+      "es": "Filtrar por persona o día",
       "platforms": [
         "mac"
       ]

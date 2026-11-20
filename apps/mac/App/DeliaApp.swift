@@ -168,7 +168,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let notesConfig: NotesConfig
             do { notesConfig = try bundled("notes") } catch { throw StartupFailure.checkConfiguration }
             guard notesConfig.search.valid else { throw StartupFailure.checkConfiguration }
-            let search = NoteSearch(library: library, limits: notesConfig.search, read: { try store.read($0) }, summary: { store.readSummary($0) })
+            let search = NoteSearch(library: library, limits: notesConfig.search, read: { try store.read($0) }, summary: { store.readSummary($0) },
+                                    meeting: { if case .file(let file) = store.readMeeting($0, limits: peopleLimits) { file.attendees } else { [] } })
             let timings: AppTimings = try bundled("mac-capture-checks")
             let saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
             let webhookConfig: WebhookConfig
@@ -211,6 +212,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let aiApps = AiApps(settings: appSettings, config: aiAppsConfig, work: settingsWork, launch: ProcessInfo.processInfo.arguments,
                                 helperReads: { mcpServerOn(root: root) })
             search.follow { summaries.saved }
+            search.followPeople { people.saved }
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                          island: island, collections: collections, summaries: summaries, people: people)
             // A check launch opens no real audio device unless it opts in (docs/development/hardware-tests.md).

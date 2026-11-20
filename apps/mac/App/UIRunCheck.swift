@@ -859,6 +859,21 @@ struct UICheckConfig: Decodable {
         if let w = window() { try windowImage(w).write(to: report.appending(path: "search.png")) }
         runtime.search.clear()
         try await until("search-clear") { runtime.search.matches == nil && UIRunCheckRules.shows(nodes(), other) }
+        // The person filter (search R2): the renamed note's person, in the list read as the filter opens and picked as the
+        // picker's selection sets it, with no menu opened, narrows the list to that note.
+        guard let id = runtime.library.rows.first(where: { $0.header.title == found })?.id else { throw UICheckFailure.step("search-person-note") }
+        try require(await runtime.people.add(id, "Ana Ruiz").value, "search-person-saved")
+        runtime.search.filterShown = true // as the filter opening does
+        try await until("search-people") { runtime.search.people == ["Ana Ruiz"] }
+        runtime.search.person = "Ana Ruiz"
+        try await until("search-person") {
+            let all = nodes()
+            return runtime.search.matches == [id] && UIRunCheckRules.shows(all, found) && !UIRunCheckRules.shows(all, other)
+                && all.contains { $0.label == S.notesSearchFilterMac() }
+        }
+        runtime.search.filterShown = false
+        runtime.search.clear()
+        try await until("search-person-clear") { runtime.search.matches == nil && UIRunCheckRules.shows(nodes(), other) }
     }
 
     // MARK: The app's menu

@@ -113,8 +113,10 @@ import SwiftUI
         vocabulary = VocabularySettings(dir: dir, limits: try json("config/vocabulary.json"), taken: { transcription.coordinator.vocabulary = $0 })
         liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
         library = NotesLibrary(store: store, load: { try await store.load($0) }, list: list.map { list in { try await list(store) } })
+        let peopleLimits = people.limits
         search = NoteSearch(library: library, limits: (try json("config/notes.json") as NotesConfig).search, read: { try store.read($0) },
-                            summary: { store.readSummary($0) })
+                            summary: { store.readSummary($0) },
+                            meeting: { if case .file(let file) = store.readMeeting($0, limits: peopleLimits) { file.attendees } else { [] } })
         importer = Importer(store: store, library: library, coordinator: transcription.coordinator, publish: { transcription.noteSaved($0) },
                             config: try json("config/import.json"))
         let summaryConfig: SummaryConfig = try json("config/summary.json"), summaryMac: SummaryMacConfig = try json("config/summary-mac.json")
@@ -127,6 +129,7 @@ import SwiftUI
         templates.load()
         summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, people: people, config: summaryConfig, mac: summaryMac)
         search.follow { [summaries] in summaries.saved }
+        search.followPeople { [people] in people.saved }
         let root = dir.root
         aiApps = AiApps(settings: appSettings, config: try json("config/mcp-mac.json"), work: work, launch: [], helperReads: { mcpServerOn(root: root) })
         aiApps.hold()
