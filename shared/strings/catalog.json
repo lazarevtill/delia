@@ -4673,9 +4673,9 @@
       ]
     },
     "note.webhook.sends": {
-      "en": "Sends the title, start, length, your notes, summary and transcript to {0}.",
-      "ru": "Отправит заголовок, начало, длительность, ваши заметки, итоги и расшифровку на {0}.",
-      "es": "Envía el título, el inicio, la duración, tus notas, el resumen y la transcripción a {0}.",
+      "en": "Sends the title, start, length, people, agenda, your notes, summary and transcript to {0}.",
+      "ru": "Отправит заголовок, начало, длительность, участников, повестку, ваши заметки, итоги и расшифровку на {0}.",
+      "es": "Envía el título, el inicio, la duración, las personas, la agenda, tus notas, el resumen y la transcripción a {0}.",
       "platforms": [
         "mac"
       ]

@@ -100,7 +100,8 @@ import SwiftUI
         recording = RecordingController(store: store, config: config, name: "test")
         timings = try json("config/mac-capture-checks.json")
         saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
-        webhook = WebhookController(keys: webhookKeys, settings: appSettings, config: try json("config/webhook.json"), store: store, saver: saver)
+        webhook = WebhookController(keys: webhookKeys, settings: appSettings, config: try json("config/webhook.json"), store: store, saver: saver,
+                                    people: people)
         let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
             settings: json("config/transcription-mac.json"), speech: data("config/speech.json"), manifestData: data("config/models-mac.json"),
             transfer: json("config/net.json"), storage: json("config/storage.json"), steps: steps.steps, recording: recording, setup: setup,

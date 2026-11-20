@@ -2746,9 +2746,9 @@ enum S {
     }
 
     static func noteWebhookSends(_ a0: String) -> String {
-        let en = "Sends the title, start, length, your notes, summary and transcript to {0}."
-        let ru = "Отправит заголовок, начало, длительность, ваши заметки, итоги и расшифровку на {0}."
-        let es = "Envía el título, el inicio, la duración, tus notas, el resumen y la transcripción a {0}."
+        let en = "Sends the title, start, length, people, agenda, your notes, summary and transcript to {0}."
+        let ru = "Отправит заголовок, начало, длительность, участников, повестку, ваши заметки, итоги и расшифровку на {0}."
+        let es = "Envía el título, el inicio, la duración, las personas, la agenda, tus notas, el resumen y la transcripción a {0}."
         return fill(pick(en, ru, es), [a0])
     }
 

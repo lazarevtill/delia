@@ -175,7 +175,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             do { webhookConfig = try bundled("webhook") } catch { throw StartupFailure.checkConfiguration }
             // A check launch never reads the user's Keychain.
             let webhook = WebhookController(keys: candidate == nil && !synthetic ? .keychain(service: "webhook." + app.identifier) : .memory(),
-                                            settings: appSettings, config: webhookConfig, store: store, saver: saver)
+                                            settings: appSettings, config: webhookConfig, store: store, saver: saver, people: people)
             Task { await webhook.load() }
             let liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
             // Open and Record are set by the app delegate, which shows the window.

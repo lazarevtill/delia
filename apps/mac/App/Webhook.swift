@@ -112,9 +112,9 @@ struct WebhookShown: Equatable, Sendable {
     @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
     /// The POST; tests hold it, so they reach no server.
     @ObservationIgnored var post: @Sendable (URL, Data, WebhookLimits, Bool) async -> Result<Int, WebhookSendError> = { await postWebhook($0, body: $1, limits: $2, direct: $3) }
-    private let keys: WebhookKeys, settings: AppSettings, config: WebhookConfig, store: NoteStore, saver: NoteSaver
-    init(keys: WebhookKeys, settings: AppSettings, config: WebhookConfig, store: NoteStore, saver: NoteSaver) {
-        self.keys = keys; self.settings = settings; self.config = config; self.store = store; self.saver = saver
+    private let keys: WebhookKeys, settings: AppSettings, config: WebhookConfig, store: NoteStore, saver: NoteSaver, people: NotePeople
+    init(keys: WebhookKeys, settings: AppSettings, config: WebhookConfig, store: NoteStore, saver: NoteSaver, people: NotePeople) {
+        self.keys = keys; self.settings = settings; self.config = config; self.store = store; self.saver = saver; self.people = people
     }
     /// The format chosen in Settings, JSON when none is (R1).
     var format: WebhookFormat { settings.value.webhookFormat ?? .json }
@@ -160,14 +160,16 @@ struct WebhookShown: Equatable, Sendable {
         guard let body = try? webhookTestBody(format: format, line: S.webhookTestLine()) else { return }
         settingsMessage = await deliver(body) ?? S.settingsWebhookTested()
     }
-    /// R4: the ready note `id`, as saved once the My notes still being typed are saved, with its saved summary, to the
-    /// destination and in the format the question showed, checked again after each wait; what the note page says after. A
-    /// summary file a newer Delia wrote, or one that can be neither read nor set aside, sends nothing. The main actor only
+    /// R4: the ready note `id`, as saved once the My notes still being typed and the people changes queued are saved, with
+    /// its saved summary, people and agenda, to the destination and in the format the question showed, checked again after
+    /// each wait; what the note page says after. A people change that failed, a summary file a newer Delia wrote, or one that
+    /// can be neither read nor set aside, sends nothing; a meeting file of either kind is no people and no agenda. The main actor only
     /// checks: the note's lines become the body off it, and a Slack message never builds them.
     func send(_ id: String, to shown: WebhookShown) async -> String {
         guard current(shown) else { return S.webhookChanged() }
         await saver.flush()
         guard !saver.failed.contains(id) else { return S.webhookUnsaved() }
+        guard await people.settle(id) else { return S.peopleUnsavedMac() }
         guard let note = try? await store.load(id) else { return S.notesErrorGone() }
         guard note.header.status == .ready else { return S.noteChanged() }
         let summary: String?
@@ -176,10 +178,11 @@ struct WebhookShown: Equatable, Sendable {
         case .newer?: return S.summaryErrorNewerMac()
         case nil: return S.noteActionFailed()
         }
+        let meeting = if case .file(let file)? = try? await store.meeting(id, limits: people.limits) { file } else { MeetingFile() }
         guard current(shown) else { return S.webhookChanged() }
         let label = S.exportMinutes(), chars = config.slackChars
         guard let body = try? await Task.detached(operation: {
-            try Self.body(note, summary: summary, format: shown.format, minutesLabel: label, slackChars: chars)
+            try Self.body(note, summary: summary, meeting: meeting, format: shown.format, minutesLabel: label, slackChars: chars)
         }).value else {
             return S.webhookUnreachable()
         }
@@ -188,14 +191,15 @@ struct WebhookShown: Equatable, Sendable {
     /// The question's destination is still the one saved: no Save, Remove or change of the format since, and none
     /// writing now, as a Save's new item is in the Keychain before the Save ends and counts its revision.
     private func current(_ shown: WebhookShown) -> Bool { !busy && shown.revision == revision && shown.host == host }
-    /// R2: the call's body, with its saved summary. The Mac reads no people or agenda yet: none goes.
-    private nonisolated static func body(_ note: StoredNote, summary: String?, format: WebhookFormat, minutesLabel: String, slackChars: Int) throws -> Data {
+    /// R2: the call's body, with its saved summary, people and agenda.
+    private nonisolated static func body(_ note: StoredNote, summary: String?, meeting: MeetingFile, format: WebhookFormat, minutesLabel: String,
+                                         slackChars: Int) throws -> Data {
         let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let lines = format == .slack ? [] : note.body.lines.map {
             WebhookLine(speaker: names[$0.speaker] ?? $0.speaker, start: clockText($0.startMs), startMs: $0.startMs, text: $0.text)
         }
         let call = WebhookCall(title: note.header.title, start: note.header.startLocal, startMs: note.header.startMs,
-                               minutes: callMinutes(startMs: note.header.startMs, endMs: note.header.endMs), people: [], agenda: nil,
+                               minutes: callMinutes(startMs: note.header.startMs, endMs: note.header.endMs), people: meeting.attendees, agenda: meeting.agenda,
                                myNotes: note.body.myNotes, summary: summary, lines: lines)
         return try webhookBody(call, format: format, minutesLabel: minutesLabel, slackChars: slackChars)
     }
