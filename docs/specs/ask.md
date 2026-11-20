@@ -1,8 +1,8 @@
 # Ask anything
 
-A question about the saved calls, sent on a click to the engine the user chose for summaries, with the newest calls that fit, and the brief before a calendar meeting: the request builder in `apps/windows/crates/delia-core/src/ask.rs`, the commands in `apps/windows/shell/src/ask.rs`, the page in `apps/windows/ui/src/components/Ask.svelte`, the brief in `apps/windows/ui/src/components/UpcomingMeetings.svelte`, the prompt and limits in `shared/config/ask.json` and the fixtures in `shared/fixtures/ask/`.
+A question about the saved calls, sent on a click to the engine the user chose for summaries, with the newest calls that fit, and the brief before a calendar meeting: on Windows the request builder in `apps/windows/crates/delia-core/src/ask.rs`, the commands in `apps/windows/shell/src/ask.rs`, the page in `apps/windows/ui/src/components/Ask.svelte`, the brief in `apps/windows/ui/src/components/UpcomingMeetings.svelte`; on the Mac the request builder in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Ask.swift`; the prompt and limits in `shared/config/ask.json` and the fixtures in `shared/fixtures/ask/`.
 
-Windows implements these rules, replayed against the fixtures and a fake engine on `127.0.0.1`. The Mac has none of it yet (`shared/fixtures/pending.json`).
+Windows implements these rules, replayed against the fixtures and a fake engine on `127.0.0.1`. The Mac builds the request (R1, R2, R6) and the brief's question and people (R5) by the same rules, replayed against the same fixtures; it asks no question yet.
 
 ## What the user sees
 
@@ -33,7 +33,7 @@ Windows implements these rules, replayed against the fixtures and a fake engine 
 
 ## Fixtures
 
-`shared/fixtures/ask/`, replayed by the Windows tests; the Mac has them pending:
+`shared/fixtures/ask/`, replayed by the tests of both apps:
 
 - `request.json` (R1, R2): `{"rules", "labels", "cases": [{"name", "question", "calls": [{"title", "start", "minutes", "people", "agenda", "myNotes", "summary", "lines"}], "maxChars", "expected": {"user", "taken", "left"} | {"error": "tooLong"}}]}`, with its own labels so a change of the shipped config changes no case.
 
@@ -42,3 +42,4 @@ Windows implements these rules, replayed against the fixtures and a fake engine 
 ## Code
 
 - Windows: the request (R1, R2) in `ask` of `apps/windows/crates/delia-core/src/ask.rs`, with its fixture test in `apps/windows/crates/delia-core/tests/ask_fixtures.rs`; the calls read and the commands `ask_plan` and `ask_send` (R2 to R4) in `apps/windows/shell/src/ask.rs`, tested there; the page (R3) in `apps/windows/ui/src/components/Ask.svelte` on `apps/windows/ui/src/pages/Home.svelte`, tested against a fake engine on `127.0.0.1`. The brief's question and its people (R5) are `brief_question` and `shares_people` of `apps/windows/crates/delia-core/src/ask.rs`, with their fixture test in `apps/windows/crates/delia-core/tests/ask_fixtures.rs`; its calls and commands, `brief_plan` and `brief_send`, are in `apps/windows/shell/src/ask.rs`.
+- Mac: the request (R1, R2, R6), `askRequest`, `askOne` and the `AskBuilding` they are built from, and the brief's question and people (R5), `briefQuestion` and `sharesPeople`, in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Ask.swift`, with their fixture tests in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/AskTests.swift`.
