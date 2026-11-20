@@ -26,6 +26,16 @@ private func shipped() throws -> MeetingLimits {
     }
 }
 
+// spec: people R1: a control character is written as Windows' serde_json writes it: `\u00xx` in lower-case hex, or its short
+// escape; U+007F and `/` as they are; `"` and `\` escaped
+@Test func anAgendaIsEscapedAsWindowsWritesIt() throws {
+    let limits = try shipped(), file = MeetingFile(agenda: "a\u{1}\u{1F}\u{7F}/\"\\\u{8}\u{C}\n\r\t")
+    let bytes = try #require(file.encoded(limits))
+    let expected = #"  "agenda": "a\u0001\u001f"# + "\u{7F}" + #"/\"\\\b\f\n\r\t","# + "\n"
+    #expect(String(decoding: bytes, as: UTF8.self).contains(expected))
+    #expect(MeetingFile.parse(bytes, limits: limits) == file)
+}
+
 // spec: people R1: each invalid file, one fault each, is refused
 @Test func eachInvalidFileIsRefused() throws {
     let limits = try shipped(), invalid = try files("file/invalid")
