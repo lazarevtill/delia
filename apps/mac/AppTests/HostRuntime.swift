@@ -124,7 +124,7 @@ import SwiftUI
         templates = NoteTemplates(store: TemplatesStore(dir: dir, limits: summaryConfig.customTemplates), limits: summaryConfig.customTemplates,
                                   prompt: summaryConfig.prompt, settings: appSettings, work: work)
         templates.load()
-        summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, config: summaryConfig, mac: summaryMac)
+        summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, people: people, config: summaryConfig, mac: summaryMac)
         search.follow { [summaries] in summaries.saved }
         let root = dir.root
         aiApps = AiApps(settings: appSettings, config: try json("config/mcp-mac.json"), work: work, launch: [], helperReads: { mcpServerOn(root: root) })

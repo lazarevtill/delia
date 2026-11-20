@@ -588,15 +588,22 @@ extension NoteStore {
     /// one wrote, which it leaves as it is: only `summary` sets a file aside.
     public nonisolated func readSummary(_ id: String) -> String? { (try? folder(id)).flatMap(readSummaryText) }
     /// R14, R15: `answer` saved in `slot`, the rest of the file as it was, only while the note is ready with the title, My
-    /// notes, speakers and lines it was `readWith`, and `gate` still counts `edits` changes typed into it: checked and
-    /// written under the gate's lock in one turn of the actor, so neither typing nor another change lands between the two.
-    /// `changed` otherwise, and the earlier file stays.
-    public func saveAnswer(_ id: String, slot: SummarySlot, answer: SummaryAnswer, readWith read: StoredNote, edits: Int,
-                           gate: EditGate) throws -> SummaryFile {
+    /// notes, speakers and lines it was `readWith`, its meeting file still has the `people` and `agenda` the run read, a
+    /// file a newer version wrote or one that cannot be read being none, and `gate` still counts `edits` changes typed into
+    /// it: checked and written under the gate's lock in one turn of the actor, so neither typing nor another change, a
+    /// people change too, lands between the two. `changed` otherwise, and the earlier file stays.
+    public func saveAnswer(_ id: String, slot: SummarySlot, answer: SummaryAnswer, readWith read: StoredNote, people: [String],
+                           agenda: String?, limits: MeetingLimits, edits: Int, gate: EditGate) throws -> SummaryFile {
         let saved = try gate.ifUnchanged(id, edits) { () throws -> SummaryFile in
             let note = try load(id)
+            let meeting = if case .file(let file)? = try? meeting(id, limits: limits) { file } else { MeetingFile() }
+            // Names as Windows compares them, scalar by scalar.
+            let scalars = { (text: String) in Array(text.unicodeScalars) }
             guard note.header.status == .ready, note.header.title == read.header.title, note.body.myNotes == read.body.myNotes,
-                  note.body.speakers == read.body.speakers, note.body.lines == read.body.lines else { throw SummaryStoreError.changed }
+                  note.body.speakers == read.body.speakers, note.body.lines == read.body.lines,
+                  meeting.attendees.map(scalars) == people.map(scalars), meeting.agenda.map(scalars) == agenda.map(scalars) else {
+                throw SummaryStoreError.changed
+            }
             guard case .file(var file) = try summary(id) else { throw SummaryStoreError.newer }
             file[slot] = answer
             guard let data = file.encoded() else { throw SummaryStoreError.invalid }

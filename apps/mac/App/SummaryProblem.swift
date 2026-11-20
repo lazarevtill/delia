@@ -13,6 +13,8 @@ enum SummaryProblem: Error, Equatable {
     case request(SummaryRequestError)
     case url(EngineURLError)
     case noKey, keyHost, keychain, template, running, changed, answerChanged, gone, newer, unsaved
+    /// The call's people changes did not save, so nothing was asked (R16).
+    case unsavedPeople
     /// The summary file could not be written or read, and the earlier one stays.
     case notSaved
     /// R6, R9: the engine's answer held the request's whole key, so it was neither shown nor kept.
@@ -74,6 +76,7 @@ enum SummaryProblem: Error, Equatable {
         case .gone: (S.notesErrorGone(), nil)
         case .newer: (S.summaryErrorNewerMac(), nil)
         case .unsaved: (S.summaryUnsavedMac(), nil)
+        case .unsavedPeople: (S.peopleUnsavedMac(), nil)
         case .notSaved: (S.noteChangeFailed(), nil)
         case .keyInAnswer: (S.summaryErrorKeyInAnswerMac(), nil)
         }

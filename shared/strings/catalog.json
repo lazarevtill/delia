@@ -1676,6 +1676,14 @@
         "mac"
       ]
     },
+    "people.unsaved-mac": {
+      "en": "Delia couldn't save this call's people, so nothing was sent.",
+      "ru": "Delia не удалось сохранить участников этого звонка, поэтому ничего не отправлено.",
+      "es": "Delia no pudo guardar las personas de esta llamada, así que no se envió nada.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "ask.heading": {
       "en": "Ask about your calls",
       "ru": "Спросить о звонках",
@@ -2848,17 +2856,17 @@
       ]
     },
     "summary.settings.detail-named-mac": {
-      "en": "Delia sends a note's title, your notes and its transcript to {0} only when you click Write summary.",
-      "ru": "Delia отправляет заголовок заметки, ваши заметки и расшифровку в {0}, только когда вы нажимаете «Написать итоги».",
-      "es": "Delia envía el título de una nota, tus notas y su transcripción a {0} solo cuando haces clic en Escribir resumen.",
+      "en": "Delia sends a note's title, people, agenda, your notes and its transcript to {0} only when you click Write summary.",
+      "ru": "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку в {0}, только когда вы нажимаете «Написать итоги».",
+      "es": "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción a {0} solo cuando haces clic en Escribir resumen.",
       "platforms": [
         "mac"
       ]
     },
     "summary.settings.detail-this-mac-mac": {
-      "en": "Delia sends a note's title, your notes and its transcript to the AI server on this Mac only when you click Write summary.",
-      "ru": "Delia отправляет заголовок заметки, ваши заметки и расшифровку на сервер ИИ на этом Mac, только когда вы нажимаете «Написать итоги».",
-      "es": "Delia envía el título de una nota, tus notas y su transcripción al servidor de IA de este Mac solo cuando haces clic en Escribir resumen.",
+      "en": "Delia sends a note's title, people, agenda, your notes and its transcript to the AI server on this Mac only when you click Write summary.",
+      "ru": "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку на сервер ИИ на этом Mac, только когда вы нажимаете «Написать итоги».",
+      "es": "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción al servidor de IA de este Mac solo cuando haces clic en Escribir resumen.",
       "platforms": [
         "mac"
       ]
@@ -3237,17 +3245,17 @@
       ]
     },
     "summary.sends-mac": {
-      "en": "Sends the title, your notes and the transcript to {0}.",
-      "ru": "Отправит заголовок, ваши заметки и расшифровку на {0}.",
-      "es": "Envía el título, tus notas y la transcripción a {0}.",
+      "en": "Sends the title, the people, the agenda, your notes and the transcript to {0}.",
+      "ru": "Отправит заголовок, участников, повестку, ваши заметки и расшифровку на {0}.",
+      "es": "Envía el título, las personas, la agenda, tus notas y la transcripción a {0}.",
       "platforms": [
         "mac"
       ]
     },
     "summary.sends-this-mac-mac": {
-      "en": "Sends the title, your notes and the transcript to the AI server on this Mac.",
-      "ru": "Отправит заголовок, ваши заметки и расшифровку на сервер ИИ на этом Mac.",
-      "es": "Envía el título, tus notas y la transcripción al servidor de IA de este Mac.",
+      "en": "Sends the title, the people, the agenda, your notes and the transcript to the AI server on this Mac.",
+      "ru": "Отправит заголовок, участников, повестку, ваши заметки и расшифровку на сервер ИИ на этом Mac.",
+      "es": "Envía el título, las personas, la agenda, tus notas y la transcripción al servidor de IA de este Mac.",
       "platforms": [
         "mac"
       ]

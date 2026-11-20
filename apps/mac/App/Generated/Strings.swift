@@ -1037,6 +1037,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func peopleUnsavedMac() -> String {
+        let en = "Delia couldn't save this call's people, so nothing was sent."
+        let ru = "Delia не удалось сохранить участников этого звонка, поэтому ничего не отправлено."
+        let es = "Delia no pudo guardar las personas de esta llamada, así que no se envió nada."
+        return pick(en, ru, es)
+    }
+
     static func summaryUrlInvalidMac() -> String {
         let en = "Enter the server's address, such as https://api.example.com/v1."
         let ru = "Введите адрес сервера, например https://api.example.com/v1."
@@ -1857,16 +1864,16 @@ enum S {
     }
 
     static func summarySettingsDetailNamedMac(_ a0: String) -> String {
-        let en = "Delia sends a note's title, your notes and its transcript to {0} only when you click Write summary."
-        let ru = "Delia отправляет заголовок заметки, ваши заметки и расшифровку в {0}, только когда вы нажимаете «Написать итоги»."
-        let es = "Delia envía el título de una nota, tus notas y su transcripción a {0} solo cuando haces clic en Escribir resumen."
+        let en = "Delia sends a note's title, people, agenda, your notes and its transcript to {0} only when you click Write summary."
+        let ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку в {0}, только когда вы нажимаете «Написать итоги»."
+        let es = "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción a {0} solo cuando haces clic en Escribir resumen."
         return fill(pick(en, ru, es), [a0])
     }
 
     static func summarySettingsDetailThisMacMac() -> String {
-        let en = "Delia sends a note's title, your notes and its transcript to the AI server on this Mac only when you click Write summary."
-        let ru = "Delia отправляет заголовок заметки, ваши заметки и расшифровку на сервер ИИ на этом Mac, только когда вы нажимаете «Написать итоги»."
-        let es = "Delia envía el título de una nota, tus notas y su transcripción al servidor de IA de este Mac solo cuando haces clic en Escribir resumen."
+        let en = "Delia sends a note's title, people, agenda, your notes and its transcript to the AI server on this Mac only when you click Write summary."
+        let ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку на сервер ИИ на этом Mac, только когда вы нажимаете «Написать итоги»."
+        let es = "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción al servidor de IA de este Mac solo cuando haces clic en Escribir resumen."
         return pick(en, ru, es)
     }
 
@@ -2095,16 +2102,16 @@ enum S {
     }
 
     static func summarySendsMac(_ a0: String) -> String {
-        let en = "Sends the title, your notes and the transcript to {0}."
-        let ru = "Отправит заголовок, ваши заметки и расшифровку на {0}."
-        let es = "Envía el título, tus notas y la transcripción a {0}."
+        let en = "Sends the title, the people, the agenda, your notes and the transcript to {0}."
+        let ru = "Отправит заголовок, участников, повестку, ваши заметки и расшифровку на {0}."
+        let es = "Envía el título, las personas, la agenda, tus notas y la transcripción a {0}."
         return fill(pick(en, ru, es), [a0])
     }
 
     static func summarySendsThisMacMac() -> String {
-        let en = "Sends the title, your notes and the transcript to the AI server on this Mac."
-        let ru = "Отправит заголовок, ваши заметки и расшифровку на сервер ИИ на этом Mac."
-        let es = "Envía el título, tus notas y la transcripción al servidor de IA de este Mac."
+        let en = "Sends the title, the people, the agenda, your notes and the transcript to the AI server on this Mac."
+        let ru = "Отправит заголовок, участников, повестку, ваши заметки и расшифровку на сервер ИИ на этом Mac."
+        let es = "Envía el título, las personas, la agenda, tus notas y la transcripción al servidor de IA de este Mac."
         return pick(en, ru, es)
     }
 

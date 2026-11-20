@@ -261,7 +261,7 @@ private final class Hold: Sendable {
     let sent = Sent(), runtime = try runtime(dir, sent), webhook = runtime.webhook, store = runtime.recording.store
     let note = try await readyNote(store), id = note.header.id
     let answer = SummaryAnswer(text: "Ship on Friday (1:21).", template: "general", preset: "apple", model: "", createdMs: 1)
-    _ = try await store.saveAnswer(id, slot: .summary, answer: answer, readWith: note, edits: 0, gate: EditGate())
+    _ = try await store.saveAnswer(id, slot: .summary, answer: answer, readWith: note, people: [], agenda: nil, limits: MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAgendaChars: 2000), edits: 0, gate: EditGate())
     #expect(await webhook.save("https://hooks.example.com/abc"))
     #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.notesWebhookSent())
     #expect(sent.last?.body["summary"] as? String == "Ship on Friday (1:21).")

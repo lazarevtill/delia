@@ -225,7 +225,7 @@ private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars:
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let (store, library) = try await library(dir, [("Release planning", "2026-11-16 09:00", ""), ("Design review", "2026-11-17 10:00", "")])
     let answer = SummaryAnswer(text: "## Points\n\n- [ ] Book the venue (0:00)", template: "general", preset: "apple", model: "", createdMs: 1)
-    _ = try await store.saveAnswer("2", slot: .summary, answer: answer, readWith: try await store.load("2"), edits: 0, gate: EditGate())
+    _ = try await store.saveAnswer("2", slot: .summary, answer: answer, readWith: try await store.load("2"), people: [], agenda: nil, limits: MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAgendaChars: 2000), edits: 0, gate: EditGate())
     let search = NoteSearch(library: library, limits: limits, read: { try store.read($0) }, summary: { store.readSummary($0) })
     search.query = "venue"; await search.run()
     #expect(search.matches == ["2"] && search.snippets["2"] == "- [ ] Book the venue (0:00)")
