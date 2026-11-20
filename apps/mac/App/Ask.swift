@@ -32,6 +32,10 @@ struct AskEngine: Equatable {
         case .server(let id, let engine, let base, let model, _, _, _): (preset, self.engine, self.base, self.model) = (id, engine, base, model)
         }
     }
+    /// Scalar by scalar, never Swift's `==`, which holds a composed and a decomposed "é" equal where a server sees two names.
+    static func == (a: AskEngine, b: AskEngine) -> Bool {
+        a.engine == b.engine && [(a.preset, b.preset), (a.base, b.base), (a.model, b.model)].allSatisfy { $0.unicodeScalars.elementsEqual($1.unicodeScalars) }
+    }
 }
 
 extension AskBlock {

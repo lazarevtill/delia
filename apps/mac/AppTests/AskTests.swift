@@ -418,6 +418,30 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(ask.plans[.call(id)]?.withoutTranscript == false && ask.plans[.call(id)]?.user.contains("Transcript:") == true)
     }
 
+    // spec: ask R3 R4: an AI, or an address, that differs from the one the line was read for only in how an accent is written
+    // is another engine: the click sends nothing
+    @MainActor @Test(.timeLimit(.minutes(1))) func anEngineThatDiffersOnlyInHowAnAccentIsWrittenSendsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), ask = runner(runtime), engines = runtime.engines
+        try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        #expect(await engines.choose("ollama"))
+        let base = engines.chosen.base
+        #expect(await engines.save("ollama", base: base, model: "caf\u{E9}"))
+        let byModel = await ask.plan(.calls, question: "When?")
+        // Through another AI, as a save of one Swift holds equal changes nothing.
+        #expect(await engines.save("ollama", base: base, model: "other"))
+        #expect(await engines.save("ollama", base: base, model: "cafe\u{301}"))
+        #expect(engines.chosen.model.unicodeScalars.elementsEqual("cafe\u{301}".unicodeScalars))
+        await ask.send(.calls, question: "When?", named: byModel)
+        #expect(engine.sent.isEmpty && ask.problems[.calls] == .changed)
+        #expect(await engines.save("ollama", base: "http://localhost:11434/caf\u{E9}/v1", model: "llama3"))
+        let byPath = await ask.plan(.calls, question: "When?")
+        #expect(await engines.save("ollama", base: "http://localhost:11434/other/v1", model: "llama3"))
+        #expect(await engines.save("ollama", base: "http://localhost:11434/cafe\u{301}/v1", model: "llama3"))
+        await ask.send(.calls, question: "When?", named: byPath)
+        #expect(engine.sent.isEmpty && ask.problems[.calls] == .changed, "\(String(describing: byPath.engine)) \(engines.chosen.base)")
+    }
+
     // spec: ask R3: leaving a page ends its question as Cancel does: an answer that comes after is dropped, no failure shows,
     // another page can ask at once, and nothing of the page stays, its plan included; the window closed leaves every page
     @MainActor @Test(.timeLimit(.minutes(1))) func leavingThePageEndsItsQuestionAndKeepsNothing() async throws {
