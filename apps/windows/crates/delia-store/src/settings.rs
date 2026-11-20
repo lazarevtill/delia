@@ -7,6 +7,7 @@
 //! this launch saves nothing.
 
 use crate::DataDir;
+use crate::atomic::write_atomic;
 use crate::json_file::{read_or_set_aside, write_json};
 use delia_core::shortcut::Shortcut;
 use serde::{Deserialize, Serialize};
@@ -178,6 +179,17 @@ fn present<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<bool>, D
     bool::deserialize(value).map(Some)
 }
 
+/// Mcp R1: the text of a file from before the switch, `bytes`, as its own JSON object with `"mcpServer": true` added and
+/// each other value kept; none when it is not an object this version can write back so that the server reads it on.
+fn with_switch(bytes: &[u8]) -> Option<String> {
+    let mut object =
+        serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(bytes).ok()?;
+    object.insert("mcpServer".into(), true.into());
+    let mut text = serde_json::to_string_pretty(&object).ok()?;
+    text.push('\n');
+    reads_on(text.as_bytes()).then_some(text)
+}
+
 /// Mcp R1: nothing at `path`, not even a link; any other answer counts as something there.
 fn absent(path: &std::path::Path) -> bool {
     matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
@@ -188,7 +200,8 @@ fn absent(path: &std::path::Path) -> bool {
 /// launch, with neither file there, or with a file from before the AI apps switch, the switch is on and saved at once,
 /// into that file with each other value kept, so `delia-mcp.exe`, which takes only a saved `true`, reads it on too.
 /// When that save fails, the switch is off for this launch, as the server reads it; the next launch tries again, unless
-/// a save in between wrote it off (mcp R1).
+/// a save in between wrote it off. A file the switch cannot be added to that way stays as it is, with the switch off
+/// (mcp R1).
 pub fn load_settings(dir: &DataDir) -> Settings {
     let path = dir.root().join(FILE);
     let mut read = false;
@@ -197,12 +210,10 @@ pub fn load_settings(dir: &DataDir) -> Settings {
         let file = serde_json::from_slice::<File>(bytes)
             .ok()
             .filter(|file| file.version == 1)?;
-        // Mcp R1: a file from before the switch, as its own object, which the switch is added to.
+        // Mcp R1: a file from before the switch, with the switch added, or none when it cannot be.
         let before_switch = match file.mcp_server {
             Some(_) => None,
-            None => Some(
-                serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(bytes).ok()?,
-            ),
+            None => Some(with_switch(bytes)),
         };
         // Shortcuts R2: a combination this version cannot read, as a newer one may write, is the default, and the file
         // stays, so its other settings, launch at login's record among them (setup R18), are kept.
@@ -240,7 +251,14 @@ pub fn load_settings(dir: &DataDir) -> Settings {
     });
     let (mut settings, before_switch) = match loaded {
         Ok(Some((settings, None))) => return settings,
-        Ok(Some((settings, Some(object)))) => (settings, Some(object)),
+        Ok(Some((settings, Some(None)))) => {
+            delia_core::log::log(
+                "settings.json: the AI apps switch cannot be added to this file, so it is off",
+                &[],
+            );
+            return settings;
+        }
+        Ok(Some((settings, Some(Some(text))))) => (settings, Some(text)),
         // Mcp R1: a first launch finds neither the file nor one an earlier launch moved aside.
         Ok(None) if !read && absent(&path) && absent(&dir.root().join(format!("{FILE}.bad"))) => {
             (Settings::default(), None)
@@ -259,10 +277,7 @@ pub fn load_settings(dir: &DataDir) -> Settings {
     };
     settings.mcp_server = true;
     let saved = match before_switch {
-        Some(mut object) => {
-            object.insert("mcpServer".into(), true.into());
-            write_json(&path, &object)
-        }
+        Some(text) => write_atomic(&path, text.as_bytes()),
         None => save_settings(dir, &settings),
     };
     if let Err(e) = saved {
@@ -305,10 +320,13 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
 /// logging: a file that is not there, cannot be read, is not version 1 or lacks `mcpServer` is off, so only a `true`
 /// Delia saved turns it on (R1).
 pub fn mcp_server_on(data_root: &std::path::Path) -> bool {
-    std::fs::read(data_root.join(FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<File>(&bytes).ok())
-        .is_some_and(|file| file.version == 1 && file.mcp_server == Some(true))
+    std::fs::read(data_root.join(FILE)).is_ok_and(|bytes| reads_on(&bytes))
+}
+
+/// Mcp R2: whether a settings file's `bytes` hold the switch on.
+fn reads_on(bytes: &[u8]) -> bool {
+    serde_json::from_slice::<File>(bytes)
+        .is_ok_and(|file| file.version == 1 && file.mcp_server == Some(true))
 }
 
 #[cfg(test)]
@@ -415,6 +433,29 @@ mod tests {
         assert!(!load_settings(&dir).mcp_server);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), off);
         let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+    }
+
+    // spec: mcp R1
+    // spec: recording R28
+    #[test]
+    fn a_file_from_before_the_mcp_switch_it_cannot_be_added_to_stays_and_the_switch_is_off() {
+        // Both read as settings, but neither is an object that can be written back whole: a number too large to keep,
+        // and a list.
+        for older in [
+            "{\"version\": 1, \"launchAtLoginRegistered\": true, \"future\": 1e400}",
+            "[1, true]",
+        ] {
+            let dir = dir("mcp-cannot-add");
+            let file = dir.root().join("settings.json");
+            std::fs::write(&file, older).unwrap();
+            let loaded = load_settings(&dir);
+            assert!(!loaded.mcp_server, "{older}");
+            assert!(loaded.launch_at_login_registered, "{older}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), older);
+            assert!(!dir.root().join("settings.json.bad").exists(), "{older}");
+            assert!(!mcp_server_on(dir.root()), "{older}");
+            let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+        }
     }
 
     // spec: mcp R1
