@@ -763,6 +763,27 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(askPlanKey(runtime, .call(id), question: "Who?", model: .ready) != one)
     }
 
+    // spec: ask R3 R6: a transcript line's words, or a speaker's name, saved as the note page saves them, read the line again,
+    // on the call's page and across calls: a call too long with its transcript then goes
+    @MainActor @Test(.timeLimit(.minutes(1))) func aSavedTranscriptOrSpeakerChangeReadsTheLineAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime), store = runtime.recording.store
+        runtime.ui.windowOpen = true
+        func keys() -> [AskPlanKey?] { [askPlanKey(runtime, .call("1000"), question: "Who?", model: .ready), askPlanKey(runtime, .calls, question: "Who?", model: .ready)] }
+        let id = try await call(runtime, "Planning", at: 1000, lines: [String(repeating: "word ", count: 120)] + longLines(60))
+        #expect(await ask.plan(.call(id), question: "Who?").blocked == .callTooLong(title: "Planning"))
+        var before = keys()
+        #expect(await runtime.saver.change { try await store.editLine(id, line: "l0", text: "Short.") }.value != nil)
+        #expect(keys()[0] != before[0] && keys()[1] != before[1])
+        #expect(await ask.plan(.call(id), question: "Who?").ids == [id])
+        runtime.library.noteChanged(try await store.renameSpeaker(id, speaker: "me", to: "Me, with a name long enough to grow every line"))
+        #expect(await ask.plan(.call(id), question: "Who?").blocked == .callTooLong(title: "Planning"))
+        before = keys()
+        #expect(await runtime.saver.change { try await store.renameSpeaker(id, speaker: "me", to: "Ana") }.value != nil)
+        #expect(keys()[0] != before[0] && keys()[1] != before[1])
+        #expect(await ask.plan(.call(id), question: "Who?").ids == [id])
+    }
+
     // spec: ask R3 R6: My notes shortened and saved read the one call's plan again, and the call that did not fit goes
     @MainActor @Test(.timeLimit(.minutes(1))) func savedMyNotesThatChangeTheFitPlanTheOneCallAgain() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

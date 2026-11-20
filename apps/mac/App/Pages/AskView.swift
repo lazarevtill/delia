@@ -9,23 +9,25 @@ import DeliaCore
 import SwiftUI
 
 /// Ruling 12: what the plan is read again for: the question, the engine and Apple's model's state, the ready calls by id and
-/// title, so a rename reads it too, a summary or people saved, and for one call its saved My notes; never a recording's changes. Nil while the window is closed; a window
+/// title, so a rename reads it too, a summary or people saved, a line's words or a speaker's name saved, and for one call its
+/// saved My notes; never a recording's changes. Nil while the window is closed; a window
 /// covered, or a locked screen, still reads it on a change, as nothing runs between changes.
 struct AskPlanKey: Equatable {
     let question: String, engine: EngineView, model: TextModelState?, calls: [[String]], summaries: [String: Int], people: [String: Int]
+    let edits: [String: Int]
     let notes: String?
 }
 @MainActor func askPlanKey(_ runtime: AppRuntime, _ scope: AskScope, question: String, model: TextModelState?) -> AskPlanKey? {
     guard runtime.ui.windowOpen else { return nil }
     let calls = runtime.library.calls.map { [$0.id, $0.header.title] }, engine = runtime.engines.chosen
-    let saved = runtime.summaries.saved, people = runtime.people.saved
+    let saved = runtime.summaries.saved, people = runtime.people.saved, edits = runtime.library.edits
     switch scope {
     case .calls:
-        return AskPlanKey(question: question, engine: engine, model: model, calls: calls, summaries: saved, people: people, notes: nil)
+        return AskPlanKey(question: question, engine: engine, model: model, calls: calls, summaries: saved, people: people, edits: edits, notes: nil)
     case .call(let id):
         let note = runtime.library.selected.flatMap { $0.header.id == id ? $0 : nil }
         return AskPlanKey(question: question, engine: engine, model: model, calls: calls.filter { $0[0] == id }, summaries: [id: saved[id] ?? 0],
-                          people: [id: people[id] ?? 0], notes: note?.body.myNotes)
+                          people: [id: people[id] ?? 0], edits: [id: edits[id] ?? 0], notes: note?.body.myNotes)
     }
 }
 
