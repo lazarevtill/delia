@@ -82,3 +82,86 @@ public enum CalendarRules {
 
 /// Two texts the same as Windows compares them: scalar by scalar, so a composed and a decomposed letter differ.
 func same(_ a: String, _ b: String) -> Bool { a.unicodeScalars.elementsEqual(b.unicodeScalars) }
+
+/// What the Mac's calendar gives of an event, copied field by field (the Mac's R1).
+public struct RawEvent: Sendable, Equatable {
+    public var identifier: String?, title: String?
+    public var startMs: Int64, endMs: Int64
+    public var allDay: Bool, cancelled: Bool
+    public var url: String?, location: String?, notes: String?
+    public var organizer: RawAttendee?
+    public var attendees: [RawAttendee]
+    public init(identifier: String?, title: String?, startMs: Int64, endMs: Int64, allDay: Bool, cancelled: Bool, url: String?, location: String?,
+                notes: String?, organizer: RawAttendee?, attendees: [RawAttendee]) {
+        self.identifier = identifier; self.title = title; self.startMs = startMs; self.endMs = endMs; self.allDay = allDay; self.cancelled = cancelled
+        self.url = url; self.location = location; self.notes = notes; self.organizer = organizer; self.attendees = attendees
+    }
+}
+/// One person of an event: its name and its address (a `mailto:` or another form), whether it is the user, a room or a
+/// resource, and whether it declined.
+public struct RawAttendee: Sendable, Equatable {
+    public var name: String?, address: String?
+    public var isUser: Bool, isRoom: Bool, declined: Bool
+    public init(name: String?, address: String?, isUser: Bool, isRoom: Bool, declined: Bool) {
+        self.name = name; self.address = address; self.isUser = isUser; self.isRoom = isRoom; self.declined = declined
+    }
+}
+/// The Mac's R1: the meeting an event of macOS Calendar is, or nil when it is left out: an all-day, cancelled or untitled event,
+/// one that does not end after it starts, one the user declined, one with no identifier, or another person's, one with an
+/// organizer or attendees of whom none is the user. Its id is its identifier and its start, as every repeat of a repeating
+/// event shares one identifier; its title is trimmed; its people are its organizer, then its attendees, without the user,
+/// rooms and a second mention, the first `maxAttendees`; its agenda the first `agendaChars` characters of its notes.
+public func calendarEvent(_ raw: RawEvent, config: CalendarConfig, agendaChars: Int) -> CalendarEvent? {
+    let title = whiteSpaceTrimmed(raw.title ?? "")
+    guard let identifier = raw.identifier, !identifier.isEmpty, !title.isEmpty, !raw.allDay, !raw.cancelled, raw.endMs > raw.startMs,
+          !raw.attendees.contains(where: { $0.isUser && $0.declined }),
+          raw.attendees.isEmpty || raw.organizer?.isUser == true || raw.attendees.contains(where: \.isUser) else { return nil }
+    var people: [String] = []
+    for person in [raw.organizer].compactMap({ $0 }) + raw.attendees where !person.isUser && !person.isRoom {
+        if let name = personName(person), !people.contains(where: { sameName($0, name) }) { people.append(name) }
+    }
+    var agenda = String.UnicodeScalarView(); agenda.append(contentsOf: (raw.notes ?? "").unicodeScalars.prefix(agendaChars))
+    let hosts = config.conferenceHosts.map { $0.lowercased() }
+    let conference = [raw.url, raw.location, raw.notes].contains { text in
+        links(text ?? "").contains { host in hosts.contains { host == $0 || host.hasSuffix("." + $0) } }
+    }
+    return CalendarEvent(id: identifier + ":" + String(raw.startMs), title: title, startMs: raw.startMs, endMs: raw.endMs, conference: conference,
+                         attendees: Array(people.prefix(config.maxAttendees)), agenda: String(agenda))
+}
+
+/// The Mac's R1: the meetings of a read, by start, then by id, the first `maxEvents`.
+public func calendarEvents(_ raw: [RawEvent], config: CalendarConfig, agendaChars: Int) -> [CalendarEvent] {
+    let kept = raw.compactMap { calendarEvent($0, config: config, agendaChars: agendaChars) }.sorted {
+        $0.startMs != $1.startMs ? $0.startMs < $1.startMs : $0.id.unicodeScalars.lexicographicallyPrecedes($1.id.unicodeScalars)
+    }
+    return Array(kept.prefix(config.maxEvents))
+}
+
+/// A person's name: its own, unless blank or the address itself, else its address before the `@`; none for an address that is
+/// no `mailto:`, as Exchange's and iCloud's `urn:` and `/principals/…` forms.
+private func personName(_ person: RawAttendee) -> String? {
+    let address = person.address.flatMap { text -> String? in
+        guard text.lowercased().hasPrefix("mailto:") else { return nil }
+        let mail = String(text.dropFirst(7))
+        return mail.removingPercentEncoding ?? mail
+    }
+    let name = whiteSpaceTrimmed(person.name ?? "")
+    if !name.isEmpty, !([address, person.address].compactMap { $0 }.contains { sameName($0, name) }) { return name }
+    let local = whiteSpaceTrimmed(String(address?.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""))
+    return local.isEmpty ? nil : local
+}
+
+/// The hosts, lower-cased, of the links in `text`, with a scheme or without, as macOS finds them.
+private func links(_ text: String) -> [String] {
+    guard !text.isEmpty, let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }
+    return detector.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { $0.url?.host()?.lowercased() }
+}
+
+extension CalendarRules {
+    /// The Mac's R1: where a read ends: the later of now plus `windowHours` and the next local midnight plus `marginMinutes`
+    /// (the larger of `leadMinutes` and `headsUpMinutes`), so a read at a day's start covers that whole day, also one of 25
+    /// hours, and a meeting just after the next midnight is read in time for its heads-up and a recording taking it.
+    public static func readEnd(nowMs: Int64, windowHours: Int, nextMidnightMs: Int64, marginMinutes: Int) -> Int64 {
+        max(nowMs + Int64(windowHours) * 3_600_000, nextMidnightMs + Int64(marginMinutes) * 60_000)
+    }
+}
