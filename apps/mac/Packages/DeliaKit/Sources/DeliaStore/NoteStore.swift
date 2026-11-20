@@ -625,3 +625,45 @@ private extension SummaryFile {
         set { switch slot { case .summary: summary = newValue; case .followUp(let kind): followUps[kind] = newValue } }
     }
 }
+
+/// What a read of a note's meeting file found (people R2): the file, empty for none or one set aside, or a file a newer
+/// version wrote, left as it is.
+public enum MeetingRead: Sendable, Equatable { case file(MeetingFile), newer }
+/// Why a change of the people is refused: a file a newer version wrote, or one R1 would refuse, which is never written.
+public enum MeetingStoreError: Error, Sendable, Equatable { case newer, invalid }
+// A note's meeting file, `meeting.json` beside its note file (docs/specs/people.md R1 to R4): read and changed on this actor,
+// each change applied to what is saved when its turn comes and saved whole before it returns.
+extension NoteStore {
+    /// R2: a missing file is none; one this version cannot read is renamed to `meeting.json.bad`, replacing an earlier one,
+    /// and is none; one a newer version wrote is left as it is. One that cannot be set aside throws, so nothing writes over it.
+    public func meeting(_ id: String, limits: MeetingLimits) throws -> MeetingRead {
+        let url = try folder(id).appending(path: "meeting.json")
+        let data: Data
+        do { data = try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile { return .file(MeetingFile()) }
+        if let version = MeetingFile.version(data), version > MeetingFile.version { return .newer }
+        if let file = MeetingFile.parse(data, limits: limits) { return .file(file) }
+        guard Darwin.rename(url.path, url.path + ".bad") == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        return .file(MeetingFile())
+    }
+    /// R1, R3: `change` applied to the file as saved now, in the same turn of the actor as the write, of a note in any
+    /// status, a draft too; the file is written whole and returned. A change that gives nil writes nothing; `newer` for a
+    /// file a newer version wrote and `invalid` for one R1 would refuse, and the earlier file stays.
+    public func changePeople(_ id: String, limits: MeetingLimits, _ change: @Sendable (MeetingFile) throws -> MeetingFile?) throws -> MeetingFile {
+        _ = try load(id)
+        guard case .file(let before) = try meeting(id, limits: limits) else { throw MeetingStoreError.newer }
+        guard let after = try change(before) else { return before }
+        guard let data = after.encoded(limits) else { throw MeetingStoreError.invalid }
+        try atomicWrite(data, folder(id).appending(path: "meeting.json"))
+        return after
+    }
+    /// R4: the event a recording took, brought to the note's meeting file.
+    public func takeEvent(_ id: String, event: EventPeople, limits: MeetingLimits) throws -> MeetingFile {
+        try changePeople(id, limits: limits) { $0.taking(event, limits: limits) }
+    }
+    /// People R2, search R2: the note's meeting file, off the actor, changing nothing: a broken or newer file is
+    /// `unreadable` and stays as it is; only `meeting` sets a file aside.
+    public nonisolated func readMeeting(_ id: String, limits: MeetingLimits) -> MeetingState {
+        guard let folder = try? folder(id) else { return .unreadable }
+        return DeliaStore.readMeeting(folder, limits: limits)
+    }
+}

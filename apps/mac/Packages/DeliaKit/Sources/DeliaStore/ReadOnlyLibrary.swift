@@ -100,3 +100,14 @@ func readSummaryText(_ folder: URL) -> String? {
     guard let data = try? Data(contentsOf: folder.appending(path: "summary.json")) else { return nil }
     return SummaryFile.parse(data)?.summary?.text
 }
+
+/// What a read that changes nothing found of a note's meeting file (people R2): none, the file, or one it cannot read now,
+/// broken or written by a newer version, which it leaves as it is.
+public enum MeetingState: Sendable, Equatable { case none, file(MeetingFile), unreadable }
+
+/// People R2, search R2: the meeting file in `folder`, read without setting anything aside: only `NoteStore.meeting` does.
+func readMeeting(_ folder: URL, limits: MeetingLimits) -> MeetingState {
+    let data: Data
+    do { data = try Data(contentsOf: folder.appending(path: "meeting.json")) } catch CocoaError.fileReadNoSuchFile { return .none } catch { return .unreadable }
+    return MeetingFile.parse(data, limits: limits).map { .file($0) } ?? .unreadable
+}
