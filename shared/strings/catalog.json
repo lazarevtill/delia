@@ -5430,6 +5430,14 @@
         "mac"
       ]
     },
+    "ask.call-unreadable-mac": {
+      "en": "Delia can't read this call now, so it can't answer questions about it.",
+      "ru": "Delia сейчас не может прочитать этот звонок, поэтому не может ответить на вопросы о нём.",
+      "es": "Delia no puede leer esta llamada ahora, así que no puede responder preguntas sobre ella.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.time-show": {
       "en": "Show {0} in the transcript",
       "ru": "Показать {0} в расшифровке",

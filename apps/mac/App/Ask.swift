@@ -15,10 +15,11 @@ enum AskScope: Hashable { case calls, call(String) }
 /// Where a question goes: Apple's model on this Mac, an AI server on this Mac, or a service or server by its name or host.
 enum AskTarget: Equatable { case onThisMac, thisMacServer, named(String) }
 
-/// Why the plan carries nothing (Rulings 7, 8): the question is too long, no call has anything to say, the newest call would
-/// fit once summarised, every call offered is too long alone, Apple's model is not ready, or the engine chosen cannot be used.
+/// Why the plan carries nothing (Rulings 7, 8): the question is too long, no call has anything to say, the call cannot be read
+/// now or its summary file cannot, the newest call would fit once summarised, every call offered is too long alone, Apple's
+/// model is not ready, or the engine chosen cannot be used.
 enum AskBlock: Equatable {
-    case tooLong, none, needsSummary(title: String), callTooLong(title: String), model(TextModelState), engine(SummaryProblem)
+    case tooLong, none, unreadable, needsSummary(title: String), callTooLong(title: String), model(TextModelState), engine(SummaryProblem)
 }
 
 /// The engine a plan was read for, with no secret in it: Apple's model, or a server by its preset, protocol, address as R7
@@ -183,7 +184,8 @@ enum AskProblem: Equatable {
               var building = AskBuilding(labels: config.labels, question: typed, maxChars: maxChars) else { return blocked(.tooLong) }
         if case .call(let id) = scope {
             // R6: that call alone, its transcript after its summary when they fit.
-            guard let call = await readCall(id), call.hasSomething else { return blocked(.none) }
+            guard let call = await readCall(id) else { return blocked(.unreadable) }
+            guard call.hasSomething else { return blocked(.none) }
             guard let asked = askOne(labels: config.labels, question: typed, call: call, maxChars: maxChars), asked.taken == 1
             else { return blocked(.callTooLong(title: call.title)) }
             return (AskPlan(ids: [id], titles: [call.title], left: 0, user: asked.user, target: target, blocked: nil, engine: engine), snapshot)
@@ -255,6 +257,7 @@ func askBlockWords(_ block: AskBlock, scope: AskScope, engine: EngineView) -> (t
     switch block {
     case .tooLong: return (S.askErrorTooLongMac(), nil)
     case .none: return (scope == .calls ? S.askNone() : S.askCallNoneMac(), nil)
+    case .unreadable: return (S.askCallUnreadableMac(), nil)
     case .needsSummary(let title): return (S.askNeedsSummaryMac(title), nil)
     case .callTooLong(let title): return (S.askTooLongMac(title, name), .settings)
     case .model(.off): return (S.askAppleOffMac(), .appleSettings)

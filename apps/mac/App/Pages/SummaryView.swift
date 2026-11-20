@@ -58,12 +58,17 @@ struct SummaryView: View {
                 controls(file, run: run)
             }
             if !roomy { askRow }
-            // The one scroll of this side: the answers, under Write summary, which stays in view.
-            if roomy, let file {
+            // The one scroll of this side: the answers, under Write summary, which stays in view, and Ask about this call, which
+            // stays with its fold also while the summary file is not read or a newer Delia wrote it.
+            if roomy {
                 let mode = runtime.mascot.colours.mode(scheme)
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 0) { answers(file, running: run != nil); askRow }.frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 0) {
+                            if let file { answers(file, running: run != nil) }
+                            askRow
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                         .scrollBounceBehavior(.basedOnSize)
                         // The answers' one card, drawn once around them on the note's surface, outlined under Increase Contrast.

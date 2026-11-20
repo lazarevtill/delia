@@ -1,10 +1,12 @@
 // Ask anything on the Mac (docs/specs/ask.md R2 to R4, R6): the runner over a temporary store, the stand-in model or Apple's
 // adapter over stand-ins, and a recorded send, so nothing is generated and no socket opens.
+import AppKit
 import DeliaCore
 import DeliaNet
 import DeliaStore
 import Foundation
 import FoundationModels
+import SwiftUI
 import Synchronization
 import Testing
 
@@ -684,5 +686,47 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(askPlanKey(runtime, .calls, question: "When?", model: .ready) == nil && askPlanKey(runtime, .call(id), question: "Who?", model: .ready) == nil)
         runtime.ui.windowOpen = true
         #expect(askPlanKey(runtime, .calls, question: "When?", model: .ready) != nil && askPlanKey(runtime, .call(id), question: "Who?", model: .ready) != nil)
+    }
+}
+
+// MARK: The page (R3, R6), one window at a time
+
+/// The main window on note `id`, the window open as the app opens it, off screen, with no input.
+@MainActor private func noteWindow(_ runtime: AppRuntime, _ id: String) async throws -> NSWindow {
+    runtime.appSettings.keep { $0.welcomed = true } // the window opens on its pages, not the welcome screen
+    runtime.ui.windowOpen = true
+    await runtime.library.select(id)
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let window = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: runtime, library: runtime.library)))
+    window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless() // off screen; no input
+    NSApp.finishLaunching(); askOwnAccessibility()
+    return window
+}
+/// Waits until the window shows every one of `texts`, its tree read every 50 ms so the walks leave the main actor to the
+/// tests beside this one; at most 10 s.
+@MainActor private func untilShown(_ window: NSWindow, line: Int = #line, _ texts: String...) async throws {
+    let limit = ContinuousClock.now + .seconds(10)
+    while !(texts.allSatisfy { UIRunCheckRules.shows(accessibilityNodes(window), $0) }) {
+        guard ContinuousClock.now < limit else { throw WaitTimedOut(line: line) }
+        try await Task.sleep(for: .milliseconds(50))
+    }
+}
+
+extension FocusedPageTests {
+    // spec: ask R6: on a call whose summary file a newer Delia wrote, Ask about this call keeps its row and its fold when
+    // opened, and says in its own words why the call is left out
+    @Test(.timeLimit(.minutes(1))) func askOnACallWhoseSummaryIsNewerKeepsItsRowAndSaysWhy() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), id = try await call(runtime, "Planning", at: 1000)
+        try Data(#"{"version": 99, "summary": null, "followUps": {}}"#.utf8).write(to: runtime.recording.store.folder(id).appending(path: "summary.json"))
+        let window = try await noteWindow(runtime, id); defer { window.close() }
+        try await waitUntil { runtime.noteSummary.file(id) == .newer }
+        try await untilShown(window, S.askCallHeading())
+        #expect(pressAccessibilityElement(window, label: S.askCallHeading()))
+        try await waitUntil { runtime.ui.askOpen == id && runtime.ask.plans[.call(id)] != nil }
+        #expect(runtime.ask.plans[.call(id)]?.blocked == .unreadable)
+        try await untilShown(window, S.askCallHeading(), S.askCallPlaceholder(), S.askCallUnreadableMac())
+        #expect(pressAccessibilityElement(window, label: S.askCallHeading()))
+        try await waitUntil { runtime.ui.askOpen == nil }
     }
 }
