@@ -250,6 +250,8 @@ private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars:
 }
 
 private let meetingLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAgendaChars: 2000)
+/// Limits whose delay never ends within a test, so only the searches a test runs itself run, never one a change scheduled.
+private let manual = SearchLimits(delayMs: 600_000, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20)
 /// Gives note `id` these people, as a page's change saves them.
 private func give(_ store: NoteStore, _ id: String, _ people: [String]) async throws {
     _ = try await store.changePeople(id, limits: meetingLimits) { _ in MeetingFile(attendees: people) }
@@ -273,7 +275,7 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     let (store, library) = try await library(dir, [("Release planning", "2026-11-16 09:00", "budget"), ("Design review", "2026-11-17 10:00", "budget"),
                                                    ("Kickoff", "2026-11-17 11:00", "")])
     try await give(store, "1", ["Ana Ruiz", "Bo"]); try await give(store, "2", ["Bo"]); try await give(store, "3", ["ANA RUIZ"])
-    let search = NoteSearch(library: library, limits: limits, read: { try store.read($0) }, meeting: meetings(store))
+    let search = NoteSearch(library: library, limits: manual, read: { try store.read($0) }, meeting: meetings(store))
     search.person = "ana ruiz"; await search.run()
     #expect(search.isSet && search.matches == ["1", "3"] && search.snippets.isEmpty)
     search.query = "budget"; await search.run()
@@ -290,7 +292,7 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let (store, library) = try await library(dir, [("A", "2026-11-16 09:00", ""), ("B", "2026-11-16 10:00", ""), ("C", "2026-11-16 11:00", "")])
     try await give(store, "1", ["Bo", "ana"]); try await give(store, "2", ["Ёлка", "Cy"]); try await give(store, "3", ["Ana", "елка"])
-    let search = NoteSearch(library: library, limits: limits, read: { try store.read($0) }, meeting: meetings(store))
+    let search = NoteSearch(library: library, limits: manual, read: { try store.read($0) }, meeting: meetings(store))
     #expect(search.people.isEmpty)
     search.filterShown = true
     try await eventually { !search.people.isEmpty }
@@ -304,7 +306,7 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     try await give(store, "2", ["Ana"])
     let file = try store.folder("1").appending(path: "meeting.json"), broken = Data(#"{"version": 1, "attendees": ["Ana", "ana"]}"#.utf8)
     try broken.write(to: file)
-    let search = NoteSearch(library: library, limits: limits, read: { try store.read($0) }, meeting: meetings(store))
+    let search = NoteSearch(library: library, limits: manual, read: { try store.read($0) }, meeting: meetings(store))
     search.filterShown = true; search.person = "Ana"; await search.run()
     try await eventually { !search.people.isEmpty }
     #expect(search.matches == ["2"] && search.people == ["Ana"])
@@ -350,8 +352,8 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     let (store, library) = try await library(dir, [("A", "2026-11-16 09:00", ""), ("B", "2026-11-17 10:00", ""), ("C", "2026-11-17 11:00", "")])
     try await give(store, "2", ["Ana"])
     let notes = Shared(0), reads = Shared(0)
-    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 600_000, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20),
-                            read: { notes.value += 1; return try store.read($0) }, meeting: meetings(store, count: reads))
+    let search = NoteSearch(library: library, limits: manual, read: { notes.value += 1; return try store.read($0) },
+                            meeting: meetings(store, count: reads))
     search.person = "Ana"; search.from = "2026-11-17"; await search.run()
     #expect(search.matches == ["2"] && notes.value == 0 && reads.value == 2 && search.cachedBytes == 0)
 }
@@ -391,7 +393,7 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     try await give(store, "1", ["Ana"])
     let first = Mutex<(waiting: CheckedContinuation<Void, Never>?, done: Bool)>((nil, false)), read = meetings(store)
     // The first read takes the file as it was, then waits until the test lets it go; no thread waits meanwhile.
-    let search = NoteSearch(library: library, limits: limits, read: { try store.read($0) }, meeting: { id in
+    let search = NoteSearch(library: library, limits: manual, read: { try store.read($0) }, meeting: { id in
         let people = await read(id)
         await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
             let hold = first.withLock { s in guard !s.done else { return false }; s.done = true; s.waiting = waiter; return true }
@@ -415,7 +417,7 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let (store, library) = try await library(dir, [("A", "2026-11-16 09:00", ""), ("B", "2026-11-16 10:00", ""), ("C", "2026-11-16 11:00", "")])
     try await give(store, "1", ["Ren\u{E9}"]); try await give(store, "2", ["Rene\u{301}"]); try await give(store, "3", ["\u{200B}Ana"])
-    let search = NoteSearch(library: library, limits: limits, read: { try store.read($0) }, meeting: meetings(store))
+    let search = NoteSearch(library: library, limits: manual, read: { try store.read($0) }, meeting: meetings(store))
     let scalars = { (names: [String]) in names.map { Array($0.unicodeScalars) } }
     search.person = "Ren\u{E9}"; search.filterShown = true
     try await eventually { search.people.count == 3 }
