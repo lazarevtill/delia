@@ -612,8 +612,30 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         let short = try await call(runtime, "Retro", at: 2000, summary: "Went well.")
         let cut = await ask.plan(.call(long), question: "Who?"), whole = await ask.plan(.call(short), question: "Who?")
         #expect(cut.ids == [long] && !cut.user.contains("Transcript:") && whole.user.contains("Transcript:"))
-        #expect(askLine(cut, scope: .call(long)) == [S.askCallSendsSummaryMac("ai.example.com")])
+        #expect(askLine(cut, scope: .call(long)) == [S.askCallSendsNoTranscriptMac("ai.example.com")])
         #expect(askLine(whole, scope: .call(short)) == [S.askCallSendsMac("ai.example.com")])
+    }
+
+    // spec: ask R6: wherever it goes, the line under a question about one call names the call as a whole, never a list of its
+    // parts that leaves out its people and agenda or promises a summary it does not have, and says when its transcript stays out
+    @MainActor @Test(.timeLimit(.minutes(1))) func theOneCallLineNamesTheCallWhole() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime), engines = runtime.engines
+        let full = try await call(runtime, "Planning", at: 1000, myNotes: "Venue", summary: "Ship Friday.")
+        _ = try await runtime.recording.store.changePeople(full, limits: runtime.people.limits) { _ in MeetingFile(attendees: ["Ana Ruiz"], agenda: "Ship date") }
+        let bare = try await call(runtime, "Retro", at: 2000)
+        let cut = try await call(runtime, "Launch", at: 3000, lines: longLines(400), summary: "Ship Friday.")
+        #expect(await engines.save("custom", base: "https://ai.example.com/v1", model: "llama3"))
+        for engine in ["apple", "ollama", "custom"] {
+            #expect(await engines.choose(engine))
+            for id in [full, bare] {
+                let plan = await ask.plan(.call(id), question: "Who?"), line = askLine(plan, scope: .call(id)).joined(separator: " ")
+                #expect(plan.ids == [id] && !plan.withoutTranscript, "\(engine) \(id)")
+                #expect(!line.contains("summary") && !line.contains("notes") && !line.contains("transcript"), "\(engine): \(line)")
+            }
+            let plan = await ask.plan(.call(cut), question: "Who?"), line = askLine(plan, scope: .call(cut)).joined(separator: " ")
+            #expect(plan.withoutTranscript && line.hasSuffix("without its transcript.") && !line.contains("summary"), "\(engine): \(line)")
+        }
     }
 
     // spec: ask R6: a click first waits for the My notes typed and the people changes still saving, and sends them

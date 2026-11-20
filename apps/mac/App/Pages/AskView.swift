@@ -30,16 +30,16 @@ struct AskPlanKey: Equatable {
 }
 
 /// R3, R6: the line under the field, before any click: where the question goes and what goes with it, and how many calls stay
-/// out; for one call that goes by its summary alone, that its transcript stays out.
+/// out; one call is named as a whole, with that its transcript stays out when it goes by its summary alone.
 func askLine(_ plan: AskPlan, scope: AskScope) -> [String] {
     let count = String(plan.ids.count)
     let sends = switch (scope, plan.target) {
     case (.calls, .onThisMac): S.askStaysMac(count)
     case (.calls, .thisMacServer): S.askSendsThisMacMac(count)
     case (.calls, .named(let name)): S.askSends(count, name)
-    case (.call, .onThisMac): S.askCallStaysMac()
-    case (.call, .thisMacServer): S.askCallSendsThisMacMac()
-    case (.call, .named(let name)): plan.withoutTranscript ? S.askCallSendsSummaryMac(name) : S.askCallSendsMac(name)
+    case (.call, .onThisMac): plan.withoutTranscript ? S.askCallStaysNoTranscriptMac() : S.askCallStaysMac()
+    case (.call, .thisMacServer): plan.withoutTranscript ? S.askCallSendsThisMacNoTranscriptMac() : S.askCallSendsThisMacMac()
+    case (.call, .named(let name)): plan.withoutTranscript ? S.askCallSendsNoTranscriptMac(name) : S.askCallSendsMac(name)
     }
     return plan.left > 0 ? [sends, S.askLeftMac(String(plan.left))] : [sends]
 }

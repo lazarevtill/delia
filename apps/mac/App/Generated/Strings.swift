@@ -3340,6 +3340,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func askCallStaysNoTranscriptMac() -> String {
+        let en = "Apple Intelligence answers on this Mac from this call, without its transcript."
+        let ru = "Apple Intelligence ответит на этом Mac по этому звонку, без расшифровки."
+        let es = "Apple Intelligence responde en este Mac a partir de esta llamada, sin la transcripción."
+        return pick(en, ru, es)
+    }
+
     static func askCallSendsThisMacMac() -> String {
         let en = "Sends your question and this call to the AI server on this Mac."
         let ru = "Отправит ваш вопрос и этот звонок на сервер ИИ на этом Mac."
@@ -3347,17 +3354,24 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func askCallSendsThisMacNoTranscriptMac() -> String {
+        let en = "Sends your question and this call to the AI server on this Mac, without its transcript."
+        let ru = "Отправит ваш вопрос и этот звонок на сервер ИИ на этом Mac, без расшифровки."
+        let es = "Envía tu pregunta y esta llamada al servidor de IA de este Mac, sin la transcripción."
+        return pick(en, ru, es)
+    }
+
     static func askCallSendsMac(_ a0: String) -> String {
-        let en = "Sends your question to {0} with this call's notes, summary and transcript."
-        let ru = "Отправит ваш вопрос на {0} вместе с заметками, итогами и расшифровкой этого звонка."
-        let es = "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada."
+        let en = "Sends your question and this call to {0}."
+        let ru = "Отправит ваш вопрос и этот звонок на {0}."
+        let es = "Envía tu pregunta y esta llamada a {0}."
         return fill(pick(en, ru, es), [a0])
     }
 
-    static func askCallSendsSummaryMac(_ a0: String) -> String {
-        let en = "Sends your question to {0} with this call's notes and summary, without its transcript."
-        let ru = "Отправит ваш вопрос на {0} с заметками и итогами этого звонка, без расшифровки."
-        let es = "Envía tu pregunta a {0} con las notas y el resumen de esta llamada, sin la transcripción."
+    static func askCallSendsNoTranscriptMac(_ a0: String) -> String {
+        let en = "Sends your question and this call to {0}, without its transcript."
+        let ru = "Отправит ваш вопрос и этот звонок на {0}, без расшифровки."
+        let es = "Envía tu pregunta y esta llamada a {0}, sin la transcripción."
         return fill(pick(en, ru, es), [a0])
     }
 

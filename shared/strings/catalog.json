@@ -5413,6 +5413,14 @@
         "mac"
       ]
     },
+    "ask.call-stays-no-transcript-mac": {
+      "en": "Apple Intelligence answers on this Mac from this call, without its transcript.",
+      "ru": "Apple Intelligence ответит на этом Mac по этому звонку, без расшифровки.",
+      "es": "Apple Intelligence responde en este Mac a partir de esta llamada, sin la transcripción.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "ask.call-sends-this-mac-mac": {
       "en": "Sends your question and this call to the AI server on this Mac.",
       "ru": "Отправит ваш вопрос и этот звонок на сервер ИИ на этом Mac.",
@@ -5421,18 +5429,26 @@
         "mac"
       ]
     },
-    "ask.call-sends-mac": {
-      "en": "Sends your question to {0} with this call's notes, summary and transcript.",
-      "ru": "Отправит ваш вопрос на {0} вместе с заметками, итогами и расшифровкой этого звонка.",
-      "es": "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.",
+    "ask.call-sends-this-mac-no-transcript-mac": {
+      "en": "Sends your question and this call to the AI server on this Mac, without its transcript.",
+      "ru": "Отправит ваш вопрос и этот звонок на сервер ИИ на этом Mac, без расшифровки.",
+      "es": "Envía tu pregunta y esta llamada al servidor de IA de este Mac, sin la transcripción.",
       "platforms": [
         "mac"
       ]
     },
-    "ask.call-sends-summary-mac": {
-      "en": "Sends your question to {0} with this call's notes and summary, without its transcript.",
-      "ru": "Отправит ваш вопрос на {0} с заметками и итогами этого звонка, без расшифровки.",
-      "es": "Envía tu pregunta a {0} con las notas y el resumen de esta llamada, sin la transcripción.",
+    "ask.call-sends-mac": {
+      "en": "Sends your question and this call to {0}.",
+      "ru": "Отправит ваш вопрос и этот звонок на {0}.",
+      "es": "Envía tu pregunta y esta llamada a {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-sends-no-transcript-mac": {
+      "en": "Sends your question and this call to {0}, without its transcript.",
+      "ru": "Отправит ваш вопрос и этот звонок на {0}, без расшифровки.",
+      "es": "Envía tu pregunta y esta llamada a {0}, sin la transcripción.",
       "platforms": [
         "mac"
       ]
