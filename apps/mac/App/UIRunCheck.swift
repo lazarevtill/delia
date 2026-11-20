@@ -25,7 +25,7 @@ struct UICheckConfig: Decodable {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
                     settings: @escaping @MainActor (OpenSettingsAction) -> Void) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries ai-apps rename trash highlight summary search\n" }) {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries ai-apps rename trash highlight people summary search\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
             catch {
@@ -100,6 +100,7 @@ struct UICheckConfig: Decodable {
         try await island(String(count * 1000))
         try await edit(count: count)
         try await highlight(count: count)
+        try await people(count: count)
         try await summary(count: count)
         try await search()
         try menu()
@@ -734,6 +735,39 @@ struct UICheckConfig: Decodable {
         try windowImage(w).write(to: report.appending(path: "highlight.png"))
         try require(performAccessibilityAction(w, label: label, action: S.notesUnhighlight()), "unhighlight-action")
         try await until("unhighlight") { runtime.marks.starred(id) == [] && !UIRunCheckRules.shows(nodes(), S.notesHighlights()) }
+    }
+
+    // MARK: People
+
+    /// The renamed note's People (people R3): the heading and Add person once its file is read; a name set into the field
+    /// through its own editor and committed through the editor's own Return shows as a capsule and is in `meeting.json`;
+    /// Remove's own press takes it away; a name one character too long is refused, saying so. No key or mouse event is sent.
+    private func people(count: Int) async throws {
+        let id = String((count - 1) * 1000), people = runtime.people, name = "Ana Ruiz", limits = people.limits
+        show()
+        await runtime.library.select(id)
+        guard let w = window() else { throw UICheckFailure.step("people-window") }
+        try await until("people-shown") {
+            let all = nodes()
+            return people.people(id) == [] && UIRunCheckRules.shows(all, S.peopleHeading()) && all.contains { $0.role == "AXTextField" && $0.label == S.peopleAdd() }
+        }
+        func submit(_ text: String) async throws {
+            try require(typeIntoField(w, label: S.peopleAdd(), text), "people-type")
+            guard let editor = w.firstResponder as? NSTextView, editor.isFieldEditor else { throw UICheckFailure.step("people-editor") }
+            await frame()
+            editor.insertNewline(nil) // the field's own Return, as the key gives it; no event is posted
+        }
+        try await submit(name)
+        try await until("people-added") { people.people(id) == [name] && nodes().contains { $0.label == S.peopleRemove(name) } }
+        try require(runtime.recording.store.readMeeting(id, limits: limits) == .file(MeetingFile(attendees: [name])), "people-stored")
+        try accessibilityTree(w).write(to: report.appending(path: "note-people-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "note-people.png"))
+        try require(pressAccessibilityElement(w, label: S.peopleRemove(name)), "people-remove")
+        try await until("people-removed") { people.people(id) == [] && !nodes().contains { $0.label == S.peopleRemove(name) } }
+        try require(runtime.recording.store.readMeeting(id, limits: limits) == .file(MeetingFile()), "people-removed-stored")
+        try await submit(String(repeating: "n", count: limits.maxNameChars + 1))
+        try await until("people-too-long") { UIRunCheckRules.shows(nodes(), S.peopleErrorTooLong(String(limits.maxNameChars))) && people.people(id) == [] }
+        w.makeFirstResponder(nil)
     }
 
     // MARK: Summary

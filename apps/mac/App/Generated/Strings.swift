@@ -988,6 +988,27 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func peopleHeading() -> String {
+        let en = "People"
+        let ru = "Участники"
+        let es = "Personas"
+        return pick(en, ru, es)
+    }
+
+    static func peopleAdd() -> String {
+        let en = "Add person"
+        let ru = "Добавить участника"
+        let es = "Agregar persona"
+        return pick(en, ru, es)
+    }
+
+    static func peopleRemove(_ a0: String) -> String {
+        let en = "Remove {0}"
+        let ru = "Убрать: {0}"
+        let es = "Quitar a {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func peopleErrorTooLong(_ a0: String) -> String {
         let en = "A name holds at most {0} characters."
         let ru = "В имени не больше {0} символов."

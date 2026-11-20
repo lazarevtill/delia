@@ -5,7 +5,7 @@ import DeliaStore
 import SwiftUI
 
 /// The note as a document (Mac design 6, Phase 1): title, date, the capture and transcription status
-/// and actions, shown independently, My notes, and the transcript with Speaker insights over it and Highlights under it in an
+/// and actions, shown independently, the call's people, My notes, and the transcript with Speaker insights over it and Highlights under it in an
 /// inspector (inline when the window is narrow).
 struct NotePage: View {
     let runtime: AppRuntime
@@ -41,6 +41,7 @@ struct NotePage: View {
                     PlayerBar(runtime: runtime, note: note)
                     capture(note)
                     transcription(note)
+                    PeopleView(runtime: runtime, id: note.header.id).id(note.header.id)
                     if summaryShown(note, myNotes: text), summaryNeedsRoom(runtime, note.header.id) {
                         // A summary, a run or why one wrote nothing: My notes and Summary share the column in the system's own
                         // split, the summary's side the larger, its divider kept while the window shows notes with one.
@@ -51,7 +52,7 @@ struct NotePage: View {
                                 .frame(minHeight: 240, maxHeight: .infinity)
                         }
                     } else {
-                        myNotes(note, tokens: tokens)
+                        myNotes(note, tokens: tokens).frame(minHeight: 110) // however many people the row above wraps to
                         if summaryShown(note, myNotes: text) {
                             SummaryView(runtime: runtime, note: note, roomy: false, picked: runtime.ui.pickedTemplate(note.header.id)).id(note.header.id)
                         }
@@ -91,6 +92,8 @@ struct NotePage: View {
             .onChange(of: runtime.ui.showTranscript) { runtime.liveVisibility.inspector(noteID: note.header.id, presented: runtime.ui.showTranscript) }
             // The note's highlights, read again for each note the page shows; its stars wait for them (marks R2).
             .task(id: note.header.id) { await runtime.marks.open(note.header.id) }
+            // The note's people, read again for each note the page shows; Add person waits for them (people R3).
+            .task(id: note.header.id) { await runtime.people.open(note.header.id) }
             // The player over the note's kept recording, loaded while the page shows a ready note whose audio is kept, and let go,
             // paused first, when another note shows, the audio goes or the page does (playback R2).
             .task(id: playerKey(note)) {

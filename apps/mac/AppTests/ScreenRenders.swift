@@ -273,6 +273,22 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     rest.marks.save(shown.header.id, shown.body.lines[4], saved: nil)
     await rest.settingsWork.settle()
     try await shoot(window(rest), "11h-note-highlights", to: folder)
+    // People (people R3): three on the note shown, then as many as a call holds, wrapping, then a name refused for its length;
+    // the note with none is 11-note. They go again before the shots that follow.
+    for name in ["Anna Petrova", "sam@bakery.example", "Lee"] { rest.people.add(shown.header.id, name) }
+    await rest.settingsWork.settle()
+    try await shoot(window(rest), "11j-note-people", to: folder)
+    for n in 4...rest.people.limits.maxAttendees { rest.people.add(shown.header.id, "Person \(n)") }
+    await rest.settingsWork.settle()
+    try await shoot(window(rest), "11k-note-people-many", to: folder)
+    rest.people.add(shown.header.id, String(repeating: "n", count: rest.people.limits.maxNameChars + 1))
+    await rest.settingsWork.settle()
+    try await shoot(window(rest), "11l-note-people-notice", to: folder)
+    rest.people.add(shown.header.id, "Lee") // there already: no change, and the notice goes once it is taken
+    if case .file(let saved) = rest.recording.store.readMeeting(shown.header.id, limits: rest.people.limits) {
+        for name in saved.attendees { rest.people.remove(shown.header.id, name) }
+    }
+    await rest.settingsWork.settle()
     // Collections (collections R1, R2, R5): two, one with a title rule, and the note shown moved into it: its Collection, Notes
     // filtered to it, and below, Settings' section.
     let russian = Locale.preferredLanguages.first?.hasPrefix("ru") == true

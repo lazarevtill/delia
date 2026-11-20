@@ -1611,7 +1611,8 @@
       "ru": "Участники",
       "es": "Personas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "people.add": {
@@ -1619,7 +1620,8 @@
       "ru": "Добавить участника",
       "es": "Agregar persona",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "people.remove": {
@@ -1627,7 +1629,8 @@
       "ru": "Убрать: {0}",
       "es": "Quitar a {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "people.error.too-long": {
