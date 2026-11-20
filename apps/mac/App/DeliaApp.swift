@@ -68,6 +68,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let engines: SummaryEngines
     let templates: NoteTemplates
     let summaries: SummaryRunner
+    /// Ask about the calls on Home and about one call on its page (docs/specs/ask.md).
+    let ask: AskRunner
     /// Settings › AI apps: the switch and each app's Connect and Copy; a check launch's runs, opens and copies nothing
     /// (docs/specs/mcp.md R1).
     let aiApps: AiApps
@@ -84,7 +86,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                  appSettings: AppSettings, shortcuts: ShortcutsConfig, retention: RetentionChoices, microphones: MicrophoneList, login: LaunchAtLogin,
                  detection: MeetingDetection, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, markLimits: MarkLimits,
                  settingsWork: SettingsWork, collections: NoteCollections, vocabulary: VocabularySettings, importer: Importer,
-                 engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, aiApps: AiApps, people: NotePeople, synthetic: Bool) {
+                 engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, ask: AskRunner, aiApps: AiApps, people: NotePeople,
+                 synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.search = search; self.webhook = webhook; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
@@ -92,7 +95,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         self.detection = detection; self.fillerWords = fillerWords; self.insightLimits = insightLimits; self.player = player
         self.markLimits = markLimits; self.settingsWork = settingsWork; self.collections = collections
         self.vocabulary = vocabulary; self.importer = importer; self.synthetic = synthetic
-        self.engines = engines; self.templates = templates; self.summaries = summaries; self.aiApps = aiApps; self.people = people
+        self.engines = engines; self.templates = templates; self.summaries = summaries; self.ask = ask; self.aiApps = aiApps; self.people = people
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -120,11 +123,13 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             do { detectionConfig = try bundled("detection"); meetings = try detectionConfig.macRules() } catch { throw StartupFailure.checkConfiguration }
             let fillers: FillerWords, insightLimits: InsightLimits, playback: PlaybackConfig, markLimits: MarkLimits
             let collectionLimits: CollectionLimits, vocabularyLimits: VocabularyLimits, importConfig: ImportConfig, peopleLimits: MeetingLimits
-            let summaryConfig: SummaryConfig, summaryMac: SummaryMacConfig, net: TransferSettings, aiAppsConfig: AiAppsConfig
+            let summaryConfig: SummaryConfig, summaryMac: SummaryMacConfig, net: TransferSettings, aiAppsConfig: AiAppsConfig, askConfig: AskConfig
             do {
                 aiAppsConfig = try bundled("mcp-mac")
                 summaryConfig = try bundled("summary"); summaryMac = try bundled("summary-mac"); net = try bundled("net")
                 guard summaryMac.apple.contextTokens > 0, summaryConfig.partShare > 0, summaryConfig.partShare <= 1 else { throw CocoaError(.fileReadCorruptFile) }
+                askConfig = try bundled("ask")
+                guard askConfig.share > 0, askConfig.share <= 1, askConfig.maxQuestionChars > 0, askConfig.planDelayMs >= 0 else { throw CocoaError(.fileReadCorruptFile) }
                 fillers = try bundled("fillers"); insightLimits = try bundled("insights"); playback = try bundled("playback"); try playback.validate()
                 markLimits = try bundled("marks"); collectionLimits = try bundled("collections")
                 vocabularyLimits = try bundled("vocabulary"); importConfig = try bundled("import"); peopleLimits = try bundled("people")
@@ -208,6 +213,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                                           prompt: summaryConfig.prompt, settings: appSettings, work: settingsWork)
             templates.load()
             let summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, people: people, config: summaryConfig, mac: summaryMac)
+            let ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, config: askConfig, limits: peopleLimits)
             let root = dir.root
             let aiApps = AiApps(settings: appSettings, config: aiAppsConfig, work: settingsWork, launch: ProcessInfo.processInfo.arguments,
                                 helperReads: { mcpServerOn(root: root) })
@@ -234,7 +240,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                               markLimits: markLimits, settingsWork: settingsWork, collections: collections, vocabulary: vocabulary,
                               importer: Importer(store: store, library: library, coordinator: transcription.coordinator,
                                                  publish: { transcription.noteSaved($0) }, config: importConfig),
-                              engines: engines, templates: templates, summaries: summaries, aiApps: aiApps, people: people, synthetic: synthetic)
+                              engines: engines, templates: templates, summaries: summaries, ask: ask, aiApps: aiApps, people: people, synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)

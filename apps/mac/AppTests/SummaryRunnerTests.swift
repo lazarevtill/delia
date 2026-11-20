@@ -631,3 +631,18 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     await finished(runtime, id)
     #expect(runner.problems[id] == nil && engine.sent.count == 1)
 }
+
+// spec: summary R6: Apple's model running out of its window after part of a summary is the summary's own `cut`, said in the
+// summary's words; only a question reads it as too much to read at once
+@MainActor @Test(.timeLimit(.minutes(1))) func aSummarysCutKeepsItsOwnWords() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let writes = Shared(0)
+    let model = AppleTextModel(limits: try shippedAppleLimits(), operations: appleOperations(counts: (nil, nil), parts: ["Ship on"], overflow: true, writes: writes))
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model), runner = runtime.summaries
+    let id = try await readySummaryNote(runtime)
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    #expect(runner.problems[id] == .model(.cut) && writes.value == 1)
+    #expect(problemCard(.model(.cut), writer: S.summaryEngineApple()).text == S.summaryErrorCutMac(S.summaryEngineApple()))
+    #expect(problemCard(.model(.cut), writer: S.summaryEngineApple()).text != S.askAppleTooMuchMac())
+}
