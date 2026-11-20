@@ -412,23 +412,24 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
 }
 
 // spec: search R2: people are told apart as Windows tells them: a composed and a decomposed accent are two people, in the list,
-// the filter and the person picked, and a leading zero-width space is kept
+// the filter and the person picked, a change between the two spellings searches again by itself, and a leading zero-width space
+// is kept
 @MainActor @Test(.timeLimit(.minutes(1))) func twoSpellingsOfAnAccentAreTwoPeople() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let (store, library) = try await library(dir, [("A", "2026-11-16 09:00", ""), ("B", "2026-11-16 10:00", ""), ("C", "2026-11-16 11:00", "")])
     try await give(store, "1", ["Ren\u{E9}"]); try await give(store, "2", ["Rene\u{301}"]); try await give(store, "3", ["\u{200B}Ana"])
-    let search = NoteSearch(library: library, limits: manual, read: { try store.read($0) }, meeting: meetings(store))
+    // Only the searches the changes schedule run: the test runs none itself.
+    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20),
+                            read: { try store.read($0) }, meeting: meetings(store))
     let scalars = { (names: [String]) in names.map { Array($0.unicodeScalars) } }
     search.person = "Ren\u{E9}"; search.filterShown = true
-    try await eventually { search.people.count == 3 }
+    try await waitUntil { search.people.count == 3 && search.matches == ["1"] }
     #expect(scalars(search.people) == scalars(["Rene\u{301}", "Ren\u{E9}", "\u{200B}Ana"]))
     #expect(search.person.map { Array($0.unicodeScalars) } == Array("Ren\u{E9}".unicodeScalars), "the picked spelling stays")
-    await search.run()
-    #expect(search.matches == ["1"])
-    search.person = "Rene\u{301}"; await search.run()
-    #expect(search.matches == ["2"])
-    search.person = "Ana"; await search.run()
-    #expect(search.matches == [])
+    search.person = "Rene\u{301}" // equal to Swift's string equality, yet another person: it searches again
+    try await waitUntil { search.matches == ["2"] }
+    search.person = "Ana"
+    try await waitUntil { search.matches == [] }
 }
 
 // spec: search R2: the person picker tells the two spellings of an accent apart: each is a choice of its own, by its bytes, and
