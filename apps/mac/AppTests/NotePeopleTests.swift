@@ -11,8 +11,12 @@ import Testing
 /// Holds each people save the page asks for while `value` is set, counting in `held` the saves that reached it, with no
 /// thread waiting: a thread held in a test starves the others the suite runs beside it.
 final class PeopleHold: Sendable {
-    private let state = Mutex<(on: Bool, held: Int, waiting: [CheckedContinuation<Void, Never>])>((false, 0, []))
+    private let state = Mutex<(on: Bool, held: Int, calls: Int, waiting: [CheckedContinuation<Void, Never>])>((false, 0, 0, []))
     var held: Int { state.withLock { $0.held } }
+    /// Every save that reached the hold, held or not.
+    var calls: Int { state.withLock { $0.calls } }
+    /// Lets the saves waiting now go, and holds the next ones.
+    func pass() { state.withLock { s in defer { s.waiting = [] }; return s.waiting }.forEach { $0.resume() } }
     var value: Bool {
         get { state.withLock { $0.on } }
         set {
@@ -26,6 +30,7 @@ final class PeopleHold: Sendable {
         people.save = { id, limits, change in
             await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
                 let go = self.state.withLock { s in
+                    s.calls += 1
                     guard s.on else { return true }
                     s.held += 1; s.waiting.append(waiter); return false
                 }
@@ -223,6 +228,28 @@ final class PeopleHold: Sendable {
     failing.value = false
     people.add(one, "Ana")
     #expect(await people.settle(one) && saved(runtime, one) == .file(MeetingFile(attendees: ["Ana"])))
+}
+
+// spec: people R3: a change that failed leaves the people Add person checks against: they are the file as it is with only the
+// changes still queued, so the same name again is queued, not taken as already there, and both land
+@MainActor @Test(.timeLimit(.minutes(1))) func aFailedChangeLeavesThePeopleAddPersonChecks() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let holding = PeopleHold(), failing = Shared(true)
+    let runtime = try peopleRuntime(dir, holding: holding, failing: failing), people = runtime.people, id = try await call(runtime)
+    await people.open(id)
+    holding.value = true
+    #expect(people.take(id, "Ana") && people.take(id, "Bo"))
+    try await waitUntil { holding.held == 1 } // Ana's save waits; Bo's is queued after it
+    holding.pass()
+    try await waitUntil { holding.held == 2 } // Ana's save failed; Bo's waits
+    #expect(people.notice(id) == S.noteChangeFailed() && people.people(id) == [])
+    failing.value = false
+    let calls = holding.calls
+    #expect(people.take(id, "Ana"))
+    holding.value = false
+    await runtime.settingsWork.settle()
+    #expect(holding.calls == calls + 1, "Ana again is queued")
+    #expect(Set(people.people(id) ?? []) == ["Ana", "Bo"] && saved(runtime, id) == .file(MeetingFile(attendees: ["Bo", "Ana"])))
 }
 
 // spec: people R3 summary R16: a change that writes nothing, a blank name or one already there, leaves a failed save as it was:

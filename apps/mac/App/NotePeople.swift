@@ -34,9 +34,9 @@ import Observation
     @ObservationIgnored private var token = UUID()
     /// Counts each note's moves to the Trash, so a change queued before one saves nothing and puts nothing back.
     @ObservationIgnored private var trashed: [String: Int] = [:]
-    /// Each shown note's people with its changes still queued, and how many are, which Add person's check reads, as Windows'
-    /// page holds its list with the changes made; gone once the last of them ends.
-    @ObservationIgnored private var ahead: [String: (file: MeetingFile, queued: Int)] = [:]
+    /// Each note's changes still queued, in order, by their own id: Add person checks against the shown file with them, so
+    /// one that ended, saved or failed, counts only through the file as it now is.
+    @ObservationIgnored private var queued: [String: [(id: UUID, apply: @Sendable (MeetingFile) throws -> MeetingFile?)]] = [:]
 
     init(store: NoteStore, limits: MeetingLimits, work: SettingsWork) {
         self.store = store; self.limits = limits; self.work = work
@@ -74,7 +74,8 @@ import Observation
     /// or one already there queues nothing; any other is queued. True when the field empties. Nil people, before the file is
     /// read or while it takes no change, take nothing.
     func take(_ id: String, _ typed: String) -> Bool {
-        guard noteID == id, let shown = ahead[id]?.file ?? currentFile else { return false }
+        guard noteID == id, var shown = currentFile else { return false }
+        for change in queued[id] ?? [] { shown = ((try? change.apply(shown)) ?? nil) ?? shown }
         do {
             if try shown.adding(typed, limits: limits) != nil { add(id, typed) }
             return true
@@ -105,19 +106,21 @@ import Observation
     /// nothing of it stays.
     func forget(_ id: String) {
         trashed[id, default: 0] += 1
-        notices[id] = nil; unsaved.remove(id); ahead[id] = nil
+        notices[id] = nil; unsaved.remove(id); queued[id] = nil
     }
 
     /// One change, queued after every change before it and saved whole, then shown when its note is still shown.
     private func change(_ id: String, _ apply: @escaping @Sendable (MeetingFile) throws -> MeetingFile?) -> Task<Bool, Never> {
-        let previous = saving, save = save, limits = limits, turn = trashed[id, default: 0]
-        if let base = ahead[id]?.file ?? (noteID == id ? currentFile : nil) {
-            ahead[id] = (((try? apply(base)) ?? nil) ?? base, (ahead[id]?.queued ?? 0) + 1)
+        let previous = saving, save = save, limits = limits, turn = trashed[id, default: 0], mine = UUID()
+        queued[id, default: []].append((mine, apply))
+        // Once it ends, saved or failed, it leaves the queue in the same turn as the file shown takes what it found.
+        let ended = { [weak self] in
+            guard let self else { return }
+            queued[id]?.removeAll { $0.id == mine }
+            if queued[id]?.isEmpty == true { queued[id] = nil }
         }
         let task = Task { () -> Bool in
-            defer {
-                if let now = ahead[id] { ahead[id] = now.queued > 1 ? (now.file, now.queued - 1) : nil }
-            }
+            defer { ended() }
             await previous?.value
             guard trashed[id, default: 0] == turn else { return false }
             do {
@@ -126,8 +129,10 @@ import Observation
                 // A change that wrote nothing, a blank name or one already there, leaves a failed save as it was.
                 if wrote { notices[id] = nil; unsaved.remove(id); saved[id, default: 0] += 1 }
                 if noteID == id { read = .file(after) }
+                ended()
                 return true
             } catch {
+                ended() // nothing was written: the file shown is still the file
                 guard trashed[id, default: 0] == turn else { return false }
                 appLog.error("people-change-failed \((error as NSError).code, privacy: .public)")
                 notices[id] = text(error)
