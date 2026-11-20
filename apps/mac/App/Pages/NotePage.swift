@@ -52,7 +52,7 @@ struct NotePage: View {
                                 .frame(minHeight: 240, maxHeight: .infinity)
                         }
                     } else {
-                        myNotes(note, tokens: tokens).frame(minHeight: 110) // however many people the row above wraps to
+                        myNotes(note, tokens: tokens)
                         if summaryShown(note, myNotes: text) {
                             SummaryView(runtime: runtime, note: note, roomy: false, picked: runtime.ui.pickedTemplate(note.header.id)).id(note.header.id)
                         }

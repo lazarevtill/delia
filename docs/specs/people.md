@@ -6,7 +6,7 @@ Windows reads and writes the file, replayed against the fixtures, the note page 
 
 ## What the user sees
 
-- Every note shows People above My notes: each person, with × to remove them, and Add person, a field that adds what is typed on Return. On the Mac each person is a capsule with Remove, the row wraps to as many lines as the people need, and what a change ran into shows as one line under it. A recording of a calendar event starts with the event's people and agenda.
+- Every note shows People above My notes: each person, with × to remove them, and Add person, a field that adds what is typed on Return. On the Mac each person is a capsule with Remove, the row wraps and scrolls once it is taller than about three lines, and what a change ran into shows as one line under it. A recording of a calendar event starts with the event's people and agenda.
 
 ## Rules
 

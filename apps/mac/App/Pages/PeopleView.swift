@@ -1,7 +1,9 @@
 // Spec: docs/specs/people.md
 // People on the note page (R3), above My notes for every note, a draft too: the heading; once the note's file is read, each
 // person as a capsule with Remove, then Add person, a field that adds what is typed on Return and empties itself once the name
-// is taken; and what the last change ran into, as one line under the row. The row wraps to as many lines as the people need.
+// is taken; and what the last change ran into, as one line under the row. The row wraps to as many lines as the people need,
+// and scrolls once it is taller than `maxRowHeight`, so many long names never push My notes and Summary out of the window: a
+// page taller than its window made AppKit lay it out again and again until it stopped the app.
 
 import SwiftUI
 
@@ -9,21 +11,31 @@ struct PeopleView: View {
     let runtime: AppRuntime
     let id: String
     @State private var typed = ""
+    /// The row's own height, as laid out in its scroll view.
+    @State private var height: CGFloat = 0
+    /// About three lines of people.
+    private let maxRowHeight: CGFloat = 96
     var body: some View {
         let people = runtime.people, shown = people.people(id)
         VStack(alignment: .leading, spacing: 6) {
             Text(S.peopleHeading()).font(.headline).accessibilityAddTraits(.isHeader)
             if let shown {
-                Wrap(spacing: 6) {
-                    ForEach(Array(shown.enumerated()), id: \.offset) { _, name in person(name) }
-                    // The field's text is the user's, never Delia's words.
-                    TextField(S.peopleAdd(), text: $typed, prompt: Text(S.peopleAdd()))
-                        .textFieldStyle(.roundedBorder).frame(width: 180)
-                        .accessibilityLabel(S.peopleAdd()).accessibilityIdentifier("external.person-add")
-                        .onSubmit(add)
+                ScrollView {
+                    Wrap(spacing: 6) {
+                        ForEach(Array(shown.enumerated()), id: \.offset) { _, name in person(name) }
+                        // The field's text is the user's, never Delia's words.
+                        TextField(S.peopleAdd(), text: $typed, prompt: Text(S.peopleAdd()))
+                            .textFieldStyle(.roundedBorder).frame(width: 180)
+                            .accessibilityLabel(S.peopleAdd()).accessibilityIdentifier("external.person-add")
+                            .onSubmit(add)
+                    }
+                    .padding(.vertical, 1) // the field's focus ring
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                 }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(height, maxRowHeight))
             }
-            if let notice = people.notice(id) { Text(notice).font(.caption).fixedSize(horizontal: false, vertical: true) }
+            if let notice = people.notice(id) { Text(notice).font(.caption) }
         }
     }
     /// One person: their name, which is not Delia's words, and Remove.

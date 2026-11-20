@@ -1,9 +1,11 @@
 // The note page's people (docs/specs/people.md R3): read when the page shows a note, each change saved at once, in the order
 // made, to the note it was made in; a failure said and the saved list shown; Quit and the runs that send a call waiting.
+import AppKit
 import DeliaCore
 import DeliaStore
 import Foundation
 import Synchronization
+import SwiftUI
 import Testing
 
 /// Holds each people save the page asks for while `value` is set, counting in `held` the saves that reached it, with no
@@ -239,4 +241,50 @@ final class PeopleHold: Sendable {
     runtime.summaries.write(id, template: "general")
     await runtime.summaries.runs[id]?.value
     #expect(runtime.summaries.problems[id] == .unsavedPeople)
+}
+
+/// In the focus tests' serialized suite, one window at a time.
+extension FocusedPageTests {
+    // spec: people R3: as many long names as a call holds, added while the page shows, wrap and scroll in their own row, so the
+    // note page stays laid out in a 1100 by 700 window, with My notes keeping its room and Summary under it, also with a notice
+    // under the row
+    @Test(.timeLimit(.minutes(1))) func thirtyLongNamesScrollInTheirOwnRow() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), id = try await readySummaryNote(runtime, myNotes: "Plan the launch")
+        runtime.appSettings.keep { $0.welcomed = true } // the window opens on its pages, not the welcome screen
+        let names = (1...runtime.people.limits.maxAttendees).map { "Person \($0), Head of Customer Partnerships at the Bakery" }
+        _ = try await runtime.recording.store.changePeople(id, limits: runtime.people.limits) { _ in MeetingFile(attendees: [names[0]]) }
+        await runtime.library.reload()
+        await runtime.library.select(id)
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let window = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: runtime, library: runtime.library)))
+        window.setContentSize(NSSize(width: 1100, height: 700))
+        window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless() // off screen; no input
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        try await waitUntil { runtime.people.people(id)?.count == 1 && runtime.noteSummary.file(id) != nil }
+        for _ in 0..<30 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
+        for name in names.dropFirst() { runtime.people.add(id, name) } // added while the page shows, as the field adds them
+        await runtime.settingsWork.settle()
+        for _ in 0..<30 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
+        func top(_ label: String) -> CGFloat? {
+            var frame: CGRect?
+            _ = accessibilityNodes(window, stop: { node, object in
+                guard node.role == "AXHeading", node.label == label else { return false }
+                frame = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue; return true
+            })
+            return frame?.maxY
+        }
+        let people = try #require(top(S.peopleHeading())), notes = try #require(top(S.notesMyNotes()))
+        let summary = try #require(top(S.summaryHeadingMac())), bottom = window.frame.minY
+        #expect(people - notes <= 160, "the row scrolls in its own height: \(people - notes)")
+        #expect(notes - summary >= 110, "My notes keeps room to type: \(notes - summary)")
+        #expect(summary - bottom > 40, "Summary stays in the window: \(summary - bottom)")
+        // A name refused for its length says so under the row, and the page still lays out.
+        #expect(await !runtime.people.add(id, String(repeating: "n", count: runtime.people.limits.maxNameChars + 1)).value)
+        for _ in 0..<30 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
+        #expect(UIRunCheckRules.shows(accessibilityNodes(window), S.peopleErrorTooLong(String(runtime.people.limits.maxNameChars))))
+        let below = try #require(top(S.summaryHeadingMac()))
+        #expect(below - bottom > 40, "Summary stays in the window: \(below - bottom)")
+    }
 }
