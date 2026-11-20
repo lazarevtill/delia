@@ -1,9 +1,9 @@
 // Spec: docs/specs/people.md
 // People on the note page (R3), above My notes for every note, a draft too: the heading; once the note's file is read, each
-// person as a capsule with Remove, then Add person, a field that adds what is typed on Return and empties itself once the name
-// is taken; and what the last change ran into, as one line under the row. The row wraps to as many lines as the people need,
-// and scrolls once it is taller than `maxRowHeight`, so many long names never push My notes and Summary out of the window: a
-// page taller than its window made AppKit lay it out again and again until it stopped the app.
+// person as a capsule with Remove, then Add person, a field that adds what is typed on Return and empties itself, the name
+// coming back when it is refused; and what the last change ran into, as one line under the row. The row wraps, and scrolls
+// once it is taller than `maxRowHeight`, so many long names never push My notes and Summary out of the window: a page taller
+// than its window made AppKit lay it out again and again until it stopped the app.
 
 import SwiftUI
 
@@ -49,9 +49,13 @@ struct PeopleView: View {
         .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 3)
         .background(Capsule().fill(.quaternary))
     }
+    /// The field empties at once, and the name comes back only when it was refused or not saved and nothing was typed since:
+    /// SwiftUI never reports an edit its string equality holds equal, so a later comparison could not tell another spelling
+    /// of the same name typed meanwhile, and would empty it.
     private func add() {
         let name = typed, adding = runtime.people.add(id, name)
-        Task { if await adding.value, typed == name { typed = "" } }
+        typed = ""
+        Task { if await !adding.value, typed.isEmpty { typed = name } }
     }
 }
 
