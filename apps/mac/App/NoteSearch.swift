@@ -74,6 +74,8 @@ struct SearchLimits: Decodable {
     @ObservationIgnored private var peopleSaves: Observed?
     /// Counts each read of the person list: only the newest one's list is kept.
     @ObservationIgnored private var peopleRead = 0
+    /// Counts each read of the person list that has ended, kept or dropped, so a test waits for a read rather than for time.
+    @ObservationIgnored private(set) var peopleReadsEnded = 0
     @ObservationIgnored private var peopleTask: Task<Void, Never>?
     private let library: NotesLibrary
     private let read: @Sendable (String) throws -> StoredNote
@@ -139,7 +141,9 @@ struct SearchLimits: Decodable {
         let mine = peopleRead, ids = library.rows.map(\.id), meeting = meeting
         peopleTask = Task { [weak self] in
             let list = await Self.everyone(ids, meeting: meeting)
-            guard let self, mine == peopleRead else { return }
+            guard let self else { return }
+            peopleReadsEnded += 1
+            guard mine == peopleRead else { return }
             people = list
             if let picked = person { let key = Search.personKey(picked); person = list.first { Search.personKey($0) == key } }
         }

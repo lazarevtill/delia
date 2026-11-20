@@ -407,7 +407,7 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     search.filterShown = false; search.filterShown = true // the filter opened again reads the list again
     try await eventually { search.people == ["Ana", "Bo"] }
     first.withLock { $0.waiting }?.resume()
-    try await Task.sleep(for: .milliseconds(100))
+    try await waitUntil { search.peopleReadsEnded == 2 } // the late read has ended, and was dropped
     #expect(search.people == ["Ana", "Bo"])
 }
 

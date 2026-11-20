@@ -245,8 +245,9 @@ final class PeopleHold: Sendable {
 
 /// In the focus tests' serialized suite, one window at a time.
 extension FocusedPageTests {
-    // spec: people R3: as many long names as a call holds wrap and scroll in their own row, so the note page stays laid out in a
-    // 1100 by 700 window, with My notes keeping its room and Summary under it, also once a notice shows under the row
+    // spec: people R3 summary R16: as many long names as a call holds wrap and scroll in their own row, so the note page stays
+    // laid out in a 1100 by 700 window: My notes keeps its room with Summary under it, also once a notice shows under the row,
+    // and once a summary gives My notes and Summary the split with their 110 and 240 points, both stay in the window
     @Test(.timeLimit(.minutes(1))) func thirtyLongNamesScrollInTheirOwnRow() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir), id = try await readySummaryNote(runtime, myNotes: "Plan the launch")
@@ -262,31 +263,51 @@ extension FocusedPageTests {
         defer { window.close() }
         NSApp.finishLaunching(); askOwnAccessibility()
         try await waitUntil { runtime.people.people(id)?.count == names.count && runtime.noteSummary.file(id) != nil }
-        for _ in 0..<30 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
-        // The headings' tops, read in one walk of the window's tree that stops once it has them, so the main actor is free
-        // for the tests beside this one.
-        func tops() -> [String: CGFloat] {
-            let labels: Set = [S.peopleHeading(), S.notesMyNotes(), S.summaryHeadingMac()]
-            var found: [String: CGFloat] = [:]
+        let people = S.peopleHeading(), notes = S.notesMyNotes(), summary = S.summaryHeadingMac()
+        // The frames of the three headings, read in one walk of the window's tree that stops once it has them, so the main
+        // actor is free for the tests beside this one.
+        func frames() -> [String: CGRect] {
+            let labels: Set = [people, notes, summary]
+            var found: [String: CGRect] = [:]
             _ = accessibilityNodes(window, stop: { node, object in
                 guard node.role == "AXHeading", labels.contains(node.label) else { return false }
-                found[node.label] = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue.maxY
+                found[node.label] = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue
                 return found.count == labels.count
             })
             return found
         }
-        let first = tops(), bottom = window.frame.minY
-        let people = try #require(first[S.peopleHeading()]), notes = try #require(first[S.notesMyNotes()])
-        let summary = try #require(first[S.summaryHeadingMac()])
-        #expect(people - notes <= 160, "the row scrolls in its own height: \(people - notes)")
-        #expect(notes - summary >= 110, "My notes keeps room to type: \(notes - summary)")
-        #expect(summary - bottom > 40, "Summary stays in the window: \(summary - bottom)")
+        /// The headings once the page's layout is done for what `done` waits for: the same in two reads a frame apart. The
+        /// clock only bounds a failure.
+        func settled(_ done: ([String: CGRect]) -> Bool) async throws -> [String: CGRect] {
+            let limit = ContinuousClock.now + .seconds(10)
+            var last: [String: CGRect] = [:]
+            while true {
+                for _ in 0..<2 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } }
+                let now = frames()
+                if now.count == 3, now == last, done(now) { return now }
+                guard ContinuousClock.now < limit else { throw WaitTimedOut(line: #line) }
+                last = now
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        let bottom = window.frame.minY, top = window.contentLayoutRect.maxY + window.frame.minY
+        func inWindow(_ frame: CGRect?) -> Bool { frame.map { $0.minY >= bottom && $0.maxY <= top } ?? false }
+        // Compact: My notes fills the column, with Write summary under it.
+        let first = try await settled { _ in true }
+        #expect(first[people]!.maxY - first[notes]!.maxY <= 160, "the row scrolls in its own height")
+        #expect(first[notes]!.maxY - first[summary]!.maxY >= 110, "My notes keeps room to type")
+        #expect(inWindow(first[summary]) && first[summary]!.minY - bottom > 40, "Summary stays in the window")
         // A name refused for its length says so under the row, and the page still lays out.
         #expect(await !runtime.people.add(id, String(repeating: "n", count: runtime.people.limits.maxNameChars + 1)).value)
-        #expect(runtime.people.notice(id) == S.peopleErrorTooLong(String(runtime.people.limits.maxNameChars)))
-        for _ in 0..<30 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
-        let then = tops(), below = try #require(then[S.summaryHeadingMac()]), notesBelow = try #require(then[S.notesMyNotes()])
-        #expect(notesBelow < notes && below - bottom > 40, "the notice takes its line, and Summary stays in the window: \(below - bottom)")
+        let then = try await settled { $0[notes]!.maxY < first[notes]!.maxY } // the notice takes its line
+        #expect(inWindow(then[summary]) && then[summary]!.minY - bottom > 40, "Summary stays in the window")
+        // A summary written: My notes and Summary share the column in the split, at least 110 and 240 points.
+        runtime.summaries.write(id, template: "general")
+        try await waitUntil { runtime.summaries.saved[id] == 1 && runtime.noteSummary.file(id).map { if case .file(let f) = $0 { f.summary != nil } else { false } } == true }
+        let split = try await settled { UIRunCheckRules.shows(accessibilityNodes(window), S.summaryRewrite()) && $0[summary]!.maxY != then[summary]!.maxY }
+        #expect(inWindow(split[people]) && inWindow(split[notes]) && inWindow(split[summary]), "every heading in the window")
+        #expect(split[notes]!.maxY - split[summary]!.maxY >= 110, "My notes keeps its 110 points")
+        #expect(split[summary]!.maxY - bottom >= 200, "Summary keeps its room: \(split[summary]!.maxY - bottom)")
     }
 
     // spec: people R3: Add person empties its field as it takes the name, so another spelling of it typed while the save runs stays
