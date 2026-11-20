@@ -246,8 +246,8 @@ final class PeopleHold: Sendable {
 /// In the focus tests' serialized suite, one window at a time.
 extension FocusedPageTests {
     // spec: people R3 summary R16: as many long names as a call holds wrap and scroll in their own row, so the note page stays
-    // laid out in a 1100 by 700 window: My notes keeps its room with Summary under it, also once a notice shows under the row,
-    // and once a summary gives My notes and Summary the split with their 110 and 240 points, both stay in the window
+    // laid out in a 1100 by 700 window: My notes' editor and Summary lie whole in it, also once a notice shows under the row, and
+    // once a summary gives My notes and Summary the split, both panes, at their 110 and 240 points
     @Test(.timeLimit(.minutes(1))) func thirtyLongNamesScrollInTheirOwnRow() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir), id = try await readySummaryNote(runtime, myNotes: "Plan the launch")
@@ -292,11 +292,29 @@ extension FocusedPageTests {
         }
         let bottom = window.frame.minY, top = window.contentLayoutRect.maxY + window.frame.minY
         func inWindow(_ frame: CGRect?) -> Bool { frame.map { $0.minY >= bottom && $0.maxY <= top } ?? false }
+        // The panes' own rectangles: My notes' scroll area, the scroll area of the summary's answers, and the line under Write
+        // summary, read in one walk of the window's tree.
+        func panes() -> (notes: CGRect?, answers: CGRect?, line: CGRect?) {
+            var stack: [(depth: Int, frame: CGRect?)] = [], found: (notes: CGRect?, answers: CGRect?, line: CGRect?) = (nil, nil, nil)
+            func frame(_ object: NSObject) -> CGRect? { (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue }
+            _ = accessibilityNodes(window, stop: { node, object in
+                while let last = stack.last, last.depth >= node.depth { stack.removeLast() }
+                if node.role == "AXScrollArea" { stack.append((node.depth, frame(object))) }
+                if node.role == "AXTextArea", node.label == notes, found.notes == nil { found.notes = stack.last?.frame }
+                if node.identifier == "external.summary-text", found.answers == nil { found.answers = stack.last?.frame }
+                if node.role == "AXStaticText", node.label == S.summaryStaysMac() || node.value == S.summaryStaysMac() { found.line = frame(object) }
+                return false
+            })
+            return found
+        }
         // Compact: My notes fills the column, with Write summary under it.
         let first = try await settled { _ in true }
         #expect(first[people]!.maxY - first[notes]!.maxY <= 160, "the row scrolls in its own height")
         #expect(first[notes]!.maxY - first[summary]!.maxY >= 110, "My notes keeps room to type")
         #expect(inWindow(first[summary]) && first[summary]!.minY - bottom > 40, "Summary stays in the window")
+        let compact = panes()
+        #expect(inWindow(compact.notes) && (compact.notes?.height ?? 0) >= 60, "My notes' editor whole in the window: \(String(describing: compact.notes))")
+        #expect(inWindow(compact.line), "Summary's line whole in the window: \(String(describing: compact.line))")
         // A name refused for its length says so under the row, and the page still lays out.
         #expect(await !runtime.people.add(id, String(repeating: "n", count: runtime.people.limits.maxNameChars + 1)).value)
         let then = try await settled { $0[notes]!.maxY < first[notes]!.maxY } // the notice takes its line
@@ -308,6 +326,13 @@ extension FocusedPageTests {
         #expect(inWindow(split[people]) && inWindow(split[notes]) && inWindow(split[summary]), "every heading in the window")
         #expect(split[notes]!.maxY - split[summary]!.maxY >= 110, "My notes keeps its 110 points")
         #expect(split[summary]!.maxY - bottom >= 200, "Summary keeps its room: \(split[summary]!.maxY - bottom)")
+        let shared = panes()
+        // Each pane at its minimum or more: My notes from its heading to its editor's bottom padding of 10, and Summary from its
+        // top padding of 10 to the bottom of its answers.
+        #expect(inWindow(shared.notes) && split[notes]!.maxY - ((shared.notes?.minY ?? .infinity) - 10) >= 100,
+                "My notes' pane whole in the window, at its 110 points: \(String(describing: shared.notes)) under \(split[notes]!)")
+        #expect(inWindow(shared.answers) && split[summary]!.maxY + 10 - (shared.answers?.minY ?? .infinity) >= 240,
+                "the answers' pane whole in the window, at its 240 points: \(String(describing: shared.answers)) under \(split[summary]!)")
     }
 
     // spec: people R3: Add person checks the name at the click against the people shown with the changes still queued, as
