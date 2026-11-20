@@ -354,7 +354,7 @@ extension FocusedPageTests {
         }
     }
 
-    // spec: summary R21: Open in mail app opens a `mailto:` draft with no recipient, the subject from its first line; a draft
+    // spec: summary R21: Open in mail app opens a `mailto:` draft, with no recipient for a call with none, the subject from its first line; a draft
     // too long for a mail link puts the whole text on the pasteboard and says so
     @Test(.timeLimit(.minutes(1))) func aMailDraftIsMailtoWithNoRecipient() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -368,6 +368,7 @@ extension FocusedPageTests {
         #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmailMac()))
         try await waitUntil { shows(window, S.summaryOpenMailMac()) }
         #expect(pressAccessibilityElement(window, label: S.summaryOpenMailMac()))
+        try await waitUntil { runtime.opened.count == 1 } // once the call's people are read
         let url = try #require(runtime.opened.last?.absoluteString)
         #expect(url.hasPrefix("mailto:?subject=Next%20steps&body=") && runtime.copied.isEmpty && !shows(window, S.summaryOpenMailLongMac()))
         long.value = true
@@ -790,5 +791,59 @@ extension FocusedPageTests {
         #expect(controls.allSatisfy { !$0.label.isEmpty }, "\(controls.filter { $0.label.isEmpty }.map(\.line))")
         let copies = nodes(window, role: "AXButton").map(\.label).filter { $0.hasPrefix(S.summaryCopy()) }
         #expect(copies.sorted() == [S.summaryCopyActionsMac(), S.summaryCopyEmailMac(), S.summaryCopySummaryMac()].sorted(), "each Copy says what it takes")
+    }
+
+    // spec: summary R21: the draft is addressed to the call's people who are addresses, as saved, and only to them
+    @Test(.timeLimit(.minutes(1))) func aDraftIsAddressedToThePeopleWhoAreAddresses() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir, model: writer()), id = try await readySummaryNote(runtime)
+        for name in ["Ana Ruiz", "ana@example.com", "bo@example.org"] { runtime.people.add(id, name) }
+        let window = try await page(runtime, id, height: 1600); defer { window.close() }
+        try await write(runtime, window, id)
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmailMac()))
+        try await waitUntil { shows(window, S.summaryOpenMailMac()) }
+        #expect(pressAccessibilityElement(window, label: S.summaryOpenMailMac()))
+        try await waitUntil { runtime.opened.count == 1 }
+        #expect(runtime.opened.last?.absoluteString.hasPrefix("mailto:ana%40example.com,bo%40example.org?subject=Next%20steps&body=") == true)
+    }
+
+    // spec: summary R21: the draft waits for the people still being saved, also when another note opens meanwhile: an address
+    // removed before the click is no recipient, the draft is the clicked note's, and a removal that failed opens nothing
+    @Test(.timeLimit(.minutes(1))) func aDraftWaitsForThePeopleStillSavingAlsoWhenAnotherNoteOpens() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let holding = Shared(false), held = Shared(0), failing = Shared(false)
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
+            if url.lastPathComponent == "meeting.json" {
+                if holding.value { held.value += 1; while holding.value { Thread.sleep(forTimeInterval: 0.005) } }
+                if failing.value { throw POSIXError(.EIO) }
+            }
+            try writeAtomic(data, to: url)
+        }, textModel: writer())
+        let id = try await readySummaryNote(runtime), other = try await readySummaryNote(runtime)
+        #expect(await runtime.people.add(id, "ana@example.com").value)
+        #expect(await runtime.people.add(id, "bo@example.org").value)
+        let window = try await page(runtime, id, height: 1600); defer { window.close() }
+        try await write(runtime, window, id)
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmailMac()))
+        try await waitUntil { shows(window, S.summaryOpenMailMac()) }
+        holding.value = true
+        runtime.people.remove(id, "ana@example.com")
+        try await waitUntil { held.value == 1 }
+        #expect(pressAccessibilityElement(window, label: S.summaryOpenMailMac()))
+        // Another note opens while the removal saves; the store, held, answers it once the removal is saved.
+        let opening = Task { await runtime.library.select(other) }, reading = Task { await runtime.people.open(other) }
+        try await waitUntil { runtime.people.noteID == other }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(runtime.opened.isEmpty, "the draft waits for the removal")
+        holding.value = false
+        try await waitUntil { runtime.opened.count == 1 }
+        await opening.value; await reading.value
+        #expect(runtime.opened.last?.absoluteString.hasPrefix("mailto:bo%40example.org?subject=Next%20steps&body=") == true)
+        // A removal that fails opens nothing, and the page says why.
+        failing.value = true
+        runtime.people.remove(id, "bo@example.org")
+        #expect(pressAccessibilityElement(window, label: S.summaryOpenMailMac()))
+        try await waitUntil { shows(window, S.peopleUnsavedMac()) }
+        #expect(runtime.opened.count == 1)
     }
 }
