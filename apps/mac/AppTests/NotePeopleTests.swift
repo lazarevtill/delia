@@ -222,3 +222,21 @@ final class PeopleHold: Sendable {
     people.add(one, "Ana")
     #expect(await people.settle(one) && saved(runtime, one) == .file(MeetingFile(attendees: ["Ana"])))
 }
+
+// spec: people R3 summary R16: a change that writes nothing, a blank name or one already there, leaves a failed save as it was:
+// the note stays unsaved, its notice stays, nothing is counted as saved, and a run that sends the call sends nothing
+@MainActor @Test(.timeLimit(.minutes(1))) func aChangeThatWritesNothingLeavesAFailedSave() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let failing = Shared(false), runtime = try peopleRuntime(dir, failing: failing), people = runtime.people, id = try await call(runtime)
+    await people.open(id)
+    #expect(await people.add(id, "bo@example.com").value && people.saved[id] == 1)
+    failing.value = true
+    #expect(await !people.remove(id, "bo@example.com").value)
+    #expect(await people.add(id, " \n").value, "a blank name adds nothing and empties the field")
+    #expect(await people.add(id, "BO@example.com").value, "one already there adds nothing and empties the field")
+    #expect(people.unsaved == [id] && people.notice(id) == S.noteChangeFailed() && people.saved[id] == 1)
+    #expect(await !people.settle(id))
+    runtime.summaries.write(id, template: "general")
+    await runtime.summaries.runs[id]?.value
+    #expect(runtime.summaries.problems[id] == .unsavedPeople)
+}

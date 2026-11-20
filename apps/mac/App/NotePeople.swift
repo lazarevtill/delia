@@ -23,8 +23,10 @@ import Observation
     /// Counts each save of a note's meeting file, so what reads its people reads them again.
     private(set) var saved: [String: Int] = [:]
     let limits: MeetingLimits
-    /// One change saved through the store (`NoteStore.changePeople`); tests hold it, so no thread waits for them.
-    @ObservationIgnored var save: @Sendable (_ id: String, _ limits: MeetingLimits, _ change: @escaping @Sendable (MeetingFile) throws -> MeetingFile?) async throws -> MeetingFile
+    /// One change saved through the store (`NoteStore.changePeople`), with whether it wrote; tests hold it, so no thread
+    /// waits for them.
+    @ObservationIgnored var save: @Sendable (_ id: String, _ limits: MeetingLimits, _ change: @escaping @Sendable (MeetingFile) throws -> MeetingFile?) async throws
+        -> (file: MeetingFile, wrote: Bool)
     private let store: NoteStore
     private let work: SettingsWork
     /// One chain of changes: each waits for the one before it.
@@ -64,8 +66,8 @@ import Observation
         }
     }
 
-    /// Add person: the name typed, trimmed, after the people as saved when its turn comes. True when it was saved or was
-    /// there already, so the field empties.
+    /// Add person: the name typed, trimmed, after the people as saved when its turn comes. True when it was saved, or was
+    /// blank or there already, so the field empties.
     @discardableResult func add(_ id: String, _ typed: String) -> Task<Bool, Never> {
         let limits = limits
         return change(id) { try $0.adding(typed, limits: limits) }
@@ -93,9 +95,10 @@ import Observation
             await previous?.value
             guard trashed[id, default: 0] == turn else { return false }
             do {
-                let after = try await save(id, limits, apply)
+                let (after, wrote) = try await save(id, limits, apply)
                 guard trashed[id, default: 0] == turn else { return false }
-                notices[id] = nil; unsaved.remove(id); saved[id, default: 0] += 1
+                // A change that wrote nothing, a blank name or one already there, leaves a failed save as it was.
+                if wrote { notices[id] = nil; unsaved.remove(id); saved[id, default: 0] += 1 }
                 if noteID == id { read = .file(after) }
                 return true
             } catch {

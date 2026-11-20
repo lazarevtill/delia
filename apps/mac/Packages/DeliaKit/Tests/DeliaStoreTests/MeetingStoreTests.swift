@@ -101,7 +101,8 @@ private func listing(_ file: URL) throws -> [String] {
     #expect(writes.withLock { $0 } == [file, file, file])
     #expect(try listing(file).allSatisfy { !$0.hasSuffix(".tmp") })
     let before = try Data(contentsOf: file)
-    #expect(try await store.changePeople("1", limits: limits) { try $0.adding("ana ruiz", limits: limits) }.attendees.count == 3)
+    let same = try await store.changePeople("1", limits: limits) { try $0.adding("ana ruiz", limits: limits) }
+    #expect(same.file.attendees.count == 3 && !same.wrote, "a name already there writes nothing, and says so")
     await #expect(throws: MeetingStoreError.invalid) { try await store.changePeople("1", limits: limits) { _ in MeetingFile(attendees: [" x"]) } }
     let after = try Data(contentsOf: file)
     #expect(writes.withLock { $0.count } == 3 && after == before)
@@ -120,14 +121,15 @@ private func listing(_ file: URL) throws -> [String] {
     #expect(both == .file(MeetingFile(attendees: ["Ana", "Bo"])) || both == .file(MeetingFile(attendees: ["Bo", "Ana"])))
     let taken = try await store.takeEvent("1", event: EventPeople(id: "e", startMs: 1, endMs: 2, attendees: ["Cy"], agenda: "Plan"), limits: limits)
     #expect(taken.attendees.count == 2 && taken.agenda == "Plan" && taken.event == MeetingEvent(id: "e", startMs: 1, endMs: 2))
-    #expect(try await store.changePeople("1", limits: limits) { $0.removing("Ana") }.agenda == "Plan")
+    #expect(try await store.changePeople("1", limits: limits) { $0.removing("Ana") }.file.agenda == "Plan")
 }
 
 // spec: people R3: a draft takes people, and a note that is not there takes none
 @Test func aDraftTakesPeople() async throws {
     let (store, file, done) = try await store(draft: true); defer { done() }
     #expect(try await store.load("1").header.isDraft)
-    #expect(try await store.changePeople("1", limits: limits) { try $0.adding("Ana", limits: limits) }.attendees == ["Ana"])
+    let added = try await store.changePeople("1", limits: limits) { try $0.adding("Ana", limits: limits) }
+    #expect(added.file.attendees == ["Ana"] && added.wrote)
     #expect(MeetingFile.parse(try Data(contentsOf: file), limits: limits)?.attendees == ["Ana"])
     await #expect(throws: (any Error).self) { try await store.changePeople("2", limits: limits) { try $0.adding("Ana", limits: limits) } }
     #expect(!FileManager.default.fileExists(atPath: try store.folder("2").path))

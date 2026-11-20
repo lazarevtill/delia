@@ -653,19 +653,21 @@ extension NoteStore {
         return .file(MeetingFile())
     }
     /// R1, R3: `change` applied to the file as saved now, in the same turn of the actor as the write, of a note in any
-    /// status, a draft too; the file is written whole and returned. A change that gives nil writes nothing; `newer` for a
-    /// file a newer version wrote and `invalid` for one R1 would refuse, and the earlier file stays.
-    public func changePeople(_ id: String, limits: MeetingLimits, _ change: @Sendable (MeetingFile) throws -> MeetingFile?) throws -> MeetingFile {
+    /// status, a draft too; the file is written whole and returned, with whether it was written. A change that gives nil
+    /// writes nothing and returns the file as saved; `newer` for a file a newer version wrote and `invalid` for one R1 would
+    /// refuse, and the earlier file stays.
+    public func changePeople(_ id: String, limits: MeetingLimits, _ change: @Sendable (MeetingFile) throws -> MeetingFile?) throws
+        -> (file: MeetingFile, wrote: Bool) {
         _ = try load(id)
         guard case .file(let before) = try meeting(id, limits: limits) else { throw MeetingStoreError.newer }
-        guard let after = try change(before) else { return before }
+        guard let after = try change(before) else { return (before, false) }
         guard let data = after.encoded(limits) else { throw MeetingStoreError.invalid }
         try atomicWrite(data, folder(id).appending(path: "meeting.json"))
-        return after
+        return (after, true)
     }
     /// R4: the event a recording took, brought to the note's meeting file.
     public func takeEvent(_ id: String, event: EventPeople, limits: MeetingLimits) throws -> MeetingFile {
-        try changePeople(id, limits: limits) { $0.taking(event, limits: limits) }
+        try changePeople(id, limits: limits) { $0.taking(event, limits: limits) }.file
     }
     /// People R2, search R2: the note's meeting file, off the actor, changing nothing: a broken or newer file is
     /// `unreadable` and stays as it is; only `meeting` sets a file aside.
