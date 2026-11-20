@@ -317,12 +317,16 @@ extension FocusedPageTests {
                 try await Task.sleep(for: .milliseconds(20))
             }
         }
-        let bottom = window.frame.minY, top = window.contentLayoutRect.maxY + window.frame.minY
-        func inWindow(_ frame: CGRect?) -> Bool { frame.map { $0.minY >= bottom && $0.maxY <= top } ?? false }
-        // The panes' own rectangles: My notes' scroll area, the scroll area of the summary's answers, and the line under Write
-        // summary, read in one walk of the window's tree.
-        func panes() -> (notes: CGRect?, answers: CGRect?, line: CGRect?) {
-            var stack: [(depth: Int, frame: CGRect?)] = [], found: (notes: CGRect?, answers: CGRect?, line: CGRect?) = (nil, nil, nil)
+        // The window's content rectangle in screen coordinates, as the accessibility frames are: a rectangle lies whole in
+        // the window when all four of its edges are inside it.
+        let content = window.convertToScreen(window.contentLayoutRect), bottom = content.minY
+        func inWindow(_ frame: CGRect?) -> Bool { frame.map { content.contains($0) } ?? false }
+        // The panes' own rectangles: My notes' scroll area, the scroll area of the summary's answers, the line under Write
+        // summary, and Summary's controls (the template, Write summary or Write again), read in one walk of the window's tree.
+        let controls: Set = [S.summaryTemplate(), S.summaryWriteMac(), S.summaryRewrite()]
+        func panes() -> (notes: CGRect?, answers: CGRect?, line: CGRect?, controls: [String: CGRect]) {
+            var stack: [(depth: Int, frame: CGRect?)] = []
+            var found: (notes: CGRect?, answers: CGRect?, line: CGRect?, controls: [String: CGRect]) = (nil, nil, nil, [:])
             func frame(_ object: NSObject) -> CGRect? { (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue }
             _ = accessibilityNodes(window, stop: { node, object in
                 while let last = stack.last, last.depth >= node.depth { stack.removeLast() }
@@ -330,6 +334,7 @@ extension FocusedPageTests {
                 if node.role == "AXTextArea", node.label == notes, found.notes == nil { found.notes = stack.last?.frame }
                 if node.identifier == "external.summary-text", found.answers == nil { found.answers = stack.last?.frame }
                 if node.role == "AXStaticText", node.label == S.summaryStaysMac() || node.value == S.summaryStaysMac() { found.line = frame(object) }
+                if ["AXButton", "AXPopUpButton"].contains(node.role), controls.contains(node.label) { found.controls[node.label] = frame(object) }
                 return false
             })
             return found
@@ -342,6 +347,9 @@ extension FocusedPageTests {
         let compact = panes()
         #expect(inWindow(compact.notes) && (compact.notes?.height ?? 0) >= 60, "My notes' editor whole in the window: \(String(describing: compact.notes))")
         #expect(inWindow(compact.line), "Summary's line whole in the window: \(String(describing: compact.line))")
+        for label in [S.summaryTemplate(), S.summaryWriteMac()] {
+            #expect(inWindow(compact.controls[label]), "\(label) whole in the window: \(String(describing: compact.controls[label]))")
+        }
         // A name refused for its length says so under the row, and the page still lays out.
         #expect(await !runtime.people.add(id, String(repeating: "n", count: runtime.people.limits.maxNameChars + 1)).value)
         let then = try await settled { $0[notes]!.maxY < first[notes]!.maxY } // the notice takes its line
@@ -360,6 +368,9 @@ extension FocusedPageTests {
                 "My notes' pane whole in the window, at its 110 points: \(String(describing: shared.notes)) under \(split[notes]!)")
         #expect(inWindow(shared.answers) && split[summary]!.maxY + 10 - (shared.answers?.minY ?? .infinity) >= 240,
                 "the answers' pane whole in the window, at its 240 points: \(String(describing: shared.answers)) under \(split[summary]!)")
+        for label in [S.summaryTemplate(), S.summaryRewrite()] {
+            #expect(inWindow(shared.controls[label]), "\(label) whole in the window: \(String(describing: shared.controls[label]))")
+        }
     }
 
     // spec: people R3: Add person checks the name at the click against the people shown with the changes still queued, as
