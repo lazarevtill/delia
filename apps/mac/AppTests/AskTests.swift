@@ -519,6 +519,21 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(plan.ids == [id] && plan.user.hasSuffix("Summary:\nShip Friday.") && !plan.user.contains("Transcript:"))
     }
 
+    // spec: ask R6: the line under a question about one call says what goes: its notes, summary and transcript, or, when only
+    // its summary fits, its notes and summary without its transcript
+    @MainActor @Test(.timeLimit(.minutes(1))) func theOneCallLineSaysWhenOnlyTheSummaryGoes() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime)
+        #expect(await runtime.engines.save("custom", base: "https://ai.example.com/v1", model: "llama3"))
+        #expect(await runtime.engines.choose("custom"))
+        let long = try await call(runtime, "Planning", at: 1000, lines: longLines(400), summary: "Ship Friday.")
+        let short = try await call(runtime, "Retro", at: 2000, summary: "Went well.")
+        let cut = await ask.plan(.call(long), question: "Who?"), whole = await ask.plan(.call(short), question: "Who?")
+        #expect(cut.ids == [long] && !cut.user.contains("Transcript:") && whole.user.contains("Transcript:"))
+        #expect(askLine(cut, scope: .call(long)) == [S.askCallSendsSummaryMac("ai.example.com")])
+        #expect(askLine(whole, scope: .call(short)) == [S.askCallSends("ai.example.com")])
+    }
+
     // spec: ask R6: a click first waits for the My notes typed and the people changes still saving, and sends them
     @MainActor @Test(.timeLimit(.minutes(1))) func aQuestionAboutOneCallWaitsForMyNotesAndThePeopleStillSaving() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

@@ -28,6 +28,21 @@ struct AskPlanKey: Equatable {
     }
 }
 
+/// R3, R6: the line under the field, before any click: where the question goes and what goes with it, and how many calls stay
+/// out; for one call that goes by its summary alone, that its transcript stays out.
+func askLine(_ plan: AskPlan, scope: AskScope) -> [String] {
+    let count = String(plan.ids.count)
+    let sends = switch (scope, plan.target) {
+    case (.calls, .onThisMac): S.askStaysMac(count)
+    case (.calls, .thisMacServer): S.askSendsThisMacMac(count)
+    case (.calls, .named(let name)): S.askSends(count, name)
+    case (.call, .onThisMac): S.askCallStaysMac()
+    case (.call, .thisMacServer): S.askCallSendsThisMacMac()
+    case (.call, .named(let name)): plan.withoutTranscript ? S.askCallSendsSummaryMac(name) : S.askCallSends(name)
+    }
+    return plan.left > 0 ? [sends, S.askLeftMac(String(plan.left))] : [sends]
+}
+
 struct AskView: View {
     let runtime: AppRuntime
     let scope: AskScope
@@ -96,19 +111,8 @@ struct AskView: View {
                 .font(.caption).foregroundStyle(.secondary)
             }
         } else {
-            let count = String(plan.ids.count)
-            Group {
-                switch (scope, plan.target) {
-                case (.calls, .onThisMac): Text(S.askStaysMac(count))
-                case (.calls, .thisMacServer): Text(S.askSendsThisMacMac(count))
-                case (.calls, .named(let name)): Text(S.askSends(count, name))
-                case (.call, .onThisMac): Text(S.askCallStaysMac())
-                case (.call, .thisMacServer): Text(S.askCallSendsThisMacMac())
-                case (.call, .named(let name)): Text(S.askCallSends(name))
-                }
-                if plan.left > 0 { Text(S.askLeftMac(String(plan.left))) }
-            }
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ForEach(askLine(plan, scope: scope), id: \.self) { Text($0) }
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 

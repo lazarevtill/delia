@@ -3354,6 +3354,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func askCallSendsSummaryMac(_ a0: String) -> String {
+        let en = "Sends your question to {0} with this call's notes and summary, without its transcript."
+        let ru = "Отправит ваш вопрос на {0} с заметками и итогами этого звонка, без расшифровки."
+        let es = "Envía tu pregunta a {0} con las notas y el resumen de esta llamada, sin la transcripción."
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func askCallNoneMac() -> String {
         let en = "This call has nothing to ask about yet."
         let ru = "В этом звонке пока не о чем спросить."

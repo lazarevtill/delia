@@ -5422,6 +5422,14 @@
         "mac"
       ]
     },
+    "ask.call-sends-summary-mac": {
+      "en": "Sends your question to {0} with this call's notes and summary, without its transcript.",
+      "ru": "Отправит ваш вопрос на {0} с заметками и итогами этого звонка, без расшифровки.",
+      "es": "Envía tu pregunta a {0} con las notas y el resumen de esta llamada, sin la transcripción.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "ask.call-none-mac": {
       "en": "This call has nothing to ask about yet.",
       "ru": "В этом звонке пока не о чем спросить.",

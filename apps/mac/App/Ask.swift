@@ -35,9 +35,11 @@ struct AskEngine: Equatable {
 }
 
 /// R3: what a click would send, named before it: the calls by id and title, how many stay out, the request's user text and
-/// where it goes, and the engine it was read for; or why nothing can go.
+/// where it goes, and the engine it was read for; or why nothing can go. R6: `withoutTranscript` when one call goes by its
+/// summary alone, as its transcript does not fit with it.
 struct AskPlan: Equatable {
     var ids: [String], titles: [String], left: Int, user: String, target: AskTarget, blocked: AskBlock?, engine: AskEngine?
+    var withoutTranscript = false
 }
 
 /// An answer, with its rows read once off the main actor, and the titles of the calls it was asked with.
@@ -188,7 +190,11 @@ enum AskProblem: Equatable {
             guard call.hasSomething else { return blocked(.none) }
             guard let asked = askOne(labels: config.labels, question: typed, call: call, maxChars: maxChars), asked.taken == 1
             else { return blocked(.callTooLong(title: call.title)) }
-            return (AskPlan(ids: [id], titles: [call.title], left: 0, user: asked.user, target: target, blocked: nil, engine: engine), snapshot)
+            // As `askOne` tries it first: the call with its summary and its transcript.
+            var whole = AskBuilding(labels: config.labels, question: typed, maxChars: maxChars, whole: true)
+            let full = whole?.offer(call) == .carried
+            return (AskPlan(ids: [id], titles: [call.title], left: 0, user: asked.user, target: target, blocked: nil, engine: engine,
+                            withoutTranscript: !full && !call.lines.isEmpty), snapshot)
         }
         let ids = library.callIDs
         var carried: [String] = [], titles: [String] = [], passed = 0, newestPassed: String?, stopped: (at: Int, title: String)?
