@@ -39,12 +39,14 @@ final class EventKitSource: CalendarSource {
     /// permission has gone.
     func events(fromMs: Int64, toMs: Int64) async throws -> [RawEvent] {
         try await Task.detached(priority: .utility) { [self] in
+            // Taken before the status is read, so a revocation `permission()` sees after this check stays for the next read.
+            let fresh = lapsed.exchange(false, ordering: .relaxed)
             guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
                 lapsed.store(true, ordering: .relaxed); reader.withLock { $0 = nil }
                 throw NoStore()
             }
             let current = reader.withLock { kept -> Reader in
-                if lapsed.exchange(false, ordering: .relaxed) || kept == nil { kept = Reader() }
+                if fresh || kept == nil { kept = Reader() }
                 return kept! // made just above when there was none
             }
             let predicate = current.store.predicateForEvents(withStart: Date(timeIntervalSince1970: Double(fromMs) / 1000),
