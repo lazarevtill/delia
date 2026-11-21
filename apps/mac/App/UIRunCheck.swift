@@ -25,7 +25,7 @@ struct UICheckConfig: Decodable {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
                     settings: @escaping @MainActor (OpenSettingsAction) -> Void) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries ai-apps rename trash highlight people summary ask ask-call search\n" }) {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries ai-apps rename trash highlight people summary ask ask-call search calendar\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
             catch {
@@ -106,6 +106,7 @@ struct UICheckConfig: Decodable {
         try await summary(count: count)
         try await ask(count: count)
         try await search()
+        try await calendar(count: count)
         try menu()
         if !unplain.isEmpty {
             UIRunCheckRules.writeDiagnostic(Data((unplain.sorted().joined(separator: "\n") + "\n").utf8), to: report.appending(path: "plain.txt"))
@@ -934,6 +935,108 @@ struct UICheckConfig: Decodable {
         runtime.search.filterShown = false
         runtime.search.clear()
         try await until("search-person-clear") { runtime.search.matches == nil && UIRunCheckRules.shows(nodes(), other) }
+    }
+
+    // MARK: The calendar
+
+    /// Home's meetings and Settings › Calendar over the stand-in calendar (calendar R9 to R11), with no real event and no
+    /// sound: macOS's dialog, which the stand-in answers at once, then four meetings by the real clock: one under way with a
+    /// link and two people and one later today, which Home lists with Now and Video call on the first and each its Record,
+    /// held while the feed shows a recording, and one all-day and one of another person's, which it never shows. Record is
+    /// never pressed: this launch keeps the real recording controller. A note's People show the meeting's people once
+    /// `NotePeople.take` brings it, and its file holds the event. Settings shows the allowed line, then, refused, its one line
+    /// and Open System Settings, whose press reaches the link seam a check launch holds, which opens nothing.
+    private func calendar(count: Int) async throws {
+        step = "calendar"
+        guard let fake = runtime.calendar.source as? FakeCalendarSource else { throw UICheckFailure.step("calendar-fake") }
+        let now = nowMs(), dayEnd = localDayEnd(now), later = now + min(3_600_000, (dayEnd - now) / 2)
+        let me = RawAttendee(name: "Me", address: "mailto:me@example.com", isUser: true, isRoom: false, declined: false)
+        func person(_ name: String) -> RawAttendee {
+            RawAttendee(name: name, address: "mailto:\(name.lowercased().replacingOccurrences(of: " ", with: "."))@example.com", isUser: false, isRoom: false, declined: false)
+        }
+        func meeting(_ id: String, _ title: String, _ start: Int64, _ end: Int64, url: String? = nil, allDay: Bool = false,
+                     organizer: RawAttendee? = nil, attendees: [RawAttendee] = []) -> RawEvent {
+            RawEvent(identifier: id, title: title, startMs: start, endMs: end, allDay: allDay, cancelled: false, url: url, location: nil, notes: nil,
+                     organizer: organizer, attendees: attendees)
+        }
+        let (sync, plan) = ("Synthetic sync", "Synthetic planning")
+        fake.set(events: [meeting("sync", sync, now - 600_000, now + 1_200_000, url: "https://meet.google.com/abc-defg-hij",
+                                  attendees: [me, person("Marta Gil"), person("Leo Park")]),
+                          meeting("plan", plan, later, later + 60_000),
+                          meeting("holiday", "Synthetic holiday", now - 3_600_000, now + 3_600_000, allDay: true),
+                          meeting("theirs", "Synthetic one to one", now - 600_000, now + 1_200_000, organizer: person("Ana Ruiz"),
+                                  attendees: [person("Ana Ruiz"), person("Bob Lee")])])
+        await runtime.calendar.askNow() // macOS's dialog, which the stand-in answers at once
+        show()
+        runtime.library.selection = .page(.home)
+        guard let w = window() else { throw UICheckFailure.step("calendar-window") }
+        func texts() -> [String] { nodes().map { $0.label.isEmpty ? $0.value : $0.label } }
+        func enabled(_ label: String) -> Bool? {
+            var found: Bool?
+            _ = accessibilityNodes(w, stop: { node, object in
+                guard node.role == "AXButton", node.label == label else { return false }
+                found = object.value(forKey: "accessibilityEnabled") as? Bool; return true
+            })
+            return found
+        }
+        try await until("calendar-home") {
+            let shown = texts()
+            return [S.calendarMeetings(), sync, plan, "Marta Gil, Leo Park"].allSatisfy(shown.contains)
+                && shown.filter { $0 == S.calendarMeetingNow() }.count == 1 && shown.filter { $0 == S.calendarMeetingCall() }.count == 1
+        }
+        try require(!texts().contains("Synthetic holiday") && !texts().contains("Synthetic one to one"), "calendar-left-out")
+        try require(texts().firstIndex(of: sync)! < texts().firstIndex(of: plan)!, "calendar-order")
+        let records = [S.calendarMeetingRecord(sync), S.calendarMeetingRecord(plan)]
+        try await until("calendar-record") { records.allSatisfy { enabled($0) == true } }
+        // A recording as the feed shows it, with no capture: each Record is held.
+        guard var live = runtime.library.rows.first?.header else { throw UICheckFailure.step("calendar-live-note") }
+        live.status = .recording
+        runtime.feed.noteChanged(StoredNote(header: live), starts: true)
+        try await until("calendar-record-held") { records.allSatisfy { enabled($0) == false } }
+        runtime.feed.ended()
+        try await until("calendar-record-free") { records.allSatisfy { enabled($0) == true } }
+        try accessibilityTree(w).write(to: report.appending(path: "home-meetings-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "home-meetings.png"))
+        // The meeting a recording took, brought to a note of the check folder: its People show the meeting's people.
+        let id = String(count * 1000), taken = try runtime.calendar.events.first { $0.title == sync } ?? { throw UICheckFailure.step("calendar-event") }()
+        await runtime.people.take(id, event: taken).value
+        guard case .file(let file) = runtime.recording.store.readMeeting(id, limits: runtime.people.limits),
+              file.attendees == ["Marta Gil", "Leo Park"], file.event == MeetingEvent(id: taken.id, startMs: taken.startMs, endMs: taken.endMs) else {
+            throw UICheckFailure.step("calendar-meeting-file")
+        }
+        await runtime.library.select(id)
+        try await until("calendar-people") { let shown = texts(); return shown.contains("Marta Gil") && shown.contains("Leo Park") }
+        // Settings › Calendar: allowed, then refused while Delia stays as it is, with its one button.
+        runtime.library.selection = .page(.home)
+        try require(pressAccessibilityElement(w, label: S.pageSettings()), "calendar-settings-press")
+        let settings = try await settingsOpened()
+        func shows(_ text: String) -> Bool { UIRunCheckRules.shows(read(accessibilityNodes(settings)), text) }
+        try await until("calendar-settings") { shows(S.calendarHeading()) && shows(S.calendarAllowedMac()) }
+        fake.set(permission: .refused); fake.change()
+        try await until("calendar-refused") {
+            shows(S.calendarRefusedMac()) && !shows(S.calendarAllowedMac()) && !runtime.calendar.allowed && runtime.calendar.events.isEmpty
+        }
+        let buttons = read(accessibilityNodes(settings)).filter { $0.role == "AXButton" && $0.label == S.captureOpenSettings() }
+        try require(buttons.count == 1 && !runtime.calendar.armed, "calendar-refused-button")
+        var opened: [URL] = []
+        runtime.noteSummary.openLink = { opened.append($0) }
+        defer { runtime.noteSummary.openLink = { _ in } }
+        try require(pressAccessibilityElement(settings, label: S.captureOpenSettings()), "calendar-open-settings")
+        try await until("calendar-open-settings-seam") { opened.map(\.absoluteString) == [runtime.calendar.mac.settingsUrl] }
+        try require(runtime.noteSummary.holdsOutside, "calendar-opens-nothing")
+        try accessibilityTree(settings).write(to: report.appending(path: "settings-calendar-tree.txt"), atomically: true, encoding: .utf8)
+        // Settings opens scrolled to Troubleshooting, whose step failed earlier, so the image is the section itself, as Settings
+        // draws it, in a window of its own, off screen.
+        let section = NSWindow(contentRect: NSRect(x: -4000, y: 0, width: 480, height: 160), styleMask: [.titled], backing: .buffered, defer: false)
+        section.isReleasedWhenClosed = false
+        section.contentView = NSHostingView(rootView: Form { CalendarSection(runtime: runtime) }.formStyle(.grouped).frame(width: 480))
+        section.orderFrontRegardless()
+        await frame(section); await frame(section)
+        try windowImage(section).write(to: report.appending(path: "settings-calendar.png"))
+        section.close()
+        settings.performClose(nil)
+        try await until("calendar-settings-close") { settingsWindow() == nil }
+        try await until("calendar-home-none") { !UIRunCheckRules.shows(nodes(), S.calendarMeetings()) }
     }
 
     // MARK: The app's menu

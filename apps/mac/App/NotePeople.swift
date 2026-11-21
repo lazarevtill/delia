@@ -96,6 +96,28 @@ import Observation
     /// Remove: that name, compared exactly.
     @discardableResult func remove(_ id: String, _ name: String) -> Task<Bool, Never> { change(id) { $0.removing(name) } }
 
+    /// R4: the meeting a recording took, brought to note `id`'s meeting file after the changes asked for before it, through
+    /// `NoteStore.takeEvent`: its people and agenda only where the file has none, and its event; then counted in `saved`, so a
+    /// page showing the note shows what was saved. A file a newer version wrote stays as it is, and a failure leaves the
+    /// recording going and is only logged, by its code.
+    @discardableResult func take(_ id: String, event: CalendarEvent) -> Task<Void, Never> {
+        let previous = saving, store = store, limits = limits, turn = trashed[id, default: 0]
+        let brought = EventPeople(id: event.id, startMs: event.startMs, endMs: event.endMs, attendees: event.attendees, agenda: event.agenda)
+        let task = Task {
+            await previous?.value
+            guard trashed[id, default: 0] == turn else { return }
+            do {
+                let file = try await store.takeEvent(id, event: brought, limits: limits)
+                guard trashed[id, default: 0] == turn else { return }
+                saved[id, default: 0] += 1
+                if noteID == id { read = .file(file) }
+            } catch { appLog.error("meeting-take-failed \((error as NSError).code, privacy: .public)") }
+        }
+        saving = Task { await task.value }
+        work.run { await task.value } // Quit waits for it
+        return task
+    }
+
     /// Summary R16, webhook R4, summary R21: every change of note `id` queued so far is saved or refused; false when its
     /// last save failed, so nothing goes with people the user did not mean.
     func settle(_ id: String) async -> Bool {

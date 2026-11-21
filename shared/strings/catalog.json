@@ -3586,7 +3586,8 @@
       "ru": "Календарь",
       "es": "Calendario",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.detail": {
@@ -3698,7 +3699,8 @@
       "ru": "Встречи сегодня",
       "es": "Reuniones de hoy",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meetings-none": {
@@ -3706,7 +3708,8 @@
       "ru": "Сегодня встреч больше нет.",
       "es": "No hay más reuniones hoy.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meeting-time": {
@@ -3714,7 +3717,8 @@
       "ru": "{0}–{1}",
       "es": "{0}–{1}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meeting-now": {
@@ -3722,7 +3726,8 @@
       "ru": "Сейчас",
       "es": "Ahora",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meeting-call": {
@@ -3730,7 +3735,8 @@
       "ru": "Видеозвонок",
       "es": "Videollamada",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meeting-record": {
@@ -3738,7 +3744,8 @@
       "ru": "Записать «{0}»",
       "es": "Grabar {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.heads-up": {
@@ -3747,6 +3754,54 @@
       "es": "Empieza pronto · {0}",
       "platforms": [
         "windows"
+      ]
+    },
+    "calendar.usage-mac": {
+      "en": "Delia reads your calendar on this Mac to show today's meetings and name your notes.",
+      "ru": "Delia читает ваш календарь на этом Mac, чтобы показывать встречи на сегодня и называть заметки.",
+      "es": "Delia lee tu calendario en esta Mac para mostrar las reuniones de hoy y poner nombre a tus notas.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "calendar.allowed-mac": {
+      "en": "Delia shows today's meetings from the Calendar app on this Mac.",
+      "ru": "Delia показывает встречи на сегодня из приложения «Календарь» на этом Mac.",
+      "es": "Delia muestra las reuniones de hoy de la app Calendario de esta Mac.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "calendar.not-asked-mac": {
+      "en": "Delia can show today's meetings from the Calendar app.",
+      "ru": "Delia может показывать встречи на сегодня из приложения «Календарь».",
+      "es": "Delia puede mostrar las reuniones de hoy de la app Calendario.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "calendar.show-mac": {
+      "en": "Show my meetings",
+      "ru": "Показывать мои встречи",
+      "es": "Mostrar mis reuniones",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "calendar.refused-mac": {
+      "en": "Delia can't see your calendar; to show your meetings, allow Full Access for Delia in System Settings › Privacy & Security › Calendars.",
+      "ru": "Delia не видит ваш календарь; чтобы показывать встречи, разрешите Delia полный доступ в Системных настройках › Конфиденциальность и безопасность › Календари.",
+      "es": "Delia no puede ver tu calendario; para mostrar tus reuniones, dale a Delia acceso total en Configuración del Sistema › Privacidad y seguridad › Calendarios.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "calendar.restricted-mac": {
+      "en": "This Mac's settings don't let Delia read your calendar.",
+      "ru": "Настройки этого Mac не позволяют Delia читать ваш календарь.",
+      "es": "La configuración de esta Mac no permite que Delia lea tu calendario.",
+      "platforms": [
+        "mac"
       ]
     },
     "brief.button": {

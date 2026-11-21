@@ -35,6 +35,14 @@ import os
     private var attached: NoteHeader?
     /// The title Record gives the note; undoing the start takes back only that one, never a name the user typed (note R18).
     private var recordingTitle = ""
+    /// The calendar meeting a Record takes (calendar R10): the one it names while it is among the last read's, else the one
+    /// under way or about to start; nil with no calendar. Asked in the click's own turn, so a read landing later changes nothing.
+    var takeEvent: @MainActor (_ named: String?, _ nowMs: Int64) -> CalendarEvent? = { _, _ in nil }
+    /// Fills note `note`'s meeting file with the meeting its recording took (people R4).
+    var tookEvent: @MainActor (_ note: String, _ event: CalendarEvent) -> Void = { _, _ in }
+    /// The meeting the current Record took, with its generation, and whether its note's meeting file was filled: once for each
+    /// recording, at the first sound received or when its capture is kept, never by a start that is undone (people R4).
+    private var taken: (token: String, event: CalendarEvent, committed: Bool)?
     /// Every durable change to the recording's note, so no view lists the folder to learn of it. The controller never
     /// removes a note: a start that fails leaves a draft (note R16).
     var noteChanged: (StoredNote) -> Void = { _ in }
@@ -103,6 +111,8 @@ import os
     var pauseSession: @Sendable (CaptureSession, UInt64) async throws -> Void = { try await $0.pause(at: $1) }
     var resumeSession: @Sendable (CaptureSession) async throws -> Bool = { try await $0.resume() }
     var snapshotSession: @Sendable (CaptureSession) async throws -> [SourceSnapshot] = { try await $0.snapshot() }
+    /// The devices' start, which tests hold to click Stop while it runs.
+    var startSession: @Sendable (CaptureSession) async -> Bool = { await $0.start() }
     init(store: NoteStore, config: CaptureConfig, name: String) {
         self.store = store; self.config = config; self.name = name
         retentionLimits = { [budget = config.audioRetentionBytes] in (budget, nil) }
@@ -133,20 +143,23 @@ import os
         } catch { log.error("retention-failed") }
     }
     /// `draft` is the open draft note Record attaches to (note R16); nil makes a new note, titled after `meeting` when
-    /// detection starts it (detection R5).
-    func record(into draft: String? = nil, meeting: String? = nil) {
+    /// detection starts it (detection R5). `event` is the calendar meeting a Record of a meeting names (calendar R10); the
+    /// meeting taken names the note in place of the app or the time.
+    func record(into draft: String? = nil, meeting: String? = nil, event: String? = nil) {
         guard state == .idle else { return }
         let clock = CaptureClock(), startMs = nowMs(), token = UUID().uuidString
         generation = token; sequence = 0; note = nil; snapshots = []; attached = nil; pendingPauses = []
         state = .starting; notice = nil; stopTick = nil; explicitlyPaused = false
+        let chosen = takeEvent(event, startMs)
+        taken = chosen.map { (token, $0, false) }
         willStart?()
         transcription?.captureRequested()
-        Task { await begin(clock: clock, startMs: startMs, token: token, draft: draft, meeting: meeting) }
+        Task { await begin(clock: clock, startMs: startMs, token: token, draft: draft, meeting: meeting, event: chosen) }
     }
     private func current(_ token: String, id: String? = nil) -> Bool {
         generation == token && (id == nil || note?.header.id == id)
     }
-    private func begin(clock: CaptureClock, startMs: Int64, token: String, draft: String?, meeting: String?) async {
+    private func begin(clock: CaptureClock, startMs: Int64, token: String, draft: String?, meeting: String?, event: CalendarEvent?) async {
         defer { didFinishStarting?() }
         do {
             for capture in incompleteSessions {
@@ -158,16 +171,26 @@ import os
             formatter.dateFormat = "yyyy-MM-dd HH:mm"
             let local = formatter.string(from: date)
             // "Zoom · 11-16 14:05": the meeting's app and the local start time without the year.
-            recordingTitle = meeting.map { S.notesTitleApp($0, String(local.dropFirst(5))) } ?? S.captureTitle(local)
+            let given = meeting.map { S.notesTitleApp($0, String(local.dropFirst(5))) } ?? S.captureTitle(local)
+            // The calendar meeting's title, cut to the Mac's limit; one the note's header still cannot hold gives way to `given`,
+            // so the call is recorded all the same (calendar R10).
+            recordingTitle = event?.title ?? given
+            func titled<Note>(_ save: () async throws -> Note) async throws -> Note {
+                do { return try await save() } catch NoteFileError.tooLarge where recordingTitle != given {
+                    recordingTitle = given
+                    return try await save()
+                }
+            }
             let saved: StoredNote
             if let draft {
                 let existing = try await store.load(draft)
                 guard current(token) else { return }
                 attached = existing.header
-                saved = try await store.attachCapture(draft, startMs: startMs, startLocal: local, title: recordingTitle, untitled: S.noteNew(),
-                                                      generation: token)
+                saved = try await titled {
+                    try await store.attachCapture(draft, startMs: startMs, startLocal: local, title: recordingTitle, untitled: S.noteNew(), generation: token)
+                }
             } else {
-                let created = try await store.create(startMs: startMs, title: recordingTitle, startLocal: local)
+                let created = try await titled { try await store.create(startMs: startMs, title: recordingTitle, startLocal: local) }
                 guard current(token) else { return }
                 saved = try await store.beginCapture(created.header.id, generation: token)
             }
@@ -191,7 +214,7 @@ import os
             if latest != permitted { await capture.setPermissions(latest, revision: nextRevision()) }
             // Not started yet: the device list is watched from the start, whose failure fails it as any listener's does.
             try await capture.setPreferredMicrophone(uid: preferredMicrophone(), revision: nextRevision())
-            let opened = await capture.start()
+            let opened = await startSession(capture)
             guard current(token, id: id), session === capture, state != .stopping else { return }
             guard opened else {
                 let result = try await stopCapture(capture, at: stopTick ?? mach_continuous_time())
@@ -200,6 +223,7 @@ import os
                 var undone = true
                 if result.sources.contains(where: \.info.received) {
                     noteChanged(try await store.update(id) { $0.header.status = .failed; $0.body.error = NoteFailure(code: "audio-unreadable") })
+                    commitMeeting(token, id)
                 } else { undone = await rollBack(id) }
                 let reason = await noSourceNotice(capture)
                 guard current(token, id: id), state != .stopping else { return }
@@ -229,6 +253,7 @@ import os
         guard current(value.generation, id: value.recordingID), state == .starting || state == .recording,
               value.sequence > sequence else { return }
         sequence = value.sequence
+        if value.sources.contains(where: \.info.received) { commitMeeting(value.generation, value.recordingID) }
         // The sources' saved infos rarely change after the first seconds: a status that changes none is not saved again.
         if value.sources.map(\.info) != note?.header.sources {
             do {
@@ -285,6 +310,7 @@ import os
                 note = nil; lastID = nil; session = nil; state = .idle
                 notice = undone ? reason : .rollbackFailed; return
             }
+            commitMeeting(token, id)
             let folder = try store.folder(id)
             let complete = result.isComplete && recorded.allSatisfy { (try? recordedSampleCount(folder.appending(path: $0.file))) == result.samples }
             let saved = try await store.update(id) { saved in
@@ -375,6 +401,13 @@ import os
             else { noteChanged(try await store.draftUnstarted(id, title: S.noteNew(), recordingTitle: recordingTitle)) }
             return true
         } catch { log.error("rollback-failed"); return false }
+    }
+    /// People R4: the meeting the recording of generation `token` took fills note `id`'s meeting file, once, when sound was
+    /// received; a start undone never calls it.
+    private func commitMeeting(_ token: String, _ id: String) {
+        guard generation == token, let take = taken, take.token == token, !take.committed else { return }
+        taken?.committed = true
+        tookEvent(id, take.event)
     }
     private func command(_ body: @escaping @MainActor () async -> Void) {
         let previous = commands

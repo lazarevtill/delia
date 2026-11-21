@@ -2290,6 +2290,97 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func calendarHeading() -> String {
+        let en = "Calendar"
+        let ru = "Календарь"
+        let es = "Calendario"
+        return pick(en, ru, es)
+    }
+
+    static func calendarMeetings() -> String {
+        let en = "Today's meetings"
+        let ru = "Встречи сегодня"
+        let es = "Reuniones de hoy"
+        return pick(en, ru, es)
+    }
+
+    static func calendarMeetingsNone() -> String {
+        let en = "No more meetings today."
+        let ru = "Сегодня встреч больше нет."
+        let es = "No hay más reuniones hoy."
+        return pick(en, ru, es)
+    }
+
+    static func calendarMeetingTime(_ a0: String, _ a1: String) -> String {
+        let en = "{0}–{1}"
+        let ru = "{0}–{1}"
+        let es = "{0}–{1}"
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
+    static func calendarMeetingNow() -> String {
+        let en = "Now"
+        let ru = "Сейчас"
+        let es = "Ahora"
+        return pick(en, ru, es)
+    }
+
+    static func calendarMeetingCall() -> String {
+        let en = "Video call"
+        let ru = "Видеозвонок"
+        let es = "Videollamada"
+        return pick(en, ru, es)
+    }
+
+    static func calendarMeetingRecord(_ a0: String) -> String {
+        let en = "Record {0}"
+        let ru = "Записать «{0}»"
+        let es = "Grabar {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func calendarUsageMac() -> String {
+        let en = "Delia reads your calendar on this Mac to show today's meetings and name your notes."
+        let ru = "Delia читает ваш календарь на этом Mac, чтобы показывать встречи на сегодня и называть заметки."
+        let es = "Delia lee tu calendario en esta Mac para mostrar las reuniones de hoy y poner nombre a tus notas."
+        return pick(en, ru, es)
+    }
+
+    static func calendarAllowedMac() -> String {
+        let en = "Delia shows today's meetings from the Calendar app on this Mac."
+        let ru = "Delia показывает встречи на сегодня из приложения «Календарь» на этом Mac."
+        let es = "Delia muestra las reuniones de hoy de la app Calendario de esta Mac."
+        return pick(en, ru, es)
+    }
+
+    static func calendarNotAskedMac() -> String {
+        let en = "Delia can show today's meetings from the Calendar app."
+        let ru = "Delia может показывать встречи на сегодня из приложения «Календарь»."
+        let es = "Delia puede mostrar las reuniones de hoy de la app Calendario."
+        return pick(en, ru, es)
+    }
+
+    static func calendarShowMac() -> String {
+        let en = "Show my meetings"
+        let ru = "Показывать мои встречи"
+        let es = "Mostrar mis reuniones"
+        return pick(en, ru, es)
+    }
+
+    static func calendarRefusedMac() -> String {
+        let en = "Delia can't see your calendar; to show your meetings, allow Full Access for Delia in System Settings › Privacy & Security › Calendars."
+        let ru = "Delia не видит ваш календарь; чтобы показывать встречи, разрешите Delia полный доступ в Системных настройках › Конфиденциальность и безопасность › Календари."
+        let es = "Delia no puede ver tu calendario; para mostrar tus reuniones, dale a Delia acceso total en Configuración del Sistema › Privacidad y seguridad › Calendarios."
+        return pick(en, ru, es)
+    }
+
+    static func calendarRestrictedMac() -> String {
+        let en = "This Mac's settings don't let Delia read your calendar."
+        let ru = "Настройки этого Mac не позволяют Delia читать ваш календарь."
+        let es = "La configuración de esta Mac no permite que Delia lea tu calendario."
+        return pick(en, ru, es)
+    }
+
     static func summaryErrorTemplate() -> String {
         let en = "That template is not there any more; choose another."
         let ru = "Этого шаблона больше нет; выберите другой."

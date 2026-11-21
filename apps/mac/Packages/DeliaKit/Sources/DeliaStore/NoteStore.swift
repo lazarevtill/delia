@@ -270,7 +270,7 @@ public actor NoteStore {
             guard note.header.status == .ready, note.header.recorded.isEmpty, note.header.endMs == nil,
                   note.body.lines.isEmpty, note.body.speakers.isEmpty else { throw NoteFileError.invalid }
             note.header.startMs = startMs; note.header.startLocal = startLocal
-            if note.header.title == untitled { note.header.title = title }
+            if let taken = CalendarRules.title(current: note.header.title, given: untitled, event: title) { note.header.title = taken }
             note.header.stopSamples = nil; note.header.status = .recording
             note.header.sources = CaptureSource.allCases.map(SourceInfo.init)
             note.header.captureGeneration = generation; note.header.captureSequence = 0

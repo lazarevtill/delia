@@ -3,8 +3,9 @@ import DeliaCore
 import SwiftUI
 
 /// Home (Mac design 6, 12): at most one problem card, the mascot, one big Record button with the shortcut and the
-/// microphone under it, one quiet line while Delia gets ready, the five newest notes, and once a call is ready Ask about your
-/// calls (ask R3). Never a step list.
+/// microphone under it, one quiet line while Delia gets ready, today's meetings while macOS allows the calendar (calendar
+/// R11), the five newest notes, and once a call is ready Ask about your calls (ask R3). Never a step list. Its first showing
+/// after setup, with nothing else in the way, asks macOS for the calendar, once (calendar R9).
 struct HomePage: View {
     let runtime: AppRuntime
     let library: NotesLibrary
@@ -13,6 +14,7 @@ struct HomePage: View {
             VStack(spacing: 0) {
                 ProblemCard(runtime: runtime).padding(.bottom, 8)
                 Recorder(runtime: runtime, library: library).padding(.top, 16)
+                MeetingsView(runtime: runtime)
                 RecentNotes(library: library, recording: runtime.feed.summary?.noteID).padding(.top, 40)
                 // Ask R3, Ruling 11: only once the library holds a ready call, so a new user's Home stays as it is.
                 if !library.callIDs.isEmpty { AskView(runtime: runtime, scope: .calls).padding(.top, 32) }
@@ -22,7 +24,22 @@ struct HomePage: View {
             .frame(maxWidth: .infinity)
         }
         .navigationTitle(S.appName())
+        // Read through observation, so a state of the calendar's moment changing while Home shows asks then; never a timer.
+        .onChange(of: calendarAskDue(runtime), initial: true) { Task { await runtime.calendar.askIfDue { calendarAskDue(runtime) } } }
     }
+}
+
+/// Whether Home may ask macOS for the calendar now (calendar R9): setup complete, Get started clicked, the microphone's and the
+/// call sound's dialogs answered, the window on screen on Home with no sheet on it, no program chooser of Settings › AI apps
+/// and no app-modal dialog, nothing recording or starting, and no check launch. Export, Import and a clip's save open as
+/// sheets on the window, or app-modal without one.
+@MainActor func calendarAskDue(_ runtime: AppRuntime) -> Bool {
+    let permissions = runtime.permissions, asking: [PermissionController.State] = [.pending, .checking]
+    return calendarAskDue(setupComplete: runtime.setup.isComplete, welcomed: runtime.appSettings.value.welcomed,
+                          audioAnswered: !asking.contains(permissions.microphone) && !asking.contains(permissions.system),
+                          homeShown: runtime.ui.windowOnScreen && (runtime.library.selection ?? .page(.home)) == .page(.home),
+                          idle: runtime.recording.state == .idle,
+                          checkLaunch: isCheckLaunch(ProcessInfo.processInfo.arguments), dialogOpen: runtime.ui.sheets > 0 || runtime.aiApps.choosing > 0 || NSApp?.modalWindow != nil)
 }
 
 /// The one problem that matters now, with its one button (setup R20, R21).
