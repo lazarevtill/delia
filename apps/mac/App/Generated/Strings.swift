@@ -2290,6 +2290,62 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func calendarHeading() -> String {
+        let en = "Calendar"
+        let ru = "Календарь"
+        let es = "Calendario"
+        return pick(en, ru, es)
+    }
+
+    static func calendarMeetings() -> String {
+        let en = "Today's meetings"
+        let ru = "Встречи сегодня"
+        let es = "Reuniones de hoy"
+        return pick(en, ru, es)
+    }
+
+    static func calendarMeetingsNone() -> String {
+        let en = "No more meetings today."
+        let ru = "Сегодня встреч больше нет."
+        let es = "No hay más reuniones hoy."
+        return pick(en, ru, es)
+    }
+
+    static func calendarMeetingTime(_ a0: String, _ a1: String) -> String {
+        let en = "{0}–{1}"
+        let ru = "{0}–{1}"
+        let es = "{0}–{1}"
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
+    static func calendarMeetingNow() -> String {
+        let en = "Now"
+        let ru = "Сейчас"
+        let es = "Ahora"
+        return pick(en, ru, es)
+    }
+
+    static func calendarMeetingCall() -> String {
+        let en = "Video call"
+        let ru = "Видеозвонок"
+        let es = "Videollamada"
+        return pick(en, ru, es)
+    }
+
+    static func calendarMeetingRecord(_ a0: String) -> String {
+        let en = "Record {0}"
+        let ru = "Записать «{0}»"
+        let es = "Grabar {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func calendarHeadsUp(_ a0: String) -> String {
+        let en = "Starting soon · {0}"
+        let ru = "Скоро начнётся · {0}"
+        let es = "Empieza pronto · {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func summaryErrorTemplate() -> String {
         let en = "That template is not there any more; choose another."
         let ru = "Этого шаблона больше нет; выберите другой."

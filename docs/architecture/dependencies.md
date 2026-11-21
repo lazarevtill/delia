@@ -70,12 +70,13 @@ The buffer/converter/WAV consumers in `apps/mac/Packages/DeliaKit/Sources/DeliaA
 
 ## Mac app system dependencies
 
-Apple's on-device model in `apps/mac/App` uses only the installed Apple SDK. No package, version pin or notice is needed.
+Apple's on-device model and macOS Calendar in `apps/mac/App` use only the installed Apple SDK. No package, version pin or notice is needed.
 
 | System dependency | Current consumer |
 |---|---|
 | FoundationModels | `SystemLanguageModel` in `apps/mac/App/AppleTextModel.swift`, the only app file that imports it: its availability, context size, languages and token counts, and one `LanguageModelSession` for each request, its answer streamed ([Mac](../platforms/mac.md#apples-on-device-model)). Never Apple's cloud model. |
 | NaturalLanguage | `NLLanguageRecognizer.languageHypotheses(withMaximum:)` in `apps/mac/App/AppleTextModel.swift`: the language of a request, before Apple's model is asked. |
+| EventKit | `EKEventStore` in `apps/mac/App/EventKitSource.swift`, the only app file that imports it, never compiled by the App tests' host: macOS's permission to the calendar, its one dialog (`requestFullAccessToEvents`), every calendar's events of a range, only read, and the calendar's change notification ([Calendar](../specs/calendar.md) R9). Needed because Delia reads the calendars the user already has in macOS Calendar, with no sign-in or network request of its own. Part of the macOS 26 SDK; checked 2026-11-21. |
 
 ## GigaAM reference environment
 

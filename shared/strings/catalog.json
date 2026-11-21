@@ -3586,7 +3586,8 @@
       "ru": "Календарь",
       "es": "Calendario",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.detail": {
@@ -3698,7 +3699,8 @@
       "ru": "Встречи сегодня",
       "es": "Reuniones de hoy",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meetings-none": {
@@ -3706,7 +3708,8 @@
       "ru": "Сегодня встреч больше нет.",
       "es": "No hay más reuniones hoy.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meeting-time": {
@@ -3714,7 +3717,8 @@
       "ru": "{0}–{1}",
       "es": "{0}–{1}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meeting-now": {
@@ -3722,7 +3726,8 @@
       "ru": "Сейчас",
       "es": "Ahora",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meeting-call": {
@@ -3730,7 +3735,8 @@
       "ru": "Видеозвонок",
       "es": "Videollamada",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meeting-record": {
@@ -3738,7 +3744,8 @@
       "ru": "Записать «{0}»",
       "es": "Grabar {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.heads-up": {
@@ -3746,7 +3753,8 @@
       "ru": "Скоро начнётся · {0}",
       "es": "Empieza pronto · {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.button": {

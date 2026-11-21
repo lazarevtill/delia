@@ -47,6 +47,10 @@ import SwiftUI
     let ask: AskRunner
     /// Settings › AI apps, held: it runs, opens, reveals and copies nothing, and finds no app.
     let aiApps: AiApps
+    /// The calendar over the stand-in source and notifications the test posts, on the real clock; a test starts it.
+    let calendar: CalendarWatch
+    let calendarNotices = FakeNotices()
+    var calendarSource: FakeCalendarSource { calendar.source as! FakeCalendarSource }
     /// The note page's summary file, which reads through the store unless a test holds `reader`; it opens no link and leaves
     /// the pasteboard alone, keeping what it was given for a test to read.
     private(set) lazy var noteSummary: NoteSummary = {
@@ -137,6 +141,10 @@ import SwiftUI
         let root = dir.root
         aiApps = AiApps(settings: appSettings, config: try json("config/mcp-mac.json"), work: work, launch: [], helperReads: { mcpServerOn(root: root) })
         aiApps.hold()
+        let calendarMac: CalendarMacConfig = try json("config/calendar-mac.json")
+        calendar = CalendarWatch(source: FakeCalendarSource(), config: try json("config/calendar.json"), agendaChars: calendarMac.agendaChars,
+                                 notifications: calendarNotices.notifications, now: { nowMs() }, sleep: { try await Task.sleep(for: .milliseconds($0)) },
+                                 dayEnd: localDayEnd)
         let art = mascot.art, colours = mascot.colours, settings = appSettings
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
         self.microphones = microphones

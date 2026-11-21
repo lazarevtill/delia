@@ -73,6 +73,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     /// Settings › AI apps: the switch and each app's Connect and Copy; a check launch's runs, opens and copies nothing
     /// (docs/specs/mcp.md R1).
     let aiApps: AiApps
+    /// macOS Calendar: today's meetings and the event a recording takes; every check launch reads the stand-in
+    /// (docs/specs/calendar.md R9).
+    let calendar: CalendarWatch
     /// The note page's summary file; a check launch of any kind opens no link and leaves the pasteboard alone.
     private(set) lazy var noteSummary = NoteSummary(store: recording.store, launch: ProcessInfo.processInfo.arguments)
     /// The UI check's runtime (`-DeliaUICheck`, docs/platforms/mac.md): no setup steps until the check fails one, and no
@@ -87,7 +90,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                  detection: MeetingDetection, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, markLimits: MarkLimits,
                  settingsWork: SettingsWork, collections: NoteCollections, vocabulary: VocabularySettings, importer: Importer,
                  engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, ask: AskRunner, aiApps: AiApps, people: NotePeople,
-                 synthetic: Bool) {
+                 calendar: CalendarWatch, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.search = search; self.webhook = webhook; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
@@ -96,6 +99,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         self.markLimits = markLimits; self.settingsWork = settingsWork; self.collections = collections
         self.vocabulary = vocabulary; self.importer = importer; self.synthetic = synthetic
         self.engines = engines; self.templates = templates; self.summaries = summaries; self.ask = ask; self.aiApps = aiApps; self.people = people
+        self.calendar = calendar
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -124,7 +128,11 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let fillers: FillerWords, insightLimits: InsightLimits, playback: PlaybackConfig, markLimits: MarkLimits
             let collectionLimits: CollectionLimits, vocabularyLimits: VocabularyLimits, importConfig: ImportConfig, peopleLimits: MeetingLimits
             let summaryConfig: SummaryConfig, summaryMac: SummaryMacConfig, net: TransferSettings, aiAppsConfig: AiAppsConfig, askConfig: AskConfig
+            let calendarConfig: CalendarConfig, calendarMac: CalendarMacConfig
             do {
+                calendarConfig = try bundled("calendar"); calendarMac = try bundled("calendar-mac")
+                guard calendarConfig.leadMinutes >= 0, calendarConfig.headsUpMinutes > 0, calendarConfig.windowHours > 0, calendarConfig.maxEvents > 0,
+                      calendarConfig.maxAttendees > 0, calendarMac.agendaChars > 0 else { throw CocoaError(.fileReadCorruptFile) }
                 aiAppsConfig = try bundled("mcp-mac")
                 summaryConfig = try bundled("summary"); summaryMac = try bundled("summary-mac"); net = try bundled("net")
                 guard summaryMac.apple.contextTokens > 0, summaryConfig.partShare > 0, summaryConfig.partShare <= 1 else { throw CocoaError(.fileReadCorruptFile) }
@@ -234,6 +242,10 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             })
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)
+            // Only a launch that is no check launch makes the real calendar; every check launch reads the stand-in.
+            let calendar = CalendarWatch(source: calendarSource(launch: ProcessInfo.processInfo.arguments) { EventKitSource() }, config: calendarConfig,
+                                         agendaChars: calendarMac.agendaChars, notifications: .system(), now: { nowMs() },
+                                         sleep: { try await Task.sleep(for: .milliseconds($0)) }, dayEnd: localDayEnd)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, search: search, webhook: webhook, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, appSettings: appSettings, shortcuts: shortcuts, retention: retention,
@@ -242,7 +254,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                               markLimits: markLimits, settingsWork: settingsWork, collections: collections, vocabulary: vocabulary,
                               importer: Importer(store: store, library: library, coordinator: transcription.coordinator,
                                                  publish: { transcription.noteSaved($0) }, config: importConfig),
-                              engines: engines, templates: templates, summaries: summaries, ask: ask, aiApps: aiApps, people: people, synthetic: synthetic)
+                              engines: engines, templates: templates, summaries: summaries, ask: ask, aiApps: aiApps, people: people, calendar: calendar,
+                              synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -328,6 +341,9 @@ private struct TrayLabel: View {
         if (!runtime.setup.completeAtLaunch || !runtime.appSettings.value.welcomed) && !synthetic { showWindow() }
         runtime.install(Observed { runtime.feed.pauseStateChanged(runtime.recording.pauseState) })
         runtime.install(Observed { runtime.liveVisibility.window(onScreen: runtime.ui.windowOnScreen) })
+        // The calendar reads and is armed only while macOS allows it; Home's next change counts only while the window shows.
+        runtime.calendar.start()
+        runtime.install(Observed { runtime.calendar.windowOnScreen = runtime.ui.windowOnScreen })
         // The island follows the recording feed; showing the same summary again changes nothing.
         runtime.island.actions.open = { [weak self] in self?.openNote($0) }
         // Home's own Record; a failed start shows the window, where Home says why (recording R42).

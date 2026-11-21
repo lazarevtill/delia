@@ -1,0 +1,307 @@
+// Spec: docs/specs/calendar.md
+// The calendar on the Mac (the Mac's R9): macOS Calendar read through one seam, `CalendarSource`, its events kept in memory
+// only. While macOS allows it, the calendar's change, the day changing, a wake and the clock or the time zone moving each
+// read it again, Delia becoming active looks at the permission again, and one one-shot timer is aimed at the nearest heads-up
+// still to give or, while the window is on screen, at the next start or end of a meeting Home lists. Nothing else wakes it,
+// and nothing but the active notification is followed while macOS does not allow it.
+
+import AppKit
+import DeliaCore
+import Foundation
+import Observation
+import Synchronization
+
+/// `shared/config/calendar-mac.json`: the Calendars pane, the way to it by hand, and how much of a meeting's notes is its agenda.
+struct CalendarMacConfig: Decodable {
+    let settingsUrl: String
+    let settingsPath: String
+    let agendaChars: Int
+}
+
+/// What macOS allows Delia of the calendar: not asked yet, allowed (full access), or anything else, write-only too.
+enum CalendarPermission: Equatable, Sendable { case notAsked, allowed, refused }
+
+/// macOS Calendar, or a stand-in: its permission, its one dialog, the events of a range, and its changes, a stream observed
+/// from its making until its iteration ends.
+protocol CalendarSource: Sendable {
+    func permission() -> CalendarPermission
+    func ask() async -> CalendarPermission
+    func events(fromMs: Int64, toMs: Int64) async throws -> [RawEvent]
+    var changes: AsyncStream<Void> { get }
+}
+
+/// The calendar of every check launch and test, as `FakeTextModel` is the model's: events and a permission the test or the UI
+/// check sets, the reads it was asked for in order, and reads it holds or fails. Its dialog answers at once, with no window.
+final class FakeCalendarSource: CalendarSource {
+    private struct Box {
+        var permission = CalendarPermission.notAsked
+        var answer = CalendarPermission.allowed
+        var events: [RawEvent] = []
+        var failNext = false
+        var held = false
+        var waiting: [CheckedContinuation<Void, Never>] = []
+        var reads: [(fromMs: Int64, toMs: Int64)] = []
+        var asks = 0, looks = 0
+        var listeners: [UUID: AsyncStream<Void>.Continuation] = [:]
+    }
+    private struct ReadFailed: Error {}
+    private let box = Mutex(Box())
+
+    func permission() -> CalendarPermission { box.withLock { $0.looks += 1; return $0.permission } }
+    func ask() async -> CalendarPermission {
+        box.withLock { box in
+            box.asks += 1
+            if box.permission == .notAsked { box.permission = box.answer }
+            return box.permission
+        }
+    }
+    /// The events overlapping the range, as macOS's own range read gives them; a held read waits until `release`.
+    func events(fromMs: Int64, toMs: Int64) async throws -> [RawEvent] {
+        let (fail, held) = box.withLock { box in
+            box.reads.append((fromMs, toMs))
+            defer { box.failNext = false }
+            return (box.failNext, box.held)
+        }
+        if held { await withCheckedContinuation { waiter in box.withLock { $0.waiting.append(waiter) } } }
+        if fail { throw ReadFailed() }
+        return box.withLock { $0.events }.filter { $0.startMs < toMs && $0.endMs > fromMs }
+    }
+    var changes: AsyncStream<Void> {
+        let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
+        let id = UUID()
+        continuation.onTermination = { [weak self] _ in _ = self?.box.withLock { $0.listeners.removeValue(forKey: id) } }
+        box.withLock { $0.listeners[id] = continuation }
+        return stream
+    }
+
+    func set(permission: CalendarPermission) { box.withLock { $0.permission = permission } }
+    /// What the dialog answers when macOS was not asked.
+    func set(answer: CalendarPermission) { box.withLock { $0.answer = answer } }
+    func set(events: [RawEvent]) { box.withLock { $0.events = events } }
+    /// The next read throws.
+    func failNextRead() { box.withLock { $0.failNext = true } }
+    /// The calendar changed, as `EKEventStoreChanged` tells.
+    func change() { for listener in box.withLock({ Array($0.listeners.values) }) { listener.yield() } }
+    /// Reads wait until `release`.
+    func hold() { box.withLock { $0.held = true } }
+    func release() {
+        let waiting = box.withLock { box in box.held = false; defer { box.waiting = [] }; return box.waiting }
+        for waiter in waiting { waiter.resume() }
+    }
+    /// Each read asked for, in order.
+    var reads: [(fromMs: Int64, toMs: Int64)] { box.withLock { $0.reads } }
+    /// The reads waiting now.
+    var heldReads: Int { box.withLock { $0.waiting.count } }
+    /// How many times the permission was looked at.
+    var looks: Int { box.withLock { $0.looks } }
+    /// How many times the dialog was asked for.
+    var asks: Int { box.withLock { $0.asks } }
+    /// The changes streams followed now.
+    var listening: Int { box.withLock { $0.listeners.count } }
+}
+
+/// The system notifications the calendar wakes on (the Mac's R9), each a stream observed from its making until its iteration
+/// ends; a test hands out its own.
+struct CalendarNotifications {
+    enum Kind: CaseIterable, Sendable { case dayChanged, woke, clockChanged, zoneChanged, becameActive }
+    let stream: @MainActor (Kind) -> AsyncStream<Void>
+
+    /// macOS's own: the wake on the workspace's centre, the others on the default one.
+    @MainActor static func system() -> CalendarNotifications {
+        let workspace = NSWorkspace.shared.notificationCenter
+        return CalendarNotifications { kind in
+            switch kind {
+            case .dayChanged: notices(.NSCalendarDayChanged)
+            case .woke: notices(NSWorkspace.didWakeNotification, workspace)
+            case .clockChanged: notices(.NSSystemClockDidChange)
+            case .zoneChanged: notices(.NSSystemTimeZoneDidChange)
+            case .becameActive: notices(NSApplication.didBecomeActiveNotification)
+            }
+        }
+    }
+}
+
+/// Each posting of `name` on `center`, observed only while the stream is iterated.
+func notices(_ name: Notification.Name, _ center: NotificationCenter = .default) -> AsyncStream<Void> {
+    AsyncStream { continuation in
+        let task = Task { for await _ in center.notifications(named: name) { continuation.yield() }; continuation.finish() }
+        continuation.onTermination = { _ in task.cancel() }
+    }
+}
+
+/// The end of the local day of `ms`, the next local midnight in the Mac's time zone now.
+func localDayEnd(_ ms: Int64) -> Int64 {
+    let calendar = Calendar.autoupdatingCurrent
+    let day = calendar.startOfDay(for: Date(timeIntervalSince1970: Double(ms) / 1000))
+    return Int64((calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)).timeIntervalSince1970 * 1000)
+}
+
+/// Ruling 5 of the calendar plan: Home asks macOS for the calendar only once setup is complete and Get started was clicked, the
+/// microphone's and the call sound's dialogs are answered, the window is on screen showing Home, nothing records or starts,
+/// and it is no check launch.
+func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, homeShown: Bool, idle: Bool, checkLaunch: Bool) -> Bool {
+    setupComplete && welcomed && audioAnswered && homeShown && idle && !checkLaunch
+}
+
+@MainActor @Observable final class CalendarWatch {
+    private(set) var permission: CalendarPermission = .notAsked
+    /// The last read's meetings, in memory only; none while macOS does not allow the calendar.
+    private(set) var events: [CalendarEvent] = []
+    var allowed: Bool { permission == .allowed }
+    /// Home's meetings (R11) as of `listedMs`, worked out again at each read, each firing of the timer and each return of the
+    /// window, so a meeting shows Now once it has started and goes once it has ended.
+    private(set) var today: [CalendarEvent] = []
+    private(set) var listedMs: Int64 = 0
+    /// Where the one timer is aimed, nil while none is armed.
+    private(set) var wakeAt: Int64?
+    /// Whether anything of the calendar is armed: an observer but the active notification, or the timer.
+    var armed: Bool { timer != nil || !followers.isEmpty }
+    /// The main window is on screen: Home's list is worked out again at once, as no timer was aimed at it meanwhile.
+    var windowOnScreen = false {
+        didSet {
+            guard windowOnScreen != oldValue else { return }
+            if windowOnScreen { refresh() } else { aim(now()) }
+        }
+    }
+    let source: any CalendarSource
+    let config: CalendarConfig
+    let agendaChars: Int
+    @ObservationIgnored private let notifications: CalendarNotifications
+    @ObservationIgnored private let now: @MainActor () -> Int64
+    @ObservationIgnored private let sleep: @Sendable (Int) async throws -> Void
+    @ObservationIgnored private let dayEnd: (Int64) -> Int64
+    @ObservationIgnored private let log: @MainActor (String) -> Void
+    @ObservationIgnored private var started = false
+    @ObservationIgnored private var asked = false
+    @ObservationIgnored private var active: Task<Void, Never>?
+    @ObservationIgnored private var followers: [Task<Void, Never>] = []
+    @ObservationIgnored private var timer: Task<Void, Never>?
+    @ObservationIgnored private var reading: Task<Void, Never>?
+    /// Changes told while a read runs make one more read after it, never a queue.
+    @ObservationIgnored private var again = false
+    /// Each change of the permission takes the next number, so a read that began before it is dropped.
+    @ObservationIgnored private var epoch = 0
+
+    init(source: any CalendarSource, config: CalendarConfig, agendaChars: Int, notifications: CalendarNotifications,
+         now: @escaping @MainActor () -> Int64, sleep: @escaping @Sendable (Int) async throws -> Void, dayEnd: @escaping (Int64) -> Int64,
+         log: @escaping @MainActor (String) -> Void = { appLog.info("\($0, privacy: .public)") }) {
+        self.source = source; self.config = config; self.agendaChars = agendaChars; self.notifications = notifications
+        self.now = now; self.sleep = sleep; self.dayEnd = dayEnd; self.log = log
+    }
+
+    /// The launch: the permission is looked at, the active notification followed, and while macOS allows the calendar,
+    /// everything else armed and a read made at once.
+    func start() {
+        guard !started else { return }
+        started = true
+        active = follow(notifications.stream(.becameActive)) { _ = $0.look() }
+        permission = source.permission()
+        log("calendar-permission \(permission)")
+        if allowed { arm() }
+    }
+    /// Home's appearance, or a state of Ruling 5 changing while it shows: macOS's dialog, once a launch, only while macOS was
+    /// never asked and nothing else is in the way.
+    func askIfDue(_ due: Bool) async {
+        guard due, source.permission() == .notAsked else { return }
+        await askNow()
+    }
+    /// Settings › Calendar's Show my meetings: macOS's dialog at once, at most once a launch.
+    func askNow() async {
+        guard !asked else { return }
+        asked = true
+        _ = await source.ask()
+        _ = look()
+    }
+
+    /// The permission looked at again; a change arms everything and reads, or disarms everything and clears the events.
+    /// True when it changed.
+    private func look() -> Bool {
+        let seen = source.permission()
+        guard seen != permission else { return false }
+        permission = seen; epoch += 1
+        log("calendar-permission \(seen)")
+        if seen == .allowed { arm() } else { disarm() }
+        return true
+    }
+    private func arm() {
+        followers = [follow(source.changes) { if !$0.look() { $0.read() } }]
+            + [CalendarNotifications.Kind.dayChanged, .woke, .clockChanged, .zoneChanged].map { follow(notifications.stream($0)) { $0.read() } }
+        read()
+    }
+    /// Revoked: a read under way is dropped (`epoch` moved on), the events go, and nothing but the active notification stays.
+    private func disarm() {
+        followers.forEach { $0.cancel() }; followers = []
+        timer?.cancel(); timer = nil; wakeAt = nil
+        again = false; events = []; today = []
+    }
+    private func follow(_ stream: AsyncStream<Void>, _ action: @escaping @MainActor (CalendarWatch) -> Void) -> Task<Void, Never> {
+        Task { [weak self] in
+            for await _ in stream {
+                guard let self else { return }
+                action(self)
+            }
+        }
+    }
+
+    /// One read at a time, from now to `CalendarRules.readEnd`; one asked for while it runs comes after it.
+    private func read() {
+        guard allowed else { return }
+        guard reading == nil else { again = true; return }
+        let at = now(), mine = epoch, source = source
+        let to = CalendarRules.readEnd(nowMs: at, windowHours: config.windowHours, nextMidnightMs: dayEnd(at),
+                                       marginMinutes: max(config.leadMinutes, config.headsUpMinutes))
+        reading = Task {
+            let result: Result<[RawEvent], any Error>
+            do { result = .success(try await source.events(fromMs: at, toMs: to)) } catch { result = .failure(error) }
+            finished(result, mine)
+        }
+    }
+    private func finished(_ result: Result<[RawEvent], any Error>, _ mine: Int) {
+        reading = nil
+        // The permission is looked at once more before a read is published; one that began before a change is dropped.
+        if mine == epoch { _ = look() }
+        if mine == epoch, allowed {
+            switch result {
+            case .success(let raw):
+                events = calendarEvents(raw, config: config, agendaChars: agendaChars)
+                log("calendar-read \(events.count)")
+            case .failure:
+                events = []
+                log("calendar-read-failed")
+            }
+            refresh()
+        } else {
+            log("calendar-read-dropped")
+        }
+        if again { again = false; read() }
+    }
+
+    /// Home's list as of now, and the timer aimed again.
+    private func refresh() {
+        let at = now()
+        listedMs = at
+        today = CalendarRules.today(events, nowMs: at, dayEndMs: dayEnd(at))
+        aim(at)
+    }
+    /// The one timer, aimed at the nearest heads-up still to give or, while the window is on screen, the next start or end of
+    /// a meeting Home lists; never at the day's end, which the day's own notification reads. None when neither exists.
+    private func aim(_ at: Int64) {
+        timer?.cancel(); timer = nil; wakeAt = nil
+        guard allowed else { return }
+        let end = dayEnd(at)
+        var next = CalendarRules.nextHeadsUp(events, nowMs: at, aheadMs: Int64(config.headsUpMinutes) * 60_000, warned: [])
+        if windowOnScreen {
+            let change = CalendarRules.nextChange(shown: today, nowMs: at, dayEndMs: end)
+            if change < end { next = min(next ?? change, change) }
+        }
+        guard let next else { return }
+        wakeAt = next
+        let sleep = sleep
+        timer = Task { [weak self] in
+            do { try await sleep(Int(next - at)) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            timer = nil
+            refresh()
+        }
+    }
+}
