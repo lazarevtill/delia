@@ -3757,6 +3757,46 @@
         "mac"
       ]
     },
+    "calendar.usage-mac": {
+      "en": "Delia reads your calendar on this Mac to show today's meetings and name your notes.",
+      "ru": "Delia читает ваш календарь на этом Mac, чтобы показывать встречи на сегодня и называть заметки.",
+      "es": "Delia lee tu calendario en esta Mac para mostrar las reuniones de hoy y poner nombre a tus notas.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "calendar.allowed-mac": {
+      "en": "Delia shows today's meetings from the Calendar app on this Mac.",
+      "ru": "Delia показывает встречи на сегодня из приложения «Календарь» на этом Mac.",
+      "es": "Delia muestra las reuniones de hoy de la app Calendario de esta Mac.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "calendar.not-asked-mac": {
+      "en": "Delia can show today's meetings from the Calendar app.",
+      "ru": "Delia может показывать встречи на сегодня из приложения «Календарь».",
+      "es": "Delia puede mostrar las reuniones de hoy de la app Calendario.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "calendar.show-mac": {
+      "en": "Show my meetings",
+      "ru": "Показывать мои встречи",
+      "es": "Mostrar mis reuniones",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "calendar.refused-mac": {
+      "en": "Delia is not allowed to read your calendar, so notes are named after the app.",
+      "ru": "Delia не может читать ваш календарь, поэтому заметки называются по приложению.",
+      "es": "Delia no tiene permiso para leer tu calendario, así que las notas llevan el nombre de la app.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "brief.button": {
       "en": "Brief",
       "ru": "Бриф",

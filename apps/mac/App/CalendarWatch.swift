@@ -167,7 +167,8 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     }
     let source: any CalendarSource
     let config: CalendarConfig
-    let agendaChars: Int, titleChars: Int
+    /// The Mac's own values: the Calendars pane and how much of a meeting is kept.
+    let mac: CalendarMacConfig
     @ObservationIgnored private let notifications: CalendarNotifications
     @ObservationIgnored private let now: @MainActor () -> Int64
     @ObservationIgnored private let sleep: @Sendable (Int) async throws -> Void
@@ -186,10 +187,10 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     /// Each change of the permission takes the next number, so a read that began before it is dropped.
     @ObservationIgnored private var epoch = 0
 
-    init(source: any CalendarSource, config: CalendarConfig, agendaChars: Int, titleChars: Int, notifications: CalendarNotifications,
+    init(source: any CalendarSource, config: CalendarConfig, mac: CalendarMacConfig, notifications: CalendarNotifications,
          now: @escaping @MainActor () -> Int64, sleep: @escaping @Sendable (Int) async throws -> Void, dayEnd: @escaping (Int64) -> Int64,
          log: @escaping @MainActor (String) -> Void = { appLog.info("\($0, privacy: .public)") }) {
-        self.source = source; self.config = config; self.agendaChars = agendaChars; self.titleChars = titleChars; self.notifications = notifications
+        self.source = source; self.config = config; self.mac = mac; self.notifications = notifications
         self.now = now; self.sleep = sleep; self.dayEnd = dayEnd; self.log = log
     }
 
@@ -270,7 +271,7 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         if mine == epoch, allowed {
             switch result {
             case .success(let raw):
-                events = calendarEvents(raw, config: config, agendaChars: agendaChars, titleChars: titleChars)
+                events = calendarEvents(raw, config: config, agendaChars: mac.agendaChars, titleChars: mac.titleChars)
                 log("calendar-read \(events.count)")
             case .failure:
                 events = []

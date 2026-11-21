@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Home (Mac design 6, 12): at most one problem card, the mascot, one big Record button with the shortcut and the
 /// microphone under it, one quiet line while Delia gets ready, today's meetings while macOS allows the calendar (calendar
-/// R11), the five newest notes, and once a call is ready Ask about your calls (ask R3). Never a step list.
+/// R11), the five newest notes, and once a call is ready Ask about your calls (ask R3). Never a step list. Its first showing
+/// after setup, with nothing else in the way, asks macOS for the calendar, once (calendar R9).
 struct HomePage: View {
     let runtime: AppRuntime
     let library: NotesLibrary
@@ -23,7 +24,19 @@ struct HomePage: View {
             .frame(maxWidth: .infinity)
         }
         .navigationTitle(S.appName())
+        // Read through observation, so a state of the calendar's moment changing while Home shows asks then; never a timer.
+        .onChange(of: calendarAskDue(runtime), initial: true) { _, due in Task { await runtime.calendar.askIfDue(due) } }
     }
+}
+
+/// Whether Home may ask macOS for the calendar now (calendar R9): setup complete, Get started clicked, the microphone's and the
+/// call sound's dialogs answered, the window on screen on Home, nothing recording or starting, and no check launch.
+@MainActor func calendarAskDue(_ runtime: AppRuntime) -> Bool {
+    let permissions = runtime.permissions, asking: [PermissionController.State] = [.pending, .checking]
+    return calendarAskDue(setupComplete: runtime.setup.isComplete, welcomed: runtime.appSettings.value.welcomed,
+                          audioAnswered: !asking.contains(permissions.microphone) && !asking.contains(permissions.system),
+                          homeShown: runtime.ui.windowOnScreen, idle: runtime.recording.state == .idle,
+                          checkLaunch: isCheckLaunch(ProcessInfo.processInfo.arguments))
 }
 
 /// The one problem that matters now, with its one button (setup R20, R21).

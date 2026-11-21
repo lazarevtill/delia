@@ -2346,6 +2346,41 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func calendarUsageMac() -> String {
+        let en = "Delia reads your calendar on this Mac to show today's meetings and name your notes."
+        let ru = "Delia читает ваш календарь на этом Mac, чтобы показывать встречи на сегодня и называть заметки."
+        let es = "Delia lee tu calendario en esta Mac para mostrar las reuniones de hoy y poner nombre a tus notas."
+        return pick(en, ru, es)
+    }
+
+    static func calendarAllowedMac() -> String {
+        let en = "Delia shows today's meetings from the Calendar app on this Mac."
+        let ru = "Delia показывает встречи на сегодня из приложения «Календарь» на этом Mac."
+        let es = "Delia muestra las reuniones de hoy de la app Calendario de esta Mac."
+        return pick(en, ru, es)
+    }
+
+    static func calendarNotAskedMac() -> String {
+        let en = "Delia can show today's meetings from the Calendar app."
+        let ru = "Delia может показывать встречи на сегодня из приложения «Календарь»."
+        let es = "Delia puede mostrar las reuniones de hoy de la app Calendario."
+        return pick(en, ru, es)
+    }
+
+    static func calendarShowMac() -> String {
+        let en = "Show my meetings"
+        let ru = "Показывать мои встречи"
+        let es = "Mostrar mis reuniones"
+        return pick(en, ru, es)
+    }
+
+    static func calendarRefusedMac() -> String {
+        let en = "Delia is not allowed to read your calendar, so notes are named after the app."
+        let ru = "Delia не может читать ваш календарь, поэтому заметки называются по приложению."
+        let es = "Delia no tiene permiso para leer tu calendario, así que las notas llevan el nombre de la app."
+        return pick(en, ru, es)
+    }
+
     static func summaryErrorTemplate() -> String {
         let en = "That template is not there any more; choose another."
         let ru = "Этого шаблона больше нет; выберите другой."

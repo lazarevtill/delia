@@ -1,2 +1,3 @@
 "NSMicrophoneUsageDescription" = "Delia graba tu micrófono para transcribir tus reuniones en esta Mac.";
 "NSAudioCaptureUsageDescription" = "Delia graba el sonido de la computadora para transcribir tus reuniones en esta Mac.";
+"NSCalendarsFullAccessUsageDescription" = "Delia lee tu calendario en esta Mac para mostrar las reuniones de hoy y poner nombre a tus notas.";
