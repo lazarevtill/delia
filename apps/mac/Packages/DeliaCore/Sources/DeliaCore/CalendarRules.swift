@@ -113,6 +113,9 @@ public struct RawAttendee: Sendable, Equatable {
 /// to `titleChars` characters, so a shared invitation's title of any length fits the note's header; its people are its organizer, then its attendees, without the user,
 /// rooms and a second mention, the first `maxAttendees`; its agenda the first `agendaChars` characters of its notes.
 public func calendarEvent(_ raw: RawEvent, config: CalendarConfig, agendaChars: Int, titleChars: Int) -> CalendarEvent? {
+    meeting(raw, config: config, agendaChars: agendaChars, titleChars: titleChars, links: linkDetector())
+}
+private func meeting(_ raw: RawEvent, config: CalendarConfig, agendaChars: Int, titleChars: Int, links detector: NSDataDetector?) -> CalendarEvent? {
     let title = oneLine(raw.title ?? "", titleChars)
     guard let identifier = raw.identifier, !identifier.isEmpty, !title.isEmpty, !raw.allDay, !raw.cancelled, raw.endMs > raw.startMs,
           !raw.attendees.contains(where: { $0.isUser && $0.declined }),
@@ -124,26 +127,30 @@ public func calendarEvent(_ raw: RawEvent, config: CalendarConfig, agendaChars: 
     var agenda = String.UnicodeScalarView(); agenda.append(contentsOf: (raw.notes ?? "").unicodeScalars.prefix(agendaChars))
     let hosts = config.conferenceHosts.map { $0.lowercased() }
     let conference = [raw.url, raw.location, raw.notes].contains { text in
-        links(text ?? "").contains { host in hosts.contains { host == $0 || host.hasSuffix("." + $0) } }
+        links(text ?? "", detector).contains { host in hosts.contains { host == $0 || host.hasSuffix("." + $0) } }
     }
     return CalendarEvent(id: identifier + ":" + String(raw.startMs), title: title, startMs: raw.startMs, endMs: raw.endMs, conference: conference,
                          attendees: Array(people.prefix(config.maxAttendees)), agenda: String(agenda))
 }
 
-/// A title as one line: line breaks and other control characters are spaces; trimmed, then cut to `limit` scalars and trimmed again.
+/// A title as one line: line breaks and other control characters are spaces; trimmed, then cut to `limit` scalars and trimmed
+/// again. Read only as far as the cut, so a title of any length costs no more than its leading white space and `limit`.
 private func oneLine(_ text: String, _ limit: Int) -> String {
-    var line = String.UnicodeScalarView()
+    let breaks: Set<Unicode.GeneralCategory> = [.control, .lineSeparator, .paragraphSeparator]
+    var line = String.UnicodeScalarView(), count = 0
     for scalar in text.unicodeScalars {
-        let breaks: Set<Unicode.GeneralCategory> = [.control, .lineSeparator, .paragraphSeparator]
-        line.append(breaks.contains(scalar.properties.generalCategory) ? " " : scalar)
+        guard count < limit else { break }
+        let kept: Unicode.Scalar = breaks.contains(scalar.properties.generalCategory) ? " " : scalar
+        if count == 0 && kept.properties.isWhitespace { continue }
+        line.append(kept); count += 1
     }
-    var cut = String.UnicodeScalarView(); cut.append(contentsOf: whiteSpaceTrimmed(String(line)).unicodeScalars.prefix(limit))
-    return whiteSpaceTrimmed(String(cut))
+    return whiteSpaceTrimmed(String(line))
 }
 
 /// The Mac's R1: the meetings of a read, by start, then by id, the first `maxEvents`.
 public func calendarEvents(_ raw: [RawEvent], config: CalendarConfig, agendaChars: Int, titleChars: Int) -> [CalendarEvent] {
-    let kept = raw.compactMap { calendarEvent($0, config: config, agendaChars: agendaChars, titleChars: titleChars) }.sorted {
+    let detector = linkDetector() // one for the read
+    let kept = raw.compactMap { meeting($0, config: config, agendaChars: agendaChars, titleChars: titleChars, links: detector) }.sorted {
         $0.startMs != $1.startMs ? $0.startMs < $1.startMs : $0.id.unicodeScalars.lexicographicallyPrecedes($1.id.unicodeScalars)
     }
     return Array(kept.prefix(config.maxEvents))
@@ -163,9 +170,10 @@ private func personName(_ person: RawAttendee) -> String? {
     return local.isEmpty ? nil : local
 }
 
+private func linkDetector() -> NSDataDetector? { try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) }
 /// The hosts, lower-cased, of the links in `text`, with a scheme or without, as macOS finds them.
-private func links(_ text: String) -> [String] {
-    guard !text.isEmpty, let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }
+private func links(_ text: String, _ detector: NSDataDetector?) -> [String] {
+    guard !text.isEmpty, let detector else { return [] }
     return detector.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { $0.url?.host()?.lowercased() }
 }
 

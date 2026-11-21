@@ -174,6 +174,10 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     @ObservationIgnored private let sleep: @Sendable (Int) async throws -> Void
     @ObservationIgnored private let dayEnd: (Int64) -> Int64
     @ObservationIgnored private let log: @MainActor (String) -> Void
+    /// What turns a read's events into meetings; a test wraps it to see where it runs.
+    @ObservationIgnored var meetings: @Sendable ([RawEvent], CalendarConfig, CalendarMacConfig) -> [CalendarEvent] = {
+        calendarEvents($0, config: $1, agendaChars: $2.agendaChars, titleChars: $2.titleChars)
+    }
     /// Records the meeting of this id, as the island's Record does (`connectCalendar`).
     @ObservationIgnored var recordMeeting: @MainActor (String) -> Void = { _ in }
     @ObservationIgnored private var started = false
@@ -251,27 +255,30 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         }
     }
 
-    /// One read at a time, from now to `CalendarRules.readEnd`; one asked for while it runs comes after it.
+    /// One read at a time, from now to `CalendarRules.readEnd`, its events made meetings off the main actor; one asked for
+    /// while it runs comes after it.
     private func read() {
         guard allowed else { return }
         guard reading == nil else { again = true; return }
-        let at = now(), mine = epoch, source = source
+        let at = now(), mine = epoch, source = source, config = config, mac = mac, meetings = meetings
         let to = CalendarRules.readEnd(nowMs: at, windowHours: config.windowHours, nextMidnightMs: dayEnd(at),
                                        marginMinutes: max(config.leadMinutes, config.headsUpMinutes))
         reading = Task {
-            let result: Result<[RawEvent], any Error>
-            do { result = .success(try await source.events(fromMs: at, toMs: to)) } catch { result = .failure(error) }
+            let result = await Task.detached(priority: .utility) { () -> Result<[CalendarEvent], any Error> in
+                do { return .success(meetings(try await source.events(fromMs: at, toMs: to), config, mac)) } catch { return .failure(error) }
+            }.value
             finished(result, mine)
         }
     }
-    private func finished(_ result: Result<[RawEvent], any Error>, _ mine: Int) {
+    /// Publishes a read's bounded meetings, only after the permission and the read's own number are checked.
+    private func finished(_ result: Result<[CalendarEvent], any Error>, _ mine: Int) {
         reading = nil
         // The permission is looked at once more before a read is published; one that began before a change is dropped.
         if mine == epoch { _ = look() }
         if mine == epoch, allowed {
             switch result {
-            case .success(let raw):
-                events = calendarEvents(raw, config: config, agendaChars: mac.agendaChars, titleChars: mac.titleChars)
+            case .success(let made):
+                events = made
                 log("calendar-read \(events.count)")
             case .failure:
                 events = []
