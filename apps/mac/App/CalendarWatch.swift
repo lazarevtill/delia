@@ -171,6 +171,8 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     @ObservationIgnored private let sleep: @Sendable (Int) async throws -> Void
     @ObservationIgnored private let dayEnd: (Int64) -> Int64
     @ObservationIgnored private let log: @MainActor (String) -> Void
+    /// Records the meeting of this id, as the island's Record does (`connectCalendar`).
+    @ObservationIgnored var recordMeeting: @MainActor (String) -> Void = { _ in }
     @ObservationIgnored private var started = false
     @ObservationIgnored private var asked = false
     @ObservationIgnored private var active: Task<Void, Never>?
@@ -212,6 +214,9 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         _ = await source.ask()
         _ = look()
     }
+
+    /// Home's and the heads-up's Record (R10): that meeting, while it is among the last read's, else as a Record with none.
+    func record(_ event: CalendarEvent) { recordMeeting(event.id) }
 
     /// The permission looked at again; a change arms everything and reads, or disarms everything and clears the events.
     /// True when it changed.
@@ -304,4 +309,17 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
             refresh()
         }
     }
+}
+
+/// Calendar R10, people R4: a recording takes its meeting from the last read's events while macOS allows the calendar, in the
+/// click's own turn, and its note's meeting file is filled through the people's chain; a Record of a meeting records it as the
+/// island's Record does, `failed` showing the window on Home, where a failed start says why.
+@MainActor func connectCalendar(_ calendar: CalendarWatch, recording: RecordingController, library: NotesLibrary, people: NotePeople,
+                                failed: @escaping @MainActor () -> Void) {
+    let lead = Int64(calendar.config.leadMinutes) * 60_000
+    recording.takeEvent = { named, nowMs in
+        calendar.allowed ? CalendarRules.taken(calendar.events, named: named, nowMs: nowMs, leadMs: lead) : nil
+    }
+    recording.tookEvent = { id, event in people.take(id, event: event) }
+    calendar.recordMeeting = { id in recordFromIsland(recording, library: library, event: id, failed: failed) }
 }

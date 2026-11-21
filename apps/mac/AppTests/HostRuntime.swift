@@ -145,6 +145,7 @@ import SwiftUI
         calendar = CalendarWatch(source: FakeCalendarSource(), config: try json("config/calendar.json"), agendaChars: calendarMac.agendaChars,
                                  notifications: calendarNotices.notifications, now: { nowMs() }, sleep: { try await Task.sleep(for: .milliseconds($0)) },
                                  dayEnd: localDayEnd)
+        connectCalendar(calendar, recording: recording, library: library, people: people, failed: {})
         let art = mascot.art, colours = mascot.colours, settings = appSettings
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
         self.microphones = microphones

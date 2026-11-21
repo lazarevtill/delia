@@ -350,6 +350,10 @@ private struct TrayLabel: View {
         runtime.island.actions.record = { [weak self] in
             recordFromIsland(runtime.recording, library: runtime.library) { self?.showWindow() }
         }
+        // A recording takes its calendar meeting, and Home's Record of a meeting records it (calendar R10, people R4).
+        connectCalendar(runtime.calendar, recording: runtime.recording, library: runtime.library, people: runtime.people) { [weak self] in
+            self?.showWindow()
+        }
         if !synthetic {
             runtime.install(Observed {
                 if let summary = runtime.feed.summary { runtime.island.showRecording(summary) }

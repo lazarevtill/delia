@@ -287,3 +287,33 @@ func aDenseHourInA4096TokenContext() async throws { try await anHourLongCall(den
           + "seconds \((ContinuousClock.now - begun).components.seconds) worst \(worst) fit \(fit) problem \(runner.problems[id]?.code ?? "-")")
     #expect(fit && worst <= size)
 }
+
+// spec: summary R3 calendar R1: a Teams or Zoom invitation's joining text, taken as a meeting's agenda, keeps at most the Mac's
+// `agendaChars`, and on Apple's 5,000-character window the call's summary asks at most one request more than with no agenda.
+@MainActor @Test(.timeLimit(.minutes(1))) func aLongInvitationLeavesRoomForTheCall() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(maxRequestChars: 5000), runtime = try summaryRuntime(dir, model: model), store = runtime.recording.store
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let agendaChars = try JSONDecoder().decode(CalendarMacConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/calendar-mac.json"))).agendaChars
+    let invitation = String(repeating: "Join Microsoft Teams Meeting. Meeting ID 123 456 789. Passcode abc. Dial in by phone. ", count: 40)
+    #expect(invitation.unicodeScalars.count >= 3000)
+    let raw = calendarMeeting("sync", "Weekly sync", start: 1, end: 3_600_001, people: ["Ana Ruiz"], notes: invitation)
+    let event = try #require(calendarEvent(raw, config: try shippedCalendarConfig(), agendaChars: agendaChars))
+    let lines = (0..<160).map { "Line \($0): we went through the numbers for the launch in Lisbon and who books the venue." }
+    func requests(agenda: Bool) async throws -> Int {
+        let id = try await readySummaryNote(runtime, lines: lines)
+        if agenda {
+            let file = try await store.takeEvent(id, event: EventPeople(id: event.id, startMs: event.startMs, endMs: event.endMs,
+                                                                         attendees: event.attendees, agenda: event.agenda), limits: runtime.people.limits)
+            #expect((file.agenda?.unicodeScalars.count ?? 0) <= agendaChars && (file.agenda?.unicodeScalars.count ?? 0) > 0)
+        }
+        let before = model.requests.count
+        runtime.summaries.write(id, template: "general")
+        await runtime.summaries.runs[id]?.value
+        #expect(runtime.summaries.saved[id] == 1)
+        return model.requests.count - before
+    }
+    let plain = try await requests(agenda: false), invited = try await requests(agenda: true)
+    #expect(plain > 1, "the call is long enough to be read in parts")
+    #expect(invited <= plain + 1)
+}

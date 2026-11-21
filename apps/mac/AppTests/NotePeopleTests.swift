@@ -1,6 +1,7 @@
 // The note page's people (docs/specs/people.md R3): read when the page shows a note, each change saved at once, in the order
 // made, to the note it was made in; a failure said and the saved list shown; Quit and the runs that send a call waiting.
 import AppKit
+@testable import DeliaAudio
 import DeliaCore
 import DeliaStore
 import Foundation
@@ -448,4 +449,122 @@ extension FocusedPageTests {
     editor.insertNewline(nil)
     window.contentView?.layoutSubtreeIfNeeded(); window.displayIfNeeded()
     return true
+}
+
+/// What a recording during a calendar meeting brings to its note's meeting file (people R4), over the stand-in calendar and a
+/// stand-in microphone that sounds as it starts; one recording at a time.
+@MainActor @Suite(.serialized) struct EventPeopleTests {
+    /// The meeting under way, with two people and its notes as its agenda.
+    static func meeting(people: [String] = ["Ana Ruiz", "Bob Lee"], notes: String? = "Numbers for Lisbon") -> RawEvent {
+        let now = nowMs()
+        return calendarMeeting("sync", "Weekly sync", start: now - 60_000, end: now + 3_600_000, people: people, notes: notes)
+    }
+    /// Records into `draft`, or a new note, until the meeting file was filled or the start undone, and returns the note's id.
+    func record(_ runtime: AppRuntime, into draft: String? = nil, filled: Bool = true) async throws -> String {
+        let before = runtime.people.saved
+        runtime.recording.record(into: draft)
+        if filled {
+            try await waitUntil { runtime.recording.lastID.map { runtime.people.saved[$0, default: 0] > before[$0, default: 0] } == true }
+        } else {
+            try await waitUntil { runtime.recording.state == .idle }
+        }
+        return try #require(runtime.recording.lastID ?? draft)
+    }
+    func stop(_ runtime: AppRuntime) async throws {
+        runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
+        await runtime.settingsWork.settle()
+    }
+
+    // spec: people R4: the meeting's people, its agenda and the event, at the first sound received, while it records
+    @Test(.timeLimit(.minutes(1))) func aRecordingsMeetingFileTakesTheEventsPeopleAgendaAndEvent() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), meeting = Self.meeting()
+        soundingRecording(runtime); try await allowCalendar(runtime, [meeting])
+        let id = try await record(runtime)
+        #expect(runtime.recording.state == .recording)
+        let file = MeetingFile(attendees: ["Ana Ruiz", "Bob Lee"], agenda: "Numbers for Lisbon",
+                               event: MeetingEvent(id: "sync:\(meeting.startMs)", startMs: meeting.startMs, endMs: meeting.endMs))
+        #expect(saved(runtime, id) == .file(file))
+        try await stop(runtime)
+        #expect(saved(runtime, id) == .file(file) && runtime.people.saved[id] == 1)
+    }
+
+    // spec: people R4: people and an agenda a draft holds stay; the event is the meeting's
+    @Test(.timeLimit(.minutes(1))) func peopleAndAnAgendaADraftHoldsStay() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), meeting = Self.meeting(), store = runtime.recording.store
+        soundingRecording(runtime); try await allowCalendar(runtime, [meeting])
+        let draft = try await store.create(startMs: 1, title: S.noteNew(), startLocal: "2026-11-20 09:00", status: .ready).header.id
+        _ = try await store.changePeople(draft, limits: runtime.people.limits) { _ in MeetingFile(attendees: ["Cy"], agenda: "Ours") }
+        let id = try await record(runtime, into: draft)
+        #expect(id == draft)
+        guard case .file(let file) = saved(runtime, id) else { Issue.record("no file"); return }
+        #expect(file.attendees == ["Cy"] && file.agenda == "Ours" && file.event?.id == "sync:\(meeting.startMs)")
+        try await stop(runtime)
+    }
+
+    // spec: people R4: a start undone, no source having opened, fills nothing and leaves the draft's file as it was
+    @Test(.timeLimit(.minutes(1))) func anUndoneStartFillsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        try await allowCalendar(runtime, [Self.meeting()])
+        runtime.recording.allowed = { [] }
+        let draft = try await store.create(startMs: 1, title: S.noteNew(), startLocal: "2026-11-20 09:00", status: .ready).header.id
+        _ = try await store.changePeople(draft, limits: runtime.people.limits) { _ in MeetingFile(attendees: ["Cy"]) }
+        _ = try await record(runtime, into: draft, filled: false)
+        await runtime.settingsWork.settle()
+        #expect(saved(runtime, draft) == .file(MeetingFile(attendees: ["Cy"])) && runtime.people.saved[draft] == nil)
+        #expect(try await store.load(draft).header.title == S.noteNew())
+    }
+
+    // spec: people R4: a meeting file that cannot be saved leaves the recording going and says nothing on the page
+    @Test(.timeLimit(.minutes(1))) func aFailedSaveLeavesTheRecordingGoing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let attempts = Shared(0)
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
+            if url.lastPathComponent == "meeting.json" { attempts.value += 1; throw POSIXError(.EIO) }
+            try writeAtomic(data, to: url)
+        })
+        soundingRecording(runtime); try await allowCalendar(runtime, [Self.meeting()])
+        runtime.recording.record()
+        try await waitUntil { attempts.value == 1 }
+        await runtime.settingsWork.settle()
+        let id = try #require(runtime.recording.lastID)
+        #expect(runtime.recording.state == .recording && runtime.recording.notice == nil)
+        #expect(runtime.people.notice(id) == nil && runtime.people.saved[id] == nil)
+        #expect(await runtime.people.settle(id), "nothing the user changed is held back")
+        try await stop(runtime)
+        #expect(saved(runtime, id) == MeetingState.none, "nothing was written")
+    }
+
+    // spec: people R4 R3: a page showing the note shows the people the meeting brought
+    @Test(.timeLimit(.minutes(1))) func anOpenPageShowsThePeopleTheEventBrought() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        soundingRecording(runtime); try await allowCalendar(runtime, [Self.meeting()])
+        let draft = try await store.create(startMs: 1, title: S.noteNew(), startLocal: "2026-11-20 09:00", status: .ready).header.id
+        await runtime.people.open(draft)
+        #expect(runtime.people.people(draft) == [])
+        _ = try await record(runtime, into: draft)
+        #expect(runtime.people.people(draft) == ["Ana Ruiz", "Bob Lee"])
+        try await stop(runtime)
+    }
+
+    // spec: people R4 R2: a meeting file a newer version wrote stays as it is
+    @Test(.timeLimit(.minutes(1))) func aNewerFileStaysAsItIs() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        soundingRecording(runtime); try await allowCalendar(runtime, [Self.meeting()])
+        let draft = try await store.create(startMs: 1, title: S.noteNew(), startLocal: "2026-11-20 09:00", status: .ready).header.id
+        let newer = Data(#"{"version": 2, "attendees": ["Dee"], "rooms": []}"#.utf8), url = try store.folder(draft).appending(path: "meeting.json")
+        try newer.write(to: url)
+        runtime.recording.record(into: draft)
+        try await waitUntil { runtime.recording.state == .recording }
+        await runtime.recording.statusChanged(CaptureSnapshot(recordingID: draft, generation: runtime.recording.generation, sequence: 1_000,
+            sources: [SourceSnapshot(info: { var info = SourceInfo(.microphone); info.received = true; return info }(), connected: true, level: 0)]))
+        await runtime.settingsWork.settle()
+        #expect(try Data(contentsOf: url) == newer && runtime.people.saved[draft] == nil)
+        try await stop(runtime)
+        #expect(try Data(contentsOf: url) == newer)
+    }
 }

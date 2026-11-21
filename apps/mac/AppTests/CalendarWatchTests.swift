@@ -317,3 +317,15 @@ final class FakeNotices: Sendable {
         }
     }
 }
+
+/// A meeting as the calendar's last read holds it.
+func meetingEvent(_ id: String, _ title: String, start: Int64, end: Int64, conference: Bool = false, attendees: [String] = [],
+                  agenda: String = "") -> CalendarEvent {
+    CalendarEvent(id: id, title: title, startMs: start, endMs: end, conference: conference, attendees: attendees, agenda: agenda)
+}
+/// The test runtime's calendar allowed, with `events` read.
+@MainActor func allowCalendar(_ runtime: AppRuntime, _ events: [RawEvent]) async throws {
+    runtime.calendarSource.set(permission: .allowed); runtime.calendarSource.set(events: events)
+    runtime.calendar.start()
+    try await waitUntil { runtime.calendar.allowed && runtime.calendar.events.count == events.count }
+}
