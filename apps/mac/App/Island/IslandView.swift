@@ -1,7 +1,8 @@
 // The island's content (Mac design 6): one black shape out of the notch that springs between its forms (recording R40,
 // R42). At rest the notch a little wider with the mascot in it, still; while recording or with notes ready, wider, with
 // her left of the notch and the time or "Notes ready" right of it; under the pointer, one black panel with a dark card,
-// and so is a meeting's prompt, on its own (detection R4). Its controls are real buttons outside the mascot's Canvas.
+// and so is a meeting's prompt or heads-up, on its own (detection R4, calendar R12). Its controls are real buttons outside the
+// mascot's Canvas.
 
 import DeliaCore
 import SwiftUI
@@ -112,7 +113,7 @@ struct IslandView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if let r = island.recording { recordingCard(r) }
                     else if case .ready(let id) = island.phase { readyCard(id) }
-                    else if let offer = island.prompt { promptCard(offer.app) }
+                    else if let offer = island.prompt { promptCard(offer) }
                     else { restCard }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -191,10 +192,12 @@ struct IslandView: View {
         .layoutPriority(1)
     }
 
-    /// A meeting's prompt (detection R4, R8): "Meeting detected · Zoom", Record and Not now, named after the prompt.
-    @ViewBuilder private func promptCard(_ app: String) -> some View {
-        Text(S.detectionPrompt(app)).font(.system(size: 15, weight: .bold)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.85)
-            .fixedSize(horizontal: false, vertical: true)
+    /// A meeting's prompt (detection R4, R8, calendar R12): "Meeting detected · Zoom" or "Starting soon · <title>", the title on
+    /// one line and not Delia's words, then Record and Not now, named after the prompt.
+    @ViewBuilder private func promptCard(_ offer: IslandOffer) -> some View {
+        let meeting = offer.kind == .meeting
+        Text(offer.text).font(.system(size: 15, weight: .bold)).foregroundStyle(.white).lineLimit(meeting ? 1 : 2).minimumScaleFactor(0.85)
+            .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(meeting ? "external.heads-up" : "")
         HStack(spacing: 6) {
             Button { island.answerPrompt(record: true) } label: {
                 HStack(spacing: 6) {

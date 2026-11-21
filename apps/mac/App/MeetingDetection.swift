@@ -141,19 +141,21 @@ func continuousMilliseconds() -> @Sendable () -> Int {
     detection.follow(allowed && settings.value.detectMeetings)
 }
 
-/// R4: the island shows detection's offer as its prompt, whose Record and Not now are detection's; the offer gone, the
-/// prompt goes at once. Only the offer is followed, so nothing else re-shows the prompt. Each change reaches the island
-/// through `later`, a main-actor task; a test holds it back.
+/// R4: the island shows detection's offer as its prompt, whose Record and Not now are detection's, a calendar meeting's going
+/// to what was wired before; the offer gone, an app's prompt goes at once, never a meeting's heads-up. Only the offer is
+/// followed, so nothing else re-shows the prompt. Each change reaches the island through `later`, a main-actor task; a test
+/// holds it back.
 @MainActor func connectPrompt(_ island: IslandController, detection: MeetingDetection,
                               later: @escaping @Sendable (@escaping @MainActor @Sendable () -> Void) -> Void = { work in Task { @MainActor in work() } }) {
-    island.actions.recordMeeting = { detection.record($0) }
-    island.actions.dismissMeeting = { detection.dismiss($0) }
+    let (record, dismiss) = (island.actions.recordMeeting, island.actions.dismissMeeting)
+    island.actions.recordMeeting = { if case .app(let offer) = $0 { detection.record(offer) } else { record($0) } }
+    island.actions.dismissMeeting = { if case .app(let offer) = $0 { detection.dismiss(offer) } else { dismiss($0) } }
     followOffer(island, detection, later)
 }
 @MainActor private func followOffer(_ island: IslandController, _ detection: MeetingDetection,
                                     _ later: @escaping @Sendable (@escaping @MainActor @Sendable () -> Void) -> Void) {
     let offer = withObservationTracking { detection.offer } onChange: { later { followOffer(island, detection, later) } }
-    if let offer { island.showPrompt(offer) } else { island.endPrompt() }
+    if let offer { island.showPrompt(.app(offer)) } else { island.endPrompt(.app) }
 }
 
 /// The app's wiring of detection to the recording (R5): Record's start as the island's, in a new note named after the

@@ -636,7 +636,7 @@ struct UICheckConfig: Decodable {
         // A meeting's prompt from a synthetic offer (detection R4, R8): open on its own, without the pointer, the panel named
         // after it, Record and Not now buttons. Neither is pressed; the offer goes, and the island rests with nothing running.
         let offered = S.detectionPrompt("Zoom")
-        island.showPrompt(MeetingOffer(app: "Zoom", id: 1))
+        island.showPrompt(.app(MeetingOffer(app: "Zoom", id: 1)))
         try await until("island-prompt") { island.visibilityChanged(true); return island.prompt?.app == "Zoom" }
         guard let prompt = islandPanel() else { throw UICheckFailure.step("island-prompt-panel") }
         try await sprung(prompt)

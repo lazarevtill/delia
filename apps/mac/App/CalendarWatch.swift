@@ -19,6 +19,10 @@ struct CalendarMacConfig: Decodable {
     let titleChars: Int
 }
 
+/// A calendar meeting about to start, as the island offers it (R12): its meeting's id, title and start, and the offer's own
+/// number, so a title read again updates the offer shown and an answer to an offer gone does nothing.
+struct MeetingHeadsUp: Equatable, Sendable { let event: String; let title: String; let startMs: Int64; let id: Int }
+
 /// What macOS allows Delia of the calendar: not asked yet, allowed (full access), refused (denied or write-only), which the user
 /// can change in System Settings, or restricted, which this Mac's settings decide.
 enum CalendarPermission: Equatable, Sendable { case notAsked, allowed, refused, restricted }

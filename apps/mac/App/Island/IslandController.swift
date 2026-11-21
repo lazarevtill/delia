@@ -1,11 +1,12 @@
-// What the island shows and when (Mac design 6): recording, then a meeting's prompt (detection R4), then notes-ready, then
-// at rest at the notch (recording R42), or hidden with the view tree removed while rest is off; each in its form, open
-// under the pointer, the prompt open on its own. The app feeds it state; it never starts anything by itself (recording
-// R26).
+// What the island shows and when (Mac design 6): recording, then a meeting's prompt (detection R4) or a calendar meeting's
+// heads-up (calendar R12), one at a time, then notes-ready, then at rest at the notch (recording R42), or hidden with the view
+// tree removed while rest is off; each in its form, open under the pointer, the prompt open on its own. The app feeds it
+// state; it never starts anything by itself (recording R26).
 
 import AppKit
 import DeliaAudio
 import DeliaCore
+import DeliaStore
 import Observation
 import SwiftUI
 
@@ -17,13 +18,29 @@ struct IslandActions {
     var open: (String?) -> Void = { _ in }
     /// The open resting island's Record: the app's own Record, as Home's (recording R25, R26).
     var record: () -> Void = {}
-    /// A meeting's prompt: its Record, and its Not now, which its time up is too (detection R4, R5).
-    var recordMeeting: (MeetingOffer) -> Void = { _ in }
-    var dismissMeeting: (MeetingOffer) -> Void = { _ in }
+    /// The prompt's Record, and its Not now, which its time up is too, for the offer it shows (detection R4, R5, calendar R12).
+    var recordMeeting: (IslandOffer) -> Void = { _ in }
+    var dismissMeeting: (IslandOffer) -> Void = { _ in }
+}
+
+/// What the island's one prompt offers: a meeting app's offer (detection R4), or a calendar meeting about to start (calendar R12).
+enum IslandOffer: Equatable, Sendable {
+    case app(MeetingOffer), meeting(MeetingHeadsUp)
+    enum Kind: Equatable { case app, meeting }
+    var kind: Kind { if case .app = self { .app } else { .meeting } }
+    /// The app an app's offer names; nil for a meeting's.
+    var app: String? { if case .app(let offer) = self { offer.app } else { nil } }
+    /// The prompt's words, which name its panel and are announced: "Meeting detected · Zoom" or "Starting soon · <title>".
+    var text: String {
+        switch self {
+        case .app(let offer): S.detectionPrompt(offer.app)
+        case .meeting(let offer): S.calendarHeadsUp(offer.title)
+        }
+    }
 }
 
 @MainActor @Observable final class IslandController {
-    enum Phase: Equatable { case hidden, rest, prompt(MeetingOffer), recording(RecordingSummary), ready(noteID: String) }
+    enum Phase: Equatable { case hidden, rest, prompt(IslandOffer), recording(RecordingSummary), ready(noteID: String) }
     private(set) var phase: Phase = .hidden
     /// Whether the island stays at the notch between recordings (recording R42); the app turns it on.
     private(set) var keepsRest = false
@@ -45,9 +62,10 @@ struct IslandActions {
     /// The screens and the pointer, read at each placement; tests pass their own.
     @ObservationIgnored var screens: @MainActor () -> [ScreenInfo] = { NSScreen.screens.compactMap(ScreenInfo.init) }
     @ObservationIgnored var pointer: @MainActor () -> CGPoint? = { NSEvent.mouseLocation }
-    /// How long a meeting's prompt shows with the pointer not over it (`promptSeconds`, detection R4), its sleep and its
-    /// announcement (detection R8); tests pass their own.
+    /// How long a meeting app's prompt shows with the pointer not over it (`promptSeconds`, detection R4), its sleep, the clock a
+    /// heads-up runs to its meeting's start by (calendar R12) and its announcement (detection R8); tests pass their own.
     @ObservationIgnored var promptMs = 30_000
+    @ObservationIgnored var now: @MainActor () -> Int64 = { nowMs() }
     @ObservationIgnored var sleep: @Sendable (Int) async throws -> Void = { try await Task.sleep(for: .milliseconds($0)) }
     @ObservationIgnored var announce: @MainActor (String) -> Void = {
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
@@ -57,10 +75,10 @@ struct IslandActions {
     @ObservationIgnored private var panel: IslandPanel?
     @ObservationIgnored private var levelTask: Task<Void, Never>?
     @ObservationIgnored private var hideTask: Task<Void, Never>?
-    /// The prompt's time; once it is up with the pointer over the prompt, the prompt goes when the pointer leaves.
+    /// The prompt's time; once an app's is up with the pointer over the prompt, the prompt goes when the pointer leaves.
     @ObservationIgnored private var promptTask: Task<Void, Never>?
     @ObservationIgnored private var promptTimeUp = false
-    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     @ObservationIgnored private var screenObserver: NSObjectProtocol?
     @ObservationIgnored private var cardSent = false
     /// The island's outline in its panel's coordinates, which the view draws and the pointer is tracked in; nil while hidden.
@@ -73,8 +91,8 @@ struct IslandActions {
     }
     var hasPanel: Bool { panel != nil }
     var recording: RecordingSummary? { if case .recording(let s) = phase { s } else { nil } }
-    /// The offer a meeting's prompt shows, nil while none shows.
-    var prompt: MeetingOffer? { if case .prompt(let offer) = phase { offer } else { nil } }
+    /// The offer the prompt shows, nil while none shows.
+    var prompt: IslandOffer? { if case .prompt(let offer) = phase { offer } else { nil } }
     var hoverCardVisible: Bool { hovering && visible && phase != .hidden }
     var form: IslandForm? { islandForm(phase, open: hoverCardVisible) }
     /// The top row: the notch, or its stand-in on a screen without one.
@@ -128,10 +146,10 @@ struct IslandActions {
         present()
         cardChanged()
     }
-    /// A meeting's offer (detection R4): the prompt shows open on its own, never over a recording, over notes-ready and
-    /// rest, for `promptMs`. It appears on the screen under the pointer, named and announced; a newer offer replaces it
-    /// with its own time.
-    func showPrompt(_ offer: MeetingOffer) {
+    /// An offer (detection R4, calendar R12): the prompt shows open on its own, never over a recording, over notes-ready and
+    /// rest: an app's for `promptMs`, a meeting's until its start. It appears on the screen under the pointer, named and
+    /// announced; a newer offer of either kind replaces it with its own time.
+    func showPrompt(_ offer: IslandOffer) {
         guard recording == nil else { return }
         hideTask?.cancel(); hideTask = nil
         if prompt == nil { screen = nil } // a new appearance, as a recording's
@@ -140,13 +158,30 @@ struct IslandActions {
         // A pointer already over the drawn prompt holds it, though no tracking area reports an entry for it.
         hovering = pointerOver()
         cardChanged()
-        announce(S.detectionPrompt(offer.app))
+        announce(offer.text)
+        timePrompt()
+    }
+    /// The shown meeting's title as last read (calendar R12), with no new appearance, time or announcement; nothing while
+    /// that offer is not the one shown.
+    func updatePrompt(_ offer: IslandOffer) {
+        guard case .meeting(let new) = offer, case .meeting(let shown)? = prompt, shown.id == new.id else { return }
+        phase = .prompt(offer)
+        panel?.title = offer.text
+    }
+    /// The clock moved or the Mac woke (their notifications, or a test): a meeting's prompt is timed again to its start.
+    func clockChanged() { if prompt?.kind == .meeting { timePrompt() } }
+    /// The prompt's one timed task: an app's `promptMs`, after which the pointer over it holds it; a meeting's the time left to
+    /// its start by `now`, which ends it also under the pointer, and which, firing early as the clock moved back, waits again.
+    private func timePrompt() {
         endPromptTime()
-        let wait = promptMs, sleep = sleep
+        guard let offer = prompt else { return }
+        let wait = if case .meeting(let meeting) = offer { Int(max(0, meeting.startMs - now())) } else { promptMs }
+        let sleep = sleep
         promptTask = Task { [weak self] in
             guard (try? await sleep(wait)) != nil, !Task.isCancelled, let self else { return }
             promptTask = nil
-            if hovering { promptTimeUp = true } else { answerPrompt(record: false) }
+            if case .meeting(let meeting)? = prompt, now() < meeting.startMs { return timePrompt() }
+            if hovering, prompt?.kind == .app { promptTimeUp = true } else { answerPrompt(record: false) }
         }
     }
     /// The prompt's Record or Not now, also when its time is up, for the offer it shows: detection takes it, and the
@@ -156,9 +191,10 @@ struct IslandActions {
         if record { actions.recordMeeting(offer) } else { actions.dismissMeeting(offer) }
         endPrompt()
     }
-    /// The offer is gone, taken, dropped or replaced by a recording (detection R4): the prompt goes at once.
-    func endPrompt() {
-        guard prompt != nil else { return }
+    /// The offer is gone, taken, dropped or replaced by a recording (detection R4): the prompt goes at once. With `kind`, only a
+    /// prompt of that kind goes, so an app's offer ending leaves a meeting's heads-up in place (calendar R12).
+    func endPrompt(_ kind: IslandOffer.Kind? = nil) {
+        guard let shown = prompt, kind == nil || shown.kind == kind else { return }
         closings += 1
         hide()
     }
@@ -215,9 +251,15 @@ struct IslandActions {
             panel.contentView = host
             self.panel = panel
             watchScreens()
-            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: panel, queue: .main) { _ in
+            let center = NotificationCenter.default, workspace = NSWorkspace.shared.notificationCenter
+            observers.append((center, center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: panel, queue: .main) { _ in
                 MainActor.assumeIsolated { [weak self] in self?.occlusionChanged() }
-            })
+            }))
+            for (center, name) in [(center, Notification.Name.NSSystemClockDidChange), (workspace, NSWorkspace.didWakeNotification)] {
+                observers.append((center, center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                    MainActor.assumeIsolated { [weak self] in self?.clockChanged() }
+                }))
+            }
         }
         place(keepScreen: screen != nil)
         panel?.orderFrontRegardless()
@@ -227,7 +269,7 @@ struct IslandActions {
     /// Removes the panel and its view tree, and with them every task and observer: nothing runs at rest.
     private func dismiss() {
         levelTask?.cancel(); levelTask = nil
-        for o in observers { NotificationCenter.default.removeObserver(o) }
+        for o in observers { o.center.removeObserver(o.token) }
         observers.removeAll()
         panel?.orderOut(nil)
         panel?.contentView = nil
@@ -265,7 +307,7 @@ struct IslandActions {
         if outline != shape { outline = shape }
         panel.setFrame(frame, display: true)
         // A meeting's prompt names the panel, as VoiceOver reads it (detection R8).
-        panel.title = prompt.map { S.detectionPrompt($0.app) } ?? ""
+        panel.title = prompt?.text ?? ""
         (panel.contentView as? IslandHostView)?.outline = shape
     }
     /// The island opens or closes: its shape and the pointer's area change with it, and the app hears of each change once.

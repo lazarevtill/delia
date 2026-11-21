@@ -2339,6 +2339,13 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func calendarHeadsUp(_ a0: String) -> String {
+        let en = "Starting soon · {0}"
+        let ru = "Скоро начнётся · {0}"
+        let es = "Empieza pronto · {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func calendarUsageMac() -> String {
         let en = "Delia reads your calendar on this Mac to show today's meetings and name your notes."
         let ru = "Delia читает ваш календарь на этом Mac, чтобы показывать встречи на сегодня и называть заметки."

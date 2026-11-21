@@ -604,8 +604,13 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     island.keepAtRest(true)
     try await both("peek")
     island.promptMs = 600_000; island.announce = { _ in } // it stays until it is drawn, and nothing is announced
-    island.showPrompt(MeetingOffer(app: "Zoom", id: 1))
+    island.showPrompt(.app(MeetingOffer(app: "Zoom", id: 1)))
     try await shoot("prompt")
+    island.endPrompt()
+    // A calendar meeting about to start (calendar R12), with a title long enough to be cut to one line.
+    let title = language == "-ru" ? "Еженедельная встреча команды запуска и страницы цен" : "Weekly sync with the launch team on the pricing page"
+    island.showPrompt(.meeting(MeetingHeadsUp(event: "sync", title: title, startMs: nowMs() + 600_000, id: 1)))
+    try await shoot("heads-up")
     island.endPrompt()
     island.showRecording(RecordingSummary(noteID: "r", startMs: start, newestLine: line))
     island.visibilityChanged(true)

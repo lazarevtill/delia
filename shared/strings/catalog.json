@@ -3753,7 +3753,8 @@
       "ru": "Скоро начнётся · {0}",
       "es": "Empieza pronto · {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.usage-mac": {
