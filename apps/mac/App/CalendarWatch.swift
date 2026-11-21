@@ -1,9 +1,9 @@
 // Spec: docs/specs/calendar.md
-// The calendar on the Mac (the Mac's R9): macOS Calendar read through one seam, `CalendarSource`, its events kept in memory
-// only. While macOS allows it, the calendar's change, the day changing, a wake and the clock or the time zone moving each
-// read it again, Delia becoming active looks at the permission again, and one one-shot timer is aimed, while the window is on
-// screen, at the next start or end of a meeting Home lists. Nothing else wakes it,
-// and nothing but the active notification is followed while macOS does not allow it.
+// The calendar on the Mac (the Mac's R9, R12): macOS Calendar read through one seam, `CalendarSource`, its events kept in
+// memory only. While macOS allows it, the calendar's change, the day changing, a wake and the clock or the time zone moving
+// each read it again, Delia becoming active looks at the permission again, and one one-shot timer is aimed at the next
+// heads-up still to give or, while the window is on screen, at the next start or end of a meeting Home lists. Nothing else
+// wakes it, and nothing but the active notification is followed while macOS does not allow it.
 
 import AppKit
 import DeliaCore
@@ -161,6 +161,9 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     private(set) var listedMs: Int64 = 0
     /// Where the one timer is aimed, nil while none is armed.
     private(set) var wakeAt: Int64?
+    /// The meeting the island offers as about to start (R12), nil while none: given when its moment comes and nothing records,
+    /// ended once its meeting is gone, moved or started.
+    private(set) var headsUp: MeetingHeadsUp?
     /// Whether anything of the calendar is armed: an observer but the active notification, or the timer.
     var armed: Bool { timer != nil || !followers.isEmpty }
     /// The main window is on screen: Home's list is worked out again at once, as no timer was aimed at it meanwhile.
@@ -185,6 +188,11 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     }
     /// Records the meeting of this id, as the island's Record does (`connectCalendar`).
     @ObservationIgnored var recordMeeting: @MainActor (String) -> Void = { _ in }
+    /// Whether something records or starts, when a heads-up is due: it is spent and nothing shows (R12).
+    @ObservationIgnored var busy: @MainActor () -> Bool = { false }
+    /// The meetings warned of this launch, each once (R12), and the heads-ups given, each its own number.
+    @ObservationIgnored private var warned: [String] = []
+    @ObservationIgnored private var offers = 0
     @ObservationIgnored private var started = false
     /// Home asked by itself this launch; it does so at most once.
     @ObservationIgnored private var homeAsked = false
@@ -239,6 +247,14 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
 
     /// Home's and the heads-up's Record (R10): that meeting, while it is among the last read's, else as a Record with none.
     func record(_ event: CalendarEvent) { recordMeeting(event.id) }
+    /// The heads-up's Record (R12): its meeting, looked up again at the click (R10), so one gone meanwhile records as with none,
+    /// as the click is the user's choice; the offer goes while it is still the one open.
+    func record(_ offered: MeetingHeadsUp) {
+        if headsUp?.id == offered.id { headsUp = nil }
+        recordMeeting(offered.event)
+    }
+    /// The heads-up's Not now, also its meeting's start, only for the offer still open.
+    func dismiss(_ offered: MeetingHeadsUp) { if headsUp?.id == offered.id { headsUp = nil } }
 
     /// The permission looked at again; a change arms everything and reads, or disarms everything and clears the events.
     /// True when it changed.
@@ -252,14 +268,15 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     }
     private func arm() {
         followers = [follow(source.changes) { if !$0.look() { $0.read() } }]
-            + [CalendarNotifications.Kind.dayChanged, .woke, .clockChanged, .zoneChanged].map { follow(notifications.stream($0)) { $0.read() } }
+            + [CalendarNotifications.Kind.dayChanged, .woke, .clockChanged, .zoneChanged].map { follow(notifications.stream($0)) { $0.settle($0.now()); $0.read() } }
         read()
     }
-    /// Revoked: a read under way is dropped (`epoch` moved on), the events go, and nothing but the active notification stays.
+    /// Revoked: a read under way is dropped (`epoch` moved on), the events and the heads-up go, and nothing but the active
+    /// notification stays.
     private func disarm() {
         followers.forEach { $0.cancel() }; followers = []
         timer?.cancel(); timer = nil; wakeAt = nil
-        again = false; events = []; today = []
+        again = false; events = []; today = []; headsUp = nil
     }
     private func follow(_ stream: AsyncStream<Void>, _ action: @escaping @MainActor (CalendarWatch) -> Void) -> Task<Void, Never> {
         Task { [weak self] in
@@ -306,21 +323,45 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         if again { again = false; read() }
     }
 
-    /// Home's list as of now, and the timer aimed again.
+    /// Home's list as of now, the heads-up shown checked against the events and the one due given, and the timer aimed again.
     private func refresh() {
         let at = now()
         listedMs = at
         today = CalendarRules.today(events, nowMs: at, dayEndMs: dayEnd(at))
+        settle(at)
+        giveHeadsUp(at)
         aim(at)
     }
-    /// The one timer, aimed, only while the window is on screen, at the next start or end of a meeting Home lists; never at the
-    /// day's end, which the day's own notification reads, and none when there is no such moment. A heads-up's moment is aimed
-    /// at only once something gives the heads-up.
+    private var aheadMs: Int64 { Int64(config.headsUpMinutes) * 60_000 }
+    /// R12: the heads-up due now, by R3: the soonest is offered and the others spent; with something recording or starting,
+    /// every one is spent and nothing shows.
+    private func giveHeadsUp(_ at: Int64) {
+        guard let due = CalendarRules.spendHeadsUp(events, nowMs: at, aheadMs: aheadMs, warned: &warned) else { return }
+        guard !busy() else { return log("calendar-heads-up-spent") }
+        offers += 1
+        headsUp = MeetingHeadsUp(event: due.id, title: due.title, startMs: due.startMs, id: offers)
+        log("calendar-heads-up")
+    }
+    /// The heads-up shown, against the events read: its meeting gone, moved to another start (another id) or started ends it at
+    /// once; still due, it takes its title as last read.
+    private func settle(_ at: Int64) {
+        guard let shown = headsUp else { return }
+        guard let event = events.first(where: { $0.id.unicodeScalars.elementsEqual(shown.event.unicodeScalars) }), at < event.startMs else {
+            headsUp = nil; return
+        }
+        if !event.title.unicodeScalars.elementsEqual(shown.title.unicodeScalars) {
+            headsUp = MeetingHeadsUp(event: shown.event, title: event.title, startMs: shown.startMs, id: shown.id)
+        }
+    }
+    /// The one timer, aimed at the nearest of the next heads-up still to give among the events read and, only while the window
+    /// is on screen, the next start or end of a meeting Home lists; never at the day's end, which the day's own notification
+    /// reads, and none when there is no such moment.
     private func aim(_ at: Int64) {
         timer?.cancel(); timer = nil; wakeAt = nil
-        guard allowed, windowOnScreen else { return }
-        let end = dayEnd(at), next = CalendarRules.nextChange(shown: today, nowMs: at, dayEndMs: end)
-        guard next < end else { return }
+        guard allowed else { return }
+        let end = dayEnd(at), change = windowOnScreen ? CalendarRules.nextChange(shown: today, nowMs: at, dayEndMs: end) : end
+        let heads = CalendarRules.nextHeadsUp(events, nowMs: at, aheadMs: aheadMs, warned: warned)
+        guard let next = [change < end ? change : nil, heads].compactMap({ $0 }).min() else { return }
         wakeAt = next
         let sleep = sleep
         timer = Task { [weak self] in
@@ -343,4 +384,26 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     }
     recording.tookEvent = { id, event in people.take(id, event: event) }
     calendar.recordMeeting = { id in recordFromIsland(recording, library: library, event: id, failed: failed) }
+    calendar.busy = { recording.state != .idle }
+}
+
+/// R12: the island shows the calendar's heads-up as its prompt, whose Record and Not now are the calendar's, an app's going to
+/// what was wired before; the heads-up gone, only a heads-up's prompt goes, and its title read again updates it in place. Only
+/// the heads-up is followed. Each change reaches the island through `later`, a main-actor task; a test holds it back.
+@MainActor func connectHeadsUp(_ island: IslandController, calendar: CalendarWatch,
+                               later: @escaping @Sendable (@escaping @MainActor @Sendable () -> Void) -> Void = { work in Task { @MainActor in work() } }) {
+    let (record, dismiss) = (island.actions.recordMeeting, island.actions.dismissMeeting)
+    island.actions.recordMeeting = { if case .meeting(let offer) = $0 { calendar.record(offer) } else { record($0) } }
+    island.actions.dismissMeeting = { if case .meeting(let offer) = $0 { calendar.dismiss(offer) } else { dismiss($0) } }
+    followHeadsUp(island, calendar, later, shown: nil)
+}
+/// `shown` is the number of the heads-up last handed to the island, so the same offer read again is an update, never a new
+/// appearance, also once a recording or another offer has taken its place.
+@MainActor private func followHeadsUp(_ island: IslandController, _ calendar: CalendarWatch,
+                                      _ later: @escaping @Sendable (@escaping @MainActor @Sendable () -> Void) -> Void, shown: Int?) {
+    let offer = withObservationTracking { calendar.headsUp } onChange: { [id = calendar.headsUp?.id ?? shown] in
+        later { followHeadsUp(island, calendar, later, shown: id) }
+    }
+    if let offer { if offer.id == shown { island.updatePrompt(.meeting(offer)) } else { island.showPrompt(.meeting(offer)) } }
+    else { island.endPrompt(.meeting) }
 }

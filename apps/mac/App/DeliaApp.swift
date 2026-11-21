@@ -246,6 +246,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let calendar = CalendarWatch(source: calendarSource(launch: ProcessInfo.processInfo.arguments) { EventKitSource() }, config: calendarConfig,
                                          mac: calendarMac, notifications: .system(), now: { nowMs() },
                                          sleep: { try await Task.sleep(for: .milliseconds($0)) }, dayEnd: localDayEnd)
+            // A meeting about to start is the island's offer too, one prompt at a time (calendar R12).
+            connectHeadsUp(island, calendar: calendar)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, search: search, webhook: webhook, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, appSettings: appSettings, shortcuts: shortcuts, retention: retention,

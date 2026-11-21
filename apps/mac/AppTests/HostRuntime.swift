@@ -154,6 +154,7 @@ import SwiftUI
                                                                  microphone: MicrophoneLine(list: microphones, settings: settings))) })
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                      island: island, collections: collections, summaries: summaries, people: people)
+        connectHeadsUp(island, calendar: calendar)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)
     }

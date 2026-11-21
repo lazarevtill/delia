@@ -178,7 +178,7 @@ private func todaysMeetings() -> [RawEvent] {
         #expect(recorded.first?.hasPrefix("plan:") == true)
     }
 
-    // spec: calendar R11: Record is held while a recording starts, the start held and the feed empty, and while one runs, as
+    // spec: calendar R11 R12: Record is held while a recording starts, the start held and the feed empty, and while one runs, as
     // the feed shows it
     @Test(.timeLimit(.minutes(1))) func recordIsHeldWhileARecordingRunsOrStarts() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -193,6 +193,7 @@ private func todaysMeetings() -> [RawEvent] {
         runtime.recording.record()
         try await waitUntil { hold.entered }
         #expect(runtime.recording.state == .starting && runtime.feed.summary == nil)
+        #expect(runtime.calendar.busy(), "a heads-up due now is spent (calendar R12)")
         try await waitUntil { enabled(window, label) == false }
         hold.release()
         try await waitUntil { runtime.recording.state == .recording }
@@ -294,6 +295,8 @@ private func todaysMeetings() -> [RawEvent] {
         try await rig.start()
         #expect(rig.watch.today.map(\.title) == ["Under way", "Later"] && rig.watch.wakeAt == now + 30 * calendarMinute)
         try await rig.fire() // "Under way" ends
+        #expect(rig.watch.today.map(\.title) == ["Later"] && rig.watch.wakeAt == now + 58 * calendarMinute && rig.watch.listedMs < now + calendarHour)
+        try await rig.fire() // "Later"'s heads-up (R12)
         #expect(rig.watch.today.map(\.title) == ["Later"] && rig.watch.wakeAt == now + calendarHour && rig.watch.listedMs < now + calendarHour)
         try await rig.fire() // "Later" starts: Now
         #expect(rig.watch.today.map(\.title) == ["Later"] && rig.watch.listedMs >= now + calendarHour && rig.watch.wakeAt == now + 2 * calendarHour)
