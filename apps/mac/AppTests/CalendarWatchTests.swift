@@ -296,8 +296,25 @@ final class FakeNotices: Sendable {
         // A second Home appearance asks nothing, also once macOS's answer was taken back in System Settings.
         rig.source.set(permission: .notAsked)
         await rig.watch.askIfDue { true }
-        await rig.watch.askNow()
         #expect(rig.source.asks == 1)
+    }
+
+    // spec: calendar R9: a dialog that leaves macOS with no answer can be asked again from Settings; Home asks by itself once
+    @Test(.timeLimit(.minutes(1))) func aDialogThatLeavesMacOSNotAskedCanBeAskedAgainFromSettings() async throws {
+        let rig = try CalendarRig(permission: .notAsked)
+        rig.source.set(answer: .notAsked) // macOS could not show its dialog
+        try await rig.start()
+        await rig.watch.askIfDue { true }
+        #expect(rig.source.asks == 1 && rig.watch.permission == .notAsked)
+        await rig.watch.askIfDue { true }
+        #expect(rig.source.asks == 1, "Home asks by itself once a launch")
+        await rig.watch.askNow(); await rig.watch.askNow()
+        #expect(rig.source.asks == 3, "Show my meetings asks again while macOS has no answer")
+        rig.source.set(answer: .allowed)
+        await rig.watch.askNow()
+        #expect(rig.source.asks == 4 && rig.watch.allowed)
+        await rig.watch.askNow()
+        #expect(rig.source.asks == 4, "answered: nothing left to ask")
     }
 
     // spec: calendar R9: every form of check launch gets the stand-in, and only a plain launch makes the real calendar

@@ -182,7 +182,10 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     /// Records the meeting of this id, as the island's Record does (`connectCalendar`).
     @ObservationIgnored var recordMeeting: @MainActor (String) -> Void = { _ in }
     @ObservationIgnored private var started = false
-    @ObservationIgnored private var asked = false
+    /// Home asked by itself this launch; it does so at most once.
+    @ObservationIgnored private var homeAsked = false
+    /// macOS's dialog shows now.
+    @ObservationIgnored private var asking = false
     @ObservationIgnored private var active: Task<Void, Never>?
     @ObservationIgnored private var followers: [Task<Void, Never>] = []
     @ObservationIgnored private var timer: Task<Void, Never>?
@@ -212,13 +215,20 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     /// Home's appearance, or a state of Ruling 5 changing while it shows: macOS's dialog, once a launch, only while macOS was
     /// never asked and nothing else is in the way, which `due` tells right before macOS is asked.
     func askIfDue(_ due: @MainActor () -> Bool) async {
-        guard source.permission() == .notAsked, due() else { return }
-        await askNow()
+        guard source.permission() == .notAsked, !homeAsked, due() else { return }
+        homeAsked = true
+        await ask()
     }
-    /// Settings › Calendar's Show my meetings: macOS's dialog at once, at most once a launch.
+    /// Settings › Calendar's Show my meetings: macOS's dialog at once, and again while macOS still has no answer, as when its
+    /// dialog could not show.
     func askNow() async {
-        guard !asked else { return }
-        asked = true
+        guard source.permission() == .notAsked else { return }
+        await ask()
+    }
+    private func ask() async {
+        guard !asking else { return }
+        asking = true
+        defer { asking = false }
         _ = await source.ask()
         _ = look()
     }
