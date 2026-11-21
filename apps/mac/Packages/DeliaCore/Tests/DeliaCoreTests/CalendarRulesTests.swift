@@ -216,6 +216,8 @@ private func meeting(_ event: RawEvent, agendaChars: Int = 500, titleChars: Int 
     #expect(meeting(raw(title: "Focus"))?.attendees == [])
     var organizer = me; organizer.name = "Me"
     #expect(meeting(raw(organizer: organizer, attendees: [person("Ana", "mailto:ana@example.com")]))?.attendees == ["Ana"])
+    // Organized by someone else, with no attendees: kept, the organizer its one person.
+    #expect(meeting(raw(organizer: person("Ana", "mailto:ana@example.com")))?.attendees == ["Ana"])
 }
 
 // spec: calendar R1: a Teams or Zoom invitation's joining text must not fill a summary request's head

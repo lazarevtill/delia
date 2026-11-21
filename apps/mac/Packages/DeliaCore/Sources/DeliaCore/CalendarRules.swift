@@ -107,11 +107,13 @@ public struct RawAttendee: Sendable, Equatable {
     }
 }
 /// The Mac's R1: the meeting an event of macOS Calendar is, or nil when it is left out: an all-day, cancelled or untitled event,
-/// one that does not end after it starts, one the user declined, one with no identifier, or another person's, one with an
-/// organizer or attendees of whom none is the user. Its id is its identifier and its start, as every repeat of a repeating
-/// event shares one identifier; its title is one line, each line break and other control character a space, trimmed and cut
-/// to `titleChars` characters, so a shared invitation's title of any length fits the note's header; its people are its organizer, then its attendees, without the user,
-/// rooms and a second mention, the first `maxAttendees`; its agenda the first `agendaChars` characters of its notes.
+/// one that does not end after it starts, one the user declined, one with no identifier, or another person's: one with
+/// attendees, none of them the user, and an organizer who is not the user. An event with no attendees is kept, whoever
+/// organized it. Its id is its identifier and its start, as every repeat of a repeating event shares one identifier; its title
+/// is one line, each line break and other control character a space, trimmed and cut to `titleChars` characters, so a shared
+/// invitation's title of any length fits the note's header; its people are its organizer, then its attendees, without the
+/// user, rooms, the organizer's address again and a second mention of a name, the first `maxAttendees`; its agenda the first
+/// `agendaChars` characters of its notes.
 public func calendarEvent(_ raw: RawEvent, config: CalendarConfig, agendaChars: Int, titleChars: Int) -> CalendarEvent? {
     meeting(raw, config: config, agendaChars: agendaChars, titleChars: titleChars, links: linkDetector())
 }
