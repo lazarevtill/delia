@@ -37,7 +37,8 @@ struct HomePage: View {
     let permissions = runtime.permissions, asking: [PermissionController.State] = [.pending, .checking]
     return calendarAskDue(setupComplete: runtime.setup.isComplete, welcomed: runtime.appSettings.value.welcomed,
                           audioAnswered: !asking.contains(permissions.microphone) && !asking.contains(permissions.system),
-                          homeShown: runtime.ui.windowOnScreen, idle: runtime.recording.state == .idle,
+                          homeShown: runtime.ui.windowOnScreen && (runtime.library.selection ?? .page(.home)) == .page(.home),
+                          idle: runtime.recording.state == .idle,
                           checkLaunch: isCheckLaunch(ProcessInfo.processInfo.arguments), dialogOpen: runtime.ui.sheets > 0 || runtime.aiApps.choosing > 0 || NSApp?.modalWindow != nil)
 }
 

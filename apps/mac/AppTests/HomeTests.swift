@@ -251,6 +251,25 @@ private func todaysMeetings() -> [RawEvent] {
         try await waitUntil { source.asks == 1 }
     }
 
+    // spec: calendar R9: an ask queued on Home that runs once the window shows Notes asks nothing; back on Home, it comes
+    @Test(.timeLimit(.minutes(1))) func anAskQueuedOnHomeAsksNothingOnceTheWindowLeftHome() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        try saveSetupState(dir, ["os-version", "disk-space", "mic-test", "system-audio-test", "model-parakeet", "load-parakeet", "model-diarizer",
+                                 "load-diarizer"].map { ($0, StepState.done) })
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), source = runtime.calendarSource
+        await runtime.permissions.firstLaunch()
+        runtime.calendar.start()
+        let window = try await homeWindow(runtime); defer { window.close() }
+        // In one turn: every condition holds, the ask is queued as Home queues it, and the window goes to Notes before it runs.
+        runtime.ui.windowOnScreen = true
+        let queued = Task { await runtime.calendar.askIfDue { calendarAskDue(runtime) } }
+        runtime.library.selection = .page(.notes)
+        await queued.value
+        #expect(source.asks == 0, "Notes shows")
+        runtime.library.selection = .page(.home)
+        try await waitUntil { source.asks == 1 }
+    }
+
     // spec: calendar R11: with the calendar refused, Home has no meetings and no card about it
     @Test(.timeLimit(.minutes(1))) func withTheCalendarRefusedHomeShowsNoMeetingsAndNoCard() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
