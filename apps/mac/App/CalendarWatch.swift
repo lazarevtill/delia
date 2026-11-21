@@ -139,10 +139,11 @@ func localDayEnd(_ ms: Int64) -> Int64 {
 }
 
 /// Ruling 5 of the calendar plan: Home asks macOS for the calendar only once setup is complete and Get started was clicked, the
-/// microphone's and the call sound's dialogs are answered, the window is on screen showing Home, nothing records or starts,
-/// and it is no check launch.
-func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, homeShown: Bool, idle: Bool, checkLaunch: Bool) -> Bool {
-    setupComplete && welcomed && audioAnswered && homeShown && idle && !checkLaunch
+/// microphone's and the call sound's dialogs are answered, the window is on screen showing Home with no sheet or other dialog
+/// open, nothing records or starts, and it is no check launch.
+func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, homeShown: Bool, idle: Bool, checkLaunch: Bool,
+                    dialogOpen: Bool) -> Bool {
+    setupComplete && welcomed && audioAnswered && homeShown && idle && !checkLaunch && !dialogOpen
 }
 
 @MainActor @Observable final class CalendarWatch {
@@ -209,9 +210,9 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         if allowed { arm() }
     }
     /// Home's appearance, or a state of Ruling 5 changing while it shows: macOS's dialog, once a launch, only while macOS was
-    /// never asked and nothing else is in the way.
-    func askIfDue(_ due: Bool) async {
-        guard due, source.permission() == .notAsked else { return }
+    /// never asked and nothing else is in the way, which `due` tells right before macOS is asked.
+    func askIfDue(_ due: @MainActor () -> Bool) async {
+        guard source.permission() == .notAsked, due() else { return }
         await askNow()
     }
     /// Settings › Calendar's Show my meetings: macOS's dialog at once, at most once a launch.

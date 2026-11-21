@@ -184,6 +184,29 @@ private func todaysMeetings() -> [RawEvent] {
         try await waitUntil { enabled(window, label) == true }
     }
 
+    // spec: calendar R9: macOS's dialog waits for a sheet on the window: one open when Home could ask holds it, and closing
+    // the sheet lets it come, once
+    @Test(.timeLimit(.minutes(1))) func aSheetOnTheWindowHoldsTheCalendarDialogUntilItCloses() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        try saveSetupState(dir, ["os-version", "disk-space", "mic-test", "system-audio-test", "model-parakeet", "load-parakeet", "model-diarizer",
+                                 "load-diarizer"].map { ($0, StepState.done) })
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), source = runtime.calendarSource
+        #expect(runtime.setup.isComplete)
+        await runtime.permissions.firstLaunch() // the test process asks nothing: both are answered as not checked
+        runtime.calendar.start()
+        runtime.ui.sheets = 1
+        let window = try await homeWindow(runtime); defer { window.close() }
+        let looks = source.looks
+        runtime.ui.windowOnScreen = true // every other condition holds now
+        try await waitUntil { source.looks > looks } // Home looked at whether to ask
+        #expect(source.asks == 0, "a sheet is open")
+        runtime.ui.sheets = 0
+        try await waitUntil { source.asks == 1 }
+        try await waitUntil { runtime.calendar.allowed }
+        runtime.ui.sheets = 1; runtime.ui.sheets = 0
+        #expect(source.asks == 1)
+    }
+
     // spec: calendar R11: with the calendar refused, Home has no meetings and no card about it
     @Test(.timeLimit(.minutes(1))) func withTheCalendarRefusedHomeShowsNoMeetingsAndNoCard() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

@@ -474,8 +474,11 @@ private struct TrayLabel: View {
         guard let id else { return }
         Task { await AppRuntime.shared.library.select(id) }
     }
+    /// The sheets on the main window, which macOS's calendar dialog waits for (calendar R9).
+    func windowWillBeginSheet(_ notification: Notification) { AppRuntime.shared.ui.sheets += 1 }
+    func windowDidEndSheet(_ notification: Notification) { AppRuntime.shared.ui.sheets = max(0, AppRuntime.shared.ui.sheets - 1) }
     func windowWillClose(_ notification: Notification) {
-        AppRuntime.shared.ui.windowOnScreen = false; AppRuntime.shared.ui.windowOpen = false
+        AppRuntime.shared.ui.windowOnScreen = false; AppRuntime.shared.ui.windowOpen = false; AppRuntime.shared.ui.sheets = 0
         AppRuntime.shared.ask.leaveAll(); AppRuntime.shared.library.askOpen = nil // nothing of Ask stays for pages nobody sees
         AppRuntime.shared.viewport.close() // the views' teardown is not where the reader is
         AppRuntime.shared.search.suspend() // nothing searches, and no text is held, for a list nobody sees

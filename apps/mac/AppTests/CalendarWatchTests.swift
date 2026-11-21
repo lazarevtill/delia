@@ -298,19 +298,23 @@ final class FakeNotices: Sendable {
     @Test(.timeLimit(.minutes(1))) func theDialogIsAskedOnceAndOnlyWhenNothingElseIsInTheWay() async throws {
         let rig = try CalendarRig(permission: .notAsked)
         try await rig.start()
-        let all = [true, true, true, true, true, false]
-        for blocked in 0..<6 {
+        let all = [true, true, true, true, true, false, false]
+        for blocked in 0..<7 {
             var conditions = all; conditions[blocked].toggle()
-            await rig.watch.askIfDue(calendarAskDue(setupComplete: conditions[0], welcomed: conditions[1], audioAnswered: conditions[2],
-                                                    homeShown: conditions[3], idle: conditions[4], checkLaunch: conditions[5]))
+            await rig.watch.askIfDue {
+                calendarAskDue(setupComplete: conditions[0], welcomed: conditions[1], audioAnswered: conditions[2], homeShown: conditions[3],
+                               idle: conditions[4], checkLaunch: conditions[5], dialogOpen: conditions[6])
+            }
             #expect(rig.source.asks == 0, "condition \(blocked)")
         }
-        await rig.watch.askIfDue(calendarAskDue(setupComplete: true, welcomed: true, audioAnswered: true, homeShown: true, idle: true, checkLaunch: false))
+        await rig.watch.askIfDue {
+            calendarAskDue(setupComplete: true, welcomed: true, audioAnswered: true, homeShown: true, idle: true, checkLaunch: false, dialogOpen: false)
+        }
         #expect(rig.source.asks == 1 && rig.watch.allowed)
         try await waitUntil { rig.published == 1 }
         // A second Home appearance asks nothing, also once macOS's answer was taken back in System Settings.
         rig.source.set(permission: .notAsked)
-        await rig.watch.askIfDue(true)
+        await rig.watch.askIfDue { true }
         await rig.watch.askNow()
         #expect(rig.source.asks == 1)
     }
