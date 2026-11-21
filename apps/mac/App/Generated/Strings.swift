@@ -2368,9 +2368,16 @@ enum S {
     }
 
     static func calendarRefusedMac() -> String {
-        let en = "Delia is not allowed to read your calendar, so notes are named after the app."
-        let ru = "Delia не может читать ваш календарь, поэтому заметки называются по приложению."
-        let es = "Delia no tiene permiso para leer tu calendario, así que las notas llevan el nombre de la app."
+        let en = "Delia can't see your calendar; to show your meetings, allow Full Access for Delia in System Settings › Privacy & Security › Calendars."
+        let ru = "Delia не видит ваш календарь; чтобы показывать встречи, разрешите Delia полный доступ в Системных настройках › Конфиденциальность и безопасность › Календари."
+        let es = "Delia no puede ver tu calendario; para mostrar tus reuniones, dale a Delia acceso total en Configuración del Sistema › Privacidad y seguridad › Calendarios."
+        return pick(en, ru, es)
+    }
+
+    static func calendarRestrictedMac() -> String {
+        let en = "This Mac's settings don't let Delia read your calendar."
+        let ru = "Настройки этого Mac не позволяют Delia читать ваш календарь."
+        let es = "La configuración de esta Mac no permite que Delia lea tu calendario."
         return pick(en, ru, es)
     }
 

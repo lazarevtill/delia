@@ -11,17 +11,17 @@ import Foundation
 import Observation
 import Synchronization
 
-/// `shared/config/calendar-mac.json`: the Calendars pane, the way to it by hand, how much of a meeting's notes is its agenda,
-/// and how long its title may be.
+/// `shared/config/calendar-mac.json`: the Calendars pane, how much of a meeting's notes is its agenda, and how long its title
+/// may be. The way to the pane by hand is in the refused sentence's own words.
 struct CalendarMacConfig: Decodable {
     let settingsUrl: String
-    let settingsPath: String
     let agendaChars: Int
     let titleChars: Int
 }
 
-/// What macOS allows Delia of the calendar: not asked yet, allowed (full access), or anything else, write-only too.
-enum CalendarPermission: Equatable, Sendable { case notAsked, allowed, refused }
+/// What macOS allows Delia of the calendar: not asked yet, allowed (full access), refused (denied or write-only), which the user
+/// can change in System Settings, or restricted, which this Mac's settings decide.
+enum CalendarPermission: Equatable, Sendable { case notAsked, allowed, refused, restricted }
 
 /// macOS Calendar, or a stand-in: its permission, its one dialog, the events of a range, and its changes, a stream observed
 /// from its making until its iteration ends.

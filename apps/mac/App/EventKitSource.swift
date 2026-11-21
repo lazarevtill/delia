@@ -26,7 +26,8 @@ final class EventKitSource: CalendarSource {
         switch status {
         case .fullAccess: return .allowed
         case .notDetermined: return .notAsked
-        default: return .refused // denied, restricted and write-only
+        case .restricted: return .restricted
+        default: return .refused // denied and write-only
         }
     }
     /// macOS's one dialog, on a store made for the asking; an error is a refusal.

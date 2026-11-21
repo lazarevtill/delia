@@ -26,10 +26,11 @@ import Testing
 }
 
 @MainActor @Suite(.serialized) struct CalendarSettingsTests {
-    // spec: calendar R9: allowed, not asked and refused each say one sentence, with at most one button
+    // spec: calendar R9: allowed, not asked, refused and restricted each say one sentence; refused has the one way out, Open System
+    // Settings, which restricted, set by this Mac's settings, has not
     @Test(.timeLimit(.minutes(1))) func eachStateHasOneSentenceAndAtMostOneButton() async throws {
         for (permission, sentence, button) in [(CalendarPermission.allowed, S.calendarAllowedMac(), nil), (.notAsked, S.calendarNotAskedMac(), S.calendarShowMac()),
-                                               (.refused, S.calendarRefusedMac(), S.captureOpenSettings())] {
+                                               (.refused, S.calendarRefusedMac(), S.captureOpenSettings()), (.restricted, S.calendarRestrictedMac(), nil)] {
             let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
             let runtime = try AppRuntime(dir: dir, reconcileModels: false)
             runtime.calendarSource.set(permission: permission)
