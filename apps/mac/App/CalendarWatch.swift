@@ -11,11 +11,13 @@ import Foundation
 import Observation
 import Synchronization
 
-/// `shared/config/calendar-mac.json`: the Calendars pane, the way to it by hand, and how much of a meeting's notes is its agenda.
+/// `shared/config/calendar-mac.json`: the Calendars pane, the way to it by hand, how much of a meeting's notes is its agenda,
+/// and how long its title may be.
 struct CalendarMacConfig: Decodable {
     let settingsUrl: String
     let settingsPath: String
     let agendaChars: Int
+    let titleChars: Int
 }
 
 /// What macOS allows Delia of the calendar: not asked yet, allowed (full access), or anything else, write-only too.
@@ -165,7 +167,7 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     }
     let source: any CalendarSource
     let config: CalendarConfig
-    let agendaChars: Int
+    let agendaChars: Int, titleChars: Int
     @ObservationIgnored private let notifications: CalendarNotifications
     @ObservationIgnored private let now: @MainActor () -> Int64
     @ObservationIgnored private let sleep: @Sendable (Int) async throws -> Void
@@ -184,10 +186,10 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     /// Each change of the permission takes the next number, so a read that began before it is dropped.
     @ObservationIgnored private var epoch = 0
 
-    init(source: any CalendarSource, config: CalendarConfig, agendaChars: Int, notifications: CalendarNotifications,
+    init(source: any CalendarSource, config: CalendarConfig, agendaChars: Int, titleChars: Int, notifications: CalendarNotifications,
          now: @escaping @MainActor () -> Int64, sleep: @escaping @Sendable (Int) async throws -> Void, dayEnd: @escaping (Int64) -> Int64,
          log: @escaping @MainActor (String) -> Void = { appLog.info("\($0, privacy: .public)") }) {
-        self.source = source; self.config = config; self.agendaChars = agendaChars; self.notifications = notifications
+        self.source = source; self.config = config; self.agendaChars = agendaChars; self.titleChars = titleChars; self.notifications = notifications
         self.now = now; self.sleep = sleep; self.dayEnd = dayEnd; self.log = log
     }
 
@@ -268,7 +270,7 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         if mine == epoch, allowed {
             switch result {
             case .success(let raw):
-                events = calendarEvents(raw, config: config, agendaChars: agendaChars)
+                events = calendarEvents(raw, config: config, agendaChars: agendaChars, titleChars: titleChars)
                 log("calendar-read \(events.count)")
             case .failure:
                 events = []

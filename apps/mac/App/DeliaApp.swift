@@ -132,7 +132,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             do {
                 calendarConfig = try bundled("calendar"); calendarMac = try bundled("calendar-mac")
                 guard calendarConfig.leadMinutes >= 0, calendarConfig.headsUpMinutes > 0, calendarConfig.windowHours > 0, calendarConfig.maxEvents > 0,
-                      calendarConfig.maxAttendees > 0, calendarMac.agendaChars > 0 else { throw CocoaError(.fileReadCorruptFile) }
+                      calendarConfig.maxAttendees > 0, calendarMac.agendaChars > 0, calendarMac.titleChars > 0 else { throw CocoaError(.fileReadCorruptFile) }
                 aiAppsConfig = try bundled("mcp-mac")
                 summaryConfig = try bundled("summary"); summaryMac = try bundled("summary-mac"); net = try bundled("net")
                 guard summaryMac.apple.contextTokens > 0, summaryConfig.partShare > 0, summaryConfig.partShare <= 1 else { throw CocoaError(.fileReadCorruptFile) }
@@ -244,7 +244,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             connectPrompt(island, detection: detection)
             // Only a launch that is no check launch makes the real calendar; every check launch reads the stand-in.
             let calendar = CalendarWatch(source: calendarSource(launch: ProcessInfo.processInfo.arguments) { EventKitSource() }, config: calendarConfig,
-                                         agendaChars: calendarMac.agendaChars, notifications: .system(), now: { nowMs() },
+                                         agendaChars: calendarMac.agendaChars, titleChars: calendarMac.titleChars, notifications: .system(), now: { nowMs() },
                                          sleep: { try await Task.sleep(for: .milliseconds($0)) }, dayEnd: localDayEnd)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, search: search, webhook: webhook, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,

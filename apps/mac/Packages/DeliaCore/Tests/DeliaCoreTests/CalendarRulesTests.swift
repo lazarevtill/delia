@@ -123,7 +123,9 @@ private func raw(_ identifier: String? = "E1", title: String? = "Weekly sync", s
     RawEvent(identifier: identifier, title: title, startMs: startMs, endMs: endMs, allDay: allDay, cancelled: cancelled, url: url,
              location: location, notes: notes, organizer: organizer, attendees: attendees)
 }
-private func meeting(_ event: RawEvent, agendaChars: Int = 500) -> CalendarEvent? { calendarEvent(event, config: config, agendaChars: agendaChars) }
+private func meeting(_ event: RawEvent, agendaChars: Int = 500, titleChars: Int = 200) -> CalendarEvent? {
+    calendarEvent(event, config: config, agendaChars: agendaChars, titleChars: titleChars)
+}
 
 // spec: calendar R1
 @Test func anAllDayACancelledAnUntitledAndADeclinedEventAreLeftOut() {
@@ -215,10 +217,22 @@ private func meeting(_ event: RawEvent, agendaChars: Int = 500) -> CalendarEvent
     #expect(meeting(raw())?.agenda == "")
 }
 
+// spec: calendar R1: a shared invitation's title of any length is cut in scalars at the Mac's own limit, so the note's header
+// always fits, and its line breaks and other control characters are spaces, so it stays one line
+@Test func aTitleIsCutAtTheMacsOwnLimitAndStaysOneLine() {
+    let huge = String(repeating: "Q\u{301}", count: 50_000)
+    #expect(huge.unicodeScalars.count == 100_000)
+    let cut = meeting(raw(title: huge), titleChars: 200)?.title ?? ""
+    #expect(cut.unicodeScalars.count == 200 && cut.unicodeScalars.elementsEqual(huge.unicodeScalars.prefix(200)))
+    #expect(meeting(raw(title: "Weekly\nsync\r\n\tnotes\u{2028}end\u{0}x"))?.title == "Weekly sync   notes end x")
+    #expect(meeting(raw(title: "\n\n"))?.title == nil, "a title of line breaks only is blank")
+    #expect(meeting(raw(title: String(repeating: "a", count: 199) + " \nbcd"))?.title == String(repeating: "a", count: 199), "no space left at the cut")
+}
+
 // spec: calendar R1
 @Test func eventsComeByStartAndAtMostTheLimit() {
     let events = calendarEvents([raw("b", startMs: 2000, endMs: 9000), raw("late", startMs: 5000, endMs: 9000), raw("a", startMs: 2000, endMs: 9000),
-                                 raw("gone", allDay: true), raw("first", startMs: 1000, endMs: 9000)], config: config, agendaChars: 500)
+                                 raw("gone", allDay: true), raw("first", startMs: 1000, endMs: 9000)], config: config, agendaChars: 500, titleChars: 200)
     #expect(events.map(\.id) == ["first:1000", "a:2000", "b:2000"])
 }
 

@@ -294,11 +294,12 @@ func aDenseHourInA4096TokenContext() async throws { try await anHourLongCall(den
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let model = FakeTextModel(maxRequestChars: 5000), runtime = try summaryRuntime(dir, model: model), store = runtime.recording.store
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-    let agendaChars = try JSONDecoder().decode(CalendarMacConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/calendar-mac.json"))).agendaChars
+    let mac = try JSONDecoder().decode(CalendarMacConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/calendar-mac.json")))
+    let agendaChars = mac.agendaChars
     let invitation = String(repeating: "Join Microsoft Teams Meeting. Meeting ID 123 456 789. Passcode abc. Dial in by phone. ", count: 40)
     #expect(invitation.unicodeScalars.count >= 3000)
     let raw = calendarMeeting("sync", "Weekly sync", start: 1, end: 3_600_001, people: ["Ana Ruiz"], notes: invitation)
-    let event = try #require(calendarEvent(raw, config: try shippedCalendarConfig(), agendaChars: agendaChars))
+    let event = try #require(calendarEvent(raw, config: try shippedCalendarConfig(), agendaChars: agendaChars, titleChars: mac.titleChars))
     let lines = (0..<160).map { "Line \($0): we went through the numbers for the launch in Lisbon and who books the venue." }
     func requests(agenda: Bool) async throws -> Int {
         let id = try await readySummaryNote(runtime, lines: lines)

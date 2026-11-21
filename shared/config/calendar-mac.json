@@ -1,5 +1,6 @@
 {
   "settingsUrl": "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars",
   "settingsPath": "System Settings › Privacy & Security › Calendars",
-  "agendaChars": 500
+  "agendaChars": 500,
+  "titleChars": 200
 }

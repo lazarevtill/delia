@@ -170,17 +170,27 @@ import os
             let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.dateFormat = "yyyy-MM-dd HH:mm"
             let local = formatter.string(from: date)
-            // The calendar meeting's title, or "Zoom · 11-16 14:05": the meeting's app and the local start time without the year.
-            recordingTitle = event?.title ?? meeting.map { S.notesTitleApp($0, String(local.dropFirst(5))) } ?? S.captureTitle(local)
+            // "Zoom · 11-16 14:05": the meeting's app and the local start time without the year.
+            let given = meeting.map { S.notesTitleApp($0, String(local.dropFirst(5))) } ?? S.captureTitle(local)
+            // The calendar meeting's title, cut to the Mac's limit; one the note's header still cannot hold gives way to `given`,
+            // so the call is recorded all the same (calendar R10).
+            recordingTitle = event?.title ?? given
+            func titled<Note>(_ save: () async throws -> Note) async throws -> Note {
+                do { return try await save() } catch NoteFileError.tooLarge where recordingTitle != given {
+                    recordingTitle = given
+                    return try await save()
+                }
+            }
             let saved: StoredNote
             if let draft {
                 let existing = try await store.load(draft)
                 guard current(token) else { return }
                 attached = existing.header
-                saved = try await store.attachCapture(draft, startMs: startMs, startLocal: local, title: recordingTitle, untitled: S.noteNew(),
-                                                      generation: token)
+                saved = try await titled {
+                    try await store.attachCapture(draft, startMs: startMs, startLocal: local, title: recordingTitle, untitled: S.noteNew(), generation: token)
+                }
             } else {
-                let created = try await store.create(startMs: startMs, title: recordingTitle, startLocal: local)
+                let created = try await titled { try await store.create(startMs: startMs, title: recordingTitle, startLocal: local) }
                 guard current(token) else { return }
                 saved = try await store.beginCapture(created.header.id, generation: token)
             }

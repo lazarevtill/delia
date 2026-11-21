@@ -53,7 +53,7 @@ final class FakeNotices: Sendable {
         let source = FakeCalendarSource(), notices = FakeNotices(), sleeper = TestSleeper()
         let clock = Shared<Int64>(calendarDay + 9 * calendarHour), logged = Shared<[String]>([])
         source.set(permission: permission); source.set(events: events)
-        watch = CalendarWatch(source: source, config: try shippedCalendarConfig(), agendaChars: 500, notifications: notices.notifications,
+        watch = CalendarWatch(source: source, config: try shippedCalendarConfig(), agendaChars: 500, titleChars: 200, notifications: notices.notifications,
                               now: { clock.value }, sleep: { try await sleeper.sleep($0) }, dayEnd: utcDayEnd, log: { logged.value.append($0) })
         self.source = source; self.notices = notices; self.sleeper = sleeper; clockBox = clock; logBox = logged
     }
@@ -327,5 +327,5 @@ func meetingEvent(_ id: String, _ title: String, start: Int64, end: Int64, confe
 @MainActor func allowCalendar(_ runtime: AppRuntime, _ events: [RawEvent]) async throws {
     runtime.calendarSource.set(permission: .allowed); runtime.calendarSource.set(events: events)
     runtime.calendar.start()
-    try await waitUntil { runtime.calendar.allowed && runtime.calendar.events.count == events.count }
+    try await waitUntil { runtime.calendar.allowed && runtime.calendar.listedMs != 0 } // a read was published
 }

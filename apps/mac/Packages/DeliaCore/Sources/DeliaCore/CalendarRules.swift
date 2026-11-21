@@ -109,10 +109,11 @@ public struct RawAttendee: Sendable, Equatable {
 /// The Mac's R1: the meeting an event of macOS Calendar is, or nil when it is left out: an all-day, cancelled or untitled event,
 /// one that does not end after it starts, one the user declined, one with no identifier, or another person's, one with an
 /// organizer or attendees of whom none is the user. Its id is its identifier and its start, as every repeat of a repeating
-/// event shares one identifier; its title is trimmed; its people are its organizer, then its attendees, without the user,
+/// event shares one identifier; its title is one line, each line break and other control character a space, trimmed and cut
+/// to `titleChars` characters, so a shared invitation's title of any length fits the note's header; its people are its organizer, then its attendees, without the user,
 /// rooms and a second mention, the first `maxAttendees`; its agenda the first `agendaChars` characters of its notes.
-public func calendarEvent(_ raw: RawEvent, config: CalendarConfig, agendaChars: Int) -> CalendarEvent? {
-    let title = whiteSpaceTrimmed(raw.title ?? "")
+public func calendarEvent(_ raw: RawEvent, config: CalendarConfig, agendaChars: Int, titleChars: Int) -> CalendarEvent? {
+    let title = oneLine(raw.title ?? "", titleChars)
     guard let identifier = raw.identifier, !identifier.isEmpty, !title.isEmpty, !raw.allDay, !raw.cancelled, raw.endMs > raw.startMs,
           !raw.attendees.contains(where: { $0.isUser && $0.declined }),
           raw.attendees.isEmpty || raw.organizer?.isUser == true || raw.attendees.contains(where: \.isUser) else { return nil }
@@ -129,9 +130,20 @@ public func calendarEvent(_ raw: RawEvent, config: CalendarConfig, agendaChars: 
                          attendees: Array(people.prefix(config.maxAttendees)), agenda: String(agenda))
 }
 
+/// A title as one line: line breaks and other control characters are spaces; trimmed, then cut to `limit` scalars and trimmed again.
+private func oneLine(_ text: String, _ limit: Int) -> String {
+    var line = String.UnicodeScalarView()
+    for scalar in text.unicodeScalars {
+        let breaks: Set<Unicode.GeneralCategory> = [.control, .lineSeparator, .paragraphSeparator]
+        line.append(breaks.contains(scalar.properties.generalCategory) ? " " : scalar)
+    }
+    var cut = String.UnicodeScalarView(); cut.append(contentsOf: whiteSpaceTrimmed(String(line)).unicodeScalars.prefix(limit))
+    return whiteSpaceTrimmed(String(cut))
+}
+
 /// The Mac's R1: the meetings of a read, by start, then by id, the first `maxEvents`.
-public func calendarEvents(_ raw: [RawEvent], config: CalendarConfig, agendaChars: Int) -> [CalendarEvent] {
-    let kept = raw.compactMap { calendarEvent($0, config: config, agendaChars: agendaChars) }.sorted {
+public func calendarEvents(_ raw: [RawEvent], config: CalendarConfig, agendaChars: Int, titleChars: Int) -> [CalendarEvent] {
+    let kept = raw.compactMap { calendarEvent($0, config: config, agendaChars: agendaChars, titleChars: titleChars) }.sorted {
         $0.startMs != $1.startMs ? $0.startMs < $1.startMs : $0.id.unicodeScalars.lexicographicallyPrecedes($1.id.unicodeScalars)
     }
     return Array(kept.prefix(config.maxEvents))

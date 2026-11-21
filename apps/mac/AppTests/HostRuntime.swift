@@ -143,6 +143,7 @@ import SwiftUI
         aiApps.hold()
         let calendarMac: CalendarMacConfig = try json("config/calendar-mac.json")
         calendar = CalendarWatch(source: FakeCalendarSource(), config: try json("config/calendar.json"), agendaChars: calendarMac.agendaChars,
+                                 titleChars: calendarMac.titleChars,
                                  notifications: calendarNotices.notifications, now: { nowMs() }, sleep: { try await Task.sleep(for: .milliseconds($0)) },
                                  dayEnd: localDayEnd)
         connectCalendar(calendar, recording: recording, library: library, people: people, failed: {})

@@ -1408,6 +1408,37 @@ func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async
         controller.stop(); try await waitFor { controller.state == .idle }
     }
 
+    // spec: calendar R1 R10: a shared invitation's title of 100,000 characters is cut, and the recording starts with it
+    @Test(.timeLimit(.minutes(1))) func aHugeMeetingTitleIsCutAndTheRecordingStarts() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), controller = runtime.recording, now = nowMs()
+        let huge = String(repeating: "Budget line\n", count: 100_000 / 12 + 1)
+        soundingRecording(runtime)
+        try await allowCalendar(runtime, [calendarMeeting("now", huge, start: now - 60_000, end: now + 3_600_000)])
+        controller.record(); try await waitFor { controller.state == .recording }
+        let title = try await controller.store.load(try #require(controller.lastID)).header.title
+        #expect(title.unicodeScalars.count <= 200 && title.hasPrefix("Budget line Budget line") && !title.contains("\n"))
+        controller.stop(); try await waitFor { controller.state == .idle }
+    }
+
+    // spec: calendar R10: should a meeting's title still not fit the note's header, the call is recorded under the title Record
+    // gives, in a new note and in a draft
+    @Test(.timeLimit(.minutes(1))) func aMeetingTitleTheNoteCannotHoldStillRecordsTheCall() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let now = nowMs(), huge = String(repeating: "\u{20AC}", count: 100_000) // 300,000 bytes, past the header's limit
+        let rig = try MeetingRig(dir, events: [meetingEvent("now", huge, start: now - 60_000, end: now + 3_600_000)])
+        rig.controller.record(); try await waitFor { rig.controller.state == .recording }
+        let note = try await rig.store.load(try #require(rig.controller.lastID))
+        #expect(note.header.title == S.captureTitle(note.header.startLocal))
+        try await rig.stop()
+        let draft = try await rig.store.create(startMs: 1, title: S.noteNew(), startLocal: "2026-11-20 09:00", status: .ready)
+        rig.controller.record(into: draft.header.id); try await waitFor { rig.controller.state == .recording }
+        let attached = try await rig.store.load(draft.header.id)
+        #expect(attached.header.status == .recording && attached.header.title == S.captureTitle(attached.header.startLocal))
+        try await rig.stop()
+        #expect(rig.took.count == 2, "the meeting's people and agenda still fill the file")
+    }
+
     // spec: calendar R10: the meeting is chosen in the click's own turn; reads landing while the start waits change nothing of it
     @Test(.timeLimit(.minutes(1))) func aCalendarReadWhileTheStartWaitsDoesNotChangeTheEventTaken() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
