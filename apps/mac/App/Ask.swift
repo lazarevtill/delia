@@ -229,6 +229,8 @@ extension AskProblem {
             let labels = BriefLabels(brief: S.briefQuestion(), meeting: S.briefMeeting(), people: config.labels.people, agenda: config.labels.agenda)
             let question = briefQuestion(labels: labels, title: meeting.title, people: meeting.attendees, agenda: meeting.agenda)
             guard let made = AskBuilding(labels: config.labels, question: question, maxChars: maxChars) else { return blocked(.briefTooLong) }
+            // A meeting with no people shares none with any call: no meeting file is read to say so.
+            guard !meeting.attendees.isEmpty else { return blocked(.none) }
             building = made
             let people = meeting.attendees, readPeople = readPeople
             shares = { sharesPeople(meeting: people, call: await readPeople($0)) }

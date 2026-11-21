@@ -866,14 +866,16 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(ask.answers[id] != nil && ask.problems[id] == nil)
     }
 
-    // spec: ask R5: a meeting with no people has no earlier calls, and says so
+    // spec: ask R5: a meeting with no people has no earlier calls, says so, and reads no call's meeting file to find it out
     @MainActor @Test(.timeLimit(.minutes(1))) func aMeetingWithNoPeopleHasNoEarlierCalls() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir), ask = runner(runtime)
-        let id = AskScope.brief(meeting(ask, people: []).id)
+        let id = AskScope.brief(meeting(ask, people: []).id), reads = Shared(0), read = ask.readPeople
+        ask.readPeople = { reads.value += 1; return await read($0) }
         try await call(runtime, "Sync with Ana", at: 1000, summary: "Budget stays.", people: ["Ana Ruiz"])
         let plan = await ask.plan(id, question: "")
         #expect(plan.ids.isEmpty && plan.blocked == AskBlock.none && plan.left == 0)
+        #expect(reads.value == 0, "no meeting file is read for a meeting with no people")
         #expect(askBlockWords(.none, scope: id, engine: runtime.engines.chosen).text == S.briefNone())
     }
 
