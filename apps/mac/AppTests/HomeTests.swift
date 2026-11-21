@@ -193,20 +193,29 @@ private func todaysMeetings() -> [RawEvent] {
         let plan = try #require(runtime.calendar.events.first { $0.title == "Planning" }).id
         runtime.ui.windowOpen = true // the plan is read only while the window is open
         let window = try await homeWindow(runtime); defer { window.close() }
+        /// Waits until `condition` holds, the window's tree walked every 50 ms, so the walks leave the main actor to the tests
+        /// beside this one; at most 10 s.
+        func until(line: Int = #line, _ condition: () -> Bool) async throws {
+            let limit = ContinuousClock.now + .seconds(10)
+            while !condition() {
+                guard ContinuousClock.now < limit else { throw WaitTimedOut(line: line) }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+        }
         #expect(pressAccessibilityElement(window, label: S.briefLabel("Weekly sync")))
-        try await waitUntil { UIRunCheckRules.shows(accessibilityNodes(window), S.briefStaysMac("1")) && enabled(window, S.briefSend()) == true }
+        try await until { UIRunCheckRules.shows(accessibilityNodes(window), S.briefStaysMac("1")) && enabled(window, S.briefSend()) == true }
         #expect(ask.plans[.brief(sync)]?.ids == [note.header.id])
         #expect(pressAccessibilityElement(window, label: S.briefLabel("Planning")))
-        try await waitUntil { UIRunCheckRules.shows(accessibilityNodes(window), S.briefNone()) && ask.plans[.brief(sync)] == nil }
+        try await until { UIRunCheckRules.shows(accessibilityNodes(window), S.briefNone()) && ask.plans[.brief(sync)] == nil }
         #expect(!UIRunCheckRules.shows(accessibilityNodes(window), S.briefStaysMac("1")), "one row at a time")
         #expect(pressAccessibilityElement(window, label: S.briefLabel("Planning")))
-        try await waitUntil { !UIRunCheckRules.shows(accessibilityNodes(window), S.briefNone()) && ask.plans[.brief(plan)] == nil }
+        try await until { !UIRunCheckRules.shows(accessibilityNodes(window), S.briefNone()) && ask.plans[.brief(plan)] == nil }
         #expect(pressAccessibilityElement(window, label: S.briefLabel("Weekly sync")))
-        try await waitUntil { enabled(window, S.briefSend()) == true }
+        try await until { enabled(window, S.briefSend()) == true }
         #expect(pressAccessibilityElement(window, label: S.briefSend()))
-        try await waitUntil { ask.answers[.brief(sync)] != nil && UIRunCheckRules.shows(accessibilityNodes(window), S.askCopy()) }
+        try await until { ask.answers[.brief(sync)] != nil && UIRunCheckRules.shows(accessibilityNodes(window), S.askCopy()) }
         #expect(pressAccessibilityElement(window, label: S.briefClose()))
-        try await waitUntil { ask.answers[.brief(sync)] == nil && ask.plans[.brief(sync)] == nil && enabled(window, S.briefSend()) == nil }
+        try await until { ask.answers[.brief(sync)] == nil && ask.plans[.brief(sync)] == nil && enabled(window, S.briefSend()) == nil }
     }
 
     // spec: calendar R11 R12: Record is held while a recording starts, the start held and the feed empty, and while one runs, as

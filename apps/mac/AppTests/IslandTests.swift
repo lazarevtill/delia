@@ -780,11 +780,13 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
     // Named after it; the other tests' islands run alongside, each with its own panel.
     let panel = try #require(NSApp.windows.first { $0 is IslandPanel && $0.isVisible && $0.contentView != nil && $0.title == text })
     NSApp.finishLaunching(); askOwnAccessibility()
-    try await waitUntil {
+    func shown() -> Bool {
         let all = accessibilityNodes(panel)
         return all.contains { $0.identifier == "external.heads-up" && $0.value == text }
             && [S.recordStart(), S.detectionDismiss()].allSatisfy { label in all.contains { $0.role == "AXButton" && $0.label == label } }
     }
+    try await until(shown)
+    #expect(shown())
     island.answerPrompt(record: true)
     #expect(rig.answers == ["record " + text] && island.prompt == nil)
     island.showPrompt(.meeting(rig.heads(2, in: 60_000))); await turns()

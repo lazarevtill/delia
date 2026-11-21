@@ -961,6 +961,7 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
     }
 
     // spec: ask R5 R2: an earlier call whose My notes alone are too long is passed over and counted, and the next goes
+    // It cannot fail first: the brief reads its calls through the question's own Ruling 7, which Ask's tests pinned already.
     @MainActor @Test(.timeLimit(.minutes(1))) func aMatchingCallWhoseMyNotesAloneAreTooLongIsLeftOutAndTheNextGoes() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir, model: FakeTextModel(maxRequestChars: 5000)), ask = runner(runtime)
@@ -999,6 +1000,7 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
     }
 
     // spec: ask R5 R3: one question or brief at a time in the whole app
+    // It cannot fail first: a brief is sent through the one `asking` every question shares, so it was held from its first line.
     @MainActor @Test(.timeLimit(.minutes(1))) func oneQuestionOrBriefAtATime() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime)

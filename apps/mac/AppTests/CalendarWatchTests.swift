@@ -226,6 +226,7 @@ final class FakeNotices: Sendable {
 
     // spec: calendar R12 R11: every heads-up spent, the window on screen and a meeting under way: the timer is aimed at its
     // end, and the list drops it then; with the window closed nothing is armed
+    // It cannot fail first: Home's end was aimed at since Stage 1; it pins that a spent heads-up leaves that aim as it was.
     @Test(.timeLimit(.minutes(1))) func homesEndIsAimedAtAfterEveryHeadsUpIsSpent() async throws {
         let now = calendarDay + 9 * calendarHour
         let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + calendarMinute, end: now + 31 * calendarMinute)])
@@ -460,6 +461,7 @@ final class FakeNotices: Sendable {
     }
 
     // spec: calendar R12 R3: a meeting under way gets none, and no heads-up is aimed at for it
+    // It cannot fail first: R3's rule, `CalendarRules.headsUp`, replayed by the fixtures since Stage 1, already gives none.
     @Test(.timeLimit(.minutes(1))) func aMeetingUnderWayGetsNone() async throws {
         let now = calendarDay + 9 * calendarHour
         let rig = try CalendarRig(events: [calendarMeeting("a", "Under way", start: now - 5 * calendarMinute, end: now + 30 * calendarMinute)])
