@@ -231,9 +231,7 @@ private func todaysMeetings() -> [RawEvent] {
         try await rig.start()
         #expect(rig.watch.today.map(\.title) == ["Under way", "Later"] && rig.watch.wakeAt == now + 30 * calendarMinute)
         try await rig.fire() // "Under way" ends
-        #expect(rig.watch.today.map(\.title) == ["Later"] && rig.watch.wakeAt == now + 58 * calendarMinute)
-        try await rig.fire() // its heads-up's moment
-        #expect(rig.watch.wakeAt == now + calendarHour && rig.watch.listedMs < now + calendarHour)
+        #expect(rig.watch.today.map(\.title) == ["Later"] && rig.watch.wakeAt == now + calendarHour && rig.watch.listedMs < now + calendarHour)
         try await rig.fire() // "Later" starts: Now
         #expect(rig.watch.today.map(\.title) == ["Later"] && rig.watch.listedMs >= now + calendarHour && rig.watch.wakeAt == now + 2 * calendarHour)
         try await rig.fire() // and ends

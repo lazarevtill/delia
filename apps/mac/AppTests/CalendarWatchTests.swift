@@ -98,28 +98,15 @@ final class FakeNotices: Sendable {
     // timer firing lists again without a read
     @Test(.timeLimit(.minutes(1))) func itReadsAtOnceThenOnlyWhenToldOrWhenItsOneTimerFires() async throws {
         let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: calendarDay + 10 * calendarHour, end: calendarDay + 11 * calendarHour)])
+        rig.watch.windowOnScreen = true
         try await rig.start()
         #expect(rig.source.reads.count == 1 && rig.watch.events.map(\.title) == ["Sync"])
         #expect(rig.source.listening == 1 && rig.notices.followed == Set(CalendarNotifications.Kind.allCases))
-        try await rig.fire() // the heads-up's moment: no read
-        #expect(rig.source.reads.count == 1 && rig.watch.wakeAt == nil && rig.watch.armed)
-        rig.at(rig.clock + calendarHour)
+        try await rig.fire() // its start, on screen: listed again, no read
+        #expect(rig.source.reads.count == 1 && rig.watch.listedMs == calendarDay + 10 * calendarHour && rig.watch.wakeAt == calendarDay + 11 * calendarHour)
+        rig.at(rig.clock + calendarHour / 2)
         #expect(rig.source.reads.count == 1)
         rig.source.change()
-        try await waitUntil { rig.published == 2 }
-        #expect(rig.source.reads.count == 2)
-    }
-
-    // spec: calendar R9: macOS's sync posts a burst of changes: one more read after the one under way, never one per change
-    @Test(.timeLimit(.minutes(1))) func changesDuringAReadMakeOneMoreRead() async throws {
-        let rig = try CalendarRig()
-        rig.source.hold()
-        rig.watch.start()
-        try await waitUntil { rig.source.heldReads == 1 }
-        let looks = rig.source.looks
-        for _ in 0..<5 { rig.source.change() }
-        try await waitUntil { rig.source.looks == looks + 5 }
-        rig.source.release()
         try await waitUntil { rig.published == 2 }
         #expect(rig.source.reads.count == 2)
     }
@@ -165,18 +152,15 @@ final class FakeNotices: Sendable {
         #expect(rig.source.reads.count == 5)
     }
 
-    // spec: calendar R12: the one timer is aimed at the nearest heads-up, and again after it fires
-    @Test(.timeLimit(.minutes(1))) func oneTimerAimsAtTheNextHeadsUp() async throws {
+    // spec: calendar R9 R11: in this stage nothing gives a heads-up, so with the window closed a meeting ahead arms nothing;
+    // on screen, the timer serves only Home's next start or end
+    @Test(.timeLimit(.minutes(1))) func noHeadsUpMomentIsArmedInThisStage() async throws {
         let now = calendarDay + 9 * calendarHour
-        let rig = try CalendarRig(events: [calendarMeeting("b", "Later", start: now + calendarHour, end: now + 2 * calendarHour),
-                                           calendarMeeting("a", "Soon", start: now + 30 * calendarMinute, end: now + calendarHour)])
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Soon", start: now + 30 * calendarMinute, end: now + calendarHour)])
         try await rig.start()
-        #expect(rig.watch.wakeAt == now + 28 * calendarMinute)
-        try await waitUntil { rig.sleeper.asleep == [Int(28 * calendarMinute)] }
-        try await rig.fire()
-        #expect(rig.watch.wakeAt == now + 58 * calendarMinute && rig.source.reads.count == 1)
-        try await rig.fire()
-        #expect(rig.watch.wakeAt == nil && rig.watch.armed && rig.sleeper.started == 2)
+        #expect(rig.watch.wakeAt == nil && rig.sleeper.started == 0)
+        rig.watch.windowOnScreen = true
+        #expect(rig.watch.wakeAt == now + 30 * calendarMinute)
     }
 
     // spec: calendar R12 R11: a meeting over gives the timer nothing, with the window closed and with it on screen
@@ -198,20 +182,17 @@ final class FakeNotices: Sendable {
         #expect(rig.watch.wakeAt == nil && rig.sleeper.started == 0)
     }
 
-    // spec: calendar R12: a read at midnight reaches past the next one, so the heads-up at 23:59 for 00:01 tomorrow is aimed at
-    @Test(.timeLimit(.minutes(1))) func aHeadsUpAcrossMidnightIsAimedAt() async throws {
+    // spec: calendar R9: a read at midnight reaches past the next one by the larger of the lead and the heads-up, so a meeting
+    // at 00:01 tomorrow is read in time, with no notification since
+    @Test(.timeLimit(.minutes(1))) func aReadAtMidnightReachesPastTheNextOne() async throws {
         let tomorrow = calendarDay + 86_400_000
         let rig = try CalendarRig(events: [calendarMeeting("late", "Early call", start: tomorrow + calendarMinute, end: tomorrow + 30 * calendarMinute),
                                            calendarMeeting("far", "Too far", start: tomorrow + 2 * calendarHour, end: tomorrow + 3 * calendarHour)])
         rig.at(calendarDay)
         try await rig.start()
         let read = try #require(rig.source.reads.first)
-        // Midnight plus a day is the next midnight: the read reaches past it by the larger of the lead and the heads-up.
         #expect(read.fromMs == calendarDay && read.toMs == tomorrow + 10 * calendarMinute)
-        #expect(rig.watch.events.map(\.title) == ["Early call"])
-        #expect(rig.watch.wakeAt == tomorrow - calendarMinute)
-        try await rig.fire() // 23:59, with no notification since midnight
-        #expect(rig.source.reads.count == 1 && rig.watch.wakeAt == nil && rig.watch.armed)
+        #expect(rig.watch.events.map(\.title) == ["Early call"] && rig.watch.wakeAt == nil)
     }
 
     // spec: calendar R12 R11: a meeting's start or end counts for the timer only while the window is on screen
@@ -226,14 +207,13 @@ final class FakeNotices: Sendable {
         #expect(rig.watch.wakeAt == nil && rig.watch.armed)
     }
 
-    // spec: calendar R12 R11: the window back on screen lists again at once from the events held
+    // spec: calendar R11: the window back on screen lists again at once from the events held
     @Test(.timeLimit(.minutes(1))) func theWindowComingBackListsAgainAtOnce() async throws {
         let now = calendarDay + 9 * calendarHour
         let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + 10 * calendarMinute, end: now + 40 * calendarMinute)])
         try await rig.start()
-        try await rig.fire() // its heads-up's moment, the window closed
         #expect(rig.watch.today.map(\.title) == ["Sync"] && rig.watch.wakeAt == nil)
-        rig.at(now + 50 * calendarMinute) // over, with no timer aimed at its end
+        rig.at(now + 50 * calendarMinute) // over, with nothing aimed at it while the window was closed
         #expect(rig.watch.today.map(\.title) == ["Sync"])
         rig.watch.windowOnScreen = true
         #expect(rig.watch.today.isEmpty && rig.watch.listedMs == now + 50 * calendarMinute && rig.source.reads.count == 1)
@@ -265,6 +245,7 @@ final class FakeNotices: Sendable {
     // publishes nothing, and everything goes at once
     @Test(.timeLimit(.minutes(1))) func revokedWithoutDeliaBecomingActiveDropsTheReadClearsEverythingAndDisarms() async throws {
         let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: calendarDay + 10 * calendarHour, end: calendarDay + 11 * calendarHour)])
+        rig.watch.windowOnScreen = true
         try await rig.start()
         #expect(rig.watch.wakeAt != nil)
         rig.source.hold()

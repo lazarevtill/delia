@@ -1,8 +1,8 @@
 // Spec: docs/specs/calendar.md
 // The calendar on the Mac (the Mac's R9): macOS Calendar read through one seam, `CalendarSource`, its events kept in memory
 // only. While macOS allows it, the calendar's change, the day changing, a wake and the clock or the time zone moving each
-// read it again, Delia becoming active looks at the permission again, and one one-shot timer is aimed at the nearest heads-up
-// still to give or, while the window is on screen, at the next start or end of a meeting Home lists. Nothing else wakes it,
+// read it again, Delia becoming active looks at the permission again, and one one-shot timer is aimed, while the window is on
+// screen, at the next start or end of a meeting Home lists. Nothing else wakes it,
 // and nothing but the active notification is followed while macOS does not allow it.
 
 import AppKit
@@ -299,18 +299,14 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         today = CalendarRules.today(events, nowMs: at, dayEndMs: dayEnd(at))
         aim(at)
     }
-    /// The one timer, aimed at the nearest heads-up still to give or, while the window is on screen, the next start or end of
-    /// a meeting Home lists; never at the day's end, which the day's own notification reads. None when neither exists.
+    /// The one timer, aimed, only while the window is on screen, at the next start or end of a meeting Home lists; never at the
+    /// day's end, which the day's own notification reads, and none when there is no such moment. A heads-up's moment is aimed
+    /// at only once something gives the heads-up.
     private func aim(_ at: Int64) {
         timer?.cancel(); timer = nil; wakeAt = nil
-        guard allowed else { return }
-        let end = dayEnd(at)
-        var next = CalendarRules.nextHeadsUp(events, nowMs: at, aheadMs: Int64(config.headsUpMinutes) * 60_000, warned: [])
-        if windowOnScreen {
-            let change = CalendarRules.nextChange(shown: today, nowMs: at, dayEndMs: end)
-            if change < end { next = min(next ?? change, change) }
-        }
-        guard let next else { return }
+        guard allowed, windowOnScreen else { return }
+        let end = dayEnd(at), next = CalendarRules.nextChange(shown: today, nowMs: at, dayEndMs: end)
+        guard next < end else { return }
         wakeAt = next
         let sleep = sleep
         timer = Task { [weak self] in
