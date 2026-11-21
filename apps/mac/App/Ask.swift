@@ -1,25 +1,31 @@
 // Spec: docs/specs/ask.md
-// Ask anything on the Mac (R2 to R4, R6): a question across the saved calls or about one call, answered on a click by the
-// engine summaries use, Apple's model on this Mac until the user chooses another. The plan names what goes before the click,
-// and the click sends only that: the newest calls whose blocks fit, a call too long alone passed over and counted, one that
-// would fit once summarised named. One question at a time; nothing is saved, and the log keeps a duration or a code.
+// Ask anything on the Mac (R2 to R6): a question across the saved calls or about one call, or the brief before a calendar
+// meeting, answered on a click by the engine summaries use, Apple's model on this Mac until the user chooses another. The plan
+// names what goes before the click, and the click sends only that: the newest calls whose blocks fit, a call too long alone
+// passed over and counted, one that would fit once summarised named. One question or brief at a time; nothing is saved, and
+// the log keeps a duration or a code.
 
 import DeliaCore
 import DeliaStore
 import Foundation
 import Observation
 
-/// What a question is about: the saved calls, or one call by its note's id.
-enum AskScope: Hashable { case calls, call(String) }
+/// What a question is about: the saved calls, one call by its note's id, or the brief of a calendar meeting by its id (R5).
+enum AskScope: Hashable {
+    case calls, call(String), brief(String)
+    var isBrief: Bool { if case .brief = self { true } else { false } }
+}
 
 /// Where a question goes: Apple's model on this Mac, an AI server on this Mac, or a service or server by its name or host.
 enum AskTarget: Equatable { case onThisMac, thisMacServer, named(String) }
 
 /// Why the plan carries nothing (Rulings 7, 8): the question is too long, no call has anything to say, the call cannot be read
 /// now or its summary file cannot, the newest call would fit once summarised, every call offered is too long alone, Apple's
-/// model is not ready, or the engine chosen cannot be used.
+/// model is not ready, or the engine chosen cannot be used; for a brief (R5), its meeting is gone from the calendar, or its
+/// question, from the meeting's title, people and agenda, does not fit the engine by itself.
 enum AskBlock: Equatable {
     case tooLong, none, unreadable, needsSummary(title: String), callTooLong(title: String), model(TextModelState), engine(SummaryProblem)
+    case gone, briefTooLong
 }
 
 /// The engine a plan was read for, with no secret in it: Apple's model, or a server by its preset, protocol, address as R7
@@ -63,7 +69,7 @@ struct AskAnswer {
 
 /// Why a click asked nothing, or what the question ran into.
 enum AskProblem: Equatable {
-    case blank, running, changed, unsavedNotes, unsavedPeople, appleTooMuch, callTooLong(title: String)
+    case blank, running, changed, unsavedNotes, unsavedPeople, appleTooMuch, callTooLong(title: String), briefTooLong
     case failed(SummaryProblem)
 }
 
@@ -77,7 +83,7 @@ extension AskProblem {
     private(set) var asking: AskScope?
     /// Each scope's answer, until its page is left or its next question is asked.
     var answers: [AskScope: AskAnswer] = [:]
-    /// Each scope's problem, until its next question is asked.
+    /// Each scope's problem, until its page is left or its next question is asked.
     var problems: [AskScope: AskProblem] = [:]
     /// The plan each page shows; none while it is read, so a click never sends a plan the page did not show.
     var plans: [AskScope: AskPlan] = [:]
@@ -85,6 +91,10 @@ extension AskProblem {
     private(set) var writers: [AskScope: RunWriter] = [:]
     /// Reads one call as a question takes it, off the main actor; a test holds it.
     @ObservationIgnored var readCall: @Sendable (String) async -> AskCall?
+    /// Reads the people of one call's meeting file, off the main actor, which a brief's calls share with its meeting (R5).
+    @ObservationIgnored var readPeople: @Sendable (String) async -> [String]
+    /// The calendar's last read, which a brief's meeting comes from (R5); none until the app wires the calendar.
+    @ObservationIgnored var meetings: @MainActor () -> [CalendarEvent] = { [] }
     /// The question's task, which Cancel cancels and a test awaits.
     @ObservationIgnored private(set) var task: Task<Void, Never>?
     @ObservationIgnored private var token: UUID?
@@ -97,16 +107,19 @@ extension AskProblem {
          limits: MeetingLimits, log: @escaping @MainActor (String) -> Void = { appLog.info("\($0, privacy: .public)") }) {
         self.engines = engines; self.library = library; self.saver = saver; self.people = people; self.config = config; self.log = log
         readCall = { id in await Task.detached { store.readAskCall(id, limits: limits) }.value }
+        readPeople = { id in
+            await Task.detached { if case .file(let file) = store.readMeeting(id, limits: limits) { file.attendees } else { [] } }.value
+        }
     }
 
     /// R2, R3, R6: what a click on Ask would send for `question` as typed; a blank one is planned with `?` in its place, so
     /// the page names the calls before anything is typed.
     func plan(_ scope: AskScope, question: String) async -> AskPlan { await read(scope, question).plan }
 
-    /// R3, R4, R6: `question` sent to the engine chosen, with exactly the calls `named` holds, after My notes and the people of
-    /// one call are saved; otherwise nothing is sent and the page says why.
+    /// R3 to R6: `question` sent to the engine chosen, with exactly the calls `named` holds, after My notes and the people of
+    /// one call are saved; a brief's question is its meeting's, never typed. Otherwise nothing is sent and the page says why.
     func send(_ scope: AskScope, question: String, named: AskPlan) async {
-        guard !whiteSpaceTrimmed(question).isEmpty else { problems[scope] = .blank; return }
+        guard scope.isBrief || !whiteSpaceTrimmed(question).isEmpty else { problems[scope] = .blank; return }
         guard asking == nil else { problems[scope] = .running; return }
         let mine = UUID()
         token = mine; asking = scope; problems[scope] = nil; answers[scope] = nil
@@ -122,15 +135,15 @@ extension AskProblem {
     }
 
     /// The page of `scope` is left: its question ends as Cancel ends it, so no other page waits on a Cancel it cannot see, and
-    /// nothing of the page stays in memory: its plan and its answer go.
+    /// nothing of the page stays in memory: its plan, its answer and its problem go, so a row opened again starts clean.
     func leave(_ scope: AskScope) {
         if asking == scope { cancel() }
-        answers[scope] = nil; plans[scope] = nil
+        answers[scope] = nil; plans[scope] = nil; problems[scope] = nil
     }
     /// The window closed: every page is left.
     func leaveAll() {
         if asking != nil { cancel() }
-        answers = [:]; plans = [:]
+        answers = [:]; plans = [:]; problems = [:]
     }
 
     private func run(_ scope: AskScope, _ question: String, _ named: AskPlan, _ mine: UUID) async {
@@ -148,7 +161,8 @@ extension AskProblem {
         guard let snapshot, fresh.blocked == nil, !fresh.ids.isEmpty, fresh.ids == named.ids, fresh.target == named.target,
               fresh.engine == named.engine, fresh.withoutTranscript == named.withoutTranscript else {
             plans[scope] = fresh
-            if case .model? = fresh.blocked {} else { problems[scope] = .changed } // a model not ready says so on the plan's line
+            // A model not ready, and a meeting gone, say so on the plan's line.
+            switch fresh.blocked { case .model?, .gone?: break; default: problems[scope] = .changed }
             return
         }
         writers[scope] = snapshot.writer
@@ -180,7 +194,11 @@ extension AskProblem {
         log("ask-failed " + problem.code)
         switch (problem, snapshot) {
         case (.model(.tooLong), .apple), (.model(.cut), .apple):
-            problems[scope] = if case .call = scope { .callTooLong(title: titles.first ?? "") } else { .appleTooMuch }
+            problems[scope] = switch scope {
+            case .call: .callTooLong(title: titles.first ?? "")
+            case .brief: .briefTooLong
+            case .calls: .appleTooMuch
+            }
         default: problems[scope] = .failed(problem)
         }
     }
@@ -201,26 +219,44 @@ extension AskProblem {
             (AskPlan(ids: [], titles: [], left: left, user: "", target: target, blocked: block, engine: engine), snapshot)
         }
         if case .apple(let model) = snapshot, model.state != .ready { return blocked(.model(model.state)) }
-        let typed = whiteSpaceTrimmed(question).isEmpty ? "?" : question
         let maxChars = Int(Double(snapshot.maxRequestChars) * config.share)
-        guard typed.unicodeScalars.count <= config.maxQuestionChars,
-              var building = AskBuilding(labels: config.labels, question: typed, maxChars: maxChars) else { return blocked(.tooLong) }
-        if case .call(let id) = scope {
-            // R6: that call alone, its transcript after its summary when they fit.
-            guard let call = await readCall(id) else { return blocked(.unreadable) }
-            guard call.hasSomething else { return blocked(.none) }
-            guard let asked = askOne(labels: config.labels, question: typed, call: call, maxChars: maxChars), asked.taken == 1
-            else { return blocked(.callTooLong(title: call.title)) }
-            // As `askOne` tries it first: the call with its summary and its transcript.
-            var whole = AskBuilding(labels: config.labels, question: typed, maxChars: maxChars, whole: true)
-            let full = whole?.offer(call) == .carried
-            return (AskPlan(ids: [id], titles: [call.title], left: 0, user: asked.user, target: target, blocked: nil, engine: engine,
-                            withoutTranscript: !full && !call.lines.isEmpty), snapshot)
+        var building: AskBuilding
+        /// R5: whether a call's meeting file shares a person with the brief's meeting; nil for a question.
+        var shares: (@Sendable (String) async -> Bool)?
+        if case .brief(let event) = scope {
+            // R5: the meeting as last read; its question, in Delia's language, is made, not typed, so only the engine's size bounds it.
+            guard let meeting = meetings().first(where: { $0.id.unicodeScalars.elementsEqual(event.unicodeScalars) }) else { return blocked(.gone) }
+            let labels = BriefLabels(brief: S.briefQuestion(), meeting: S.briefMeeting(), people: config.labels.people, agenda: config.labels.agenda)
+            let question = briefQuestion(labels: labels, title: meeting.title, people: meeting.attendees, agenda: meeting.agenda)
+            guard let made = AskBuilding(labels: config.labels, question: question, maxChars: maxChars) else { return blocked(.briefTooLong) }
+            // A meeting with no people shares none with any call: no meeting file is read to say so.
+            guard !meeting.attendees.isEmpty else { return blocked(.none) }
+            building = made
+            let people = meeting.attendees, readPeople = readPeople
+            shares = { sharesPeople(meeting: people, call: await readPeople($0)) }
+        } else {
+            let typed = whiteSpaceTrimmed(question).isEmpty ? "?" : question
+            guard typed.unicodeScalars.count <= config.maxQuestionChars,
+                  let made = AskBuilding(labels: config.labels, question: typed, maxChars: maxChars) else { return blocked(.tooLong) }
+            building = made
+            if case .call(let id) = scope {
+                // R6: that call alone, its transcript after its summary when they fit.
+                guard let call = await readCall(id) else { return blocked(.unreadable) }
+                guard call.hasSomething else { return blocked(.none) }
+                guard let asked = askOne(labels: config.labels, question: typed, call: call, maxChars: maxChars), asked.taken == 1
+                else { return blocked(.callTooLong(title: call.title)) }
+                // As `askOne` tries it first: the call with its summary and its transcript.
+                var whole = AskBuilding(labels: config.labels, question: typed, maxChars: maxChars, whole: true)
+                let full = whole?.offer(call) == .carried
+                return (AskPlan(ids: [id], titles: [call.title], left: 0, user: asked.user, target: target, blocked: nil, engine: engine,
+                                withoutTranscript: !full && !call.lines.isEmpty), snapshot)
+            }
         }
         let ids = library.callIDs
         var carried: [String] = [], titles: [String] = [], passed = 0, unread = 0, newestPassed: String?, stopped: (at: Int, title: String)?
         for (index, id) in ids.enumerated() {
             guard !Task.isCancelled else { break }
+            if let shares, await !shares(id) { continue } // R5: a call with none of the meeting's people is no earlier call
             // One that cannot be read now, or whose summary file cannot, is left out and counted.
             guard let call = await readCall(id) else { unread += 1; continue }
             guard call.hasSomething else { continue }
@@ -229,7 +265,13 @@ extension AskProblem {
             guard building.offer(call) == .carried else { stopped = (index, call.title); break }
             carried.append(id); titles.append(call.title)
         }
-        let left = passed + unread + (stopped.map { ids.count - $0.at } ?? 0)
+        var after = stopped.map { ids.count - $0.at } ?? 0
+        if let shares, let stopped {
+            // R5: from the call that stopped the list on, only the calls with the meeting's people stay out.
+            after = 1
+            for id in ids[(stopped.at + 1)...] where !Task.isCancelled { if await shares(id) { after += 1 } }
+        }
+        let left = passed + unread + after
         guard !carried.isEmpty else {
             // Nothing carried: the call that stopped the list would fit once summarised, as it fits alone without its transcript.
             if let stopped { return blocked(.needsSummary(title: stopped.title), left: left) }
@@ -254,45 +296,52 @@ extension NotesLibrary {
     var callIDs: [String] { calls.map(\.id) }
 }
 
-/// Ruling 8: Apple's model not ready, or refusing a request's language, in Ask's own words, with its one button.
-private func appleWords(_ failure: TextModelFailure) -> (text: String, fix: SummaryFix?)? {
+/// Ruling 8: Apple's model not ready, or refusing a request's language, in Ask's own words, with its one button; a brief's row
+/// names its own Send (`brief`).
+private func appleWords(_ failure: TextModelFailure, brief: Bool) -> (text: String, fix: SummaryFix?)? {
     switch failure {
-    case .off: (S.askAppleOffMac(), .appleSettings)
-    case .downloading: (S.askAppleDownloadingMac(), nil)
+    case .off: (brief ? S.briefAppleOffMac() : S.askAppleOffMac(), .appleSettings)
+    case .downloading: (brief ? S.briefAppleDownloadingMac() : S.askAppleDownloadingMac(), nil)
     case .unsupportedMac: (S.askAppleUnsupportedMac(), .settings)
     case .unsupportedLanguage: (S.askAppleLanguageMac(), .settings)
     default: nil
     }
 }
 
-/// A problem's one sentence and its one button; `writer` is who the question asked.
-func askWords(_ problem: AskProblem, writer: RunWriter) -> (text: String, fix: SummaryFix?) {
+/// A problem's one sentence and its one button; `writer` is who the question asked, and `brief` a brief's row, which has Send
+/// and no field (ask R5).
+func askWords(_ problem: AskProblem, writer: RunWriter, brief: Bool = false) -> (text: String, fix: SummaryFix?) {
     switch problem {
     case .blank: (S.askErrorBlank(), nil)
-    case .running: (S.askErrorRunningMac(), nil)
-    case .changed: (S.askErrorChangedMac(), nil)
+    case .running: (brief ? S.briefErrorRunningMac() : S.askErrorRunningMac(), nil)
+    case .changed: (brief ? S.briefErrorChangedMac() : S.askErrorChangedMac(), nil)
     case .unsavedNotes: (S.askUnsavedNotesMac(), nil)
     case .unsavedPeople: (S.peopleUnsavedMac(), nil)
     case .appleTooMuch: (S.askAppleTooMuchMac(), .settings)
     case .callTooLong(let title): (S.askTooLongMac(title, engineName(writer.engine)), .settings)
+    case .briefTooLong: (S.briefTooLongMac(engineName(writer.engine)), .settings)
     case .failed(let problem):
-        if case .model(let failure) = problem, let words = appleWords(failure) { words }
+        if case .model(let failure) = problem, let words = appleWords(failure, brief: brief) { words }
         else { problem.words(engineName(writer.engine), onThisMac: writer.onThisMac) }
     }
 }
 
 /// Why a plan carries nothing, in one sentence with its one button; `engine` is the one chosen.
 func askBlockWords(_ block: AskBlock, scope: AskScope, engine: EngineView) -> (text: String, fix: SummaryFix?) {
-    let name = engineName(engine.id)
+    let name = engineName(engine.id), brief = scope.isBrief
     switch block {
     case .tooLong: return (S.askErrorTooLongMac(), nil)
-    case .none: return (scope == .calls ? S.askNone() : S.askCallNoneMac(), nil)
-    case .unreadable: return (scope == .calls ? S.askUnreadableMac() : S.askCallUnreadableMac(), nil)
-    case .needsSummary(let title): return (S.askNeedsSummaryMac(title), nil)
+    case .none: return (brief ? S.briefNone() : scope == .calls ? S.askNone() : S.askCallNoneMac(), nil)
+    case .unreadable:
+        if case .call = scope { return (S.askCallUnreadableMac(), nil) }
+        return (brief ? S.briefUnreadableMac() : S.askUnreadableMac(), nil)
+    case .needsSummary(let title): return (brief ? S.briefNeedsSummaryMac(title) : S.askNeedsSummaryMac(title), nil)
     case .callTooLong(let title): return (S.askTooLongMac(title, name), .settings)
-    case .model(.off): return (S.askAppleOffMac(), .appleSettings)
-    case .model(.downloading): return (S.askAppleDownloadingMac(), nil)
+    case .model(.off): return (brief ? S.briefAppleOffMac() : S.askAppleOffMac(), .appleSettings)
+    case .model(.downloading): return (brief ? S.briefAppleDownloadingMac() : S.askAppleDownloadingMac(), nil)
     case .model: return (S.askAppleUnsupportedMac(), .settings)
     case .engine(let problem): return problem.words(name, onThisMac: engine.onThisMac)
+    case .gone: return (S.briefErrorGone(), nil)
+    case .briefTooLong: return (S.briefTooLongMac(name), .settings)
     }
 }

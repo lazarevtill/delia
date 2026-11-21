@@ -3753,7 +3753,8 @@
       "ru": "Скоро начнётся · {0}",
       "es": "Empieza pronto · {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.usage-mac": {
@@ -3809,7 +3810,8 @@
       "ru": "Бриф",
       "es": "Resumen previo",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.label": {
@@ -3817,7 +3819,8 @@
       "ru": "Бриф к «{0}»",
       "es": "Resumen previo para {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.sends": {
@@ -3833,7 +3836,8 @@
       "ru": "Прошлых звонков с этими людьми нет.",
       "es": "No hay llamadas anteriores con estas personas.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.send": {
@@ -3841,7 +3845,8 @@
       "ru": "Отправить",
       "es": "Enviar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.close": {
@@ -3849,7 +3854,8 @@
       "ru": "Закрыть",
       "es": "Cerrar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.error.gone": {
@@ -3857,7 +3863,8 @@
       "ru": "Этой встречи больше нет в календаре.",
       "es": "Esta reunión ya no está en el calendario.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.question": {
@@ -3865,7 +3872,8 @@
       "ru": "Подготовь меня к этой встрече по моим прошлым звонкам с её участниками: что мы обсуждали, что решили и что ещё не закрыто.",
       "es": "Prepárame un resumen previo de esta reunión a partir de mis llamadas anteriores con las personas que asisten: de qué hablamos, qué se decidió y qué sigue pendiente.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.meeting": {
@@ -3873,7 +3881,88 @@
       "ru": "Встреча",
       "es": "Reunión",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "brief.stays-mac": {
+      "en": "Apple Intelligence writes this on this Mac from this meeting and your earlier calls with its people: {0}.",
+      "ru": "Apple Intelligence напишет это на этом Mac по этой встрече и вашим прошлым звонкам с её участниками: {0}.",
+      "es": "Apple Intelligence lo escribe en este Mac a partir de esta reunión y tus llamadas anteriores con sus asistentes: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.sends-this-mac-mac": {
+      "en": "Sends this meeting and your earlier calls with its people to the AI server on this Mac: {0}.",
+      "ru": "Отправит эту встречу и ваши прошлые звонки с её участниками на сервер ИИ на этом Mac: {0}.",
+      "es": "Envía esta reunión y tus llamadas anteriores con sus asistentes al servidor de IA de este Mac: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.sends-mac": {
+      "en": "Sends this meeting and your earlier calls with its people to {1}: {0}.",
+      "ru": "Отправит эту встречу и ваши прошлые звонки с её участниками на {1}: {0}.",
+      "es": "Envía esta reunión y tus llamadas anteriores con sus asistentes a {1}: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.too-long-mac": {
+      "en": "This meeting's details are too long for {0}.",
+      "ru": "Описание этой встречи слишком длинное для {0}.",
+      "es": "Los datos de esta reunión son demasiado largos para {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.error.changed-mac": {
+      "en": "What goes with this brief changed meanwhile, so check the line and click Send again.",
+      "ru": "То, что уйдёт с брифом, успело измениться, поэтому проверьте строку и нажмите «Отправить» ещё раз.",
+      "es": "Lo que va con este resumen previo cambió mientras tanto, así que revisa la línea y vuelve a hacer clic en Enviar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.error.running-mac": {
+      "en": "Delia is answering a question, so wait for it or click Cancel next to it.",
+      "ru": "Delia отвечает на вопрос, поэтому подождите или нажмите «Отменить» рядом с ним.",
+      "es": "Delia está respondiendo una pregunta, así que espera o haz clic en Cancelar junto a ella.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.needs-summary-mac": {
+      "en": "“{0}” has no summary yet, so write its summary first.",
+      "ru": "У звонка «{0}» ещё нет итогов, поэтому сначала напишите их.",
+      "es": "«{0}» aún no tiene resumen, así que escribe primero su resumen.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.unreadable-mac": {
+      "en": "Delia can't read your earlier calls now, so it can't write this brief.",
+      "ru": "Delia сейчас не может прочитать ваши прошлые звонки, поэтому не может написать этот бриф.",
+      "es": "Delia no puede leer ahora tus llamadas anteriores, así que no puede escribir este resumen previo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.apple.off-mac": {
+      "en": "Apple Intelligence is turned off on this Mac, so turn it on and click Send.",
+      "ru": "Apple Intelligence выключен на этом Mac, поэтому включите его и нажмите «Отправить».",
+      "es": "Apple Intelligence está desactivado en este Mac, así que actívalo y haz clic en Enviar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.apple.downloading-mac": {
+      "en": "Apple Intelligence is still getting ready on this Mac, so click Send in a moment.",
+      "ru": "Apple Intelligence ещё готовится на этом Mac, поэтому нажмите «Отправить» чуть позже.",
+      "es": "Apple Intelligence todavía se está preparando en este Mac, así que haz clic en Enviar en un momento.",
+      "platforms": [
+        "mac"
       ]
     },
     "summary.error.template": {

@@ -146,6 +146,7 @@ import SwiftUI
                                  notifications: calendarNotices.notifications, now: { nowMs() }, sleep: { try await Task.sleep(for: .milliseconds($0)) },
                                  dayEnd: localDayEnd)
         connectCalendar(calendar, recording: recording, library: library, people: people, failed: {})
+        ask.meetings = { [calendar] in calendar.events }
         let art = mascot.art, colours = mascot.colours, settings = appSettings
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
         self.microphones = microphones
@@ -154,6 +155,7 @@ import SwiftUI
                                                                  microphone: MicrophoneLine(list: microphones, settings: settings))) })
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                      island: island, collections: collections, summaries: summaries, people: people)
+        connectHeadsUp(island, calendar: calendar, recording: recording)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)
     }

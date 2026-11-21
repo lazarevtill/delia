@@ -109,7 +109,8 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
 }
 
 /// Home's meetings over the stand-in calendar, by the real clock (calendar R11): three meetings, one under way with a link and
-/// two people, one later and one whose long title wraps; none left; and the calendar refused, which shows none. With
+/// two people, one later and one whose long title wraps; none left; the calendar refused, which shows none; and the first
+/// meeting's brief before Send and with its answer, and a meeting's with no earlier calls (ask R5). With
 /// `DELIA_SCREENS_LANG=ru` in Russian. Each in light and dark.
 @MainActor @Test(.timeLimit(.minutes(3))) func renderTheCalendarForAPersonToLookAt() async throws {
     guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
@@ -140,6 +141,33 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     refused.calendarSource.set(permission: .refused); refused.calendarSource.set(events: meetings)
     refused.calendar.start()
     try await shoot(MainWindow(runtime: refused, library: refused.library), "16-home-calendar-refused", to: folder)
+    // The brief (ask R5), opened through each Brief's own press: the first meeting's row before Send, with the stand-in model's
+    // answer, and a meeting with no earlier calls.
+    let answer = ru ? "В прошлый раз решили запустить бету в **четверг** (Weekly planning with Anna, 0:07).\n\n- Открыт вопрос со страницей цен"
+                    : "Last time you agreed to launch the beta on **Thursday** (Weekly planning with Anna, 0:07).\n\n- The pricing page is still open"
+    let briefing = try await runtime(root, "brief", textModel: FakeTextModel(reply: { _, _ in .success(answer) }))
+    try await allowCalendar(briefing, meetings)
+    let first = try #require(briefing.library.callIDs.first)
+    #expect(await briefing.people.add(first, "Anna Petrova").value)
+    briefing.ui.windowOpen = true // the plan is read only while the window is open
+    NSApp.finishLaunching(); askOwnAccessibility() // the test process's app answers its own accessibility client only once launched
+    let titles = meetings.compactMap(\.title)
+    func scope(_ title: String) throws -> AskScope { .brief(try #require(briefing.calendar.events.first { $0.title == title }).id) }
+    func open(_ w: NSWindow, _ title: String) async throws {
+        try #require(pressAccessibilityElement(w, label: S.briefLabel(title)))
+        let id = try scope(title)
+        try await waitUntil { briefing.ask.plans[id] != nil }
+    }
+    let home = { MainWindow(runtime: briefing, library: briefing.library) }
+    try await shoot(home(), "17-home-brief", to: folder, act: { w in try await open(w, titles[0]); return [] })
+    try await shoot(home(), "18-home-brief-answer", to: folder, act: { w in
+        try await open(w, titles[0])
+        try #require(pressAccessibilityElement(w, label: S.briefSend()))
+        let id = try scope(titles[0])
+        try await waitUntil { briefing.ask.answers[id]?.text == answer }
+        return []
+    })
+    try await shoot(home(), "19-home-brief-none", to: folder, act: { w in try await open(w, titles[1]); return [] })
 }
 
 @MainActor @Test(.timeLimit(.minutes(3))) func renderTheScreensForAPersonToLookAt() async throws {
@@ -604,8 +632,13 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     island.keepAtRest(true)
     try await both("peek")
     island.promptMs = 600_000; island.announce = { _ in } // it stays until it is drawn, and nothing is announced
-    island.showPrompt(MeetingOffer(app: "Zoom", id: 1))
+    island.showPrompt(.app(MeetingOffer(app: "Zoom", id: 1)))
     try await shoot("prompt")
+    island.endPrompt()
+    // A calendar meeting about to start (calendar R12), with a title long enough to be cut to one line.
+    let title = language == "-ru" ? "Еженедельная встреча команды запуска и страницы цен" : "Weekly sync with the launch team on the pricing page"
+    island.showPrompt(.meeting(MeetingHeadsUp(event: "sync", title: title, startMs: nowMs() + 600_000, id: 1)))
+    try await shoot("heads-up")
     island.endPrompt()
     island.showRecording(RecordingSummary(noteID: "r", startMs: start, newestLine: line))
     island.visibilityChanged(true)

@@ -102,6 +102,12 @@ let package = Package(name: "CaptureControllerChecks", platforms: [.macOS(.v26)]
         .product(name: "DeliaNotes", package: "DeliaKit"),
         .product(name: "DeliaSpeech", package: "DeliaKit")], path: "Tests")])
 '''.replace('CORE', core).replace('KIT', kit))
-    # Arguments go to swift test (a --filter); the opt-in hardware test reads the measured checkout's config.
-    subprocess.run(['swift', 'test', '--package-path', str(package)] + sys.argv[1:], check=True,
-                   env=dict(os.environ, DELIA_CHECKOUT=str(repo)))
+    # Arguments go to swift test (a --filter); each `--then` starts another run of the same package, which reuses its build.
+    # The opt-in hardware test reads the measured checkout's config.
+    passes = [[]]
+    for argument in sys.argv[1:]:
+        if argument == '--then': passes.append([])
+        else: passes[-1].append(argument)
+    for arguments in passes:
+        subprocess.run(['swift', 'test', '--package-path', str(package)] + arguments, check=True,
+                       env=dict(os.environ, DELIA_CHECKOUT=str(repo)))

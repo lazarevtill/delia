@@ -2339,6 +2339,13 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func calendarHeadsUp(_ a0: String) -> String {
+        let en = "Starting soon · {0}"
+        let ru = "Скоро начнётся · {0}"
+        let es = "Empieza pronto · {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func calendarUsageMac() -> String {
         let en = "Delia reads your calendar on this Mac to show today's meetings and name your notes."
         let ru = "Delia читает ваш календарь на этом Mac, чтобы показывать встречи на сегодня и называть заметки."
@@ -2378,6 +2385,132 @@ enum S {
         let en = "This Mac's settings don't let Delia read your calendar."
         let ru = "Настройки этого Mac не позволяют Delia читать ваш календарь."
         let es = "La configuración de esta Mac no permite que Delia lea tu calendario."
+        return pick(en, ru, es)
+    }
+
+    static func briefButton() -> String {
+        let en = "Brief"
+        let ru = "Бриф"
+        let es = "Resumen previo"
+        return pick(en, ru, es)
+    }
+
+    static func briefLabel(_ a0: String) -> String {
+        let en = "Brief for {0}"
+        let ru = "Бриф к «{0}»"
+        let es = "Resumen previo para {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func briefNone() -> String {
+        let en = "No earlier calls with these people."
+        let ru = "Прошлых звонков с этими людьми нет."
+        let es = "No hay llamadas anteriores con estas personas."
+        return pick(en, ru, es)
+    }
+
+    static func briefSend() -> String {
+        let en = "Send"
+        let ru = "Отправить"
+        let es = "Enviar"
+        return pick(en, ru, es)
+    }
+
+    static func briefClose() -> String {
+        let en = "Close"
+        let ru = "Закрыть"
+        let es = "Cerrar"
+        return pick(en, ru, es)
+    }
+
+    static func briefErrorGone() -> String {
+        let en = "This meeting is no longer in the calendar."
+        let ru = "Этой встречи больше нет в календаре."
+        let es = "Esta reunión ya no está en el calendario."
+        return pick(en, ru, es)
+    }
+
+    static func briefQuestion() -> String {
+        let en = "Brief me for this meeting from my earlier calls with its people: what we discussed, what was decided, and what is still open."
+        let ru = "Подготовь меня к этой встрече по моим прошлым звонкам с её участниками: что мы обсуждали, что решили и что ещё не закрыто."
+        let es = "Prepárame un resumen previo de esta reunión a partir de mis llamadas anteriores con las personas que asisten: de qué hablamos, qué se decidió y qué sigue pendiente."
+        return pick(en, ru, es)
+    }
+
+    static func briefMeeting() -> String {
+        let en = "Meeting"
+        let ru = "Встреча"
+        let es = "Reunión"
+        return pick(en, ru, es)
+    }
+
+    static func briefStaysMac(_ a0: String) -> String {
+        let en = "Apple Intelligence writes this on this Mac from this meeting and your earlier calls with its people: {0}."
+        let ru = "Apple Intelligence напишет это на этом Mac по этой встрече и вашим прошлым звонкам с её участниками: {0}."
+        let es = "Apple Intelligence lo escribe en este Mac a partir de esta reunión y tus llamadas anteriores con sus asistentes: {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func briefSendsThisMacMac(_ a0: String) -> String {
+        let en = "Sends this meeting and your earlier calls with its people to the AI server on this Mac: {0}."
+        let ru = "Отправит эту встречу и ваши прошлые звонки с её участниками на сервер ИИ на этом Mac: {0}."
+        let es = "Envía esta reunión y tus llamadas anteriores con sus asistentes al servidor de IA de este Mac: {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func briefSendsMac(_ a0: String, _ a1: String) -> String {
+        let en = "Sends this meeting and your earlier calls with its people to {1}: {0}."
+        let ru = "Отправит эту встречу и ваши прошлые звонки с её участниками на {1}: {0}."
+        let es = "Envía esta reunión y tus llamadas anteriores con sus asistentes a {1}: {0}."
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
+    static func briefTooLongMac(_ a0: String) -> String {
+        let en = "This meeting's details are too long for {0}."
+        let ru = "Описание этой встречи слишком длинное для {0}."
+        let es = "Los datos de esta reunión son demasiado largos para {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func briefErrorChangedMac() -> String {
+        let en = "What goes with this brief changed meanwhile, so check the line and click Send again."
+        let ru = "То, что уйдёт с брифом, успело измениться, поэтому проверьте строку и нажмите «Отправить» ещё раз."
+        let es = "Lo que va con este resumen previo cambió mientras tanto, así que revisa la línea y vuelve a hacer clic en Enviar."
+        return pick(en, ru, es)
+    }
+
+    static func briefErrorRunningMac() -> String {
+        let en = "Delia is answering a question, so wait for it or click Cancel next to it."
+        let ru = "Delia отвечает на вопрос, поэтому подождите или нажмите «Отменить» рядом с ним."
+        let es = "Delia está respondiendo una pregunta, así que espera o haz clic en Cancelar junto a ella."
+        return pick(en, ru, es)
+    }
+
+    static func briefNeedsSummaryMac(_ a0: String) -> String {
+        let en = "“{0}” has no summary yet, so write its summary first."
+        let ru = "У звонка «{0}» ещё нет итогов, поэтому сначала напишите их."
+        let es = "«{0}» aún no tiene resumen, así que escribe primero su resumen."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func briefUnreadableMac() -> String {
+        let en = "Delia can't read your earlier calls now, so it can't write this brief."
+        let ru = "Delia сейчас не может прочитать ваши прошлые звонки, поэтому не может написать этот бриф."
+        let es = "Delia no puede leer ahora tus llamadas anteriores, así que no puede escribir este resumen previo."
+        return pick(en, ru, es)
+    }
+
+    static func briefAppleOffMac() -> String {
+        let en = "Apple Intelligence is turned off on this Mac, so turn it on and click Send."
+        let ru = "Apple Intelligence выключен на этом Mac, поэтому включите его и нажмите «Отправить»."
+        let es = "Apple Intelligence está desactivado en este Mac, así que actívalo y haz clic en Enviar."
+        return pick(en, ru, es)
+    }
+
+    static func briefAppleDownloadingMac() -> String {
+        let en = "Apple Intelligence is still getting ready on this Mac, so click Send in a moment."
+        let ru = "Apple Intelligence ещё готовится на этом Mac, поэтому нажмите «Отправить» чуть позже."
+        let es = "Apple Intelligence todavía se está preparando en este Mac, así que haz clic en Enviar en un momento."
         return pick(en, ru, es)
     }
 

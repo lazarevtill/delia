@@ -1,8 +1,10 @@
 // The calendar's watch (docs/specs/calendar.md R9, R11, R12, the Mac's lines), over the fake calendar, notifications the test
-// posts and a clock it steps: what it reads and when, its one timer, what macOS allowing or refusing it changes, the one
-// dialog, the check launch's stand-in and the log. Nothing reads the real calendar or asks macOS.
+// posts and a clock it steps: what it reads and when, its one timer, the heads-up it gives, what macOS allowing or refusing it
+// changes, the one dialog, the check launch's stand-in and the log. Nothing reads the real calendar or asks macOS.
+import AppKit
 import DeliaCore
 import Foundation
+import SwiftUI
 import Synchronization
 import Testing
 
@@ -79,6 +81,31 @@ final class FakeNotices: Sendable {
         sleeper.wakeOldest()
         try await waitUntil { watch.wakeAt != wake }
     }
+    /// The heads-ups given and spent, as the log tells.
+    var given: Int { lines.filter { $0 == "calendar-heads-up" }.count }
+    var spent: Int { lines.filter { $0 == "calendar-heads-up-spent" }.count }
+    /// The island showing the watch's heads-up through `connectHeadsUp`, on the watch's clock, over a stand-in screen; each change
+    /// reaches it at once, or, with `held`, once the test lets it through.
+    func island(held: HeldChanges? = nil) throws -> IslandController {
+        let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let presence = try JSONDecoder().decode(PresenceConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/presence.json")))
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let island = IslandController(presence: presence, actions: IslandActions(), makeView: { _ in AnyView(Color.clear) })
+        island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -7344, y: 950, width: 200, height: 32), builtin: true)] }
+        island.pointer = { nil }; island.announce = { _ in }
+        island.now = { [clockBox] in clockBox.value }
+        island.sleep = { [prompts = TestSleeper()] in try await prompts.sleep($0) } // its own time never runs out here
+        if let held { connectHeadsUp(island, calendar: watch, recording: nil, later: { held.later($0) }) }
+        else { connectHeadsUp(island, calendar: watch, recording: nil) }
+        return island
+    }
+}
+
+/// Holds back what the watch's heads-up sends the island until the test lets it through.
+@MainActor final class HeldChanges {
+    var held: [@MainActor @Sendable () -> Void] = []
+    nonisolated func later(_ work: @escaping @MainActor @Sendable () -> Void) { MainActor.assumeIsolated { held.append(work) } }
+    func release() { let now = held; held = []; for work in now { work() } }
 }
 
 @MainActor @Suite(.serialized) struct CalendarWatchTests {
@@ -102,6 +129,8 @@ final class FakeNotices: Sendable {
         try await rig.start()
         #expect(rig.source.reads.count == 1 && rig.watch.events.map(\.title) == ["Sync"])
         #expect(rig.source.listening == 1 && rig.notices.followed == Set(CalendarNotifications.Kind.allCases))
+        try await rig.fire() // its heads-up: given, no read
+        #expect(rig.source.reads.count == 1 && rig.given == 1 && rig.watch.wakeAt == calendarDay + 10 * calendarHour)
         try await rig.fire() // its start, on screen: listed again, no read
         #expect(rig.source.reads.count == 1 && rig.watch.listedMs == calendarDay + 10 * calendarHour && rig.watch.wakeAt == calendarDay + 11 * calendarHour)
         rig.at(rig.clock + calendarHour / 2)
@@ -166,15 +195,52 @@ final class FakeNotices: Sendable {
         #expect(rig.source.reads.count == 5)
     }
 
-    // spec: calendar R9 R11: in this stage nothing gives a heads-up, so with the window closed a meeting ahead arms nothing;
-    // on screen, the timer serves only Home's next start or end
-    @Test(.timeLimit(.minutes(1))) func noHeadsUpMomentIsArmedInThisStage() async throws {
+    // spec: calendar R12: the one timer is aimed at the next heads-up with the window closed too; on screen, at the nearest of
+    // it and Home's next start or end; once the heads-up is given, at the start alone, and with the window closed again, at
+    // nothing
+    @Test(.timeLimit(.minutes(1))) func oneTimerAimsAtTheNextHeadsUp() async throws {
         let now = calendarDay + 9 * calendarHour
         let rig = try CalendarRig(events: [calendarMeeting("a", "Soon", start: now + 30 * calendarMinute, end: now + calendarHour)])
         try await rig.start()
-        #expect(rig.watch.wakeAt == nil && rig.sleeper.started == 0)
+        #expect(rig.watch.wakeAt == now + 28 * calendarMinute && rig.watch.headsUp == nil)
         rig.watch.windowOnScreen = true
-        #expect(rig.watch.wakeAt == now + 30 * calendarMinute)
+        #expect(rig.watch.wakeAt == now + 28 * calendarMinute)
+        try await rig.fire()
+        #expect(rig.watch.headsUp?.title == "Soon" && rig.watch.wakeAt == now + 30 * calendarMinute && rig.source.reads.count == 1)
+        rig.watch.windowOnScreen = false
+        #expect(rig.watch.wakeAt == nil)
+    }
+
+    // spec: calendar R12: after each heads-up the timer is aimed again, at the next one still to give
+    @Test(.timeLimit(.minutes(1))) func theTimerIsAimedAgainAfterEachHeadsUp() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: (1...3).map { calendarMeeting("m\($0)", "Meeting \($0)", start: now + Int64($0) * 10 * calendarMinute,
+                                                                      end: now + Int64($0) * 10 * calendarMinute + 5 * calendarMinute) })
+        try await rig.start()
+        for n in 1...3 {
+            #expect(rig.watch.wakeAt == now + Int64(n) * 10 * calendarMinute - 2 * calendarMinute)
+            try await rig.fire()
+            #expect(rig.watch.headsUp?.title == "Meeting \(n)" && rig.given == n)
+        }
+        #expect(rig.watch.wakeAt == nil && rig.source.reads.count == 1)
+    }
+
+    // spec: calendar R12 R11: every heads-up spent, the window on screen and a meeting under way: the timer is aimed at its
+    // end, and the list drops it then; with the window closed nothing is armed
+    // It cannot fail first: Home's end was aimed at since Stage 1; it pins that a spent heads-up leaves that aim as it was.
+    @Test(.timeLimit(.minutes(1))) func homesEndIsAimedAtAfterEveryHeadsUpIsSpent() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + calendarMinute, end: now + 31 * calendarMinute)])
+        try await rig.start()
+        #expect(rig.given == 1 && rig.watch.wakeAt == nil, "its heads-up given at the read; nothing ahead with the window closed")
+        rig.watch.windowOnScreen = true
+        try await rig.fire() // its start
+        #expect(rig.watch.today.map(\.title) == ["Sync"] && rig.watch.wakeAt == now + 31 * calendarMinute)
+        rig.watch.windowOnScreen = false
+        #expect(rig.watch.wakeAt == nil && rig.sleeper.asleep.isEmpty)
+        rig.watch.windowOnScreen = true
+        try await rig.fire() // its end
+        #expect(rig.watch.today.isEmpty && rig.watch.wakeAt == nil && rig.source.reads.count == 1)
     }
 
     // spec: calendar R12 R11: a meeting over gives the timer nothing, with the window closed and with it on screen
@@ -196,9 +262,9 @@ final class FakeNotices: Sendable {
         #expect(rig.watch.wakeAt == nil && rig.sleeper.started == 0)
     }
 
-    // spec: calendar R9: a read at midnight reaches past the next one by the larger of the lead and the heads-up, so a meeting
-    // at 00:01 tomorrow is read in time, with no notification since
-    @Test(.timeLimit(.minutes(1))) func aReadAtMidnightReachesPastTheNextOne() async throws {
+    // spec: calendar R9 R12: a read at midnight reaches past the next one by the larger of the lead and the heads-up, so a
+    // meeting at 00:01 tomorrow is read in time, and with no notification since, the timer gives its heads-up at 23:59
+    @Test(.timeLimit(.minutes(1))) func aHeadsUpAcrossMidnightIsAimedAt() async throws {
         let tomorrow = calendarDay + 86_400_000
         let rig = try CalendarRig(events: [calendarMeeting("late", "Early call", start: tomorrow + calendarMinute, end: tomorrow + 30 * calendarMinute),
                                            calendarMeeting("far", "Too far", start: tomorrow + 2 * calendarHour, end: tomorrow + 3 * calendarHour)])
@@ -206,7 +272,9 @@ final class FakeNotices: Sendable {
         try await rig.start()
         let read = try #require(rig.source.reads.first)
         #expect(read.fromMs == calendarDay && read.toMs == tomorrow + 10 * calendarMinute)
-        #expect(rig.watch.events.map(\.title) == ["Early call"] && rig.watch.wakeAt == nil)
+        #expect(rig.watch.events.map(\.title) == ["Early call"] && rig.watch.wakeAt == tomorrow - calendarMinute)
+        try await rig.fire()
+        #expect(rig.watch.headsUp?.title == "Early call" && rig.watch.headsUp?.startMs == tomorrow + calendarMinute && rig.source.reads.count == 1)
     }
 
     // spec: calendar R12 R11: a meeting's start or end counts for the timer only while the window is on screen
@@ -226,8 +294,8 @@ final class FakeNotices: Sendable {
         let now = calendarDay + 9 * calendarHour
         let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + 10 * calendarMinute, end: now + 40 * calendarMinute)])
         try await rig.start()
-        #expect(rig.watch.today.map(\.title) == ["Sync"] && rig.watch.wakeAt == nil)
-        rig.at(now + 50 * calendarMinute) // over, with nothing aimed at it while the window was closed
+        #expect(rig.watch.today.map(\.title) == ["Sync"] && rig.watch.wakeAt == now + 8 * calendarMinute, "only its heads-up")
+        rig.at(now + 50 * calendarMinute) // over, with nothing but its heads-up aimed at while the window was closed
         #expect(rig.watch.today.map(\.title) == ["Sync"])
         rig.watch.windowOnScreen = true
         #expect(rig.watch.today.isEmpty && rig.watch.listedMs == now + 50 * calendarMinute && rig.source.reads.count == 1)
@@ -255,13 +323,13 @@ final class FakeNotices: Sendable {
         try await waitUntil { rig.source.listening == 0 && rig.notices.followed == [.becameActive] }
     }
 
-    // spec: calendar R9: refused while Delia stays in the background: the calendar's own change tells, a read under way
-    // publishes nothing, and everything goes at once
+    // spec: calendar R9 R12: refused while Delia stays in the background: the calendar's own change tells, a read under way
+    // publishes nothing, and everything goes at once, the heads-up shown too
     @Test(.timeLimit(.minutes(1))) func revokedWithoutDeliaBecomingActiveDropsTheReadClearsEverythingAndDisarms() async throws {
-        let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: calendarDay + 10 * calendarHour, end: calendarDay + 11 * calendarHour)])
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: calendarDay + 9 * calendarHour + calendarMinute, end: calendarDay + 11 * calendarHour)])
         rig.watch.windowOnScreen = true
         try await rig.start()
-        #expect(rig.watch.wakeAt != nil)
+        #expect(rig.watch.wakeAt != nil && rig.watch.headsUp?.title == "Sync")
         rig.source.hold()
         rig.notices.post(.dayChanged)
         try await waitUntil { rig.source.heldReads == 1 }
@@ -270,7 +338,7 @@ final class FakeNotices: Sendable {
         try await waitUntil { !rig.watch.allowed }
         rig.source.release()
         try await waitUntil { rig.dropped == 1 && rig.source.listening == 0 && rig.notices.followed == [.becameActive] }
-        #expect(rig.published == 1 && rig.watch.events.isEmpty && !rig.watch.armed && rig.watch.wakeAt == nil)
+        #expect(rig.published == 1 && rig.watch.events.isEmpty && !rig.watch.armed && rig.watch.wakeAt == nil && rig.watch.headsUp == nil)
     }
 
     // spec: calendar R9: a read that began before the permission changed is dropped; the read after it publishes
@@ -344,17 +412,214 @@ final class FakeNotices: Sendable {
         #expect(made == 2)
     }
 
-    // spec: calendar R9: the log gets counts and fixed codes, never a title, a name or an agenda
+    // MARK: The heads-up (R12)
+
+    // spec: calendar R12 R3: a meeting about to start gets its heads-up once a launch: dismissed, a read, and macOS's
+    // permission taken back and given again give it no second one
+    @Test(.timeLimit(.minutes(1))) func eachMeetingGetsItsHeadsUpOnceALaunch() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + calendarMinute, end: now + 30 * calendarMinute)])
+        try await rig.start()
+        let offered = try #require(rig.watch.headsUp)
+        #expect(offered.title == "Sync" && offered.startMs == now + calendarMinute && offered.event == "a:\(now + calendarMinute)")
+        rig.watch.dismiss(offered)
+        #expect(rig.watch.headsUp == nil)
+        rig.source.change()
+        try await waitUntil { rig.published == 2 }
+        rig.source.set(permission: .refused); rig.notices.post(.becameActive)
+        try await waitUntil { !rig.watch.allowed }
+        rig.source.set(permission: .allowed); rig.notices.post(.becameActive)
+        try await waitUntil { rig.published == 3 }
+        #expect(rig.watch.headsUp == nil && rig.given == 1)
+    }
+
+    // spec: calendar R12: two meetings due together: the soonest is offered and both are spent
+    @Test(.timeLimit(.minutes(1))) func twoDueTogetherOfferTheSoonestAndSpendBoth() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("b", "Later one", start: now + 90_000, end: now + 30 * calendarMinute),
+                                           calendarMeeting("a", "Sooner one", start: now + calendarMinute, end: now + 30 * calendarMinute)])
+        try await rig.start()
+        let offered = try #require(rig.watch.headsUp)
+        #expect(offered.title == "Sooner one" && rig.watch.wakeAt == nil, "both spent: nothing left to aim at")
+        rig.watch.dismiss(offered)
+        rig.source.change()
+        try await waitUntil { rig.published == 2 }
+        #expect(rig.watch.headsUp == nil && rig.given == 1)
+    }
+
+    // spec: calendar R12: while something records or starts at the heads-up's moment, the meeting is spent and nothing shows,
+    // also once the recording is over
+    @Test(.timeLimit(.minutes(1))) func whileSomethingRecordsTheMeetingIsSpentAndNothingShows() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + calendarMinute, end: now + 30 * calendarMinute)])
+        rig.watch.busy = { true }
+        try await rig.start()
+        #expect(rig.watch.headsUp == nil && rig.spent == 1 && rig.watch.wakeAt == nil)
+        rig.watch.busy = { false }
+        rig.source.change()
+        try await waitUntil { rig.published == 2 }
+        #expect(rig.watch.headsUp == nil && rig.given == 0)
+    }
+
+    // spec: calendar R12 R3: a meeting under way gets none, and no heads-up is aimed at for it
+    // It cannot fail first: R3's rule, `CalendarRules.headsUp`, replayed by the fixtures since Stage 1, already gives none.
+    @Test(.timeLimit(.minutes(1))) func aMeetingUnderWayGetsNone() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Under way", start: now - 5 * calendarMinute, end: now + 30 * calendarMinute)])
+        try await rig.start()
+        #expect(rig.watch.headsUp == nil && rig.given == 0 && rig.watch.wakeAt == nil)
+    }
+
+    // spec: calendar R12: a meeting moved to another time is another id, so it gets its heads-up at its new time
+    @Test(.timeLimit(.minutes(1))) func aMeetingMovedGetsOneAtItsNewTime() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + calendarMinute, end: now + 30 * calendarMinute)])
+        try await rig.start()
+        rig.watch.dismiss(try #require(rig.watch.headsUp))
+        rig.source.set(events: [calendarMeeting("a", "Sync", start: now + 30 * calendarMinute, end: now + calendarHour)])
+        rig.source.change()
+        try await waitUntil { rig.published == 2 }
+        #expect(rig.watch.headsUp == nil && rig.watch.wakeAt == now + 28 * calendarMinute)
+        try await rig.fire()
+        #expect(rig.watch.headsUp?.startMs == now + 30 * calendarMinute && rig.given == 2)
+    }
+
+    // spec: calendar R12: a heads-up whose moment passed while the Mac slept is given by the wake's read only while its meeting
+    // has not started
+    @Test(.timeLimit(.minutes(1))) func aHeadsUpWhoseMomentPassedWhileTheMacSleptIsGivenOnlyBeforeItsStart() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + 10 * calendarMinute, end: now + 30 * calendarMinute),
+                                           calendarMeeting("b", "Review", start: now + 20 * calendarMinute, end: now + 40 * calendarMinute)])
+        try await rig.start()
+        #expect(rig.watch.wakeAt == now + 8 * calendarMinute)
+        rig.at(now + 9 * calendarMinute) // asleep through 9:08, awake at 9:09
+        rig.notices.post(.woke)
+        try await waitUntil { rig.published == 2 }
+        #expect(rig.watch.headsUp?.title == "Sync" && rig.watch.wakeAt == now + 18 * calendarMinute)
+        rig.at(now + 21 * calendarMinute) // asleep through "Review"'s heads-up and its start
+        rig.notices.post(.woke)
+        try await waitUntil { rig.published == 3 }
+        #expect(rig.watch.headsUp == nil && rig.given == 1 && rig.watch.wakeAt == nil)
+    }
+
+    // spec: calendar R12: a meeting deleted while its heads-up shows: the offer goes at the read, and the island's prompt with it
+    @Test(.timeLimit(.minutes(1))) func aHeadsUpWhoseMeetingIsGoneGoesAway() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + calendarMinute, end: now + 30 * calendarMinute)])
+        let island = try rig.island()
+        defer { island.hide() }
+        try await rig.start()
+        try await waitUntil { island.prompt?.kind == .meeting }
+        rig.source.set(events: [])
+        rig.source.change()
+        try await waitUntil { rig.published == 2 }
+        #expect(rig.watch.headsUp == nil)
+        try await waitUntil { island.prompt == nil }
+    }
+
+    // spec: calendar R12: a meeting moved while its heads-up shows under the pointer: the offer goes at once, hovered or not,
+    // and a title read again only updates the one shown
+    @Test(.timeLimit(.minutes(1))) func aHeadsUpWhoseMeetingMovedGoesAwayAlsoWhileHovered() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + calendarMinute, end: now + 30 * calendarMinute)])
+        let island = try rig.island()
+        defer { island.hide() }
+        try await rig.start()
+        try await waitUntil { island.prompt?.kind == .meeting }
+        island.pointerInside(true)
+        rig.source.set(events: [calendarMeeting("a", "Sync in room 4", start: now + calendarMinute, end: now + 30 * calendarMinute)])
+        rig.source.change()
+        try await waitUntil { island.prompt?.text == S.calendarHeadsUp("Sync in room 4") }
+        #expect(rig.watch.headsUp?.id == 1 && rig.given == 1)
+        rig.source.set(events: [calendarMeeting("a", "Sync in room 4", start: now + 15 * calendarMinute, end: now + 45 * calendarMinute)])
+        rig.source.change()
+        try await waitUntil { rig.published == 3 }
+        #expect(rig.watch.headsUp == nil)
+        try await waitUntil { island.prompt == nil }
+    }
+
+    // spec: calendar R12: the Mac asleep past a shown heads-up's start: the offer goes at the wake, before its read lands
+    @Test(.timeLimit(.minutes(1))) func aHeadsUpShownWhenTheMacSleptPastItsStartIsGoneOnWake() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + calendarMinute, end: now + 30 * calendarMinute)])
+        try await rig.start()
+        #expect(rig.watch.headsUp != nil)
+        rig.source.hold()
+        rig.at(now + 5 * calendarMinute)
+        rig.notices.post(.woke)
+        try await waitUntil { rig.source.heldReads == 1 }
+        #expect(rig.watch.headsUp == nil, "before the wake's read lands")
+        rig.source.release()
+        try await waitUntil { rig.published == 2 }
+    }
+
+    // spec: calendar R12 R9: the calendar refused while a heads-up shows: the offer goes with the events
+    @Test(.timeLimit(.minutes(1))) func aHeadsUpGoesWhenTheCalendarIsRefused() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + calendarMinute, end: now + 30 * calendarMinute)])
+        try await rig.start()
+        #expect(rig.watch.headsUp != nil)
+        rig.source.set(permission: .refused); rig.notices.post(.becameActive)
+        try await waitUntil { !rig.watch.allowed }
+        #expect(rig.watch.headsUp == nil)
+    }
+
+    // spec: calendar R12 R10: the heads-up's Record records that meeting, once, and its offer goes
+    @Test(.timeLimit(.minutes(1))) func recordOnTheHeadsUpRecordsThatMeeting() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + calendarMinute, end: now + 30 * calendarMinute),
+                                           calendarMeeting("b", "Other", start: now + 5 * calendarMinute, end: now + 30 * calendarMinute)])
+        var recorded: [String] = []
+        rig.watch.recordMeeting = { recorded.append($0) }
+        let island = try rig.island()
+        defer { island.hide() }
+        try await rig.start()
+        try await waitUntil { island.prompt?.kind == .meeting }
+        island.answerPrompt(record: true)
+        #expect(recorded == ["a:\(now + calendarMinute)"] && rig.watch.headsUp == nil && island.prompt == nil)
+        island.answerPrompt(record: true)
+        #expect(recorded.count == 1)
+    }
+
+    // spec: calendar R12 R10: Record on a heads-up whose meeting was deleted before the island heard: the click records, and the
+    // meeting it names is no longer among the last read's, so the recording takes none
+    @Test(.timeLimit(.minutes(1))) func recordOnAHeadsUpWhoseMeetingJustWentRecordsAsWithNone() async throws {
+        let now = calendarDay + 9 * calendarHour, lead = Int64(try shippedCalendarConfig().leadMinutes) * calendarMinute
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + calendarMinute, end: now + 30 * calendarMinute)])
+        var taken: [CalendarEvent?] = []
+        rig.watch.recordMeeting = { taken.append(CalendarRules.taken(rig.watch.events, named: $0, nowMs: rig.clock, leadMs: lead)) } // as `takeEvent`
+        let held = HeldChanges(), island = try rig.island(held: held)
+        defer { island.hide() }
+        try await rig.start()
+        held.release()
+        #expect(island.prompt?.kind == .meeting)
+        rig.source.set(events: [])
+        rig.source.change()
+        try await waitUntil { rig.published == 2 }
+        #expect(rig.watch.headsUp == nil && island.prompt?.kind == .meeting, "the island has not heard yet")
+        island.answerPrompt(record: true)
+        #expect(taken.count == 1 && taken.first! == nil && island.prompt == nil)
+        held.release()
+        #expect(island.prompt == nil)
+    }
+
+    // spec: calendar R9 R12: the log gets counts and fixed codes, never a title, a name or an agenda, also for a heads-up given
+    // and one spent while something records
     @Test(.timeLimit(.minutes(1))) func theLogHoldsCountsAndCodesOnly() async throws {
         let now = calendarDay + 9 * calendarHour
         let rig = try CalendarRig(events: [calendarMeeting("a", "Quarterly numbers", start: now + calendarHour, end: now + 2 * calendarHour, link: true,
-                                                           people: ["Ana Ruiz", "Bob Lee"], notes: "Budget for Lisbon")])
+                                                           people: ["Ana Ruiz", "Bob Lee"], notes: "Budget for Lisbon"),
+                                           calendarMeeting("b", "Hiring sync", start: now + calendarMinute, end: now + 30 * calendarMinute, people: ["Cleo Diaz"])])
         try await rig.start()
+        #expect(rig.lines.contains("calendar-heads-up") && rig.watch.headsUp?.title == "Hiring sync")
+        rig.watch.busy = { true }
+        try await rig.fire() // "Quarterly numbers"' heads-up, while something records
+        #expect(rig.lines.contains("calendar-heads-up-spent"))
         rig.source.failNextRead()
         rig.source.change()
         try await waitUntil { rig.failures == 1 }
-        #expect(rig.lines.contains("calendar-read 1") && rig.watch.events.isEmpty)
-        for text in ["Quarterly", "numbers", "Ana", "Ruiz", "Bob", "Lee", "Budget", "Lisbon", "example.com", "zoom"] {
+        #expect(rig.lines.contains("calendar-read 2") && rig.watch.events.isEmpty)
+        for text in ["Quarterly", "numbers", "Hiring", "Ana", "Ruiz", "Bob", "Lee", "Cleo", "Diaz", "Budget", "Lisbon", "example.com", "zoom"] {
             #expect(!rig.lines.contains { $0.contains(text) }, "\(text)")
         }
     }

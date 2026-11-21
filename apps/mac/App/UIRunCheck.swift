@@ -25,7 +25,7 @@ struct UICheckConfig: Decodable {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
                     settings: @escaping @MainActor (OpenSettingsAction) -> Void) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries ai-apps rename trash highlight people summary ask ask-call search calendar\n" }) {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries ai-apps rename trash highlight people summary ask ask-call search calendar heads-up brief\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
             catch {
@@ -107,6 +107,8 @@ struct UICheckConfig: Decodable {
         try await ask(count: count)
         try await search()
         try await calendar(count: count)
+        try await headsUp()
+        try await brief()
         try menu()
         if !unplain.isEmpty {
             UIRunCheckRules.writeDiagnostic(Data((unplain.sorted().joined(separator: "\n") + "\n").utf8), to: report.appending(path: "plain.txt"))
@@ -636,7 +638,7 @@ struct UICheckConfig: Decodable {
         // A meeting's prompt from a synthetic offer (detection R4, R8): open on its own, without the pointer, the panel named
         // after it, Record and Not now buttons. Neither is pressed; the offer goes, and the island rests with nothing running.
         let offered = S.detectionPrompt("Zoom")
-        island.showPrompt(MeetingOffer(app: "Zoom", id: 1))
+        island.showPrompt(.app(MeetingOffer(app: "Zoom", id: 1)))
         try await until("island-prompt") { island.visibilityChanged(true); return island.prompt?.app == "Zoom" }
         guard let prompt = islandPanel() else { throw UICheckFailure.step("island-prompt-panel") }
         try await sprung(prompt)
@@ -1037,6 +1039,84 @@ struct UICheckConfig: Decodable {
         settings.performClose(nil)
         try await until("calendar-settings-close") { settingsWindow() == nil }
         try await until("calendar-home-none") { !UIRunCheckRules.shows(nodes(), S.calendarMeetings()) }
+    }
+
+    // MARK: The heads-up
+
+    /// The island's heads-up over the stand-in calendar (calendar R12), with no real event and no sound: the calendar allowed
+    /// again through Settings' ask, which the stand-in answers at once, with a meeting starting `headsUpMinutes` from now less a second and one under way with a person, which the brief
+    /// reads; the island shows “Starting soon” with the title, Record and Not now, named after it and announced once. Not now,
+    /// through its own action, hides it, and it does not come back at the next read. Record is never pressed.
+    private func headsUp() async throws {
+        step = "heads-up"
+        guard let fake = runtime.calendar.source as? FakeCalendarSource else { throw UICheckFailure.step("heads-up-fake") }
+        let island = runtime.island, title = "Synthetic standup", offered = S.calendarHeadsUp(title)
+        let now = nowMs(), soon = now + Int64(runtime.calendar.config.headsUpMinutes) * 60_000 - 1000
+        let me = RawAttendee(name: "Me", address: "mailto:me@example.com", isUser: true, isRoom: false, declined: false)
+        let noor = RawAttendee(name: "Noor Haddad", address: "mailto:noor.haddad@example.com", isUser: false, isRoom: false, declined: false)
+        let announce = island.announce
+        var announced: [String] = []
+        island.announce = { announced.append($0); announce($0) }
+        defer { island.announce = announce }
+        fake.set(events: [RawEvent(identifier: "standup", title: title, startMs: soon, endMs: soon + 900_000, allDay: false, cancelled: false, url: nil,
+                                   location: nil, notes: nil, organizer: nil, attendees: []),
+                          RawEvent(identifier: "review", title: "Synthetic review", startMs: now - 300_000, endMs: now + 1_500_000, allDay: false,
+                                   cancelled: false, url: nil, location: nil, notes: "Pricing page", organizer: nil, attendees: [me, noor])])
+        // Refused at the calendar step, the watch follows only Delia becoming active; macOS's status taken back to not asked, the
+        // dialog Settings asks for answers at once, as the stand-in does.
+        fake.set(permission: .notAsked)
+        await runtime.calendar.askNow()
+        try await until("heads-up-offered") { island.visibilityChanged(true); return island.prompt?.text == offered }
+        guard let panel = islandPanel() else { throw UICheckFailure.step("heads-up-panel") }
+        try await sprung(panel)
+        try await until("heads-up-texts") {
+            let all = read(accessibilityNodes(panel))
+            return all.contains { $0.identifier == "external.heads-up" && ($0.value == offered || $0.label == offered) }
+                && [S.recordStart(), S.detectionDismiss()].allSatisfy { label in all.contains { $0.role == "AXButton" && $0.label == label } }
+        }
+        try require(panel.title == offered && island.form == .openPrompt && announced == [offered], "heads-up-named")
+        try accessibilityTree(panel).write(to: report.appending(path: "island-heads-up-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(panel).write(to: report.appending(path: "island-heads-up.png"))
+        try require(pressAccessibilityElement(panel, label: S.detectionDismiss()), "heads-up-not-now")
+        try await until("heads-up-gone") { island.prompt == nil && runtime.calendar.headsUp == nil }
+        let listed = runtime.calendar.listedMs
+        fake.change()
+        try await until("heads-up-read") { runtime.calendar.listedMs > listed }
+        try require(island.prompt == nil && runtime.calendar.headsUp == nil && announced == [offered], "heads-up-not-again")
+    }
+
+    // MARK: The brief
+
+    /// The brief on Home's meeting under way (ask R5), against the stand-in model: the check folder's oldest ready call gets a
+    /// person the meeting has; Brief, through its own action, opens the row under the meeting, whose line names one earlier call
+    /// and Apple Intelligence; Send, through its own action, shows the answer with Copy; the model's one request holds the
+    /// meeting's title and person and that call, and the held send saw nothing. Close, through its own action, lets it go.
+    private func brief() async throws {
+        step = "brief"
+        guard let model = runtime.engines.model as? FakeTextModel else { throw UICheckFailure.step("brief-fake-model") }
+        let ask = runtime.ask, review = "Synthetic review", person = "Noor Haddad", call = "1" // “Synthetic warnings”, ready
+        guard let meeting = runtime.calendar.events.first(where: { $0.title == review }) else { throw UICheckFailure.step("brief-meeting") }
+        let scope = AskScope.brief(meeting.id)
+        try require(await runtime.people.add(call, person).value, "brief-person")
+        show()
+        runtime.library.selection = .page(.home)
+        guard let w = window() else { throw UICheckFailure.step("brief-window") }
+        func shows(_ texts: String...) -> Bool { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        try await until("brief-button") { nodes().contains { $0.role == "AXButton" && $0.label == S.briefLabel(review) } }
+        try require(pressAccessibilityElement(w, label: S.briefLabel(review)), "brief-open")
+        try await until("brief-line") { ask.plans[scope]?.ids == [call] && shows(S.briefStaysMac("1"), S.briefSend(), S.briefClose()) }
+        guard let plan = ask.plans[scope], plan.target == .onThisMac else { throw UICheckFailure.step("brief-plan") }
+        let before = model.requests.count
+        try require(pressAccessibilityElement(w, label: S.briefSend()), "brief-send")
+        try await until("brief-answered") { ask.answers[scope] != nil && shows(S.askCopy()) }
+        let request = model.requests.last?.user ?? ""
+        try require(model.requests.count == before + 1 && request == plan.user && request.contains(review) && request.contains(person)
+                    && request.contains("Synthetic warnings") && askSends == 0, "brief-request")
+        await frame(w)
+        try accessibilityTree(w).write(to: report.appending(path: "home-brief-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "home-brief.png"))
+        try require(pressAccessibilityElement(w, label: S.briefClose()), "brief-close")
+        try await until("brief-closed") { ask.answers[scope] == nil && ask.plans[scope] == nil && !shows(S.briefSend()) }
     }
 
     // MARK: The app's menu
