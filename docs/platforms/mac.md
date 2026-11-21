@@ -311,7 +311,7 @@ Run these from the repository root. [Build](../operations/build.md) says how to 
 
 | Command | What it does |
 |---|---|
-| `apps/mac/scripts/check-all.sh` | Runs shared checks, both package suites, the real-time C checker, isolated controller checks, generated privacy resources, the Debug and Release startup regression suites and both app builds, each followed by the helper check; stops at the first that fails, or when a package, the controller host or a startup suite passed no test ([Build](../operations/build.md)). Run it before every pull request: there is no macOS CI ([CI](../operations/ci.md)). |
+| `apps/mac/scripts/check-all.sh` | Runs shared checks, both package suites, the real-time C checker, isolated controller checks (the tests that time the main actor or catch an animation frame, `timing` in the script, alone in a second pass after the rest, on the same build, each pass required to pass at least one test), generated privacy resources, the Debug and Release startup regression suites and both app builds, each followed by the helper check; stops at the first that fails, or when a package, the controller host or a startup suite passed no test ([Build](../operations/build.md)). Run it before every pull request: there is no macOS CI ([CI](../operations/ci.md)). |
 | `swift test --package-path apps/mac/Packages/DeliaCore` | Runs the pure rules' tests, the shared setup fixtures among them. |
 | `swift test --package-path apps/mac/Packages/DeliaKit` | Runs the store, audio, speech and model-download tests. |
 | `swift build --package-path apps/mac/Packages/DeliaKit -c release --product delia-speech-bench` | Builds the speech bench in Release ([Hardware tests](../development/hardware-tests.md)). |
