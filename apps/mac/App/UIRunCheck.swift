@@ -1044,7 +1044,7 @@ struct UICheckConfig: Decodable {
     // MARK: The heads-up
 
     /// The island's heads-up over the stand-in calendar (calendar R12), with no real event and no sound: the calendar allowed
-    /// again, with a meeting starting `headsUpMinutes` from now less a second and one under way with a person, which the brief
+    /// again through Settings' ask, which the stand-in answers at once, with a meeting starting `headsUpMinutes` from now less a second and one under way with a person, which the brief
     /// reads; the island shows “Starting soon” with the title, Record and Not now, named after it and announced once. Not now,
     /// through its own action, hides it, and it does not come back at the next read. Record is never pressed.
     private func headsUp() async throws {
@@ -1062,7 +1062,10 @@ struct UICheckConfig: Decodable {
                                    location: nil, notes: nil, organizer: nil, attendees: []),
                           RawEvent(identifier: "review", title: "Synthetic review", startMs: now - 300_000, endMs: now + 1_500_000, allDay: false,
                                    cancelled: false, url: nil, location: nil, notes: "Pricing page", organizer: nil, attendees: [me, noor])])
-        fake.set(permission: .allowed); fake.change()
+        // Refused at the calendar step, the watch follows only Delia becoming active; macOS's status taken back to not asked, the
+        // dialog Settings asks for answers at once, as the stand-in does.
+        fake.set(permission: .notAsked)
+        await runtime.calendar.askNow()
         try await until("heads-up-offered") { island.visibilityChanged(true); return island.prompt?.text == offered }
         guard let panel = islandPanel() else { throw UICheckFailure.step("heads-up-panel") }
         try await sprung(panel)
