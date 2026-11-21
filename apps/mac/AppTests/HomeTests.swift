@@ -1,6 +1,8 @@
 import AppKit
 import DeliaCore
+import DeliaStore
 import Foundation
+import SwiftUI
 import Testing
 
 // spec: setup R13 R14: the sidebar is Home and Notes only, a note shows under Notes, and the run check names the welcome
@@ -109,3 +111,113 @@ private func steps(_ states: [String: StepState]) -> [(String, StepState)] {
     #expect(library.callIDs == ["2"])
 }
 
+
+/// The main window on Home, off screen, once Recent notes shows; Get started was clicked.
+@MainActor private func homeWindow(_ runtime: AppRuntime) async throws -> NSWindow {
+    runtime.appSettings.keep { $0.welcomed = true }
+    runtime.library.selection = .page(.home)
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let window = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: runtime, library: runtime.library)))
+    window.setContentSize(NSSize(width: 1100, height: 1400))
+    window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless() // off screen; no input
+    NSApp.finishLaunching(); askOwnAccessibility()
+    try await waitUntil { UIRunCheckRules.shows(accessibilityNodes(window), S.homeRecent()) }
+    return window
+}
+/// Whether the button labelled `label` can be pressed; nil when there is none.
+@MainActor private func enabled(_ window: NSWindow, _ label: String) -> Bool? {
+    var found: Bool?
+    _ = accessibilityNodes(window, stop: { node, object in
+        guard node.role == "AXButton", node.label == label else { return false }
+        found = object.value(forKey: "accessibilityEnabled") as? Bool; return true
+    })
+    return found
+}
+/// A meeting under way with a link and two people, one later today, one that ended and one tomorrow, by the real clock.
+private func todaysMeetings() -> [RawEvent] {
+    let now = nowMs(), end = localDayEnd(now), later = now + (end - now) / 2
+    return [calendarMeeting("ended", "Standup done", start: now - 2 * calendarHour, end: now - calendarHour),
+            calendarMeeting("sync", "Weekly sync", start: now - 10 * calendarMinute, end: now + 20 * calendarMinute, link: true, people: ["Ana Ruiz", "Bob Lee"]),
+            calendarMeeting("plan", "Planning", start: later, end: later + calendarMinute),
+            calendarMeeting("tomorrow", "Tomorrow's call", start: end + calendarHour, end: end + 2 * calendarHour)]
+}
+
+/// Home's meetings in windows of the test process, one window at a time (calendar R11).
+@MainActor @Suite(.serialized) struct MeetingsViewTests {
+    // spec: calendar R11: the day's meetings that have not ended, by start, each with its time, Now once started, Video call
+    // with a link, its people and Record named with its title, which records that meeting
+    @Test(.timeLimit(.minutes(1))) func homeListsTodaysMeetingsThatHaveNotEnded() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false)
+        try await allowCalendar(runtime, todaysMeetings())
+        var recorded: [String] = []
+        runtime.calendar.recordMeeting = { recorded.append($0) } // nothing records in the test process
+        let window = try await homeWindow(runtime); defer { window.close() }
+        try await waitUntil { UIRunCheckRules.shows(accessibilityNodes(window), S.calendarMeetings()) }
+        let all = accessibilityNodes(window), texts = all.map { $0.label.isEmpty ? $0.value : $0.label }
+        #expect(UIRunCheckRules.shows(all, "Weekly sync") && UIRunCheckRules.shows(all, "Planning") && UIRunCheckRules.shows(all, "Ana Ruiz, Bob Lee"))
+        #expect(!UIRunCheckRules.shows(all, "Standup done") && !UIRunCheckRules.shows(all, "Tomorrow's call"))
+        #expect(texts.filter { $0 == S.calendarMeetingNow() }.count == 1 && texts.filter { $0 == S.calendarMeetingCall() }.count == 1)
+        #expect(texts.firstIndex(of: "Weekly sync")! < texts.firstIndex(of: "Planning")!, "by start")
+        #expect(enabled(window, S.calendarMeetingRecord("Weekly sync")) == true && enabled(window, S.calendarMeetingRecord("Planning")) == true)
+        #expect(pressAccessibilityElement(window, label: S.calendarMeetingRecord("Planning")))
+        try await waitUntil { recorded.count == 1 }
+        #expect(recorded.first?.hasPrefix("plan:") == true)
+    }
+
+    // spec: calendar R11: Record is held while a recording starts or runs
+    @Test(.timeLimit(.minutes(1))) func recordIsHeldWhileARecordingRunsOrStarts() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), label = S.calendarMeetingRecord("Weekly sync")
+        try await allowCalendar(runtime, todaysMeetings())
+        let window = try await homeWindow(runtime); defer { window.close() }
+        try await waitUntil { enabled(window, label) == true }
+        let draft = try await runtime.recording.store.create(startMs: nowMs(), title: "Live", startLocal: "2026-11-20 09:00", status: .recording)
+        runtime.feed.noteChanged(draft, starts: true) // a recording runs, as the feed shows it, with no capture
+        try await waitUntil { enabled(window, label) == false }
+        runtime.feed.ended()
+        try await waitUntil { enabled(window, label) == true }
+        runtime.recording.record() // starting: no source is allowed in the test process, so the start is undone
+        #expect(runtime.recording.state == .starting)
+        try await waitUntil { enabled(window, label) == false || runtime.recording.state == .idle }
+        try await waitUntil { runtime.recording.state == .idle }
+        try await waitUntil { enabled(window, label) == true }
+    }
+
+    // spec: calendar R11: with the calendar refused, Home has no meetings and no card about it
+    @Test(.timeLimit(.minutes(1))) func withTheCalendarRefusedHomeShowsNoMeetingsAndNoCard() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false)
+        runtime.calendarSource.set(permission: .refused); runtime.calendarSource.set(events: todaysMeetings())
+        runtime.calendar.start()
+        let window = try await homeWindow(runtime); defer { window.close() }
+        let all = accessibilityNodes(window)
+        #expect(!UIRunCheckRules.shows(all, S.calendarMeetings()) && !UIRunCheckRules.shows(all, S.calendarMeetingsNone()))
+        #expect(!UIRunCheckRules.shows(all, "Weekly sync") && !all.contains { $0.label == S.captureOpenSettings() })
+        #expect(runtime.calendarSource.reads.isEmpty && runtime.calendarSource.asks == 0)
+    }
+
+    // spec: calendar R11: the list changes by itself when a meeting ends or starts, by the watch's one timer, and at midnight,
+    // by the day's own notification
+    @Test(.timeLimit(.minutes(1))) func theListChangesWhenAMeetingStartsOrEndsAndAtMidnight() async throws {
+        let now = calendarDay + 9 * calendarHour, tomorrow = calendarDay + 86_400_000
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Under way", start: now - 30 * calendarMinute, end: now + 30 * calendarMinute),
+                                           calendarMeeting("b", "Later", start: now + calendarHour, end: now + 2 * calendarHour),
+                                           calendarMeeting("c", "Tomorrow", start: tomorrow + 10 * calendarHour, end: tomorrow + 11 * calendarHour)])
+        rig.watch.windowOnScreen = true
+        try await rig.start()
+        #expect(rig.watch.today.map(\.title) == ["Under way", "Later"] && rig.watch.wakeAt == now + 30 * calendarMinute)
+        try await rig.fire() // "Under way" ends
+        #expect(rig.watch.today.map(\.title) == ["Later"] && rig.watch.wakeAt == now + 58 * calendarMinute)
+        try await rig.fire() // its heads-up's moment
+        #expect(rig.watch.wakeAt == now + calendarHour && rig.watch.listedMs < now + calendarHour)
+        try await rig.fire() // "Later" starts: Now
+        #expect(rig.watch.today.map(\.title) == ["Later"] && rig.watch.listedMs >= now + calendarHour && rig.watch.wakeAt == now + 2 * calendarHour)
+        try await rig.fire() // and ends
+        #expect(rig.watch.today.isEmpty && rig.watch.wakeAt == nil && rig.source.reads.count == 1)
+        rig.at(tomorrow)
+        rig.notices.post(.dayChanged)
+        try await waitUntil { rig.published == 2 }
+        #expect(rig.watch.today.map(\.title) == ["Tomorrow"])
+    }
+}

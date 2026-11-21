@@ -108,6 +108,40 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     return runtime
 }
 
+/// Home's meetings over the stand-in calendar, by the real clock (calendar R11): three meetings, one under way with a link and
+/// two people, one later and one whose long title wraps; none left; and the calendar refused, which shows none. With
+/// `DELIA_SCREENS_LANG=ru` in Russian. Each in light and dark.
+@MainActor @Test(.timeLimit(.minutes(3))) func renderTheCalendarForAPersonToLookAt() async throws {
+    guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
+    if let language = ProcessInfo.processInfo.environment["DELIA_SCREENS_LANG"] {
+        UserDefaults.standard.setVolatileDomain(["AppleLanguages": [language]], forName: UserDefaults.argumentDomain)
+    }
+    let folder = URL(filePath: out), root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+    let now = nowMs(), end = localDayEnd(now), step = max(calendarMinute, (end - now) / 4)
+    let meetings = [
+        calendarMeeting("sync", ru ? "Еженедельная встреча" : "Weekly sync", start: now - 10 * calendarMinute, end: now + 20 * calendarMinute, link: true,
+                        people: ["Anna Petrova", "Sam Lee"]),
+        calendarMeeting("design", ru ? "Обзор дизайна" : "Design review", start: now + step, end: now + step + 30 * calendarMinute),
+        calendarMeeting("long", ru ? "Квартальное планирование с командами Лиссабона, Мадрида и Барселоны: весенний запуск и страница цен"
+                                   : "Quarterly planning with the Lisbon, Madrid and Barcelona teams on the spring launch and the pricing page",
+                        start: now + 2 * step, end: now + 2 * step + calendarHour, link: true, people: ["Anna Petrova"]),
+    ]
+    let three = try await runtime(root, "meetings")
+    try await allowCalendar(three, meetings)
+    try await shoot(MainWindow(runtime: three, library: three.library), "14-home-meetings", to: folder)
+    let none = try await runtime(root, "meetings-none")
+    try await allowCalendar(none, [])
+    try await shoot(MainWindow(runtime: none, library: none.library), "15-home-meetings-none", to: folder)
+    let refused = try await runtime(root, "meetings-refused")
+    refused.calendarSource.set(permission: .refused); refused.calendarSource.set(events: meetings)
+    refused.calendar.start()
+    try await shoot(MainWindow(runtime: refused, library: refused.library), "16-home-calendar-refused", to: folder)
+}
+
 @MainActor @Test(.timeLimit(.minutes(3))) func renderTheScreensForAPersonToLookAt() async throws {
     guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
     // `DELIA_SCREENS_LANG=ru` renders the Russian strings.
