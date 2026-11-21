@@ -229,6 +229,28 @@ private func todaysMeetings() -> [RawEvent] {
         #expect(source.asks == 1)
     }
 
+    // spec: calendar R9: macOS's dialog waits for Settings › AI apps' program chooser, a window of its own, for its whole
+    // life, and comes once it closes
+    @Test(.timeLimit(.minutes(1))) func theProgramChooserHoldsTheCalendarDialogUntilItCloses() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        try saveSetupState(dir, ["os-version", "disk-space", "mic-test", "system-audio-test", "model-parakeet", "load-parakeet", "model-diarizer",
+                                 "load-diarizer"].map { ($0, StepState.done) })
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), source = runtime.calendarSource, hold = StartHold()
+        await runtime.permissions.firstLaunch()
+        runtime.calendar.start()
+        runtime.aiApps.choose = { _ in await hold.hold(); return nil } // the chooser stays open until released
+        let choosing = runtime.aiApps.chooseProgram("claude-code")
+        try await waitUntil { hold.entered }
+        let window = try await homeWindow(runtime); defer { window.close() }
+        let looks = source.looks
+        runtime.ui.windowOnScreen = true
+        try await waitUntil { source.looks > looks }
+        #expect(source.asks == 0, "the chooser is open")
+        hold.release()
+        await choosing.value
+        try await waitUntil { source.asks == 1 }
+    }
+
     // spec: calendar R11: with the calendar refused, Home has no meetings and no card about it
     @Test(.timeLimit(.minutes(1))) func withTheCalendarRefusedHomeShowsNoMeetingsAndNoCard() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

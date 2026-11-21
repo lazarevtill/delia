@@ -152,6 +152,8 @@ func aiAppName(_ id: String) -> String {
     private(set) var found: Set<String> = []
     /// Delia runs from a disk image or from where macOS moved it, so a path given to an app would not last.
     private(set) var mustMove = false
+    /// Choose…'s program choosers open now, each a window of its own: macOS's calendar dialog waits for them (calendar R9).
+    private(set) var choosing = 0
     private(set) var outcomes: [String: AiAppOutcome] = [:]
     /// The rows a click is connecting; a second click on one does nothing.
     private(set) var running: Set<String> = []
@@ -228,7 +230,10 @@ func aiAppName(_ id: String) -> String {
         let saving = quitWaits()
         return Task {
             defer { running.remove(id) }
-            guard let program = await choose(S.mcpNotFound(aiAppName(id))) else { saving.finish(); return }
+            choosing += 1
+            let picked = await choose(S.mcpNotFound(aiAppName(id)))
+            choosing -= 1
+            guard let program = picked else { saving.finish(); return }
             chosen[id] = program; outcomes[id] = nil
             guard await turnOn(saving) else { return }
             outcomes[id] = await add(client, program)

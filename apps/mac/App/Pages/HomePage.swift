@@ -30,14 +30,15 @@ struct HomePage: View {
 }
 
 /// Whether Home may ask macOS for the calendar now (calendar R9): setup complete, Get started clicked, the microphone's and the
-/// call sound's dialogs answered, the window on screen on Home with no sheet on it and no app-modal dialog, nothing recording or
-/// starting, and no check launch.
+/// call sound's dialogs answered, the window on screen on Home with no sheet on it, no program chooser of Settings › AI apps
+/// and no app-modal dialog, nothing recording or starting, and no check launch. Export, Import and a clip's save open as
+/// sheets on the window, or app-modal without one.
 @MainActor func calendarAskDue(_ runtime: AppRuntime) -> Bool {
     let permissions = runtime.permissions, asking: [PermissionController.State] = [.pending, .checking]
     return calendarAskDue(setupComplete: runtime.setup.isComplete, welcomed: runtime.appSettings.value.welcomed,
                           audioAnswered: !asking.contains(permissions.microphone) && !asking.contains(permissions.system),
                           homeShown: runtime.ui.windowOnScreen, idle: runtime.recording.state == .idle,
-                          checkLaunch: isCheckLaunch(ProcessInfo.processInfo.arguments), dialogOpen: runtime.ui.sheets > 0 || NSApp?.modalWindow != nil)
+                          checkLaunch: isCheckLaunch(ProcessInfo.processInfo.arguments), dialogOpen: runtime.ui.sheets > 0 || runtime.aiApps.choosing > 0 || NSApp?.modalWindow != nil)
 }
 
 /// The one problem that matters now, with its one button (setup R20, R21).
