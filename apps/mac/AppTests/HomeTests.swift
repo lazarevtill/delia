@@ -3,6 +3,7 @@ import DeliaCore
 import DeliaStore
 import Foundation
 import SwiftUI
+import Synchronization
 import Testing
 
 // spec: setup R13 R14: the sidebar is Home and Notes only, a note shows under Notes, and the run check names the welcome
@@ -133,6 +134,18 @@ private func steps(_ states: [String: StepState]) -> [(String, StepState)] {
     })
     return found
 }
+/// Holds the devices' start at `hold()` until `release()`, with a continuation, never a thread.
+private final class StartHold: Sendable {
+    private let state = Mutex<(entered: Bool, released: Bool, waiter: CheckedContinuation<Void, Never>?)>((false, false, nil))
+    var entered: Bool { state.withLock { $0.entered } }
+    func hold() async {
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            let go = state.withLock { s -> Bool in s.entered = true; if s.released { return true }; s.waiter = waiter; return false }
+            if go { waiter.resume() }
+        }
+    }
+    func release() { state.withLock { s -> CheckedContinuation<Void, Never>? in s.released = true; defer { s.waiter = nil }; return s.waiter }?.resume() }
+}
 /// A meeting under way with a link and two people, one later today, one that ended and one tomorrow, by the real clock.
 private func todaysMeetings() -> [RawEvent] {
     let now = nowMs(), end = localDayEnd(now), later = now + (end - now) / 2
@@ -165,22 +178,31 @@ private func todaysMeetings() -> [RawEvent] {
         #expect(recorded.first?.hasPrefix("plan:") == true)
     }
 
-    // spec: calendar R11: Record is held while a recording starts or runs
+    // spec: calendar R11: Record is held while a recording starts, the start held and the feed empty, and while one runs, as
+    // the feed shows it
     @Test(.timeLimit(.minutes(1))) func recordIsHeldWhileARecordingRunsOrStarts() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-        let runtime = try AppRuntime(dir: dir, reconcileModels: false), label = S.calendarMeetingRecord("Weekly sync")
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), label = S.calendarMeetingRecord("Weekly sync"), hold = StartHold()
         try await allowCalendar(runtime, todaysMeetings())
         let window = try await homeWindow(runtime); defer { window.close() }
         try await waitUntil { enabled(window, label) == true }
-        let draft = try await runtime.recording.store.create(startMs: nowMs(), title: "Live", startLocal: "2026-11-20 09:00", status: .recording)
-        runtime.feed.noteChanged(draft, starts: true) // a recording runs, as the feed shows it, with no capture
+        // Starting: the devices' start held, and the feed kept empty, so the controller's state alone holds Record.
+        soundingRecording(runtime)
+        runtime.recording.noteChanged = { _ in }
+        runtime.recording.startSession = { session in let opened = await session.start(); await hold.hold(); return opened }
+        runtime.recording.record()
+        try await waitUntil { hold.entered }
+        #expect(runtime.recording.state == .starting && runtime.feed.summary == nil)
+        try await waitUntil { enabled(window, label) == false }
+        hold.release()
+        try await waitUntil { runtime.recording.state == .recording }
+        runtime.recording.stop()
+        try await waitUntil { runtime.recording.state == .idle && enabled(window, label) == true }
+        // Running, as the feed shows a recording, with no capture.
+        let live = try await runtime.recording.store.create(startMs: nowMs(), title: "Live", startLocal: "2026-11-20 09:00", status: .recording)
+        runtime.feed.noteChanged(live, starts: true)
         try await waitUntil { enabled(window, label) == false }
         runtime.feed.ended()
-        try await waitUntil { enabled(window, label) == true }
-        runtime.recording.record() // starting: no source is allowed in the test process, so the start is undone
-        #expect(runtime.recording.state == .starting)
-        try await waitUntil { enabled(window, label) == false || runtime.recording.state == .idle }
-        try await waitUntil { runtime.recording.state == .idle }
         try await waitUntil { enabled(window, label) == true }
     }
 
