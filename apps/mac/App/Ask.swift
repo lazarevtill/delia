@@ -83,7 +83,7 @@ extension AskProblem {
     private(set) var asking: AskScope?
     /// Each scope's answer, until its page is left or its next question is asked.
     var answers: [AskScope: AskAnswer] = [:]
-    /// Each scope's problem, until its next question is asked.
+    /// Each scope's problem, until its page is left or its next question is asked.
     var problems: [AskScope: AskProblem] = [:]
     /// The plan each page shows; none while it is read, so a click never sends a plan the page did not show.
     var plans: [AskScope: AskPlan] = [:]
@@ -135,15 +135,15 @@ extension AskProblem {
     }
 
     /// The page of `scope` is left: its question ends as Cancel ends it, so no other page waits on a Cancel it cannot see, and
-    /// nothing of the page stays in memory: its plan and its answer go.
+    /// nothing of the page stays in memory: its plan, its answer and its problem go, so a row opened again starts clean.
     func leave(_ scope: AskScope) {
         if asking == scope { cancel() }
-        answers[scope] = nil; plans[scope] = nil
+        answers[scope] = nil; plans[scope] = nil; problems[scope] = nil
     }
     /// The window closed: every page is left.
     func leaveAll() {
         if asking != nil { cancel() }
-        answers = [:]; plans = [:]
+        answers = [:]; plans = [:]; problems = [:]
     }
 
     private func run(_ scope: AskScope, _ question: String, _ named: AskPlan, _ mine: UUID) async {

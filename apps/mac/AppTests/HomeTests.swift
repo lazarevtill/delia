@@ -218,6 +218,58 @@ private func todaysMeetings() -> [RawEvent] {
         try await until { ask.answers[.brief(sync)] == nil && ask.plans[.brief(sync)] == nil && enabled(window, S.briefSend()) == nil }
     }
 
+    // spec: ask R5: once Send was clicked the brief keeps the plan it named, also when a call with the meeting's people becomes
+    // ready meanwhile; after Cancel the plan is read again. A problem shows in the row's own words, and a row opened again starts
+    // with no old card
+    @Test(.timeLimit(.minutes(1))) func aBriefKeepsItsPlanWhileSendingAndStartsCleanAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model)
+        let store = runtime.recording.store, ask = runtime.ask
+        func call(_ title: String, at startMs: Int64, _ person: String) async throws -> String {
+            var note = try await store.create(startMs: startMs, title: title, startLocal: "2026-11-18 09:00", status: .ready)
+            note.header.recorded = [.microphone]; note.header.endMs = startMs + 60_000; note.body.myNotes = "Lisbon first"
+            runtime.library.noteChanged(try await store.save(note))
+            _ = try await store.changePeople(note.header.id, limits: runtime.people.limits) { _ in MeetingFile(attendees: [person]) }
+            return note.header.id
+        }
+        let first = try await call("Budget call", at: 1000, "Ana Ruiz")
+        try await allowCalendar(runtime, todaysMeetings())
+        let brief = AskScope.brief(try #require(runtime.calendar.events.first { $0.title == "Weekly sync" }).id)
+        runtime.ui.windowOpen = true // the plan is read only while the window is open
+        let window = try await homeWindow(runtime); defer { window.close() }
+        /// Waits until `condition` holds, the window's tree walked every 50 ms, so the walks leave the main actor to the tests
+        /// beside this one; at most 10 s.
+        func until(line: Int = #line, _ condition: () -> Bool) async throws {
+            let limit = ContinuousClock.now + .seconds(10)
+            while !condition() {
+                guard ContinuousClock.now < limit else { throw WaitTimedOut(line: line) }
+                _ = accessibilityNodes(window)
+                try await Task.sleep(for: .milliseconds(50))
+            }
+        }
+        #expect(pressAccessibilityElement(window, label: S.briefLabel("Weekly sync")))
+        try await until { ask.plans[brief]?.ids == [first] && enabled(window, S.briefSend()) == true }
+        model.hold()
+        #expect(pressAccessibilityElement(window, label: S.briefSend()))
+        try await until { ask.asking == brief && model.requests.count == 1 }
+        let second = try await call("Retro", at: 2000, "Bob Lee")
+        // Home's Ask reads its plan for the same change: once it names both calls, the brief's row has seen it too.
+        try await until { ask.plans[.calls]?.ids == [second, first] }
+        #expect(ask.plans[brief]?.ids == [first], "the plan Send named stays while it writes")
+        #expect(pressAccessibilityElement(window, label: S.summaryCancel()))
+        try await until { ask.asking == nil && ask.plans[brief]?.ids == [second, first] }
+        model.release()
+        // A problem in the row's own words; Close and Brief again: no old card.
+        ask.problems[brief] = .changed
+        try await until { UIRunCheckRules.shows(accessibilityNodes(window), S.briefErrorChangedMac()) }
+        #expect(pressAccessibilityElement(window, label: S.briefClose()))
+        try await until { ask.plans[brief] == nil && enabled(window, S.briefSend()) == nil }
+        #expect(ask.problems[brief] == nil)
+        #expect(pressAccessibilityElement(window, label: S.briefLabel("Weekly sync")))
+        try await until { ask.plans[brief] != nil }
+        #expect(!UIRunCheckRules.shows(accessibilityNodes(window), S.briefErrorChangedMac()))
+    }
+
     // spec: calendar R11 R12: Record is held while a recording starts, the start held and the feed empty, and while one runs, as
     // the feed shows it
     @Test(.timeLimit(.minutes(1))) func recordIsHeldWhileARecordingRunsOrStarts() async throws {

@@ -1045,6 +1045,41 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         await second.value
     }
 
+    // spec: ask R5: the brief's plan is read again when its meeting as read changes, never for a calendar read that leaves it
+    // as it was, and when a Send starts and ends; nothing while the window is closed
+    @MainActor @Test(.timeLimit(.minutes(1))) func theBriefsPlanKeyFollowsItsMeetingAndItsSend() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runtime.ask, now = nowMs()
+        try await call(runtime, "Sync with Ana", at: 1000, summary: "Budget stays.", people: ["Ana Ruiz"])
+        func sync(_ people: [String]) -> RawEvent {
+            calendarMeeting("sync", "Weekly sync", start: now + calendarHour, end: now + 2 * calendarHour, people: people)
+        }
+        try await allowCalendar(runtime, [sync(["Ana Ruiz"])])
+        let id = AskScope.brief(try #require(runtime.calendar.events.first).id)
+        runtime.ui.windowOpen = true
+        func key() -> AskPlanKey? { askPlanKey(runtime, id, question: "", model: .ready) }
+        let first = try #require(key())
+        runtime.calendarSource.set(events: [sync(["Ana Ruiz"]), calendarMeeting("other", "Other", start: now + 3 * calendarHour, end: now + 4 * calendarHour)])
+        runtime.calendarSource.change()
+        try await waitUntil { runtime.calendar.events.count == 2 }
+        #expect(key() == first, "a read that leaves the meeting as it was reads nothing")
+        runtime.calendarSource.set(events: [sync(["Ana Ruiz", "Bob Lee"])])
+        runtime.calendarSource.change()
+        try await waitUntil { runtime.calendar.events.first?.attendees.count == 2 }
+        let changed = try #require(key())
+        #expect(changed != first && changed.meeting?.attendees == ["Ana Ruiz", "Bob Lee"])
+        model.hold()
+        let named = await ask.plan(id, question: "")
+        let sending = Task { await ask.send(id, question: "", named: named) }
+        try await waitUntil { model.requests.count == 1 }
+        #expect(key()?.sending == true && key() != changed)
+        model.release()
+        await sending.value
+        #expect(key() == changed)
+        runtime.ui.windowOpen = false
+        #expect(key() == nil)
+    }
+
     // spec: ask R3: while the window is closed the plan is not read, and its return reads it
     @MainActor @Test(.timeLimit(.minutes(1))) func nothingIsPlannedWhileTheWindowIsClosed() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

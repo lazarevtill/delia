@@ -17,8 +17,9 @@ struct AskPlanKey: Equatable {
     let question: String, engine: EngineView, model: TextModelState?, calls: [[String]], summaries: [String: Int], people: [String: Int]
     let edits: [String: Int]
     let notes: String?
-    /// A brief's meeting as last read, nil once it is gone (R5).
-    var meeting: CalendarEvent? = nil
+    /// A brief's meeting as last read, nil once it is gone, and whether its Send is under way, so the plan is read again once it
+    /// ends with no answer, after Cancel or a failure (R5).
+    var meeting: CalendarEvent? = nil, sending = false
 }
 @MainActor func askPlanKey(_ runtime: AppRuntime, _ scope: AskScope, question: String, model: TextModelState?) -> AskPlanKey? {
     guard runtime.ui.windowOpen else { return nil }
@@ -29,7 +30,7 @@ struct AskPlanKey: Equatable {
         return AskPlanKey(question: question, engine: engine, model: model, calls: calls, summaries: saved, people: people, edits: edits, notes: nil)
     case .brief(let event):
         return AskPlanKey(question: question, engine: engine, model: model, calls: calls, summaries: saved, people: people, edits: edits, notes: nil,
-                          meeting: runtime.calendar.events.first { $0.id == event })
+                          meeting: runtime.calendar.events.first { $0.id == event }, sending: runtime.ask.asking == scope)
     case .call(let id):
         let note = runtime.library.selected.flatMap { $0.header.id == id ? $0 : nil }
         return AskPlanKey(question: question, engine: engine, model: model, calls: calls.filter { $0[0] == id }, summaries: [id: saved[id] ?? 0],
