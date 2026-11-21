@@ -762,143 +762,165 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
         island.now = { [weak self] in self?.clock ?? 0 }
         island.announce = { [weak self] in self?.announced.append($0) }
     }
+    /// Waits until the prompt's task sleeps for exactly `ms`, the sleeps still asleep, oldest first.
+    func asleep(_ ms: [Int]) async throws { try await waitUntil { sleeper.asleep == ms } }
     /// A meeting starting `ms` from now, offered as number `id`.
     func heads(_ id: Int, _ title: String = "Sync", in ms: Int64) -> MeetingHeadsUp {
         MeetingHeadsUp(event: "e\(id):\(clock + ms)", title: title, startMs: clock + ms, id: id)
     }
 }
 
-// spec: calendar R12: a meeting about to start shows open on its own as "Starting soon" with its title, which is not Delia's
-// words, Record and Not now, the panel named after it; each answer is for that meeting and ends the prompt
-@MainActor @Test(.timeLimit(.minutes(1))) func aMeetingsHeadsUpShowsItsTitleWithRecordAndNotNow() async throws {
-    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
-    let rig = try HeadsUpRig(view: true), island = rig.island
-    defer { island.hide() }
-    let sync = rig.heads(1, "Weekly sync", in: 120_000), text = S.calendarHeadsUp("Weekly sync")
-    island.showPrompt(.meeting(sync)); await turns()
-    #expect(island.prompt == .meeting(sync) && island.form == .openPrompt && !island.hoverCardVisible)
-    // Named after it; the other tests' islands run alongside, each with its own panel.
-    let panel = try #require(NSApp.windows.first { $0 is IslandPanel && $0.isVisible && $0.contentView != nil && $0.title == text })
-    NSApp.finishLaunching(); askOwnAccessibility()
-    func shown() -> Bool {
-        let all = accessibilityNodes(panel)
-        return all.contains { $0.identifier == "external.heads-up" && $0.value == text }
-            && [S.recordStart(), S.detectionDismiss()].allSatisfy { label in all.contains { $0.role == "AXButton" && $0.label == label } }
+/// The heads-up's tests, one at a time: each shows a panel, and run beside the other tests they held the main actor from the
+/// island tests that wait for drawn frames. Each waits on what it tests (the sleep asked for, the prompt's state), with a
+/// timeout only as the failure bound.
+@MainActor @Suite(.serialized) struct HeadsUpIslandTests {
+    // spec: calendar R12: a meeting about to start shows open on its own as "Starting soon" with its title, which is not
+    // Delia's words, Record and Not now, the panel named after it; each answer is for that meeting and ends the prompt
+    @Test(.timeLimit(.minutes(1))) func aMeetingsHeadsUpShowsItsTitleWithRecordAndNotNow() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(view: true), island = rig.island
+        defer { island.hide() }
+        let sync = rig.heads(1, "Weekly sync", in: 120_000), text = S.calendarHeadsUp("Weekly sync")
+        island.showPrompt(.meeting(sync))
+        #expect(island.prompt == .meeting(sync) && island.form == .openPrompt && !island.hoverCardVisible)
+        // Named after it; the other tests' islands may run alongside, each with its own panel.
+        let panel = try #require(NSApp.windows.first { $0 is IslandPanel && $0.isVisible && $0.contentView != nil && $0.title == text })
+        NSApp.finishLaunching(); askOwnAccessibility()
+        func shown() -> Bool {
+            let all = accessibilityNodes(panel)
+            return all.contains { $0.identifier == "external.heads-up" && $0.value == text }
+                && [S.recordStart(), S.detectionDismiss()].allSatisfy { label in all.contains { $0.role == "AXButton" && $0.label == label } }
+        }
+        try await until(shown)
+        #expect(shown())
+        island.answerPrompt(record: true)
+        #expect(rig.answers == ["record " + text] && island.prompt == nil)
+        island.showPrompt(.meeting(rig.heads(2, in: 60_000)))
+        island.answerPrompt(record: false)
+        #expect(rig.answers == ["record " + text, "dismiss " + S.calendarHeadsUp("Sync")] && island.prompt == nil && !island.scheduled)
     }
-    try await until(shown)
-    #expect(shown())
-    island.answerPrompt(record: true)
-    #expect(rig.answers == ["record " + text] && island.prompt == nil)
-    island.showPrompt(.meeting(rig.heads(2, in: 60_000))); await turns()
-    island.answerPrompt(record: false)
-    #expect(rig.answers == ["record " + text, "dismiss " + S.calendarHeadsUp("Sync")] && island.prompt == nil && !island.scheduled)
-}
 
-// spec: calendar R12: with the window closed and nothing read or told, the island's own time ends the heads-up at its
-// meeting's start, also while the pointer is over it, as a Not now
-@MainActor @Test(.timeLimit(.minutes(1))) func itGoesAtItsMeetingsStartAlsoWhileThePointerIsOverIt() async throws {
-    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
-    let rig = try HeadsUpRig(), island = rig.island
-    defer { island.hide() }
-    island.showPrompt(.meeting(rig.heads(1, in: 120_000))); await turns()
-    island.pointerInside(true)
-    #expect(island.hovering && rig.sleeper.asleep == [120_000])
-    rig.clock += 120_000; rig.sleeper.wakeAll(); await turns()
-    #expect(island.prompt == nil && rig.answers == ["dismiss " + S.calendarHeadsUp("Sync")] && !island.scheduled)
-}
+    // spec: calendar R12: with the window closed and nothing read or told, the island's own time ends the heads-up at its
+    // meeting's start, also while the pointer is over it, as a Not now
+    @Test(.timeLimit(.minutes(1))) func itGoesAtItsMeetingsStartAlsoWhileThePointerIsOverIt() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        island.showPrompt(.meeting(rig.heads(1, in: 120_000)))
+        island.pointerInside(true)
+        try await rig.asleep([120_000])
+        #expect(island.hovering)
+        rig.clock += 120_000; rig.sleeper.wakeAll()
+        try await waitUntil { island.prompt == nil }
+        #expect(rig.answers == ["dismiss " + S.calendarHeadsUp("Sync")] && !island.scheduled)
+    }
 
-// spec: calendar R12: a heads-up shown late shows only for the time left to its meeting's start, never a fresh wait
-@MainActor @Test(.timeLimit(.minutes(1))) func aHeadsUpShownLateShowsOnlyForTheTimeLeft() async throws {
-    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
-    let rig = try HeadsUpRig(), island = rig.island
-    defer { island.hide() }
-    island.showPrompt(.meeting(rig.heads(1, in: 45_000))); await turns()
-    #expect(rig.sleeper.asleep == [45_000])
-}
+    // spec: calendar R12: a heads-up shown late shows only for the time left to its meeting's start, never a fresh wait
+    @Test(.timeLimit(.minutes(1))) func aHeadsUpShownLateShowsOnlyForTheTimeLeft() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        island.showPrompt(.meeting(rig.heads(1, in: 45_000)))
+        try await rig.asleep([45_000])
+    }
 
-// spec: calendar R12 detection R4: one prompt at a time: a newer offer of either kind replaces the one showing, with its own
-// time and its own announcement, and answers nothing for the one it replaced
-@MainActor @Test(.timeLimit(.minutes(1))) func aNewerOfferOfEitherKindReplacesTheOneShowing() async throws {
-    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
-    let rig = try HeadsUpRig(), island = rig.island
-    defer { island.hide() }
-    island.showPrompt(.app(MeetingOffer(app: "Zoom", id: 1))); await turns()
-    let sync = rig.heads(1, in: 120_000)
-    island.showPrompt(.meeting(sync)); await turns()
-    #expect(island.prompt == .meeting(sync) && rig.sleeper.asleep == [120_000])
-    island.showPrompt(.app(MeetingOffer(app: "Teams", id: 2))); await turns()
-    #expect(island.prompt?.app == "Teams" && rig.sleeper.asleep == [30_000])
-    #expect(rig.answers.isEmpty && rig.announced == [S.detectionPrompt("Zoom"), S.calendarHeadsUp("Sync"), S.detectionPrompt("Teams")])
-}
+    // spec: calendar R12 detection R4: one prompt at a time: a newer offer of either kind replaces the one showing, with its own
+    // time and its own announcement, and answers nothing for the one it replaced
+    @Test(.timeLimit(.minutes(1))) func aNewerOfferOfEitherKindReplacesTheOneShowing() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        island.showPrompt(.app(MeetingOffer(app: "Zoom", id: 1)))
+        try await rig.asleep([30_000])
+        let sync = rig.heads(1, in: 120_000)
+        island.showPrompt(.meeting(sync))
+        try await rig.asleep([120_000])
+        #expect(island.prompt == .meeting(sync))
+        island.showPrompt(.app(MeetingOffer(app: "Teams", id: 2)))
+        try await rig.asleep([30_000])
+        #expect(island.prompt?.app == "Teams")
+        #expect(rig.answers.isEmpty && rig.announced == [S.detectionPrompt("Zoom"), S.calendarHeadsUp("Sync"), S.detectionPrompt("Teams")])
+    }
 
-// spec: calendar R12: a recording starting ends the heads-up at once, answering nothing, and none shows over it
-@MainActor @Test(.timeLimit(.minutes(1))) func aRecordingStartingEndsIt() async throws {
-    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
-    let rig = try HeadsUpRig(), island = rig.island
-    defer { island.hide() }
-    island.showPrompt(.meeting(rig.heads(1, in: 120_000))); await turns()
-    island.showRecording(RecordingSummary(noteID: "r", startMs: 0)); await turns()
-    #expect(island.recording?.noteID == "r" && island.prompt == nil && rig.sleeper.asleep.isEmpty && rig.answers.isEmpty)
-    island.showPrompt(.meeting(rig.heads(2, in: 60_000)))
-    #expect(island.prompt == nil && island.recording?.noteID == "r")
-}
+    // spec: calendar R12: a recording starting ends the heads-up at once, answering nothing, and none shows over it
+    @Test(.timeLimit(.minutes(1))) func aRecordingStartingEndsIt() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        island.showPrompt(.meeting(rig.heads(1, in: 120_000)))
+        try await rig.asleep([120_000])
+        island.showRecording(RecordingSummary(noteID: "r", startMs: 0))
+        try await rig.asleep([])
+        #expect(island.recording?.noteID == "r" && island.prompt == nil && rig.answers.isEmpty)
+        island.showPrompt(.meeting(rig.heads(2, in: 60_000)))
+        #expect(island.prompt == nil && island.recording?.noteID == "r")
+    }
 
-// spec: calendar R12 detection R8: VoiceOver hears the heads-up once as it appears, and the panel is named after it
-@MainActor @Test(.timeLimit(.minutes(1))) func voiceOverHearsTheHeadsUp() async throws {
-    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
-    let rig = try HeadsUpRig(), island = rig.island
-    defer { island.hide() }
-    island.showPrompt(.meeting(rig.heads(1, "Design review", in: 120_000))); await turns()
-    let text = S.calendarHeadsUp("Design review")
-    #expect(rig.announced == [text] && NSApp.windows.contains { $0 is IslandPanel && $0.isVisible && $0.title == text })
-}
+    // spec: calendar R12 detection R8: VoiceOver hears the heads-up once as it appears, and the panel is named after it
+    @Test(.timeLimit(.minutes(1))) func voiceOverHearsTheHeadsUp() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        island.showPrompt(.meeting(rig.heads(1, "Design review", in: 120_000)))
+        let text = S.calendarHeadsUp("Design review")
+        #expect(rig.announced == [text] && NSApp.windows.contains { $0 is IslandPanel && $0.isVisible && $0.title == text })
+    }
 
-// spec: calendar R12: the meeting's title read again while its heads-up shows changes the words and the panel's name, with no
-// new appearance, time or announcement; another offer's update changes nothing
-@MainActor @Test(.timeLimit(.minutes(1))) func aTitleChangedWhileShownIsUpdatedWithoutANewAppearance() async throws {
-    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
-    let rig = try HeadsUpRig(), island = rig.island
-    defer { island.hide() }
-    let sync = rig.heads(1, in: 120_000)
-    island.showPrompt(.meeting(sync)); await turns()
-    let closings = island.closings, screen = island.screen
-    let renamed = MeetingHeadsUp(event: sync.event, title: "Sync in room 4", startMs: sync.startMs, id: sync.id)
-    island.updatePrompt(.meeting(renamed)); await turns()
-    #expect(island.prompt == .meeting(renamed) && island.closings == closings && island.screen == screen)
-    #expect(rig.announced == [S.calendarHeadsUp("Sync")] && rig.sleeper.started == 1 && rig.sleeper.asleep == [120_000])
-    #expect(NSApp.windows.contains { $0 is IslandPanel && $0.isVisible && $0.title == S.calendarHeadsUp("Sync in room 4") })
-    island.updatePrompt(.meeting(MeetingHeadsUp(event: "other", title: "Other", startMs: sync.startMs, id: 9)))
-    island.updatePrompt(.app(MeetingOffer(app: "Zoom", id: 1)))
-    #expect(island.prompt == .meeting(renamed))
-}
+    // spec: calendar R12: the meeting's title read again while its heads-up shows changes the words and the panel's name, with
+    // no new appearance, time or announcement; another offer's update changes nothing
+    @Test(.timeLimit(.minutes(1))) func aTitleChangedWhileShownIsUpdatedWithoutANewAppearance() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        let sync = rig.heads(1, in: 120_000)
+        island.showPrompt(.meeting(sync))
+        try await rig.asleep([120_000])
+        let closings = island.closings, screen = island.screen
+        let renamed = MeetingHeadsUp(event: sync.event, title: "Sync in room 4", startMs: sync.startMs, id: sync.id)
+        island.updatePrompt(.meeting(renamed))
+        #expect(island.prompt == .meeting(renamed) && island.closings == closings && island.screen == screen)
+        #expect(rig.announced == [S.calendarHeadsUp("Sync")] && rig.sleeper.started == 1 && rig.sleeper.asleep == [120_000])
+        #expect(NSApp.windows.contains { $0 is IslandPanel && $0.isVisible && $0.title == S.calendarHeadsUp("Sync in room 4") })
+        island.updatePrompt(.meeting(MeetingHeadsUp(event: "other", title: "Other", startMs: sync.startMs, id: 9)))
+        island.updatePrompt(.app(MeetingOffer(app: "Zoom", id: 1)))
+        #expect(island.prompt == .meeting(renamed))
+    }
 
-// spec: calendar R12: the clock moved forward while a heads-up shows under the pointer: its time is aimed again at its
-// meeting's start by the clock now, keeping its appearance and its announcement, and it ends there
-@MainActor @Test(.timeLimit(.minutes(1))) func aMeetingsPromptFollowsTheClockMovedForward() async throws {
-    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
-    let rig = try HeadsUpRig(), island = rig.island
-    defer { island.hide() }
-    island.showPrompt(.meeting(rig.heads(1, in: 120_000))); await turns()
-    island.pointerInside(true)
-    let closings = island.closings
-    rig.clock += 100_000; island.clockChanged(); await turns()
-    #expect(rig.sleeper.asleep == [20_000] && island.prompt != nil && rig.announced.count == 1 && island.closings == closings)
-    rig.clock += 20_000; rig.sleeper.wakeAll(); await turns()
-    #expect(island.prompt == nil && rig.answers == ["dismiss " + S.calendarHeadsUp("Sync")])
-}
+    // spec: calendar R12: the clock moved forward while a heads-up shows under the pointer: its time is aimed again at its
+    // meeting's start by the clock now, keeping its appearance and its announcement, and it ends there
+    @Test(.timeLimit(.minutes(1))) func aMeetingsPromptFollowsTheClockMovedForward() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        island.showPrompt(.meeting(rig.heads(1, in: 120_000)))
+        island.pointerInside(true)
+        try await rig.asleep([120_000])
+        let closings = island.closings
+        rig.clock += 100_000; island.clockChanged()
+        try await rig.asleep([20_000])
+        #expect(island.prompt != nil && rig.announced.count == 1 && island.closings == closings)
+        rig.clock += 20_000; rig.sleeper.wakeAll()
+        try await waitUntil { island.prompt == nil }
+        #expect(rig.answers == ["dismiss " + S.calendarHeadsUp("Sync")])
+    }
 
-// spec: calendar R12: the clock moved back while a heads-up shows under the pointer: its time is aimed again at its meeting's
-// start, and a task that fires before the start by the clock now waits again for the time left
-@MainActor @Test(.timeLimit(.minutes(1))) func aMeetingsPromptFollowsTheClockMovedBack() async throws {
-    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
-    let rig = try HeadsUpRig(), island = rig.island
-    defer { island.hide() }
-    island.showPrompt(.meeting(rig.heads(1, in: 120_000))); await turns()
-    island.pointerInside(true)
-    rig.clock -= 60_000; island.clockChanged(); await turns()
-    #expect(rig.sleeper.asleep == [180_000] && island.prompt != nil && rig.announced.count == 1)
-    rig.clock += 120_000; rig.sleeper.wakeAll(); await turns()
-    #expect(island.prompt != nil && rig.sleeper.asleep == [60_000] && rig.answers.isEmpty)
-    rig.clock += 60_000; rig.sleeper.wakeAll(); await turns()
-    #expect(island.prompt == nil && rig.answers == ["dismiss " + S.calendarHeadsUp("Sync")])
+    // spec: calendar R12: the clock moved back while a heads-up shows under the pointer: its time is aimed again at its
+    // meeting's start, and a task that fires before the start by the clock now waits again for the time left
+    @Test(.timeLimit(.minutes(1))) func aMeetingsPromptFollowsTheClockMovedBack() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        island.showPrompt(.meeting(rig.heads(1, in: 120_000)))
+        island.pointerInside(true)
+        try await rig.asleep([120_000])
+        rig.clock -= 60_000; island.clockChanged()
+        try await rig.asleep([180_000])
+        #expect(island.prompt != nil && rig.announced.count == 1)
+        rig.clock += 120_000; rig.sleeper.wakeAll()
+        try await rig.asleep([60_000])
+        #expect(island.prompt != nil && rig.answers.isEmpty)
+        rig.clock += 60_000; rig.sleeper.wakeAll()
+        try await waitUntil { island.prompt == nil }
+        #expect(rig.answers == ["dismiss " + S.calendarHeadsUp("Sync")])
+    }
 }

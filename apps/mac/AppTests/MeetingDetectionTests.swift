@@ -317,25 +317,34 @@ final class TestSleeper: @unchecked Sendable {
     #expect(island.prompt == detection.offer.map(IslandOffer.app) && island.prompt?.app == "Zoom" && prompts.started == 2 && prompts.asleep == [30_000], "the new offer's own time, alone")
 }
 
-// One prompt at a time: a calendar meeting's heads-up replaces an app's prompt, and the app's offer ending, as detection is
-// turned off, leaves the heads-up in place; the heads-up's Record never reaches detection.
-// spec: calendar R12 detection R4
-@MainActor @Test(.timeLimit(.minutes(1))) func anAppsOfferEndingLeavesAMeetingsHeadsUpInPlace() async throws {
-    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
-    let (island, _) = try promptIsland()
-    defer { island.hide() }
-    let rig = Rig(), detection = rig.detection
-    connectPrompt(island, detection: detection)
-    detection.follow(true)
-    try await rig.holding(["us.zoom.xos"], at: 0); try await rig.timer(at: 5000)
-    #expect(island.prompt?.app == "Zoom")
-    let soon = MeetingHeadsUp(event: "sync:1", title: "Sync", startMs: island.now() + 120_000, id: 1)
-    island.showPrompt(.meeting(soon))
-    #expect(island.prompt == .meeting(soon) && detection.offer?.app == "Zoom")
-    detection.follow(false); try await rig.settled()
-    #expect(detection.offer == nil && island.prompt == .meeting(soon))
-    island.answerPrompt(record: true); try await rig.settled()
-    #expect(rig.recorder.starts.isEmpty && island.prompt == nil)
+extension HeadsUpIslandTests {
+    // One prompt at a time: a calendar meeting's heads-up replaces an app's prompt, and the app's offer ending, as detection is
+    // turned off, leaves the heads-up in place; the heads-up's Record never reaches detection. What detection's offer sends the
+    // island is held until the test lets it through, so each step is seen once it has happened.
+    // spec: calendar R12 detection R4
+    @Test(.timeLimit(.minutes(1))) func anAppsOfferEndingLeavesAMeetingsHeadsUpInPlace() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let (island, _) = try promptIsland()
+        defer { island.hide() }
+        let rig = Rig(), detection = rig.detection, gate = Gate()
+        connectPrompt(island, detection: detection, later: { gate.later($0) })
+        detection.follow(true)
+        try await rig.holding(["us.zoom.xos"], at: 0)
+        try await waitUntil { rig.sleeper.asleep == [5000] }
+        try await rig.timer(at: 5000)
+        try await waitUntil { detection.offer?.app == "Zoom" && !gate.held.isEmpty }
+        gate.release()
+        #expect(island.prompt?.app == "Zoom")
+        let soon = MeetingHeadsUp(event: "sync:1", title: "Sync", startMs: island.now() + 120_000, id: 1)
+        island.showPrompt(.meeting(soon))
+        #expect(island.prompt == .meeting(soon) && detection.offer?.app == "Zoom")
+        detection.follow(false)
+        try await waitUntil { detection.offer == nil && !gate.held.isEmpty }
+        gate.release() // the app's offer ending reaches the island
+        #expect(island.prompt == .meeting(soon))
+        island.answerPrompt(record: true)
+        #expect(rig.recorder.starts.isEmpty && island.prompt == nil)
+    }
 }
 
 /// Holds back what detection's offer sends the island until the test lets it through.
