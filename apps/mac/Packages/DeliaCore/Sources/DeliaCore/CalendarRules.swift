@@ -121,7 +121,10 @@ private func meeting(_ raw: RawEvent, config: CalendarConfig, agendaChars: Int, 
           !raw.attendees.contains(where: { $0.isUser && $0.declined }),
           raw.attendees.isEmpty || raw.organizer?.isUser == true || raw.attendees.contains(where: \.isUser) else { return nil }
     var people: [String] = []
-    for person in [raw.organizer].compactMap({ $0 }) + raw.attendees where !person.isUser && !person.isRoom {
+    // The organizer once: an attendee with its address, whatever its name, is the organizer again.
+    let organizer = raw.organizer.flatMap { mailAddress($0.address) }?.lowercased()
+    let others = raw.attendees.filter { organizer == nil || mailAddress($0.address)?.lowercased() != organizer }
+    for person in [raw.organizer].compactMap({ $0 }) + others where !person.isUser && !person.isRoom {
         if let name = personName(person), !people.contains(where: { sameName($0, name) }) { people.append(name) }
     }
     var agenda = String.UnicodeScalarView(); agenda.append(contentsOf: (raw.notes ?? "").unicodeScalars.prefix(agendaChars))
@@ -159,11 +162,7 @@ public func calendarEvents(_ raw: [RawEvent], config: CalendarConfig, agendaChar
 /// A person's name: its own, unless blank or the address itself, else its address before the `@`; none for an address that is
 /// no `mailto:`, as Exchange's and iCloud's `urn:` and `/principals/…` forms.
 private func personName(_ person: RawAttendee) -> String? {
-    let address = person.address.flatMap { text -> String? in
-        guard text.lowercased().hasPrefix("mailto:") else { return nil }
-        let mail = String(text.dropFirst(7))
-        return mail.removingPercentEncoding ?? mail
-    }
+    let address = mailAddress(person.address)
     let name = whiteSpaceTrimmed(person.name ?? "")
     if !name.isEmpty, !([address, person.address].compactMap { $0 }.contains { sameName($0, name) }) { return name }
     let local = whiteSpaceTrimmed(String(address?.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""))
@@ -171,6 +170,13 @@ private func personName(_ person: RawAttendee) -> String? {
 }
 
 private func linkDetector() -> NSDataDetector? { try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) }
+/// The mail address of a `mailto:` address, the scheme in any case; none for another form.
+private func mailAddress(_ text: String?) -> String? {
+    guard let text, text.lowercased().hasPrefix("mailto:") else { return nil }
+    let mail = String(text.dropFirst(7))
+    return mail.removingPercentEncoding ?? mail
+}
+
 /// The hosts, lower-cased, of the links in `text`, with a scheme or without, as macOS finds them.
 private func links(_ text: String, _ detector: NSDataDetector?) -> [String] {
     guard !text.isEmpty, let detector else { return [] }

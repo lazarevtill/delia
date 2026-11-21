@@ -195,6 +195,15 @@ private func meeting(_ event: RawEvent, agendaChars: Int = 500, titleChars: Int 
     #expect(meeting(raw(organizer: organizedByMe, attendees: [me, person("Ana", "mailto:ana@example.com")]))?.attendees == ["Ana"])
 }
 
+// spec: calendar R1: the organizer once, by its address, also where the attendees list it under another name or none
+@Test func theOrganizerIsOnceByItsAddressWhateverItsName() {
+    let organizer = person("Ana Ruiz", "mailto:ana@example.com")
+    #expect(meeting(raw(organizer: organizer, attendees: [me, person("Ana R.", "MAILTO:ANA@example.com"), person("Bob", "mailto:bob@example.com")]))?
+        .attendees == ["Ana Ruiz", "Bob"])
+    #expect(meeting(raw(organizer: organizer, attendees: [me, person(nil, "mailto:ana@example.com")]))?.attendees == ["Ana Ruiz"])
+    #expect(meeting(raw(organizer: person(nil, "mailto:cy@example.com"), attendees: [me, person("Cy Lee", "mailto:Cy@Example.com")]))?.attendees == ["cy"])
+}
+
 // spec: calendar R1: a colleague's shared or delegated calendar never names the user's note or fills its people
 @Test func anotherPersonsMeetingOnASharedCalendarIsLeftOut() {
     let ana = person("Ana", "mailto:ana@example.com"), bob = person("Bob", "mailto:bob@example.com")
