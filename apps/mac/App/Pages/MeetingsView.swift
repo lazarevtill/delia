@@ -1,13 +1,16 @@
 // Spec: docs/specs/calendar.md
 // Home's meetings (R11): today's meetings of macOS Calendar that have not ended, only while macOS allows the calendar. The list
 // is the watch's, worked out again at each read, each firing of its one timer and each return of the window; the view runs no
-// timer of its own. A meeting's title and people are not Delia's words.
+// timer of its own. A meeting's title and people are not Delia's words. Each has Brief, whose row opens under it, one at a
+// time (ask R5).
 
 import DeliaCore
 import SwiftUI
 
 struct MeetingsView: View {
     let runtime: AppRuntime
+    /// The meeting whose brief row is open; Brief again or Close closes it.
+    @State private var briefing: String?
     var body: some View {
         let calendar = runtime.calendar
         // Held while a recording runs or starts, as the feed shows it too.
@@ -20,7 +23,11 @@ struct MeetingsView: View {
                 }
                 ForEach(Array(calendar.today.enumerated()), id: \.element.id) { index, meeting in
                     if index > 0 { Divider() }
-                    MeetingRow(meeting: meeting, started: meeting.startMs <= calendar.listedMs, held: held) { calendar.record(meeting) }
+                    MeetingRow(meeting: meeting, started: meeting.startMs <= calendar.listedMs, held: held, record: { calendar.record(meeting) },
+                               brief: { briefing = briefing == meeting.id ? nil : meeting.id })
+                    if briefing == meeting.id {
+                        AskView(runtime: runtime, scope: .brief(meeting.id), close: { briefing = nil }).padding(.bottom, 10)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -29,12 +36,13 @@ struct MeetingsView: View {
     }
 }
 
-/// One meeting: its time, Now once it has started, Video call with a link, its title and people, and Record.
+/// One meeting: its time, Now once it has started, Video call with a link, its title and people, Brief and Record.
 private struct MeetingRow: View {
     let meeting: CalendarEvent
     let started: Bool
     let held: Bool
     let record: () -> Void
+    let brief: () -> Void
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
@@ -52,6 +60,8 @@ private struct MeetingRow: View {
                 }
             }
             Spacer(minLength: 12)
+            Button(S.briefButton(), action: brief)
+                .accessibilityLabel(S.briefLabel(meeting.title)).accessibilityIdentifier("external.meeting-brief")
             Button(S.recordStart(), action: record)
                 .disabled(held)
                 .accessibilityLabel(S.calendarMeetingRecord(meeting.title)).accessibilityIdentifier("external.meeting-record")

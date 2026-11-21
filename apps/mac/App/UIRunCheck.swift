@@ -25,7 +25,7 @@ struct UICheckConfig: Decodable {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
                     settings: @escaping @MainActor (OpenSettingsAction) -> Void) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries ai-apps rename trash highlight people summary ask ask-call search calendar heads-up\n" }) {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries ai-apps rename trash highlight people summary ask ask-call search calendar heads-up brief\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
             catch {
@@ -108,6 +108,7 @@ struct UICheckConfig: Decodable {
         try await search()
         try await calendar(count: count)
         try await headsUp()
+        try await brief()
         try menu()
         if !unplain.isEmpty {
             UIRunCheckRules.writeDiagnostic(Data((unplain.sorted().joined(separator: "\n") + "\n").utf8), to: report.appending(path: "plain.txt"))
@@ -1079,6 +1080,40 @@ struct UICheckConfig: Decodable {
         fake.change()
         try await until("heads-up-read") { runtime.calendar.listedMs > listed }
         try require(island.prompt == nil && runtime.calendar.headsUp == nil && announced == [offered], "heads-up-not-again")
+    }
+
+    // MARK: The brief
+
+    /// The brief on Home's meeting under way (ask R5), against the stand-in model: the check folder's oldest ready call gets a
+    /// person the meeting has; Brief, through its own action, opens the row under the meeting, whose line names one earlier call
+    /// and Apple Intelligence; Send, through its own action, shows the answer with Copy; the model's one request holds the
+    /// meeting's title and person and that call, and the held send saw nothing. Close, through its own action, lets it go.
+    private func brief() async throws {
+        step = "brief"
+        guard let model = runtime.engines.model as? FakeTextModel else { throw UICheckFailure.step("brief-fake-model") }
+        let ask = runtime.ask, review = "Synthetic review", person = "Noor Haddad", call = "1" // “Synthetic warnings”, ready
+        guard let meeting = runtime.calendar.events.first(where: { $0.title == review }) else { throw UICheckFailure.step("brief-meeting") }
+        let scope = AskScope.brief(meeting.id)
+        try require(await runtime.people.add(call, person).value, "brief-person")
+        show()
+        runtime.library.selection = .page(.home)
+        guard let w = window() else { throw UICheckFailure.step("brief-window") }
+        func shows(_ texts: String...) -> Bool { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        try await until("brief-button") { nodes().contains { $0.role == "AXButton" && $0.label == S.briefLabel(review) } }
+        try require(pressAccessibilityElement(w, label: S.briefLabel(review)), "brief-open")
+        try await until("brief-line") { ask.plans[scope]?.ids == [call] && shows(S.briefStaysMac("1"), S.briefSend(), S.briefClose()) }
+        guard let plan = ask.plans[scope], plan.target == .onThisMac else { throw UICheckFailure.step("brief-plan") }
+        let before = model.requests.count
+        try require(pressAccessibilityElement(w, label: S.briefSend()), "brief-send")
+        try await until("brief-answered") { ask.answers[scope] != nil && shows(S.askCopy()) }
+        let request = model.requests.last?.user ?? ""
+        try require(model.requests.count == before + 1 && request == plan.user && request.contains(review) && request.contains(person)
+                    && request.contains("Synthetic warnings") && askSends == 0, "brief-request")
+        await frame(w)
+        try accessibilityTree(w).write(to: report.appending(path: "home-brief-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "home-brief.png"))
+        try require(pressAccessibilityElement(w, label: S.briefClose()), "brief-close")
+        try await until("brief-closed") { ask.answers[scope] == nil && ask.plans[scope] == nil && !shows(S.briefSend()) }
     }
 
     // MARK: The app's menu

@@ -3810,7 +3810,8 @@
       "ru": "Бриф",
       "es": "Resumen previo",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.label": {
@@ -3818,7 +3819,8 @@
       "ru": "Бриф к «{0}»",
       "es": "Resumen previo para {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.sends": {
@@ -3834,7 +3836,8 @@
       "ru": "Прошлых звонков с этими людьми нет.",
       "es": "No hay llamadas anteriores con estas personas.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.send": {
@@ -3842,7 +3845,8 @@
       "ru": "Отправить",
       "es": "Enviar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.close": {
@@ -3850,7 +3854,8 @@
       "ru": "Закрыть",
       "es": "Cerrar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.error.gone": {
@@ -3858,7 +3863,8 @@
       "ru": "Этой встречи больше нет в календаре.",
       "es": "Esta reunión ya no está en el calendario.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.question": {
@@ -3866,7 +3872,8 @@
       "ru": "Подготовь меня к этой встрече по моим прошлым звонкам с её участниками: что мы обсуждали, что решили и что ещё не закрыто.",
       "es": "Prepárame un resumen previo de esta reunión a partir de mis llamadas anteriores con las personas que asisten: de qué hablamos, qué se decidió y qué sigue pendiente.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.meeting": {
@@ -3874,7 +3881,40 @@
       "ru": "Встреча",
       "es": "Reunión",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "brief.stays-mac": {
+      "en": "Apple Intelligence writes this on this Mac from your earlier calls with these people: {0}.",
+      "ru": "Apple Intelligence напишет это на этом Mac по вашим прошлым звонкам с этими людьми: {0}.",
+      "es": "Apple Intelligence lo escribe en este Mac a partir de tus llamadas anteriores con estas personas: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.sends-this-mac-mac": {
+      "en": "Sends your earlier calls with these people to the AI server on this Mac: {0}.",
+      "ru": "Отправит ваши прошлые звонки с этими людьми на сервер ИИ на этом Mac: {0}.",
+      "es": "Envía tus llamadas anteriores con estas personas al servidor de IA de este Mac: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.sends-mac": {
+      "en": "Sends your earlier calls with these people to {1}: {0}.",
+      "ru": "Отправит ваши прошлые звонки с этими людьми на {1}: {0}.",
+      "es": "Envía tus llamadas anteriores con estas personas a {1}: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.too-long-mac": {
+      "en": "This meeting's details are too long for {0}.",
+      "ru": "Описание этой встречи слишком длинное для {0}.",
+      "es": "Los datos de esta reunión son demasiado largos para {0}.",
+      "platforms": [
+        "mac"
       ]
     },
     "summary.error.template": {

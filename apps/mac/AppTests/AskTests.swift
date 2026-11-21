@@ -333,14 +333,17 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         }
     }
 
-    // spec: ask R4: with Apple's model the question is answered on this Mac, and the recorded send sees nothing
+    // spec: ask R4 R5: with Apple's model a question and a brief are answered on this Mac, and the recorded send sees nothing
     @MainActor @Test(.timeLimit(.minutes(1))) func withApplesModelNothingReachesTheNetwork() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let model = FakeTextModel(), engine = FakeEngine(), runtime = try summaryRuntime(dir, model: model, engine: engine), ask = runner(runtime)
-        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.", people: ["Ana Ruiz"])
+        let brief = AskScope.brief(meeting(ask).id)
         await ask.send(.calls, question: "When?", named: await ask.plan(.calls, question: "When?"))
         await ask.send(.call(id), question: "Who?", named: await ask.plan(.call(id), question: "Who?"))
-        #expect(model.requests.count == 2 && ask.answers[.calls] != nil && ask.answers[.call(id)] != nil && engine.sent.isEmpty)
+        await ask.send(brief, question: "", named: await ask.plan(brief, question: ""))
+        #expect(model.requests.count == 3 && ask.answers[.calls] != nil && ask.answers[.call(id)] != nil && ask.answers[brief] != nil)
+        #expect(engine.sent.isEmpty)
     }
 
     // spec: ask R3 R4: a server gets the system text and the user text the page named, with the key saved for its host, and
@@ -819,6 +822,206 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
             #expect(askPlanKey(runtime, .calls, question: "When?", model: .ready) == calls, "\(status)")
             #expect(askPlanKey(runtime, .call(id), question: "Who?", model: .ready) == one, "\(status)")
         }
+    }
+
+    // MARK: The brief (R5)
+
+    /// The meeting a brief is for, as the calendar's last read holds it, wired to `ask`.
+    @discardableResult private func meeting(_ ask: AskRunner, _ title: String = "Weekly sync", people: [String] = ["Ana Ruiz", "Bob Lee"],
+                                            agenda: String = "") -> CalendarEvent {
+        let meeting = meetingEvent("sync:1", title, start: 1_000_000, end: 2_000_000, attendees: people, agenda: agenda)
+        ask.meetings = { [meeting] }
+        return meeting
+    }
+
+    // spec: ask R5: a brief's calls are the ready calls whose meeting file has a name the meeting has, in any case, newest
+    // first; the others are no earlier calls and are not counted
+    @MainActor @Test(.timeLimit(.minutes(1))) func aBriefCarriesOnlyTheCallsThatShareAPersonWithTheMeeting() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime)
+        let id = AskScope.brief(meeting(ask).id)
+        try await call(runtime, "Sync with Ana", at: 1000, summary: "Budget stays.", people: ["Ana Ruiz"])
+        try await call(runtime, "Hiring", at: 2000, summary: "Two hires.", people: ["Cleo Diaz"])
+        try await call(runtime, "Budget", at: 3000, summary: "Lisbon first.", people: ["ANA RUIZ"])
+        try await call(runtime, "Alone", at: 4000, summary: "Nothing.")
+        let plan = await ask.plan(id, question: "")
+        #expect(plan.ids == ["3000", "1000"] && plan.titles == ["Budget", "Sync with Ana"] && plan.left == 0 && plan.blocked == nil)
+        #expect(plan.user.contains("Call 1: Budget") && plan.user.contains("Call 2: Sync with Ana") && !plan.user.contains("Hiring"))
+        #expect(askLine(plan, scope: id) == [S.briefStaysMac("2")])
+    }
+
+    // spec: ask R5: a brief's question is `brief.question` in Delia's language, then the meeting's title, people and agenda,
+    // each on its own line, and Send carries it with the calls the row named
+    @MainActor @Test(.timeLimit(.minutes(1))) func itsQuestionIsTheMeetingsTitlePeopleAndAgendaInDeliasLanguage() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime), labels = ask.config.labels
+        let id = AskScope.brief(meeting(ask, agenda: "  Pricing page\n").id)
+        try await call(runtime, "Sync with Ana", at: 1000, summary: "Budget stays.", people: ["Ana Ruiz"])
+        let plan = await ask.plan(id, question: "")
+        #expect(plan.user == labels.question + ": " + S.briefQuestion() + "\n" + S.briefMeeting() + ": Weekly sync\n" + labels.people
+                + ": Ana Ruiz, Bob Lee\n" + labels.agenda + ":\nPricing page\n\nCall 1: Sync with Ana (2026-11-18 09:00, 1 min)\n"
+                + labels.people + ": Ana Ruiz\n" + labels.summary + ":\nBudget stays.")
+        await ask.send(id, question: "", named: plan)
+        #expect(model.requests.count == 1 && model.requests[0].system == ask.config.system && model.requests[0].user == plan.user)
+        #expect(ask.answers[id] != nil && ask.problems[id] == nil)
+    }
+
+    // spec: ask R5: a meeting with no people has no earlier calls, and says so
+    @MainActor @Test(.timeLimit(.minutes(1))) func aMeetingWithNoPeopleHasNoEarlierCalls() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime)
+        let id = AskScope.brief(meeting(ask, people: []).id)
+        try await call(runtime, "Sync with Ana", at: 1000, summary: "Budget stays.", people: ["Ana Ruiz"])
+        let plan = await ask.plan(id, question: "")
+        #expect(plan.ids.isEmpty && plan.blocked == AskBlock.none && plan.left == 0)
+        #expect(askBlockWords(.none, scope: id, engine: runtime.engines.chosen).text == S.briefNone())
+    }
+
+    // spec: ask R5: a meeting no longer among the calendar's last read is refused, before the click and at it, with nothing sent
+    @MainActor @Test(.timeLimit(.minutes(1))) func aMeetingGoneFromTheCalendarIsRefused() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime)
+        let id = AskScope.brief(meeting(ask).id)
+        try await call(runtime, "Sync with Ana", at: 1000, summary: "Budget stays.", people: ["Ana Ruiz"])
+        let named = await ask.plan(id, question: "")
+        #expect(named.ids == ["1000"])
+        ask.meetings = { [] }
+        await ask.send(id, question: "", named: named)
+        #expect(model.requests.isEmpty && ask.plans[id]?.blocked == .gone && ask.problems[id] == nil && ask.answers[id] == nil)
+        let gone = askBlockWords(.gone, scope: id, engine: runtime.engines.chosen)
+        #expect(gone.text == S.briefErrorGone() && gone.fix == nil)
+    }
+
+    // spec: ask R5 R3: Send carries only the calls the row named: an earlier call with the meeting's people that became ready
+    // meanwhile sends nothing, and the row names the calls again
+    @MainActor @Test(.timeLimit(.minutes(1))) func sendCarriesOnlyTheCallsTheRowNamed() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime)
+        let id = AskScope.brief(meeting(ask).id)
+        try await call(runtime, "Sync with Ana", at: 1000, summary: "Budget stays.", people: ["Ana Ruiz"])
+        let named = await ask.plan(id, question: "")
+        try await call(runtime, "Retro", at: 2000, summary: "Went well.", people: ["Bob Lee"])
+        await ask.send(id, question: "", named: named)
+        #expect(model.requests.isEmpty && ask.problems[id] == .changed && ask.plans[id]?.ids == ["2000", "1000"])
+        let again = try #require(ask.plans[id])
+        await ask.send(id, question: "", named: again)
+        #expect(model.requests.count == 1 && model.requests[0].user == again.user && ask.answers[id]?.titles == ["Retro", "Sync with Ana"])
+    }
+
+    // spec: ask R5 R2: with Apple's model, 4,500 characters, the brief carries the newest earlier calls that fit, and counts the
+    // ones with the meeting's people that stay out, never the others
+    @MainActor @Test(.timeLimit(.minutes(1))) func applesModelCarriesTheNewestThatFit() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir, model: FakeTextModel(maxRequestChars: 5000)), ask = runner(runtime)
+        let id = AskScope.brief(meeting(ask).id)
+        for i in 1...3 { try await call(runtime, "Call \(i)", at: Int64(i) * 1000, summary: String(repeating: "s", count: 1800), people: ["Ana Ruiz"]) }
+        try await call(runtime, "Other", at: 500, summary: "Nothing of theirs.", people: ["Cleo Diaz"])
+        let plan = await ask.plan(id, question: "")
+        #expect(plan.ids == ["3000", "2000"] && plan.left == 1 && plan.user.unicodeScalars.count <= 4500)
+        #expect(askLine(plan, scope: id) == [S.briefStaysMac("2"), S.askLeftMac("1")])
+    }
+
+    // spec: ask R5: a brief's question is bounded only by the engine's size, not `maxQuestionChars`: one that alone is exactly the
+    // size goes on to its calls, and one character more says the meeting's details are too long, with Settings, never the typed
+    // question's "make it shorter"
+    @MainActor @Test(.timeLimit(.minutes(1))) func aBriefWhoseQuestionAloneIsExactlyTheSizeGoesAndOneCharacterMoreSaysTheDetailsAreTooLong() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir, model: FakeTextModel(maxRequestChars: 5000)), ask = runner(runtime), labels = ask.config.labels
+        let brief = BriefLabels(brief: S.briefQuestion(), meeting: S.briefMeeting(), people: labels.people, agenda: labels.agenda)
+        let base = (labels.question + ": " + briefQuestion(labels: brief, title: "Weekly sync", people: ["Ana Ruiz", "Bob Lee"], agenda: "a")).unicodeScalars.count - 1
+        let fits = String(repeating: "a", count: 4500 - base)
+        #expect(fits.unicodeScalars.count > ask.config.maxQuestionChars)
+        let id = AskScope.brief(meeting(ask, agenda: fits).id)
+        try await call(runtime, "Sync with Ana", at: 1000, summary: "Budget stays.", people: ["Ana Ruiz"])
+        let exact = await ask.plan(id, question: "")
+        #expect(exact.blocked == .callTooLong(title: "Sync with Ana"), "the question goes; only the call is too long after it")
+        meeting(ask, agenda: fits + "a")
+        let over = await ask.plan(id, question: "")
+        #expect(over.blocked == .briefTooLong)
+        let words = askBlockWords(.briefTooLong, scope: id, engine: runtime.engines.chosen)
+        #expect(words.text == S.briefTooLongMac(S.summaryEngineApple()) && words.fix == .settings && words.text != S.askErrorTooLongMac())
+    }
+
+    // spec: ask R5 R2: a first earlier call that would fit once summarised is named with what to do, and earlier calls passed
+    // over as too long name the newest, never that there are none
+    @MainActor @Test(.timeLimit(.minutes(1))) func aFirstMatchingCallThatCannotFitIsNamedNeverSaidToBeNone() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir, model: FakeTextModel(maxRequestChars: 5000)), ask = runner(runtime)
+        let id = AskScope.brief(meeting(ask, people: ["Ana Ruiz"]).id)
+        try await call(runtime, "Long call", at: 1000, lines: longLines(120), people: ["Ana Ruiz"])
+        try await call(runtime, "Huge summary", at: 2000, summary: String(repeating: "s", count: 6000), people: ["Bob Lee"])
+        let unsummarised = await ask.plan(id, question: "")
+        #expect(unsummarised.blocked == .needsSummary(title: "Long call") && unsummarised.left == 1)
+        meeting(ask, people: ["Bob Lee"])
+        let passed = await ask.plan(id, question: "")
+        #expect(passed.blocked == .callTooLong(title: "Huge summary") && passed.left == 1)
+        for plan in [unsummarised, passed] {
+            #expect(askBlockWords(try #require(plan.blocked), scope: id, engine: runtime.engines.chosen).text != S.briefNone())
+        }
+    }
+
+    // spec: ask R5 R2: an earlier call whose My notes alone are too long is passed over and counted, and the next goes
+    @MainActor @Test(.timeLimit(.minutes(1))) func aMatchingCallWhoseMyNotesAloneAreTooLongIsLeftOutAndTheNextGoes() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir, model: FakeTextModel(maxRequestChars: 5000)), ask = runner(runtime)
+        let id = AskScope.brief(meeting(ask).id)
+        try await call(runtime, "Sync with Ana", at: 1000, summary: "Budget stays.", people: ["Ana Ruiz"])
+        try await call(runtime, "Notes call", at: 2000, myNotes: String(repeating: "n", count: 5000), people: ["Bob Lee"])
+        let plan = await ask.plan(id, question: "")
+        #expect(plan.ids == ["1000"] && plan.left == 1 && plan.blocked == nil)
+        #expect(askLine(plan, scope: id) == [S.briefStaysMac("1"), S.askLeftMac("1")])
+    }
+
+    // spec: ask R5 R2: Apple's model running out of its window after part of a brief's answer is the brief's size refusal, with
+    // the Settings button and no partial answer
+    @MainActor @Test(.timeLimit(.minutes(1))) func applesCutAfterPartOfABriefIsTheBriefsSizeRefusal() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let writes = Shared(0)
+        let model = AppleTextModel(limits: try shippedAppleLimits(), operations: appleOperations(counts: (nil, nil), parts: ["You discussed"], overflow: true, writes: writes))
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model), ask = runner(runtime)
+        let id = AskScope.brief(meeting(ask).id)
+        try await call(runtime, "Sync with Ana", at: 1000, summary: "Budget stays.", people: ["Ana Ruiz"])
+        await ask.send(id, question: "", named: await ask.plan(id, question: ""))
+        #expect(ask.problems[id] == .briefTooLong && ask.answers[id] == nil && writes.value == 1)
+        let words = askWords(.briefTooLong, writer: apple)
+        #expect(words.text == S.briefTooLongMac(S.summaryEngineApple()) && words.fix == .settings)
+    }
+
+    // spec: ask R5 R2: a brief Apple's count refuses for size shows no partial answer, writes nothing and is not asked again
+    @MainActor @Test(.timeLimit(.minutes(1))) func aBriefRefusedForSizeShowsNoPartialAnswerAndIsNotAskedAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let writes = Shared(0), model = AppleTextModel(limits: try shippedAppleLimits(), operations: appleOperations(counts: (215, 3000), writes: writes))
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model), ask = runner(runtime)
+        let id = AskScope.brief(meeting(ask).id)
+        try await call(runtime, "Sync with Ana", at: 1000, summary: "Budget stays.", people: ["Ana Ruiz"])
+        await ask.send(id, question: "", named: await ask.plan(id, question: ""))
+        #expect(ask.problems[id] == .briefTooLong && ask.answers[id] == nil && writes.value == 0 && ask.asking == nil)
+    }
+
+    // spec: ask R5 R3: one question or brief at a time in the whole app
+    @MainActor @Test(.timeLimit(.minutes(1))) func oneQuestionOrBriefAtATime() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime)
+        let id = AskScope.brief(meeting(ask).id)
+        try await call(runtime, "Sync with Ana", at: 1000, summary: "Budget stays.", people: ["Ana Ruiz"])
+        let question = await ask.plan(.calls, question: "When?"), brief = await ask.plan(id, question: "")
+        model.hold()
+        let first = Task { await ask.send(.calls, question: "When?", named: question) }
+        try await waitUntil { model.requests.count == 1 }
+        await ask.send(id, question: "", named: brief)
+        #expect(ask.problems[id] == .running && model.requests.count == 1)
+        model.release()
+        await first.value
+        await ask.send(id, question: "", named: brief)
+        #expect(ask.answers[id] != nil && model.requests.count == 2)
+        // A brief under way holds a question the same way.
+        model.hold()
+        let second = Task { await ask.send(id, question: "", named: brief) }
+        try await waitUntil { model.requests.count == 3 }
+        await ask.send(.calls, question: "When?", named: question)
+        #expect(ask.problems[.calls] == .running && ask.asking == id)
+        model.release()
+        await second.value
     }
 
     // spec: ask R3: while the window is closed the plan is not read, and its return reads it

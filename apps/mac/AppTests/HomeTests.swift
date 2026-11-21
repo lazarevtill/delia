@@ -178,6 +178,37 @@ private func todaysMeetings() -> [RawEvent] {
         #expect(recorded.first?.hasPrefix("plan:") == true)
     }
 
+    // spec: ask R5 calendar R11: each meeting's Brief, named with its title, opens its row under it, one row at a time: the line
+    // names the earlier calls with its people, or that there are none; Send shows the answer with Copy; Brief again and Close
+    // close it, and what it held goes
+    @Test(.timeLimit(.minutes(1))) func briefOpensItsRowUnderItsMeetingOneAtATime() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, ask = runtime.ask
+        var note = try await store.create(startMs: 1000, title: "Budget call", startLocal: "2026-11-18 09:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 61_000; note.body.myNotes = "Lisbon first"
+        runtime.library.noteChanged(try await store.save(note))
+        _ = try await store.changePeople(note.header.id, limits: runtime.people.limits) { _ in MeetingFile(attendees: ["Ana Ruiz"]) }
+        try await allowCalendar(runtime, todaysMeetings())
+        let sync = try #require(runtime.calendar.events.first { $0.title == "Weekly sync" }).id
+        let plan = try #require(runtime.calendar.events.first { $0.title == "Planning" }).id
+        runtime.ui.windowOpen = true // the plan is read only while the window is open
+        let window = try await homeWindow(runtime); defer { window.close() }
+        #expect(pressAccessibilityElement(window, label: S.briefLabel("Weekly sync")))
+        try await waitUntil { UIRunCheckRules.shows(accessibilityNodes(window), S.briefStaysMac("1")) && enabled(window, S.briefSend()) == true }
+        #expect(ask.plans[.brief(sync)]?.ids == [note.header.id])
+        #expect(pressAccessibilityElement(window, label: S.briefLabel("Planning")))
+        try await waitUntil { UIRunCheckRules.shows(accessibilityNodes(window), S.briefNone()) && ask.plans[.brief(sync)] == nil }
+        #expect(!UIRunCheckRules.shows(accessibilityNodes(window), S.briefStaysMac("1")), "one row at a time")
+        #expect(pressAccessibilityElement(window, label: S.briefLabel("Planning")))
+        try await waitUntil { !UIRunCheckRules.shows(accessibilityNodes(window), S.briefNone()) && ask.plans[.brief(plan)] == nil }
+        #expect(pressAccessibilityElement(window, label: S.briefLabel("Weekly sync")))
+        try await waitUntil { enabled(window, S.briefSend()) == true }
+        #expect(pressAccessibilityElement(window, label: S.briefSend()))
+        try await waitUntil { ask.answers[.brief(sync)] != nil && UIRunCheckRules.shows(accessibilityNodes(window), S.askCopy()) }
+        #expect(pressAccessibilityElement(window, label: S.briefClose()))
+        try await waitUntil { ask.answers[.brief(sync)] == nil && ask.plans[.brief(sync)] == nil && enabled(window, S.briefSend()) == nil }
+    }
+
     // spec: calendar R11 R12: Record is held while a recording starts, the start held and the feed empty, and while one runs, as
     // the feed shows it
     @Test(.timeLimit(.minutes(1))) func recordIsHeldWhileARecordingRunsOrStarts() async throws {
