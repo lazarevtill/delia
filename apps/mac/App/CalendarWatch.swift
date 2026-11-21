@@ -162,7 +162,8 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     /// Where the one timer is aimed, nil while none is armed.
     private(set) var wakeAt: Int64?
     /// The meeting the island offers as about to start (R12), nil while none: given when its moment comes and nothing records,
-    /// ended once its meeting is gone, moved or started.
+    /// ended once its meeting is gone, moved or started, or a recording starts. An app's offer taking the island's prompt leaves
+    /// it set, unseen, until then; nothing shows it again.
     private(set) var headsUp: MeetingHeadsUp?
     /// Whether anything of the calendar is armed: an observer but the active notification, or the timer.
     var armed: Bool { timer != nil || !followers.isEmpty }
@@ -389,12 +390,22 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
 
 /// R12: the island shows the calendar's heads-up as its prompt, whose Record and Not now are the calendar's, an app's going to
 /// what was wired before; the heads-up gone, only a heads-up's prompt goes, and its title read again updates it in place. Only
-/// the heads-up is followed. Each change reaches the island through `later`, a main-actor task; a test holds it back.
-@MainActor func connectHeadsUp(_ island: IslandController, calendar: CalendarWatch,
+/// the heads-up is followed. A recording starting, in Record's own turn (`willStart`, whose earlier work stays), ends the
+/// prompt and the calendar's offer at once, before the feed shows the recording. Each change reaches the island through
+/// `later`, a main-actor task; a test holds it back.
+@MainActor func connectHeadsUp(_ island: IslandController, calendar: CalendarWatch, recording: RecordingController?,
                                later: @escaping @Sendable (@escaping @MainActor @Sendable () -> Void) -> Void = { work in Task { @MainActor in work() } }) {
     let (record, dismiss) = (island.actions.recordMeeting, island.actions.dismissMeeting)
     island.actions.recordMeeting = { if case .meeting(let offer) = $0 { calendar.record(offer) } else { record($0) } }
     island.actions.dismissMeeting = { if case .meeting(let offer) = $0 { calendar.dismiss(offer) } else { dismiss($0) } }
+    if let recording {
+        let started = recording.willStart
+        recording.willStart = {
+            started?()
+            island.endPrompt()
+            if let offer = calendar.headsUp { calendar.dismiss(offer) }
+        }
+    }
     followHeadsUp(island, calendar, later, shown: nil)
 }
 /// `shown` is the number of the heads-up last handed to the island, so the same offer read again is an update, never a new

@@ -248,7 +248,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                                          sleep: { try await Task.sleep(for: .milliseconds($0)) }, dayEnd: localDayEnd)
             // A meeting about to start is the island's offer too, one prompt at a time (calendar R12); a brief's meeting is the
             // calendar's last read (ask R5).
-            connectHeadsUp(island, calendar: calendar)
+            connectHeadsUp(island, calendar: calendar, recording: recording)
             ask.meetings = { calendar.events }
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, search: search, webhook: webhook, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,

@@ -135,7 +135,7 @@ private func steps(_ states: [String: StepState]) -> [(String, StepState)] {
     return found
 }
 /// Holds the devices' start at `hold()` until `release()`, with a continuation, never a thread.
-private final class StartHold: Sendable {
+final class StartHold: Sendable {
     private let state = Mutex<(entered: Bool, released: Bool, waiter: CheckedContinuation<Void, Never>?)>((false, false, nil))
     var entered: Bool { state.withLock { $0.entered } }
     func hold() async {

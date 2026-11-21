@@ -856,6 +856,33 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
         #expect(island.prompt == nil && island.recording?.noteID == "r")
     }
 
+    // spec: calendar R12: through the app's wiring, Record's own start ends the heads-up and the calendar's offer in its first
+    // turn, while the start is still held and before the feed shows the recording
+    @Test(.timeLimit(.minutes(1))) func aRecordingStartingEndsItBeforeTheFeedShowsIt() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), island = runtime.island, hold = StartHold()
+        island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -7344, y: 950, width: 200, height: 32),
+                                       builtin: true)] }
+        island.pointer = { nil }; island.announce = { _ in } // off screen, and nothing is announced
+        defer { island.hide() }
+        let now = nowMs()
+        try await allowCalendar(runtime, [calendarMeeting("soon", "Sync", start: now + 60_000, end: now + 1_800_000)])
+        try await waitUntil { island.prompt?.kind == .meeting && runtime.calendar.headsUp != nil }
+        soundingRecording(runtime)
+        runtime.recording.noteChanged = { _ in } // the feed stays empty
+        runtime.recording.startSession = { session in let opened = await session.start(); await hold.hold(); return opened }
+        runtime.recording.record()
+        #expect(runtime.recording.state == .starting && runtime.feed.summary == nil)
+        #expect(island.prompt == nil && runtime.calendar.headsUp == nil, "gone in Record's own turn")
+        try await waitUntil { hold.entered }
+        #expect(island.prompt == nil && runtime.feed.summary == nil && runtime.recording.state == .starting)
+        hold.release()
+        try await waitUntil { runtime.recording.state == .recording }
+        runtime.recording.stop()
+        try await waitUntil { runtime.recording.state == .idle }
+    }
+
     // spec: calendar R12 detection R8: VoiceOver hears the heads-up once as it appears, and the panel is named after it
     @Test(.timeLimit(.minutes(1))) func voiceOverHearsTheHeadsUp() async throws {
         _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)

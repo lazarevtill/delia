@@ -95,7 +95,8 @@ final class FakeNotices: Sendable {
         island.pointer = { nil }; island.announce = { _ in }
         island.now = { [clockBox] in clockBox.value }
         island.sleep = { [prompts = TestSleeper()] in try await prompts.sleep($0) } // its own time never runs out here
-        if let held { connectHeadsUp(island, calendar: watch, later: { held.later($0) }) } else { connectHeadsUp(island, calendar: watch) }
+        if let held { connectHeadsUp(island, calendar: watch, recording: nil, later: { held.later($0) }) }
+        else { connectHeadsUp(island, calendar: watch, recording: nil) }
         return island
     }
 }
