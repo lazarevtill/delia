@@ -124,6 +124,22 @@ final class FakeNotices: Sendable {
         #expect(rig.source.reads.count == 2)
     }
 
+    // spec: calendar R9: a read under way never holds the main actor: macOS's permission is looked at, and a change of it
+    // seen, while the read waits
+    @Test(.timeLimit(.minutes(1))) func aReadUnderWayNeverHoldsThePermissionLook() async throws {
+        let rig = try CalendarRig()
+        rig.source.hold()
+        rig.watch.start()
+        try await waitUntil { rig.source.heldReads == 1 }
+        #expect(rig.source.permission() == .allowed, "asked on the main actor while the read waits")
+        let looks = rig.source.looks
+        rig.source.set(permission: .refused); rig.notices.post(.becameActive)
+        try await waitUntil { rig.source.looks > looks && !rig.watch.allowed }
+        #expect(rig.source.heldReads == 1 && rig.watch.events.isEmpty && !rig.watch.armed)
+        rig.source.release()
+        try await waitUntil { rig.dropped == 1 }
+    }
+
     // spec: calendar R9: the window, the day's end or the clock moved
     @Test(.timeLimit(.minutes(1))) func theDayChangingWakingAndTheClockChangingEachRead() async throws {
         let rig = try CalendarRig()
