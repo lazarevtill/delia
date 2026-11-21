@@ -1,8 +1,8 @@
 # Calendar
 
-The calendar's rules: reading the events of a Google Calendar answer, the event a recording takes, which events get a heads-up, when a recording takes the event's title, the Google sign-in, the token's refresh and the reads, the connected calendar, the event a recording takes, Home's meetings and the heads-up. The rules in `apps/windows/crates/delia-core/src/calendar.rs`, the reading of an answer in `apps/windows/crates/delia-net/src/calendar.rs`, the sign-in and the reads in `apps/windows/crates/delia-net/src/google.rs`, the connected calendar and the event a recording takes in `apps/windows/shell/src/calendar.rs`, Home's meetings in `apps/windows/ui/src/components/UpcomingMeetings.svelte`, the endpoints, timings and limits in `shared/config/calendar.json` and the fixtures in `shared/fixtures/calendar/`.
+The calendar's rules: reading the events of a Google Calendar answer, the event a recording takes, which events get a heads-up, when a recording takes the event's title, the Google sign-in, the token's refresh and the reads, the connected calendar, the event a recording takes, Home's meetings and the heads-up. The rules in `apps/windows/crates/delia-core/src/calendar.rs`, the reading of an answer in `apps/windows/crates/delia-net/src/calendar.rs`, the sign-in and the reads in `apps/windows/crates/delia-net/src/google.rs`, the connected calendar and the event a recording takes in `apps/windows/shell/src/calendar.rs`, Home's meetings in `apps/windows/ui/src/components/UpcomingMeetings.svelte`, the endpoints, timings and limits in `shared/config/calendar.json` and the fixtures in `shared/fixtures/calendar/`; on the Mac, the rules and a meeting from macOS Calendar in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/CalendarRules.swift`, the watch in `apps/mac/App/CalendarWatch.swift`, Home's meetings in `apps/mac/App/Pages/MeetingsView.swift`, Settings › Calendar in `apps/mac/App/Pages/CalendarSettings.swift` and its own values in `shared/config/calendar-mac.json`.
 
-Windows implements these rules, replayed against the fixtures; Settings › Calendar takes the user's client and connects, cancels and disconnects a Google Calendar through the shell's commands, Home lists its meetings, the pill gives each a heads-up and a recording takes its event ([phase 4 plan](../../plans/2026-11-17-phase-4-windows-people-calendar.md)). The Mac has none of it yet (`shared/fixtures/pending.json`).
+Windows implements these rules, replayed against the fixtures; Settings › Calendar takes the user's client and connects, cancels and disconnects a Google Calendar through the shell's commands, Home lists its meetings, the pill gives each a heads-up and a recording takes its event ([phase 4 plan](../../plans/2026-11-17-phase-4-windows-people-calendar.md)). The Mac reads the calendars of macOS Calendar, once macOS allows it, in place of a Google Calendar ([Mac calendar plan](../../plans/2026-11-20-phase-4-mac-calendar.md)): R2 to R4, R10 and R11 are the same rules, replayed against the same fixtures, Home lists its meetings and a recording takes its meeting; R1's times and answer and R5 to R9's sign-in, tokens, requests and client are Windows-only, and the Mac's own lines under R1 and R9 say what it does instead. The heads-up (R12) and the brief are not on the Mac yet, though its one timer is already aimed at a heads-up's moment.
 
 ## Rules
 
@@ -40,6 +40,14 @@ Windows implements these rules, replayed against the fixtures; Settings › Cale
 | `expirySkewSeconds` | 60 | How long before it expires an access token is no longer used (R9). |
 | `maxAttendees`, `maxAgendaChars` | 30, 2000 | How many attendees and how much of the description an event keeps (R1). |
 | `conferenceHosts` | Meet, Zoom, Teams, Webex | The hosts a location names when it is a conference link (R1). |
+
+The Mac reads `leadMinutes`, `headsUpMinutes`, `windowHours`, `maxEvents`, `maxAttendees` and `conferenceHosts` (`CalendarConfig`); the others are Windows'. Its own values are in `shared/config/calendar-mac.json`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `settingsUrl`, `settingsPath` | The Calendars pane of Privacy & Security, and the way to it by hand | What Settings › Calendar's Open System Settings opens (R9). |
+| `agendaChars` | 500 | How much of a meeting's notes is its agenda (R1). |
+| `titleChars` | 200 | How long a meeting's title may be (R1). |
 
 ## Fixtures
 
