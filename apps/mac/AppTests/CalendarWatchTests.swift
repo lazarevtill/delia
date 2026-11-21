@@ -111,6 +111,20 @@ final class FakeNotices: Sendable {
         #expect(rig.source.reads.count == 2)
     }
 
+    // spec: calendar R9: macOS's sync posts a burst of changes: one more read after the one under way, never one per change
+    @Test(.timeLimit(.minutes(1))) func changesDuringAReadMakeOneMoreRead() async throws {
+        let rig = try CalendarRig()
+        rig.source.hold()
+        rig.watch.start()
+        try await waitUntil { rig.source.heldReads == 1 }
+        let looks = rig.source.looks
+        for _ in 0..<5 { rig.source.change() }
+        try await waitUntil { rig.source.looks == looks + 5 }
+        rig.source.release()
+        try await waitUntil { rig.published == 2 }
+        #expect(rig.source.reads.count == 2)
+    }
+
     // spec: calendar R9: a read under way never holds the main actor: macOS's permission is looked at, and a change of it
     // seen, while the read waits
     @Test(.timeLimit(.minutes(1))) func aReadUnderWayNeverHoldsThePermissionLook() async throws {
