@@ -294,47 +294,49 @@ extension NotesLibrary {
     var callIDs: [String] { calls.map(\.id) }
 }
 
-/// Ruling 8: Apple's model not ready, or refusing a request's language, in Ask's own words, with its one button.
-private func appleWords(_ failure: TextModelFailure) -> (text: String, fix: SummaryFix?)? {
+/// Ruling 8: Apple's model not ready, or refusing a request's language, in Ask's own words, with its one button; a brief's row
+/// names its own Send (`brief`).
+private func appleWords(_ failure: TextModelFailure, brief: Bool) -> (text: String, fix: SummaryFix?)? {
     switch failure {
-    case .off: (S.askAppleOffMac(), .appleSettings)
-    case .downloading: (S.askAppleDownloadingMac(), nil)
+    case .off: (brief ? S.briefAppleOffMac() : S.askAppleOffMac(), .appleSettings)
+    case .downloading: (brief ? S.briefAppleDownloadingMac() : S.askAppleDownloadingMac(), nil)
     case .unsupportedMac: (S.askAppleUnsupportedMac(), .settings)
     case .unsupportedLanguage: (S.askAppleLanguageMac(), .settings)
     default: nil
     }
 }
 
-/// A problem's one sentence and its one button; `writer` is who the question asked.
-func askWords(_ problem: AskProblem, writer: RunWriter) -> (text: String, fix: SummaryFix?) {
+/// A problem's one sentence and its one button; `writer` is who the question asked, and `brief` a brief's row, which has Send
+/// and no field (ask R5).
+func askWords(_ problem: AskProblem, writer: RunWriter, brief: Bool = false) -> (text: String, fix: SummaryFix?) {
     switch problem {
     case .blank: (S.askErrorBlank(), nil)
-    case .running: (S.askErrorRunningMac(), nil)
-    case .changed: (S.askErrorChangedMac(), nil)
+    case .running: (brief ? S.briefErrorRunningMac() : S.askErrorRunningMac(), nil)
+    case .changed: (brief ? S.briefErrorChangedMac() : S.askErrorChangedMac(), nil)
     case .unsavedNotes: (S.askUnsavedNotesMac(), nil)
     case .unsavedPeople: (S.peopleUnsavedMac(), nil)
     case .appleTooMuch: (S.askAppleTooMuchMac(), .settings)
     case .callTooLong(let title): (S.askTooLongMac(title, engineName(writer.engine)), .settings)
     case .briefTooLong: (S.briefTooLongMac(engineName(writer.engine)), .settings)
     case .failed(let problem):
-        if case .model(let failure) = problem, let words = appleWords(failure) { words }
+        if case .model(let failure) = problem, let words = appleWords(failure, brief: brief) { words }
         else { problem.words(engineName(writer.engine), onThisMac: writer.onThisMac) }
     }
 }
 
 /// Why a plan carries nothing, in one sentence with its one button; `engine` is the one chosen.
 func askBlockWords(_ block: AskBlock, scope: AskScope, engine: EngineView) -> (text: String, fix: SummaryFix?) {
-    let name = engineName(engine.id)
+    let name = engineName(engine.id), brief = scope.isBrief
     switch block {
     case .tooLong: return (S.askErrorTooLongMac(), nil)
-    case .none: return (scope.isBrief ? S.briefNone() : scope == .calls ? S.askNone() : S.askCallNoneMac(), nil)
+    case .none: return (brief ? S.briefNone() : scope == .calls ? S.askNone() : S.askCallNoneMac(), nil)
     case .unreadable:
         if case .call = scope { return (S.askCallUnreadableMac(), nil) }
-        return (S.askUnreadableMac(), nil)
-    case .needsSummary(let title): return (S.askNeedsSummaryMac(title), nil)
+        return (brief ? S.briefUnreadableMac() : S.askUnreadableMac(), nil)
+    case .needsSummary(let title): return (brief ? S.briefNeedsSummaryMac(title) : S.askNeedsSummaryMac(title), nil)
     case .callTooLong(let title): return (S.askTooLongMac(title, name), .settings)
-    case .model(.off): return (S.askAppleOffMac(), .appleSettings)
-    case .model(.downloading): return (S.askAppleDownloadingMac(), nil)
+    case .model(.off): return (brief ? S.briefAppleOffMac() : S.askAppleOffMac(), .appleSettings)
+    case .model(.downloading): return (brief ? S.briefAppleDownloadingMac() : S.askAppleDownloadingMac(), nil)
     case .model: return (S.askAppleUnsupportedMac(), .settings)
     case .engine(let problem): return problem.words(name, onThisMac: engine.onThisMac)
     case .gone: return (S.briefErrorGone(), nil)

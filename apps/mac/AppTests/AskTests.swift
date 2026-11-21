@@ -877,6 +877,22 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(askBlockWords(.none, scope: id, engine: runtime.engines.chosen).text == S.briefNone())
     }
 
+    // spec: ask R5: a brief's row has Send and no field, so its sentences name Send and the brief, never Ask or a question
+    @MainActor @Test func aBriefsSentencesNameItsOwnRow() throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let brief = AskScope.brief("sync:1"), engine = try summaryRuntime(dir).engines.chosen
+        #expect(askWords(.changed, writer: apple, brief: true).text == S.briefErrorChangedMac())
+        #expect(askWords(.running, writer: apple, brief: true).text == S.briefErrorRunningMac())
+        #expect(askWords(.failed(.model(.off)), writer: apple, brief: true).text == S.briefAppleOffMac())
+        #expect(askWords(.failed(.model(.downloading)), writer: apple, brief: true).text == S.briefAppleDownloadingMac())
+        #expect(askBlockWords(.unreadable, scope: brief, engine: engine).text == S.briefUnreadableMac())
+        #expect(askBlockWords(.needsSummary(title: "Sync"), scope: brief, engine: engine).text == S.briefNeedsSummaryMac("Sync"))
+        #expect(askBlockWords(.model(.off), scope: brief, engine: engine).text == S.briefAppleOffMac())
+        #expect(askBlockWords(.model(.downloading), scope: brief, engine: engine).text == S.briefAppleDownloadingMac())
+        // A question's own words stay its own.
+        #expect(askWords(.changed, writer: apple).text == S.askErrorChangedMac() && askBlockWords(.unreadable, scope: .calls, engine: engine).text == S.askUnreadableMac())
+    }
+
     // spec: ask R5: a meeting no longer among the calendar's last read is refused, before the click and at it, with nothing sent
     @MainActor @Test(.timeLimit(.minutes(1))) func aMeetingGoneFromTheCalendarIsRefused() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -903,6 +919,7 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         try await call(runtime, "Retro", at: 2000, summary: "Went well.", people: ["Bob Lee"])
         await ask.send(id, question: "", named: named)
         #expect(model.requests.isEmpty && ask.problems[id] == .changed && ask.plans[id]?.ids == ["2000", "1000"])
+        #expect(askWords(.changed, writer: apple, brief: true).text == S.briefErrorChangedMac(), "the row's own Send, and no field")
         let again = try #require(ask.plans[id])
         await ask.send(id, question: "", named: again)
         #expect(model.requests.count == 1 && model.requests[0].user == again.user && ask.answers[id]?.titles == ["Retro", "Sync with Ana"])
@@ -958,6 +975,7 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         for plan in [unsummarised, passed] {
             #expect(askBlockWords(try #require(plan.blocked), scope: id, engine: runtime.engines.chosen).text != S.briefNone())
         }
+        #expect(askBlockWords(.needsSummary(title: "Long call"), scope: id, engine: runtime.engines.chosen).text == S.briefNeedsSummaryMac("Long call"))
     }
 
     // spec: ask R5 R2: an earlier call whose My notes alone are too long is passed over and counted, and the next goes
@@ -1012,6 +1030,7 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         try await waitUntil { model.requests.count == 1 }
         await ask.send(id, question: "", named: brief)
         #expect(ask.problems[id] == .running && model.requests.count == 1)
+        #expect(askWords(.running, writer: apple, brief: true).text == S.briefErrorRunningMac())
         model.release()
         await first.value
         await ask.send(id, question: "", named: brief)

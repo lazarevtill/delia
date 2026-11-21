@@ -75,7 +75,7 @@ struct AskView: View {
     var body: some View {
         let ask = runtime.ask, plan = ask.plans[scope], asking = ask.asking == scope, calls = scope == .calls, brief = scope.isBrief
         let placeholder = calls ? S.askPlaceholder() : S.askCallPlaceholder()
-        let problem = asking ? nil : ask.problems[scope].map { askWords($0, writer: ask.writers[scope] ?? chosenWriter) }
+        let problem = asking ? nil : ask.problems[scope].map { askWords($0, writer: ask.writers[scope] ?? chosenWriter, brief: brief) }
         VStack(alignment: .leading, spacing: 8) {
             if calls { Text(S.askHeading()).font(.headline).accessibilityAddTraits(.isHeader) }
             HStack(spacing: 10) {
