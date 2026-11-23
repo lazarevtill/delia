@@ -821,6 +821,14 @@
         "windows"
       ]
     },
+    "settings.ready-notification": {
+      "en": "Show a notification when notes are ready",
+      "ru": "Показывать уведомление, когда заметки готовы",
+      "es": "Mostrar una notificación cuando las notas estén listas",
+      "platforms": [
+        "windows"
+      ]
+    },
     "settings.detect-meetings": {
       "en": "Detect meetings",
       "ru": "Замечать встречи",

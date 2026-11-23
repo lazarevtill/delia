@@ -27,6 +27,7 @@ mod summary;
 mod summary_run;
 mod system;
 mod templates;
+mod toast;
 mod tray;
 mod vocabulary;
 mod webhook;
@@ -153,6 +154,8 @@ pub fn run() {
             shortcuts::shortcut_capture,
             island::pill_get,
             island::pill_set,
+            toast::toast_get,
+            toast::toast_set,
             detection::detection_get,
             detection::detection_set,
             detection::record_meetings_set,
@@ -220,6 +223,9 @@ pub fn run() {
 /// launch hands over in the single-instance plugin and exits before it touches the data folder, so the running copy's
 /// log and temp files stay as they are.
 fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
+    // Before any window shows: the id the installer's Start menu shortcut carries, which the ready notification
+    // shows under (recording R44).
+    toast::identify(&app.config().identifier);
     let dir = DataDir::system().map_err(|e| {
         (
             "error.data-folder",

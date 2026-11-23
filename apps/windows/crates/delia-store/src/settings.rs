@@ -1,8 +1,9 @@
 // Spec: docs/specs/recording.md
 // Spec: docs/specs/shortcuts.md
 // Spec: docs/specs/detection.md
-//! The user's settings in `settings.json` (R28): whether launch at login was registered once (setup R18), the global Record/Stop combination (shortcuts R2), whether the floating pill shows (R40), and whether
-//! meetings are detected and recorded by themselves (detection R6). A bad
+//! The user's settings in `settings.json` (R28): whether launch at login was registered once (setup R18), the global Record/Stop combination (shortcuts R2), whether the floating pill shows (R40), whether
+//! meetings are detected and recorded by themselves (detection R6), and whether a notification says a note is ready
+//! (R44). A bad
 //! file is moved aside and the defaults apply; while another program holds the file at launch, the defaults apply and
 //! this launch saves nothing.
 
@@ -47,6 +48,8 @@ pub struct Settings {
     pub audio_budget_gb: Option<u32>,
     /// R43: the days a ready note's audio is kept; none for no limit.
     pub keep_audio_days: Option<u32>,
+    /// R44: a Windows notification says when a note is ready; on until the user turns it off.
+    pub ready_notification: bool,
     /// R28: `settings.json` was there but still held by another program at launch, so these are the defaults, and
     /// this launch saves nothing that would replace what the file holds.
     pub unreadable: bool,
@@ -68,6 +71,7 @@ impl Default for Settings {
             hide_fillers: true,
             audio_budget_gb: None,
             keep_audio_days: None,
+            ready_notification: true,
             unreadable: false,
         }
     }
@@ -168,6 +172,9 @@ struct File {
     /// Missing in a file written before the field, or not a whole number this version reads: no limit.
     #[serde(default)]
     keep_audio_days: Option<serde_json::Value>,
+    /// Missing in a file written before the field: on.
+    #[serde(default = "shown")]
+    ready_notification: bool,
 }
 
 fn shown() -> bool {
@@ -248,6 +255,7 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             hide_fillers: file.hide_fillers,
             audio_budget_gb: offered(file.audio_budget_gb, &RETENTION.budget_choices_gb),
             keep_audio_days: offered(file.keep_audio_days, &RETENTION.keep_days_choices),
+            ready_notification: file.ready_notification,
             unreadable: false,
         };
         Some((settings, before_switch))
@@ -315,6 +323,7 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         hide_fillers: settings.hide_fillers,
         audio_budget_gb: settings.audio_budget_gb.map(Into::into),
         keep_audio_days: settings.keep_audio_days.map(Into::into),
+        ready_notification: settings.ready_notification,
     };
     write_json(&dir.root().join(FILE), &file)
 }
@@ -368,7 +377,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
@@ -600,6 +609,7 @@ mod tests {
                 hide_fillers: true,
                 audio_budget_gb: None,
                 keep_audio_days: None,
+                ready_notification: true,
                 unreadable: false,
             }
         );
@@ -711,6 +721,7 @@ mod tests {
                     hide_fillers: true,
                     audio_budget_gb: None,
                     keep_audio_days: None,
+                    ready_notification: true,
                     unreadable: false,
                 },
                 "{value}"
@@ -759,6 +770,39 @@ mod tests {
             load_settings(&dir),
             Settings {
                 show_pill: false,
+                ..older
+            }
+        );
+        let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+    }
+
+    // spec: recording R44
+    #[test]
+    fn the_ready_notification_switch_is_saved_and_a_file_without_it_notifies() {
+        let dir = dir("ready-notification");
+        // The file of every launch before the switch.
+        std::fs::write(
+            dir.root().join("settings.json"),
+            "{\"version\": 1, \"launchAtLoginRegistered\": true, \"showPill\": false}",
+        )
+        .unwrap();
+        let older = load_settings(&dir);
+        assert!(older.ready_notification);
+        assert!(older.launch_at_login_registered);
+        save_settings(
+            &dir,
+            &Settings {
+                ready_notification: false,
+                ..older.clone()
+            },
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
+        assert!(text.contains("\"readyNotification\": false"), "{text}");
+        assert_eq!(
+            load_settings(&dir),
+            Settings {
+                ready_notification: false,
                 ..older
             }
         );
