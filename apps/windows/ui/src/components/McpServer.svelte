@@ -79,18 +79,11 @@
 {/if}
 
 <style>
-  label {
-    display: block;
-    margin: 4px 0;
-  }
   .detail {
     color: var(--delia-muted);
   }
   .warning {
     margin: 12px 0 8px;
-  }
-  .error {
-    color: var(--delia-coral);
   }
   .paste {
     display: flex;
@@ -108,8 +101,6 @@
     user-select: all;
   }
   h2 {
-    margin: 0 0 12px;
-    font-size: 16px;
-    font-weight: 600;
+    margin: 0 0 4px;
   }
 </style>

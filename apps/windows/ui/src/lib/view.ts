@@ -1,13 +1,19 @@
 // What the window shows, kept in its URL: the page in the hash, the selected note in the query (`?note=<id>`). The
 // shell keeps the URL of a closed window and opens the next one at it (docs/platforms/windows.md).
+import { progress } from "./setup.ts";
+import type { StepView } from "./setup.ts";
 
 export type Page = "home" | "notes" | "settings" | "setup";
 
 const PAGES: Page[] = ["home", "notes", "settings", "setup"];
 
-/** The sidebar's pages: Setup only when setup was not complete at launch (setup R13); Settings keeps the steps (R14). */
-export function sidebar(setupCompleteAtLaunch: boolean): Page[] {
-  return setupCompleteAtLaunch ? PAGES.filter((page) => page !== "setup") : PAGES;
+/**
+ * The sidebar's pages: Setup until setup completes, at launch or as its last step ends (setup R13); Settings keeps the
+ * steps (R14). Before the window has the steps, Setup stays.
+ */
+export function sidebar(steps: StepView[], setupCompleteAtLaunch: boolean): Page[] {
+  const complete = setupCompleteAtLaunch || (steps.length > 0 && progress(steps).complete);
+  return complete ? PAGES.filter((page) => page !== "setup") : PAGES;
 }
 
 /** The page the hash names; Home when it names none. */

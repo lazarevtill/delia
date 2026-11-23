@@ -3,11 +3,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { followingShown, noteOf, pageOf, sidebar, withNote } from "../src/lib/view.ts";
+import type { StepState, StepView } from "../src/lib/setup.ts";
+
+function step(id: string, state: StepState): StepView {
+  return { id, state, reason: null, needsUser: false, progress: null };
+}
 
 // spec: setup R13 R14
-test("Setup leaves the sidebar at the launch after setup completes, and stays a page", () => {
-  assert.deepEqual(sidebar(false), ["home", "notes", "settings", "setup"]);
-  assert.deepEqual(sidebar(true), ["home", "notes", "settings"]);
+test("Setup leaves the sidebar as setup completes, also in the launch it completes in, and stays a page", () => {
+  const running = [step("a", "done"), step("b", "running")];
+  const finished = [step("a", "done"), step("b", "skipped")];
+  assert.deepEqual(sidebar(running, false), ["home", "notes", "settings", "setup"]);
+  assert.deepEqual(sidebar(finished, false), ["home", "notes", "settings"]);
+  // Complete at launch: never, also while a step runs again.
+  assert.deepEqual(sidebar(running, true), ["home", "notes", "settings"]);
+  // Before the window has the steps, Setup stays, so it never flickers away and back.
+  assert.deepEqual(sidebar([], false), ["home", "notes", "settings", "setup"]);
   // Home's progress link and a window made again on Setup still reach it.
   assert.equal(pageOf(new URL("http://tauri.localhost/index.html#setup")), "setup");
 });

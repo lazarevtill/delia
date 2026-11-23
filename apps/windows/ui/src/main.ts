@@ -1,4 +1,5 @@
 import "../../../../shared/brand/tokens/delia-colours.css";
+import "./app.css";
 import { mount } from "svelte";
 import App from "./App.svelte";
 import { S } from "./lib/strings.ts";

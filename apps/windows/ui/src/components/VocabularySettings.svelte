@@ -112,11 +112,4 @@
   .detail {
     color: var(--delia-muted);
   }
-  .error {
-    color: var(--delia-coral);
-  }
-  button[aria-disabled="true"] {
-    opacity: 0.5;
-    cursor: default;
-  }
 </style>

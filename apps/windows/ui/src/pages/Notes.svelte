@@ -625,14 +625,14 @@
                       aria-pressed={starred}
                       aria-label={starred ? S.notesUnhighlight() : S.notesHighlight()}
                       onclick={() => mark(line, !starred, markOf(shownMarks, line)?.comment ?? null)}
-                      >{starred ? "★" : "☆"}</button
+                      ><span aria-hidden="true">{starred ? "" : ""}</span></button
                     >
                   {/if}
                   <span class="speaker">{speakerName(detail, line.speaker)}</span>
                   {#if playable}
                     <button
                       type="button"
-                      class="time"
+                      class="time link"
                       onclick={() => player.playFrom(line.startMs)}
                       aria-label={S.playbackSeek(clock(line.startMs))}>({clock(line.startMs)})</button
                     >
@@ -682,7 +682,7 @@
       {#if canExport(detail)}
         <button
           type="button"
-          class="export"
+          class="export primary"
           onclick={() => exportNote(detail.id)}
           aria-disabled={pending}
           title={WINDOW.export.text}
@@ -737,24 +737,52 @@
     flex-direction: column;
     gap: 4px;
   }
+  /* A narrow window: the list above the note, each the page's width. */
+  @media (max-width: 900px) {
+    .columns {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    /* The list scrolls in its own box, so the note it opens shows below it at once. */
+    .list {
+      width: auto;
+      max-height: 45vh;
+      overflow: auto;
+    }
+    .list > * {
+      flex-shrink: 0;
+    }
+  }
+  /* A list item: the subtle fill on hover and when selected, with the selection indicator at its start. */
   .note {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 8px 12px;
+    padding: 8px 12px 8px 16px;
     border: none;
-    border-radius: 6px;
     background: transparent;
     color: inherit;
     text-align: left;
-    font: inherit;
-    cursor: pointer;
   }
-  .note:hover {
-    background: var(--delia-surface);
-  }
+  .note:hover,
   .note[aria-current="true"] {
-    background: var(--delia-surface);
+    background: var(--fill-subtle-hover);
+  }
+  .note:active {
+    background: var(--fill-subtle-pressed);
+    color: inherit;
+  }
+  .note[aria-current="true"]::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 3px;
+    height: 16px;
+    border-radius: 2px;
+    background: var(--delia-coral);
+    translate: 0 -50%;
   }
   .note .title {
     font-weight: 600;
@@ -766,22 +794,29 @@
   .unreadable {
     color: var(--delia-muted);
   }
+  /* The search box on its own row, the filters two to a row, each named in Caption above it. */
   .search {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin-bottom: 8px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .search > input,
+  .search > .days,
+  .search > button,
+  .search > p {
+    grid-column: 1 / -1;
   }
   .search label {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 4px;
     color: var(--delia-muted);
-    font-size: 13px;
+    font: 12px/16px var(--font-text);
   }
   .search .days {
     display: flex;
-    gap: 6px;
+    gap: 8px;
   }
   .search .days label {
     flex: 1;
@@ -789,11 +824,10 @@
   }
   .search input,
   .search select {
-    font: inherit;
     min-width: 0;
   }
   .search .clear {
-    align-self: flex-start;
+    justify-self: start;
   }
   .note .snippet {
     color: var(--delia-muted);
@@ -815,9 +849,6 @@
     display: flex;
     align-items: center;
     gap: 8px;
-  }
-  .error {
-    color: var(--delia-coral);
   }
   .progress {
     color: var(--delia-muted);
@@ -847,25 +878,21 @@
     color: var(--delia-muted);
     font-variant-numeric: tabular-nums;
   }
-  button.time {
-    padding: 0;
-    border: none;
-    background: none;
-    font: inherit;
-    cursor: pointer;
-    text-decoration: underline dotted;
-  }
+  /* A highlighted line is tinted, its star filled. */
   .lines li.highlighted {
-    border-left: 3px solid var(--delia-peach);
-    padding-left: 6px;
+    margin: 0 -6px;
+    padding: 2px 6px;
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--delia-peach) 16%, transparent);
   }
+  /* The star: Windows' own icon font, FavoriteStar and FavoriteStarFill. */
   .lines .mark {
+    min-height: 0;
     padding: 0 4px 0 0;
     border: none;
     background: none;
     color: var(--delia-accent);
-    font: inherit;
-    cursor: pointer;
+    font: 14px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets";
   }
   .lines li.heard {
     background: var(--delia-surface);
@@ -881,31 +908,15 @@
     gap: 8px;
     margin: 8px 0;
   }
+  /* Floats over the transcript, with a flyout's shadow. */
   button.jump {
     position: sticky;
     bottom: 16px;
-    padding: 6px 14px;
-    border: 1px solid var(--delia-accent);
-    border-radius: 999px;
     background: var(--delia-surface);
-    color: var(--delia-text);
-    font: inherit;
-    cursor: pointer;
+    box-shadow: 0 8px 16px rgb(0 0 0 / 0.14);
   }
   button.export {
     align-self: flex-start;
-    padding: 6px 14px;
-    border: none;
-    border-radius: 6px;
-    background: var(--delia-text);
-    color: var(--delia-bg);
-    font: 600 13px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-    cursor: pointer;
-  }
-  /* While an action runs (`pending`); after the buttons' own rules, which it overrides. */
-  button[aria-disabled="true"] {
-    opacity: 0.5;
-    cursor: default;
   }
   .retranscribe {
     margin-top: 8px;
@@ -924,9 +935,8 @@
     flex-basis: 100%;
     margin: 0;
   }
-  /* In a Windows contrast theme the selected note takes its selection colours, Export its button edge, and a control
-     while an action runs GrayText, as Windows draws a disabled control. Without forced-color-adjust, the selected
-     note's text would sit on a backplate of the window colour, as dark as HighlightText. */
+  /* In a Windows contrast theme the selected note takes its selection colours. Without forced-color-adjust, its text
+     would sit on a backplate of the window colour, as dark as HighlightText. */
   @media (forced-colors: active) {
     .note[aria-current="true"] {
       forced-color-adjust: none;
@@ -935,14 +945,6 @@
     }
     .note[aria-current="true"] .meta {
       color: inherit;
-    }
-    button.export {
-      border: 1px solid ButtonText;
-    }
-    button[aria-disabled="true"] {
-      opacity: 1;
-      color: GrayText;
-      border-color: GrayText;
     }
   }
 </style>

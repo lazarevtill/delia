@@ -1,7 +1,7 @@
 // spec: setup R8
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actions, newest, progress, summary } from "../src/lib/setup.ts";
+import { actions, failed, newest, progress, summary } from "../src/lib/setup.ts";
 import type { StepState, StepView } from "../src/lib/setup.ts";
 
 const ALL: StepState[] = ["pending", "running", "waitingForUser", "done", "failed", "skipped"];
@@ -23,6 +23,15 @@ test("the progress summary shows until setup is complete, then Ready until the n
   assert.deepEqual(summary(running, true), { kind: "progress", done: 1, total: 2 });
   // Before the window has the steps, it shows nothing rather than a false Ready.
   assert.equal(summary([], false), null);
+});
+
+// spec: setup R14
+test("Settings' Setup opens by itself only while a step has failed", () => {
+  assert.equal(failed([step("a", "done"), step("b", "failed")]), true);
+  for (const state of ["pending", "running", "waitingForUser", "done", "skipped"] as const) {
+    assert.equal(failed([step("a", "done"), step("b", state)]), false, state);
+  }
+  assert.equal(failed([]), false);
 });
 
 test("progress counts done and skipped steps", () => {

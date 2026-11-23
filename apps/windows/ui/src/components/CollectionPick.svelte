@@ -92,11 +92,4 @@
     align-items: center;
     margin: 8px 0;
   }
-  .error {
-    color: var(--delia-coral);
-  }
-  select[aria-disabled="true"] {
-    opacity: 0.5;
-    cursor: default;
-  }
 </style>

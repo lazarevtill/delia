@@ -41,15 +41,16 @@
     padding: 0;
     list-style: none;
   }
+  /* A card per step, as Windows Settings draws a setting; a failed one has its edge in the error colour. */
   li {
-    margin-bottom: 8px;
+    margin-bottom: 4px;
     padding: 12px 16px;
-    border-left: 3px solid transparent;
-    border-radius: 6px;
-    background: var(--delia-surface);
+    border: 1px solid var(--stroke-card);
+    border-radius: var(--radius-control);
+    background: var(--fill-card);
   }
   li.failed {
-    border-left-color: var(--delia-coral);
+    border-color: var(--delia-danger);
   }
   .row {
     display: flex;
@@ -68,26 +69,5 @@
   .reason {
     margin: 6px 0 0;
     color: var(--delia-muted);
-  }
-  button {
-    padding: 4px 12px;
-    border: 1px solid var(--delia-accent);
-    border-radius: 6px;
-    background: transparent;
-    color: var(--delia-text);
-    font: inherit;
-    cursor: pointer;
-  }
-  button:hover {
-    background: var(--delia-bg);
-  }
-  /* In a Windows contrast theme the transparent bars would show on every step: only a failed step's shows. */
-  @media (forced-colors: active) {
-    li {
-      border-left-color: Canvas;
-    }
-    li.failed {
-      border-left-color: CanvasText;
-    }
   }
 </style>
