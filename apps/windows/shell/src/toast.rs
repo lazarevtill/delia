@@ -77,7 +77,9 @@ pub(crate) fn ready(app: &AppHandle, id: &str) {
 /// Whether a recording runs, paused or not, by the recorder's newest report, which the pill follows, or a Record is
 /// opening its devices, whose first report comes once they are open (R25); neither waits for the recorder.
 fn recording(state: &NotesState) -> bool {
-    crate::island::recording() || state.notes.starting()
+    // `starting` first: a start sends its recording's first report before it clears `starting`, so a start that ends
+    // between the two reads is still seen.
+    state.notes.starting() || crate::island::recording()
 }
 
 /// R44: "Notes ready" over the note's title, each set as text, so a title is never read as markup.

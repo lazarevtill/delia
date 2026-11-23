@@ -1287,8 +1287,8 @@ impl Notes {
         self.inner.status(id)
     }
 
-    /// Whether a Record is opening its devices, from the click until its recording is in the recorder's slot or the start
-    /// failed; never waits.
+    /// Whether a Record is under way, from the click until the start returns, after its recording's first report, or
+    /// fails; never waits.
     pub fn starting(&self) -> bool {
         self.inner.starting.load(Ordering::SeqCst)
     }
