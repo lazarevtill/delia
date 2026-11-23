@@ -10,7 +10,9 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
-use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+use windows::UI::Notifications::{
+    ToastFailedEventArgs, ToastNotification, ToastNotificationManager,
+};
 use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows_core::{HSTRING, Ref, h};
 
@@ -42,6 +44,8 @@ fn shows(on: bool, recording: bool) -> bool {
 
 /// R44: a run saved the note `id` ready. Off the runner's thread, as showing calls Windows' notification platform.
 pub(crate) fn ready(app: &AppHandle, id: &str) {
+    // A recording at this moment drops it, also one that ends before the worker runs, as the pill drops notes ready.
+    let recording = crate::island::recording();
     let (app, id) = (app.clone(), id.to_string());
     tauri::async_runtime::spawn_blocking(move || {
         // None while the notes are still opening at launch, when the pill shows nothing either.
@@ -49,7 +53,7 @@ pub(crate) fn ready(app: &AppHandle, id: &str) {
             return;
         };
         let on = state.settings.lock().unwrap().ready_notification;
-        if !shows(on, state.notes.status().recording.is_some()) {
+        if !shows(on, recording || crate::island::recording()) {
             return;
         }
         let Some(note) = state.notes.get(&id) else {
@@ -99,8 +103,13 @@ fn show(app: &AppHandle, id: &str, title: &str) -> windows_core::Result<()> {
         },
     ))?;
     toast.Failed(&TypedEventHandler::new(
-        |toast: Ref<ToastNotification>, _| {
+        |toast: Ref<ToastNotification>, failed: Ref<ToastFailedEventArgs>| {
             forget(toast.as_ref());
+            let code = failed.as_ref().and_then(|failed| failed.ErrorCode().ok());
+            log(
+                "could not show the ready notification",
+                &[("hresult", &code.map_or(0, |code| code.0 as u32))],
+            );
             Ok(())
         },
     ))?;
