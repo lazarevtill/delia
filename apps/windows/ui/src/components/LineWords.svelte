@@ -36,7 +36,8 @@
     editing = openEdit(key, () => typed ?? at.text, (last) => {
       editing = null;
       typed = null;
-      const text = lineTextToSave(last, at.text);
+      // Read again at the end: a change it started from that failed meanwhile is no change of it.
+      const text = lineTextToSave(last, startsFrom(key, line.text));
       if (text !== null) {
         void saveEdit(id, key, text, () => invoke("notes_edit_line", { id, line: at.id, startMs: at.startMs, text }));
       }

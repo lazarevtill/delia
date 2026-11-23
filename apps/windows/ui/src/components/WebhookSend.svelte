@@ -30,14 +30,15 @@
     error = null;
     try {
       // What goes is what is saved: My notes typed a moment ago, people changes still saving and the note's own changes
-      // (note R18 to R20) go first.
+      // (note R18 to R20) go first, the note's as they are at the click.
+      const edits = editsSaved(note);
       if (!(await myNotes.saved(note))) {
         throw S.notesMyNotesUnsaved();
       }
       if (!(await peopleQueue.saved(note))) {
         throw S.peopleUnsaved();
       }
-      if (!(await editsSaved(note))) {
+      if (!(await edits)) {
         throw S.noteChangeFailed();
       }
       await invoke("notes_webhook", { id: note, revision: shown });

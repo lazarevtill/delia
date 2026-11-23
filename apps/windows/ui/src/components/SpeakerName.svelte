@@ -36,7 +36,8 @@
     editing = openEdit(`speaker/${id}/${line}`, () => typed ?? at.name, (last) => {
       editing = null;
       typed = null;
-      const name = nameToSave(last, at);
+      // Read again at the end: a change it started from that failed meanwhile is no change of it.
+      const name = nameToSave(last, { ...at, name: startsFrom(field, speaker.name) });
       if (name !== null) {
         const value = name === "" ? automaticName(at) : name;
         void saveEdit(id, field, value, () => invoke("notes_rename_speaker", { id, speaker: at.id, name }));

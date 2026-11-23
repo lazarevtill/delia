@@ -100,13 +100,14 @@
       // R6: the call goes as saved, so its My notes typed a moment ago, its people changes still saving and its own
       // changes (note R18 to R20) go first.
       if (asked.only !== undefined) {
+        const edits = editsSaved(asked.only); // as they are at the click
         if (!(await myNotes.saved(asked.only))) {
           throw S.notesMyNotesUnsaved();
         }
         if (!(await peopleQueue.saved(asked.only))) {
           throw S.peopleUnsaved();
         }
-        if (!(await editsSaved(asked.only))) {
+        if (!(await edits)) {
           throw S.noteChangeFailed();
         }
       }

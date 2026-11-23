@@ -81,14 +81,15 @@
     error = null;
     try {
       // The run reads the saved note, so My notes typed a moment ago, the people changed and the note's own changes
-      // are saved first (R14, note R12, R18 to R20, people R3).
+      // are saved first (R14, note R12, R18 to R20, people R3), the note's as they are at the click.
+      const edits = editsSaved(id);
       if (!(await myNotes.saved(id))) {
         throw S.notesMyNotesUnsaved();
       }
       if (!(await peopleQueue.saved(id))) {
         throw S.peopleUnsaved();
       }
-      if (!(await editsSaved(id))) {
+      if (!(await edits)) {
         throw S.noteChangeFailed();
       }
       await invoke(command, { id, ...args });

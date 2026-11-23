@@ -30,18 +30,20 @@
   /** Opens the field on `text`, else on the title a new change starts from: one still saving, else the saved one. */
   async function begin(text: string | null, focus: boolean) {
     const note = id;
-    const before = startsFrom(`title/${note}`, title);
+    const key = `title/${note}`;
+    const before = startsFrom(key, title);
     typed = text ?? before;
-    editing = openEdit(`title/${note}`, () => typed ?? before, (last) => {
+    editing = openEdit(key, () => typed ?? before, (last) => {
       editing = null;
       typed = null;
-      const next = titleToSave(last, before);
+      // Read again at the end: a change it started from that failed meanwhile is no change of it.
+      const next = titleToSave(last, startsFrom(key, title));
       if (next === null) {
         return;
       }
       const mine = ++asked;
       saving = next;
-      void saveEdit(note, `title/${note}`, next, () => invoke("notes_rename", { id: note, title: next })).then((saved) => {
+      void saveEdit(note, key, next, () => invoke("notes_rename", { id: note, title: next })).then((saved) => {
         if (!saved && mine === asked) {
           saving = null;
           // Gone with its note, it brings back nothing: the page has said why.

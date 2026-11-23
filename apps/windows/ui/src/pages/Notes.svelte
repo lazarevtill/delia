@@ -445,13 +445,15 @@
 
   function exportNote(id: string) {
     void act(async () => {
+      // Note R18: the user's changes go first, also one still typed, as they are at the click.
+      const edits = editsSaved(id);
       // The export reads the saved note, so My notes typed a moment ago are saved first (note R4, R12).
       if (!(await myNotes.saved(id))) {
         throw S.notesErrorExport(S.notesMyNotesUnsaved());
       }
-      // Marks R3: the highlights saving go first; note R18: so do the user's changes, also one still typed.
+      // Marks R3: the highlights saving go first.
       await markQueue.ended(id);
-      if (!(await editsSaved(id))) {
+      if (!(await edits)) {
         throw S.notesErrorExport(S.noteChangeFailed());
       }
       const path = await invoke<string | null>("notes_export", { id });
