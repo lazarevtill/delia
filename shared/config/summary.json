@@ -23,6 +23,7 @@
   "mailto": {"maxChars": 2000, "subjectLabels": ["subject", "тема", "asunto"]},
   "customTemplates": {"maxTemplates": 50, "maxNameChars": 60, "maxInstructionsChars": 8000},
   "check": {"system": "Answer with exactly one word.", "user": "Reply with the word OK."},
+  "speakerNameMaxChars": 60,
   "prompt": {
     "system": "You write meeting notes for the person who recorded this call, from its transcript and their own notes. Write in the language most of the transcript is in. Use Markdown headings and lists. Never add a fact that is not in the transcript, the notes or the summary you are given. When a point comes from a moment of the transcript, end it with that line's time as the transcript writes it, in parentheses, such as (12:05).",
     "partSystem": "You read one part of a long meeting transcript and write dense notes on it: every topic, decision, number, name, date and task, in the order they come up, in the language of the transcript, each ending with the time of the transcript line it comes from as the transcript writes it, in parentheses, such as (12:05). Write only the notes.",
@@ -45,6 +46,7 @@
     "followUps": [
       {"id": "actions", "instructions": "List every action item from this meeting as a task list (\"- [ ] \"): what, who and by when, as the transcript says. Write only the list."},
       {"id": "email", "instructions": "Write a short follow-up email the user can send to the others in this meeting: thanks, what was decided, and the next steps with who and when. Write only the email, with a subject line."}
-    ]
+    ],
+    "speakers": {"id": "speakers", "instructions": "For each speaker label in the transcript other than the user's own, write the person's name when what is said or the attendee list makes it clear, one per line as `<label>: <name>`, with the label exactly as the transcript writes it. Leave out a label you cannot name for sure. Write only those lines."}
   }
 }

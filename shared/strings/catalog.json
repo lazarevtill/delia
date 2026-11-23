@@ -6171,6 +6171,46 @@
       "platforms": [
         "mac"
       ]
+    },
+    "summary.speakers": {
+      "en": "Suggest speaker names",
+      "ru": "Предложить имена спикеров",
+      "es": "Sugerir nombres de hablantes",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.speakers-shown": {
+      "en": "The names it suggests are next to the speakers in the transcript; a click gives one.",
+      "ru": "Предложенные имена стоят рядом со спикерами в расшифровке; клик присваивает имя.",
+      "es": "Los nombres que sugiere están junto a los hablantes en la transcripción; un clic asigna uno.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.speakers-none": {
+      "en": "It suggested no name for the speakers left to name.",
+      "ru": "Имён для оставшихся спикеров не предложено.",
+      "es": "No sugirió ningún nombre para los hablantes que faltan.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.speaker.suggestion": {
+      "en": "{0}?",
+      "ru": "{0}?",
+      "es": "¿{0}?",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.speaker.suggest": {
+      "en": "Name {1} {0}",
+      "ru": "Назвать {1}: {0}",
+      "es": "Llamar {0} a {1}",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

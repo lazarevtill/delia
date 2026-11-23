@@ -21,7 +21,7 @@
    - **Event choice:** only timed events that are not cancelled and not declined, with `start − lead ≤ now < end`. Events with a conference link come first, then the start closest to now.
    - **Heads-up window:** which events get one at `now`, once each.
    - **Title precedence:** the calendar's title over a generated one, never over a title the user typed, also one typed while the lookup ran.
-2. **Windows parity first:** the Mac's title edit, speaker rename and line edit (note R18 to R20) on Windows, with the edited mark Re-transcribe asks about; where that mark lives (a `note.json` schema bump the Mac also reads, or a side file) is the owner's call before this starts.
+2. **Windows parity first (done):** the Mac's title edit, speaker rename and line edit (note R18 to R20) on Windows, with the edited mark Re-transcribe asks about, kept in `note.json` (schema version 4), as the owner chose.
 3. **The meeting file and people:** `people.md`.
    - **Done:** the file itself (R1, R2), read and written as the summary file is.
    - **The file:** `meeting.json` read and written as `summary.json` is: atomic, a newer version left alone, a broken one set aside.
@@ -32,7 +32,7 @@
    - **What goes:** the page names which calls go and to which host before the click, within the engine's `maxRequestChars`: the newest ready calls' summaries and My notes first, transcripts only when they fit.
    - **The answer:** shown with the calls it used, each with Copy.
    - **Docs:** the AGENTS.md data list in the same commit.
-5. **Speaker name suggestions:** the summary may suggest a name for a speaker label, shown as "Ana Ruiz?" and applied only with a click; never on its own, never for the user's own microphone.
+5. **Speaker name suggestions (done, summary R23):** the summary may suggest a name for a speaker label, shown as "Ana Ruiz?" and applied only with a click; never on its own, never for the user's own microphone.
 6. **Google connect and refresh,** against a fake Google on `127.0.0.1`.
    - **The client:** bring-your-own, its id and secret typed in Settings.
    - **Sign-in:** a loopback redirect with PKCE and `state`.

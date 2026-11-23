@@ -1,0 +1,222 @@
+{
+  "rules": "summary R23: a line `<label>: <name>` suggests a name for the speaker whose name is still the one Delia gave it, never the user's own; list marks, bold and quotes around either part are dropped; the first suggestion for a speaker and for a name wins; a name longer than maxNameChars, empty, with a question mark, or the label itself is none.",
+  "maxNameChars": 60,
+  "cases": [
+    {
+      "name": "one line each",
+      "speakers": [
+        {
+          "id": "me",
+          "name": "Me",
+          "automatic": "Me",
+          "isMe": true
+        },
+        {
+          "id": "p2",
+          "name": "Person 2",
+          "automatic": "Person 2",
+          "isMe": false
+        },
+        {
+          "id": "p3",
+          "name": "Person 3",
+          "automatic": "Person 3",
+          "isMe": false
+        }
+      ],
+      "answer": "Person 2: Ana Ruiz\nPerson 3: Tom Becker",
+      "expected": {
+        "p2": "Ana Ruiz",
+        "p3": "Tom Becker"
+      }
+    },
+    {
+      "name": "never the user's own",
+      "speakers": [
+        {
+          "id": "me",
+          "name": "Me",
+          "automatic": "Me",
+          "isMe": true
+        },
+        {
+          "id": "p2",
+          "name": "Person 2",
+          "automatic": "Person 2",
+          "isMe": false
+        }
+      ],
+      "answer": "Me: Anatoly\nPerson 2: Ana Ruiz",
+      "expected": {
+        "p2": "Ana Ruiz"
+      }
+    },
+    {
+      "name": "a speaker already named keeps it",
+      "speakers": [
+        {
+          "id": "p2",
+          "name": "Ana",
+          "automatic": "Person 2",
+          "isMe": false
+        },
+        {
+          "id": "p3",
+          "name": "Person 3",
+          "automatic": "Person 3",
+          "isMe": false
+        }
+      ],
+      "answer": "Person 2: Ana Ruiz\nPerson 3: Tom",
+      "expected": {
+        "p3": "Tom"
+      }
+    },
+    {
+      "name": "list marks, bold and quotes",
+      "speakers": [
+        {
+          "id": "p2",
+          "name": "Person 2",
+          "automatic": "Person 2",
+          "isMe": false
+        },
+        {
+          "id": "p3",
+          "name": "Person 3",
+          "automatic": "Person 3",
+          "isMe": false
+        },
+        {
+          "id": "p4",
+          "name": "Person 4",
+          "automatic": "Person 4",
+          "isMe": false
+        }
+      ],
+      "answer": "- **Person 2**: Ana Ruiz.\n* Person 3: “Tom Becker”\n1. Person 4: «María García»",
+      "expected": {
+        "p2": "Ana Ruiz",
+        "p3": "Tom Becker",
+        "p4": "María García"
+      }
+    },
+    {
+      "name": "labels match whatever their case",
+      "speakers": [
+        {
+          "id": "p2",
+          "name": "Person 2",
+          "automatic": "Person 2",
+          "isMe": false
+        }
+      ],
+      "answer": "person 2: Ana Ruiz",
+      "expected": {
+        "p2": "Ana Ruiz"
+      }
+    },
+    {
+      "name": "Russian labels and a full-width colon",
+      "speakers": [
+        {
+          "id": "p2",
+          "name": "Участник 2",
+          "automatic": "Участник 2",
+          "isMe": false
+        },
+        {
+          "id": "others",
+          "name": "Собеседники",
+          "automatic": "Собеседники",
+          "isMe": false
+        }
+      ],
+      "answer": "Участник 2： Маша\nСобеседники: Анна",
+      "expected": {
+        "p2": "Маша",
+        "others": "Анна"
+      }
+    },
+    {
+      "name": "no name, a guess, the label itself or too long",
+      "speakers": [
+        {
+          "id": "p2",
+          "name": "Person 2",
+          "automatic": "Person 2",
+          "isMe": false
+        },
+        {
+          "id": "p3",
+          "name": "Person 3",
+          "automatic": "Person 3",
+          "isMe": false
+        },
+        {
+          "id": "p4",
+          "name": "Person 4",
+          "automatic": "Person 4",
+          "isMe": false
+        },
+        {
+          "id": "p5",
+          "name": "Person 5",
+          "automatic": "Person 5",
+          "isMe": false
+        }
+      ],
+      "answer": "Person 2:\nPerson 3: Ana?\nPerson 4: Person 4\nPerson 5: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "expected": {}
+    },
+    {
+      "name": "the first suggestion for a speaker and for a name wins",
+      "speakers": [
+        {
+          "id": "p2",
+          "name": "Person 2",
+          "automatic": "Person 2",
+          "isMe": false
+        },
+        {
+          "id": "p3",
+          "name": "Person 3",
+          "automatic": "Person 3",
+          "isMe": false
+        }
+      ],
+      "answer": "Person 2: Ana Ruiz\nPerson 2: Tom\nPerson 3: Ana Ruiz",
+      "expected": {
+        "p2": "Ana Ruiz"
+      }
+    },
+    {
+      "name": "other lines and unknown labels are left out",
+      "speakers": [
+        {
+          "id": "p2",
+          "name": "Person 2",
+          "automatic": "Person 2",
+          "isMe": false
+        }
+      ],
+      "answer": "Here are the names:\n\nPerson 9: Bob\nPerson 2: Ana Ruiz\nNote: the rest is unclear",
+      "expected": {
+        "p2": "Ana Ruiz"
+      }
+    },
+    {
+      "name": "an empty answer",
+      "speakers": [
+        {
+          "id": "p2",
+          "name": "Person 2",
+          "automatic": "Person 2",
+          "isMe": false
+        }
+      ],
+      "answer": "",
+      "expected": {}
+    }
+  ]
+}

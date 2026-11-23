@@ -2774,4 +2774,34 @@ export const S = {
     const es = "No se pudieron guardar ni leer los destacados: {0}";
     return fill(pick(en, ru, es), [a0]);
   },
+  summarySpeakers(): string {
+    const en = "Suggest speaker names";
+    const ru = "Предложить имена спикеров";
+    const es = "Sugerir nombres de hablantes";
+    return pick(en, ru, es);
+  },
+  summarySpeakersShown(): string {
+    const en = "The names it suggests are next to the speakers in the transcript; a click gives one.";
+    const ru = "Предложенные имена стоят рядом со спикерами в расшифровке; клик присваивает имя.";
+    const es = "Los nombres que sugiere están junto a los hablantes en la transcripción; un clic asigna uno.";
+    return pick(en, ru, es);
+  },
+  summarySpeakersNone(): string {
+    const en = "It suggested no name for the speakers left to name.";
+    const ru = "Имён для оставшихся спикеров не предложено.";
+    const es = "No sugirió ningún nombre para los hablantes que faltan.";
+    return pick(en, ru, es);
+  },
+  noteSpeakerSuggestion(a0: string): string {
+    const en = "{0}?";
+    const ru = "{0}?";
+    const es = "¿{0}?";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  noteSpeakerSuggest(a0: string, a1: string): string {
+    const en = "Name {1} {0}";
+    const ru = "Назвать {1}: {0}";
+    const es = "Llamar {0} a {1}";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
 };
