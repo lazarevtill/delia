@@ -184,6 +184,7 @@ fn note(id: &str, status: NoteStatus) -> Note {
         language: Language::Auto,
         error: None,
         my_notes: String::new(),
+        edited: false,
         sources: vec![SourceInfo {
             kind: SourceKind::Microphone,
             devices: vec!["Microphone".into()],

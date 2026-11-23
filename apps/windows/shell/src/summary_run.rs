@@ -585,6 +585,7 @@ mod tests {
             language: Language::Auto,
             error: None,
             my_notes: "Ship Friday".into(),
+            edited: false,
             sources: Vec::new(),
             speakers: vec![Speaker {
                 id: "me".into(),

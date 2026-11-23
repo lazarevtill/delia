@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 3,
+  "id": "1762070400000",
+  "title": "Release planning",
+  "startMs": 1762070400000,
+  "endMs": 1762074155000,
+  "startLocal": "2025-11-02 11:00",
+  "status": "ready",
+  "language": "auto",
+  "error": null,
+  "myNotes": "\n\nRelease on Friday 🚀\nСпросить про \"beta\" в C:\\delia\n\n",
+  "sources": [
+    {
+      "kind": "microphone",
+      "devices": [
+        "Microphone (Realtek(R) Audio)"
+      ],
+      "received": true,
+      "peakPermille": 412,
+      "warnings": []
+    },
+    {
+      "kind": "system",
+      "devices": [
+        "Speakers (Realtek(R) Audio)"
+      ],
+      "received": true,
+      "peakPermille": 655,
+      "warnings": [
+        "interrupted"
+      ]
+    }
+  ],
+  "speakers": [
+    {
+      "id": "me",
+      "name": "Me",
+      "color": 0,
+      "isMe": true,
+      "voicePrint": null
+    },
+    {
+      "id": "p2",
+      "name": "Person 2",
+      "color": 1,
+      "isMe": false,
+      "voicePrint": null
+    },
+    {
+      "id": "p3",
+      "name": "Person 3",
+      "color": 2,
+      "isMe": false,
+      "voicePrint": null
+    }
+  ],
+  "lines": [
+    {
+      "id": "l1",
+      "speaker": "p2",
+      "startMs": 75000,
+      "endMs": 78200,
+      "text": "Ставим релиз на пятницу."
+    },
+    {
+      "id": "l2",
+      "speaker": "me",
+      "startMs": 81000,
+      "endMs": 86500,
+      "text": "The \"beta\" build is in C:\\delia now."
+    },
+    {
+      "id": "l3",
+      "speaker": "p3",
+      "startMs": 600500,
+      "endMs": 604000,
+      "text": "Paste it as name\tvalue\u0001\b\f\u001f then."
+    },
+    {
+      "id": "l4",
+      "speaker": "me",
+      "startMs": 3725000,
+      "endMs": 3751000,
+      "text": "Thanks, everyone."
+    }
+  ]
+}

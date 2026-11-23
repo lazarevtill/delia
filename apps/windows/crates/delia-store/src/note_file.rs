@@ -21,8 +21,9 @@ impl fmt::Display for NoteFormatError {
 
 // The file's own shape, with every key in schema order, which is the order serde writes them in (R1). Enum values
 // stay strings and go through delia-core's spellings. A nullable key must still be present (R3): with
-// `deserialize_with`, serde reports a missing `Option` key instead of reading it as null. `myNotes` is the one plain
-// `Option`, absent in version 1 and required in version 2 (R10), which `from_json` checks.
+// `deserialize_with`, serde reports a missing `Option` key instead of reading it as null. `myNotes` and `edited` are the
+// plain `Option`s: `myNotes` absent in version 1 and required from version 2, `edited` absent up to version 3 and
+// required from version 4 (R10), which `from_json` checks.
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -39,6 +40,7 @@ struct NoteJson {
     #[serde(deserialize_with = "Option::deserialize")]
     error: Option<ErrorJson>,
     my_notes: Option<String>,
+    edited: Option<bool>,
     sources: Vec<SourceJson>,
     speakers: Vec<SpeakerJson>,
     lines: Vec<LineJson>,
@@ -164,6 +166,23 @@ fn from_json(file: NoteJson) -> Result<Note, NoteFormatError> {
             )));
         }
     };
+    // R10: version 4 added `edited`; older versions have no changes of the user's in their transcript.
+    let edited = match (file.schema_version, file.edited) {
+        (1..=3, None) => false,
+        (1..=3, Some(_)) => {
+            return Err(NoteFormatError(format!(
+                "a version {} note has no edited",
+                file.schema_version
+            )));
+        }
+        (_, Some(edited)) => edited,
+        (_, None) => {
+            return Err(NoteFormatError(format!(
+                "a version {} note needs edited, a boolean",
+                file.schema_version
+            )));
+        }
+    };
     let error = match file.error {
         None => None,
         Some(e) => match spelled(&e.code, ErrorCode::parse, "error code")? {
@@ -264,6 +283,7 @@ fn from_json(file: NoteJson) -> Result<Note, NoteFormatError> {
         language: spelled(&file.language, Language::parse, "language")?,
         error,
         my_notes,
+        edited,
         sources,
         speakers,
         lines,
@@ -285,6 +305,7 @@ fn to_json(note: &Note) -> NoteJson {
             detail: e.detail.clone(),
         }),
         my_notes: Some(note.my_notes.clone()),
+        edited: Some(note.edited),
         sources: note
             .sources
             .iter()
@@ -340,6 +361,7 @@ mod tests {
             language: Language::Auto,
             error: None,
             my_notes: String::new(),
+            edited: false,
             sources: vec![],
             speakers: vec![Speaker {
                 id: "p2".to_string(),
@@ -365,23 +387,25 @@ mod tests {
 
     // spec: note R3 R10
     #[test]
-    fn schema_version_must_be_the_integer_one_two_or_three() {
+    fn schema_version_must_be_the_integer_one_to_four() {
         let text = String::from_utf8(write_note(&with_print(vec![]))).unwrap();
-        assert!(text.contains("\"schemaVersion\": 3,"), "{text}");
-        let v2 = text.replace("\"schemaVersion\": 3,", "\"schemaVersion\": 2,");
+        assert!(text.contains("\"schemaVersion\": 4,"), "{text}");
+        let v2 = text
+            .replace("\"schemaVersion\": 4,", "\"schemaVersion\": 2,")
+            .replace("  \"edited\": false,\n", "");
         assert_eq!(parse_note(v2.as_bytes()).unwrap(), with_print(vec![]));
-        for version in ["\"3\"", "3.0", "0", "-1", "null"] {
+        for version in ["\"4\"", "4.0", "0", "-1", "null"] {
             let changed = text.replace(
-                "\"schemaVersion\": 3,",
+                "\"schemaVersion\": 4,",
                 &format!("\"schemaVersion\": {version},"),
             );
             let e = parse_note(changed.as_bytes()).unwrap_err().to_string();
             assert!(!e.contains("newer"), "{version}: {e}");
         }
-        let newer = text.replace("\"schemaVersion\": 3,", "\"schemaVersion\": 4,");
+        let newer = text.replace("\"schemaVersion\": 4,", "\"schemaVersion\": 5,");
         let e = parse_note(newer.as_bytes()).unwrap_err().to_string();
         assert!(e.contains("made by a newer Delia"), "{e}");
-        let missing = text.replace("\"schemaVersion\": 3,", "");
+        let missing = text.replace("\"schemaVersion\": 4,", "");
         assert!(parse_note(missing.as_bytes()).is_err());
         assert!(parse_note(b"[]").is_err());
     }
@@ -391,8 +415,9 @@ mod tests {
     fn a_version_1_note_is_read_with_empty_my_notes() {
         let text = String::from_utf8(write_note(&with_print(vec![1]))).unwrap();
         let v1 = text
-            .replace("\"schemaVersion\": 3,", "\"schemaVersion\": 1,")
-            .replace("  \"myNotes\": \"\",\n", "");
+            .replace("\"schemaVersion\": 4,", "\"schemaVersion\": 1,")
+            .replace("  \"myNotes\": \"\",\n", "")
+            .replace("  \"edited\": false,\n", "");
         assert!(!v1.contains("myNotes"), "{v1}");
         assert_eq!(parse_note(v1.as_bytes()).unwrap(), with_print(vec![1]));
     }
@@ -405,9 +430,38 @@ mod tests {
         let text = String::from_utf8(write_note(&draft)).unwrap();
         assert!(text.contains("\"status\": \"draft\","), "{text}");
         assert_eq!(parse_note(text.as_bytes()).unwrap(), draft);
-        let v2 = text.replace("\"schemaVersion\": 3,", "\"schemaVersion\": 2,");
+        let v2 = text
+            .replace("\"schemaVersion\": 4,", "\"schemaVersion\": 2,")
+            .replace("  \"edited\": false,\n", "");
         let e = parse_note(v2.as_bytes()).unwrap_err().to_string();
         assert!(e.contains("draft"), "{e}");
+    }
+
+    // spec: note R3 R10
+    #[test]
+    fn edited_is_read_only_from_version_4_where_it_is_required() {
+        let mut changed = with_print(vec![]);
+        changed.edited = true;
+        let text = String::from_utf8(write_note(&changed)).unwrap();
+        assert!(
+            text.contains("  \"myNotes\": \"\",\n  \"edited\": true,\n"),
+            "{text}"
+        );
+        assert_eq!(parse_note(text.as_bytes()).unwrap(), changed);
+        let v3 = text.replace("\"schemaVersion\": 4,", "\"schemaVersion\": 3,");
+        let e = parse_note(v3.as_bytes()).unwrap_err().to_string();
+        assert!(e.contains("edited"), "{e}");
+        let v3_unchanged = v3.replace("  \"edited\": true,\n", "");
+        assert_eq!(
+            parse_note(v3_unchanged.as_bytes()).unwrap(),
+            with_print(vec![]),
+            "a version 3 note holds no change of the user's"
+        );
+        let missing = text.replace("  \"edited\": true,\n", "");
+        let e = parse_note(missing.as_bytes()).unwrap_err().to_string();
+        assert!(e.contains("edited"), "{e}");
+        let not_boolean = text.replace("\"edited\": true,", "\"edited\": 1,");
+        assert!(parse_note(not_boolean.as_bytes()).is_err());
     }
 
     // spec: note R1 R2

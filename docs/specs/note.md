@@ -24,11 +24,11 @@ The Mac app's RecordingController uses NoteStore to create a note before capture
 
 ## Schema
 
-The Windows schema is shown below. Its writer emits keys in this order, with `schemaVersion` 3. The reader accepts other key orders and whitespace, and version 1 and 2 files: version 1 has no `myNotes`, and neither has the status `draft` (R10). All other keys are required, and numeric fields accept only integers. Unix times are signed 64-bit values, line times are unsigned 64-bit values, and colour indices are unsigned 32-bit values.
+The Windows schema is shown below. Its writer emits keys in this order, with `schemaVersion` 4. The reader accepts other key orders and whitespace, and version 1 to 3 files: version 1 has no `myNotes`, versions 1 and 2 have no status `draft`, and versions 1 to 3 have no `edited` (R10). All other keys are required, and numeric fields accept only integers. Unix times are signed 64-bit values, line times are unsigned 64-bit values, and colour indices are unsigned 32-bit values.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `schemaVersion` | integer, `3`; `1` and `2` are read too | format version |
+| `schemaVersion` | integer, `4`; `1` to `3` are read too | format version |
 | `id` | string matching `[0-9a-z-]{1,64}` | equals the folder name |
 | `title` | string | |
 | `startMs` | integer | Unix ms when recording started; in a draft, when the draft was made (R13) |
@@ -38,6 +38,7 @@ The Windows schema is shown below. Its writer emits keys in this order, with `sc
 | `language` | `auto` or `ru` | meeting language of this note |
 | `error` | null or `{"code", "detail"}` | `code` is one of the pipeline's error codes except `delete-failed`, which no note stores ([Recording and transcription](recording.md) R8); `detail` is a string: what Windows said, or empty; the app words the error from its code, and Delia's own reasons go to its log |
 | `myNotes` | string; not in version 1 | the user's own notes, plain text kept exactly as typed, empty until they write |
+| `edited` | boolean; not in versions 1 to 3 | true once the user renamed a speaker or changed a line's words (R19, R20), until the next transcript ([Recording and transcription](recording.md) R32) |
 | `sources` | list of `{"kind", "devices", "received", "peakPermille", "warnings"}` | `kind` is `microphone` or `system`; `devices` the device names used; `received` whether any audio arrived; `peakPermille` an integer 0–1000; `warnings` a list of `interrupted`, `disconnected`, `unavailable`, `overrun`, `write-failed` |
 | `speakers` | list of `{"id", "name", "color", "isMe", "voicePrint"}` | `color` an integer 0–4294967295; `voicePrint` null or `{"model", "q15"}`, where `model` is the embedding model's sha256 and `q15` a list of integers −32767…32767 (the unit-length print × 32767, rounded) |
 | `lines` | list of `{"id", "speaker", "startMs", "endMs", "text"}` | times in ms from the start of the recording; `speaker` is a speaker id |
@@ -70,8 +71,8 @@ Mac R10: a version 1 note is read as it is: listing and loading change nothing o
 - **R2** On Windows, every file in `shared/fixtures/note/valid/` is read and written back byte-for-byte identical. Mac R1–R3 use the [Mac envelope](#mac-envelope) and its separate fixtures.
 - **R3** On Windows, a file is rejected, and every file in `shared/fixtures/note/invalid/` is rejected, when any of these holds (Mac R3: [Mac envelope](#mac-envelope)):
   - it is not UTF-8 JSON
-  - `schemaVersion` is missing, not an integer, or not 1, 2 or 3; a higher version reports "made by a newer Delia"
-  - a key is missing or unknown, or a value has the wrong type or is a non-integer number; `myNotes` is unknown in version 1 and required from version 2; the status `draft` is unknown in versions 1 and 2
+  - `schemaVersion` is missing, not an integer, or not 1 to 4; a higher version reports "made by a newer Delia"
+  - a key is missing or unknown, or a value has the wrong type or is a non-integer number; `myNotes` is unknown in version 1 and required from version 2; `edited` is unknown in versions 1 to 3 and required from version 4; the status `draft` is unknown in versions 1 and 2
   - a key appears twice in one object, at any level
   - an enum value is unknown
   - `error.code` is `delete-failed`
@@ -89,7 +90,7 @@ Mac R10: a version 1 note is read as it is: listing and loading change nothing o
 
   Mac: Save As is a sheet on the window, which confirms before overwriting; the suggested name is `exportFileName` of the title, or "Note" (`export.default-name`). The file is built from a copy of the saved note and written whole through a temp file beside it (`writeAtomic`), off the main thread; cancelling writes no file, and exporting never changes the stored note.
 
-- **R10** A version 1 file has no `myNotes` and is read as a note whose My notes are empty; a version 2 file is read as it is. Loading either changes nothing on disk; the note is written as version 3 at its next save. Every file in `shared/fixtures/note/migrate/v1/` and `migrate/v2/` is a note of that version that is written as the file of the same name in `valid/`, byte for byte.
+- **R10** A version 1 file has no `myNotes` and is read as a note whose My notes are empty; a version 2 or 3 file is read as it is, with `edited` false. Loading any of them changes nothing on disk; the note is written as version 4 at its next save. Every file in `shared/fixtures/note/migrate/v1/`, `migrate/v2/` and `migrate/v3/` is a note of that version that is written as the file of the same name in `valid/`, byte for byte.
 - **R11** My notes can change in a note of any status. The changed note is saved first, and memory takes it only once the save succeeded: a save that fails leaves the note in memory and on disk as it was, and says why. Every other writer of a note (the recorder's warnings, the live transcript, Stop and each run) changes only its own fields, under the same lock, so none of them undoes My notes, and each of their saves carries them.
 
   Mac: a My notes save changes only `myNotes` of the latest saved note (`NoteStore.update`), and the recording's and the transcription's saves change only their own fields, so none undoes another. Export first saves My notes not saved yet, through the same chain of saves (R12), and exports nothing when that save fails, saying "Delia couldn't save My notes, so nothing was exported; try again in a moment." (`note.export.unsaved`); it then reads the note as saved. A file that cannot be written says "Delia couldn't save the file there; try another folder." (`note.export.failed`).
@@ -141,7 +142,7 @@ The suggested filename keeps letters, digits and hyphens, replaces other charact
 
 ## Settings and defaults
 
-The schema version the app writes is the constant `SCHEMA_VERSION` in `apps/windows/crates/delia-core/src/note.rs` (3); the reader also takes versions 1 and 2 (R10). It is not a user setting. The Mac envelope's version is written by `NoteCodec.version` in `apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteCodec.swift`: 2, or 3 for a note holding edited; the Mac reader takes versions 1 to `NoteCodec.newest` (3) (Mac R10).
+The schema version the app writes is the constant `SCHEMA_VERSION` in `apps/windows/crates/delia-core/src/note.rs` (4); the reader also takes versions 1 to 3 (R10). It is not a user setting. The Mac envelope's version is written by `NoteCodec.version` in `apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteCodec.swift`: 2, or 3 for a note holding edited; the Mac reader takes versions 1 to `NoteCodec.newest` (3) (Mac R10).
 
 `shared/config/notes.json` holds two timings of R12:
 - `myNotesSaveMs` (1000): how long after the first change not saved yet the My notes editor saves. The Windows front end reads it at build time.
@@ -151,14 +152,14 @@ The schema version the app writes is the constant `SCHEMA_VERSION` in `apps/wind
 
 - The UI offers export only for ready notes. The `notes_export` command itself accepts any listed note. `notes_get` returns the note in the file schema: the one held in memory, which can differ from disk after a save error, else the one its file holds (R15).
 - My notes are saved by the page (R12). A close or Quit saves them first; what is lost is a text whose save fails again at the close, what a page that does not answer within `closeSaveWaitMs` had not saved, and, when Delia is killed or crashes, the changes of the last `myNotesSaveMs`.
-- A file that breaks R3 is rejected, and one with a higher `schemaVersion` reports "made by a newer Delia" (R3). A Delia that reads only versions up to 2 reports a version 3 file the same way, so going back to it leaves every note saved since unlisted and untouched (R6).
+- A file that breaks R3 is rejected, and one with a higher `schemaVersion` reports "made by a newer Delia" (R3). A Delia that reads only versions up to 3 reports a version 4 file the same way, so going back to it leaves every note saved since unlisted and untouched (R6).
 - A note folder whose `note.json` is missing, can't be read or holds another `id` is not listed. Loading leaves its note and audio files alone; startup can remove matching stale temp files from that folder. It counts among the notes that could not be opened (R5, R6).
 
 ## Fixtures
 
 Windows tests read every fixture in `shared/fixtures/note/`. Mac replays only `export/` (R4), with a test-local reader of the note fields the export needs; the Mac codec never reads this family. `python tools/delia.py check` checks only the formatting part of R1, on the `.json` files in `shared/fixtures/note/valid/`: each must be byte-identical to `json.dumps(value, indent=2, ensure_ascii=False) + "\n"` of its own content. It checks neither the key order nor the schema.
 
-- `valid/` (R1, R2), all version 3:
+- `valid/` (R1, R2), all version 4, with `edited` false unless said:
   - `draft.json`: status draft (R13), `endMs` null, no sources, speakers or lines; `myNotes` of two lines with an emoji outside the BMP and Cyrillic.
   - `recording.json`: status recording, `endMs` null, two sources with no devices, `received` false, peak 0 and no warnings; no speakers, no lines; empty `myNotes`.
   - `ready-call.json`, id `1762070400000`: status ready; a microphone source and a system source, the system one with warnings `["interrupted"]`; speakers `me` ("Me", color 0, `isMe` true), `p2` ("Person 2", 1) and `p3` ("Person 3", 2), all with a null `voicePrint`; four lines: one in Cyrillic, one with a `"quoted"` word and a backslash, one with a tab, U+0001, a backspace, a form feed and U+001F (written `\t`, `\u0001`, `\b`, `\f` and `\u001f`, the short escapes where JSON has one and lowercase hex otherwise), and one past one hour (`startMs` 3725000). Its `myNotes` has two blank lines before its text and two after, an emoji outside the BMP, Cyrillic, a `"quoted"` word and a backslash.
@@ -166,8 +167,9 @@ Windows tests read every fixture in `shared/fixtures/note/`. Mac replays only `e
   - `russian-prints.json`: language `ru`, and speakers `p2` and `p3` with a `voicePrint` of eight integers; empty `myNotes`.
   - `no-speech.json`: ready, speakers `[me]`, lines `[]`; `myNotes` holds only spaces, a tab and line breaks.
   - `trailing-whitespace.json`: ready; a title ending in a space and U+00A0, one line ending in U+00A0 and a space, and `myNotes` whose first line ends in a space and U+00A0 and whose second ends in a tab, each with an emoji outside the BMP written as itself.
-- `migrate/` (R10): in `v1/`, `recording.json`, `failed.json` and `russian-prints.json`, and in `v2/`, `ready-call.json` and `recording.json`: the version 1 and version 2 forms of the files of the same name in `valid/`.
-- `invalid/` (R3), one fault each in an otherwise valid note: `not-json.json` (truncated), `newer-version.json` (`schemaVersion` 4), `v2-draft.json` (`valid/draft.json` as version 2), `missing-key.json` (no `language`), `missing-nullable-key.json` (no `endMs`: a nullable key must still be present), `missing-voice-print.json` (a speaker with no `voicePrint`, nested and nullable), `missing-my-notes.json` (version 2 with no `myNotes`), `v1-with-my-notes.json` (version 1 with a `myNotes`), `my-notes-not-text.json` (`"myNotes": null`), `unknown-key.json` (an extra `"titleEdited": false`), `float-time.json` (a line `startMs` of 1.5), `bad-status.json` (`"done"`), `bad-warning.json` (`"loud"`), `delete-failed-code.json` (status failed with error code `delete-failed`), `duplicate-key.json` (`"title"` twice), `unknown-speaker.json` (a line spoken by `p9`), `line-ends-before-start.json`, `bad-id.json` (`"../evil"`), `bad-q15.json` (40000), `low-q15.json` (−32768, below the range), `bad-peak.json` (1001). The other faults are in version 1 notes, which are still read.
+  - `edited.json`, id `1762077600000`: `ready-call.json` as the user changed it (R19, R20): `edited` true, `p2` named "Ана Ruiz" and the words of `l1` fixed.
+- `migrate/` (R10): in `v1/`, `recording.json`, `failed.json` and `russian-prints.json`, in `v2/`, `ready-call.json` and `recording.json`, and in `v3/`, every file of `valid/` but `edited.json`: the version 1, 2 and 3 forms of the files of the same name in `valid/`.
+- `invalid/` (R3), one fault each in an otherwise valid note: `not-json.json` (truncated), `newer-version.json` (`schemaVersion` 5), `v2-draft.json` (`valid/draft.json` as version 2), `v3-edited.json` (`valid/edited.json` as version 3), `missing-edited.json` (`valid/recording.json` with no `edited`), `missing-key.json` (no `language`), `missing-nullable-key.json` (no `endMs`: a nullable key must still be present), `missing-voice-print.json` (a speaker with no `voicePrint`, nested and nullable), `missing-my-notes.json` (version 2 with no `myNotes`), `v1-with-my-notes.json` (version 1 with a `myNotes`), `my-notes-not-text.json` (`"myNotes": null`), `unknown-key.json` (an extra `"titleEdited": false`), `float-time.json` (a line `startMs` of 1.5), `bad-status.json` (`"done"`), `bad-warning.json` (`"loud"`), `delete-failed-code.json` (status failed with error code `delete-failed`), `duplicate-key.json` (`"title"` twice), `unknown-speaker.json` (a line spoken by `p9`), `line-ends-before-start.json`, `bad-id.json` (`"../evil"`), `bad-q15.json` (40000), `low-q15.json` (−32768, below the range), `bad-peak.json` (1001). The other faults are in version 1 notes, which are still read.
 - `export/` (R4): each JSON file names a valid note, the labels and the expected Markdown file, with paths relative to `shared/fixtures/note/`.
   - `ready-call.json`: `{"rules": ["R4"], "note": "valid/ready-call.json", "labels": {"transcript": "Transcript", "minutes": "min", "myNotes": "My notes"}, "markdown": "export/ready-call.md"}`; the output has a My notes section without the blank lines around them, then a transcript section.
   - `no-speech-ru.json`: `valid/no-speech.json` with labels `{"transcript": "Расшифровка", "minutes": "мин", "myNotes": "Мои заметки"}` and `export/no-speech-ru.md`; the output has neither a My notes section, as its notes are only whitespace, nor a transcript section.

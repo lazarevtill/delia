@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "id": "1762153200000",
   "title": "Weekly sync",
   "startMs": 1762153200000,
@@ -9,6 +9,7 @@
   "language": "auto",
   "error": null,
   "myNotes": "",
+  "edited": false,
   "sources": [
     {
       "kind": "microphone",
