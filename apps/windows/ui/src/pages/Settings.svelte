@@ -25,6 +25,7 @@
   import CollectionsSettings from "../components/CollectionsSettings.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
   import { pillSwitch } from "../lib/pill.ts";
+  import { failed, progress } from "../lib/setup.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { endsOnWindowBlur, recorded } from "../lib/shortcuts.ts";
   import { S } from "../lib/strings.ts";
@@ -354,26 +355,59 @@
 </section>
 <section>
   <WebhookSettings />
+</section>
+<section>
   <RetentionSettings />
 </section>
 <section>
   <McpServer />
 </section>
-<section>
-  <h2>{S.pageSetup()}</h2>
+<!-- R14: closed unless a step has failed, as the Mac's Troubleshooting is; the Setup page has the same list. -->
+<details class="setup" open={failed(steps)}>
+  <summary>
+    <h2>{S.pageSetup()}</h2>
+    <span class="detail">{S.setupProgress(String(progress(steps).done), String(progress(steps).total))}</span>
+  </summary>
   <StepList {steps} {micDenied} {onAction} />
-</section>
+</details>
 
 <style>
-  section + section {
-    margin-top: 28px;
+  /* Windows Settings: each setting or group is a card, its title in Body Strong, the cards 4 px apart. */
+  section,
+  .setup {
+    max-width: 960px;
+    padding: 12px 16px;
+    border: 1px solid var(--stroke-card);
+    border-radius: var(--radius-control);
+    background: var(--fill-card);
+  }
+  section + section,
+  section + .setup {
+    margin-top: 4px;
+  }
+  section :global(h2),
+  .setup :global(h2) {
+    margin: 0 0 4px;
+    font: 600 14px/20px var(--font-text);
+  }
+  section :global(p:last-child) {
+    margin-bottom: 0;
   }
   .combination {
     display: flex;
     align-items: center;
     gap: 8px;
   }
-  h2 {
-    margin: 0 0 4px;
+  .setup summary {
+    min-height: 20px;
+  }
+  .setup summary :global(h2) {
+    display: inline;
+  }
+  .setup summary .detail {
+    margin-left: 8px;
+  }
+  .setup[open] summary {
+    margin-bottom: 12px;
   }
 </style>

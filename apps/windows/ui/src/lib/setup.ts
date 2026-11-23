@@ -34,6 +34,11 @@ export function progress(steps: StepView[]): { done: number; total: number; comp
   return { done, total: steps.length, complete: done === steps.length };
 }
 
+/** R14: Settings' Setup opens by itself while a step has failed. */
+export function failed(steps: StepView[]): boolean {
+  return steps.some((s) => s.state === "failed");
+}
+
 /** Whether setup was complete when Delia started, as the shell sets it when it makes the window (R13). */
 export const COMPLETE_AT_LAUNCH =
   (globalThis as { deliaSetupCompleteAtLaunch?: boolean }).deliaSetupCompleteAtLaunch === true;

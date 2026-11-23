@@ -215,9 +215,11 @@
     border-radius: 10px;
     background: var(--fill-control);
   }
-  /* A switch and its name, on one 32 px row. */
+  /* A switch and its name, on one 32 px row, the switch at the row's end as Windows Settings has it. */
   label:has(> input[type="checkbox"][role="switch"]) {
     display: flex;
+    flex-direction: row-reverse;
+    justify-content: space-between;
     align-items: center;
     gap: 12px;
     min-height: var(--control-height);

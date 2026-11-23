@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The main window (design 7.9): a sidebar with every page, Setup only until the launch after setup completes, all
+  // The main window (design 7.9): a sidebar with every page, Setup only until setup completes, all
   // usable during setup (setup R13), the recorder status and the note list shared by the Home and Notes pages.
   import { invoke } from "@tauri-apps/api/core";
   import { listen, TauriEvent } from "@tauri-apps/api/event";
@@ -188,7 +188,7 @@
 
 <nav aria-label={S.navLabel()}>
   <p class="app">{S.appName()}</p>
-  {#each sidebar(COMPLETE_AT_LAUNCH) as item (item)}
+  {#each sidebar(steps, COMPLETE_AT_LAUNCH) as item (item)}
     <a
       href="#{item}"
       data-page={item}
