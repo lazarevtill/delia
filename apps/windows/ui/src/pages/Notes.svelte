@@ -743,8 +743,11 @@
       flex-direction: column;
       align-items: stretch;
     }
+    /* The list scrolls in its own box, so the note it opens shows below it at once. */
     .list {
       width: auto;
+      max-height: 45vh;
+      overflow: auto;
     }
   }
   /* A list item: the subtle fill on hover and when selected, with the selection indicator at its start. */

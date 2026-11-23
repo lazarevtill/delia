@@ -11,14 +11,16 @@
     --radius-overlay: 8px;
     /* TextControlThemeMinHeight, CheckBoxHeight. */
     --control-height: 32px;
-    /* Error text: the recording red passes 4.5:1 on both modes' background and surface; coral does not on light. */
-    --delia-danger: var(--delia-recording);
     --text-on-accent: #1c1917;
     accent-color: var(--delia-coral);
   }
 
   :root[data-theme="dark"] {
     color-scheme: dark;
+    /* Error text: SystemFillColorCritical, 4.5:1 and more also on a card; coral is never text. */
+    --delia-danger: #ff99a4;
+    /* The focused text box's line: 3:1 and more against the field. */
+    --accent-strong: var(--delia-coral);
     --fill-layer: #3a3a3a4c;
     --fill-control: #ffffff0f;
     --fill-control-hover: #ffffff15;
@@ -39,6 +41,8 @@
 
   :root[data-theme="light"] {
     color-scheme: light;
+    --delia-danger: #c42b1c;
+    --accent-strong: color-mix(in srgb, var(--delia-coral) 60%, black);
     --fill-layer: #ffffff80;
     --fill-control: #ffffffb3;
     --fill-control-hover: #f9f9f980;
@@ -178,7 +182,7 @@
   }
   input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]):focus,
   textarea:focus {
-    border-bottom: 2px solid var(--delia-coral);
+    border-bottom: 2px solid var(--accent-strong);
     padding-bottom: 5px;
     background: var(--fill-input-active);
     outline: none;
