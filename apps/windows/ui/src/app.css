@@ -87,10 +87,10 @@
   ::selection {
     background: color-mix(in srgb, var(--delia-coral) 40%, transparent);
   }
+  /* The outline follows each control's own corners: the switch's stay round. */
   :focus-visible {
     outline: 2px solid var(--focus-outer);
     outline-offset: 1px;
-    border-radius: var(--radius-control);
   }
 
   /* A line that explains the control above it. */
