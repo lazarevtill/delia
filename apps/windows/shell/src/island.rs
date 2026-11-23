@@ -2021,6 +2021,12 @@ static LATEST: Mutex<RecorderStatus> = Mutex::new(RecorderStatus {
     sources: Vec::new(),
 });
 
+/// Whether the recorder's newest report has a recording, paused or not, never waiting for the recorder: the ready
+/// notification follows the pill's rule (R44).
+pub(crate) fn recording() -> bool {
+    LATEST.lock().unwrap().recording.is_some()
+}
+
 /// The card's content from a report and the newest live line: each source's name, with its state when it does not
 /// record, its level, and each warning in the note's words.
 fn card(status: &RecorderStatus, line: Option<String>) -> Card {

@@ -58,7 +58,10 @@ pub fn open(
             crate::detection::recorder(&status);
             crate::tray::recorder(&handle, status);
         }
-        NotesEvent::Ready(id) => crate::collections::became_ready(&handle, &id),
+        NotesEvent::Ready(id) => {
+            crate::toast::ready(&handle, &id);
+            crate::collections::became_ready(&handle, &id);
+        }
         NotesEvent::NeedsEngine => handle.state::<crate::setup::Setup>().prefer(),
     });
     let settings = load_settings(&data_dir);
