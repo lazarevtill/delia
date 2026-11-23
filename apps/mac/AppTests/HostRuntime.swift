@@ -36,14 +36,21 @@ import SwiftUI
     let player: NotePlayer
     let markLimits: MarkLimits
     private(set) lazy var marks = NoteMarks(store: recording.store, limits: markLimits, work: settingsWork)
+    let people: NotePeople
     let collections: NoteCollections
     let vocabulary: VocabularySettings
     let importer: Importer
     let engines: SummaryEngines
     let templates: NoteTemplates
     let summaries: SummaryRunner
+    /// Ask over the same stand-in model and `send` as the summaries.
+    let ask: AskRunner
     /// Settings › AI apps, held: it runs, opens, reveals and copies nothing, and finds no app.
     let aiApps: AiApps
+    /// The calendar over the stand-in source and notifications the test posts, on the real clock; a test starts it.
+    let calendar: CalendarWatch
+    let calendarNotices = FakeNotices()
+    var calendarSource: FakeCalendarSource { calendar.source as! FakeCalendarSource }
     /// The note page's summary file, which reads through the store unless a test holds `reader`; it opens no link and leaves
     /// the pasteboard alone, keeping what it was given for a test to read.
     private(set) lazy var noteSummary: NoteSummary = {
@@ -87,6 +94,7 @@ import SwiftUI
         markLimits = try json("config/marks.json")
         let work = SettingsWork(), collectionLimits: CollectionLimits = try json("config/collections.json")
         settingsWork = work
+        people = NotePeople(store: store, limits: try json("config/people.json"), work: work)
         collections = NoteCollections(store: CollectionsStore(dir: dir, limits: collectionLimits), limits: collectionLimits, work: work)
         collections.load()
         retention = try json("config/retention.json")
@@ -98,7 +106,8 @@ import SwiftUI
         recording = RecordingController(store: store, config: config, name: "test")
         timings = try json("config/mac-capture-checks.json")
         saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
-        webhook = WebhookController(keys: webhookKeys, settings: appSettings, config: try json("config/webhook.json"), store: store, saver: saver)
+        webhook = WebhookController(keys: webhookKeys, settings: appSettings, config: try json("config/webhook.json"), store: store, saver: saver,
+                                    people: people)
         let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
             settings: json("config/transcription-mac.json"), speech: data("config/speech.json"), manifestData: data("config/models-mac.json"),
             transfer: json("config/net.json"), storage: json("config/storage.json"), steps: steps.steps, recording: recording, setup: setup,
@@ -110,8 +119,10 @@ import SwiftUI
         vocabulary = VocabularySettings(dir: dir, limits: try json("config/vocabulary.json"), taken: { transcription.coordinator.vocabulary = $0 })
         liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
         library = NotesLibrary(store: store, load: { try await store.load($0) }, list: list.map { list in { try await list(store) } })
+        let peopleLimits = people.limits
         search = NoteSearch(library: library, limits: (try json("config/notes.json") as NotesConfig).search, read: { try store.read($0) },
-                            summary: { store.readSummary($0) })
+                            summary: { store.readSummary($0) },
+                            meeting: { if case .file(let file) = store.readMeeting($0, limits: peopleLimits) { file.attendees } else { [] } })
         importer = Importer(store: store, library: library, coordinator: transcription.coordinator, publish: { transcription.noteSaved($0) },
                             config: try json("config/import.json"))
         let summaryConfig: SummaryConfig = try json("config/summary.json"), summaryMac: SummaryMacConfig = try json("config/summary-mac.json")
@@ -122,11 +133,20 @@ import SwiftUI
         templates = NoteTemplates(store: TemplatesStore(dir: dir, limits: summaryConfig.customTemplates), limits: summaryConfig.customTemplates,
                                   prompt: summaryConfig.prompt, settings: appSettings, work: work)
         templates.load()
-        summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, config: summaryConfig, mac: summaryMac)
+        summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, people: people, config: summaryConfig, mac: summaryMac)
+        ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, config: try json("config/ask.json"),
+                        limits: people.limits)
         search.follow { [summaries] in summaries.saved }
+        search.followPeople { [people] in people.saved }
         let root = dir.root
         aiApps = AiApps(settings: appSettings, config: try json("config/mcp-mac.json"), work: work, launch: [], helperReads: { mcpServerOn(root: root) })
         aiApps.hold()
+        let calendarMac: CalendarMacConfig = try json("config/calendar-mac.json")
+        calendar = CalendarWatch(source: FakeCalendarSource(), config: try json("config/calendar.json"), mac: calendarMac,
+                                 notifications: calendarNotices.notifications, now: { nowMs() }, sleep: { try await Task.sleep(for: .milliseconds($0)) },
+                                 dayEnd: localDayEnd)
+        connectCalendar(calendar, recording: recording, library: library, people: people, failed: {})
+        ask.meetings = { [calendar] in calendar.events }
         let art = mascot.art, colours = mascot.colours, settings = appSettings
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
         self.microphones = microphones
@@ -134,7 +154,8 @@ import SwiftUI
                                   makeView: { AnyView(IslandView(island: $0, art: art, colours: colours,
                                                                  microphone: MicrophoneLine(list: microphones, settings: settings))) })
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                     island: island, collections: collections, summaries: summaries)
+                     island: island, collections: collections, summaries: summaries, people: people)
+        connectHeadsUp(island, calendar: calendar, recording: recording)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)
     }

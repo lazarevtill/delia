@@ -25,7 +25,7 @@ struct UICheckConfig: Decodable {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
                     settings: @escaping @MainActor (OpenSettingsAction) -> Void) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries ai-apps rename trash highlight summary search\n" }) {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries ai-apps rename trash highlight people summary ask ask-call search calendar heads-up brief\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
             catch {
@@ -66,6 +66,8 @@ struct UICheckConfig: Decodable {
     private(set) var descend: (AccessibilityNode) -> Bool = { _ in true }
     /// Every visible text that is not plain, with why.
     private var unplain: Set<String> = []
+    /// The requests a server got during the Ask steps, which hold every send: none, as Apple Intelligence answers.
+    private var askSends = 0
     private let clock = ContinuousClock()
     private var model: TranscriptModel { runtime.transcription.transcript }
     private var viewport: TranscriptViewport { runtime.viewport }
@@ -100,8 +102,13 @@ struct UICheckConfig: Decodable {
         try await island(String(count * 1000))
         try await edit(count: count)
         try await highlight(count: count)
+        try await people(count: count)
         try await summary(count: count)
+        try await ask(count: count)
         try await search()
+        try await calendar(count: count)
+        try await headsUp()
+        try await brief()
         try menu()
         if !unplain.isEmpty {
             UIRunCheckRules.writeDiagnostic(Data((unplain.sorted().joined(separator: "\n") + "\n").utf8), to: report.appending(path: "plain.txt"))
@@ -631,7 +638,7 @@ struct UICheckConfig: Decodable {
         // A meeting's prompt from a synthetic offer (detection R4, R8): open on its own, without the pointer, the panel named
         // after it, Record and Not now buttons. Neither is pressed; the offer goes, and the island rests with nothing running.
         let offered = S.detectionPrompt("Zoom")
-        island.showPrompt(MeetingOffer(app: "Zoom", id: 1))
+        island.showPrompt(.app(MeetingOffer(app: "Zoom", id: 1)))
         try await until("island-prompt") { island.visibilityChanged(true); return island.prompt?.app == "Zoom" }
         guard let prompt = islandPanel() else { throw UICheckFailure.step("island-prompt-panel") }
         try await sprung(prompt)
@@ -736,6 +743,39 @@ struct UICheckConfig: Decodable {
         try await until("unhighlight") { runtime.marks.starred(id) == [] && !UIRunCheckRules.shows(nodes(), S.notesHighlights()) }
     }
 
+    // MARK: People
+
+    /// The renamed note's People (people R3): the heading and Add person once its file is read; a name set into the field
+    /// through its own editor and committed through the editor's own Return shows as a capsule and is in `meeting.json`;
+    /// Remove's own press takes it away; a name one character too long is refused, saying so. No key or mouse event is sent.
+    private func people(count: Int) async throws {
+        let id = String((count - 1) * 1000), people = runtime.people, name = "Ana Ruiz", limits = people.limits
+        show()
+        await runtime.library.select(id)
+        guard let w = window() else { throw UICheckFailure.step("people-window") }
+        try await until("people-shown") {
+            let all = nodes()
+            return people.people(id) == [] && UIRunCheckRules.shows(all, S.peopleHeading()) && all.contains { $0.role == "AXTextField" && $0.label == S.peopleAdd() }
+        }
+        func submit(_ text: String) async throws {
+            try require(typeIntoField(w, label: S.peopleAdd(), text), "people-type")
+            guard let editor = w.firstResponder as? NSTextView, editor.isFieldEditor else { throw UICheckFailure.step("people-editor") }
+            await frame()
+            editor.insertNewline(nil) // the field's own Return, as the key gives it; no event is posted
+        }
+        try await submit(name)
+        try await until("people-added") { people.people(id) == [name] && nodes().contains { $0.label == S.peopleRemove(name) } }
+        try require(runtime.recording.store.readMeeting(id, limits: limits) == .file(MeetingFile(attendees: [name])), "people-stored")
+        try accessibilityTree(w).write(to: report.appending(path: "note-people-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "note-people.png"))
+        try require(pressAccessibilityElement(w, label: S.peopleRemove(name)), "people-remove")
+        try await until("people-removed") { people.people(id) == [] && !nodes().contains { $0.label == S.peopleRemove(name) } }
+        try require(runtime.recording.store.readMeeting(id, limits: limits) == .file(MeetingFile()), "people-removed-stored")
+        try await submit(String(repeating: "n", count: limits.maxNameChars + 1))
+        try await until("people-too-long") { UIRunCheckRules.shows(nodes(), S.peopleErrorTooLong(String(limits.maxNameChars))) && people.people(id) == [] }
+        w.makeFirstResponder(nil)
+    }
+
     // MARK: Summary
 
     /// Summary under My notes, against the stand-in model (summary R14 to R18, R21, R22): the renamed note, given a kept
@@ -803,6 +843,63 @@ struct UICheckConfig: Decodable {
         NSApp.appearance = nil
     }
 
+    // MARK: Ask
+
+    /// Ask about your calls on Home, then Ask about this call on the renamed note's page, against the stand-in model (ask R3,
+    /// R4, R6): with nothing typed, the line names Apple Intelligence and how many calls go; a question set into the field
+    /// through its own editor and Ask pressed through its own action shows the answer with the calls it was asked with and
+    /// Copy; the model got that question with exactly the calls the line named, and a server nothing. Every own text passes
+    /// the plain-words rule.
+    private func ask(count: Int) async throws {
+        guard let model = runtime.engines.model as? FakeTextModel else { throw UICheckFailure.step("ask-fake-model") }
+        let ask = runtime.ask
+        runtime.engines.send = { [self] _, _, _, _, _ in await MainActor.run { askSends += 1 }; return .failure(.network) }
+        func shows(_ texts: String...) -> Bool { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        /// The question typed into the field labelled `placeholder`, Ask pressed once the plan of that question is read, and
+        /// the answer shown: what the model got is that plan's text, and the image shows the field and the answer.
+        func asked(_ w: NSWindow, _ scope: AskScope, _ placeholder: String, _ name: String) async throws {
+            let question = "When do we ship?", before = model.requests.count
+            try require(typeIntoField(w, label: placeholder, question), name + "-type")
+            try await until(name + "-planned") { ask.plans[scope]?.user.hasPrefix(ask.config.labels.question + ": " + question) == true }
+            let plan = try planned(scope, name)
+            try require(pressAccessibilityElement(w, label: S.askButton()), name + "-press")
+            try await until(name + "-answered") { ask.answers[scope] != nil && shows(S.askCopy(), S.askFrom(plan.titles.joined(separator: ", "))) }
+            try require(model.requests.count == before + 1 && model.requests.last?.system == ask.config.system && model.requests.last?.user == plan.user,
+                        name + "-request")
+            try require(askSends == 0, name + "-sent-nothing")
+            w.makeFirstResponder(nil)
+            func fields(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
+            if let document = w.contentView.map(fields)?.first(where: { $0.placeholderString == placeholder })?.enclosingScrollView?.documentView {
+                document.scrollToVisible(NSRect(x: 0, y: document.isFlipped ? document.bounds.maxY - 1 : 0, width: 1, height: 1))
+            }
+            await frame(w)
+            try accessibilityTree(w).write(to: report.appending(path: name == "ask" ? "home-ask-tree.txt" : "note-ask-tree.txt"), atomically: true, encoding: .utf8)
+            try windowImage(w).write(to: report.appending(path: name == "ask" ? "home-ask.png" : "note-ask.png"))
+        }
+        /// The plan the page shows for `scope`: Apple Intelligence's, with calls to go.
+        func planned(_ scope: AskScope, _ name: String) throws -> AskPlan {
+            guard let plan = ask.plans[scope], plan.blocked == nil, plan.target == .onThisMac, !plan.ids.isEmpty else { throw UICheckFailure.step(name + "-plan") }
+            return plan
+        }
+        show()
+        runtime.library.selection = .page(.home)
+        guard let w = window() else { throw UICheckFailure.step("ask-window") }
+        try await until("ask") { ask.plans[.calls] != nil && shows(S.askHeading()) }
+        let plan = try planned(.calls, "ask")
+        try await until("ask-line") { shows(S.askStaysMac(String(plan.ids.count))) && (plan.left == 0 || shows(S.askLeftMac(String(plan.left)))) }
+        try await asked(w, .calls, S.askPlaceholder(), "ask")
+        // The renamed note's Ask about this call, opened through its own press.
+        let id = String((count - 1) * 1000)
+        await runtime.library.select(id)
+        try await until("ask-call-note") { shows(S.askCallHeading()) }
+        try require(pressAccessibilityElement(w, label: S.askCallHeading()), "ask-call-open")
+        try await until("ask-call") { runtime.library.askOpen == id && ask.plans[.call(id)] != nil && shows(S.askCallStaysMac()) }
+        _ = try planned(.call(id), "ask-call")
+        try await asked(w, .call(id), S.askCallPlaceholder(), "ask-call")
+        try require(pressAccessibilityElement(w, label: S.askCallHeading()), "ask-call-close")
+        try await until("ask-call-closed") { runtime.library.askOpen == nil && ask.answers[.call(id)] == nil }
+    }
+
     // MARK: Search
 
     /// A search set on Notes narrows the list and shows in the toolbar's field; closing the window lets the kept text go,
@@ -825,6 +922,201 @@ struct UICheckConfig: Decodable {
         if let w = window() { try windowImage(w).write(to: report.appending(path: "search.png")) }
         runtime.search.clear()
         try await until("search-clear") { runtime.search.matches == nil && UIRunCheckRules.shows(nodes(), other) }
+        // The person filter (search R2): the renamed note's person, in the list read as the filter opens and picked as the
+        // picker's selection sets it, with no menu opened, narrows the list to that note.
+        guard let id = runtime.library.rows.first(where: { $0.header.title == found })?.id else { throw UICheckFailure.step("search-person-note") }
+        try require(await runtime.people.add(id, "Ana Ruiz").value, "search-person-saved")
+        runtime.search.filterShown = true // as the filter opening does
+        try await until("search-people") { runtime.search.people == ["Ana Ruiz"] }
+        runtime.search.person = "Ana Ruiz"
+        try await until("search-person") {
+            let all = nodes()
+            return runtime.search.matches == [id] && UIRunCheckRules.shows(all, found) && !UIRunCheckRules.shows(all, other)
+                && all.contains { $0.label == S.notesSearchFilterMac() }
+        }
+        runtime.search.filterShown = false
+        runtime.search.clear()
+        try await until("search-person-clear") { runtime.search.matches == nil && UIRunCheckRules.shows(nodes(), other) }
+    }
+
+    // MARK: The calendar
+
+    /// Home's meetings and Settings › Calendar over the stand-in calendar (calendar R9 to R11), with no real event and no
+    /// sound: macOS's dialog, which the stand-in answers at once, then four meetings by the real clock: one under way with a
+    /// link and two people and one later today, which Home lists with Now and Video call on the first and each its Record,
+    /// held while the feed shows a recording, and one all-day and one of another person's, which it never shows. Record is
+    /// never pressed: this launch keeps the real recording controller. A note's People show the meeting's people once
+    /// `NotePeople.take` brings it, and its file holds the event. Settings shows the allowed line, then, refused, its one line
+    /// and Open System Settings, whose press reaches the link seam a check launch holds, which opens nothing.
+    private func calendar(count: Int) async throws {
+        step = "calendar"
+        guard let fake = runtime.calendar.source as? FakeCalendarSource else { throw UICheckFailure.step("calendar-fake") }
+        let now = nowMs(), dayEnd = localDayEnd(now), later = now + min(3_600_000, (dayEnd - now) / 2)
+        let me = RawAttendee(name: "Me", address: "mailto:me@example.com", isUser: true, isRoom: false, declined: false)
+        func person(_ name: String) -> RawAttendee {
+            RawAttendee(name: name, address: "mailto:\(name.lowercased().replacingOccurrences(of: " ", with: "."))@example.com", isUser: false, isRoom: false, declined: false)
+        }
+        func meeting(_ id: String, _ title: String, _ start: Int64, _ end: Int64, url: String? = nil, allDay: Bool = false,
+                     organizer: RawAttendee? = nil, attendees: [RawAttendee] = []) -> RawEvent {
+            RawEvent(identifier: id, title: title, startMs: start, endMs: end, allDay: allDay, cancelled: false, url: url, location: nil, notes: nil,
+                     organizer: organizer, attendees: attendees)
+        }
+        let (sync, plan) = ("Synthetic sync", "Synthetic planning")
+        fake.set(events: [meeting("sync", sync, now - 600_000, now + 1_200_000, url: "https://meet.google.com/abc-defg-hij",
+                                  attendees: [me, person("Marta Gil"), person("Leo Park")]),
+                          meeting("plan", plan, later, later + 60_000),
+                          meeting("holiday", "Synthetic holiday", now - 3_600_000, now + 3_600_000, allDay: true),
+                          meeting("theirs", "Synthetic one to one", now - 600_000, now + 1_200_000, organizer: person("Ana Ruiz"),
+                                  attendees: [person("Ana Ruiz"), person("Bob Lee")])])
+        await runtime.calendar.askNow() // macOS's dialog, which the stand-in answers at once
+        show()
+        runtime.library.selection = .page(.home)
+        guard let w = window() else { throw UICheckFailure.step("calendar-window") }
+        func texts() -> [String] { nodes().map { $0.label.isEmpty ? $0.value : $0.label } }
+        func enabled(_ label: String) -> Bool? {
+            var found: Bool?
+            _ = accessibilityNodes(w, stop: { node, object in
+                guard node.role == "AXButton", node.label == label else { return false }
+                found = object.value(forKey: "accessibilityEnabled") as? Bool; return true
+            })
+            return found
+        }
+        try await until("calendar-home") {
+            let shown = texts()
+            return [S.calendarMeetings(), sync, plan, "Marta Gil, Leo Park"].allSatisfy(shown.contains)
+                && shown.filter { $0 == S.calendarMeetingNow() }.count == 1 && shown.filter { $0 == S.calendarMeetingCall() }.count == 1
+        }
+        try require(!texts().contains("Synthetic holiday") && !texts().contains("Synthetic one to one"), "calendar-left-out")
+        try require(texts().firstIndex(of: sync)! < texts().firstIndex(of: plan)!, "calendar-order")
+        let records = [S.calendarMeetingRecord(sync), S.calendarMeetingRecord(plan)]
+        try await until("calendar-record") { records.allSatisfy { enabled($0) == true } }
+        // A recording as the feed shows it, with no capture: each Record is held.
+        guard var live = runtime.library.rows.first?.header else { throw UICheckFailure.step("calendar-live-note") }
+        live.status = .recording
+        runtime.feed.noteChanged(StoredNote(header: live), starts: true)
+        try await until("calendar-record-held") { records.allSatisfy { enabled($0) == false } }
+        runtime.feed.ended()
+        try await until("calendar-record-free") { records.allSatisfy { enabled($0) == true } }
+        try accessibilityTree(w).write(to: report.appending(path: "home-meetings-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "home-meetings.png"))
+        // The meeting a recording took, brought to a note of the check folder: its People show the meeting's people.
+        let id = String(count * 1000), taken = try runtime.calendar.events.first { $0.title == sync } ?? { throw UICheckFailure.step("calendar-event") }()
+        await runtime.people.take(id, event: taken).value
+        guard case .file(let file) = runtime.recording.store.readMeeting(id, limits: runtime.people.limits),
+              file.attendees == ["Marta Gil", "Leo Park"], file.event == MeetingEvent(id: taken.id, startMs: taken.startMs, endMs: taken.endMs) else {
+            throw UICheckFailure.step("calendar-meeting-file")
+        }
+        await runtime.library.select(id)
+        try await until("calendar-people") { let shown = texts(); return shown.contains("Marta Gil") && shown.contains("Leo Park") }
+        // Settings › Calendar: allowed, then refused while Delia stays as it is, with its one button.
+        runtime.library.selection = .page(.home)
+        try require(pressAccessibilityElement(w, label: S.pageSettings()), "calendar-settings-press")
+        let settings = try await settingsOpened()
+        func shows(_ text: String) -> Bool { UIRunCheckRules.shows(read(accessibilityNodes(settings)), text) }
+        try await until("calendar-settings") { shows(S.calendarHeading()) && shows(S.calendarAllowedMac()) }
+        fake.set(permission: .refused); fake.change()
+        try await until("calendar-refused") {
+            shows(S.calendarRefusedMac()) && !shows(S.calendarAllowedMac()) && !runtime.calendar.allowed && runtime.calendar.events.isEmpty
+        }
+        let buttons = read(accessibilityNodes(settings)).filter { $0.role == "AXButton" && $0.label == S.captureOpenSettings() }
+        try require(buttons.count == 1 && !runtime.calendar.armed, "calendar-refused-button")
+        var opened: [URL] = []
+        runtime.noteSummary.openLink = { opened.append($0) }
+        defer { runtime.noteSummary.openLink = { _ in } }
+        try require(pressAccessibilityElement(settings, label: S.captureOpenSettings()), "calendar-open-settings")
+        try await until("calendar-open-settings-seam") { opened.map(\.absoluteString) == [runtime.calendar.mac.settingsUrl] }
+        try require(runtime.noteSummary.holdsOutside, "calendar-opens-nothing")
+        try accessibilityTree(settings).write(to: report.appending(path: "settings-calendar-tree.txt"), atomically: true, encoding: .utf8)
+        // Settings opens scrolled to Troubleshooting, whose step failed earlier, so the image is the section itself, as Settings
+        // draws it, in a window of its own, off screen.
+        let section = NSWindow(contentRect: NSRect(x: -4000, y: 0, width: 480, height: 160), styleMask: [.titled], backing: .buffered, defer: false)
+        section.isReleasedWhenClosed = false
+        section.contentView = NSHostingView(rootView: Form { CalendarSection(runtime: runtime) }.formStyle(.grouped).frame(width: 480))
+        section.orderFrontRegardless()
+        await frame(section); await frame(section)
+        try windowImage(section).write(to: report.appending(path: "settings-calendar.png"))
+        section.close()
+        settings.performClose(nil)
+        try await until("calendar-settings-close") { settingsWindow() == nil }
+        try await until("calendar-home-none") { !UIRunCheckRules.shows(nodes(), S.calendarMeetings()) }
+    }
+
+    // MARK: The heads-up
+
+    /// The island's heads-up over the stand-in calendar (calendar R12), with no real event and no sound: the calendar allowed
+    /// again through Settings' ask, which the stand-in answers at once, with a meeting starting `headsUpMinutes` from now less a second and one under way with a person, which the brief
+    /// reads; the island shows “Starting soon” with the title, Record and Not now, named after it and announced once. Not now,
+    /// through its own action, hides it, and it does not come back at the next read. Record is never pressed.
+    private func headsUp() async throws {
+        step = "heads-up"
+        guard let fake = runtime.calendar.source as? FakeCalendarSource else { throw UICheckFailure.step("heads-up-fake") }
+        let island = runtime.island, title = "Synthetic standup", offered = S.calendarHeadsUp(title)
+        let now = nowMs(), soon = now + Int64(runtime.calendar.config.headsUpMinutes) * 60_000 - 1000
+        let me = RawAttendee(name: "Me", address: "mailto:me@example.com", isUser: true, isRoom: false, declined: false)
+        let noor = RawAttendee(name: "Noor Haddad", address: "mailto:noor.haddad@example.com", isUser: false, isRoom: false, declined: false)
+        let announce = island.announce
+        var announced: [String] = []
+        island.announce = { announced.append($0); announce($0) }
+        defer { island.announce = announce }
+        fake.set(events: [RawEvent(identifier: "standup", title: title, startMs: soon, endMs: soon + 900_000, allDay: false, cancelled: false, url: nil,
+                                   location: nil, notes: nil, organizer: nil, attendees: []),
+                          RawEvent(identifier: "review", title: "Synthetic review", startMs: now - 300_000, endMs: now + 1_500_000, allDay: false,
+                                   cancelled: false, url: nil, location: nil, notes: "Pricing page", organizer: nil, attendees: [me, noor])])
+        // Refused at the calendar step, the watch follows only Delia becoming active; macOS's status taken back to not asked, the
+        // dialog Settings asks for answers at once, as the stand-in does.
+        fake.set(permission: .notAsked)
+        await runtime.calendar.askNow()
+        try await until("heads-up-offered") { island.visibilityChanged(true); return island.prompt?.text == offered }
+        guard let panel = islandPanel() else { throw UICheckFailure.step("heads-up-panel") }
+        try await sprung(panel)
+        try await until("heads-up-texts") {
+            let all = read(accessibilityNodes(panel))
+            return all.contains { $0.identifier == "external.heads-up" && ($0.value == offered || $0.label == offered) }
+                && [S.recordStart(), S.detectionDismiss()].allSatisfy { label in all.contains { $0.role == "AXButton" && $0.label == label } }
+        }
+        try require(panel.title == offered && island.form == .openPrompt && announced == [offered], "heads-up-named")
+        try accessibilityTree(panel).write(to: report.appending(path: "island-heads-up-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(panel).write(to: report.appending(path: "island-heads-up.png"))
+        try require(pressAccessibilityElement(panel, label: S.detectionDismiss()), "heads-up-not-now")
+        try await until("heads-up-gone") { island.prompt == nil && runtime.calendar.headsUp == nil }
+        let listed = runtime.calendar.listedMs
+        fake.change()
+        try await until("heads-up-read") { runtime.calendar.listedMs > listed }
+        try require(island.prompt == nil && runtime.calendar.headsUp == nil && announced == [offered], "heads-up-not-again")
+    }
+
+    // MARK: The brief
+
+    /// The brief on Home's meeting under way (ask R5), against the stand-in model: the check folder's oldest ready call gets a
+    /// person the meeting has; Brief, through its own action, opens the row under the meeting, whose line names one earlier call
+    /// and Apple Intelligence; Send, through its own action, shows the answer with Copy; the model's one request holds the
+    /// meeting's title and person and that call, and the held send saw nothing. Close, through its own action, lets it go.
+    private func brief() async throws {
+        step = "brief"
+        guard let model = runtime.engines.model as? FakeTextModel else { throw UICheckFailure.step("brief-fake-model") }
+        let ask = runtime.ask, review = "Synthetic review", person = "Noor Haddad", call = "1" // “Synthetic warnings”, ready
+        guard let meeting = runtime.calendar.events.first(where: { $0.title == review }) else { throw UICheckFailure.step("brief-meeting") }
+        let scope = AskScope.brief(meeting.id)
+        try require(await runtime.people.add(call, person).value, "brief-person")
+        show()
+        runtime.library.selection = .page(.home)
+        guard let w = window() else { throw UICheckFailure.step("brief-window") }
+        func shows(_ texts: String...) -> Bool { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        try await until("brief-button") { nodes().contains { $0.role == "AXButton" && $0.label == S.briefLabel(review) } }
+        try require(pressAccessibilityElement(w, label: S.briefLabel(review)), "brief-open")
+        try await until("brief-line") { ask.plans[scope]?.ids == [call] && shows(S.briefStaysMac("1"), S.briefSend(), S.briefClose()) }
+        guard let plan = ask.plans[scope], plan.target == .onThisMac else { throw UICheckFailure.step("brief-plan") }
+        let before = model.requests.count
+        try require(pressAccessibilityElement(w, label: S.briefSend()), "brief-send")
+        try await until("brief-answered") { ask.answers[scope] != nil && shows(S.askCopy()) }
+        let request = model.requests.last?.user ?? ""
+        try require(model.requests.count == before + 1 && request == plan.user && request.contains(review) && request.contains(person)
+                    && request.contains("Synthetic warnings") && askSends == 0, "brief-request")
+        await frame(w)
+        try accessibilityTree(w).write(to: report.appending(path: "home-brief-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "home-brief.png"))
+        try require(pressAccessibilityElement(w, label: S.briefClose()), "brief-close")
+        try await until("brief-closed") { ask.answers[scope] == nil && ask.plans[scope] == nil && !shows(S.briefSend()) }
     }
 
     // MARK: The app's menu

@@ -96,7 +96,29 @@ func readNoteHeader(_ folder: URL, limit: Int) throws -> NoteHeader {
 
 /// Search R1, mcp R7: the saved summary's text in `folder`; nil for none, and for a file this version cannot read or a newer
 /// one wrote, which it leaves as it is: only `NoteStore.summary` sets a file aside.
-func readSummaryText(_ folder: URL) -> String? {
-    guard let data = try? Data(contentsOf: folder.appending(path: "summary.json")) else { return nil }
-    return SummaryFile.parse(data)?.summary?.text
+func readSummaryText(_ folder: URL) -> String? { if case .text(let text) = readSummaryState(folder) { text } else { nil } }
+
+/// What a read that changes nothing found of a note's summary file (ask R2): no summary, a missing file or one with none,
+/// its text, or a file it cannot read now, broken or written by a newer version, which it leaves as it is.
+public enum SummaryState: Sendable, Equatable { case none, text(String), unreadable }
+
+/// Ask R2: the summary file in `folder`, read without setting anything aside.
+func readSummaryState(_ folder: URL) -> SummaryState {
+    let data: Data
+    do { data = try Data(contentsOf: folder.appending(path: "summary.json")) } catch CocoaError.fileReadNoSuchFile { return .none } catch { return .unreadable }
+    guard let file = SummaryFile.parse(data) else { return .unreadable }
+    return file.summary.map { .text($0.text) } ?? .none
+}
+
+/// What a read that changes nothing found of a note's meeting file (people R2): none, the file, or one it cannot read now,
+/// broken or written by a newer version, which it leaves as it is.
+public enum MeetingState: Sendable, Equatable { case none, file(MeetingFile), unreadable }
+
+/// People R2, search R2: the meeting file in `folder`, read as strictly as `NoteStore.meeting` reads it, without setting
+/// anything aside: only `NoteStore.meeting` does.
+func readMeeting(_ folder: URL, limits: MeetingLimits) -> MeetingState {
+    let data: Data
+    do { data = try Data(contentsOf: folder.appending(path: "meeting.json")) } catch CocoaError.fileReadNoSuchFile { return .none } catch { return .unreadable }
+    guard (try? JSONGuard.check(data)) != nil else { return .unreadable }
+    return MeetingFile.parse(data, limits: limits).map { .file($0) } ?? .unreadable
 }

@@ -1,6 +1,9 @@
 import AppKit
 import DeliaCore
+import DeliaStore
 import Foundation
+import SwiftUI
+import Synchronization
 import Testing
 
 // spec: setup R13 R14: the sidebar is Home and Notes only, a note shows under Notes, and the run check names the welcome
@@ -90,4 +93,310 @@ private func steps(_ states: [String: StepState]) -> [(String, StepState)] {
     let panel = NSPanel(contentRect: .init(x: 0, y: 0, width: 100, height: 30), styleMask: [.titled], backing: .buffered, defer: false)
     panel.orderFront(nil); defer { panel.close() }
     #expect(!windowKeepsDock([main, panel], closing: main))
+}
+
+// spec: ask R3: Home shows Ask only once the library holds a ready call: a draft, a recording and a note being written are none
+@MainActor @Test(.timeLimit(.minutes(1))) func askShowsOnlyOnceACallIsReady() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), library = runtime.library, store = runtime.recording.store
+    #expect(library.callIDs.isEmpty)
+    library.noteChanged(try await store.create(startMs: 1, title: "Draft", startLocal: "2026-11-18 09:00", status: .ready))
+    var call = try await store.create(startMs: 2, title: "Call", startLocal: "2026-11-18 10:00", status: .recording)
+    library.noteChanged(call)
+    #expect(library.callIDs.isEmpty)
+    call.header.status = .processing; call.header.recorded = [.microphone]; call.header.endMs = 60002
+    call = try await store.save(call); library.noteChanged(call)
+    #expect(library.callIDs.isEmpty)
+    call.header.status = .ready
+    library.noteChanged(try await store.save(call))
+    #expect(library.callIDs == ["2"])
+}
+
+
+/// The main window on Home, off screen, once Recent notes shows; Get started was clicked.
+@MainActor private func homeWindow(_ runtime: AppRuntime) async throws -> NSWindow {
+    runtime.appSettings.keep { $0.welcomed = true }
+    runtime.library.selection = .page(.home)
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let window = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: runtime, library: runtime.library)))
+    window.setContentSize(NSSize(width: 1100, height: 1400))
+    window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless() // off screen; no input
+    NSApp.finishLaunching(); askOwnAccessibility()
+    try await waitUntil { UIRunCheckRules.shows(accessibilityNodes(window), S.homeRecent()) }
+    return window
+}
+/// Whether the button labelled `label` can be pressed; nil when there is none.
+@MainActor private func enabled(_ window: NSWindow, _ label: String) -> Bool? {
+    var found: Bool?
+    _ = accessibilityNodes(window, stop: { node, object in
+        guard node.role == "AXButton", node.label == label else { return false }
+        found = object.value(forKey: "accessibilityEnabled") as? Bool; return true
+    })
+    return found
+}
+/// Holds the devices' start at `hold()` until `release()`, with a continuation, never a thread.
+final class StartHold: Sendable {
+    private let state = Mutex<(entered: Bool, released: Bool, waiter: CheckedContinuation<Void, Never>?)>((false, false, nil))
+    var entered: Bool { state.withLock { $0.entered } }
+    func hold() async {
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            let go = state.withLock { s -> Bool in s.entered = true; if s.released { return true }; s.waiter = waiter; return false }
+            if go { waiter.resume() }
+        }
+    }
+    func release() { state.withLock { s -> CheckedContinuation<Void, Never>? in s.released = true; defer { s.waiter = nil }; return s.waiter }?.resume() }
+}
+/// A meeting under way with a link and two people, one later today, one that ended and one tomorrow, by the real clock.
+private func todaysMeetings() -> [RawEvent] {
+    let now = nowMs(), end = localDayEnd(now), later = now + (end - now) / 2
+    return [calendarMeeting("ended", "Standup done", start: now - 2 * calendarHour, end: now - calendarHour),
+            calendarMeeting("sync", "Weekly sync", start: now - 10 * calendarMinute, end: now + 20 * calendarMinute, link: true, people: ["Ana Ruiz", "Bob Lee"]),
+            calendarMeeting("plan", "Planning", start: later, end: later + calendarMinute),
+            calendarMeeting("tomorrow", "Tomorrow's call", start: end + calendarHour, end: end + 2 * calendarHour)]
+}
+
+/// Home's meetings in windows of the test process, one window at a time (calendar R11).
+@MainActor @Suite(.serialized) struct MeetingsViewTests {
+    // spec: calendar R11: the day's meetings that have not ended, by start, each with its time, Now once started, Video call
+    // with a link, its people and Record named with its title, which records that meeting
+    @Test(.timeLimit(.minutes(1))) func homeListsTodaysMeetingsThatHaveNotEnded() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false)
+        try await allowCalendar(runtime, todaysMeetings())
+        var recorded: [String] = []
+        runtime.calendar.recordMeeting = { recorded.append($0) } // nothing records in the test process
+        let window = try await homeWindow(runtime); defer { window.close() }
+        try await waitUntil { UIRunCheckRules.shows(accessibilityNodes(window), S.calendarMeetings()) }
+        let all = accessibilityNodes(window), texts = all.map { $0.label.isEmpty ? $0.value : $0.label }
+        #expect(UIRunCheckRules.shows(all, "Weekly sync") && UIRunCheckRules.shows(all, "Planning") && UIRunCheckRules.shows(all, "Ana Ruiz, Bob Lee"))
+        #expect(!UIRunCheckRules.shows(all, "Standup done") && !UIRunCheckRules.shows(all, "Tomorrow's call"))
+        #expect(texts.filter { $0 == S.calendarMeetingNow() }.count == 1 && texts.filter { $0 == S.calendarMeetingCall() }.count == 1)
+        #expect(texts.firstIndex(of: "Weekly sync")! < texts.firstIndex(of: "Planning")!, "by start")
+        #expect(enabled(window, S.calendarMeetingRecord("Weekly sync")) == true && enabled(window, S.calendarMeetingRecord("Planning")) == true)
+        #expect(pressAccessibilityElement(window, label: S.calendarMeetingRecord("Planning")))
+        try await waitUntil { recorded.count == 1 }
+        #expect(recorded.first?.hasPrefix("plan:") == true)
+    }
+
+    // spec: ask R5 calendar R11: each meeting's Brief, named with its title, opens its row under it, one row at a time: the line
+    // names the earlier calls with its people, or that there are none; Send shows the answer with Copy; Brief again and Close
+    // close it, and what it held goes
+    @Test(.timeLimit(.minutes(1))) func briefOpensItsRowUnderItsMeetingOneAtATime() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, ask = runtime.ask
+        var note = try await store.create(startMs: 1000, title: "Budget call", startLocal: "2026-11-18 09:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 61_000; note.body.myNotes = "Lisbon first"
+        runtime.library.noteChanged(try await store.save(note))
+        _ = try await store.changePeople(note.header.id, limits: runtime.people.limits) { _ in MeetingFile(attendees: ["Ana Ruiz"]) }
+        try await allowCalendar(runtime, todaysMeetings())
+        let sync = try #require(runtime.calendar.events.first { $0.title == "Weekly sync" }).id
+        let plan = try #require(runtime.calendar.events.first { $0.title == "Planning" }).id
+        runtime.ui.windowOpen = true // the plan is read only while the window is open
+        let window = try await homeWindow(runtime); defer { window.close() }
+        /// Waits until `condition` holds, the window's tree walked every 50 ms, so the walks leave the main actor to the tests
+        /// beside this one; at most 10 s.
+        func until(line: Int = #line, _ condition: () -> Bool) async throws {
+            let limit = ContinuousClock.now + .seconds(10)
+            while !condition() {
+                guard ContinuousClock.now < limit else { throw WaitTimedOut(line: line) }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+        }
+        #expect(pressAccessibilityElement(window, label: S.briefLabel("Weekly sync")))
+        try await until { UIRunCheckRules.shows(accessibilityNodes(window), S.briefStaysMac("1")) && enabled(window, S.briefSend()) == true }
+        #expect(ask.plans[.brief(sync)]?.ids == [note.header.id])
+        #expect(pressAccessibilityElement(window, label: S.briefLabel("Planning")))
+        try await until { UIRunCheckRules.shows(accessibilityNodes(window), S.briefNone()) && ask.plans[.brief(sync)] == nil }
+        #expect(!UIRunCheckRules.shows(accessibilityNodes(window), S.briefStaysMac("1")), "one row at a time")
+        #expect(pressAccessibilityElement(window, label: S.briefLabel("Planning")))
+        try await until { !UIRunCheckRules.shows(accessibilityNodes(window), S.briefNone()) && ask.plans[.brief(plan)] == nil }
+        #expect(pressAccessibilityElement(window, label: S.briefLabel("Weekly sync")))
+        try await until { enabled(window, S.briefSend()) == true }
+        #expect(pressAccessibilityElement(window, label: S.briefSend()))
+        try await until { ask.answers[.brief(sync)] != nil && UIRunCheckRules.shows(accessibilityNodes(window), S.askCopy()) }
+        #expect(pressAccessibilityElement(window, label: S.briefClose()))
+        try await until { ask.answers[.brief(sync)] == nil && ask.plans[.brief(sync)] == nil && enabled(window, S.briefSend()) == nil }
+    }
+
+    // spec: ask R5: once Send was clicked the brief keeps the plan it named, also when a call with the meeting's people becomes
+    // ready meanwhile; after Cancel the plan is read again. A problem shows in the row's own words, and a row opened again starts
+    // with no old card
+    @Test(.timeLimit(.minutes(1))) func aBriefKeepsItsPlanWhileSendingAndStartsCleanAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model)
+        let store = runtime.recording.store, ask = runtime.ask
+        func call(_ title: String, at startMs: Int64, _ person: String) async throws -> String {
+            var note = try await store.create(startMs: startMs, title: title, startLocal: "2026-11-18 09:00", status: .ready)
+            note.header.recorded = [.microphone]; note.header.endMs = startMs + 60_000; note.body.myNotes = "Lisbon first"
+            runtime.library.noteChanged(try await store.save(note))
+            _ = try await store.changePeople(note.header.id, limits: runtime.people.limits) { _ in MeetingFile(attendees: [person]) }
+            return note.header.id
+        }
+        let first = try await call("Budget call", at: 1000, "Ana Ruiz")
+        try await allowCalendar(runtime, todaysMeetings())
+        let brief = AskScope.brief(try #require(runtime.calendar.events.first { $0.title == "Weekly sync" }).id)
+        runtime.ui.windowOpen = true // the plan is read only while the window is open
+        let window = try await homeWindow(runtime); defer { window.close() }
+        /// Waits until `condition` holds, the window's tree walked every 50 ms, so the walks leave the main actor to the tests
+        /// beside this one; at most 10 s.
+        func until(line: Int = #line, _ condition: () -> Bool) async throws {
+            let limit = ContinuousClock.now + .seconds(10)
+            while !condition() {
+                guard ContinuousClock.now < limit else { throw WaitTimedOut(line: line) }
+                _ = accessibilityNodes(window)
+                try await Task.sleep(for: .milliseconds(50))
+            }
+        }
+        #expect(pressAccessibilityElement(window, label: S.briefLabel("Weekly sync")))
+        try await until { ask.plans[brief]?.ids == [first] && enabled(window, S.briefSend()) == true }
+        model.hold()
+        #expect(pressAccessibilityElement(window, label: S.briefSend()))
+        try await until { ask.asking == brief && model.requests.count == 1 }
+        let second = try await call("Retro", at: 2000, "Bob Lee")
+        // Home's Ask reads its plan for the same change: once it names both calls, the brief's row has seen it too.
+        try await until { ask.plans[.calls]?.ids == [second, first] }
+        #expect(ask.plans[brief]?.ids == [first], "the plan Send named stays while it writes")
+        #expect(pressAccessibilityElement(window, label: S.summaryCancel()))
+        try await until { ask.asking == nil && ask.plans[brief]?.ids == [second, first] }
+        model.release()
+        // A problem in the row's own words; Close and Brief again: no old card.
+        ask.problems[brief] = .changed
+        try await until { UIRunCheckRules.shows(accessibilityNodes(window), S.briefErrorChangedMac()) }
+        #expect(pressAccessibilityElement(window, label: S.briefClose()))
+        try await until { ask.plans[brief] == nil && enabled(window, S.briefSend()) == nil }
+        #expect(ask.problems[brief] == nil)
+        #expect(pressAccessibilityElement(window, label: S.briefLabel("Weekly sync")))
+        try await until { ask.plans[brief] != nil }
+        #expect(!UIRunCheckRules.shows(accessibilityNodes(window), S.briefErrorChangedMac()))
+    }
+
+    // spec: calendar R11 R12: Record is held while a recording starts, the start held and the feed empty, and while one runs, as
+    // the feed shows it
+    @Test(.timeLimit(.minutes(1))) func recordIsHeldWhileARecordingRunsOrStarts() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), label = S.calendarMeetingRecord("Weekly sync"), hold = StartHold()
+        try await allowCalendar(runtime, todaysMeetings())
+        let window = try await homeWindow(runtime); defer { window.close() }
+        try await waitUntil { enabled(window, label) == true }
+        // Starting: the devices' start held, and the feed kept empty, so the controller's state alone holds Record.
+        soundingRecording(runtime)
+        runtime.recording.noteChanged = { _ in }
+        runtime.recording.startSession = { session in let opened = await session.start(); await hold.hold(); return opened }
+        runtime.recording.record()
+        try await waitUntil { hold.entered }
+        #expect(runtime.recording.state == .starting && runtime.feed.summary == nil)
+        #expect(runtime.calendar.busy(), "a heads-up due now is spent (calendar R12)")
+        try await waitUntil { enabled(window, label) == false }
+        hold.release()
+        try await waitUntil { runtime.recording.state == .recording }
+        runtime.recording.stop()
+        try await waitUntil { runtime.recording.state == .idle && enabled(window, label) == true }
+        // Running, as the feed shows a recording, with no capture.
+        let live = try await runtime.recording.store.create(startMs: nowMs(), title: "Live", startLocal: "2026-11-20 09:00", status: .recording)
+        runtime.feed.noteChanged(live, starts: true)
+        try await waitUntil { enabled(window, label) == false }
+        runtime.feed.ended()
+        try await waitUntil { enabled(window, label) == true }
+    }
+
+    // spec: calendar R9: macOS's dialog waits for a sheet on the window: one open when Home could ask holds it, and closing
+    // the sheet lets it come, once
+    @Test(.timeLimit(.minutes(1))) func aSheetOnTheWindowHoldsTheCalendarDialogUntilItCloses() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        try saveSetupState(dir, ["os-version", "disk-space", "mic-test", "system-audio-test", "model-parakeet", "load-parakeet", "model-diarizer",
+                                 "load-diarizer"].map { ($0, StepState.done) })
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), source = runtime.calendarSource
+        #expect(runtime.setup.isComplete)
+        await runtime.permissions.firstLaunch() // the test process asks nothing: both are answered as not checked
+        runtime.calendar.start()
+        runtime.ui.sheets = 1
+        let window = try await homeWindow(runtime); defer { window.close() }
+        let looks = source.looks
+        runtime.ui.windowOnScreen = true // every other condition holds now
+        try await waitUntil { source.looks > looks } // Home looked at whether to ask
+        #expect(source.asks == 0, "a sheet is open")
+        runtime.ui.sheets = 0
+        try await waitUntil { source.asks == 1 }
+        try await waitUntil { runtime.calendar.allowed }
+        runtime.ui.sheets = 1; runtime.ui.sheets = 0
+        #expect(source.asks == 1)
+    }
+
+    // spec: calendar R9: macOS's dialog waits for Settings › AI apps' program chooser, a window of its own, for its whole
+    // life, and comes once it closes
+    @Test(.timeLimit(.minutes(1))) func theProgramChooserHoldsTheCalendarDialogUntilItCloses() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        try saveSetupState(dir, ["os-version", "disk-space", "mic-test", "system-audio-test", "model-parakeet", "load-parakeet", "model-diarizer",
+                                 "load-diarizer"].map { ($0, StepState.done) })
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), source = runtime.calendarSource, hold = StartHold()
+        await runtime.permissions.firstLaunch()
+        runtime.calendar.start()
+        runtime.aiApps.choose = { _ in await hold.hold(); return nil } // the chooser stays open until released
+        let choosing = runtime.aiApps.chooseProgram("claude-code")
+        try await waitUntil { hold.entered }
+        let window = try await homeWindow(runtime); defer { window.close() }
+        let looks = source.looks
+        runtime.ui.windowOnScreen = true
+        try await waitUntil { source.looks > looks }
+        #expect(source.asks == 0, "the chooser is open")
+        hold.release()
+        await choosing.value
+        try await waitUntil { source.asks == 1 }
+    }
+
+    // spec: calendar R9: an ask queued on Home that runs once the window shows Notes asks nothing; back on Home, it comes
+    @Test(.timeLimit(.minutes(1))) func anAskQueuedOnHomeAsksNothingOnceTheWindowLeftHome() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        try saveSetupState(dir, ["os-version", "disk-space", "mic-test", "system-audio-test", "model-parakeet", "load-parakeet", "model-diarizer",
+                                 "load-diarizer"].map { ($0, StepState.done) })
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), source = runtime.calendarSource
+        await runtime.permissions.firstLaunch()
+        runtime.calendar.start()
+        let window = try await homeWindow(runtime); defer { window.close() }
+        // In one turn: every condition holds, the ask is queued as Home queues it, and the window goes to Notes before it runs.
+        runtime.ui.windowOnScreen = true
+        let queued = Task { await runtime.calendar.askIfDue { calendarAskDue(runtime) } }
+        runtime.library.selection = .page(.notes)
+        await queued.value
+        #expect(source.asks == 0, "Notes shows")
+        runtime.library.selection = .page(.home)
+        try await waitUntil { source.asks == 1 }
+    }
+
+    // spec: calendar R11: with the calendar refused, Home has no meetings and no card about it
+    @Test(.timeLimit(.minutes(1))) func withTheCalendarRefusedHomeShowsNoMeetingsAndNoCard() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false)
+        runtime.calendarSource.set(permission: .refused); runtime.calendarSource.set(events: todaysMeetings())
+        runtime.calendar.start()
+        let window = try await homeWindow(runtime); defer { window.close() }
+        let all = accessibilityNodes(window)
+        #expect(!UIRunCheckRules.shows(all, S.calendarMeetings()) && !UIRunCheckRules.shows(all, S.calendarMeetingsNone()))
+        #expect(!UIRunCheckRules.shows(all, "Weekly sync") && !all.contains { $0.label == S.captureOpenSettings() })
+        #expect(runtime.calendarSource.reads.isEmpty && runtime.calendarSource.asks == 0)
+    }
+
+    // spec: calendar R11: the list changes by itself when a meeting ends or starts, by the watch's one timer, and at midnight,
+    // by the day's own notification
+    @Test(.timeLimit(.minutes(1))) func theListChangesWhenAMeetingStartsOrEndsAndAtMidnight() async throws {
+        let now = calendarDay + 9 * calendarHour, tomorrow = calendarDay + 86_400_000
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Under way", start: now - 30 * calendarMinute, end: now + 30 * calendarMinute),
+                                           calendarMeeting("b", "Later", start: now + calendarHour, end: now + 2 * calendarHour),
+                                           calendarMeeting("c", "Tomorrow", start: tomorrow + 10 * calendarHour, end: tomorrow + 11 * calendarHour)])
+        rig.watch.windowOnScreen = true
+        try await rig.start()
+        #expect(rig.watch.today.map(\.title) == ["Under way", "Later"] && rig.watch.wakeAt == now + 30 * calendarMinute)
+        try await rig.fire() // "Under way" ends
+        #expect(rig.watch.today.map(\.title) == ["Later"] && rig.watch.wakeAt == now + 58 * calendarMinute && rig.watch.listedMs < now + calendarHour)
+        try await rig.fire() // "Later"'s heads-up (R12)
+        #expect(rig.watch.today.map(\.title) == ["Later"] && rig.watch.wakeAt == now + calendarHour && rig.watch.listedMs < now + calendarHour)
+        try await rig.fire() // "Later" starts: Now
+        #expect(rig.watch.today.map(\.title) == ["Later"] && rig.watch.listedMs >= now + calendarHour && rig.watch.wakeAt == now + 2 * calendarHour)
+        try await rig.fire() // and ends
+        #expect(rig.watch.today.isEmpty && rig.watch.wakeAt == nil && rig.source.reads.count == 1)
+        rig.at(tomorrow)
+        rig.notices.post(.dayChanged)
+        try await waitUntil { rig.published == 2 }
+        #expect(rig.watch.today.map(\.title) == ["Tomorrow"])
+    }
 }

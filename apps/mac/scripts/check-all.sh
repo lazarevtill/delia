@@ -20,8 +20,13 @@ python3 apps/mac/scripts/build-sherpa-diarizer.py "$PWD" "$PWD/_prive/sherpa-dia
 swift_test apps/mac/Packages/DeliaCore
 swift_test apps/mac/Packages/DeliaKit
 python3 apps/mac/scripts/check-audio-rt.py --self-test
-# A test process that ends early, also with status 0, prints no run summary, so the summary is required too.
-python3 apps/mac/scripts/check-capture-controller.py 2>&1 | tee /dev/stderr | grep -E "Test run with [1-9][0-9]* tests? .*passed" > /dev/null
+# The tests that time the main actor or catch an animation frame run alone, after the rest: beside them, the other tests hold
+# the main actor and they miss their moment. Both passes use one build.
+timing='leavingOrCoveringTheIslandWhileItSpringsOpenEndsItsWork|theRestingIslandTakesOnlyThePointerOverItsShape|settingsSavesRunOffTheMainActorInOrder|theRestingCardsMicrophoneReadEndsWithTheCard'
+# A test process that ends early, also with status 0, prints no run summary, so each pass's summary is required too.
+passed=$(python3 apps/mac/scripts/check-capture-controller.py --skip "$timing" --then --filter "$timing" 2>&1 | tee /dev/stderr \
+    | grep -cE "Test run with [1-9][0-9]* tests? .*passed" || true)
+test "$passed" -eq 2
 if [ "$(xcodegen --version)" != "Version: $xcodegen_version" ]; then
     echo "check-all.sh: XcodeGen $xcodegen_version is needed; docs/operations/build.md says how to install it" >&2
     exit 1

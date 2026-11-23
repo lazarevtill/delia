@@ -5,6 +5,11 @@ import SwiftUI
 @MainActor @Observable final class UIState {
     /// The window is open, visible (its occlusion state) and not miniaturized; the elapsed time ticks only then.
     var windowOnScreen = false
+    /// The main window exists, seen or covered: Ask reads its plan only then (ask R3).
+    var windowOpen = false
+    /// The sheets open on the main window now (Import's panel, an alert, the Trash question): macOS's calendar dialog waits
+    /// for them (calendar R9).
+    var sheets = 0
     /// The note page's transcript: the inspector, or inline in a narrow window (the toolbar and View > Show Transcript).
     var showTranscript = true
     /// The transcript's height on screen, which open Speaker insights take at most half of (insights R2).

@@ -42,6 +42,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      # The words the helper for AI apps reads a call in, the export's own.
                      'apps/mac/McpHelper/Labels.swift',
                      'apps/mac/App/NoteMarks.swift', 'apps/mac/App/Pages/HighlightsView.swift', 'apps/mac/AppTests/MarksTests.swift',
+                     'apps/mac/App/NotePeople.swift', 'apps/mac/App/Pages/PeopleView.swift', 'apps/mac/AppTests/NotePeopleTests.swift',
                      'apps/mac/App/NoteCollections.swift', 'apps/mac/App/Pages/CollectionsSettings.swift', 'apps/mac/AppTests/CollectionsTests.swift',
                      'apps/mac/App/NotePlayer.swift', 'apps/mac/App/Pages/PlayerBar.swift', 'apps/mac/AppTests/PlaybackTests.swift',
                      'apps/mac/App/Vocabulary.swift', 'apps/mac/AppTests/VocabularySettingsTests.swift',
@@ -65,8 +66,13 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      # The summary on the note page.
                      'apps/mac/App/NoteSummary.swift', 'apps/mac/App/Pages/SummaryView.swift', 'apps/mac/App/Pages/SummaryText.swift',
                      'apps/mac/AppTests/SummaryViewTests.swift',
+                     # Ask about the calls and about one call.
+                     'apps/mac/App/Ask.swift', 'apps/mac/App/Pages/AskView.swift', 'apps/mac/AppTests/AskTests.swift',
                      # Settings › AI apps: the setup texts, the connect flows and their section.
                      'apps/mac/App/AiApps.swift', 'apps/mac/App/Pages/AiAppsSettings.swift', 'apps/mac/AppTests/AiAppsTests.swift',
+                     # The calendar over the stand-in source; never EventKitSource.swift, so the host cannot reach EventKit.
+                     'apps/mac/App/CalendarWatch.swift', 'apps/mac/App/CalendarSourceChoice.swift', 'apps/mac/AppTests/CalendarWatchTests.swift',
+                     'apps/mac/App/Pages/MeetingsView.swift', 'apps/mac/App/Pages/CalendarSettings.swift', 'apps/mac/AppTests/CalendarSettingsTests.swift',
                      'apps/mac/AppTests/ControllerHardwareTests.swift']:
         shutil.copyfile(repo / relative, tests / Path(relative).name)
     # The tests read these from the package root, as they read them from the checkout.
@@ -76,7 +82,9 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'shared/config/mac-capture-checks.json', 'shared/config/shortcuts.json', 'shared/config/retention.json', 'shared/config/notes.json', 'shared/config/webhook.json', 'shared/config/plain-language.json',
                      'shared/config/fillers.json', 'shared/config/insights.json', 'shared/config/playback.json', 'shared/config/vocabulary.json',
                      'shared/config/import.json', 'shared/config/marks.json', 'shared/config/collections.json', 'shared/config/summary-mac.json', 'shared/config/summary.json',
-                     'shared/config/mcp-mac.json',
+                     'shared/config/mcp-mac.json', 'shared/config/people.json', 'shared/config/ask.json', 'shared/config/calendar.json',
+                     'shared/config/calendar-mac.json',
+                     'shared/strings/catalog.json',
                      'shared/brand/mascot/delia-base.svg', 'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg']:
         (package / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo / relative, package / relative)
@@ -94,6 +102,12 @@ let package = Package(name: "CaptureControllerChecks", platforms: [.macOS(.v26)]
         .product(name: "DeliaNotes", package: "DeliaKit"),
         .product(name: "DeliaSpeech", package: "DeliaKit")], path: "Tests")])
 '''.replace('CORE', core).replace('KIT', kit))
-    # Arguments go to swift test (a --filter); the opt-in hardware test reads the measured checkout's config.
-    subprocess.run(['swift', 'test', '--package-path', str(package)] + sys.argv[1:], check=True,
-                   env=dict(os.environ, DELIA_CHECKOUT=str(repo)))
+    # Arguments go to swift test (a --filter); each `--then` starts another run of the same package, which reuses its build.
+    # The opt-in hardware test reads the measured checkout's config.
+    passes = [[]]
+    for argument in sys.argv[1:]:
+        if argument == '--then': passes.append([])
+        else: passes[-1].append(argument)
+    for arguments in passes:
+        subprocess.run(['swift', 'test', '--package-path', str(package)] + arguments, check=True,
+                       env=dict(os.environ, DELIA_CHECKOUT=str(repo)))

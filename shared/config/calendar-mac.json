@@ -1,0 +1,5 @@
+{
+  "settingsUrl": "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars",
+  "agendaChars": 500,
+  "titleChars": 200
+}

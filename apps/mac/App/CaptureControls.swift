@@ -73,12 +73,13 @@ func sourceWarnings(_ source: CaptureSource, snapshot: SourceSnapshot?, checkFai
 }
 
 /// The island's Record (recording R42): Home's own call, or with `meeting` detection's, in a new note named after it
-/// (detection R5). A start that fails, straight back to idle with its notice, selects Home, the one page that says why
+/// (detection R5); with `event`, the calendar meeting Home's or the heads-up's Record names (calendar R10), in the open draft
+/// as Home's Record. A start that fails, straight back to idle with its notice, selects Home, the one page that says why
 /// whatever page the window last showed, and calls `failed` once, which shows the window; the start is watched by
 /// observation, not polled.
-@MainActor func recordFromIsland(_ recording: RecordingController, library: NotesLibrary, meeting: String? = nil,
+@MainActor func recordFromIsland(_ recording: RecordingController, library: NotesLibrary, meeting: String? = nil, event: String? = nil,
                                  failed: @escaping @MainActor () -> Void) {
-    if let meeting { recording.record(meeting: meeting) } else { recording.record(into: library.recordTarget) }
+    if let meeting { recording.record(meeting: meeting, event: event) } else { recording.record(into: library.recordTarget, event: event) }
     if recording.state == .starting { watchStart(recording) { library.selection = .page(.home); failed() } }
 }
 @MainActor private func watchStart(_ recording: RecordingController, failed: @escaping @MainActor () -> Void) {

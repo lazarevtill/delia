@@ -1,10 +1,4 @@
 {
-  "ask": [
-    "mac"
-  ],
-  "calendar": [
-    "mac"
-  ],
   "mac-capture": [
     "windows"
   ],
@@ -18,9 +12,6 @@
     "windows"
   ],
   "mascot": [
-    "mac"
-  ],
-  "people": [
     "mac"
   ],
   "shortcuts": [

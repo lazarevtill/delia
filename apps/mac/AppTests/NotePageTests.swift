@@ -494,7 +494,7 @@ import Testing
     let id = try await readySummaryNote(runtime, myNotes: "Ship it")
     let note = try await store.load(id)
     let answer = SummaryAnswer(text: "# Points\n\n- [x] Ship on Friday (0:00)", template: "general", preset: "apple", model: "", createdMs: 1)
-    _ = try await store.saveAnswer(id, slot: .summary, answer: answer, readWith: note, edits: 0, gate: EditGate())
+    _ = try await store.saveAnswer(id, slot: .summary, answer: answer, readWith: note, people: [], agenda: nil, limits: MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAgendaChars: 2000), edits: 0, gate: EditGate())
     let marks = [Mark(line: "l0", startMs: 0, comment: nil)]
     guard case .ready(let saved, let summary) = await prepareExport(note, saver: runtime.saver, store: store) else { Issue.record("not ready"); return }
     #expect(summary == answer.text)

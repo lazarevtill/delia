@@ -3,7 +3,7 @@ import DeliaStore
 import SwiftUI
 
 /// Notes: every note by day, newest first, headers only (Mac design 6); a click opens the note. The toolbar's search field
-/// and day filter narrow it to the notes that match, each with the first line a word was found in (search R1, R2), and its
+/// and its person and day filter narrow it to the notes that match, each with the first line a word was found in (search R1, R2), and its
 /// Collection filter, while the user has collections, to the notes of one (collections R5). Its Import Audio or Video… adds a
 /// file to the imports, whose progress and last failure head the list (import R1, R5).
 struct NotesPage: View {
@@ -13,7 +13,7 @@ struct NotesPage: View {
     /// The recording in progress (`statusText`).
     let recording: String?
     let importer: Importer
-    @State private var daysShown = false
+    @State private var filterShown = false
     var body: some View {
         // One lookup per list change, so each row is found in constant time and each id gives exactly one row.
         let rows = Dictionary(library.rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -72,10 +72,10 @@ struct NotesPage: View {
             Button(S.noteNew(), systemImage: "square.and.pencil") { Task { await library.newNote() } }
             Button(S.notesImport(), systemImage: "square.and.arrow.down") { Task { await chooseImport(importer, window: NSApp.keyWindow) } }
                 .help(S.notesImportHint())
-            Button(S.notesSearchDays(), systemImage: search.from == nil && search.to == nil ? "calendar" : "calendar.badge.checkmark") {
-                daysShown.toggle()
+            Button(S.notesSearchFilterMac(), systemImage: search.person == nil && search.from == nil && search.to == nil ? "calendar" : "calendar.badge.checkmark") {
+                filterShown.toggle()
             }
-            .popover(isPresented: $daysShown, arrowEdge: .bottom) { DayFilter(search: search) }
+            .popover(isPresented: $filterShown, arrowEdge: .bottom) { SearchFilters(search: search) }
             if !collections.list.isEmpty {
                 Menu {
                     Picker(S.notesCollection(), selection: $search.collection) {
@@ -91,17 +91,24 @@ struct NotesPage: View {
     private struct Shown: Hashable { let matches: Set<String>?; let filter: String? }
 }
 
-/// The filter's first and last day (search R2), each off until it is turned on, and Clear, which also empties the search
-/// field.
-private struct DayFilter: View {
-    let search: NoteSearch
+/// The filter's person, Anyone or one of the calls' people, whose list is read while the filter is open, its first and last
+/// day, each off until it is turned on (search R2), and Clear, which also empties the search field.
+private struct SearchFilters: View {
+    @Bindable var search: NoteSearch
     var body: some View {
         Form {
+            // A person's name is not Delia's words.
+            Picker(S.notesSearchPerson(), selection: $search.picked) {
+                Text(S.notesSearchAnyone()).tag([UInt8]?.none)
+                ForEach(Array(search.people.enumerated()), id: \.offset) { Text($0.element).tag(Optional(NoteSearch.pickerKey($0.element))) }
+            }
+            .accessibilityIdentifier("external.person-filter")
             day(S.notesSearchFrom(), \.from)
             day(S.notesSearchTo(), \.to)
             Button(S.notesSearchClear()) { search.clear() }.disabled(!search.isSet && search.collection == nil)
         }
         .formStyle(.grouped).frame(width: 320).fixedSize(horizontal: false, vertical: true)
+        .onAppear { search.filterShown = true }.onDisappear { search.filterShown = false }
     }
     private func day(_ title: String, _ key: ReferenceWritableKeyPath<NoteSearch, String?>) -> some View {
         HStack {

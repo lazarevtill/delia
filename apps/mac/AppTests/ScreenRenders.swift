@@ -108,6 +108,68 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     return runtime
 }
 
+/// Home's meetings over the stand-in calendar, by the real clock (calendar R11): three meetings, one under way with a link and
+/// two people, one later and one whose long title wraps; none left; the calendar refused, which shows none; and the first
+/// meeting's brief before Send and with its answer, and a meeting's with no earlier calls (ask R5). With
+/// `DELIA_SCREENS_LANG=ru` in Russian. Each in light and dark.
+@MainActor @Test(.timeLimit(.minutes(3))) func renderTheCalendarForAPersonToLookAt() async throws {
+    guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
+    if let language = ProcessInfo.processInfo.environment["DELIA_SCREENS_LANG"] {
+        UserDefaults.standard.setVolatileDomain(["AppleLanguages": [language]], forName: UserDefaults.argumentDomain)
+    }
+    let folder = URL(filePath: out), root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+    let now = nowMs(), end = localDayEnd(now), step = max(calendarMinute, (end - now) / 4)
+    let meetings = [
+        calendarMeeting("sync", ru ? "Еженедельная встреча" : "Weekly sync", start: now - 10 * calendarMinute, end: now + 20 * calendarMinute, link: true,
+                        people: ["Anna Petrova", "Sam Lee"]),
+        calendarMeeting("design", ru ? "Обзор дизайна" : "Design review", start: now + step, end: now + step + 30 * calendarMinute),
+        calendarMeeting("long", ru ? "Квартальное планирование с командами Лиссабона, Мадрида и Барселоны: весенний запуск и страница цен"
+                                   : "Quarterly planning with the Lisbon, Madrid and Barcelona teams on the spring launch and the pricing page",
+                        start: now + 2 * step, end: now + 2 * step + calendarHour, link: true, people: ["Anna Petrova"]),
+    ]
+    let three = try await runtime(root, "meetings")
+    try await allowCalendar(three, meetings)
+    try await shoot(MainWindow(runtime: three, library: three.library), "14-home-meetings", to: folder)
+    let none = try await runtime(root, "meetings-none")
+    try await allowCalendar(none, [])
+    try await shoot(MainWindow(runtime: none, library: none.library), "15-home-meetings-none", to: folder)
+    let refused = try await runtime(root, "meetings-refused")
+    refused.calendarSource.set(permission: .refused); refused.calendarSource.set(events: meetings)
+    refused.calendar.start()
+    try await shoot(MainWindow(runtime: refused, library: refused.library), "16-home-calendar-refused", to: folder)
+    // The brief (ask R5), opened through each Brief's own press: the first meeting's row before Send, with the stand-in model's
+    // answer, and a meeting with no earlier calls.
+    let answer = ru ? "В прошлый раз решили запустить бету в **четверг** (Weekly planning with Anna, 0:07).\n\n- Открыт вопрос со страницей цен"
+                    : "Last time you agreed to launch the beta on **Thursday** (Weekly planning with Anna, 0:07).\n\n- The pricing page is still open"
+    let briefing = try await runtime(root, "brief", textModel: FakeTextModel(reply: { _, _ in .success(answer) }))
+    try await allowCalendar(briefing, meetings)
+    let first = try #require(briefing.library.callIDs.first)
+    #expect(await briefing.people.add(first, "Anna Petrova").value)
+    briefing.ui.windowOpen = true // the plan is read only while the window is open
+    NSApp.finishLaunching(); askOwnAccessibility() // the test process's app answers its own accessibility client only once launched
+    let titles = meetings.compactMap(\.title)
+    func scope(_ title: String) throws -> AskScope { .brief(try #require(briefing.calendar.events.first { $0.title == title }).id) }
+    func open(_ w: NSWindow, _ title: String) async throws {
+        try #require(pressAccessibilityElement(w, label: S.briefLabel(title)))
+        let id = try scope(title)
+        try await waitUntil { briefing.ask.plans[id] != nil }
+    }
+    let home = { MainWindow(runtime: briefing, library: briefing.library) }
+    try await shoot(home(), "17-home-brief", to: folder, act: { w in try await open(w, titles[0]); return [] })
+    try await shoot(home(), "18-home-brief-answer", to: folder, act: { w in
+        try await open(w, titles[0])
+        try #require(pressAccessibilityElement(w, label: S.briefSend()))
+        let id = try scope(titles[0])
+        try await waitUntil { briefing.ask.answers[id]?.text == answer }
+        return []
+    })
+    try await shoot(home(), "19-home-brief-none", to: folder, act: { w in try await open(w, titles[1]); return [] })
+}
+
 @MainActor @Test(.timeLimit(.minutes(3))) func renderTheScreensForAPersonToLookAt() async throws {
     guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
     // `DELIA_SCREENS_LANG=ru` renders the Russian strings.
@@ -203,7 +265,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
     askOwnAccessibility()
     try await shoot(window(rest), "10c-notes-days", to: folder, act: { w in
-        #expect(pressAccessibilityElement(w, label: S.notesSearchDays()))
+        #expect(pressAccessibilityElement(w, label: S.notesSearchFilterMac()))
         try await settle(20)
         return NSApp.windows.filter { $0 !== w && $0.isVisible && String(describing: type(of: $0)).contains("Popover") }
     })
@@ -273,6 +335,22 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     rest.marks.save(shown.header.id, shown.body.lines[4], saved: nil)
     await rest.settingsWork.settle()
     try await shoot(window(rest), "11h-note-highlights", to: folder)
+    // People (people R3): three on the note shown, then as many as a call holds, with long names, wrapping, then a name refused
+    // for its length; the note with none is 11-note. They go again before the shots that follow.
+    for name in ["Anna Petrova", "sam@bakery.example", "Lee"] { rest.people.add(shown.header.id, name) }
+    await rest.settingsWork.settle()
+    try await shoot(window(rest), "11j-note-people", to: folder)
+    for n in 4...rest.people.limits.maxAttendees { rest.people.add(shown.header.id, "Person \(n), Head of Customer Partnerships at the Bakery") }
+    await rest.settingsWork.settle()
+    try await shoot(window(rest), "11k-note-people-many", to: folder)
+    rest.people.add(shown.header.id, String(repeating: "n", count: rest.people.limits.maxNameChars + 1))
+    await rest.settingsWork.settle()
+    try await shoot(window(rest), "11l-note-people-notice", to: folder)
+    rest.people.add(shown.header.id, "Lee") // there already: no change, and the notice goes once it is taken
+    if case .file(let saved) = rest.recording.store.readMeeting(shown.header.id, limits: rest.people.limits) {
+        for name in saved.attendees { rest.people.remove(shown.header.id, name) }
+    }
+    await rest.settingsWork.settle()
     // Collections (collections R1, R2, R5): two, one with a title rule, and the note shown moved into it: its Collection, Notes
     // filtered to it, and below, Settings' section.
     let russian = Locale.preferredLanguages.first?.hasPrefix("ru") == true
@@ -359,6 +437,91 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     rest.setup.start()
     rest.setup.modelAvailability("parakeet-ultra-coreml", state: .failed("model-load-or-download")) // a set lost after it was ready
     try await shoot(SettingsPage(runtime: rest), "13-settings-troubleshooting", to: folder, settings: true)
+}
+
+// Ask anything for a person to look at (ask R3, R6), opt-in with `DELIA_SCREENS` as above, on its own runtime and the stand-in
+// model, so nothing is sent: Home with the plan for Apple Intelligence, a server's plan with a call left out, an answer with its
+// calls, a question asked blank, Apple Intelligence turned off; then a note's Ask about this call, open, with an answer. Each
+// question is typed and asked through the field's own editor and Ask's own press, in the window drawn, which is made as tall
+// as Home's content so Ask shows under the newest notes.
+@MainActor @Test(.timeLimit(.minutes(3))) func renderTheScreensOfAskForAPersonToLookAt() async throws {
+    guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
+    if let language = ProcessInfo.processInfo.environment["DELIA_SCREENS_LANG"] {
+        UserDefaults.standard.setVolatileDomain(["AppleLanguages": [language]], forName: UserDefaults.argumentDomain)
+    }
+    let folder = URL(filePath: out), root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
+    askOwnAccessibility()
+    let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+    let answer = ru ? "Бета уходит в **четверг** первым сорока людям (Weekly planning with Anna, 0:07).\n\n- Анна пишет приветственное письмо (0:21)"
+                    : "The beta goes out on **Thursday** to the first forty people (Weekly planning with Anna, 0:07).\n\n- Anna drafts the welcome email (0:21)"
+    let model = FakeTextModel(reply: { _, _ in .success(answer) })
+    let rest = try await runtime(root, "ask", textModel: model), ask = rest.ask, store = rest.recording.store
+    rest.ui.windowOpen = true // the plan is read only while the window is open
+    func window() -> MainWindow { MainWindow(runtime: rest, library: rest.library) }
+    func tall(_ w: NSWindow) {
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let whole = w.contentView.map(scrolls)?.compactMap { $0.documentView?.frame.height }.max() ?? 0
+        w.setContentSize(NSSize(width: w.contentLayoutRect.width, height: max(700, whole + 60))) // drawn by `shoot` after `act`
+    }
+    /// The plan the page shows for `question` as typed, going to `target`, held by `blocked` or none; the window's own plan,
+    /// as the one before goes with its window.
+    func planned(_ scope: AskScope, _ question: String, _ target: AskTarget, blocked: AskBlock? = nil) async throws {
+        let line = ask.config.labels.question + ": " + (question.isEmpty ? "?" : question)
+        try await waitUntil {
+            guard let plan = ask.plans[scope] else { return false }
+            return plan.target == target && plan.blocked == blocked && (blocked != nil || plan.user.hasPrefix(line))
+        }
+    }
+    /// `question` typed into the field labelled `placeholder` through its own editor, Ask pressed once the line for it is read,
+    /// and the stand-in model's answer shown.
+    func asked(_ w: NSWindow, _ scope: AskScope, _ placeholder: String, _ question: String) async throws {
+        try #require(typeIntoField(w, label: placeholder, question))
+        try await planned(scope, question, .onThisMac)
+        try #require(pressAccessibilityElement(w, label: S.askButton()))
+        try await waitUntil { ask.answers[scope]?.text == answer }
+        w.makeFirstResponder(nil)
+    }
+    let question = ru ? "Когда выходит бета?" : "When does the beta go out?"
+    try await shoot(window(), "14a-home-ask", to: folder, act: { w in try await planned(.calls, "", .onThisMac); tall(w); return [] })
+    try await shoot(window(), "14c-home-ask-answer", to: folder, act: { w in
+        try await asked(w, .calls, S.askPlaceholder(), question); tall(w); return []
+    })
+    try await shoot(window(), "14d-home-ask-blank", to: folder, act: { w in
+        try await planned(.calls, "", .onThisMac)
+        try #require(pressAccessibilityElement(w, label: S.askButton()))
+        try await waitUntil { ask.problems[.calls] == .blank }
+        tall(w); return []
+    })
+    ask.problems = [:] // the blank question's card goes with the next question; the next shot shows none
+    model.set(.off)
+    try await shoot(window(), "14e-home-ask-apple-off", to: folder, act: { w in
+        try await planned(.calls, "", .onThisMac, blocked: .model(.off)); tall(w); return []
+    })
+    model.set(.ready)
+    // A server of the user's on another computer, which takes 21,600 characters: a call whose summary is longer stays out.
+    let oldest = try #require(rest.library.callIDs.last), read = try await store.load(oldest)
+    _ = try await store.saveAnswer(oldest, slot: .summary, answer: SummaryAnswer(text: String(repeating: "A long summary. ", count: 1500), template: "general",
+                                   preset: "apple", model: "", createdMs: 1), readWith: read, people: [], agenda: nil, limits: rest.people.limits,
+                                   edits: rest.saver.gate.count(oldest), gate: rest.saver.gate)
+    #expect(await rest.engines.save("custom", base: "https://ai.example.com/v1", model: "llama3"))
+    #expect(await rest.engines.choose("custom"))
+    try await shoot(window(), "14b-home-ask-server", to: folder, act: { w in
+        try await planned(.calls, "", .named("ai.example.com"))
+        #expect(ask.plans[.calls]?.left == 1)
+        tall(w); return []
+    })
+    #expect(await rest.engines.choose("apple"))
+    // Ask about this call on the newest call's page, open, with an answer whose times show their line.
+    let id = try #require(rest.library.callIDs.first)
+    await rest.library.select(id)
+    rest.library.askOpen = id
+    try await shoot(window(), "15-note-ask", to: folder, act: { w in
+        try await asked(w, .call(id), S.askCallPlaceholder(), ru ? "Кто пишет письмо?" : "Who writes the email?"); return []
+    })
 }
 
 // Settings › AI apps for a person to look at (mcp R1), opt-in with `DELIA_SCREENS` as above, on its own runtime and on the
@@ -469,8 +632,13 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     island.keepAtRest(true)
     try await both("peek")
     island.promptMs = 600_000; island.announce = { _ in } // it stays until it is drawn, and nothing is announced
-    island.showPrompt(MeetingOffer(app: "Zoom", id: 1))
+    island.showPrompt(.app(MeetingOffer(app: "Zoom", id: 1)))
     try await shoot("prompt")
+    island.endPrompt()
+    // A calendar meeting about to start (calendar R12), with a title long enough to be cut to one line.
+    let title = language == "-ru" ? "Еженедельная встреча команды запуска и страницы цен" : "Weekly sync with the launch team on the pricing page"
+    island.showPrompt(.meeting(MeetingHeadsUp(event: "sync", title: title, startMs: nowMs() + 600_000, id: 1)))
+    try await shoot("heads-up")
     island.endPrompt()
     island.showRecording(RecordingSummary(noteID: "r", startMs: start, newestLine: line))
     island.visibilityChanged(true)

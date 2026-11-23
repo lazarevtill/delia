@@ -1279,3 +1279,252 @@ func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async
     #expect(permissions.soundSystemStopped && permissions.microphone == .unavailable && permissions.system == .unavailable)
     #expect(RecordingController.Notice.soundSystemStopped.text == S.captureSoundSystem())
 }
+
+/// The test runtime's recording opens the microphone of a stand-in device, which sounds as it starts.
+@MainActor func soundingRecording(_ runtime: AppRuntime, sounding: Bool = true) {
+    runtime.recording.allowed = { [.microphone] }
+    runtime.recording.configure = { session in await session.useOpening { source, _, _, _ in try controllerHandle(source, sounding: sounding) } }
+}
+
+/// A controller recording the microphone of a stand-in device, sounding as it starts unless `sounding` is false, whose Record
+/// takes its meeting from `events` as the calendar's last read holds them; each meeting file it would fill is in `took`.
+@MainActor private final class MeetingRig {
+    var events: [CalendarEvent]
+    var took: [(note: String, event: CalendarEvent)] = []
+    let controller: RecordingController, store: NoteStore
+    init(_ dir: DataDir, events: [CalendarEvent], sounding: Bool = true) throws {
+        let config = try controllerConfig(monitorIntervalMs: 60000) // no snapshot of its own during a test
+        store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+        controller = RecordingController(store: store, config: config, name: "test")
+        self.events = events
+        controller.allowed = { [.microphone] }
+        controller.configure = { session in await session.useOpening { source, _, _, _ in try controllerHandle(source, sounding: sounding) } }
+        controller.takeEvent = { [unowned self] named, now in CalendarRules.taken(self.events, named: named, nowMs: now, leadMs: 10 * 60_000) }
+        controller.tookEvent = { [unowned self] id, event in took.append((id, event)) }
+    }
+    static func meetings() -> [CalendarEvent] {
+        let now = nowMs()
+        return [meetingEvent("now", "Weekly sync", start: now - 60_000, end: now + 3_600_000, attendees: ["Ana Ruiz"], agenda: "Numbers"),
+                meetingEvent("later", "Planning", start: now + 7_200_000, end: now + 9_000_000, conference: true)]
+    }
+    func title() async throws -> String { try await store.load(try #require(controller.lastID)).header.title }
+    func snapshot(_ sequence: Int, received: Bool, generation: String? = nil, id: String? = nil) throws -> CaptureSnapshot {
+        var info = SourceInfo(.microphone); info.received = received
+        return CaptureSnapshot(recordingID: try id ?? #require(controller.lastID), generation: generation ?? controller.generation, sequence: sequence,
+                               sources: [SourceSnapshot(info: info, connected: true, level: 0)])
+    }
+    func stop() async throws { controller.stop(); try await waitFor { controller.state == .idle } }
+}
+
+/// The meeting a recording takes (docs/specs/calendar.md R4, R10; people.md R4), one recording at a time.
+@MainActor @Suite(.serialized) struct CalendarRecordingTests {
+    // spec: calendar R10
+    @Test(.timeLimit(.minutes(1))) func aRecordingDuringAMeetingTakesItsTitle() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let rig = try MeetingRig(dir, events: MeetingRig.meetings())
+        rig.controller.record(); try await waitFor { rig.controller.state == .recording }
+        #expect(try await rig.title() == "Weekly sync")
+        try await rig.stop()
+    }
+
+    // spec: calendar R10
+    @Test(.timeLimit(.minutes(1))) func aRecordOfAMeetingTakesThatOneWhateverIsUnderWay() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let rig = try MeetingRig(dir, events: MeetingRig.meetings())
+        rig.controller.record(event: "later"); try await waitFor { rig.controller.state == .recording }
+        #expect(try await rig.title() == "Planning")
+        try await rig.stop()
+        #expect(rig.took.map(\.event.id) == ["later"])
+    }
+
+    // spec: calendar R10
+    @Test(.timeLimit(.minutes(1))) func aMeetingNoLongerInTheCalendarIsNamedAsWithoutOne() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let rig = try MeetingRig(dir, events: MeetingRig.meetings())
+        rig.controller.record(event: "gone"); try await waitFor { rig.controller.state == .recording }
+        let note = try await rig.store.load(try #require(rig.controller.lastID))
+        #expect(note.header.title == S.captureTitle(note.header.startLocal))
+        try await rig.stop()
+        #expect(rig.took.isEmpty)
+    }
+
+    // spec: calendar R4: a draft the user named keeps its name; one still untitled takes the meeting's
+    @Test(.timeLimit(.minutes(1))) func aDraftTheUserNamedKeepsItsName() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let rig = try MeetingRig(dir, events: MeetingRig.meetings())
+        let named = try await rig.store.create(startMs: 1, title: "Hiring loop", startLocal: "2026-11-20 09:00", status: .ready)
+        rig.controller.record(into: named.header.id); try await waitFor { rig.controller.state == .recording }
+        #expect(try await rig.title() == "Hiring loop")
+        try await rig.stop()
+        let untitled = try await rig.store.create(startMs: 2, title: S.noteNew(), startLocal: "2026-11-20 09:00", status: .ready)
+        rig.controller.record(into: untitled.header.id); try await waitFor { rig.controller.state == .recording }
+        #expect(try await rig.title() == "Weekly sync")
+        try await rig.stop()
+    }
+
+    // spec: calendar R4 note R18: a start with no source gives back only the title Record gave, the meeting's, and fills nothing
+    @Test(.timeLimit(.minutes(1))) func aStartThatIsUndoneGivesBackOnlyTheTitleRecordGave() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let rig = try MeetingRig(dir, events: MeetingRig.meetings())
+        rig.controller.allowed = { [] }
+        let draft = try await rig.store.create(startMs: 1, title: S.noteNew(), startLocal: "2026-11-20 09:00", status: .ready)
+        rig.controller.record(into: draft.header.id); try await waitFor { rig.controller.state == .idle }
+        #expect(try await rig.store.load(draft.header.id).header.title == S.noteNew())
+        rig.controller.record(); try await waitFor { rig.controller.state == .idle }
+        let notes = try await rig.store.list().notes
+        #expect(notes.count == 2 && notes.allSatisfy { $0.header.isDraft && $0.header.title == S.noteNew() })
+        #expect(rig.took.isEmpty)
+    }
+
+    // spec: calendar R10 detection R5: a meeting app detected during a calendar meeting names the note after the meeting
+    @Test(.timeLimit(.minutes(1))) func aDetectedMeetingDuringAnEventIsNamedAfterTheEvent() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let rig = try MeetingRig(dir, events: MeetingRig.meetings())
+        let detection = MeetingDetection(rules: MeetingRules(sustainMs: 5000, graceMs: 20000, apps: []), watch: { _ in {} })
+        let library = NotesLibrary(store: rig.store, load: { [store = rig.store] in try await store.load($0) })
+        connectDetection(detection, recording: rig.controller, library: library, failed: {})
+        #expect(detection.start("Zoom") != nil)
+        try await waitFor { rig.controller.state == .recording }
+        #expect(try await rig.title() == "Weekly sync")
+        try await rig.stop()
+    }
+
+    // spec: calendar R10: refused, notes are named as before; allowed, the same Record takes the meeting
+    @Test(.timeLimit(.minutes(1))) func withTheCalendarRefusedNotesAreNamedAsBefore() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), controller = runtime.recording, now = nowMs()
+        soundingRecording(runtime)
+        runtime.calendarSource.set(permission: .refused)
+        runtime.calendarSource.set(events: [calendarMeeting("now", "Weekly sync", start: now - 60_000, end: now + 3_600_000)])
+        runtime.calendar.start()
+        controller.record(); try await waitFor { controller.state == .recording }
+        let refused = try await controller.store.load(try #require(controller.lastID))
+        #expect(refused.header.title == S.captureTitle(refused.header.startLocal))
+        controller.stop(); try await waitFor { controller.state == .idle }
+        runtime.calendarSource.set(permission: .allowed); runtime.calendarNotices.post(.becameActive)
+        try await waitFor { runtime.calendar.events.count == 1 }
+        controller.record(); try await waitFor { controller.state == .recording }
+        #expect(try await controller.store.load(try #require(controller.lastID)).header.title == "Weekly sync")
+        controller.stop(); try await waitFor { controller.state == .idle }
+    }
+
+    // spec: calendar R1 R10: a shared invitation's title of 100,000 characters is cut, and the recording starts with it
+    @Test(.timeLimit(.minutes(1))) func aHugeMeetingTitleIsCutAndTheRecordingStarts() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), controller = runtime.recording, now = nowMs()
+        let huge = String(repeating: "Budget line\n", count: 100_000 / 12 + 1)
+        soundingRecording(runtime)
+        try await allowCalendar(runtime, [calendarMeeting("now", huge, start: now - 60_000, end: now + 3_600_000)])
+        controller.record(); try await waitFor { controller.state == .recording }
+        let title = try await controller.store.load(try #require(controller.lastID)).header.title
+        #expect(title.unicodeScalars.count <= 200 && title.hasPrefix("Budget line Budget line") && !title.contains("\n"))
+        controller.stop(); try await waitFor { controller.state == .idle }
+    }
+
+    // spec: calendar R10: should a meeting's title still not fit the note's header, the call is recorded under the title Record
+    // gives, in a new note and in a draft
+    @Test(.timeLimit(.minutes(1))) func aMeetingTitleTheNoteCannotHoldStillRecordsTheCall() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let now = nowMs(), huge = String(repeating: "\u{20AC}", count: 100_000) // 300,000 bytes, past the header's limit
+        let rig = try MeetingRig(dir, events: [meetingEvent("now", huge, start: now - 60_000, end: now + 3_600_000)])
+        rig.controller.record(); try await waitFor { rig.controller.state == .recording }
+        let note = try await rig.store.load(try #require(rig.controller.lastID))
+        #expect(note.header.title == S.captureTitle(note.header.startLocal))
+        try await rig.stop()
+        let draft = try await rig.store.create(startMs: 1, title: S.noteNew(), startLocal: "2026-11-20 09:00", status: .ready)
+        rig.controller.record(into: draft.header.id); try await waitFor { rig.controller.state == .recording }
+        let attached = try await rig.store.load(draft.header.id)
+        #expect(attached.header.status == .recording && attached.header.title == S.captureTitle(attached.header.startLocal))
+        try await rig.stop()
+        #expect(rig.took.count == 2, "the meeting's people and agenda still fill the file")
+    }
+
+    // spec: calendar R10: the meeting is chosen in the click's own turn; reads landing while the start waits change nothing of it
+    @Test(.timeLimit(.minutes(1))) func aCalendarReadWhileTheStartWaitsDoesNotChangeTheEventTaken() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let rig = try MeetingRig(dir, events: MeetingRig.meetings()), gate = ReplyGate()
+        rig.controller.startSession = { session in let opened = await session.start(); await gate.hold(); return opened }
+        rig.controller.record()
+        let now = nowMs()
+        rig.events = [meetingEvent("now", "Renamed in Calendar", start: now - 60_000, end: now + 3_600_000)] // a read before the start runs
+        try await waitFor { await gate.entered }
+        rig.events = [] // and one while the devices start
+        await gate.release()
+        try await waitFor { rig.controller.state == .recording }
+        #expect(try await rig.title() == "Weekly sync")
+        try await rig.stop()
+        #expect(rig.took.map(\.event.title) == ["Weekly sync"])
+    }
+
+    // spec: people R4: Stop while the devices start, with sound already in: the capture is kept, named and filled once
+    @Test(.timeLimit(.minutes(1))) func stopDuringStartWithAudioStillTakesTheMeeting() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let rig = try MeetingRig(dir, events: MeetingRig.meetings()), gate = ReplyGate()
+        rig.controller.startSession = { session in let opened = await session.start(); await gate.hold(); return opened }
+        rig.controller.record()
+        try await waitFor { await gate.entered }
+        let id = try #require(rig.controller.lastID)
+        try await rig.stop() // `finish` keeps the capture while `begin` waits at its guard
+        await gate.release()
+        let note = try await rig.store.load(id)
+        #expect(note.header.title == "Weekly sync" && note.header.status == .processing)
+        #expect(rig.took.count == 1 && rig.took.first?.note == id && rig.took.first?.event.id == "now")
+    }
+
+    // spec: people R4: a device started with no sound yet, then Stop: the draft is a draft again and nothing is filled
+    @Test(.timeLimit(.minutes(1))) func aDeviceStartedThenStopBeforeAnySoundFillsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let rig = try MeetingRig(dir, events: MeetingRig.meetings(), sounding: false)
+        let limits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAgendaChars: 2000)
+        let draft = try await rig.store.create(startMs: 1, title: S.noteNew(), startLocal: "2026-11-20 09:00", status: .ready)
+        _ = try await rig.store.changePeople(draft.header.id, limits: limits) { try $0.adding("Bea", limits: limits) }
+        rig.controller.record(into: draft.header.id); try await waitFor { rig.controller.state == .recording }
+        try await rig.stop()
+        let after = try await rig.store.load(draft.header.id)
+        #expect(after.header.isDraft && after.header.title == S.noteNew())
+        #expect(try await rig.store.meeting(draft.header.id, limits: limits) == .file(MeetingFile(attendees: ["Bea"])))
+        #expect(rig.took.isEmpty)
+    }
+
+    // spec: people R4: at the first snapshot whose source received sound, not at the device's start
+    @Test(.timeLimit(.minutes(1))) func theMeetingIsTakenAtTheFirstSoundReceived() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let rig = try MeetingRig(dir, events: MeetingRig.meetings())
+        rig.controller.record(); try await waitFor { rig.controller.state == .recording }
+        await rig.controller.statusChanged(try rig.snapshot(1, received: false))
+        #expect(rig.took.isEmpty)
+        await rig.controller.statusChanged(try rig.snapshot(2, received: true))
+        #expect(rig.took.map(\.event.id) == ["now"] && rig.controller.state == .recording)
+        try await rig.stop()
+    }
+
+    // spec: people R4: once for each kept capture: more sound and the capture kept fill nothing more
+    @Test(.timeLimit(.minutes(1))) func theMeetingIsTakenOnceForEachKeptCapture() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let rig = try MeetingRig(dir, events: MeetingRig.meetings())
+        rig.controller.record(); try await waitFor { rig.controller.state == .recording }
+        for sequence in 1...3 { await rig.controller.statusChanged(try rig.snapshot(sequence, received: true)) }
+        try await rig.stop()
+        #expect(rig.took.count == 1)
+        rig.controller.record(event: "later"); try await waitFor { rig.controller.state == .recording }
+        try await rig.stop()
+        #expect(rig.took.map(\.event.id) == ["now", "later"])
+    }
+
+    // spec: people R4: a snapshot of an earlier recording arriving late fills nothing of the one recording now
+    @Test(.timeLimit(.minutes(1))) func anEarlierGenerationsLateSnapshotTakesNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let rig = try MeetingRig(dir, events: MeetingRig.meetings())
+        rig.controller.record(); try await waitFor { rig.controller.state == .recording }
+        let first = try #require(rig.controller.lastID), old = rig.controller.generation
+        try await rig.stop()
+        #expect(rig.took.count == 1)
+        rig.controller.record(event: "later"); try await waitFor { rig.controller.state == .recording }
+        await rig.controller.statusChanged(try rig.snapshot(99, received: true, generation: old, id: first))
+        #expect(rig.took.count == 1)
+        await rig.controller.statusChanged(try rig.snapshot(1, received: true))
+        #expect(rig.took.map(\.event.id) == ["now", "later"])
+        try await rig.stop()
+        #expect(rig.took.count == 2)
+    }
+}

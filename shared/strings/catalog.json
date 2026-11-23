@@ -1611,7 +1611,8 @@
       "ru": "Участники",
       "es": "Personas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "people.add": {
@@ -1619,7 +1620,8 @@
       "ru": "Добавить участника",
       "es": "Agregar persona",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "people.remove": {
@@ -1627,7 +1629,8 @@
       "ru": "Убрать: {0}",
       "es": "Quitar a {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "people.error.too-long": {
@@ -1635,7 +1638,8 @@
       "ru": "В имени не больше {0} символов.",
       "es": "Un nombre admite como máximo {0} caracteres.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "people.error.too-many": {
@@ -1643,7 +1647,8 @@
       "ru": "В звонке не больше {0} участников.",
       "es": "Una llamada admite como máximo {0} personas.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "people.unsaved": {
@@ -1659,7 +1664,40 @@
       "ru": "Участников этого звонка записала более новая версия Delia, поэтому эта версия их не меняет.",
       "es": "Una versión más reciente de Delia escribió las personas de esta llamada, así que esta versión las deja como están.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "people.unreadable-mac": {
+      "en": "Delia couldn't read this call's people, so it left their file as it is.",
+      "ru": "Delia не удалось прочитать участников этого звонка, поэтому их файл остался как есть.",
+      "es": "Delia no pudo leer las personas de esta llamada, así que dejó su archivo tal como está.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "people.unsaved-mac": {
+      "en": "Delia couldn't save this call's people, so nothing was sent.",
+      "ru": "Delia не удалось сохранить участников этого звонка, поэтому ничего не отправлено.",
+      "es": "Delia no pudo guardar las personas de esta llamada, así que no se envió nada.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "webhook.people-newer-mac": {
+      "en": "A newer version of Delia wrote this call's people, so nothing was sent.",
+      "ru": "Участников этого звонка записала более новая версия Delia, поэтому ничего не отправлено.",
+      "es": "Una versión más reciente de Delia escribió las personas de esta llamada, así que no se envió nada.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "webhook.people-unreadable-mac": {
+      "en": "Delia couldn't read this call's people, so nothing was sent.",
+      "ru": "Delia не удалось прочитать участников этого звонка, поэтому ничего не отправлено.",
+      "es": "Delia no pudo leer las personas de esta llamada, así que no se envió nada.",
+      "platforms": [
+        "mac"
       ]
     },
     "ask.heading": {
@@ -1667,7 +1705,8 @@
       "ru": "Спросить о звонках",
       "es": "Pregunta sobre tus llamadas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.placeholder": {
@@ -1675,7 +1714,8 @@
       "ru": "Вопрос о ваших звонках",
       "es": "Una pregunta sobre tus llamadas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.button": {
@@ -1683,7 +1723,8 @@
       "ru": "Спросить",
       "es": "Preguntar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.asking": {
@@ -1691,7 +1732,8 @@
       "ru": "Спрашиваю…",
       "es": "Preguntando…",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.sends": {
@@ -1699,7 +1741,8 @@
       "ru": "Отправит ваш вопрос на {1} вместе с записями о последних звонках: {0}.",
       "es": "Envía tu pregunta a {1} junto con las notas de las llamadas más recientes: {0}.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.left": {
@@ -1715,7 +1758,8 @@
       "ru": "Пока не о чем спрашивать: звонков нет.",
       "es": "Todavía no hay llamadas sobre las que preguntar.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.choose-engine": {
@@ -1731,7 +1775,8 @@
       "ru": "По звонкам: {0}",
       "es": "Según las llamadas: {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.copy": {
@@ -1739,7 +1784,8 @@
       "ru": "Копировать",
       "es": "Copiar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.copied": {
@@ -1747,7 +1793,8 @@
       "ru": "Скопировано",
       "es": "Copiado",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.error.blank": {
@@ -1755,7 +1802,8 @@
       "ru": "Сначала введите вопрос.",
       "es": "Primero escribe una pregunta.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.error.too-long": {
@@ -2834,17 +2882,17 @@
       ]
     },
     "summary.settings.detail-named-mac": {
-      "en": "Delia sends a note's title, your notes and its transcript to {0} only when you click Write summary.",
-      "ru": "Delia отправляет заголовок заметки, ваши заметки и расшифровку в {0}, только когда вы нажимаете «Написать итоги».",
-      "es": "Delia envía el título de una nota, tus notas y su transcripción a {0} solo cuando haces clic en Escribir resumen.",
+      "en": "Delia sends a note's title, people, agenda, your notes and its transcript to {0} only when you click Write summary.",
+      "ru": "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку в {0}, только когда вы нажимаете «Написать итоги».",
+      "es": "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción a {0} solo cuando haces clic en Escribir resumen.",
       "platforms": [
         "mac"
       ]
     },
     "summary.settings.detail-this-mac-mac": {
-      "en": "Delia sends a note's title, your notes and its transcript to the AI server on this Mac only when you click Write summary.",
-      "ru": "Delia отправляет заголовок заметки, ваши заметки и расшифровку на сервер ИИ на этом Mac, только когда вы нажимаете «Написать итоги».",
-      "es": "Delia envía el título de una nota, tus notas y su transcripción al servidor de IA de este Mac solo cuando haces clic en Escribir resumen.",
+      "en": "Delia sends a note's title, people, agenda, your notes and its transcript to the AI server on this Mac only when you click Write summary.",
+      "ru": "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку на сервер ИИ на этом Mac, только когда вы нажимаете «Написать итоги».",
+      "es": "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción al servidor de IA de este Mac solo cuando haces clic en Escribir resumen.",
       "platforms": [
         "mac"
       ]
@@ -3223,17 +3271,17 @@
       ]
     },
     "summary.sends-mac": {
-      "en": "Sends the title, your notes and the transcript to {0}.",
-      "ru": "Отправит заголовок, ваши заметки и расшифровку на {0}.",
-      "es": "Envía el título, tus notas y la transcripción a {0}.",
+      "en": "Sends the title, the people, the agenda, your notes and the transcript to {0}.",
+      "ru": "Отправит заголовок, участников, повестку, ваши заметки и расшифровку на {0}.",
+      "es": "Envía el título, las personas, la agenda, tus notas y la transcripción a {0}.",
       "platforms": [
         "mac"
       ]
     },
     "summary.sends-this-mac-mac": {
-      "en": "Sends the title, your notes and the transcript to the AI server on this Mac.",
-      "ru": "Отправит заголовок, ваши заметки и расшифровку на сервер ИИ на этом Mac.",
-      "es": "Envía el título, tus notas y la transcripción al servidor de IA de este Mac.",
+      "en": "Sends the title, the people, the agenda, your notes and the transcript to the AI server on this Mac.",
+      "ru": "Отправит заголовок, участников, повестку, ваши заметки и расшифровку на сервер ИИ на этом Mac.",
+      "es": "Envía el título, las personas, la agenda, tus notas y la transcripción al servidor de IA de este Mac.",
       "platforms": [
         "mac"
       ]
@@ -3538,7 +3586,8 @@
       "ru": "Календарь",
       "es": "Calendario",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.detail": {
@@ -3650,7 +3699,8 @@
       "ru": "Встречи сегодня",
       "es": "Reuniones de hoy",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meetings-none": {
@@ -3658,7 +3708,8 @@
       "ru": "Сегодня встреч больше нет.",
       "es": "No hay más reuniones hoy.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meeting-time": {
@@ -3666,7 +3717,8 @@
       "ru": "{0}–{1}",
       "es": "{0}–{1}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meeting-now": {
@@ -3674,7 +3726,8 @@
       "ru": "Сейчас",
       "es": "Ahora",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meeting-call": {
@@ -3682,7 +3735,8 @@
       "ru": "Видеозвонок",
       "es": "Videollamada",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meeting-record": {
@@ -3690,7 +3744,8 @@
       "ru": "Записать «{0}»",
       "es": "Grabar {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.heads-up": {
@@ -3698,7 +3753,56 @@
       "ru": "Скоро начнётся · {0}",
       "es": "Empieza pronto · {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "calendar.usage-mac": {
+      "en": "Delia reads your calendar on this Mac to show today's meetings and name your notes.",
+      "ru": "Delia читает ваш календарь на этом Mac, чтобы показывать встречи на сегодня и называть заметки.",
+      "es": "Delia lee tu calendario en esta Mac para mostrar las reuniones de hoy y poner nombre a tus notas.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "calendar.allowed-mac": {
+      "en": "Delia shows today's meetings from the Calendar app on this Mac.",
+      "ru": "Delia показывает встречи на сегодня из приложения «Календарь» на этом Mac.",
+      "es": "Delia muestra las reuniones de hoy de la app Calendario de esta Mac.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "calendar.not-asked-mac": {
+      "en": "Delia can show today's meetings from the Calendar app.",
+      "ru": "Delia может показывать встречи на сегодня из приложения «Календарь».",
+      "es": "Delia puede mostrar las reuniones de hoy de la app Calendario.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "calendar.show-mac": {
+      "en": "Show my meetings",
+      "ru": "Показывать мои встречи",
+      "es": "Mostrar mis reuniones",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "calendar.refused-mac": {
+      "en": "Delia can't see your calendar; to show your meetings, allow Full Access for Delia in System Settings › Privacy & Security › Calendars.",
+      "ru": "Delia не видит ваш календарь; чтобы показывать встречи, разрешите Delia полный доступ в Системных настройках › Конфиденциальность и безопасность › Календари.",
+      "es": "Delia no puede ver tu calendario; para mostrar tus reuniones, dale a Delia acceso total en Configuración del Sistema › Privacidad y seguridad › Calendarios.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "calendar.restricted-mac": {
+      "en": "This Mac's settings don't let Delia read your calendar.",
+      "ru": "Настройки этого Mac не позволяют Delia читать ваш календарь.",
+      "es": "La configuración de esta Mac no permite que Delia lea tu calendario.",
+      "platforms": [
+        "mac"
       ]
     },
     "brief.button": {
@@ -3706,7 +3810,8 @@
       "ru": "Бриф",
       "es": "Resumen previo",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.label": {
@@ -3714,7 +3819,8 @@
       "ru": "Бриф к «{0}»",
       "es": "Resumen previo para {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.sends": {
@@ -3730,7 +3836,8 @@
       "ru": "Прошлых звонков с этими людьми нет.",
       "es": "No hay llamadas anteriores con estas personas.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.send": {
@@ -3738,7 +3845,8 @@
       "ru": "Отправить",
       "es": "Enviar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.close": {
@@ -3746,7 +3854,8 @@
       "ru": "Закрыть",
       "es": "Cerrar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.error.gone": {
@@ -3754,7 +3863,8 @@
       "ru": "Этой встречи больше нет в календаре.",
       "es": "Esta reunión ya no está en el calendario.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.question": {
@@ -3762,7 +3872,8 @@
       "ru": "Подготовь меня к этой встрече по моим прошлым звонкам с её участниками: что мы обсуждали, что решили и что ещё не закрыто.",
       "es": "Prepárame un resumen previo de esta reunión a partir de mis llamadas anteriores con las personas que asisten: de qué hablamos, qué se decidió y qué sigue pendiente.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "brief.meeting": {
@@ -3770,7 +3881,88 @@
       "ru": "Встреча",
       "es": "Reunión",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "brief.stays-mac": {
+      "en": "Apple Intelligence writes this on this Mac from this meeting and your earlier calls with its people: {0}.",
+      "ru": "Apple Intelligence напишет это на этом Mac по этой встрече и вашим прошлым звонкам с её участниками: {0}.",
+      "es": "Apple Intelligence lo escribe en este Mac a partir de esta reunión y tus llamadas anteriores con sus asistentes: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.sends-this-mac-mac": {
+      "en": "Sends this meeting and your earlier calls with its people to the AI server on this Mac: {0}.",
+      "ru": "Отправит эту встречу и ваши прошлые звонки с её участниками на сервер ИИ на этом Mac: {0}.",
+      "es": "Envía esta reunión y tus llamadas anteriores con sus asistentes al servidor de IA de este Mac: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.sends-mac": {
+      "en": "Sends this meeting and your earlier calls with its people to {1}: {0}.",
+      "ru": "Отправит эту встречу и ваши прошлые звонки с её участниками на {1}: {0}.",
+      "es": "Envía esta reunión y tus llamadas anteriores con sus asistentes a {1}: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.too-long-mac": {
+      "en": "This meeting's details are too long for {0}.",
+      "ru": "Описание этой встречи слишком длинное для {0}.",
+      "es": "Los datos de esta reunión son demasiado largos para {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.error.changed-mac": {
+      "en": "What goes with this brief changed meanwhile, so check the line and click Send again.",
+      "ru": "То, что уйдёт с брифом, успело измениться, поэтому проверьте строку и нажмите «Отправить» ещё раз.",
+      "es": "Lo que va con este resumen previo cambió mientras tanto, así que revisa la línea y vuelve a hacer clic en Enviar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.error.running-mac": {
+      "en": "Delia is answering a question, so wait for it or click Cancel next to it.",
+      "ru": "Delia отвечает на вопрос, поэтому подождите или нажмите «Отменить» рядом с ним.",
+      "es": "Delia está respondiendo una pregunta, así que espera o haz clic en Cancelar junto a ella.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.needs-summary-mac": {
+      "en": "“{0}” has no summary yet, so write its summary first.",
+      "ru": "У звонка «{0}» ещё нет итогов, поэтому сначала напишите их.",
+      "es": "«{0}» aún no tiene resumen, así que escribe primero su resumen.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.unreadable-mac": {
+      "en": "Delia can't read your earlier calls now, so it can't write this brief.",
+      "ru": "Delia сейчас не может прочитать ваши прошлые звонки, поэтому не может написать этот бриф.",
+      "es": "Delia no puede leer ahora tus llamadas anteriores, así que no puede escribir este resumen previo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.apple.off-mac": {
+      "en": "Apple Intelligence is turned off on this Mac, so turn it on and click Send.",
+      "ru": "Apple Intelligence выключен на этом Mac, поэтому включите его и нажмите «Отправить».",
+      "es": "Apple Intelligence está desactivado en este Mac, así que actívalo y haz clic en Enviar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.apple.downloading-mac": {
+      "en": "Apple Intelligence is still getting ready on this Mac, so click Send in a moment.",
+      "ru": "Apple Intelligence ещё готовится на этом Mac, поэтому нажмите «Отправить» чуть позже.",
+      "es": "Apple Intelligence todavía se está preparando en este Mac, así que haz clic en Enviar en un momento.",
+      "platforms": [
+        "mac"
       ]
     },
     "summary.error.template": {
@@ -4161,7 +4353,8 @@
       "ru": "Участник",
       "es": "Persona",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.search.anyone": {
@@ -4169,7 +4362,8 @@
       "ru": "Любой",
       "es": "Cualquiera",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.search.from": {
@@ -4217,10 +4411,10 @@
         "mac"
       ]
     },
-    "notes.search.days": {
-      "en": "Filter by day",
-      "ru": "Отбор по дням",
-      "es": "Filtrar por día",
+    "notes.search.filter-mac": {
+      "en": "Filter by person or day",
+      "ru": "Отбор по участнику или дню",
+      "es": "Filtrar por persona o día",
       "platforms": [
         "mac"
       ]
@@ -4651,9 +4845,9 @@
       ]
     },
     "note.webhook.sends": {
-      "en": "Sends the title, start, length, your notes, summary and transcript to {0}.",
-      "ru": "Отправит заголовок, начало, длительность, ваши заметки, итоги и расшифровку на {0}.",
-      "es": "Envía el título, el inicio, la duración, tus notas, el resumen y la transcripción a {0}.",
+      "en": "Sends the title, start, length, people, agenda, your notes, summary and transcript to {0}.",
+      "ru": "Отправит заголовок, начало, длительность, участников, повестку, ваши заметки, итоги и расшифровку на {0}.",
+      "es": "Envía el título, el inicio, la duración, las personas, la agenda, tus notas, el resumen y la transcripción a {0}.",
       "platforms": [
         "mac"
       ]
@@ -5214,7 +5408,8 @@
       "ru": "Спросить об этом звонке",
       "es": "Preguntar sobre esta llamada",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.call-placeholder": {
@@ -5222,7 +5417,8 @@
       "ru": "Вопрос об этом звонке",
       "es": "Una pregunta sobre esta llamada",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.call-sends": {
@@ -5239,6 +5435,190 @@
       "es": "Esta llamada todavía no tiene nada sobre lo que preguntar, o es demasiado larga para el motor.",
       "platforms": [
         "windows"
+      ]
+    },
+    "ask.stays-mac": {
+      "en": "Apple Intelligence answers on this Mac from your newest calls: {0}.",
+      "ru": "Apple Intelligence ответит на этом Mac по вашим последним звонкам: {0}.",
+      "es": "Apple Intelligence responde en este Mac a partir de tus llamadas más recientes: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.sends-this-mac-mac": {
+      "en": "Sends your question and your newest calls to the AI server on this Mac: {0}.",
+      "ru": "Отправит ваш вопрос и последние звонки на сервер ИИ на этом Mac: {0}.",
+      "es": "Envía tu pregunta y tus llamadas más recientes al servidor de IA de este Mac: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.left-mac": {
+      "en": "Calls left out: {0}.",
+      "ru": "Не вошло звонков: {0}.",
+      "es": "Llamadas que quedan fuera: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.needs-summary-mac": {
+      "en": "“{0}” has no summary yet, so write its summary and ask again.",
+      "ru": "У звонка «{0}» ещё нет итогов, поэтому напишите их и спросите ещё раз.",
+      "es": "«{0}» aún no tiene resumen, así que escribe su resumen y vuelve a preguntar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.too-long-mac": {
+      "en": "“{0}” is too long for {1}.",
+      "ru": "Звонок «{0}» слишком длинный для {1}.",
+      "es": "«{0}» es demasiado larga para {1}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.apple-too-much-mac": {
+      "en": "That was too much for Apple Intelligence to read at once.",
+      "ru": "Это слишком много, чтобы Apple Intelligence прочитал всё сразу.",
+      "es": "Era demasiado para que Apple Intelligence lo leyera de una vez.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.unsaved-notes-mac": {
+      "en": "Delia couldn't save My notes, so nothing was asked.",
+      "ru": "Delia не удалось сохранить «Мои заметки», поэтому вопрос не задан.",
+      "es": "Delia no pudo guardar Mis notas, así que no se preguntó nada.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.apple.off-mac": {
+      "en": "Apple Intelligence is turned off on this Mac, so turn it on and ask again.",
+      "ru": "Apple Intelligence выключен на этом Mac, поэтому включите его и спросите ещё раз.",
+      "es": "Apple Intelligence está desactivado en este Mac, así que actívalo y vuelve a preguntar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.apple.downloading-mac": {
+      "en": "Apple Intelligence is still getting ready on this Mac, so ask again in a moment.",
+      "ru": "Apple Intelligence ещё готовится на этом Mac, поэтому спросите ещё раз чуть позже.",
+      "es": "Apple Intelligence todavía se está preparando en este Mac, así que vuelve a preguntar en un momento.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.apple.unsupported-mac": {
+      "en": "This Mac can't run Apple Intelligence, so choose another AI in Settings.",
+      "ru": "Этот Mac не поддерживает Apple Intelligence, поэтому выберите другой ИИ в настройках.",
+      "es": "Este Mac no puede usar Apple Intelligence, así que elige otra IA en Configuración.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.apple.language-mac": {
+      "en": "Apple Intelligence can't answer in this language yet.",
+      "ru": "Apple Intelligence пока не умеет отвечать на этом языке.",
+      "es": "Apple Intelligence todavía no puede responder en este idioma.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.error.too-long-mac": {
+      "en": "This question is too long, so make it shorter.",
+      "ru": "Вопрос слишком длинный, поэтому сократите его.",
+      "es": "Esta pregunta es demasiado larga, así que acórtala.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.error.changed-mac": {
+      "en": "What goes with your question changed meanwhile, so check the line and click Ask again.",
+      "ru": "То, что уйдёт с вопросом, успело измениться, поэтому проверьте строку под полем и нажмите «Спросить» ещё раз.",
+      "es": "Lo que va con tu pregunta cambió mientras tanto, así que revisa la línea y vuelve a hacer clic en Preguntar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.error.running-mac": {
+      "en": "Delia is answering another question, so wait for it or click Cancel.",
+      "ru": "Delia отвечает на другой вопрос, поэтому подождите или нажмите «Отменить».",
+      "es": "Delia está respondiendo otra pregunta, así que espera o haz clic en Cancelar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-stays-mac": {
+      "en": "Apple Intelligence answers on this Mac from this call.",
+      "ru": "Apple Intelligence ответит на этом Mac по этому звонку.",
+      "es": "Apple Intelligence responde en este Mac a partir de esta llamada.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-stays-no-transcript-mac": {
+      "en": "Apple Intelligence answers on this Mac from this call, without its transcript.",
+      "ru": "Apple Intelligence ответит на этом Mac по этому звонку, без расшифровки.",
+      "es": "Apple Intelligence responde en este Mac a partir de esta llamada, sin la transcripción.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-sends-this-mac-mac": {
+      "en": "Sends your question and this call to the AI server on this Mac.",
+      "ru": "Отправит ваш вопрос и этот звонок на сервер ИИ на этом Mac.",
+      "es": "Envía tu pregunta y esta llamada al servidor de IA de este Mac.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-sends-this-mac-no-transcript-mac": {
+      "en": "Sends your question and this call to the AI server on this Mac, without its transcript.",
+      "ru": "Отправит ваш вопрос и этот звонок на сервер ИИ на этом Mac, без расшифровки.",
+      "es": "Envía tu pregunta y esta llamada al servidor de IA de este Mac, sin la transcripción.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-sends-mac": {
+      "en": "Sends your question and this call to {0}.",
+      "ru": "Отправит ваш вопрос и этот звонок на {0}.",
+      "es": "Envía tu pregunta y esta llamada a {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-sends-no-transcript-mac": {
+      "en": "Sends your question and this call to {0}, without its transcript.",
+      "ru": "Отправит ваш вопрос и этот звонок на {0}, без расшифровки.",
+      "es": "Envía tu pregunta y esta llamada a {0}, sin la transcripción.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-none-mac": {
+      "en": "This call has nothing to ask about yet.",
+      "ru": "В этом звонке пока не о чем спросить.",
+      "es": "Esta llamada todavía no tiene nada sobre lo que preguntar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-unreadable-mac": {
+      "en": "Delia can't read this call now, so it can't answer questions about it.",
+      "ru": "Delia сейчас не может прочитать этот звонок, поэтому не может ответить на вопросы о нём.",
+      "es": "Delia no puede leer esta llamada ahora, así que no puede responder preguntas sobre ella.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.unreadable-mac": {
+      "en": "Delia can't read your calls now, so it can't answer questions about them.",
+      "ru": "Delia сейчас не может прочитать ваши звонки, поэтому не может ответить на вопросы о них.",
+      "es": "Delia no puede leer tus llamadas ahora, así que no puede responder preguntas sobre ellas.",
+      "platforms": [
+        "mac"
       ]
     },
     "summary.time-show": {

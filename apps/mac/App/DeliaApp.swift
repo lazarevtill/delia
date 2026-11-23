@@ -56,6 +56,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     /// The note page's highlights and their limits (docs/specs/marks.md).
     let markLimits: MarkLimits
     private(set) lazy var marks = NoteMarks(store: recording.store, limits: markLimits, work: settingsWork)
+    /// The note page's people, which the runs that send a call wait for (docs/specs/people.md R3).
+    let people: NotePeople
     /// The user's collections (docs/specs/collections.md).
     let collections: NoteCollections
     /// The user's vocabulary, which each run that saves a note ready writes its lines by (docs/specs/vocabulary.md).
@@ -66,9 +68,14 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let engines: SummaryEngines
     let templates: NoteTemplates
     let summaries: SummaryRunner
+    /// Ask about the calls on Home and about one call on its page (docs/specs/ask.md).
+    let ask: AskRunner
     /// Settings › AI apps: the switch and each app's Connect and Copy; a check launch's runs, opens and copies nothing
     /// (docs/specs/mcp.md R1).
     let aiApps: AiApps
+    /// macOS Calendar: today's meetings and the event a recording takes; every check launch reads the stand-in
+    /// (docs/specs/calendar.md R9).
+    let calendar: CalendarWatch
     /// The note page's summary file; a check launch of any kind opens no link and leaves the pasteboard alone.
     private(set) lazy var noteSummary = NoteSummary(store: recording.store, launch: ProcessInfo.processInfo.arguments)
     /// The UI check's runtime (`-DeliaUICheck`, docs/platforms/mac.md): no setup steps until the check fails one, and no
@@ -82,7 +89,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                  appSettings: AppSettings, shortcuts: ShortcutsConfig, retention: RetentionChoices, microphones: MicrophoneList, login: LaunchAtLogin,
                  detection: MeetingDetection, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, markLimits: MarkLimits,
                  settingsWork: SettingsWork, collections: NoteCollections, vocabulary: VocabularySettings, importer: Importer,
-                 engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, aiApps: AiApps, synthetic: Bool) {
+                 engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, ask: AskRunner, aiApps: AiApps, people: NotePeople,
+                 calendar: CalendarWatch, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.search = search; self.webhook = webhook; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
@@ -90,7 +98,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         self.detection = detection; self.fillerWords = fillerWords; self.insightLimits = insightLimits; self.player = player
         self.markLimits = markLimits; self.settingsWork = settingsWork; self.collections = collections
         self.vocabulary = vocabulary; self.importer = importer; self.synthetic = synthetic
-        self.engines = engines; self.templates = templates; self.summaries = summaries; self.aiApps = aiApps
+        self.engines = engines; self.templates = templates; self.summaries = summaries; self.ask = ask; self.aiApps = aiApps; self.people = people
+        self.calendar = calendar
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -117,15 +126,21 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let meetings: MeetingRules, detectionConfig: DetectionConfig
             do { detectionConfig = try bundled("detection"); meetings = try detectionConfig.macRules() } catch { throw StartupFailure.checkConfiguration }
             let fillers: FillerWords, insightLimits: InsightLimits, playback: PlaybackConfig, markLimits: MarkLimits
-            let collectionLimits: CollectionLimits, vocabularyLimits: VocabularyLimits, importConfig: ImportConfig
-            let summaryConfig: SummaryConfig, summaryMac: SummaryMacConfig, net: TransferSettings, aiAppsConfig: AiAppsConfig
+            let collectionLimits: CollectionLimits, vocabularyLimits: VocabularyLimits, importConfig: ImportConfig, peopleLimits: MeetingLimits
+            let summaryConfig: SummaryConfig, summaryMac: SummaryMacConfig, net: TransferSettings, aiAppsConfig: AiAppsConfig, askConfig: AskConfig
+            let calendarConfig: CalendarConfig, calendarMac: CalendarMacConfig
             do {
+                calendarConfig = try bundled("calendar"); calendarMac = try bundled("calendar-mac")
+                guard calendarConfig.leadMinutes >= 0, calendarConfig.headsUpMinutes > 0, calendarConfig.windowHours > 0, calendarConfig.maxEvents > 0,
+                      calendarConfig.maxAttendees > 0, calendarMac.agendaChars > 0, calendarMac.titleChars > 0 else { throw CocoaError(.fileReadCorruptFile) }
                 aiAppsConfig = try bundled("mcp-mac")
                 summaryConfig = try bundled("summary"); summaryMac = try bundled("summary-mac"); net = try bundled("net")
                 guard summaryMac.apple.contextTokens > 0, summaryConfig.partShare > 0, summaryConfig.partShare <= 1 else { throw CocoaError(.fileReadCorruptFile) }
+                askConfig = try bundled("ask")
+                guard askConfig.share > 0, askConfig.share <= 1, askConfig.maxQuestionChars > 0, askConfig.planDelayMs >= 0 else { throw CocoaError(.fileReadCorruptFile) }
                 fillers = try bundled("fillers"); insightLimits = try bundled("insights"); playback = try bundled("playback"); try playback.validate()
                 markLimits = try bundled("marks"); collectionLimits = try bundled("collections")
-                vocabularyLimits = try bundled("vocabulary"); importConfig = try bundled("import")
+                vocabularyLimits = try bundled("vocabulary"); importConfig = try bundled("import"); peopleLimits = try bundled("people")
             }
             catch { throw StartupFailure.checkConfiguration }
             guard let gate = try SingleInstance.acquire(identifier: app.identifier, config: config) else { exit(0) }
@@ -137,6 +152,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let store = candidate == nil ? try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
                 : try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, trashItem: checkTrash(dir.root))
             let appSettings = AppSettings(dir: dir)
+            let settingsWork = SettingsWork()
+            let people = NotePeople(store: store, limits: peopleLimits, work: settingsWork)
             let permissions = PermissionController(config: config, name: app.displayName)
             let modelSteps: ModelStepConfig = try bundled("model-steps-mac")
             let setup = try SetupController(dir: dir, config: bundled("setup"), modelSteps: modelSteps.steps)
@@ -164,14 +181,15 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let notesConfig: NotesConfig
             do { notesConfig = try bundled("notes") } catch { throw StartupFailure.checkConfiguration }
             guard notesConfig.search.valid else { throw StartupFailure.checkConfiguration }
-            let search = NoteSearch(library: library, limits: notesConfig.search, read: { try store.read($0) }, summary: { store.readSummary($0) })
+            let search = NoteSearch(library: library, limits: notesConfig.search, read: { try store.read($0) }, summary: { store.readSummary($0) },
+                                    meeting: { if case .file(let file) = store.readMeeting($0, limits: peopleLimits) { file.attendees } else { [] } })
             let timings: AppTimings = try bundled("mac-capture-checks")
             let saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
             let webhookConfig: WebhookConfig
             do { webhookConfig = try bundled("webhook") } catch { throw StartupFailure.checkConfiguration }
             // A check launch never reads the user's Keychain.
             let webhook = WebhookController(keys: candidate == nil && !synthetic ? .keychain(service: "webhook." + app.identifier) : .memory(),
-                                            settings: appSettings, config: webhookConfig, store: store, saver: saver)
+                                            settings: appSettings, config: webhookConfig, store: store, saver: saver, people: people)
             Task { await webhook.load() }
             let liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
             // Open and Record are set by the app delegate, which shows the window.
@@ -181,16 +199,17 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 makeView: { AnyView(IslandView(island: $0, art: mascot.art, colours: mascot.colours,
                                                microphone: MicrophoneLine(list: microphones, settings: appSettings))) })
             island.levels = { try await recording.readLevels() }
-            let settingsWork = SettingsWork()
             let collections = NoteCollections(store: CollectionsStore(dir: dir, limits: collectionLimits), limits: collectionLimits, work: settingsWork)
             collections.load()
             // A check launch writes with a stand-in model, keeps keys in memory and sends nothing: the UI check answers its
             // sends itself.
             let checkLaunch = candidate != nil || synthetic
             let followUps = summaryConfig.prompt.followUps.map { ($0.id, $0.instructions) }, checkSystem = summaryConfig.check.system
+            let askSystem = askConfig.system
             let textModel: any TextModel = checkLaunch
                 ? FakeTextModel(reply: { system, _ in
-                    .success(checkLaunchAnswer(system == checkSystem ? "check" : followUps.first { system.hasSuffix($0.1) }?.0 ?? "summary"))
+                    .success(checkLaunchAnswer(system == checkSystem ? "check" : system == askSystem ? "ask"
+                                               : followUps.first { system.hasSuffix($0.1) }?.0 ?? "summary"))
                 })
                 : AppleTextModel(limits: summaryMac.apple)
             let userAgent = net.userAgent
@@ -203,13 +222,15 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let templates = NoteTemplates(store: TemplatesStore(dir: dir, limits: summaryConfig.customTemplates), limits: summaryConfig.customTemplates,
                                           prompt: summaryConfig.prompt, settings: appSettings, work: settingsWork)
             templates.load()
-            let summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, config: summaryConfig, mac: summaryMac)
+            let summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, people: people, config: summaryConfig, mac: summaryMac)
+            let ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, config: askConfig, limits: peopleLimits)
             let root = dir.root
             let aiApps = AiApps(settings: appSettings, config: aiAppsConfig, work: settingsWork, launch: ProcessInfo.processInfo.arguments,
                                 helperReads: { mcpServerOn(root: root) })
             search.follow { summaries.saved }
+            search.followPeople { people.saved }
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                         island: island, collections: collections, summaries: summaries)
+                         island: island, collections: collections, summaries: summaries, people: people)
             // A check launch opens no real audio device unless it opts in (docs/development/hardware-tests.md).
             let realAudio = launchUsesRealAudio(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment,
                                                 hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
@@ -221,6 +242,14 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             })
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)
+            // Only a launch that is no check launch makes the real calendar; every check launch reads the stand-in.
+            let calendar = CalendarWatch(source: calendarSource(launch: ProcessInfo.processInfo.arguments) { EventKitSource() }, config: calendarConfig,
+                                         mac: calendarMac, notifications: .system(), now: { nowMs() },
+                                         sleep: { try await Task.sleep(for: .milliseconds($0)) }, dayEnd: localDayEnd)
+            // A meeting about to start is the island's offer too, one prompt at a time (calendar R12); a brief's meeting is the
+            // calendar's last read (ask R5).
+            connectHeadsUp(island, calendar: calendar, recording: recording)
+            ask.meetings = { calendar.events }
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, search: search, webhook: webhook, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, appSettings: appSettings, shortcuts: shortcuts, retention: retention,
@@ -229,7 +258,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                               markLimits: markLimits, settingsWork: settingsWork, collections: collections, vocabulary: vocabulary,
                               importer: Importer(store: store, library: library, coordinator: transcription.coordinator,
                                                  publish: { transcription.noteSaved($0) }, config: importConfig),
-                              engines: engines, templates: templates, summaries: summaries, aiApps: aiApps, synthetic: synthetic)
+                              engines: engines, templates: templates, summaries: summaries, ask: ask, aiApps: aiApps, people: people, calendar: calendar,
+                              synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -315,11 +345,18 @@ private struct TrayLabel: View {
         if (!runtime.setup.completeAtLaunch || !runtime.appSettings.value.welcomed) && !synthetic { showWindow() }
         runtime.install(Observed { runtime.feed.pauseStateChanged(runtime.recording.pauseState) })
         runtime.install(Observed { runtime.liveVisibility.window(onScreen: runtime.ui.windowOnScreen) })
+        // The calendar reads and is armed only while macOS allows it; Home's next change counts only while the window shows.
+        runtime.calendar.start()
+        runtime.install(Observed { runtime.calendar.windowOnScreen = runtime.ui.windowOnScreen })
         // The island follows the recording feed; showing the same summary again changes nothing.
         runtime.island.actions.open = { [weak self] in self?.openNote($0) }
         // Home's own Record; a failed start shows the window, where Home says why (recording R42).
         runtime.island.actions.record = { [weak self] in
             recordFromIsland(runtime.recording, library: runtime.library) { self?.showWindow() }
+        }
+        // A recording takes its calendar meeting, and Home's Record of a meeting records it (calendar R10, people R4).
+        connectCalendar(runtime.calendar, recording: runtime.recording, library: runtime.library, people: runtime.people) { [weak self] in
+            self?.showWindow()
         }
         if !synthetic {
             runtime.install(Observed {
@@ -420,6 +457,7 @@ private struct TrayLabel: View {
         if window == nil {
             let w = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: AppRuntime.shared, library: AppRuntime.shared.library)))
             w.delegate = self; w.center(); window = w
+            AppRuntime.shared.ui.windowOpen = true
             AppRuntime.shared.search.resume() // the list shows again, searched again
         }
         NSApp.setActivationPolicy(.regular); NSApp.unhide(nil); window?.deminiaturize(nil)
@@ -440,8 +478,12 @@ private struct TrayLabel: View {
         guard let id else { return }
         Task { await AppRuntime.shared.library.select(id) }
     }
+    /// The sheets on the main window, which macOS's calendar dialog waits for (calendar R9).
+    func windowWillBeginSheet(_ notification: Notification) { AppRuntime.shared.ui.sheets += 1 }
+    func windowDidEndSheet(_ notification: Notification) { AppRuntime.shared.ui.sheets = max(0, AppRuntime.shared.ui.sheets - 1) }
     func windowWillClose(_ notification: Notification) {
-        AppRuntime.shared.ui.windowOnScreen = false
+        AppRuntime.shared.ui.windowOnScreen = false; AppRuntime.shared.ui.windowOpen = false; AppRuntime.shared.ui.sheets = 0
+        AppRuntime.shared.ask.leaveAll(); AppRuntime.shared.library.askOpen = nil // nothing of Ask stays for pages nobody sees
         AppRuntime.shared.viewport.close() // the views' teardown is not where the reader is
         AppRuntime.shared.search.suspend() // nothing searches, and no text is held, for a list nobody sees
         Task { await AppRuntime.shared.saver.flush() } // the note page's text goes to disk with the window
@@ -484,6 +526,7 @@ private func checkLaunchAnswer(_ kind: String) -> String {
     case "check": "OK"
     case "actions": "Two tasks came up. Both are due this week.\n\n- [ ] Book the venue (0:01)\n- [ ] Send the draft (0:02)"
     case "email": "Subject: Next steps\n\nThanks for today. We ship on Friday."
+    case "ask": "The calls say we ship on Friday (0:01)."
     default: "We ship on Friday. Anna books the venue.\n\n## Action items\n\n- [ ] Book the venue (0:01)\n- [x] Send the draft (0:00)"
     }
 }

@@ -6,6 +6,7 @@ import Foundation
 import Synchronization
 import Testing
 
+private let meetingLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAgendaChars: 2000)
 private let answer = SummaryAnswer(text: "## Summary\nShip Friday.\n\n- [ ] Me: send the build", template: "general", preset: "ollama",
                                    model: "llama3", createdMs: 1763380800000)
 
@@ -27,9 +28,9 @@ private func readyNote(atomicWrite: @escaping @Sendable (Data, URL) throws -> Vo
     let (store, note, file, done) = try await readyNote(); defer { done() }
     let gate = EditGate()
     #expect(try await store.summary("1") == .file(SummaryFile()))
-    let saved = try await store.saveAnswer("1", slot: .summary, answer: answer, readWith: note, edits: 0, gate: gate)
+    let saved = try await store.saveAnswer("1", slot: .summary, answer: answer, readWith: note, people: [], agenda: nil, limits: meetingLimits, edits: 0, gate: gate)
     let follow = SummaryAnswer(text: "- [ ] Send the build", template: nil, preset: "ollama", model: "llama3", createdMs: 1763380900000)
-    let both = try await store.saveAnswer("1", slot: .followUp("actions"), answer: follow, readWith: note, edits: 0, gate: gate)
+    let both = try await store.saveAnswer("1", slot: .followUp("actions"), answer: follow, readWith: note, people: [], agenda: nil, limits: meetingLimits, edits: 0, gate: gate)
     #expect(saved == SummaryFile(summary: answer) && both == SummaryFile(summary: answer, followUps: ["actions": follow]))
     #expect(try await store.summary("1") == .file(both) && SummaryFile.parse(Data(contentsOf: file)) == both)
 }
@@ -45,7 +46,7 @@ private func readyNote(atomicWrite: @escaping @Sendable (Data, URL) throws -> Vo
     try newer.write(to: file)
     #expect(try await store.summary("1") == .newer)
     await #expect(throws: SummaryStoreError.newer) {
-        try await store.saveAnswer("1", slot: .summary, answer: answer, readWith: note, edits: 0, gate: EditGate())
+        try await store.saveAnswer("1", slot: .summary, answer: answer, readWith: note, people: [], agenda: nil, limits: meetingLimits, edits: 0, gate: EditGate())
     }
     await #expect(throws: SummaryStoreError.newer) { try await store.tick("1", slot: .summary, createdMs: answer.createdMs, task: 0, checked: true) }
     #expect(try Data(contentsOf: file) == newer, "a newer version's file is never written over")
@@ -60,7 +61,7 @@ private func readyNote(atomicWrite: @escaping @Sendable (Data, URL) throws -> Vo
     try FileManager.default.createDirectory(at: URL(filePath: file.path + ".bad/full"), withIntermediateDirectories: true)
     await #expect(throws: (any Error).self) { try await store.summary("1") }
     await #expect(throws: (any Error).self) {
-        try await store.saveAnswer("1", slot: .summary, answer: answer, readWith: note, edits: 0, gate: EditGate())
+        try await store.saveAnswer("1", slot: .summary, answer: answer, readWith: note, people: [], agenda: nil, limits: meetingLimits, edits: 0, gate: EditGate())
     }
     #expect(try Data(contentsOf: file) == original)
 }
@@ -69,7 +70,7 @@ private func readyNote(atomicWrite: @escaping @Sendable (Data, URL) throws -> Vo
 @Test func aSaveAfterTheNoteChangedIsRefused() async throws {
     let (store, note, file, done) = try await readyNote(); defer { done() }
     let gate = EditGate()
-    _ = try await store.saveAnswer("1", slot: .summary, answer: answer, readWith: note, edits: 0, gate: gate)
+    _ = try await store.saveAnswer("1", slot: .summary, answer: answer, readWith: note, people: [], agenda: nil, limits: meetingLimits, edits: 0, gate: gate)
     let earlier = try Data(contentsOf: file)
     var later = answer; later.text = "Another summary."; later.createdMs += 1
     let changes: [@Sendable (inout StoredNote) -> Void] = [
@@ -80,7 +81,7 @@ private func readyNote(atomicWrite: @escaping @Sendable (Data, URL) throws -> Vo
         _ = try await store.save(note)
         _ = try await store.update("1", change)
         await #expect(throws: SummaryStoreError.changed) {
-            try await store.saveAnswer("1", slot: .summary, answer: later, readWith: note, edits: 0, gate: gate)
+            try await store.saveAnswer("1", slot: .summary, answer: later, readWith: note, people: [], agenda: nil, limits: meetingLimits, edits: 0, gate: gate)
         }
         #expect(try Data(contentsOf: file) == earlier)
     }
@@ -90,12 +91,12 @@ private func readyNote(atomicWrite: @escaping @Sendable (Data, URL) throws -> Vo
 @Test func typingAfterTheCountWasTakenIsChanged() async throws {
     let (store, note, file, done) = try await readyNote(); defer { done() }
     let gate = EditGate()
-    _ = try await store.saveAnswer("1", slot: .summary, answer: answer, readWith: note, edits: gate.count("1"), gate: gate)
+    _ = try await store.saveAnswer("1", slot: .summary, answer: answer, readWith: note, people: [], agenda: nil, limits: meetingLimits, edits: gate.count("1"), gate: gate)
     let earlier = try Data(contentsOf: file), taken = gate.count("1")
     gate.bump("1")
     var later = answer; later.text = "Another summary."; later.createdMs += 1
     await #expect(throws: SummaryStoreError.changed) {
-        try await store.saveAnswer("1", slot: .summary, answer: later, readWith: note, edits: taken, gate: gate)
+        try await store.saveAnswer("1", slot: .summary, answer: later, readWith: note, people: [], agenda: nil, limits: meetingLimits, edits: taken, gate: gate)
     }
     #expect(try Data(contentsOf: file) == earlier && gate.count("1") == taken + 1 && gate.count("2") == 0)
 }
@@ -113,7 +114,7 @@ private func readyNote(atomicWrite: @escaping @Sendable (Data, URL) throws -> Vo
         try writeAtomic(data, to: url)
     }
     let (store, note, _, done) = try await readyNote(atomicWrite: write); defer { done() }
-    _ = try await store.saveAnswer("1", slot: .summary, answer: answer, readWith: note, edits: 0, gate: gate)
+    _ = try await store.saveAnswer("1", slot: .summary, answer: answer, readWith: note, people: [], agenda: nil, limits: meetingLimits, edits: 0, gate: gate)
     let deadline = ContinuousClock.now.advanced(by: .seconds(5))
     while gate.count("1") == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
     while log.withLock({ $0.count }) < 3, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
@@ -125,7 +126,7 @@ private func readyNote(atomicWrite: @escaping @Sendable (Data, URL) throws -> Vo
 @Test func aTickRewritesOneBoxOfTheAnswerShown() async throws {
     let (store, note, file, done) = try await readyNote(); defer { done() }
     let gate = EditGate()
-    _ = try await store.saveAnswer("1", slot: .summary, answer: answer, readWith: note, edits: 0, gate: gate)
+    _ = try await store.saveAnswer("1", slot: .summary, answer: answer, readWith: note, people: [], agenda: nil, limits: meetingLimits, edits: 0, gate: gate)
     let ticked = try await store.tick("1", slot: .summary, createdMs: answer.createdMs, task: 0, checked: true)
     var expected = answer; expected.text = "## Summary\nShip Friday.\n\n- [x] Me: send the build"
     #expect(try ticked == SummaryFile(summary: expected) && SummaryFile.parse(Data(contentsOf: file)) == ticked)
@@ -138,4 +139,27 @@ private func readyNote(atomicWrite: @escaping @Sendable (Data, URL) throws -> Vo
         try await store.tick("1", slot: .followUp("actions"), createdMs: answer.createdMs, task: 0, checked: true)
     }
     #expect(try Data(contentsOf: file) == before)
+}
+
+// spec: summary R14: an answer is saved only while the call still has the people and agenda its run read, compared in the same
+// turn as the write
+@Test func anAnswerIsSavedOnlyWhileThePeopleAndAgendaHold() async throws {
+    let (store, note, file, done) = try await readyNote(); defer { done() }
+    let limits = meetingLimits, gate = EditGate()
+    _ = try await store.changePeople("1", limits: limits) { _ in MeetingFile(attendees: ["Ana", "Bo"], agenda: "Plan") }
+    _ = try await store.saveAnswer("1", slot: .summary, answer: answer, readWith: note, people: ["Ana", "Bo"], agenda: "Plan", limits: limits,
+                                   edits: 0, gate: gate)
+    let before = try Data(contentsOf: file)
+    let later = SummaryAnswer(text: "Later.", template: "general", preset: "ollama", model: "llama3", createdMs: 1763380900000)
+    for (people, agenda) in [(["Ana"], "Plan"), (["Ana", "Bo"], nil), (["Bo", "Ana"], "Plan"), (["Ana", "Bo"], "Plan!")] as [([String], String?)] {
+        await #expect(throws: SummaryStoreError.changed) {
+            try await store.saveAnswer("1", slot: .summary, answer: later, readWith: note, people: people, agenda: agenda, limits: limits,
+                                       edits: 0, gate: gate)
+        }
+    }
+    #expect(try Data(contentsOf: file) == before)
+    // A meeting file a newer Delia wrote is no people, as the run read it.
+    try Data(#"{"version": 2}"#.utf8).write(to: store.folder("1").appending(path: "meeting.json"))
+    _ = try await store.saveAnswer("1", slot: .summary, answer: later, readWith: note, people: [], agenda: nil, limits: limits, edits: 0, gate: gate)
+    #expect(try await store.summary("1") == .file(SummaryFile(summary: later)))
 }

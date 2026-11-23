@@ -54,10 +54,7 @@ public struct SummaryFile: Sendable, Equatable {
     /// back byte for byte; nil for a file R10 refuses.
     public func encoded() -> Data? {
         guard valid else { return nil }
-        func string(_ text: String) -> String {
-            let encoder = JSONEncoder(); encoder.outputFormatting = .withoutEscapingSlashes
-            return String(decoding: try! encoder.encode(text), as: UTF8.self) // a String always encodes
-        }
+        let string = jsonString
         func answer(_ a: SummaryAnswer, _ indent: String) -> String {
             let fields = [("text", string(a.text))] + (a.template.map { [("template", string($0))] } ?? [])
                 + [("preset", string(a.preset)), ("model", string(a.model)), ("createdMs", String(a.createdMs))]
@@ -84,6 +81,12 @@ public struct SummaryFile: Sendable, Equatable {
         return (summary.map { answer($0) && $0.template.map(id) == true } ?? true)
             && followUps.allSatisfy { id($0.key) && answer($0.value) && $0.value.template == nil }
     }
+}
+
+/// A JSON string as Windows writes one: non-ASCII and `/` as they are, a control character escaped.
+func jsonString(_ text: String) -> String {
+    let encoder = JSONEncoder(); encoder.outputFormatting = .withoutEscapingSlashes
+    return String(decoding: try! encoder.encode(text), as: UTF8.self) // a String always encodes
 }
 
 /// `customTemplates` of `shared/config/summary.json` (R19).

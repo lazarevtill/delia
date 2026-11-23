@@ -86,3 +86,35 @@ import Testing
     #expect(runtime.library.rows.first { $0.id == note.header.id }?.header.status == .ready)
     #expect(try Data(contentsOf: file) == broken)
 }
+
+// spec: collections R3: a note saved ready goes to the first collection with a rule its people match, an address under a
+// domain too; a meeting file that cannot be read leaves the note unsorted, and stays as it is
+@MainActor @Test(.timeLimit(.minutes(1))) func aReadyNoteIsSortedByItsPeople() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), collections = runtime.collections, store = runtime.recording.store
+    collections.change(.add(name: "Acme")); collections.change(.add(name: "Syncs"))
+    collections.change(.rules(id: "collection-1", rules: [CollectionRule(kind: "person", text: "@acme.com")]))
+    collections.change(.rules(id: "collection-2", rules: [CollectionRule(kind: "title", text: "sync")]))
+    var note = try await store.create(startMs: 1, title: "Weekly sync", startLocal: "2026-11-18 09:00", status: .processing)
+    runtime.transcription.noteSaved(note)
+    _ = try await store.changePeople(note.header.id, limits: runtime.people.limits) { _ in MeetingFile(attendees: ["Ana", "ana@sales.acme.com"]) }
+    note.header.status = .ready; runtime.transcription.noteSaved(note)
+    await runtime.settingsWork.settle()
+    #expect(collections.of(note.header.id)?.name == "Acme")
+    var other = try await store.create(startMs: 2, title: "Weekly sync", startLocal: "2026-11-18 10:00", status: .processing)
+    runtime.transcription.noteSaved(other)
+    let file = try store.folder(other.header.id).appending(path: "meeting.json"), broken = Data("not json".utf8)
+    try broken.write(to: file)
+    other.header.status = .ready; runtime.transcription.noteSaved(other)
+    await runtime.settingsWork.settle()
+    guard case .collections(let saved)? = collections.read else { Issue.record("not read"); return }
+    let bytes = try Data(contentsOf: file)
+    #expect(saved.notes[other.header.id] == nil && bytes == broken)
+    #expect(!FileManager.default.fileExists(atPath: file.path + ".bad"))
+}
+
+// spec: collections R2: Add rule offers a person's rule beside the title rule, each named as its row names it
+@MainActor @Test func addRuleOffersAPerson() {
+    #expect(ruleKinds == ["title", "person"])
+    #expect(ruleKinds.map(ruleName) == [S.settingsCollectionsRuleTitle(), S.settingsCollectionsRulePerson()])
+}

@@ -270,7 +270,7 @@ public actor NoteStore {
             guard note.header.status == .ready, note.header.recorded.isEmpty, note.header.endMs == nil,
                   note.body.lines.isEmpty, note.body.speakers.isEmpty else { throw NoteFileError.invalid }
             note.header.startMs = startMs; note.header.startLocal = startLocal
-            if note.header.title == untitled { note.header.title = title }
+            if let taken = CalendarRules.title(current: note.header.title, given: untitled, event: title) { note.header.title = taken }
             note.header.stopSamples = nil; note.header.status = .recording
             note.header.sources = CaptureSource.allCases.map(SourceInfo.init)
             note.header.captureGeneration = generation; note.header.captureSequence = 0
@@ -588,15 +588,22 @@ extension NoteStore {
     /// one wrote, which it leaves as it is: only `summary` sets a file aside.
     public nonisolated func readSummary(_ id: String) -> String? { (try? folder(id)).flatMap(readSummaryText) }
     /// R14, R15: `answer` saved in `slot`, the rest of the file as it was, only while the note is ready with the title, My
-    /// notes, speakers and lines it was `readWith`, and `gate` still counts `edits` changes typed into it: checked and
-    /// written under the gate's lock in one turn of the actor, so neither typing nor another change lands between the two.
-    /// `changed` otherwise, and the earlier file stays.
-    public func saveAnswer(_ id: String, slot: SummarySlot, answer: SummaryAnswer, readWith read: StoredNote, edits: Int,
-                           gate: EditGate) throws -> SummaryFile {
+    /// notes, speakers and lines it was `readWith`, its meeting file still has the `people` and `agenda` the run read, a
+    /// file a newer version wrote or one that cannot be read being none, and `gate` still counts `edits` changes typed into
+    /// it: checked and written under the gate's lock in one turn of the actor, so neither typing nor another change, a
+    /// people change too, lands between the two. `changed` otherwise, and the earlier file stays.
+    public func saveAnswer(_ id: String, slot: SummarySlot, answer: SummaryAnswer, readWith read: StoredNote, people: [String],
+                           agenda: String?, limits: MeetingLimits, edits: Int, gate: EditGate) throws -> SummaryFile {
         let saved = try gate.ifUnchanged(id, edits) { () throws -> SummaryFile in
             let note = try load(id)
+            let meeting = if case .file(let file)? = try? meeting(id, limits: limits) { file } else { MeetingFile() }
+            // Names as Windows compares them, scalar by scalar.
+            let scalars = { (text: String) in Array(text.unicodeScalars) }
             guard note.header.status == .ready, note.header.title == read.header.title, note.body.myNotes == read.body.myNotes,
-                  note.body.speakers == read.body.speakers, note.body.lines == read.body.lines else { throw SummaryStoreError.changed }
+                  note.body.speakers == read.body.speakers, note.body.lines == read.body.lines,
+                  meeting.attendees.map(scalars) == people.map(scalars), meeting.agenda.map(scalars) == agenda.map(scalars) else {
+                throw SummaryStoreError.changed
+            }
             guard case .file(var file) = try summary(id) else { throw SummaryStoreError.newer }
             file[slot] = answer
             guard let data = file.encoded() else { throw SummaryStoreError.invalid }
@@ -623,5 +630,68 @@ private extension SummaryFile {
     subscript(slot: SummarySlot) -> SummaryAnswer? {
         get { switch slot { case .summary: summary; case .followUp(let kind): followUps[kind] } }
         set { switch slot { case .summary: summary = newValue; case .followUp(let kind): followUps[kind] = newValue } }
+    }
+}
+
+/// What a read of a note's meeting file found (people R2): the file, empty for none or one set aside, or a file a newer
+/// version wrote, left as it is.
+public enum MeetingRead: Sendable, Equatable { case file(MeetingFile), newer }
+/// Why a change of the people is refused: a file a newer version wrote, or one R1 would refuse, which is never written.
+public enum MeetingStoreError: Error, Sendable, Equatable { case newer, invalid }
+// A note's meeting file, `meeting.json` beside its note file (docs/specs/people.md R1 to R4): read and changed on this actor,
+// each change applied to what is saved when its turn comes and saved whole before it returns.
+extension NoteStore {
+    /// R2: a missing file is none; one this version cannot read, by the strict reader too, is renamed to `meeting.json.bad`,
+    /// replacing an earlier one, and is none; one a newer version wrote is left as it is, whatever syntax it holds. One that
+    /// cannot be set aside throws, so nothing writes over it.
+    public func meeting(_ id: String, limits: MeetingLimits) throws -> MeetingRead {
+        let url = try folder(id).appending(path: "meeting.json")
+        let data: Data
+        do { data = try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile { return .file(MeetingFile()) }
+        if let version = MeetingFile.version(data), version > MeetingFile.version { return .newer }
+        if (try? JSONGuard.check(data)) != nil, let file = MeetingFile.parse(data, limits: limits) { return .file(file) }
+        guard Darwin.rename(url.path, url.path + ".bad") == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        return .file(MeetingFile())
+    }
+    /// R1, R3: `change` applied to the file as saved now, in the same turn of the actor as the write, of a note in any
+    /// status, a draft too; the file is written whole and returned, with whether it was written. A change that gives nil
+    /// writes nothing and returns the file as saved; `newer` for a file a newer version wrote and `invalid` for one R1 would
+    /// refuse, and the earlier file stays.
+    public func changePeople(_ id: String, limits: MeetingLimits, _ change: @Sendable (MeetingFile) throws -> MeetingFile?) throws
+        -> (file: MeetingFile, wrote: Bool) {
+        _ = try load(id)
+        guard case .file(let before) = try meeting(id, limits: limits) else { throw MeetingStoreError.newer }
+        guard let after = try change(before) else { return (before, false) }
+        guard let data = after.encoded(limits) else { throw MeetingStoreError.invalid }
+        try atomicWrite(data, folder(id).appending(path: "meeting.json"))
+        return (after, true)
+    }
+    /// R4: the event a recording took, brought to the note's meeting file.
+    public func takeEvent(_ id: String, event: EventPeople, limits: MeetingLimits) throws -> MeetingFile {
+        try changePeople(id, limits: limits) { $0.taking(event, limits: limits) }.file
+    }
+    /// People R2, search R2: the note's meeting file, off the actor, changing nothing: a broken or newer file is
+    /// `unreadable` and stays as it is; only `meeting` sets a file aside.
+    public nonisolated func readMeeting(_ id: String, limits: MeetingLimits) -> MeetingState {
+        guard let folder = try? folder(id) else { return .unreadable }
+        return DeliaStore.readMeeting(folder, limits: limits)
+    }
+    /// Ask R2: the call a question reads, off the actor, changing nothing and never waiting for a save: a ready note that is
+    /// no draft, with its summary and its people and agenda, its lines by their speakers' names. Nil when it is no call, cannot
+    /// be read now, or its summary file cannot be, so it never goes by its transcript in place of a summary it has; a meeting
+    /// file it cannot read is no people.
+    public nonisolated func readAskCall(_ id: String, limits: MeetingLimits) -> AskCall? {
+        guard let folder = try? folder(id), let note = try? readNote(folder), note.header.status == .ready, !note.header.isDraft else { return nil }
+        let summary: String?
+        switch readSummaryState(folder) {
+        case .none: summary = nil
+        case .text(let text): summary = text
+        case .unreadable: return nil
+        }
+        let meeting = if case .file(let file) = DeliaStore.readMeeting(folder, limits: limits) { file } else { MeetingFile() }
+        let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        return AskCall(title: note.header.title, start: note.header.startLocal, minutes: callMinutes(startMs: note.header.startMs, endMs: note.header.endMs),
+                       people: meeting.attendees, agenda: meeting.agenda, myNotes: note.body.myNotes, summary: summary,
+                       lines: note.body.lines.map { SummaryLine(speaker: names[$0.speaker] ?? $0.speaker, startMs: $0.startMs, text: $0.text) })
     }
 }
