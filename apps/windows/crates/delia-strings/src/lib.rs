@@ -1458,6 +1458,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn note_change_failed() -> String {
+        let en = "Delia couldn't save that change; try again.";
+        let ru = "Delia не смогла сохранить это изменение; попробуйте ещё раз.";
+        let es = "Delia no pudo guardar ese cambio; inténtalo de nuevo.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn note_speaker_rename() -> String {
         let en = "Rename speaker";
         let ru = "Изменить имя";

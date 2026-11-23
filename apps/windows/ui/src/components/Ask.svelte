@@ -11,7 +11,7 @@
   import Markdown from "./Markdown.svelte";
   import { myNotes } from "./MyNotes.svelte";
   import { peopleQueue } from "./People.svelte";
-  import { editQueue, endOpenEdits } from "../lib/edits.ts";
+  import { editsSaved } from "../lib/edits.ts";
 
   let { only, ontime }: { only?: string; ontime?: (ms: number) => void } = $props();
 
@@ -106,8 +106,9 @@
         if (!(await peopleQueue.saved(asked.only))) {
           throw S.peopleUnsaved();
         }
-        endOpenEdits();
-        await editQueue.ended(asked.only);
+        if (!(await editsSaved(asked.only))) {
+          throw S.noteChangeFailed();
+        }
       }
       answer = await invoke<AskAnswer>("ask_send", asked);
     } catch (e) {

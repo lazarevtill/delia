@@ -5,11 +5,14 @@ import {
   askRetranscribe,
   automaticName,
   editQueue,
+  editsSaved,
   endOpenEdits,
   lineTextToSave,
   nameToSave,
   openEdit,
   openEdits,
+  saveEdit,
+  startsFrom,
   titleToSave,
 } from "../src/lib/edits.ts";
 import { withoutFillers } from "../src/lib/fillers.ts";
@@ -172,4 +175,45 @@ test("one Re-transcribe of a note decides at a time, and one refused reopens the
   const refused = steps(false, false, true);
   await assert.rejects(askRetranscribe("n1", refused.deps), /refused/);
   assert.deepEqual(refused.log, ["close", "read", "start", "reopen"]);
+});
+
+// spec: note R18 R19 R20
+test("a field opened again while its change still saves starts from that change, and from the note once it is back", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const saving = saveEdit("n2", "line/n2/l2/600", "The budget is fine.", () => held);
+  assert.equal(startsFrom("line/n2/l2/600", "The budjet is fine."), "The budget is fine.", "the change asked for");
+  release();
+  assert.equal(await saving, true);
+  assert.equal(startsFrom("line/n2/l2/600", "The budget is fine."), "The budget is fine.", "the note came back with it");
+  assert.equal(startsFrom("line/n2/l2/600", "Later words"), "Later words", "and the note is the start again");
+
+  const failed = saveEdit("n2", "speaker/n2/p2", "Ana", () => Promise.reject(new Error("disk full")));
+  assert.equal(await failed, false);
+  assert.equal(startsFrom("speaker/n2/p2", "Person 2"), "Person 2", "a failed change is no start");
+});
+
+// spec: note R4 R18 R19 R20
+test("what reads or sends a note waits for its changes still saving and hears whether the newest of them saved", async () => {
+  assert.equal(await editsSaved("n3"), true, "nothing asked");
+  let fail!: (e: Error) => void;
+  const held = new Promise<void>((_, reject) => (fail = reject));
+  void saveEdit("n3", "title/n3", "Budget", () => held);
+  // A name still typed is ended as Enter would and goes after it.
+  openEdit("speaker/n3/p2", () => "Ana", (name) => void saveEdit("n3", "speaker/n3/p2", name, async () => {}));
+  const waited = editsSaved("n3");
+  fail(new Error("disk full"));
+  assert.equal(await waited, true, "the title failed, the newest change, the name, saved");
+
+  void saveEdit("n3", "speaker/n3/p2", "Bob", () => Promise.reject(new Error("disk full")));
+  assert.equal(await editsSaved("n3"), false);
+  assert.equal(await editsSaved("n3"), true, "a failure said once does not hold back what comes after");
+});
+
+// spec: note R20
+test("Re-transcribe runs nothing when the changes asked for could not be saved, and says so", async () => {
+  const { log, deps } = steps(false, true);
+  void saveEdit("n1", "line/n1/l2/600", "x", () => Promise.reject(new Error("disk full")));
+  await assert.rejects(askRetranscribe("n1", deps), (e: unknown) => e === S.noteChangeFailed());
+  assert.deepEqual(log, ["close", "reopen"]);
 });

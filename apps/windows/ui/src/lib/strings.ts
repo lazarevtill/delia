@@ -1226,6 +1226,12 @@ export const S = {
     const es = "Título";
     return pick(en, ru, es);
   },
+  noteChangeFailed(): string {
+    const en = "Delia couldn't save that change; try again.";
+    const ru = "Delia не смогла сохранить это изменение; попробуйте ещё раз.";
+    const es = "Delia no pudo guardar ese cambio; inténtalo de nuevo.";
+    return pick(en, ru, es);
+  },
   noteSpeakerRename(): string {
     const en = "Rename speaker";
     const ru = "Изменить имя";

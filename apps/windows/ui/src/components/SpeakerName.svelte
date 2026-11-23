@@ -5,7 +5,7 @@
   // unsaved. Every line of the speaker then shows the name. A save that fails says why on the page.
   import { invoke } from "@tauri-apps/api/core";
   import { onDestroy, tick } from "svelte";
-  import { automaticName, editQueue, nameToSave, openEdit } from "../lib/edits.ts";
+  import { automaticName, nameToSave, openEdit, saveEdit, startsFrom } from "../lib/edits.ts";
   import { S } from "../lib/strings.ts";
 
   let {
@@ -22,26 +22,29 @@
   } = $props();
 
   let typed = $state<string | null>(null);
-  let field = $state<HTMLInputElement | null>(null);
+  let input = $state<HTMLInputElement | null>(null);
   let shown = $state<HTMLButtonElement | null>(null);
   let editing: { end: () => void; cancel: () => void } | null = null;
 
   async function begin() {
     // The note and speaker as they are now: a list kept across a switch of note may hand this field to another note.
-    const at = { ...speaker };
     const id = note;
+    const field = `speaker/${id}/${speaker.id}`;
+    // A name still saving, typed on this line or another, is the one a new change starts from.
+    const at = { ...speaker, name: startsFrom(field, speaker.name) };
     typed = at.name;
     editing = openEdit(`speaker/${id}/${line}`, () => typed ?? at.name, (last) => {
       editing = null;
       typed = null;
       const name = nameToSave(last, at);
       if (name !== null) {
-        void editQueue.run(id, () => invoke("notes_rename_speaker", { id, speaker: at.id, name }));
+        const value = name === "" ? automaticName(at) : name;
+        void saveEdit(id, field, value, () => invoke("notes_rename_speaker", { id, speaker: at.id, name }));
       }
     });
     await tick();
-    field?.focus();
-    field?.select();
+    input?.focus();
+    input?.select();
   }
 
   async function close(cancel: boolean) {
@@ -87,7 +90,7 @@
 {:else}
   <span class="naming">
     <input
-      bind:this={field}
+      bind:this={input}
       bind:value={typed}
       aria-label={S.noteSpeakerName()}
       aria-describedby="speaker-hint-{line}"

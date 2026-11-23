@@ -21,7 +21,7 @@
   import { mailDraft } from "../lib/mailto.ts";
   import { myNotes } from "./MyNotes.svelte";
   import { peopleQueue } from "./People.svelte";
-  import { editQueue, endOpenEdits } from "../lib/edits.ts";
+  import { editsSaved } from "../lib/edits.ts";
   import { type CollectionsView, collectionTemplate } from "../lib/collections.ts";
 
   let { id, ontime }: { id: string; ontime?: (ms: number) => void } = $props();
@@ -88,8 +88,9 @@
       if (!(await peopleQueue.saved(id))) {
         throw S.peopleUnsaved();
       }
-      endOpenEdits();
-      await editQueue.ended(id);
+      if (!(await editsSaved(id))) {
+        throw S.noteChangeFailed();
+      }
       await invoke(command, { id, ...args });
     } catch (e) {
       error = String(e);

@@ -5,7 +5,7 @@
   // and the field shows again what was typed.
   import { invoke } from "@tauri-apps/api/core";
   import { onDestroy, tick } from "svelte";
-  import { editQueue, openEdit, titleToSave } from "../lib/edits.ts";
+  import { openEdit, saveEdit, startsFrom, titleToSave } from "../lib/edits.ts";
   import { S } from "../lib/strings.ts";
 
   let { id, title }: { id: string; title: string } = $props();
@@ -19,6 +19,7 @@
   let field = $state<HTMLInputElement | null>(null);
   let shown = $state<HTMLButtonElement | null>(null);
   let editing: { end: () => void; cancel: () => void } | null = null;
+  let destroyed = false;
 
   $effect(() => {
     if (title === saving) {
@@ -27,9 +28,9 @@
   });
 
   async function begin(text: string, focus: boolean) {
-    // A title still saving is the one a new change starts from.
-    const before = saving ?? title;
     const note = id;
+    // A title still saving is the one a new change starts from.
+    const before = startsFrom(`title/${note}`, title);
     typed = text;
     editing = openEdit(`title/${note}`, () => typed ?? before, (last) => {
       editing = null;
@@ -40,10 +41,11 @@
       }
       const mine = ++asked;
       saving = next;
-      void editQueue.run(note, () => invoke("notes_rename", { id: note, title: next })).then((saved) => {
+      void saveEdit(note, `title/${note}`, next, () => invoke("notes_rename", { id: note, title: next })).then((saved) => {
         if (!saved && mine === asked) {
           saving = null;
-          if (editing === null) {
+          // Gone with its note, it brings back nothing: the page has said why.
+          if (editing === null && !destroyed) {
             void begin(last, false); // what was typed stays in the field, without taking the focus
           }
         }
@@ -78,7 +80,10 @@
     }
   }
 
-  onDestroy(() => editing?.end());
+  onDestroy(() => {
+    destroyed = true;
+    editing?.end();
+  });
 </script>
 
 {#if typed === null}

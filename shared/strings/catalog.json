@@ -2356,7 +2356,8 @@
       "ru": "Delia не смогла сохранить это изменение; попробуйте ещё раз.",
       "es": "Delia no pudo guardar ese cambio; inténtalo de nuevo.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "note.speaker.rename": {

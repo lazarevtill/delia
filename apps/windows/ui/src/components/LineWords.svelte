@@ -5,7 +5,7 @@
   // fails says why on the page.
   import { invoke } from "@tauri-apps/api/core";
   import { onDestroy, tick } from "svelte";
-  import { editQueue, lineTextToSave, openEdit } from "../lib/edits.ts";
+  import { lineTextToSave, openEdit, saveEdit, startsFrom } from "../lib/edits.ts";
   import { S } from "../lib/strings.ts";
 
   let {
@@ -28,15 +28,17 @@
 
   async function begin() {
     // The note and line as they are now: a list kept across a switch of note may hand this field to another note.
-    const at = { ...line };
     const id = note;
+    const key = `line/${id}/${line.id}/${line.startMs}`;
+    // Words still saving are the ones a new change starts from.
+    const at = { ...line, text: startsFrom(key, line.text) };
     typed = at.text;
-    editing = openEdit(`line/${id}/${at.id}/${at.startMs}`, () => typed ?? at.text, (last) => {
+    editing = openEdit(key, () => typed ?? at.text, (last) => {
       editing = null;
       typed = null;
       const text = lineTextToSave(last, at.text);
       if (text !== null) {
-        void editQueue.run(id, () => invoke("notes_edit_line", { id, line: at.id, startMs: at.startMs, text }));
+        void saveEdit(id, key, text, () => invoke("notes_edit_line", { id, line: at.id, startMs: at.startMs, text }));
       }
     });
     await tick();

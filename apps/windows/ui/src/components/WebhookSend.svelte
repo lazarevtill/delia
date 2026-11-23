@@ -6,7 +6,7 @@
   import { S } from "../lib/strings.ts";
   import { myNotes } from "./MyNotes.svelte";
   import { peopleQueue } from "./People.svelte";
-  import { editQueue, endOpenEdits } from "../lib/edits.ts";
+  import { editsSaved } from "../lib/edits.ts";
 
   let { id }: { id: string } = $props();
 
@@ -37,8 +37,9 @@
       if (!(await peopleQueue.saved(note))) {
         throw S.peopleUnsaved();
       }
-      endOpenEdits();
-      await editQueue.ended(note);
+      if (!(await editsSaved(note))) {
+        throw S.noteChangeFailed();
+      }
       await invoke("notes_webhook", { id: note, revision: shown });
       sent = true;
     } catch (e) {

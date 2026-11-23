@@ -11,6 +11,45 @@ export const editQueue = markSaves();
 /** The edits still being typed, each with what ends it as Enter would. */
 export const openEdits = new Map<string, () => void>();
 
+/** The newest value asked for of each field, by `title/<note>`, `speaker/<note>/<id>` or `line/<note>/<id>/<start>`,
+ * until the note comes back with it or its save fails. */
+const asked = new Map<string, string>();
+/** Each note's newest change still saving. */
+const newest = new Map<string, Promise<boolean>>();
+
+/** Queues a change of note `id` that gives `field` the value `value`; resolves whether it was saved. */
+export function saveEdit(id: string, field: string, value: string, save: () => Promise<unknown>): Promise<boolean> {
+  asked.set(field, value);
+  const result = editQueue.run(id, save);
+  newest.set(id, result);
+  void result.then((saved) => {
+    if (!saved && asked.get(field) === value) {
+      asked.delete(field);
+    }
+    if (newest.get(id) === result) {
+      newest.delete(id);
+    }
+  });
+  return result;
+}
+
+/** What a field opened again starts from: the change of it still saving, else `saved`, the note as the page has it, so
+ * a second change made before the first came back never starts from the words before the first. */
+export function startsFrom(field: string, saved: string): string {
+  const value = asked.get(field);
+  if (value === saved) {
+    asked.delete(field); // the note came back with it
+  }
+  return value ?? saved;
+}
+
+/** Whether what reads or sends note `id` can go: its edits still being typed are ended as Enter would, and it waits for
+ * the changes still saving; false when the newest of them failed, which the page has said. */
+export async function editsSaved(id: string): Promise<boolean> {
+  endOpenEdits();
+  return (await newest.get(id)) ?? true;
+}
+
 /** Ends every edit still being typed, as Enter would, so its save is queued before anything waits for the queue. */
 export function endOpenEdits(): void {
   for (const end of [...openEdits.values()]) {
@@ -86,8 +125,8 @@ export function lineTextToSave(typed: string, saved: string): string | null {
 /** R20: Re-transcribe of note `id`. One request of a note decides at a time: `close` closes its transcript to changes
  * until the run is asked for or not (`reopen`), false while a request of it still decides, which then adds nothing. A
  * correction still being typed is saved first, as Enter would, so Cancel or a refusal never loses it, and so are the
- * changes asked for before it; then the note as saved, not the page's copy, decides: while it holds edited, `ask` asks
- * whether to replace the changes, and `start` asks for the run. While the run waits or runs, the shell refuses changes
+ * changes asked for before it, and nothing runs when the newest of them failed; then the note as saved, not the page's
+ * copy, decides: while it holds edited, `ask` asks whether to replace the changes, and `start` asks for the run. While the run waits or runs, the shell refuses changes
  * of the transcript. A refusal is thrown, for the page to say why. */
 export async function askRetranscribe(
   id: string,
@@ -104,7 +143,9 @@ export async function askRetranscribe(
     return;
   }
   try {
-    await editQueue.ended(id);
+    if (!(await editsSaved(id))) {
+      throw S.noteChangeFailed();
+    }
     const note = await deps.read();
     if (note !== null && (!note.edited || (await deps.ask()))) {
       await deps.start();

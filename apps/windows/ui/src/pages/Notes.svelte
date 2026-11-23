@@ -61,7 +61,7 @@
   import NoteTitle from "../components/NoteTitle.svelte";
   import SpeakerName from "../components/SpeakerName.svelte";
   import LineWords from "../components/LineWords.svelte";
-  import { askRetranscribe, editQueue, endOpenEdits } from "../lib/edits.ts";
+  import { askRetranscribe, editQueue, editsSaved } from "../lib/edits.ts";
 
   let {
     status,
@@ -414,6 +414,12 @@
       read: () => invoke<NoteFile | null>("notes_get", { id }),
       ask: () =>
         new Promise<boolean>((resolve) => {
+          // A request whose note is no longer shown asks nothing, and never takes the place of the question shown.
+          if (detail?.id !== id) {
+            resolve(false);
+            return;
+          }
+          asking?.answer(false);
           asking = {
             id,
             answer: (yes) => {
@@ -439,8 +445,9 @@
       }
       // Marks R3: the highlights saving go first; note R18: so do the user's changes, also one still typed.
       await markQueue.ended(id);
-      endOpenEdits();
-      await editQueue.ended(id);
+      if (!(await editsSaved(id))) {
+        throw S.notesErrorExport(S.noteChangeFailed());
+      }
       const path = await invoke<string | null>("notes_export", { id });
       if (path !== null) {
         exported = { id, text: S.notesExported(path) };
