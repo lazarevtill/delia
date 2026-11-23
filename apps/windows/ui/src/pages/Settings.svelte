@@ -40,6 +40,15 @@
     onAction: (action: Action, id: string) => void;
   } = $props();
 
+  // R14: Setup opens by itself when a step fails; otherwise it stays as the user left it.
+  let setupOpen = $state(false);
+  const anyFailed = $derived(failed(steps));
+  $effect(() => {
+    if (anyFailed) {
+      setupOpen = true;
+    }
+  });
+
   // Launch at login as Windows has it (setup R19): `on`, `off` or `windowsOff`; null until read.
   let login = $state<string | null>(null);
   let loginError = $state<string | null>(null);
@@ -363,7 +372,7 @@
   <McpServer />
 </section>
 <!-- R14: closed unless a step has failed, as the Mac's Troubleshooting is; the Setup page has the same list. -->
-<details class="setup" open={failed(steps)}>
+<details class="setup" bind:open={setupOpen}>
   <summary>
     <h2>{S.pageSetup()}</h2>
     <span class="detail">{S.setupProgress(String(progress(steps).done), String(progress(steps).total))}</span>

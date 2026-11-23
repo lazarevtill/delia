@@ -270,6 +270,15 @@
     border-top-left-radius: var(--radius-overlay);
     background: var(--fill-layer);
   }
+  /* A narrow window: a narrower pane and less space around the page. */
+  @media (max-width: 800px) {
+    nav {
+      width: 160px;
+    }
+    main {
+      padding: 20px 24px 32px;
+    }
+  }
   /* In a Windows contrast theme the indicator and the page's edge take the system colours. */
   @media (forced-colors: active) {
     nav a[aria-current="page"]::before {

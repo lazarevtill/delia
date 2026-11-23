@@ -126,6 +126,7 @@
 
 <style>
   .control {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -197,6 +198,16 @@
     display: flex;
     flex-wrap: wrap;
     gap: 2px 12px;
+  }
+  /* A narrow window: the device and warnings go under the name and meter, across the card. */
+  @container (max-width: 520px) {
+    .sources {
+      grid-template-columns: max-content minmax(0, 1fr);
+    }
+    .source .status {
+      grid-column: 1 / -1;
+      margin-bottom: 4px;
+    }
   }
   .bar {
     height: 4px;

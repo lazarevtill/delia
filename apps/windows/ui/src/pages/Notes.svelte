@@ -737,6 +737,16 @@
     flex-direction: column;
     gap: 4px;
   }
+  /* A narrow window: the list above the note, each the page's width. */
+  @media (max-width: 900px) {
+    .columns {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .list {
+      width: auto;
+    }
+  }
   /* A list item: the subtle fill on hover and when selected, with the selection indicator at its start. */
   .note {
     position: relative;
