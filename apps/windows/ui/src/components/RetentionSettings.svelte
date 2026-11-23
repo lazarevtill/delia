@@ -100,11 +100,4 @@
   .detail {
     color: var(--delia-muted);
   }
-  .error {
-    color: var(--delia-coral);
-  }
-  select[aria-disabled="true"] {
-    opacity: 0.5;
-    cursor: default;
-  }
 </style>

@@ -137,7 +137,7 @@
     margin-top: 4px;
   }
   .fast {
-    color: var(--delia-coral);
+    color: var(--delia-recording);
   }
   /* In a Windows contrast theme the runs take the highlight colour and the bar its edge, as background colours are
      dropped. */

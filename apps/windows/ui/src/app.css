@@ -1,0 +1,314 @@
+/* The window's shared look: Windows 11's Fluent metrics and control colours, from WinUI's theme resources
+   (Common_themeresources_any.xaml, Button_ and CheckBox_themeresources.xaml; WinUI writes colours #AARRGGBB, CSS
+   #RRGGBBAA), over Delia's brand tokens. Every rule is in the `base` layer, so a component's own scoped rule wins. */
+
+@layer base {
+  :root {
+    --font-text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    /* ControlCornerRadius and OverlayCornerRadius. */
+    --radius-control: 4px;
+    --radius-overlay: 8px;
+    /* TextControlThemeMinHeight, CheckBoxHeight. */
+    --control-height: 32px;
+    /* Error text: the recording red passes 4.5:1 on both modes' background and surface; coral does not on light. */
+    --delia-danger: var(--delia-recording);
+    --text-on-accent: #1c1917;
+    accent-color: var(--delia-coral);
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --fill-layer: #3a3a3a4c;
+    --fill-control: #ffffff0f;
+    --fill-control-hover: #ffffff15;
+    --fill-control-pressed: #ffffff08;
+    --fill-control-disabled: #ffffff0b;
+    --fill-input-active: #1e1e1eb3;
+    --fill-subtle-hover: #ffffff0f;
+    --fill-subtle-pressed: #ffffff0a;
+    --fill-card: #ffffff0d;
+    --stroke-control: #ffffff12;
+    --stroke-control-bottom: #ffffff18;
+    --stroke-strong: #ffffff8b;
+    --stroke-card: #00000019;
+    --stroke-divider: #ffffff15;
+    --text-disabled: #ffffff5d;
+    --focus-outer: #ffffff;
+  }
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --fill-layer: #ffffff80;
+    --fill-control: #ffffffb3;
+    --fill-control-hover: #f9f9f980;
+    --fill-control-pressed: #f9f9f94d;
+    --fill-control-disabled: #f9f9f94d;
+    --fill-input-active: #ffffff;
+    --fill-subtle-hover: #00000009;
+    --fill-subtle-pressed: #00000006;
+    --fill-card: #ffffffb3;
+    --stroke-control: #0000000f;
+    --stroke-control-bottom: #00000029;
+    --stroke-strong: #00000072;
+    --stroke-card: #0000000f;
+    --stroke-divider: #0000000f;
+    --text-disabled: #0000005c;
+    --focus-outer: #000000e4;
+  }
+
+  body {
+    margin: 0;
+    background: var(--delia-bg);
+    color: var(--delia-text);
+    /* The type ramp's Body: 14/20. */
+    font: 14px/20px var(--font-text);
+  }
+
+  /* The type ramp: Title 28/36, Subtitle 20/28, Body Strong 14/20 for section headers; semibold, never bold. */
+  h1 {
+    margin: 0 0 20px;
+    font: 600 28px/36px var(--font-display);
+  }
+  h2 {
+    margin: 0 0 8px;
+    font: 600 20px/28px var(--font-display);
+  }
+  h3 {
+    margin: 0 0 8px;
+    font: 600 14px/20px var(--font-text);
+  }
+  p {
+    margin: 0 0 8px;
+  }
+  a {
+    color: inherit;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--delia-coral) 40%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus-outer);
+    outline-offset: 1px;
+    border-radius: var(--radius-control);
+  }
+
+  /* A line that explains the control above it. */
+  p.detail,
+  span.detail,
+  .warning {
+    color: var(--delia-muted);
+  }
+  .error {
+    color: var(--delia-danger);
+  }
+
+  /* Button: ButtonPadding 11,5,11,6, a 1 px edge whose bottom is a shade stronger. */
+  button {
+    box-sizing: border-box;
+    min-height: var(--control-height);
+    padding: 5px 11px 6px;
+    border: 1px solid var(--stroke-control);
+    border-bottom-color: var(--stroke-control-bottom);
+    border-radius: var(--radius-control);
+    background: var(--fill-control);
+    color: var(--delia-text);
+    font: inherit;
+    line-height: 20px;
+    text-align: center;
+    cursor: default;
+  }
+  button:hover {
+    background: var(--fill-control-hover);
+  }
+  button:active {
+    background: var(--fill-control-pressed);
+    color: var(--delia-muted);
+  }
+  /* The accent button: the main action of its place. */
+  button.primary {
+    border-color: transparent;
+    background: var(--delia-coral);
+    color: var(--text-on-accent);
+  }
+  button.primary:hover {
+    background: color-mix(in srgb, var(--delia-coral) 90%, var(--delia-bg));
+  }
+  button.primary:active {
+    background: color-mix(in srgb, var(--delia-coral) 80%, var(--delia-bg));
+    color: var(--text-on-accent);
+  }
+  /* A button that reads as text: a time that plays from its line, a person's remove. */
+  button.link {
+    min-height: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+  }
+  button.link:hover,
+  button.link:active {
+    background: none;
+    color: var(--delia-text);
+    text-decoration-style: solid;
+  }
+
+  /* Text box, password box, date and combo box: TextControlThemePadding 10,5,6,6; the bottom edge is the strong
+     stroke, and the focused one a 2 px accent line. */
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]),
+  select,
+  textarea {
+    box-sizing: border-box;
+    min-height: var(--control-height);
+    padding: 5px 6px 6px 10px;
+    border: 1px solid var(--stroke-control);
+    border-bottom-color: var(--stroke-strong);
+    border-radius: var(--radius-control);
+    background: var(--fill-control);
+    color: var(--delia-text);
+    font: inherit;
+    line-height: 20px;
+  }
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]):hover,
+  select:hover,
+  textarea:hover {
+    background: var(--fill-control-hover);
+  }
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]):focus,
+  textarea:focus {
+    border-bottom: 2px solid var(--delia-coral);
+    padding-bottom: 5px;
+    background: var(--fill-input-active);
+    outline: none;
+  }
+  /* The combo box is a button that opens a list: the button's edge, not a text box's. */
+  select {
+    border-bottom-color: var(--stroke-control-bottom);
+    padding-right: 8px;
+  }
+  textarea {
+    min-height: 64px;
+    resize: vertical;
+  }
+  ::placeholder {
+    color: var(--delia-muted);
+    opacity: 1;
+  }
+
+  /* Check box: CheckBoxSize 20, inside the 32 px row. */
+  input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    vertical-align: middle;
+  }
+  /* A check box with the switch role is drawn as Windows' toggle switch: 40 by 20, a knob that moves to the end. */
+  input[type="checkbox"][role="switch"] {
+    appearance: none;
+    position: relative;
+    flex: none;
+    width: 40px;
+    height: 20px;
+    border: 1px solid var(--stroke-strong);
+    border-radius: 10px;
+    background: var(--fill-control);
+  }
+  /* A switch and its name, on one 32 px row. */
+  label:has(> input[type="checkbox"][role="switch"]) {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: var(--control-height);
+  }
+  input[type="checkbox"][role="switch"]::before {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--delia-muted);
+  }
+  input[type="checkbox"][role="switch"]:hover::before {
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+  }
+  input[type="checkbox"][role="switch"]:checked {
+    border-color: transparent;
+    background: var(--delia-coral);
+  }
+  input[type="checkbox"][role="switch"]:checked::before {
+    translate: 20px 0;
+    background: var(--text-on-accent);
+  }
+
+  /* While an action runs (`aria-disabled`) or when it cannot run: Windows' disabled control colours. */
+  button:disabled,
+  button[aria-disabled="true"],
+  input:disabled,
+  select:disabled,
+  select[aria-disabled="true"],
+  textarea:disabled {
+    border-color: var(--stroke-control);
+    background: var(--fill-control-disabled);
+    color: var(--text-disabled);
+  }
+  button.primary:disabled,
+  button.primary[aria-disabled="true"] {
+    border-color: transparent;
+  }
+  button.link:disabled,
+  button.link[aria-disabled="true"] {
+    background: none;
+  }
+  input[type="checkbox"][role="switch"]:disabled {
+    border-color: var(--text-disabled);
+    background: none;
+  }
+  input[type="checkbox"][role="switch"]:disabled::before {
+    background: var(--text-disabled);
+  }
+
+  kbd {
+    padding: 1px 6px;
+    border: 1px solid var(--stroke-control);
+    border-bottom-color: var(--stroke-control-bottom);
+    border-radius: var(--radius-control);
+    background: var(--fill-control);
+    font: inherit;
+  }
+
+  /* A Windows contrast theme draws every control in its system colours: the switch keeps its shape in them, and a
+     control while an action runs is drawn as Windows draws a disabled one, in GrayText. */
+  @media (forced-colors: active) {
+    button.primary {
+      border-color: ButtonText;
+    }
+    input[type="checkbox"][role="switch"] {
+      border-color: ButtonText;
+    }
+    input[type="checkbox"][role="switch"]::before {
+      background: ButtonText;
+    }
+    input[type="checkbox"][role="switch"]:checked {
+      background: Highlight;
+    }
+    input[type="checkbox"][role="switch"]:checked::before {
+      background: HighlightText;
+    }
+    button[aria-disabled="true"],
+    select[aria-disabled="true"],
+    input[type="checkbox"][role="switch"]:disabled {
+      color: GrayText;
+      border-color: GrayText;
+    }
+    input[type="checkbox"][role="switch"]:disabled::before {
+      background: GrayText;
+    }
+  }
+}

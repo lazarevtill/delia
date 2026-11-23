@@ -215,63 +215,68 @@
 
 <style>
   :global(body) {
-    margin: 0;
     display: flex;
     height: 100vh;
-    background: var(--delia-bg);
-    color: var(--delia-text);
-    font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   }
-  :global(h1) {
-    margin: 0 0 16px;
-    font-size: 24px;
-    font-weight: 600;
-  }
-  :global(a) {
-    color: inherit;
-  }
+  /* Windows 11's navigation view: the pane on the window's base, the page on a raised layer with a rounded corner. */
   nav {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    width: 200px;
-    padding: 16px 8px;
-    background: var(--delia-surface);
+    gap: 4px;
+    width: 220px;
+    padding: 12px 4px;
   }
   .app {
-    margin: 0 12px 16px;
-    font-size: 18px;
-    font-weight: 600;
+    margin: 4px 16px 12px;
+    font: 600 14px/20px var(--font-text);
   }
   nav a {
-    padding: 8px 12px;
-    border-left: 3px solid transparent;
-    border-radius: 4px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 0 12px 0 16px;
+    border-radius: var(--radius-control);
     text-decoration: none;
   }
   nav a:hover {
-    background: var(--delia-bg);
+    background: var(--fill-subtle-hover);
+  }
+  nav a:active {
+    background: var(--fill-subtle-pressed);
+    color: var(--delia-muted);
   }
   nav a[aria-current="page"] {
-    border-image: linear-gradient(to bottom, var(--delia-coral), var(--delia-peach)) 1;
-    background: var(--delia-bg);
-    font-weight: 600;
+    background: var(--fill-subtle-hover);
+  }
+  /* The selection indicator: a 3 by 16 pill at the item's start. */
+  nav a[aria-current="page"]::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 3px;
+    height: 16px;
+    border-radius: 2px;
+    background: var(--delia-coral);
+    translate: 0 -50%;
   }
   main {
     flex: 1;
     overflow: auto;
-    padding: 24px 32px;
+    padding: 28px 40px 40px;
+    border-top: 1px solid var(--stroke-card);
+    border-left: 1px solid var(--stroke-card);
+    border-top-left-radius: var(--radius-overlay);
+    background: var(--fill-layer);
   }
-  /* In a Windows contrast theme the transparent bars would show on every link: only the current page's shows, in its
-     selection colour instead of the gradient. */
+  /* In a Windows contrast theme the indicator and the page's edge take the system colours. */
   @media (forced-colors: active) {
-    nav a {
-      border-left-color: Canvas;
+    nav a[aria-current="page"]::before {
+      background: Highlight;
     }
-    nav a[aria-current="page"] {
-      /* The longhand: the build's minifier, lightningcss 1.33.0, writes the shorthand's `none` as nothing. */
-      border-image-source: none;
-      border-left-color: Highlight;
+    main {
+      border-color: CanvasText;
     }
   }
 </style>

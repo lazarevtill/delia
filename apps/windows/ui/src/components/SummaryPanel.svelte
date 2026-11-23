@@ -251,8 +251,6 @@
   }
   h3 {
     margin: 0 0 8px;
-    font-size: 15px;
-    font-weight: 600;
   }
   .row {
     display: flex;
@@ -274,20 +272,5 @@
   }
   .detail {
     color: var(--delia-muted);
-  }
-  .error {
-    color: var(--delia-coral);
-  }
-  button.primary {
-    padding: 6px 14px;
-    border: none;
-    border-radius: 6px;
-    background: var(--delia-text);
-    color: var(--delia-bg);
-    font: 600 13px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-    cursor: pointer;
-  }
-  select[aria-disabled="true"] {
-    opacity: 0.5;
   }
 </style>

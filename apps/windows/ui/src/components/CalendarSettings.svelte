@@ -150,8 +150,6 @@
 <style>
   h2 {
     margin: 0 0 12px;
-    font-size: 16px;
-    font-weight: 600;
   }
   .field {
     display: flex;
@@ -168,12 +166,5 @@
   }
   .detail {
     color: var(--delia-muted);
-  }
-  .error {
-    color: var(--delia-coral);
-  }
-  button[aria-disabled="true"] {
-    opacity: 0.5;
-    cursor: default;
   }
 </style>

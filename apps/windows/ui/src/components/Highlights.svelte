@@ -45,7 +45,7 @@
         <li>
           <button
             type="button"
-            class="time"
+            class="time link"
             onclick={() => onshow(line)}
             aria-label={S.notesHighlightShow(clock(line.startMs))}>({clock(line.startMs)})</button
           >
@@ -87,8 +87,6 @@
   }
   h3 {
     margin: 0 0 8px;
-    font-size: 14px;
-    font-weight: 600;
   }
   ul {
     list-style: none;
@@ -103,12 +101,7 @@
     margin: 0 4px;
   }
   .time {
-    padding: 0;
-    border: none;
-    background: none;
     color: var(--delia-accent);
-    font: inherit;
-    cursor: pointer;
   }
   .row {
     display: flex;

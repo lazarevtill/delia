@@ -35,7 +35,7 @@
 {#snippet timed(text: string)}
   {#if ontime}{#each splitTimes(text) as part, k (k)}{#if "time" in part}<button
           type="button"
-          class="time"
+          class="time link"
           onclick={() => ontime(part.ms)}
           aria-label={S.summaryTimeShow(part.time)}>({part.time})</button
         >{:else}{part.text}{/if}{/each}{:else}{text}{/if}
@@ -86,12 +86,6 @@
     padding-left: 4px;
   }
   .time {
-    padding: 0;
-    border: none;
-    background: none;
     color: var(--delia-accent);
-    font: inherit;
-    cursor: pointer;
-    text-decoration: underline;
   }
 </style>

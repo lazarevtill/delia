@@ -365,30 +365,15 @@
 </section>
 
 <style>
-  label {
-    display: block;
-    margin: 4px 0;
-  }
-  .detail {
-    color: var(--delia-muted);
-  }
-  .error {
-    color: var(--delia-coral);
+  section + section {
+    margin-top: 28px;
   }
   .combination {
     display: flex;
     align-items: center;
     gap: 8px;
   }
-  kbd {
-    padding: 2px 6px;
-    border: 1px solid var(--delia-muted);
-    border-radius: 4px;
-    font: inherit;
-  }
   h2 {
-    margin: 0 0 12px;
-    font-size: 16px;
-    font-weight: 600;
+    margin: 0 0 4px;
   }
 </style>

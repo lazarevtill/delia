@@ -301,8 +301,6 @@
   }
   h2 {
     margin: 0 0 8px;
-    font-size: 16px;
-    font-weight: 600;
   }
   ul {
     list-style: none;
@@ -326,7 +324,7 @@
     font-variant-numeric: tabular-nums;
   }
   .now {
-    color: var(--delia-coral);
+    color: var(--delia-recording);
     font-weight: 600;
   }
   .title {
@@ -344,12 +342,5 @@
   .brief {
     display: block;
     padding: 8px 0 12px 16px;
-  }
-  .error {
-    color: var(--delia-coral);
-  }
-  button[aria-disabled="true"] {
-    opacity: 0.5;
-    cursor: default;
   }
 </style>

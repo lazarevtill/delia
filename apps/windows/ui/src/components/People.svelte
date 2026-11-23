@@ -142,8 +142,6 @@
   }
   h3 {
     margin: 0 0 6px;
-    font-size: 15px;
-    font-weight: 600;
   }
   ul {
     display: flex;
@@ -166,19 +164,16 @@
     background: none;
   }
   li button {
+    min-height: 0;
+    padding: 0 4px;
     border: none;
     background: none;
     color: var(--delia-muted);
-    font: inherit;
-    cursor: pointer;
   }
   input {
     min-width: 160px;
   }
   .detail {
     color: var(--delia-muted);
-  }
-  .error {
-    color: var(--delia-coral);
   }
 </style>

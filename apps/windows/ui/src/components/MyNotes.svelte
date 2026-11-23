@@ -67,15 +67,5 @@
   }
   textarea {
     min-height: 8em;
-    padding: 8px 10px;
-    border: 1px solid var(--delia-muted);
-    border-radius: 6px;
-    background: var(--delia-bg);
-    color: var(--delia-text);
-    font: inherit;
-    resize: vertical;
-  }
-  .error {
-    color: var(--delia-coral);
   }
 </style>

@@ -74,11 +74,6 @@
     margin: 4px 8px;
   }
   .error {
-    color: var(--delia-coral);
     margin: 4px 0;
-  }
-  button[aria-disabled="true"] {
-    opacity: 0.5;
-    cursor: default;
   }
 </style>

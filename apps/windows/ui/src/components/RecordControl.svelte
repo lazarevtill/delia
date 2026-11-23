@@ -61,7 +61,7 @@
   {#if showsMicCard(micDenied, status.recording)}
     <div class="mic-card" role="status">
       <p>{S.permissionsMicDenied()}</p>
-      <button type="button" class="settings" onclick={() => run("permissions_open_settings")} aria-disabled={pending}>
+      <button type="button" onclick={() => run("permissions_open_settings")} aria-disabled={pending}>
         {S.permissionsOpenMicSettings()}
       </button>
     </div>
@@ -79,7 +79,7 @@
       {recording ? S.recordStop() : S.recordStart()}
     </button>
     {#if pause !== null}
-      <button type="button" class="pause" onclick={() => run(pause.command)} aria-disabled={pending}>
+      <button type="button" onclick={() => run(pause.command)} aria-disabled={pending}>
         {pause.label}
       </button>
     {/if}
@@ -128,114 +128,93 @@
   .control {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 12px;
     margin-bottom: 24px;
-    padding: 12px 16px;
-    background: var(--delia-surface);
-    border-radius: 8px;
+    padding: 16px;
+    border: 1px solid var(--stroke-card);
+    border-radius: var(--radius-control);
+    background: var(--fill-card);
   }
   .buttons {
     display: flex;
+    align-items: center;
     gap: 8px;
   }
+  /* An info bar: a tinted card with a full edge. */
   .mic-card {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 8px 12px;
-    border-left: 3px solid var(--delia-coral);
-    border-radius: 6px;
-    background: var(--delia-bg);
+    padding: 8px 8px 8px 16px;
+    border: 1px solid var(--stroke-card);
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--delia-coral) 14%, transparent);
   }
   .mic-card p {
     flex: 1;
     margin: 0;
   }
-  button.settings {
-    padding: 4px 12px;
-    border: 1px solid var(--delia-accent);
-    border-radius: 6px;
-    background: transparent;
-    color: var(--delia-text);
-    font: inherit;
-    cursor: pointer;
-  }
-  button.pause {
-    padding: 8px 20px;
-    border: 1px solid var(--delia-muted);
-    border-radius: 999px;
-    background: transparent;
-    color: var(--delia-text);
-    font: 600 14px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-    cursor: pointer;
-  }
   .paused {
     margin-left: 8px;
     color: var(--delia-muted);
   }
+  /* Record is the window's main action, in the brand gradient; Stop takes the text colour. */
   button.record {
     align-self: flex-start;
-    padding: 8px 20px;
-    border: none;
-    border-radius: 999px;
+    border-color: transparent;
     background: linear-gradient(135deg, var(--delia-coral), var(--delia-peach));
-    color: #1c1917;
-    font: 600 14px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-    cursor: pointer;
+    color: var(--text-on-accent);
+    font-weight: 600;
+  }
+  button.record:hover {
+    opacity: 0.9;
+  }
+  button.record:active {
+    opacity: 0.8;
   }
   button.record[data-recording="true"] {
     background: var(--delia-text);
     color: var(--delia-bg);
   }
-  /* While an action runs; after the buttons' own rules, which it overrides. */
-  button[aria-disabled="true"] {
+  button.record[aria-disabled="true"] {
     opacity: 0.5;
-    cursor: default;
   }
   .clock {
+    font: 600 20px/28px var(--font-display);
     font-variant-numeric: tabular-nums;
   }
-  .warning,
-  .error {
-    color: var(--delia-muted);
-  }
-  .error {
-    color: var(--delia-coral);
+  /* Each source is a row of the grid: its name, its meter, then its device and warnings, which wrap in their cell. */
+  .sources {
+    display: grid;
+    grid-template-columns: max-content 120px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px 16px;
   }
   .source {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0;
-    flex-wrap: wrap;
-  }
-  .source .name {
-    min-width: 130px;
+    display: contents;
   }
   .source .status {
     display: flex;
-    align-items: center;
-    gap: 8px;
     flex-wrap: wrap;
+    gap: 2px 12px;
   }
   .bar {
-    width: 120px;
     height: 4px;
     border-radius: 2px;
-    background: var(--delia-bg);
+    background: var(--stroke-control-bottom);
     overflow: hidden;
   }
   .bar .fill {
     display: block;
     height: 100%;
-    background: var(--delia-peach);
+    background: var(--delia-coral);
   }
   .state {
     color: var(--delia-muted);
   }
-  /* A Windows contrast theme paints every background in its window colour and drops gradients: the meter's fill, the
-     track's extent and Record's edge take its system colours instead, and a button while an action runs is drawn as
-     Windows draws a disabled control, in GrayText, not dimmed into a colour the theme does not have. */
+  /* A Windows contrast theme paints every background in its window colour and drops gradients: the meter's fill and
+     the track's extent take its system colours, and Stop while an action runs is drawn in GrayText, as Windows draws a
+     disabled control, since its own colours outrank the shared disabled rule. */
   @media (forced-colors: active) {
     .bar {
       outline: 1px solid CanvasText;
@@ -243,11 +222,6 @@
     .bar .fill {
       background: Highlight;
     }
-    button.record {
-      border: 1px solid ButtonText;
-    }
-    /* Stop's own colours (`data-recording`) are as specific as `button.record[aria-disabled]`, which comes later. */
-    button[aria-disabled="true"],
     button.record[aria-disabled="true"] {
       opacity: 1;
       color: GrayText;
