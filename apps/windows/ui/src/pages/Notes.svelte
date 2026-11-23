@@ -625,7 +625,7 @@
                       aria-pressed={starred}
                       aria-label={starred ? S.notesUnhighlight() : S.notesHighlight()}
                       onclick={() => mark(line, !starred, markOf(shownMarks, line)?.comment ?? null)}
-                      >{starred ? "★" : "☆"}</button
+                      ><span aria-hidden="true">{starred ? "" : ""}</span></button
                     >
                   {/if}
                   <span class="speaker">{speakerName(detail, line.speaker)}</span>
@@ -778,22 +778,29 @@
   .unreadable {
     color: var(--delia-muted);
   }
+  /* The search box on its own row, the filters two to a row, each named in Caption above it. */
   .search {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin-bottom: 8px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .search > input,
+  .search > .days,
+  .search > button,
+  .search > p {
+    grid-column: 1 / -1;
   }
   .search label {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 4px;
     color: var(--delia-muted);
-    font-size: 13px;
+    font: 12px/16px var(--font-text);
   }
   .search .days {
     display: flex;
-    gap: 6px;
+    gap: 8px;
   }
   .search .days label {
     flex: 1;
@@ -804,7 +811,7 @@
     min-width: 0;
   }
   .search .clear {
-    align-self: flex-start;
+    justify-self: start;
   }
   .note .snippet {
     color: var(--delia-muted);
@@ -855,16 +862,21 @@
     color: var(--delia-muted);
     font-variant-numeric: tabular-nums;
   }
+  /* A highlighted line is tinted, its star filled. */
   .lines li.highlighted {
-    border-left: 3px solid var(--delia-peach);
-    padding-left: 6px;
+    margin: 0 -6px;
+    padding: 2px 6px;
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--delia-peach) 16%, transparent);
   }
+  /* The star: Windows' own icon font, FavoriteStar and FavoriteStarFill. */
   .lines .mark {
     min-height: 0;
     padding: 0 4px 0 0;
     border: none;
     background: none;
     color: var(--delia-accent);
+    font: 14px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets";
   }
   .lines li.heard {
     background: var(--delia-surface);
