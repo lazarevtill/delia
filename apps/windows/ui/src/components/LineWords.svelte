@@ -56,7 +56,7 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.key === "Enter") {
+    if (event.key === "Enter" && !event.isComposing) {
       event.preventDefault();
       void close(false);
     } else if (event.key === "Escape") {

@@ -399,6 +399,9 @@
   });
 
   function retranscribe(id: string) {
+    if (pending) {
+      return;
+    }
     error = null;
     askRetranscribe(id, {
       close: () => {
