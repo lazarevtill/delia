@@ -1,5 +1,5 @@
 {
-  "rules": "summary R23: a line `<label>: <name>` suggests a name for the speaker whose name is still the one Delia gave it, never the user's own; list marks, bold and quotes around either part are dropped; the first suggestion for a speaker and for a name wins, also when that speaker has been named since, and a name a speaker of the note has is taken; a name longer than maxNameChars, empty, with a question mark, or the label itself is none.",
+  "rules": "summary R23: a line `<label>: <name>` suggests a name for the speaker whose name is still the one Delia gave it, never the user's own; list marks, bold and quotes around either part are dropped; the first suggestion for a speaker and for a name wins, also when that speaker has been named since, and a name a speaker of the note has now, Me's and an automatic one included, is taken; a name longer than maxNameChars, empty, with a question mark, or the label itself is none.",
   "maxNameChars": 60,
   "cases": [
     {
@@ -267,6 +267,31 @@
         }
       ],
       "answer": "None",
+      "expected": {}
+    },
+    {
+      "name": "another speaker's name, Me's included, is taken",
+      "speakers": [
+        {
+          "id": "me",
+          "name": "Me",
+          "automatic": "Me",
+          "isMe": true
+        },
+        {
+          "id": "p2",
+          "name": "Person 2",
+          "automatic": "Person 2",
+          "isMe": false
+        },
+        {
+          "id": "p3",
+          "name": "Person 3",
+          "automatic": "Person 3",
+          "isMe": false
+        }
+      ],
+      "answer": "Person 2: Me\nPerson 3: Person 2",
       "expected": {}
     }
   ]

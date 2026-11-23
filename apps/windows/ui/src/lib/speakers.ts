@@ -35,7 +35,7 @@ function bare(part: string): string {
  * R23: by speaker id, the name each line `<label>: <name>` of `answer` suggests, the label matched, whatever its case,
  * against a speaker's automatic name, for a speaker that still has it and is not the user's own. The first suggestion
  * for a speaker and for a name wins, also when that speaker has been named since, so giving one never frees its name
- * for another; a name a speaker of the note has is taken. A name that is empty, longer than `maxNameChars`, holds a
+ * for another; a name a speaker of the note has now, Me's and an automatic one included, is taken. A name that is empty, longer than `maxNameChars`, holds a
  * question mark or is the label itself suggests nothing.
  */
 export function suggestedNames(answer: string, speakers: SpeakerLabel[], maxNameChars: number): Map<string, string> {
@@ -44,7 +44,8 @@ export function suggestedNames(answer: string, speakers: SpeakerLabel[], maxName
   const byLabel = new Map(speakers.filter((s) => !s.isMe).map((s) => [s.automatic.toLocaleLowerCase(), s] as const));
   const found = new Map<string, string>();
   const claimed = new Set<string>();
-  const taken = new Set(speakers.filter((s) => s.name !== s.automatic).map((s) => s.name.toLocaleLowerCase()));
+  // Every name a speaker has now, Me's and the automatic ones too, so no click makes two speakers share a name.
+  const taken = new Set(speakers.map((s) => s.name.toLocaleLowerCase()));
   for (const raw of answer.split(/\r?\n/u)) {
     const line = raw.trim().replace(MARK, "");
     const colon = line.search(/[:：]/u);

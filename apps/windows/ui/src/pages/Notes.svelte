@@ -97,10 +97,16 @@
   // Summary R23: the names the speakers answer of the note shown suggests, by speaker id.
   let suggestions = $state<{ note: string; names: Map<string, string> }>({ note: "", names: new Map() });
 
-  /** R23: the speaker's first line, the one its suggestion shows on. */
-  function firstLineOf(note: NoteFile, speaker: string): string | undefined {
-    return note.lines.find((line) => line.speaker === speaker && (hideFillers ? withoutFillers(line.text) : line.text) !== "")?.id;
-  }
+  /** R23: each speaker's first line the transcript shows, the one its suggestion shows on; worked out once a change. */
+  const firstLines = $derived.by(() => {
+    const first = new Map<string, string>();
+    for (const line of detail?.lines ?? []) {
+      if (!first.has(line.speaker) && (hideFillers ? withoutFillers(line.text) : line.text) !== "") {
+        first.set(line.speaker, line.id);
+      }
+    }
+    return first;
+  });
 
   /** R23, note R19: a suggested name applied with one click, saved as a rename typed in the speaker's field is. */
   function nameSpeaker(id: string, speaker: string, name: string) {
@@ -752,7 +758,7 @@
                   {:else}
                     <SpeakerName note={detail.id} line={line.id} speaker={who} editable={transcriptEditable} />
                     {@const suggestion = suggestions.note === detail.id ? suggestions.names.get(who.id) : undefined}
-                    {#if suggestion !== undefined && transcriptEditable && firstLineOf(detail, who.id) === line.id}
+                    {#if suggestion !== undefined && transcriptEditable && firstLines.get(who.id) === line.id}
                       <button
                         type="button"
                         class="suggest link"
