@@ -483,6 +483,17 @@
     void tick().then(() => trashButton?.focus());
   }
 
+  // The note picked in the list, its top brought into view when the page was scrolled past it, so a note picked from
+  // the list beside a long transcript opens at its title.
+  let detailSection = $state<HTMLElement | null>(null);
+  function pick(id: string) {
+    onSelect(id);
+    const main = detailSection?.closest("main");
+    if (detailSection && main && detailSection.getBoundingClientRect().top < main.getBoundingClientRect().top) {
+      detailSection.scrollIntoView({ block: "start" });
+    }
+  }
+
   // Note R17: the note goes to the Recycle Bin; the page then shows the next note in the list, else the one before.
   function trash(id: string) {
     // The list as the user sees it, so the next note is one the search shows.
@@ -599,6 +610,8 @@
         <p class="unreadable" role="status">{S.notesSearchLong(String(SEARCH.queryMaxChars))}</p>
       {/if}
     </div>
+    <!-- The rows scroll on their own beside the note, the search above them staying in view. -->
+    <div class="rows">
     {#if list.notes.length === 0}
       <p class="empty">{S.notesEmpty()}</p>
     {:else if hits !== null && visible.length === 0}
@@ -610,7 +623,7 @@
         class="note"
         data-note-id={note.id}
         aria-current={detail?.id === note.id ? "true" : undefined}
-        onclick={() => onSelect(note.id)}
+        onclick={() => pick(note.id)}
       >
         <span class="title">{note.title}</span>
         <span class="meta">
@@ -630,9 +643,10 @@
     {#if list.unreadable > 0}
       <p class="unreadable">{S.notesUnreadable(String(list.unreadable))}</p>
     {/if}
+    </div>
   </section>
 
-  <section class="detail">
+  <section class="detail" bind:this={detailSection}>
     {#if detail === null}
       <p class="empty">{S.notesSelect()}</p>
     {:else}
@@ -863,12 +877,30 @@
     gap: 24px;
     align-items: flex-start;
   }
+  /* A list beside the note, as Windows' list-and-detail pages have it: it stays at the top of the page while the note
+     scrolls, and its rows scroll on their own under the search. */
   .list {
+    position: sticky;
+    top: 0;
     width: 300px;
+    max-height: calc(100vh - 56px);
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
+  }
+  .rows {
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
     gap: 4px;
+  }
+  .rows > * {
+    flex-shrink: 0;
+  }
+  /* The rows' box clips what is drawn outside it: a row's focus ring goes inside its edge. */
+  .note:focus-visible {
+    outline-offset: -2px;
   }
   /* A narrow window: the list above the note, each the page's width. */
   @media (max-width: 900px) {
@@ -876,14 +908,12 @@
       flex-direction: column;
       align-items: stretch;
     }
-    /* The list scrolls in its own box, so the note it opens shows below it at once. */
+    /* The list stays in the page's flow, the search and its rows within 55 % of the window's height, the rows scrolling
+       on their own, so the note it opens shows below it at once. */
     .list {
+      position: static;
       width: auto;
-      max-height: 45vh;
-      overflow: auto;
-    }
-    .list > * {
-      flex-shrink: 0;
+      max-height: 55vh;
     }
   }
   /* A list item: the subtle fill on hover and when selected, with the selection indicator at its start. */
@@ -929,6 +959,7 @@
   }
   /* The search box on its own row, the filters two to a row, each named in Caption above it. */
   .search {
+    flex-shrink: 0;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
