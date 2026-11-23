@@ -371,18 +371,23 @@ impl Inner {
     /// note that the next launch resumes (R22), never a folder without its note file. Note R14: into the draft `into`
     /// names, which keeps its id and My notes; otherwise into a new note, which joins the list once its devices open.
     fn begin(&self, mut recording: Note, into: Option<&str>) -> Result<Begun, StartError> {
-        if let Some(draft) = into
-            .and_then(|id| self.note(id))
-            .filter(|note| note.status == NoteStatus::Draft)
-        {
-            let mut title = String::new();
-            self.update_saved(&draft.id, |note| {
-                let changed = attach(note, &recording, &self.labels);
-                title = note.title.clone();
-                changed
-            })
-            .map_err(StartError::Io)?;
-            return Ok(Begun::Draft(draft, title));
+        if let Some(id) = into.filter(|id| self.status(id) == Some(NoteStatus::Draft)) {
+            // The draft as it is under the lock of the attach, so a name typed just before Record is the one a start
+            // undone gives back (note R18).
+            let mut begun = None;
+            let attached = self.update_saved(id, |note| {
+                if note.status != NoteStatus::Draft {
+                    return false;
+                }
+                let draft = note.clone();
+                attach(note, &recording, &self.labels);
+                begun = Some(Begun::Draft(draft, note.title.clone()));
+                true
+            });
+            if let Some(begun) = begun {
+                attached.map_err(StartError::Io)?;
+                return Ok(begun);
+            }
         }
         recording.id = self
             .store

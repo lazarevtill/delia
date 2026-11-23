@@ -9,6 +9,7 @@ import {
   endOpenEdits,
   lineTextToSave,
   nameToSave,
+  noteShown,
   openEdit,
   openEdits,
   saveEdit,
@@ -185,8 +186,11 @@ test("a field opened again while its change still saves starts from that change,
   assert.equal(startsFrom("line/n2/l2/600", "The budjet is fine."), "The budget is fine.", "the change asked for");
   release();
   assert.equal(await saving, true);
-  assert.equal(startsFrom("line/n2/l2/600", "The budget is fine."), "The budget is fine.", "the note came back with it");
-  assert.equal(startsFrom("line/n2/l2/600", "Later words"), "Later words", "and the note is the start again");
+  assert.equal(startsFrom("line/n2/l2/600", "The budjet is fine."), "The budget is fine.", "saved, not shown yet");
+  noteShown("n1");
+  assert.equal(startsFrom("line/n2/l2/600", "The budjet is fine."), "The budget is fine.", "another note shown");
+  noteShown("n2");
+  assert.equal(startsFrom("line/n2/l2/600", "Words of a new transcript"), "Words of a new transcript", "shown again");
 
   const failed = saveEdit("n2", "speaker/n2/p2", "Ana", () => Promise.reject(new Error("disk full")));
   assert.equal(await failed, false);

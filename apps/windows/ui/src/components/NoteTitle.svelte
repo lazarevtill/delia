@@ -27,11 +27,11 @@
     }
   });
 
-  async function begin(text: string, focus: boolean) {
+  /** Opens the field on `text`, else on the title a new change starts from: one still saving, else the saved one. */
+  async function begin(text: string | null, focus: boolean) {
     const note = id;
-    // A title still saving is the one a new change starts from.
     const before = startsFrom(`title/${note}`, title);
-    typed = text;
+    typed = text ?? before;
     editing = openEdit(`title/${note}`, () => typed ?? before, (last) => {
       editing = null;
       typed = null;
@@ -93,7 +93,7 @@
       type="button"
       class="title"
       title={S.noteRename()}
-      onclick={() => begin(saving ?? title, true)}>{saving ?? title}</button
+      onclick={() => begin(null, true)}>{saving ?? title}</button
     >
   </h2>
 {:else}

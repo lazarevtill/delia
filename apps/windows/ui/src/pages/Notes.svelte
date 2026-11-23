@@ -61,7 +61,7 @@
   import NoteTitle from "../components/NoteTitle.svelte";
   import SpeakerName from "../components/SpeakerName.svelte";
   import LineWords from "../components/LineWords.svelte";
-  import { askRetranscribe, editQueue, editsSaved } from "../lib/edits.ts";
+  import { askRetranscribe, editQueue, editsSaved, noteShown } from "../lib/edits.ts";
 
   let {
     status,
@@ -385,6 +385,12 @@
   let closed = $state<string | null>(null);
   let asking = $state<{ id: string; answer: (yes: boolean) => void } | null>(null);
   let againButton = $state<HTMLButtonElement | null>(null);
+  // R18 to R20: each read of the note shown holds the changes saved before it, or a transcript made since.
+  $effect(() => {
+    if (detail !== null) {
+      noteShown(detail.id);
+    }
+  });
   /** R19, R20: a ready note's speaker names and words take changes, except while Re-transcribe closed them. */
   const transcriptEditable = $derived(detail !== null && detail.status === "ready" && closed !== detail.id);
   $effect(() => {

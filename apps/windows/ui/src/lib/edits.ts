@@ -12,18 +12,20 @@ export const editQueue = markSaves();
 export const openEdits = new Map<string, () => void>();
 
 /** The newest value asked for of each field, by `title/<note>`, `speaker/<note>/<id>` or `line/<note>/<id>/<start>`,
- * until the note comes back with it or its save fails. */
-const asked = new Map<string, string>();
+ * with its note and whether it was saved, until the note is shown again after it was saved, or its save fails. */
+const asked = new Map<string, { note: string; value: string; saved: boolean }>();
 /** Each note's newest change still saving. */
 const newest = new Map<string, Promise<boolean>>();
 
 /** Queues a change of note `id` that gives `field` the value `value`; resolves whether it was saved. */
 export function saveEdit(id: string, field: string, value: string, save: () => Promise<unknown>): Promise<boolean> {
-  asked.set(field, value);
+  const entry = { note: id, value, saved: false };
+  asked.set(field, entry);
   const result = editQueue.run(id, save);
   newest.set(id, result);
   void result.then((saved) => {
-    if (!saved && asked.get(field) === value) {
+    entry.saved = saved;
+    if (!saved && asked.get(field) === entry) {
       asked.delete(field);
     }
     if (newest.get(id) === result) {
@@ -33,14 +35,20 @@ export function saveEdit(id: string, field: string, value: string, save: () => P
   return result;
 }
 
-/** What a field opened again starts from: the change of it still saving, else `saved`, the note as the page has it, so
- * a second change made before the first came back never starts from the words before the first. */
-export function startsFrom(field: string, saved: string): string {
-  const value = asked.get(field);
-  if (value === saved) {
-    asked.delete(field); // the note came back with it
+/** What a field opened again starts from: the change of it still saving or saved and not shown yet, else `shown`, the
+ * note as the page has it, so a second change made before the first came back never starts from the words before. */
+export function startsFrom(field: string, shown: string): string {
+  return asked.get(field)?.value ?? shown;
+}
+
+/** The page shows note `id` as read again: its changes saved before are in it, or a transcript made since replaced
+ * them, so a field opens on what the page shows. */
+export function noteShown(id: string): void {
+  for (const [field, entry] of asked) {
+    if (entry.note === id && entry.saved) {
+      asked.delete(field);
+    }
   }
-  return value ?? saved;
 }
 
 /** Whether what reads or sends note `id` can go: its edits still being typed are ended as Enter would, and it waits for
