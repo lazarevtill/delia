@@ -57,6 +57,7 @@ fn invalid_notes_are_rejected() {
         ("float-time.json", "1.5"),
         ("line-ends-before-start.json", "ends before it starts"),
         ("low-q15.json", "-32768"),
+        ("missing-edited.json", "edited"),
         ("missing-key.json", "language"),
         ("missing-my-notes.json", "myNotes"),
         ("missing-nullable-key.json", "endMs"),
@@ -68,6 +69,7 @@ fn invalid_notes_are_rejected() {
         ("unknown-speaker.json", "p9"),
         ("v1-with-my-notes.json", "myNotes"),
         ("v2-draft.json", "draft"),
+        ("v3-edited.json", "edited"),
     ];
     let files = json_files(&fixtures().join("invalid"));
     assert_eq!(
@@ -89,7 +91,7 @@ fn invalid_notes_are_rejected() {
 #[test]
 fn older_notes_are_written_as_the_current_version() {
     let root = fixtures();
-    for version in [1, 2] {
+    for version in [1, 2, 3] {
         for (name, bytes) in json_files(&root.join("migrate").join(format!("v{version}"))) {
             assert!(
                 String::from_utf8_lossy(&bytes).contains(&format!("\"schemaVersion\": {version},")),

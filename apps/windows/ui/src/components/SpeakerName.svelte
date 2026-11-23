@@ -1,0 +1,125 @@
+<script lang="ts">
+  // A speaker's name on a transcript line (docs/specs/note.md R19). In a ready note it is a button, Rename speaker as its
+  // tooltip, that opens a field filled with the name in its place, with a line saying the name stays in this note and
+  // which name an empty field gives back: Enter or a click away saves it, in this note's speakers only, Esc closes it
+  // unsaved. Every line of the speaker then shows the name. A save that fails says why on the page.
+  import { invoke } from "@tauri-apps/api/core";
+  import { onDestroy, tick } from "svelte";
+  import { automaticName, nameToSave, openEdit, saveEdit, startsFrom } from "../lib/edits.ts";
+  import { S } from "../lib/strings.ts";
+
+  let {
+    note,
+    line,
+    speaker,
+    editable,
+  }: {
+    note: string;
+    /** The line it shows the name on: the field opens on that line only. */
+    line: string;
+    speaker: { id: string; name: string; isMe: boolean };
+    editable: boolean;
+  } = $props();
+
+  let typed = $state<string | null>(null);
+  let input = $state<HTMLInputElement | null>(null);
+  let shown = $state<HTMLButtonElement | null>(null);
+  let editing: { end: () => void; cancel: () => void } | null = null;
+
+  async function begin() {
+    // The note and speaker as they are now: a list kept across a switch of note may hand this field to another note.
+    const id = note;
+    const field = `speaker/${id}/${speaker.id}`;
+    // A name still saving, typed on this line or another, is the one a new change starts from.
+    const at = { ...speaker, name: startsFrom(field, speaker.name) };
+    typed = at.name;
+    editing = openEdit(`speaker/${id}/${line}`, () => typed ?? at.name, (last) => {
+      editing = null;
+      typed = null;
+      // Read again at the end: a change it started from that failed meanwhile is no change of it.
+      const name = nameToSave(last, { ...at, name: startsFrom(field, speaker.name) });
+      if (name !== null) {
+        const value = name === "" ? automaticName(at) : name;
+        void saveEdit(id, field, value, () => invoke("notes_rename_speaker", { id, speaker: at.id, name }));
+      }
+    });
+    await tick();
+    input?.focus();
+    input?.select();
+  }
+
+  async function close(cancel: boolean) {
+    if (cancel) {
+      editing?.cancel();
+      editing = null;
+      typed = null;
+    } else {
+      editing?.end();
+    }
+    await tick();
+    shown?.focus();
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      void close(false);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      void close(true);
+    }
+  }
+
+  // Transcribe again, or a run that took the transcript, closes the field unsaved: the shell would refuse it.
+  $effect(() => {
+    if (!editable) {
+      editing?.cancel();
+      editing = null;
+      typed = null;
+    }
+  });
+
+  onDestroy(() => editing?.end());
+</script>
+
+{#if !editable}
+  <span class="speaker">{speaker.name}</span>
+{:else if typed === null}
+  <button bind:this={shown} type="button" class="speaker link" title={S.noteSpeakerRename()} onclick={begin}
+    >{speaker.name}</button
+  >
+{:else}
+  <span class="naming">
+    <input
+      bind:this={input}
+      bind:value={typed}
+      aria-label={S.noteSpeakerName()}
+      aria-describedby="speaker-hint-{line}"
+      onblur={() => editing?.end()}
+      {onkeydown}
+    />
+    <span id="speaker-hint-{line}" class="detail">{S.noteSpeakerHint(automaticName(speaker))}</span>
+  </span>
+{/if}
+
+<style>
+  .speaker {
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  button.speaker {
+    text-decoration-color: var(--delia-muted);
+  }
+  .naming {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .naming input {
+    width: 16em;
+  }
+  .detail {
+    font-size: 12px;
+    line-height: 16px;
+  }
+</style>

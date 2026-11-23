@@ -73,6 +73,7 @@ pub fn open(
             me: s::notes_speaker_me(),
             person: s::notes_speaker_person("{0}"),
             others: s::notes_speaker_others(),
+            call: s::notes_title_default("{0}"),
         },
         crate::retention::budget(&settings),
         // Vocabulary R3: in place before the launch's first run.
@@ -329,6 +330,56 @@ pub async fn notes_set_my_notes(
     let notes = Arc::clone(&state.notes);
     tauri::async_runtime::spawn_blocking(move || {
         notes.set_my_notes(&id, text).map_err(action_error)
+    })
+    .await
+    .map_err(join_error)?
+}
+
+/// Note R18: saves a note's title, in any state of the note.
+#[tauri::command]
+pub async fn notes_rename(
+    state: State<'_, NotesState>,
+    id: String,
+    title: String,
+) -> Result<(), String> {
+    let notes = Arc::clone(&state.notes);
+    tauri::async_runtime::spawn_blocking(move || notes.rename(&id, title).map_err(action_error))
+        .await
+        .map_err(join_error)?
+}
+
+/// Note R19: names a speaker of a ready note, in that note only; an empty name is the one Delia gives by itself.
+#[tauri::command]
+pub async fn notes_rename_speaker(
+    state: State<'_, NotesState>,
+    id: String,
+    speaker: String,
+    name: String,
+) -> Result<(), String> {
+    let notes = Arc::clone(&state.notes);
+    tauri::async_runtime::spawn_blocking(move || {
+        notes
+            .rename_speaker(&id, &speaker, name)
+            .map_err(action_error)
+    })
+    .await
+    .map_err(join_error)?
+}
+
+/// Note R20: the words of a ready note's line, the one with that id and start; blank words keep the old ones.
+#[tauri::command]
+pub async fn notes_edit_line(
+    state: State<'_, NotesState>,
+    id: String,
+    line: String,
+    start_ms: u64,
+    text: String,
+) -> Result<(), String> {
+    let notes = Arc::clone(&state.notes);
+    tauri::async_runtime::spawn_blocking(move || {
+        notes
+            .edit_line(&id, &line, start_ms, text)
+            .map_err(action_error)
     })
     .await
     .map_err(join_error)?

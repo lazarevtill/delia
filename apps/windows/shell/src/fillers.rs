@@ -81,6 +81,7 @@ mod tests {
             language: Language::Auto,
             error: None,
             my_notes: String::new(),
+            edited: false,
             sources: Vec::new(),
             speakers: Vec::new(),
             lines: vec![line("l1", "Um, we ship."), line("l2", "Uh...")],

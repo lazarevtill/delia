@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "id": "1762419600000",
   "title": "Тихий созвон",
   "startMs": 1762419600000,
@@ -9,6 +9,7 @@
   "language": "auto",
   "error": null,
   "myNotes": " \n\t\n",
+  "edited": false,
   "sources": [
     {
       "kind": "microphone",

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "id": "1762419600000",
   "title": "Call · 11-06 09:00",
   "startMs": 1762419600000,
@@ -9,6 +9,7 @@
   "language": "auto",
   "error": null,
   "myNotes": "Agenda before the call 😀\nБюджет на Q1",
+  "edited": false,
   "sources": [],
   "speakers": [],
   "lines": []

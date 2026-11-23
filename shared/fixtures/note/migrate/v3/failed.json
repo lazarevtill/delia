@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 3,
+  "id": "1762246800000",
+  "title": "Design review",
+  "startMs": 1762246800000,
+  "endMs": 1762248300000,
+  "startLocal": "2025-11-04 12:00",
+  "status": "failed",
+  "language": "auto",
+  "error": {
+    "code": "decode-failed",
+    "detail": "sherpa-onnx returned no result"
+  },
+  "myNotes": "",
+  "sources": [
+    {
+      "kind": "microphone",
+      "devices": [
+        "Microphone (Realtek(R) Audio)"
+      ],
+      "received": true,
+      "peakPermille": 380,
+      "warnings": []
+    },
+    {
+      "kind": "system",
+      "devices": [
+        "Speakers (Realtek(R) Audio)"
+      ],
+      "received": true,
+      "peakPermille": 590,
+      "warnings": []
+    }
+  ],
+  "speakers": [
+    {
+      "id": "me",
+      "name": "Me",
+      "color": 0,
+      "isMe": true,
+      "voicePrint": null
+    }
+  ],
+  "lines": [
+    {
+      "id": "l1",
+      "speaker": "me",
+      "startMs": 2000,
+      "endMs": 5400,
+      "text": "Can everyone see my screen?"
+    }
+  ]
+}

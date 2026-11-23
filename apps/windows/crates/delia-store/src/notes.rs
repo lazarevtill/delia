@@ -377,6 +377,7 @@ mod tests {
             language: Language::Auto,
             error: None,
             my_notes: String::new(),
+            edited: false,
             sources: vec![],
             speakers: vec![],
             lines: vec![],
@@ -475,8 +476,8 @@ mod tests {
         let newer = tmp.path().join("notes").join("9");
         let newer_bytes = String::from_utf8(write_note(&note("9", 9)))
             .unwrap()
-            .replace("\"schemaVersion\": 3,", "\"schemaVersion\": 4,");
-        assert!(newer_bytes.contains("\"schemaVersion\": 4,"));
+            .replace("\"schemaVersion\": 4,", "\"schemaVersion\": 5,");
+        assert!(newer_bytes.contains("\"schemaVersion\": 5,"));
         for (dir, bytes) in [(&broken, "{"), (&newer, newer_bytes.as_str())] {
             fs::create_dir(dir).unwrap();
             fs::write(dir.join("note.json"), bytes).unwrap();
@@ -500,15 +501,16 @@ mod tests {
 
     // spec: note R10
     #[test]
-    fn a_version_1_note_loads_unchanged_and_is_saved_as_version_3() {
+    fn a_version_1_note_loads_unchanged_and_is_saved_as_version_4() {
         let tmp = TempDir::new("notes-r10");
         let store = store_with(&tmp, &[]);
         let id = store.create(4).unwrap();
         let file = tmp.path().join("notes").join(&id).join("note.json");
         let v1 = String::from_utf8(write_note(&note(&id, 4)))
             .unwrap()
-            .replace("\"schemaVersion\": 3,", "\"schemaVersion\": 1,")
-            .replace("  \"myNotes\": \"\",\n", "");
+            .replace("\"schemaVersion\": 4,", "\"schemaVersion\": 1,")
+            .replace("  \"myNotes\": \"\",\n", "")
+            .replace("  \"edited\": false,\n", "");
         assert!(!v1.contains("myNotes"));
         fs::write(&file, &v1).unwrap();
 
@@ -528,7 +530,7 @@ mod tests {
         typed.my_notes = "Заметка 😀".to_string();
         store.save(&typed).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
-        assert!(saved.contains("\"schemaVersion\": 3,"), "{saved}");
+        assert!(saved.contains("\"schemaVersion\": 4,"), "{saved}");
         assert_eq!(store.load(&id).unwrap(), typed);
     }
 

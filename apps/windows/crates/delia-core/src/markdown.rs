@@ -174,6 +174,7 @@ mod tests {
             language: Language::Auto,
             error: None,
             my_notes: String::new(),
+            edited: false,
             sources: vec![],
             speakers: vec![Speaker {
                 id: "me".to_string(),

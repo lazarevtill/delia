@@ -51,6 +51,8 @@ export interface NoteFile {
   error: NoteError | null;
   /** The user's own notes, plain text as typed. */
   myNotes: string;
+  /** Whether the user renamed a speaker or changed a line's words since the last transcript (note R19, R20). */
+  edited: boolean;
   sources: SourceInfo[];
   speakers: Speaker[];
   lines: Line[];

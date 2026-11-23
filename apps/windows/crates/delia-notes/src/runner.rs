@@ -391,7 +391,7 @@ fn diarize(inner: &Inner, id: &str, plan: &Plan, state: &mut RunState) -> Option
 }
 
 /// R5, R6: the completed note is saved before its audio is released; memory takes the ready note only after the
-/// save succeeds, so a failed save keeps the audio and the earlier lines. R33, voice-prints R4: each person whose voice
+/// save succeeds, so a failed save keeps the audio and the earlier lines, and the user's changes to them (note R20). R33, voice-prints R4: each person whose voice
 /// has a centroid keeps it as a print.
 fn save_ready(inner: &Inner, id: &str, state: &RunState) -> Option<Ev> {
     let labels = &inner.labels;
@@ -438,6 +438,8 @@ fn save_ready(inner: &Inner, id: &str, state: &RunState) -> Option<Ev> {
         note.error = None;
         note.speakers = transcript.speakers;
         note.lines = transcript.lines;
+        // Note R20: the new transcript holds no change of the user's.
+        note.edited = false;
         true
     });
     match saved {

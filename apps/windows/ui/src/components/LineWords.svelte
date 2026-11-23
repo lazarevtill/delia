@@ -1,0 +1,130 @@
+<script lang="ts">
+  // A transcript line's words (docs/specs/note.md R20), as the transcript shows them. In a ready note, Edit text, a
+  // pencil at the line's end, opens a field in their place on the words as saved, filler words and all: Enter or a click
+  // away saves them, Esc puts them back, and blank words keep the old ones. Only the line's text changes. A save that
+  // fails says why on the page.
+  import { invoke } from "@tauri-apps/api/core";
+  import { onDestroy, tick } from "svelte";
+  import { lineTextToSave, openEdit, saveEdit, startsFrom } from "../lib/edits.ts";
+  import { S } from "../lib/strings.ts";
+
+  let {
+    note,
+    line,
+    shown,
+    editable,
+  }: {
+    note: string;
+    line: { id: string; startMs: number; text: string };
+    /** The words as the transcript shows them, without filler words while that switch is on. */
+    shown: string;
+    editable: boolean;
+  } = $props();
+
+  let typed = $state<string | null>(null);
+  let field = $state<HTMLTextAreaElement | null>(null);
+  let pencil = $state<HTMLButtonElement | null>(null);
+  let editing: { end: () => void; cancel: () => void } | null = null;
+
+  async function begin() {
+    // The note and line as they are now: a list kept across a switch of note may hand this field to another note.
+    const id = note;
+    const key = `line/${id}/${line.id}/${line.startMs}`;
+    // Words still saving are the ones a new change starts from.
+    const at = { ...line, text: startsFrom(key, line.text) };
+    typed = at.text;
+    editing = openEdit(key, () => typed ?? at.text, (last) => {
+      editing = null;
+      typed = null;
+      // Read again at the end: a change it started from that failed meanwhile is no change of it.
+      const text = lineTextToSave(last, startsFrom(key, line.text));
+      if (text !== null) {
+        void saveEdit(id, key, text, () => invoke("notes_edit_line", { id, line: at.id, startMs: at.startMs, text }));
+      }
+    });
+    await tick();
+    field?.focus();
+  }
+
+  async function close(cancel: boolean) {
+    if (cancel) {
+      editing?.cancel();
+      editing = null;
+      typed = null;
+    } else {
+      editing?.end();
+    }
+    await tick();
+    pencil?.focus();
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      void close(false);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      void close(true);
+    }
+  }
+
+  // Transcribe again, or a run that took the transcript, closes the field unsaved: the shell would refuse it.
+  $effect(() => {
+    if (!editable) {
+      editing?.cancel();
+      editing = null;
+      typed = null;
+    }
+  });
+
+  onDestroy(() => editing?.end());
+</script>
+
+{#if typed === null}
+  <span class="words">{shown}</span>
+  {#if editable}
+    <button
+      bind:this={pencil}
+      type="button"
+      class="edit"
+      aria-label={S.noteLineEdit()}
+      title={S.noteLineEdit()}
+      onclick={begin}><span aria-hidden="true">{""}</span></button
+    >
+  {/if}
+{:else}
+  <textarea
+    bind:this={field}
+    bind:value={typed}
+    class="words"
+    rows="2"
+    aria-label={S.noteLineEdit()}
+    onblur={() => editing?.end()}
+    {onkeydown}
+  ></textarea>
+{/if}
+
+<style>
+  textarea.words {
+    flex: 1;
+    min-height: 0;
+    resize: vertical;
+  }
+  /* Windows' own Edit icon, shown at the line's end while the pointer is on it or it has the focus. */
+  .edit {
+    min-height: 0;
+    padding: 0 4px;
+    border: none;
+    background: none;
+    color: var(--delia-muted);
+    font: 14px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    opacity: 0;
+  }
+  :global(li:hover) > .edit,
+  .edit:focus-visible {
+    opacity: 1;
+  }
+  .edit:hover {
+    color: var(--delia-text);
+  }
+</style>

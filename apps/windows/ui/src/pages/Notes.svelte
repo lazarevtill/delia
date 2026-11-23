@@ -58,6 +58,10 @@
   import Highlights from "../components/Highlights.svelte";
   import { lineForTime } from "../lib/times.ts";
   import Ask from "../components/Ask.svelte";
+  import NoteTitle from "../components/NoteTitle.svelte";
+  import SpeakerName from "../components/SpeakerName.svelte";
+  import LineWords from "../components/LineWords.svelte";
+  import { askRetranscribe, editQueue, editsSaved, noteShown } from "../lib/edits.ts";
 
   let {
     status,
@@ -247,6 +251,22 @@
     return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
   });
 
+  // Note R18 to R20: a change of the user's that could not be saved says why, also on a page opened while it ran; one
+  // saved changes what a search finds (search R2).
+  let editError = $state<{ note: string; text: string } | null>(null);
+  onMount(() =>
+    editQueue.watch((id, error) => {
+      if (error !== null) {
+        editError = { note: id, text: error };
+        return;
+      }
+      saved++;
+      if (editError?.note === id) {
+        editError = null;
+      }
+    }),
+  );
+
   // Search R2: runs `search.delayMs` after the last change of the box or a filter, and again when `listKey` or `saved`
   // changes; only the newest search's answer shows.
   $effect(() => {
@@ -360,8 +380,63 @@
     }
   }
 
+  // Note R20: the note whose transcript Re-transcribe closed to changes while it decides, and the question it waits on,
+  // which asks on the page with the focus on its answer; leaving the note is Cancel.
+  let closed = $state<string | null>(null);
+  let asking = $state<{ id: string; answer: (yes: boolean) => void } | null>(null);
+  let againButton = $state<HTMLButtonElement | null>(null);
+  // R18 to R20: each read of the note shown holds the changes saved before it, or a transcript made since.
+  $effect(() => {
+    if (detail !== null) {
+      noteShown(detail.id);
+    }
+  });
+  /** R19, R20: a ready note's speaker names and words take changes, except while Re-transcribe closed them. */
+  const transcriptEditable = $derived(detail !== null && detail.status === "ready" && closed !== detail.id);
+  $effect(() => {
+    if (asking !== null && detail?.id !== asking.id) {
+      asking.answer(false);
+    }
+  });
+
   function retranscribe(id: string) {
-    void act(() => invoke("notes_retranscribe", { id }));
+    if (pending) {
+      return;
+    }
+    error = null;
+    askRetranscribe(id, {
+      close: () => {
+        if (closed === id) {
+          return false;
+        }
+        closed = id;
+        return true;
+      },
+      reopen: () => {
+        if (closed === id) {
+          closed = null;
+        }
+      },
+      read: () => invoke<NoteFile | null>("notes_get", { id }),
+      ask: () =>
+        new Promise<boolean>((resolve) => {
+          // A request whose note is no longer shown asks nothing, and never takes the place of the question shown.
+          if (detail?.id !== id) {
+            resolve(false);
+            return;
+          }
+          asking?.answer(false);
+          asking = {
+            id,
+            answer: (yes) => {
+              asking = null;
+              resolve(yes);
+            },
+          };
+          void tick().then(() => againButton?.focus());
+        }),
+      start: () => invoke("notes_retranscribe", { id }),
+    }).catch((e: unknown) => (error = String(e)));
   }
 
   function retry(id: string) {
@@ -370,12 +445,17 @@
 
   function exportNote(id: string) {
     void act(async () => {
+      // Note R18: the user's changes go first, also one still typed, as they are at the click.
+      const edits = editsSaved(id);
       // The export reads the saved note, so My notes typed a moment ago are saved first (note R4, R12).
       if (!(await myNotes.saved(id))) {
         throw S.notesErrorExport(S.notesMyNotesUnsaved());
       }
       // Marks R3: the highlights saving go first.
       await markQueue.ended(id);
+      if (!(await edits)) {
+        throw S.notesErrorExport(S.noteChangeFailed());
+      }
       const path = await invoke<string | null>("notes_export", { id });
       if (path !== null) {
         exported = { id, text: S.notesExported(path) };
@@ -543,12 +623,17 @@
     {#if detail === null}
       <p class="empty">{S.notesSelect()}</p>
     {:else}
-      <h2>{detail.title}</h2>
+      {#key detail.id}
+        <NoteTitle id={detail.id} title={detail.title} />
+      {/key}
       <p class="meta">
         {detail.status === "draft"
           ? S.notesMetaDraft(detail.startLocal, statusLabel(detail.status))
           : S.notesMeta(detail.startLocal, String(minutes(detail.startMs, detail.endMs)))}
       </p>
+      {#if editError !== null && editError.note === detail.id}
+        <p class="error" role="alert">{editError.text}</p>
+      {/if}
       {#if playable}
         {#key detail.id}
           <Player id={detail.id} />
@@ -601,8 +686,9 @@
       {#if detail.lines.length === 0 && detail.status === "ready"}
         <p class="empty">{S.notesNoSpeech()}</p>
       {:else}
-        <!-- R34, R35: a new list when the note stops recording, so the final transcript is never announced. -->
-        {#key liveLines(detail)}
+        <!-- R34, R35: a new list when the note stops recording, so the final transcript is never announced; note R19,
+             R20: and for each note, so a name or words still being typed end in the note they were typed in. -->
+        {#key `${detail.id} ${liveLines(detail)}`}
           <ul
             class="lines"
             aria-live={liveLines(detail)}
@@ -612,6 +698,7 @@
               {@const text = hideFillers ? withoutFillers(line.text) : line.text}
               {#if text !== ""}
                 {@const starred = markOf(shownMarks, line) !== null}
+                {@const who = detail.speakers.find((s) => s.id === line.speaker)}
                 <li
                   data-line-id={line.id}
                   class:heard={playable && heardIn(heard, detail.id) === line.id}
@@ -628,7 +715,11 @@
                       ><span aria-hidden="true">{starred ? "" : ""}</span></button
                     >
                   {/if}
-                  <span class="speaker">{speakerName(detail, line.speaker)}</span>
+                  {#if who === undefined}
+                    <span class="speaker">{speakerName(detail, line.speaker)}</span>
+                  {:else}
+                    <SpeakerName note={detail.id} line={line.id} speaker={who} editable={transcriptEditable} />
+                  {/if}
                   {#if playable}
                     <button
                       type="button"
@@ -639,7 +730,7 @@
                   {:else}
                     <span class="time">({clock(line.startMs)})</span>
                   {/if}
-                  <span>{text}</span>
+                  <LineWords note={detail.id} {line} shown={text} editable={transcriptEditable} />
                 </li>
               {/if}
             {/each}
@@ -692,11 +783,26 @@
         </button>
       {/if}
       {#if detail.status === "ready" && audioKept}
-        <div class="retranscribe">
-          <button type="button" onclick={() => retranscribe(detail.id)} aria-disabled={pending}>
-            {S.notesActionRetranscribe()}
-          </button>
-        </div>
+        {#if asking !== null && asking.id === detail.id}
+          {@const { answer } = asking}
+          <div class="retranscribe ask" role="group" aria-labelledby="retranscribe-ask">
+            <p id="retranscribe-ask">{S.noteRetranscribeAsk()}</p>
+            <button type="button" bind:this={againButton} onclick={() => answer(true)}>
+              {S.notesActionRetranscribe()}
+            </button>
+            <button type="button" onclick={() => answer(false)}>{S.noteCancel()}</button>
+          </div>
+        {:else}
+          <div class="retranscribe">
+            <button
+              type="button"
+              onclick={() => retranscribe(detail.id)}
+              aria-disabled={pending || closed === detail.id}
+            >
+              {S.notesActionRetranscribe()}
+            </button>
+          </div>
+        {/if}
       {/if}
       {#if exported !== null && exported.id === detail.id}
         <p class="exported" role="status">{exported.text}</p>
@@ -838,9 +944,6 @@
     flex: 1;
     min-width: 0;
   }
-  .detail h2 {
-    margin: 0 0 4px;
-  }
   .warning,
   .paused {
     color: var(--delia-muted);
@@ -920,6 +1023,16 @@
   }
   .retranscribe {
     margin-top: 8px;
+  }
+  .retranscribe.ask {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .retranscribe.ask p {
+    flex-basis: 100%;
+    margin: 0;
   }
   .exported {
     color: var(--delia-muted);

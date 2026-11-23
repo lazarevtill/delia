@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "id": "1762070400000",
   "title": "Release planning",
   "startMs": 1762070400000,
@@ -9,6 +9,7 @@
   "language": "auto",
   "error": null,
   "myNotes": "\n\nRelease on Friday 🚀\nСпросить про \"beta\" в C:\\delia\n\n",
+  "edited": false,
   "sources": [
     {
       "kind": "microphone",

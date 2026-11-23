@@ -11,6 +11,7 @@ mod runner;
 
 use delia_audio::TrackStatus;
 use delia_audio::config as audio_config;
+use delia_core::calendar::titled;
 use delia_core::log::log;
 use delia_core::note::{
     CaptureWarning, ErrorCode, Line, Note, NoteError, NoteHeader, NoteStatus, SourceInfo,
@@ -33,12 +34,14 @@ pub use runner::Progress;
 pub use runner::ProgressStage;
 
 /// The speaker names of a note: `person` holds `{0}` for the number; `others` names the computer's sound in the live
-/// transcript (R34).
+/// transcript (R34). `call` is the title of a note no one named, `{0}` for its local start's `MM-DD HH:MM`, which a
+/// draft records into with its own name only once the user typed one (note R14).
 #[derive(Clone, Debug)]
 pub struct Labels {
     pub me: String,
     pub person: String,
     pub others: String,
+    pub call: String,
 }
 
 /// What the recorder reports while it runs: the note, the elapsed time on its timeline, which counts a pause (R36),
@@ -121,17 +124,17 @@ struct Live {
 /// How a recording opens its sources into its note's folder: `Recorder::start`, or a test's stand-in with no device.
 type Open = fn(&NoteStore, &str) -> std::io::Result<Recorder>;
 
-/// The note a start saved before its devices open (R25): a new note, or the draft it records into as the draft was
-/// (note R14).
+/// The note a start saved before its devices open (R25): a new note, or the draft it records into as the draft was,
+/// with the title the start gave it (note R14).
 enum Begun {
     New(Note),
-    Draft(Note),
+    Draft(Note, String),
 }
 
 impl Begun {
     fn id(&self) -> &str {
         match self {
-            Begun::New(note) | Begun::Draft(note) => &note.id,
+            Begun::New(note) | Begun::Draft(note, _) => &note.id,
         }
     }
 }
@@ -368,13 +371,23 @@ impl Inner {
     /// note that the next launch resumes (R22), never a folder without its note file. Note R14: into the draft `into`
     /// names, which keeps its id and My notes; otherwise into a new note, which joins the list once its devices open.
     fn begin(&self, mut recording: Note, into: Option<&str>) -> Result<Begun, StartError> {
-        if let Some(draft) = into
-            .and_then(|id| self.note(id))
-            .filter(|note| note.status == NoteStatus::Draft)
-        {
-            self.update_saved(&draft.id, |note| attach(note, &recording))
-                .map_err(StartError::Io)?;
-            return Ok(Begun::Draft(draft));
+        if let Some(id) = into.filter(|id| self.status(id) == Some(NoteStatus::Draft)) {
+            // The draft as it is under the lock of the attach, so a name typed just before Record is the one a start
+            // undone gives back (note R18).
+            let mut begun = None;
+            let attached = self.update_saved(id, |note| {
+                if note.status != NoteStatus::Draft {
+                    return false;
+                }
+                let draft = note.clone();
+                attach(note, &recording, &self.labels);
+                begun = Some(Begun::Draft(draft, note.title.clone()));
+                true
+            });
+            if let Some(begun) = begun {
+                attached.map_err(StartError::Io)?;
+                return Ok(begun);
+            }
         }
         recording.id = self
             .store
@@ -399,7 +412,7 @@ impl Inner {
                 self.notes.lock().unwrap().insert(0, Held::new(note, true)); // newest first
                 (self.emit)(NotesEvent::Changed(recording.id.clone()));
             }
-            Begun::Draft(draft) => {
+            Begun::Draft(draft, _) => {
                 self.update_saved(&draft.id, |note| {
                     note.sources = sources;
                     true
@@ -422,7 +435,9 @@ impl Inner {
             Begun::New(recording) => {
                 let _ = self.store.delete(&recording.id);
             }
-            Begun::Draft(draft) => self.update(&draft.id, |note| restore(note, draft)),
+            Begun::Draft(draft, title) => {
+                self.update(&draft.id, |note| restore(note, draft, title))
+            }
         }
     }
 
@@ -524,24 +539,53 @@ fn pin_stop(note: &mut Note, end_ms: i64, sources: Vec<SourceInfo>) -> bool {
     true
 }
 
-/// Note R14: Record on a draft records into it: the draft takes the recording's title and start, and keeps its id and
-/// My notes.
-fn attach(note: &mut Note, recording: &Note) -> bool {
-    note.title = recording.title.clone();
+/// Note R14: Record on a draft records into it: the draft takes the recording's start, and its title unless the user
+/// named the draft, and keeps its id and My notes.
+fn attach(note: &mut Note, recording: &Note, labels: &Labels) -> bool {
+    // Calendar R4: the recording's title only while the draft still has the title it was made with.
+    let given = labels.call.replace(
+        "{0}",
+        note.start_local.get(5..).unwrap_or(&note.start_local),
+    );
+    if let Some(title) = titled(&note.title, &given, &recording.title) {
+        note.title = title.to_string();
+    }
     note.start_ms = recording.start_ms;
     note.start_local = recording.start_local.clone();
     note.status = NoteStatus::Recording;
     true
 }
 
-/// R25, note R14: a start into a draft that failed makes it the draft it was, with the My notes typed meanwhile.
-fn restore(note: &mut Note, draft: &Note) -> bool {
-    note.title = draft.title.clone();
+/// R25, note R14: a start into a draft that failed makes it the draft it was, with the My notes typed meanwhile, and its
+/// title while the note still has the one the start gave it (note R18).
+fn restore(note: &mut Note, draft: &Note, given: &str) -> bool {
+    if note.title == given {
+        note.title = draft.title.clone();
+    }
     note.start_ms = draft.start_ms;
     note.start_local = draft.start_local.clone();
     note.status = NoteStatus::Draft;
     note.sources = draft.sources.clone();
     true
+}
+
+/// Note R19: the name Delia gives a speaker by itself: Me, Others for the computer's sound of the live transcript (R34),
+/// or Person and the number of its id, as `p2` is Person 2 (R21, R33); a speaker of any other id is named by it.
+fn automatic_name(speaker: &Speaker, labels: &Labels) -> String {
+    if speaker.is_me {
+        return labels.me.clone();
+    }
+    if speaker.id == "others" {
+        return labels.others.clone();
+    }
+    match speaker
+        .id
+        .strip_prefix('p')
+        .and_then(|n| n.parse::<u32>().ok())
+    {
+        Some(number) => labels.person.replace("{0}", &number.to_string()),
+        None => speaker.id.clone(),
+    }
 }
 
 /// R34: a live line joins its note while the note is recording, by its start, so the two sources' lines stay in time
@@ -783,6 +827,7 @@ impl Notes {
             language: delia_core::note::Language::Auto,
             error: None,
             my_notes: String::new(),
+            edited: false,
             sources: Vec::new(),
             speakers: Vec::new(),
             lines: Vec::new(),
@@ -828,6 +873,7 @@ impl Notes {
             language: delia_core::note::Language::Auto,
             error: None,
             my_notes: String::new(),
+            edited: false,
             sources: vec![SourceInfo {
                 kind: SourceKind::System,
                 devices: Vec::new(),
@@ -896,6 +942,7 @@ impl Notes {
             language: delia_core::note::Language::Auto,
             error: None,
             my_notes: String::new(),
+            edited: false,
             sources: Vec::new(),
             speakers: Vec::new(),
             lines: Vec::new(),
@@ -1180,6 +1227,98 @@ impl Notes {
             .map_err(ActionError::SaveFailed)
     }
 
+    /// Note R18: the note's title, in any state of the note, without its leading and trailing whitespace; a blank one
+    /// changes nothing. Only the title changes, saved before memory takes it, so no other writer undoes it.
+    pub fn rename(&self, id: &str, title: String) -> Result<(), ActionError> {
+        if self.inner.status(id).is_none() {
+            return Err(ActionError::NoNote);
+        }
+        let title = title.trim();
+        if title.is_empty() {
+            return Ok(());
+        }
+        self.inner
+            .update_saved(id, |note| {
+                let changed = note.title != title;
+                note.title = title.to_string();
+                changed
+            })
+            .map_err(ActionError::SaveFailed)
+    }
+
+    /// Note R19: the name of one speaker of a ready note, in that note only, without its leading and trailing
+    /// whitespace; an empty one is the name Delia gives by itself. No voice print and no other note changes.
+    pub fn rename_speaker(&self, id: &str, speaker: &str, name: String) -> Result<(), ActionError> {
+        let labels = &self.inner.labels;
+        self.edit_transcript(id, |note| {
+            let speaker = note.speakers.iter_mut().find(|s| s.id == speaker)?;
+            let name = match name.trim() {
+                "" => automatic_name(speaker, labels),
+                typed => typed.to_string(),
+            };
+            let changed = speaker.name != name;
+            speaker.name = name;
+            Some(changed)
+        })
+    }
+
+    /// Note R20: the words of one line of a ready note, the line with that id and start, without their leading and
+    /// trailing whitespace; blank words keep the old ones. Only its text changes.
+    pub fn edit_line(
+        &self,
+        id: &str,
+        line: &str,
+        start_ms: u64,
+        text: String,
+    ) -> Result<(), ActionError> {
+        self.edit_transcript(id, |note| {
+            let line = note
+                .lines
+                .iter_mut()
+                .find(|l| l.id == line && l.start_ms == start_ms)?;
+            let text = text.trim();
+            let changed = !text.is_empty() && line.text != text;
+            if changed {
+                line.text = text.to_string();
+            }
+            Some(changed)
+        })
+    }
+
+    /// Note R19, R20: a change of the transcript, taken only while the note is ready and no run of it is queued or
+    /// running, both checked under the lock every change of the note takes, as the run builds the transcript again.
+    /// `change` answers whether it changed anything, or `None` when the note has no speaker or line it names; either
+    /// refusal is `Changed`. A change sets the note's edited, saved with it before memory takes it.
+    fn edit_transcript(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut Note) -> Option<bool>,
+    ) -> Result<(), ActionError> {
+        if self.inner.status(id).is_none() {
+            return Err(ActionError::NoNote);
+        }
+        let mut refused = false;
+        self.inner
+            .update_saved(id, |note| {
+                let open = note.status == NoteStatus::Ready && !self.inner.queued(id);
+                match open.then(|| change(note)).flatten() {
+                    Some(changed) => {
+                        note.edited |= changed;
+                        changed
+                    }
+                    None => {
+                        refused = true;
+                        false
+                    }
+                }
+            })
+            .map_err(ActionError::SaveFailed)?;
+        if refused {
+            return Err(ActionError::Changed);
+        }
+        Ok(())
+    }
+
     /// Note R17: moves the note's whole folder away with `move_folder`, the Recycle Bin, under the lock every note change
     /// takes, so no save lands in it afterwards; the note then leaves the list. Refused for a note that records, that a
     /// recording is starting into, that is being transcribed or waits for a run; a move that fails keeps the note.
@@ -1462,6 +1601,7 @@ mod tests {
             language: Language::Auto,
             error: None,
             my_notes: String::new(),
+            edited: false,
             sources: Vec::new(),
             speakers: Vec::new(),
             lines: Vec::new(),
@@ -1478,6 +1618,7 @@ mod tests {
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
+            call: "Call · {0}".into(),
         };
         let line = |id: &str, speaker: &str, start_ms: u64| Line {
             id: id.into(),
@@ -1496,6 +1637,7 @@ mod tests {
             language: Language::Auto,
             error: None,
             my_notes: String::new(),
+            edited: false,
             sources: Vec::new(),
             speakers: Vec::new(),
             lines: Vec::new(),
@@ -1539,6 +1681,7 @@ mod tests {
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
+            call: "Call · {0}".into(),
         };
         let notes = Notes::open(
             NoteStore::at(root.join("notes")).unwrap(),
@@ -1563,6 +1706,7 @@ mod tests {
             language: Language::Auto,
             error: None,
             my_notes: String::new(),
+            edited: false,
             sources: Vec::new(),
             speakers: Vec::new(),
             lines: Vec::new(),
@@ -1650,6 +1794,7 @@ mod tests {
                 me: "Me".into(),
                 person: "Person {0}".into(),
                 others: "Others".into(),
+                call: "Call · {0}".into(),
             },
             Opening {
                 retention_bytes: u64::MAX,
@@ -1842,6 +1987,7 @@ mod tests {
             language: Language::Auto,
             error: None,
             my_notes: String::new(),
+            edited: false,
             sources: Vec::new(),
             speakers: Vec::new(),
             lines: Vec::new(),
@@ -1974,6 +2120,75 @@ mod tests {
             (before.start_ms, &before.title)
         );
         assert_eq!(on_disk(&root, &draft), after);
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: note R14 R18, calendar R4
+    #[test]
+    fn a_draft_the_user_named_keeps_its_name_through_record_and_a_start_undone() {
+        let (root, notes) = notes_at("attach-named", Arc::new(Parakeet(AtomicBool::new(false))));
+        let draft = notes
+            .draft("Call · 11-06 09:00".into(), "2026-11-06 09:00".into())
+            .unwrap();
+        notes.rename(&draft, "Budget review".into()).unwrap();
+        let begun = notes.inner.begin(recording(9_000), Some(&draft)).unwrap();
+        let attached = on_disk(&root, &draft);
+        assert_eq!(attached.title, "Budget review", "a typed name stays");
+        assert_eq!(attached.start_ms, 9_000, "the recording's start");
+        notes.inner.undo(&begun);
+        assert_eq!(on_disk(&root, &draft).title, "Budget review");
+
+        // A draft with the title it was made with takes the recording's; one typed while the devices open stays.
+        notes.rename(&draft, "Call · 11-06 09:00".into()).unwrap();
+        let begun = notes.inner.begin(recording(9_000), Some(&draft)).unwrap();
+        assert_eq!(on_disk(&root, &draft).title, "Call · 11-06 10:30");
+        notes.rename(&draft, "Typed meanwhile".into()).unwrap();
+        notes.inner.undo(&begun);
+        let undone = on_disk(&root, &draft);
+        assert_eq!(undone.status, NoteStatus::Draft);
+        assert_eq!(undone.title, "Typed meanwhile", "an undone start keeps it");
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: note R11 R18
+    #[test]
+    fn a_title_changes_in_every_status_and_only_the_title_changes() {
+        let (root, notes) = notes_at("rename", Arc::new(Parakeet(AtomicBool::new(false))));
+        let id = recording_in_slot(&notes);
+        notes.set_my_notes(&id, "Agenda".into()).unwrap();
+        notes.rename(&id, "Weekly sync 😀".into()).unwrap();
+        // The live transcript and Stop take their turns after it, and undo none of it.
+        let line = Line {
+            id: "live-microphone-0".into(),
+            speaker: "me".into(),
+            start_ms: 0,
+            end_ms: 900,
+            text: "hello".into(),
+        };
+        notes
+            .inner
+            .update(&id, |note| add_live_line(note, line, &notes.inner.labels));
+        notes
+            .inner
+            .update(&id, |note| pin_stop(note, 5_000, Vec::new()));
+        notes.rename(&id, "Weekly sync, Monday".into()).unwrap();
+        let note = notes.get(&id).unwrap();
+        assert_eq!(note.title, "Weekly sync, Monday");
+        assert_eq!(
+            (note.status, note.lines.len(), note.my_notes.as_str()),
+            (NoteStatus::Processing, 1, "Agenda")
+        );
+        assert!(!note.edited, "a title is not a change of the transcript");
+        assert_eq!(on_disk(&root, &id), note);
+        assert_eq!(notes.list().0[0].title, "Weekly sync, Monday", "the list");
+        // A blank title changes nothing; a note gone takes none.
+        notes.rename(&id, " \t".into()).unwrap();
+        assert_eq!(notes.get(&id).unwrap().title, "Weekly sync, Monday");
+        assert_eq!(notes.rename("1", "x".into()), Err(ActionError::NoNote));
+        notes.stop().unwrap();
+        assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
         let _ = std::fs::remove_dir_all(root);
     }

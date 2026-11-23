@@ -426,11 +426,13 @@ fn finish(
     let _ = app.emit("summary-changed", id);
 }
 
-/// R14: whether the note is still what the run read: ready, with the same title, My notes and transcript.
+/// R14: whether the note is still what the run read: ready, with the same title, My notes and transcript, its speakers'
+/// names included (note R19).
 fn unchanged(before: &Note, now: Option<&Note>) -> bool {
     now.is_some_and(|n| {
         n.status == NoteStatus::Ready
             && n.lines == before.lines
+            && n.speakers == before.speakers
             && n.my_notes == before.my_notes
             && n.title == before.title
     })
@@ -585,6 +587,7 @@ mod tests {
             language: Language::Auto,
             error: None,
             my_notes: "Ship Friday".into(),
+            edited: false,
             sources: Vec::new(),
             speakers: vec![Speaker {
                 id: "me".into(),
@@ -823,6 +826,10 @@ mod tests {
         let mut processing = before.clone();
         processing.status = NoteStatus::Processing;
         assert!(!unchanged(&before, Some(&processing)));
+        // spec: note R19: the request names each line's speaker
+        let mut renamed = before.clone();
+        renamed.speakers[0].name = "Ana Ruiz".into();
+        assert!(!unchanged(&before, Some(&renamed)));
         assert!(!unchanged(&before, None), "a deleted note");
     }
 

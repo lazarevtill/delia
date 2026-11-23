@@ -1220,6 +1220,54 @@ export const S = {
     const es = "Cancelar";
     return pick(en, ru, es);
   },
+  noteRename(): string {
+    const en = "Rename";
+    const ru = "Переименовать";
+    const es = "Cambiar nombre";
+    return pick(en, ru, es);
+  },
+  noteTitle(): string {
+    const en = "Title";
+    const ru = "Название";
+    const es = "Título";
+    return pick(en, ru, es);
+  },
+  noteChangeFailed(): string {
+    const en = "Delia couldn't save that change; try again.";
+    const ru = "Delia не смогла сохранить это изменение; попробуйте ещё раз.";
+    const es = "Delia no pudo guardar ese cambio; inténtalo de nuevo.";
+    return pick(en, ru, es);
+  },
+  noteSpeakerRename(): string {
+    const en = "Rename speaker";
+    const ru = "Изменить имя";
+    const es = "Cambiar nombre del hablante";
+    return pick(en, ru, es);
+  },
+  noteSpeakerName(): string {
+    const en = "Name";
+    const ru = "Имя";
+    const es = "Nombre";
+    return pick(en, ru, es);
+  },
+  noteSpeakerHint(a0: string): string {
+    const en = "Only in this note; leave it empty to go back to “{0}”.";
+    const ru = "Только в этой заметке; оставьте пустым, чтобы вернуть «{0}».";
+    const es = "Solo en esta nota; déjalo vacío para volver a “{0}”.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  noteLineEdit(): string {
+    const en = "Edit text";
+    const ru = "Изменить текст";
+    const es = "Editar texto";
+    return pick(en, ru, es);
+  },
+  noteRetranscribeAsk(): string {
+    const en = "Writing the transcript again replaces your changes to it.";
+    const ru = "Новая расшифровка заменит ваши изменения в ней.";
+    const es = "Si vuelves a escribir la transcripción, se reemplazan los cambios que le hiciste.";
+    return pick(en, ru, es);
+  },
   islandOpen(): string {
     const en = "Open note";
     const ru = "Открыть заметку";

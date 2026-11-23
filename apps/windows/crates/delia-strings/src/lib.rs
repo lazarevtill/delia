@@ -1451,6 +1451,62 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn note_rename() -> String {
+        let en = "Rename";
+        let ru = "Переименовать";
+        let es = "Cambiar nombre";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_title() -> String {
+        let en = "Title";
+        let ru = "Название";
+        let es = "Título";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_change_failed() -> String {
+        let en = "Delia couldn't save that change; try again.";
+        let ru = "Delia не смогла сохранить это изменение; попробуйте ещё раз.";
+        let es = "Delia no pudo guardar ese cambio; inténtalo de nuevo.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_speaker_rename() -> String {
+        let en = "Rename speaker";
+        let ru = "Изменить имя";
+        let es = "Cambiar nombre del hablante";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_speaker_name() -> String {
+        let en = "Name";
+        let ru = "Имя";
+        let es = "Nombre";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_speaker_hint(a0: &str) -> String {
+        let en = "Only in this note; leave it empty to go back to “{0}”.";
+        let ru = "Только в этой заметке; оставьте пустым, чтобы вернуть «{0}».";
+        let es = "Solo en esta nota; déjalo vacío para volver a “{0}”.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn note_line_edit() -> String {
+        let en = "Edit text";
+        let ru = "Изменить текст";
+        let es = "Editar texto";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_retranscribe_ask() -> String {
+        let en = "Writing the transcript again replaces your changes to it.";
+        let ru = "Новая расшифровка заменит ваши изменения в ней.";
+        let es = "Si vuelves a escribir la transcripción, se reemplazan los cambios que le hiciste.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn island_open() -> String {
         let en = "Open note";
         let ru = "Открыть заметку";
