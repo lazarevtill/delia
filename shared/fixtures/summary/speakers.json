@@ -1,5 +1,5 @@
 {
-  "rules": "summary R23: a line `<label>: <name>` suggests a name for the speaker whose name is still the one Delia gave it, never the user's own; list marks, bold and quotes around either part are dropped; the first suggestion for a speaker and for a name wins; a name longer than maxNameChars, empty, with a question mark, or the label itself is none.",
+  "rules": "summary R23: a line `<label>: <name>` suggests a name for the speaker whose name is still the one Delia gave it, never the user's own; list marks, bold and quotes around either part are dropped; the first suggestion for a speaker and for a name wins, also when that speaker has been named since, and a name a speaker of the note has is taken; a name longer than maxNameChars, empty, with a question mark, or the label itself is none.",
   "maxNameChars": 60,
   "cases": [
     {
@@ -216,6 +216,57 @@
         }
       ],
       "answer": "",
+      "expected": {}
+    },
+    {
+      "name": "a name given first stays taken after its speaker is named",
+      "speakers": [
+        {
+          "id": "p2",
+          "name": "Ana Ruiz",
+          "automatic": "Person 2",
+          "isMe": false
+        },
+        {
+          "id": "p3",
+          "name": "Person 3",
+          "automatic": "Person 3",
+          "isMe": false
+        }
+      ],
+      "answer": "Person 2: Ana Ruiz\nPerson 3: Ana Ruiz",
+      "expected": {}
+    },
+    {
+      "name": "a name a speaker has is taken",
+      "speakers": [
+        {
+          "id": "p2",
+          "name": "Tom",
+          "automatic": "Person 2",
+          "isMe": false
+        },
+        {
+          "id": "p3",
+          "name": "Person 3",
+          "automatic": "Person 3",
+          "isMe": false
+        }
+      ],
+      "answer": "Person 3: tom",
+      "expected": {}
+    },
+    {
+      "name": "None when no one can be named",
+      "speakers": [
+        {
+          "id": "p2",
+          "name": "Person 2",
+          "automatic": "Person 2",
+          "isMe": false
+        }
+      ],
+      "answer": "None",
       "expected": {}
     }
   ]

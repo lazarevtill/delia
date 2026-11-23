@@ -33,18 +33,18 @@ function bare(part: string): string {
 
 /**
  * R23: by speaker id, the name each line `<label>: <name>` of `answer` suggests, the label matched, whatever its case,
- * against the automatic name of a speaker that still has it and is not the user's own; the first suggestion for a
- * speaker and for a name wins. A name that is empty, longer than `maxNameChars`, holds a question mark or is the label
- * itself suggests nothing.
+ * against a speaker's automatic name, for a speaker that still has it and is not the user's own. The first suggestion
+ * for a speaker and for a name wins, also when that speaker has been named since, so giving one never frees its name
+ * for another; a name a speaker of the note has is taken. A name that is empty, longer than `maxNameChars`, holds a
+ * question mark or is the label itself suggests nothing.
  */
 export function suggestedNames(answer: string, speakers: SpeakerLabel[], maxNameChars: number): Map<string, string> {
-  const open = new Map(
-    speakers
-      .filter((s) => !s.isMe && s.name === s.automatic)
-      .map((s) => [s.automatic.toLocaleLowerCase(), s.id] as const),
-  );
+  // shortcut: a speaker named by Delia in another language than the window's now counts as named; recognise every
+  // language's automatic names if people switch Windows' language between calls and miss the suggestions.
+  const byLabel = new Map(speakers.filter((s) => !s.isMe).map((s) => [s.automatic.toLocaleLowerCase(), s] as const));
   const found = new Map<string, string>();
-  const named = new Set<string>();
+  const claimed = new Set<string>();
+  const taken = new Set(speakers.filter((s) => s.name !== s.automatic).map((s) => s.name.toLocaleLowerCase()));
   for (const raw of answer.split(/\r?\n/u)) {
     const line = raw.trim().replace(MARK, "");
     const colon = line.search(/[:：]/u);
@@ -53,21 +53,23 @@ export function suggestedNames(answer: string, speakers: SpeakerLabel[], maxName
     }
     const label = bare(line.slice(0, colon)).toLocaleLowerCase();
     const name = bare(bare(line.slice(colon + 1)).replace(/\.$/u, ""));
-    const id = open.get(label);
+    const speaker = byLabel.get(label);
     const key = name.toLocaleLowerCase();
-    if (
-      id === undefined ||
-      found.has(id) ||
-      named.has(key) ||
-      name === "" ||
-      [...name].length > maxNameChars ||
-      name.includes("?") ||
-      key === label
-    ) {
+    if (speaker === undefined || claimed.has(speaker.id) || name === "" || [...name].length > maxNameChars) {
       continue;
     }
-    found.set(id, name);
-    named.add(key);
+    if (name.includes("?") || key === label) {
+      continue;
+    }
+    claimed.add(speaker.id);
+    // The speaker named since took this name with a click: it stays taken, and nobody else gets it.
+    if (taken.has(key) && speaker.name.toLocaleLowerCase() !== key) {
+      continue;
+    }
+    taken.add(key);
+    if (speaker.name === speaker.automatic) {
+      found.set(speaker.id, name);
+    }
   }
   return found;
 }

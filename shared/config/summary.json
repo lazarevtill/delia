@@ -47,6 +47,6 @@
       {"id": "actions", "instructions": "List every action item from this meeting as a task list (\"- [ ] \"): what, who and by when, as the transcript says. Write only the list."},
       {"id": "email", "instructions": "Write a short follow-up email the user can send to the others in this meeting: thanks, what was decided, and the next steps with who and when. Write only the email, with a subject line."}
     ],
-    "speakers": {"id": "speakers", "instructions": "For each speaker label in the transcript other than the user's own, write the person's name when what is said or the attendee list makes it clear, one per line as `<label>: <name>`, with the label exactly as the transcript writes it. Leave out a label you cannot name for sure. Write only those lines."}
+    "speakers": {"id": "speakers", "instructions": "For each speaker label in the transcript other than the user's own, write the person's name when what is said or the attendee list makes it clear, one per line as `<label>: <name>`, with the label exactly as the transcript writes it. Leave out a label you cannot name for sure. Write only those lines, or only the word None when you can name no one."}
   }
 }
