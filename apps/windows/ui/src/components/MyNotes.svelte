@@ -4,15 +4,18 @@
   import { SAVE_AFTER_MS, drafts } from "../lib/my-notes.ts";
   import { peopleQueue } from "./People.svelte";
   import { markQueue } from "../lib/marks.ts";
+  import { editQueue, endOpenEdits } from "../lib/edits.ts";
 
   // One set of drafts for the page, so text whose save failed comes back when its note is opened again.
   export const myNotes = drafts((id, text) => invoke("notes_set_my_notes", { id, text }), SAVE_AFTER_MS);
 
   // A close (the window's X, or Quit) waits for this listener: every text not saved yet is saved, and every change of
-  // a call's people (people R3) and highlights (marks R2) queued, then Tauri destroys the window. The shell destroys
-  // it anyway after `closeSaveWaitMs` (note R12).
+  // a call's people (people R3), highlights (marks R2) and the note itself (note R18 to R20) queued, a title, a name
+  // or a line's words still typed first ended as Enter would, then Tauri destroys the window. The shell destroys it
+  // anyway after `closeSaveWaitMs` (note R12).
   void getCurrentWindow().onCloseRequested(async () => {
-    await Promise.all([myNotes.flushAll(), peopleQueue.flushAll(), markQueue.flushAll()]);
+    endOpenEdits();
+    await Promise.all([myNotes.flushAll(), peopleQueue.flushAll(), markQueue.flushAll(), editQueue.flushAll()]);
   });
 </script>
 

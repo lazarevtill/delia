@@ -70,6 +70,7 @@ pub fn open(
             me: s::notes_speaker_me(),
             person: s::notes_speaker_person("{0}"),
             others: s::notes_speaker_others(),
+            call: s::notes_title_default("{0}"),
         },
         crate::retention::budget(&settings),
         // Vocabulary R3: in place before the launch's first run.
@@ -329,6 +330,19 @@ pub async fn notes_set_my_notes(
     })
     .await
     .map_err(join_error)?
+}
+
+/// Note R18: saves a note's title, in any state of the note.
+#[tauri::command]
+pub async fn notes_rename(
+    state: State<'_, NotesState>,
+    id: String,
+    title: String,
+) -> Result<(), String> {
+    let notes = Arc::clone(&state.notes);
+    tauri::async_runtime::spawn_blocking(move || notes.rename(&id, title).map_err(action_error))
+        .await
+        .map_err(join_error)?
 }
 
 /// The list, from the notes' headers (note R15), with whether each note waits for the engine.

@@ -210,6 +210,7 @@ fn open_with_budget(store: NoteStore, engines: Arc<FakeEngines>, retention_bytes
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
+            call: "Call · {0}".into(),
         },
         retention_bytes,
         Arc::new(|_| ()),
@@ -228,6 +229,7 @@ fn open_hearing_needs(store: NoteStore, engines: Arc<FakeEngines>) -> (Notes, Ar
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
+            call: "Call · {0}".into(),
         },
         u64::MAX,
         Arc::new(move |event| {
@@ -1061,6 +1063,44 @@ fn audio_past_the_budget_is_swept_oldest_first() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// Engines whose first decoder waits, once the run has marked its note processing, until the test lets it go.
+fn held_engines() -> (
+    Arc<FakeEngines>,
+    std::sync::mpsc::Receiver<()>,
+    std::sync::mpsc::Sender<()>,
+) {
+    let (reached, wait_reached) = std::sync::mpsc::channel::<()>();
+    let (release, wait_release) = std::sync::mpsc::channel::<()>();
+    let engines = FakeEngines::new();
+    *engines.before.lock().unwrap() = Some(Box::new(move || {
+        reached.send(()).unwrap();
+        wait_release.recv().unwrap();
+    }));
+    (engines, wait_reached, release)
+}
+
+// spec: note R11 R18
+#[test]
+fn a_title_typed_while_the_note_is_transcribed_stays() {
+    let (root, store) = temp_store("rename-running");
+    let id = store.create(1000).unwrap();
+    let mut processing = note(&id, NoteStatus::Processing);
+    processing.end_ms = Some(3000);
+    store.save(&processing).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 2.0, 0.1);
+    let (engines, reached, release) = held_engines();
+    let notes = open(store, engines);
+    reached.recv_timeout(IDLE).unwrap();
+    notes.rename(&id, "Typed while it ran".into()).unwrap();
+    release.send(()).unwrap();
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready);
+    assert!(!done.lines.is_empty(), "the run saved its transcript");
+    assert_eq!(done.title, "Typed while it ran", "and left the title alone");
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: recording R32
 #[test]
 fn retranscribe_replaces_the_lines_and_keeps_the_language() {
@@ -1405,6 +1445,7 @@ fn a_sweep_after_a_run_tells_the_app_which_note_lost_its_audio() {
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
+            call: "Call · {0}".into(),
         },
         budget,
         Arc::new(move |event| {
@@ -1443,6 +1484,7 @@ fn the_ready_note_is_on_disk_before_its_audio_is_swept() {
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
+            call: "Call · {0}".into(),
         },
         1, // one byte: the note's audio goes as soon as the note is ready
         Arc::new(move |event| {
@@ -1730,6 +1772,7 @@ fn a_note_saved_ready_is_heard_once_as_ready() {
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
+            call: "Call · {0}".into(),
         },
         u64::MAX,
         Arc::new(move |event| {
@@ -1835,6 +1878,7 @@ fn a_note_saved_ready_is_written_by_the_users_vocabulary() {
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
+            call: "Call · {0}".into(),
         },
         u64::MAX,
         vec![("HELLO".into(), "Hallo".into())],

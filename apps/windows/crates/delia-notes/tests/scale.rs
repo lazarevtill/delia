@@ -162,6 +162,7 @@ fn open(
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
+            call: "Call · {0}".into(),
         },
         u64::MAX,
         emit,

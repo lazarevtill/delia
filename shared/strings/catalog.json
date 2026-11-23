@@ -2330,7 +2330,8 @@
       "ru": "Переименовать",
       "es": "Cambiar nombre",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "note.title": {
@@ -2338,7 +2339,8 @@
       "ru": "Название",
       "es": "Título",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "note.more": {

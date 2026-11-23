@@ -1444,6 +1444,20 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn note_rename() -> String {
+        let en = "Rename";
+        let ru = "Переименовать";
+        let es = "Cambiar nombre";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_title() -> String {
+        let en = "Title";
+        let ru = "Название";
+        let es = "Título";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn island_open() -> String {
         let en = "Open note";
         let ru = "Открыть заметку";

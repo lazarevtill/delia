@@ -140,6 +140,7 @@ pub fn run() {
             people::notes_set_attendees,
             mcp::mcp_set,
             notes::notes_set_my_notes,
+            notes::notes_rename,
             login::login_get,
             login::login_set,
             login::login_open_startup_apps,

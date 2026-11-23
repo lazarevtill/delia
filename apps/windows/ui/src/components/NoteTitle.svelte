@@ -1,0 +1,127 @@
+<script lang="ts">
+  // A note's title, edited in place (docs/specs/note.md R18): a click or Enter on it puts the cursor in it; Enter or a
+  // click away saves it, Esc puts it back, a blank one goes back to the one before. The note page makes one per note,
+  // so an edit still typed when another note opens is saved to its own note. A save that fails says why on the page,
+  // and the field shows again what was typed.
+  import { invoke } from "@tauri-apps/api/core";
+  import { onDestroy, tick } from "svelte";
+  import { editQueue, openEdit, titleToSave } from "../lib/edits.ts";
+  import { S } from "../lib/strings.ts";
+
+  let { id, title }: { id: string; title: string } = $props();
+
+  /** What the field holds while it is open, else null. */
+  let typed = $state<string | null>(null);
+  /** The title saving, shown until the note as saved comes back with it. */
+  let saving = $state<string | null>(null);
+  let field = $state<HTMLInputElement | null>(null);
+  let shown = $state<HTMLButtonElement | null>(null);
+  let editing: { end: () => void; cancel: () => void } | null = null;
+
+  $effect(() => {
+    void title;
+    saving = null;
+  });
+
+  async function begin(text: string, focus: boolean) {
+    const before = title;
+    typed = text;
+    editing = openEdit(`title/${id}`, () => typed ?? before, (last) => {
+      editing = null;
+      typed = null;
+      const next = titleToSave(last, before);
+      if (next === null) {
+        return;
+      }
+      saving = next;
+      void editQueue.run(id, () => invoke("notes_rename", { id, title: next })).then((saved) => {
+        if (!saved) {
+          saving = null;
+          if (editing === null) {
+            void begin(last, false); // what was typed stays in the field, without taking the focus
+          }
+        }
+      });
+    });
+    if (focus) {
+      await tick();
+      field?.focus();
+      field?.select();
+    }
+  }
+
+  async function close(cancel: boolean) {
+    if (cancel) {
+      editing?.cancel();
+      editing = null;
+      typed = null;
+    } else {
+      editing?.end();
+    }
+    await tick();
+    shown?.focus();
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void close(false);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      void close(true);
+    }
+  }
+
+  onDestroy(() => editing?.end());
+</script>
+
+{#if typed === null}
+  <h2>
+    <button
+      bind:this={shown}
+      type="button"
+      class="title"
+      title={S.noteRename()}
+      onclick={() => begin(saving ?? title, true)}>{saving ?? title}</button
+    >
+  </h2>
+{:else}
+  <input
+    bind:this={field}
+    class="title"
+    aria-label={S.noteTitle()}
+    bind:value={typed}
+    onblur={() => editing?.end()}
+    {onkeydown}
+  />
+{/if}
+
+<style>
+  h2 {
+    margin: 0 0 4px;
+  }
+  /* The heading itself, its text where the page's text starts, with a subtle fill under the pointer; the field takes
+     its place at the same size. */
+  .title {
+    box-sizing: border-box;
+    display: block;
+    width: calc(100% + 11px);
+    margin: 0 0 4px -11px;
+    padding: 4px 6px 4px 10px;
+    font: 600 20px/28px var(--font-display);
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  button.title {
+    margin-bottom: 0;
+    border-color: transparent;
+    background: transparent;
+  }
+  button.title:hover {
+    background: var(--fill-subtle-hover);
+  }
+  button.title:active {
+    background: var(--fill-subtle-pressed);
+    color: inherit;
+  }
+</style>

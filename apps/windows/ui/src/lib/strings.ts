@@ -1214,6 +1214,18 @@ export const S = {
     const es = "Cancelar";
     return pick(en, ru, es);
   },
+  noteRename(): string {
+    const en = "Rename";
+    const ru = "Переименовать";
+    const es = "Cambiar nombre";
+    return pick(en, ru, es);
+  },
+  noteTitle(): string {
+    const en = "Title";
+    const ru = "Название";
+    const es = "Título";
+    return pick(en, ru, es);
+  },
   islandOpen(): string {
     const en = "Open note";
     const ru = "Открыть заметку";

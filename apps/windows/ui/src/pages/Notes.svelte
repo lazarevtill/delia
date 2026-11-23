@@ -58,6 +58,8 @@
   import Highlights from "../components/Highlights.svelte";
   import { lineForTime } from "../lib/times.ts";
   import Ask from "../components/Ask.svelte";
+  import NoteTitle from "../components/NoteTitle.svelte";
+  import { editQueue, endOpenEdits } from "../lib/edits.ts";
 
   let {
     status,
@@ -247,6 +249,18 @@
     return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
   });
 
+  // Note R18 to R20: a change of the user's that could not be saved says why, also on a page opened while it ran.
+  let editError = $state<{ note: string; text: string } | null>(null);
+  onMount(() =>
+    editQueue.watch((id, error) => {
+      if (error !== null) {
+        editError = { note: id, text: error };
+      } else if (editError?.note === id) {
+        editError = null;
+      }
+    }),
+  );
+
   // Search R2: runs `search.delayMs` after the last change of the box or a filter, and again when `listKey` or `saved`
   // changes; only the newest search's answer shows.
   $effect(() => {
@@ -374,8 +388,10 @@
       if (!(await myNotes.saved(id))) {
         throw S.notesErrorExport(S.notesMyNotesUnsaved());
       }
-      // Marks R3: the highlights saving go first.
+      // Marks R3: the highlights saving go first; note R18: so do the user's changes, also one still typed.
       await markQueue.ended(id);
+      endOpenEdits();
+      await editQueue.ended(id);
       const path = await invoke<string | null>("notes_export", { id });
       if (path !== null) {
         exported = { id, text: S.notesExported(path) };
@@ -543,12 +559,17 @@
     {#if detail === null}
       <p class="empty">{S.notesSelect()}</p>
     {:else}
-      <h2>{detail.title}</h2>
+      {#key detail.id}
+        <NoteTitle id={detail.id} title={detail.title} />
+      {/key}
       <p class="meta">
         {detail.status === "draft"
           ? S.notesMetaDraft(detail.startLocal, statusLabel(detail.status))
           : S.notesMeta(detail.startLocal, String(minutes(detail.startMs, detail.endMs)))}
       </p>
+      {#if editError !== null && editError.note === detail.id}
+        <p class="error" role="alert">{editError.text}</p>
+      {/if}
       {#if playable}
         {#key detail.id}
           <Player id={detail.id} />
@@ -837,9 +858,6 @@
   .detail {
     flex: 1;
     min-width: 0;
-  }
-  .detail h2 {
-    margin: 0 0 4px;
   }
   .warning,
   .paused {
