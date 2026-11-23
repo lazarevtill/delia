@@ -470,6 +470,17 @@
     void tick().then(() => trashButton?.focus());
   }
 
+  // The note picked in the list, its top brought into view when the page was scrolled past it, so a note picked from
+  // the list beside a long transcript opens at its title.
+  let detailSection = $state<HTMLElement | null>(null);
+  function pick(id: string) {
+    onSelect(id);
+    const main = detailSection?.closest("main");
+    if (detailSection && main && detailSection.getBoundingClientRect().top < main.getBoundingClientRect().top) {
+      detailSection.scrollIntoView({ block: "start" });
+    }
+  }
+
   // Note R17: the note goes to the Recycle Bin; the page then shows the next note in the list, else the one before.
   function trash(id: string) {
     // The list as the user sees it, so the next note is one the search shows.
@@ -599,7 +610,7 @@
         class="note"
         data-note-id={note.id}
         aria-current={detail?.id === note.id ? "true" : undefined}
-        onclick={() => onSelect(note.id)}
+        onclick={() => pick(note.id)}
       >
         <span class="title">{note.title}</span>
         <span class="meta">
@@ -622,7 +633,7 @@
     </div>
   </section>
 
-  <section class="detail">
+  <section class="detail" bind:this={detailSection}>
     {#if detail === null}
       <p class="empty">{S.notesSelect()}</p>
     {:else}
@@ -859,6 +870,10 @@
   }
   .rows > * {
     flex-shrink: 0;
+  }
+  /* The rows' box clips what is drawn outside it: a row's focus ring goes inside its edge. */
+  .note:focus-visible {
+    outline-offset: -2px;
   }
   /* A narrow window: the list above the note, each the page's width. */
   @media (max-width: 900px) {
