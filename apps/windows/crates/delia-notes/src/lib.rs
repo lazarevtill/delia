@@ -564,6 +564,25 @@ fn restore(note: &mut Note, draft: &Note, given: &str) -> bool {
     true
 }
 
+/// Note R19: the name Delia gives a speaker by itself: Me, Others for the computer's sound of the live transcript (R34),
+/// or Person and the number of its id, as `p2` is Person 2 (R21, R33); a speaker of any other id is named by it.
+fn automatic_name(speaker: &Speaker, labels: &Labels) -> String {
+    if speaker.is_me {
+        return labels.me.clone();
+    }
+    if speaker.id == "others" {
+        return labels.others.clone();
+    }
+    match speaker
+        .id
+        .strip_prefix('p')
+        .and_then(|n| n.parse::<u32>().ok())
+    {
+        Some(number) => labels.person.replace("{0}", &number.to_string()),
+        None => speaker.id.clone(),
+    }
+}
+
 /// R34: a live line joins its note while the note is recording, by its start, so the two sources' lines stay in time
 /// order whichever is decoded first; the first one adds the speakers Me and Others.
 fn add_live_line(note: &mut Note, line: Line, labels: &Labels) -> bool {
@@ -1220,6 +1239,79 @@ impl Notes {
                 changed
             })
             .map_err(ActionError::SaveFailed)
+    }
+
+    /// Note R19: the name of one speaker of a ready note, in that note only, without its leading and trailing
+    /// whitespace; an empty one is the name Delia gives by itself. No voice print and no other note changes.
+    pub fn rename_speaker(&self, id: &str, speaker: &str, name: String) -> Result<(), ActionError> {
+        let labels = &self.inner.labels;
+        self.edit_transcript(id, |note| {
+            let speaker = note.speakers.iter_mut().find(|s| s.id == speaker)?;
+            let name = match name.trim() {
+                "" => automatic_name(speaker, labels),
+                typed => typed.to_string(),
+            };
+            let changed = speaker.name != name;
+            speaker.name = name;
+            Some(changed)
+        })
+    }
+
+    /// Note R20: the words of one line of a ready note, the line with that id and start, without their leading and
+    /// trailing whitespace; blank words keep the old ones. Only its text changes.
+    pub fn edit_line(
+        &self,
+        id: &str,
+        line: &str,
+        start_ms: u64,
+        text: String,
+    ) -> Result<(), ActionError> {
+        self.edit_transcript(id, |note| {
+            let line = note
+                .lines
+                .iter_mut()
+                .find(|l| l.id == line && l.start_ms == start_ms)?;
+            let text = text.trim();
+            let changed = !text.is_empty() && line.text != text;
+            if changed {
+                line.text = text.to_string();
+            }
+            Some(changed)
+        })
+    }
+
+    /// Note R19, R20: a change of the transcript, taken only while the note is ready and no run of it is queued or
+    /// running, both checked under the lock every change of the note takes, as the run builds the transcript again.
+    /// `change` answers whether it changed anything, or `None` when the note has no speaker or line it names; either
+    /// refusal is `Changed`. A change sets the note's edited, saved with it before memory takes it.
+    fn edit_transcript(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut Note) -> Option<bool>,
+    ) -> Result<(), ActionError> {
+        if self.inner.status(id).is_none() {
+            return Err(ActionError::NoNote);
+        }
+        let mut refused = false;
+        self.inner
+            .update_saved(id, |note| {
+                let open = note.status == NoteStatus::Ready && !self.inner.queued(id);
+                match open.then(|| change(note)).flatten() {
+                    Some(changed) => {
+                        note.edited |= changed;
+                        changed
+                    }
+                    None => {
+                        refused = true;
+                        false
+                    }
+                }
+            })
+            .map_err(ActionError::SaveFailed)?;
+        if refused {
+            return Err(ActionError::Changed);
+        }
+        Ok(())
     }
 
     /// Note R17: moves the note's whole folder away with `move_folder`, the Recycle Bin, under the lock every note change

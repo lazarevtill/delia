@@ -345,6 +345,43 @@ pub async fn notes_rename(
         .map_err(join_error)?
 }
 
+/// Note R19: names a speaker of a ready note, in that note only; an empty name is the one Delia gives by itself.
+#[tauri::command]
+pub async fn notes_rename_speaker(
+    state: State<'_, NotesState>,
+    id: String,
+    speaker: String,
+    name: String,
+) -> Result<(), String> {
+    let notes = Arc::clone(&state.notes);
+    tauri::async_runtime::spawn_blocking(move || {
+        notes
+            .rename_speaker(&id, &speaker, name)
+            .map_err(action_error)
+    })
+    .await
+    .map_err(join_error)?
+}
+
+/// Note R20: the words of a ready note's line, the one with that id and start; blank words keep the old ones.
+#[tauri::command]
+pub async fn notes_edit_line(
+    state: State<'_, NotesState>,
+    id: String,
+    line: String,
+    start_ms: u64,
+    text: String,
+) -> Result<(), String> {
+    let notes = Arc::clone(&state.notes);
+    tauri::async_runtime::spawn_blocking(move || {
+        notes
+            .edit_line(&id, &line, start_ms, text)
+            .map_err(action_error)
+    })
+    .await
+    .map_err(join_error)?
+}
+
 /// The list, from the notes' headers (note R15), with whether each note waits for the engine.
 #[tauri::command(async)]
 pub fn notes_list(state: State<NotesState>) -> ListAnswer {

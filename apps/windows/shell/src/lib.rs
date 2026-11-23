@@ -141,6 +141,8 @@ pub fn run() {
             mcp::mcp_set,
             notes::notes_set_my_notes,
             notes::notes_rename,
+            notes::notes_rename_speaker,
+            notes::notes_edit_line,
             login::login_get,
             login::login_set,
             login::login_open_startup_apps,

@@ -59,6 +59,8 @@
   import { lineForTime } from "../lib/times.ts";
   import Ask from "../components/Ask.svelte";
   import NoteTitle from "../components/NoteTitle.svelte";
+  import SpeakerName from "../components/SpeakerName.svelte";
+  import LineWords from "../components/LineWords.svelte";
   import { editQueue, endOpenEdits } from "../lib/edits.ts";
 
   let {
@@ -249,17 +251,23 @@
     return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
   });
 
-  // Note R18 to R20: a change of the user's that could not be saved says why, also on a page opened while it ran.
+  // Note R18 to R20: a change of the user's that could not be saved says why, also on a page opened while it ran; one
+  // saved changes what a search finds (search R2).
   let editError = $state<{ note: string; text: string } | null>(null);
   onMount(() =>
     editQueue.watch((id, error) => {
       if (error !== null) {
         editError = { note: id, text: error };
-      } else if (editError?.note === id) {
+        return;
+      }
+      saved++;
+      if (editError?.note === id) {
         editError = null;
       }
     }),
   );
+  /** R19, R20: a ready note's speaker names and words take changes. */
+  const transcriptEditable = $derived(detail !== null && detail.status === "ready");
 
   // Search R2: runs `search.delayMs` after the last change of the box or a filter, and again when `listKey` or `saved`
   // changes; only the newest search's answer shows.
@@ -633,6 +641,7 @@
               {@const text = hideFillers ? withoutFillers(line.text) : line.text}
               {#if text !== ""}
                 {@const starred = markOf(shownMarks, line) !== null}
+                {@const who = detail.speakers.find((s) => s.id === line.speaker)}
                 <li
                   data-line-id={line.id}
                   class:heard={playable && heardIn(heard, detail.id) === line.id}
@@ -649,7 +658,11 @@
                       ><span aria-hidden="true">{starred ? "" : ""}</span></button
                     >
                   {/if}
-                  <span class="speaker">{speakerName(detail, line.speaker)}</span>
+                  {#if who === undefined}
+                    <span class="speaker">{speakerName(detail, line.speaker)}</span>
+                  {:else}
+                    <SpeakerName note={detail.id} line={line.id} speaker={who} editable={transcriptEditable} />
+                  {/if}
                   {#if playable}
                     <button
                       type="button"
@@ -660,7 +673,7 @@
                   {:else}
                     <span class="time">({clock(line.startMs)})</span>
                   {/if}
-                  <span>{text}</span>
+                  <LineWords note={detail.id} {line} shown={text} editable={transcriptEditable} />
                 </li>
               {/if}
             {/each}

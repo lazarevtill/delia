@@ -5,6 +5,7 @@
 use delia_audio::{SAMPLE_RATE, WavWriter};
 use delia_core::note::{
     CaptureWarning, ErrorCode, Language, Line, Note, NoteStatus, SourceInfo, SourceKind, Speaker,
+    VoicePrint,
 };
 use delia_core::transcript::{TimedWord, Turn};
 use delia_notes::{ActionError, Decoder, Engines, Labels, Notes, NotesEvent, SystemRequired};
@@ -1098,6 +1099,166 @@ fn a_title_typed_while_the_note_is_transcribed_stays() {
     assert_eq!(done.status, NoteStatus::Ready);
     assert!(!done.lines.is_empty(), "the run saved its transcript");
     assert_eq!(done.title, "Typed while it ran", "and left the title alone");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A ready note of Me and Person 2, with Person 2's voice print, and two lines.
+fn ready_call(id: &str) -> Note {
+    let mut ready = note(id, NoteStatus::Ready);
+    ready.end_ms = Some(ready.start_ms + 9_000);
+    ready.speakers = vec![
+        me_speaker(),
+        Speaker {
+            id: "p2".into(),
+            name: "Person 2".into(),
+            color: 1,
+            is_me: false,
+            voice_print: Some(VoicePrint {
+                model: "fake-embedding".into(),
+                q15: vec![120, -7, 32767],
+            }),
+        },
+    ];
+    let line = |id: &str, speaker: &str, start_ms: u64, text: &str| Line {
+        id: id.into(),
+        speaker: speaker.into(),
+        start_ms,
+        end_ms: start_ms + 400,
+        text: text.into(),
+    };
+    ready.lines = vec![
+        line("l1", "me", 0, "Hello there."),
+        line("l2", "p2", 600, "The budjet is fine."),
+    ];
+    ready
+}
+
+// spec: note R19 R20
+#[test]
+fn a_ready_notes_speaker_names_and_words_change_alone_and_mark_it_edited() {
+    let (root, store) = temp_store("edits");
+    let id = store.create(1000).unwrap();
+    let ready = ready_call(&id);
+    store.save(&ready).unwrap();
+    let failed = store_note(&root, NoteStatus::Failed);
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+
+    // The name it has and the words it has change nothing.
+    notes.rename_speaker(&id, "p2", "Person 2".into()).unwrap();
+    notes
+        .edit_line(&id, "l1", 0, " Hello there. ".into())
+        .unwrap();
+    assert_eq!(notes.get(&id).unwrap(), ready, "not edited");
+
+    notes
+        .rename_speaker(&id, "p2", "  Ana Ruiz ".into())
+        .unwrap();
+    notes
+        .edit_line(&id, "l2", 600, "The budget is fine.\t".into())
+        .unwrap();
+    let mut expected = ready.clone();
+    expected.speakers[1].name = "Ana Ruiz".into();
+    expected.lines[1].text = "The budget is fine.".into();
+    expected.edited = true;
+    let edited = notes.get(&id).unwrap();
+    assert_eq!(
+        edited, expected,
+        "only the name and the words, the print and times kept"
+    );
+    assert_eq!(
+        NoteStore::at(root.clone()).unwrap().load(&id).unwrap(),
+        expected
+    );
+
+    // Saved empty, a name is the one Delia gives by itself; blank words keep the old ones.
+    notes.rename_speaker(&id, "p2", " ".into()).unwrap();
+    notes.rename_speaker(&id, "me", "Ana".into()).unwrap();
+    notes.rename_speaker(&id, "me", String::new()).unwrap();
+    notes.edit_line(&id, "l2", 600, " \n".into()).unwrap();
+    let now = notes.get(&id).unwrap();
+    assert_eq!(
+        (now.speakers[0].name.as_str(), now.speakers[1].name.as_str()),
+        ("Me", "Person 2")
+    );
+    assert_eq!(now.lines[1].text, "The budget is fine.");
+    assert!(now.edited, "still holds the fixed words");
+
+    // A speaker or a line the note does not have, by id and start, is refused, as is a note that is not ready.
+    assert_eq!(
+        notes.rename_speaker(&id, "p9", "Bob".into()),
+        Err(ActionError::Changed)
+    );
+    assert_eq!(
+        notes.edit_line(&id, "l2", 601, "x".into()),
+        Err(ActionError::Changed),
+        "a line re-transcribed under the same id"
+    );
+    assert_eq!(
+        notes.edit_line(&id, "l9", 0, "x".into()),
+        Err(ActionError::Changed)
+    );
+    assert_eq!(
+        notes.edit_line("404", "l1", 0, "x".into()),
+        Err(ActionError::NoNote)
+    );
+    assert_eq!(
+        notes.rename_speaker(&failed, "p2", "Bob".into()),
+        Err(ActionError::Changed)
+    );
+    assert_eq!(
+        notes.edit_line(&failed, "l1", 0, "x".into()),
+        Err(ActionError::Changed)
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Saves `ready_call` with another status in the store at `root`, as a new note.
+fn store_note(root: &Path, status: NoteStatus) -> String {
+    let store = NoteStore::at(root.to_path_buf()).unwrap();
+    let id = store.create(50_000).unwrap();
+    let mut note = ready_call(&id);
+    note.status = status;
+    note.error = (status == NoteStatus::Failed).then(|| delia_core::note::NoteError {
+        code: ErrorCode::DecodeFailed,
+        detail: String::new(),
+    });
+    store.save(&note).unwrap();
+    id
+}
+
+// spec: note R18 R19 R20, recording R32
+#[test]
+fn a_transcript_takes_no_change_while_a_run_of_it_waits_or_runs_and_its_title_does() {
+    let (root, store) = temp_store("edits-queued");
+    let a = store.create(1000).unwrap();
+    store.save(&ready_call(&a)).unwrap();
+    write_wav(&store.audio_path(&a, SourceKind::Microphone), 1.0, 0.1);
+    // B keeps the runner busy at launch while A waits for its run.
+    let b = store.create(5000).unwrap();
+    store.save(&note(&b, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&b, SourceKind::Microphone), 1.0, 0.1);
+    let (engines, reached, release) = held_engines();
+    let notes = open(store, engines);
+    reached.recv_timeout(IDLE).unwrap();
+
+    notes.retranscribe(&a).unwrap();
+    assert_eq!(
+        notes.rename_speaker(&a, "p2", "Ana".into()),
+        Err(ActionError::Changed),
+        "queued"
+    );
+    assert_eq!(
+        notes.edit_line(&a, "l2", 600, "x".into()),
+        Err(ActionError::Changed)
+    );
+    notes.rename(&a, "Still renamed".into()).unwrap();
+    release.send(()).unwrap();
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&a).unwrap();
+    assert_eq!(done.title, "Still renamed");
+    assert!(!done.edited);
+    assert!(done.lines.iter().all(|l| l.text != "x"), "{:?}", done.lines);
     let _ = std::fs::remove_dir_all(root);
 }
 

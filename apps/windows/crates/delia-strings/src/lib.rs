@@ -1458,6 +1458,34 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn note_speaker_rename() -> String {
+        let en = "Rename speaker";
+        let ru = "Изменить имя";
+        let es = "Cambiar nombre del hablante";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_speaker_name() -> String {
+        let en = "Name";
+        let ru = "Имя";
+        let es = "Nombre";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_speaker_hint(a0: &str) -> String {
+        let en = "Only in this note; leave it empty to go back to “{0}”.";
+        let ru = "Только в этой заметке; оставьте пустым, чтобы вернуть «{0}».";
+        let es = "Solo en esta nota; déjalo vacío para volver a “{0}”.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn note_line_edit() -> String {
+        let en = "Edit text";
+        let ru = "Изменить текст";
+        let es = "Editar texto";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn island_open() -> String {
         let en = "Open note";
         let ru = "Открыть заметку";

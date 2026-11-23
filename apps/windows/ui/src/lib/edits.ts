@@ -2,6 +2,7 @@
 // The user's changes on the note page (R18 to R20): each note's changes saved in turn, and the edits still being typed,
 // which a close, an export and Re-transcribe end first, as Enter would.
 import { markSaves } from "./marks.ts";
+import { S } from "./strings.ts";
 
 /** Each note's changes, saved in turn as highlights are (marks R2): the export and the close wait for them, and `watch`
  * tells the page how each ended, also a page opened after the one that asked. */
@@ -54,4 +55,30 @@ export function openEdit(
 export function titleToSave(typed: string, before: string): string | null {
   const title = typed.trim();
   return title === "" || title === before ? null : title;
+}
+
+/** R19: the name Delia gives a speaker by itself, as the shell does: Me, Others, or Person and the number of its id. */
+export function automaticName(speaker: { id: string; isMe: boolean }): string {
+  if (speaker.isMe) {
+    return S.notesSpeakerMe();
+  }
+  if (speaker.id === "others") {
+    return S.notesSpeakerOthers();
+  }
+  const number = /^p(\d+)$/.exec(speaker.id)?.[1];
+  return number === undefined ? speaker.id : S.notesSpeakerPerson(String(Number(number)));
+}
+
+/** R19: the name to save from what was typed, without its leading and trailing whitespace, empty for the name Delia
+ * gives by itself; null when the speaker would keep the name it has. */
+export function nameToSave(typed: string, speaker: { id: string; name: string; isMe: boolean }): string | null {
+  const name = typed.trim();
+  return (name === "" ? automaticName(speaker) : name) === speaker.name ? null : name;
+}
+
+/** R20: the words to save from what was typed into a field opened on the line's words as saved, not as the transcript
+ * shows them without filler words; null, keeping them, when they are blank or the same. */
+export function lineTextToSave(typed: string, saved: string): string | null {
+  const text = typed.trim();
+  return text === "" || text === saved ? null : text;
 }

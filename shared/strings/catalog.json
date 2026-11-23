@@ -2364,7 +2364,8 @@
       "ru": "Изменить имя",
       "es": "Cambiar nombre del hablante",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "note.speaker.name": {
@@ -2372,7 +2373,8 @@
       "ru": "Имя",
       "es": "Nombre",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "note.speaker.hint": {
@@ -2380,7 +2382,8 @@
       "ru": "Только в этой заметке; оставьте пустым, чтобы вернуть «{0}».",
       "es": "Solo en esta nota; déjalo vacío para volver a “{0}”.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "note.line.edit": {
@@ -2388,7 +2391,8 @@
       "ru": "Изменить текст",
       "es": "Editar texto",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "note.retranscribe.ask": {

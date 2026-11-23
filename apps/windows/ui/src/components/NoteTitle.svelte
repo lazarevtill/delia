@@ -25,8 +25,9 @@
 
   async function begin(text: string, focus: boolean) {
     const before = title;
+    const note = id;
     typed = text;
-    editing = openEdit(`title/${id}`, () => typed ?? before, (last) => {
+    editing = openEdit(`title/${note}`, () => typed ?? before, (last) => {
       editing = null;
       typed = null;
       const next = titleToSave(last, before);
@@ -34,7 +35,7 @@
         return;
       }
       saving = next;
-      void editQueue.run(id, () => invoke("notes_rename", { id, title: next })).then((saved) => {
+      void editQueue.run(note, () => invoke("notes_rename", { id: note, title: next })).then((saved) => {
         if (!saved) {
           saving = null;
           if (editing === null) {
