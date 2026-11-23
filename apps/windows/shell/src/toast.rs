@@ -11,7 +11,8 @@ use tauri::{AppHandle, Manager, State};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{
-    ToastFailedEventArgs, ToastNotification, ToastNotificationManager,
+    ToastDismissalReason, ToastDismissedEventArgs, ToastFailedEventArgs, ToastNotification,
+    ToastNotificationManager,
 };
 use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows_core::{HSTRING, Ref, h};
@@ -21,7 +22,10 @@ use windows_core::{HSTRING, Ref, h};
 const CONTENT: &str =
     r#"<toast><visual><binding template="ToastGeneric"><text/><text/></binding></visual></toast>"#;
 
-/// The notifications on screen, held until they go: their click handlers live in this process.
+/// The notifications shown, held until clicked, closed or refused: their click handlers live in this process. One that
+/// timed out is kept, as Windows may still offer it in its notification centre.
+// shortcut: one small object per note ready that times out unclicked stays for the run; drop it once the owner check
+// shows Windows keeps none.
 static SHOWN: Mutex<Vec<ToastNotification>> = Mutex::new(Vec::new());
 
 /// The process's AppUserModelID, the identifier, which the installer's Start menu shortcut carries too, so Windows
@@ -97,8 +101,13 @@ fn show(app: &AppHandle, id: &str, title: &str) -> windows_core::Result<()> {
         },
     ))?;
     toast.Dismissed(&TypedEventHandler::new(
-        |toast: Ref<ToastNotification>, _| {
-            forget(toast.as_ref());
+        |toast: Ref<ToastNotification>, dismissed: Ref<ToastDismissedEventArgs>| {
+            let reason = dismissed
+                .as_ref()
+                .and_then(|dismissed| dismissed.Reason().ok());
+            if reason != Some(ToastDismissalReason::TimedOut) {
+                forget(toast.as_ref());
+            }
             Ok(())
         },
     ))?;
@@ -120,7 +129,7 @@ fn show(app: &AppHandle, id: &str, title: &str) -> windows_core::Result<()> {
     notifier.Show(&toast).inspect_err(|_| forget(Some(&toast)))
 }
 
-/// A notification that went: clicked, dismissed, timed out or refused.
+/// A notification that went: clicked, closed or refused.
 fn forget(toast: Option<&ToastNotification>) {
     if let Some(toast) = toast {
         SHOWN.lock().unwrap().retain(|shown| shown != toast);
@@ -148,7 +157,7 @@ pub fn toast_set(state: State<NotesState>, on: bool) -> Result<(), String> {
 mod tests {
     use super::{content, shows};
 
-    // spec: recording R44, R40
+    // spec: recording R44 R40
     #[test]
     fn a_note_ready_is_told_with_the_switch_on_and_nothing_recording() {
         assert!(shows(true, false));
@@ -157,7 +166,8 @@ mod tests {
         assert!(!shows(false, true));
     }
 
-    // spec: recording R44. Builds the notification's content only; nothing here shows it.
+    // spec: recording R44
+    // Builds the notification's content only; nothing here shows it.
     #[test]
     fn the_notification_says_notes_ready_over_the_title_as_text() {
         let xml = content("Notes ready", "Q&A <draft> \"v2\"")
