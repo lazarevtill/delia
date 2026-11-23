@@ -749,6 +749,9 @@
       max-height: 45vh;
       overflow: auto;
     }
+    .list > * {
+      flex-shrink: 0;
+    }
   }
   /* A list item: the subtle fill on hover and when selected, with the selection indicator at its start. */
   .note {
