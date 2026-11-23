@@ -62,6 +62,9 @@
   // Whether the floating pill shows (recording R40); null until read.
   let pill = $state<boolean | null>(null);
   let pillError = $state<string | null>(null);
+  // Whether a notification says a note is ready (recording R44); null until read.
+  let toast = $state<boolean | null>(null);
+  let toastError = $state<string | null>(null);
   let fillers = $state<boolean | null>(null);
   let fillersError = $state<string | null>(null);
   // Whether meetings are detected, and recorded with no question (detection R6); null until read.
@@ -81,6 +84,19 @@
   function switchPill(on: boolean) {
     pillError = null;
     void pillSaved.change(on);
+  }
+
+  // R44: saved in the order clicked, as the pill's switch is.
+  const toastSaved = pillSwitch(
+    () => invoke<boolean>("toast_get"),
+    (on) => invoke("toast_set", { on }),
+    (on) => (toast = on),
+    (e) => (toastError = e),
+  );
+
+  function switchToast(on: boolean) {
+    toastError = null;
+    void toastSaved.change(on);
   }
 
   // Fillers R2: saved in the order clicked, as the pill's switch is.
@@ -188,6 +204,7 @@
   // registers Delia while the page is open (`login-changed`).
   onMount(() => {
     void pillSaved.refresh();
+    void toastSaved.refresh();
     void fillersSaved.refresh();
     void detectSaved.refresh();
     void recordSaved.refresh();
@@ -272,6 +289,21 @@
   </label>
   {#if pillError}
     <p class="error" role="alert">{pillError}</p>
+  {/if}
+</section>
+<section>
+  <label>
+    <input
+      type="checkbox"
+      role="switch"
+      checked={toast === true}
+      disabled={toast === null}
+      onchange={(event) => switchToast(event.currentTarget.checked)}
+    />
+    {S.settingsReadyNotification()}
+  </label>
+  {#if toastError}
+    <p class="error" role="alert">{toastError}</p>
   {/if}
 </section>
 <section>

@@ -1,0 +1,164 @@
+// Spec: docs/specs/recording.md
+//! The ready notification (R44): a Windows notification when a run saves a note ready, while `readyNotification` is
+//! on and nothing records, whose click opens the note; and its Settings switch.
+
+use crate::notes::NotesState;
+use crate::strings::s;
+use delia_core::log::log;
+use delia_store::settings::save_settings;
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager, State};
+use windows::Data::Xml::Dom::XmlDocument;
+use windows::Foundation::TypedEventHandler;
+use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+use windows_core::{HSTRING, Ref, h};
+
+/// A heading and a line, in Windows' adaptive template; no `audio` element, so Windows plays its default sound, which
+/// its own settings for Delia can turn off.
+const CONTENT: &str =
+    r#"<toast><visual><binding template="ToastGeneric"><text/><text/></binding></visual></toast>"#;
+
+/// The notifications on screen, held until they go: their click handlers live in this process.
+static SHOWN: Mutex<Vec<ToastNotification>> = Mutex::new(Vec::new());
+
+/// The process's AppUserModelID, the identifier, which the installer's Start menu shortcut carries too, so Windows
+/// takes the process, its windows and the shortcut for one app; set before any window shows (R44).
+pub(crate) fn identify(id: &str) {
+    // SAFETY: a plain call with a NUL-terminated string that outlives it.
+    if let Err(e) = unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(id)) } {
+        log(
+            "could not set the app's id for the taskbar and notifications",
+            &[("hresult", &(e.code().0 as u32))],
+        );
+    }
+}
+
+/// R44: whether a note that became ready is told: with the switch on and no recording, paused or not, as the pill
+/// shows notes ready only while nothing records (R40).
+fn shows(on: bool, recording: bool) -> bool {
+    on && !recording
+}
+
+/// R44: a run saved the note `id` ready. Off the runner's thread, as showing calls Windows' notification platform.
+pub(crate) fn ready(app: &AppHandle, id: &str) {
+    let (app, id) = (app.clone(), id.to_string());
+    tauri::async_runtime::spawn_blocking(move || {
+        // None while the notes are still opening at launch, when the pill shows nothing either.
+        let Some(state) = app.try_state::<NotesState>() else {
+            return;
+        };
+        let on = state.settings.lock().unwrap().ready_notification;
+        if !shows(on, state.notes.status().recording.is_some()) {
+            return;
+        }
+        let Some(note) = state.notes.get(&id) else {
+            return;
+        };
+        // The log holds the error's code, never the note's title.
+        if let Err(e) = show(&app, &id, &note.title) {
+            log(
+                "could not show the ready notification",
+                &[("hresult", &(e.code().0 as u32))],
+            );
+        }
+    });
+}
+
+/// R44: "Notes ready" over the note's title, each set as text, so a title is never read as markup.
+fn content(heading: &str, title: &str) -> windows_core::Result<XmlDocument> {
+    let content = XmlDocument::new()?;
+    content.LoadXml(&HSTRING::from(CONTENT))?;
+    content
+        .SelectSingleNode(h!("//text[1]"))?
+        .SetInnerText(&HSTRING::from(heading))?;
+    content
+        .SelectSingleNode(h!("//text[2]"))?
+        .SetInnerText(&HSTRING::from(title))?;
+    Ok(content)
+}
+
+/// Shows the notification as Delia's, by its identifier; a click opens the note as Open last note does (R37).
+fn show(app: &AppHandle, id: &str, title: &str) -> windows_core::Result<()> {
+    let toast =
+        ToastNotification::CreateToastNotification(&content(&s::island_notes_ready(), title)?)?;
+    let (opens, note) = (app.clone(), id.to_string());
+    toast.Activated(&TypedEventHandler::new(
+        move |toast: Ref<ToastNotification>, _| {
+            forget(toast.as_ref());
+            let (app, note) = (opens.clone(), note.clone());
+            // Windows calls this on a thread of its own; the window is made on the main thread.
+            let _ = opens.run_on_main_thread(move || crate::show_note(&app, &note));
+            Ok(())
+        },
+    ))?;
+    toast.Dismissed(&TypedEventHandler::new(
+        |toast: Ref<ToastNotification>, _| {
+            forget(toast.as_ref());
+            Ok(())
+        },
+    ))?;
+    toast.Failed(&TypedEventHandler::new(
+        |toast: Ref<ToastNotification>, _| {
+            forget(toast.as_ref());
+            Ok(())
+        },
+    ))?;
+    let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(
+        &app.config().identifier,
+    ))?;
+    SHOWN.lock().unwrap().push(toast.clone());
+    notifier.Show(&toast).inspect_err(|_| forget(Some(&toast)))
+}
+
+/// A notification that went: clicked, dismissed, timed out or refused.
+fn forget(toast: Option<&ToastNotification>) {
+    if let Some(toast) = toast {
+        SHOWN.lock().unwrap().retain(|shown| shown != toast);
+    }
+}
+
+/// R44: whether a notification says a note is ready, `readyNotification` in `settings.json`.
+#[tauri::command(async)]
+pub fn toast_get(state: State<NotesState>) -> bool {
+    state.settings.lock().unwrap().ready_notification
+}
+
+/// R44: the Settings switch, saved before it is taken (R28).
+#[tauri::command(async)]
+pub fn toast_set(state: State<NotesState>, on: bool) -> Result<(), String> {
+    let mut settings = state.settings.lock().unwrap();
+    let mut changed = settings.clone();
+    changed.ready_notification = on;
+    save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
+    *settings = changed;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{content, shows};
+
+    // spec: recording R44, R40
+    #[test]
+    fn a_note_ready_is_told_with_the_switch_on_and_nothing_recording() {
+        assert!(shows(true, false));
+        assert!(!shows(false, false), "the switch is off");
+        assert!(!shows(true, true), "a recording runs, paused or not");
+        assert!(!shows(false, true));
+    }
+
+    // spec: recording R44. Builds the notification's content only; nothing here shows it.
+    #[test]
+    fn the_notification_says_notes_ready_over_the_title_as_text() {
+        let xml = content("Notes ready", "Q&A <draft> \"v2\"")
+            .unwrap()
+            .GetXml()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            xml,
+            "<toast><visual><binding template=\"ToastGeneric\"><text>Notes ready</text><text>Q&amp;A &lt;draft&gt; \"v2\"</text></binding></visual></toast>"
+        );
+    }
+}

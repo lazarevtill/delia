@@ -662,6 +662,12 @@ export const S = {
     const es = "Mostrar la barra flotante en el borde derecho de la pantalla";
     return pick(en, ru, es);
   },
+  settingsReadyNotification(): string {
+    const en = "Show a notification when notes are ready";
+    const ru = "Показывать уведомление, когда заметки готовы";
+    const es = "Mostrar una notificación cuando las notas estén listas";
+    return pick(en, ru, es);
+  },
   settingsDetectMeetings(): string {
     const en = "Detect meetings";
     const ru = "Замечать встречи";

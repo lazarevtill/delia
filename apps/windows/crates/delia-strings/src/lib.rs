@@ -800,6 +800,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn settings_ready_notification() -> String {
+        let en = "Show a notification when notes are ready";
+        let ru = "Показывать уведомление, когда заметки готовы";
+        let es = "Mostrar una notificación cuando las notas estén listas";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn settings_detect_meetings() -> String {
         let en = "Detect meetings";
         let ru = "Замечать встречи";
