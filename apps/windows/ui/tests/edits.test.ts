@@ -10,7 +10,6 @@ import {
   nameToSave,
   openEdit,
   openEdits,
-  stillClosed,
   titleToSave,
 } from "../src/lib/edits.ts";
 import { withoutFillers } from "../src/lib/fillers.ts";
@@ -141,15 +140,15 @@ test("Re-transcribe saves a correction still open and the changes asked for, the
   const { log, deps, closed } = steps(false, false);
   typedLine(log);
   await askRetranscribe("n1", deps);
-  assert.deepEqual(log, ["close", "save: The budget is fine.", "read", "start"], "no question when not edited");
-  assert.equal(closed(), "n1", "the transcript stays closed while the run waits");
+  assert.deepEqual(log, ["close", "save: The budget is fine.", "read", "start", "reopen"], "no question when not edited");
+  assert.equal(closed(), null, "open again once the run is asked for; the shell refuses changes while it waits");
 });
 
 // spec: note R20
 test("Re-transcribe of an edited note asks first: Re-transcribe runs it, Cancel keeps the changes and reopens it", async () => {
   const yes = steps(true, true);
   await askRetranscribe("n1", yes.deps);
-  assert.deepEqual(yes.log, ["close", "read", "ask", "start"]);
+  assert.deepEqual(yes.log, ["close", "read", "ask", "start", "reopen"]);
 
   const no = steps(true, false);
   typedLine(no.log);
@@ -173,14 +172,4 @@ test("one Re-transcribe of a note decides at a time, and one refused reopens the
   const refused = steps(false, false, true);
   await assert.rejects(askRetranscribe("n1", refused.deps), /refused/);
   assert.deepEqual(refused.log, ["close", "read", "start", "reopen"]);
-});
-
-// spec: note R20
-test("the transcript stays closed after the run was asked for until the note leaves ready or another note shows", () => {
-  const note = (id: string, status: string) => ({ id, status });
-  assert.equal(stillClosed("n1", note("n1", "ready")), "n1");
-  assert.equal(stillClosed("n1", note("n1", "processing")), null, "the run began");
-  assert.equal(stillClosed("n1", note("n2", "ready")), null, "another note");
-  assert.equal(stillClosed("n1", null), null);
-  assert.equal(stillClosed(null, note("n1", "ready")), null);
 });

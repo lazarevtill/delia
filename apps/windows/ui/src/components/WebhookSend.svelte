@@ -6,6 +6,7 @@
   import { S } from "../lib/strings.ts";
   import { myNotes } from "./MyNotes.svelte";
   import { peopleQueue } from "./People.svelte";
+  import { editQueue, endOpenEdits } from "../lib/edits.ts";
 
   let { id }: { id: string } = $props();
 
@@ -28,13 +29,16 @@
     sent = false;
     error = null;
     try {
-      // What goes is what is saved: My notes typed a moment ago and people changes still saving go first.
+      // What goes is what is saved: My notes typed a moment ago, people changes still saving and the note's own changes
+      // (note R18 to R20) go first.
       if (!(await myNotes.saved(note))) {
         throw S.notesMyNotesUnsaved();
       }
       if (!(await peopleQueue.saved(note))) {
         throw S.peopleUnsaved();
       }
+      endOpenEdits();
+      await editQueue.ended(note);
       await invoke("notes_webhook", { id: note, revision: shown });
       sent = true;
     } catch (e) {

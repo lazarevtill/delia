@@ -11,6 +11,7 @@
   import Markdown from "./Markdown.svelte";
   import { myNotes } from "./MyNotes.svelte";
   import { peopleQueue } from "./People.svelte";
+  import { editQueue, endOpenEdits } from "../lib/edits.ts";
 
   let { only, ontime }: { only?: string; ontime?: (ms: number) => void } = $props();
 
@@ -96,7 +97,8 @@
     // What the click names is what goes, whichever call or plan the page shows once the saves end.
     const asked = { question, calls: plan.calls, only };
     try {
-      // R6: the call goes as saved, so its My notes typed a moment ago and its people changes still saving go first.
+      // R6: the call goes as saved, so its My notes typed a moment ago, its people changes still saving and its own
+      // changes (note R18 to R20) go first.
       if (asked.only !== undefined) {
         if (!(await myNotes.saved(asked.only))) {
           throw S.notesMyNotesUnsaved();
@@ -104,6 +106,8 @@
         if (!(await peopleQueue.saved(asked.only))) {
           throw S.peopleUnsaved();
         }
+        endOpenEdits();
+        await editQueue.ended(asked.only);
       }
       answer = await invoke<AskAnswer>("ask_send", asked);
     } catch (e) {

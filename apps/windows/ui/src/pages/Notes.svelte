@@ -61,7 +61,7 @@
   import NoteTitle from "../components/NoteTitle.svelte";
   import SpeakerName from "../components/SpeakerName.svelte";
   import LineWords from "../components/LineWords.svelte";
-  import { askRetranscribe, editQueue, endOpenEdits, stillClosed } from "../lib/edits.ts";
+  import { askRetranscribe, editQueue, endOpenEdits } from "../lib/edits.ts";
 
   let {
     status,
@@ -380,18 +380,13 @@
     }
   }
 
-  // Note R20: the note whose transcript Re-transcribe closed to changes, and the question it waits on, which asks on the
-  // page with the focus on its answer; leaving the note is Cancel.
+  // Note R20: the note whose transcript Re-transcribe closed to changes while it decides, and the question it waits on,
+  // which asks on the page with the focus on its answer; leaving the note is Cancel.
   let closed = $state<string | null>(null);
   let asking = $state<{ id: string; answer: (yes: boolean) => void } | null>(null);
   let againButton = $state<HTMLButtonElement | null>(null);
   /** R19, R20: a ready note's speaker names and words take changes, except while Re-transcribe closed them. */
   const transcriptEditable = $derived(detail !== null && detail.status === "ready" && closed !== detail.id);
-  $effect(() => {
-    if (closed !== null && stillClosed(closed, detail) === null) {
-      closed = null;
-    }
-  });
   $effect(() => {
     if (asking !== null && detail?.id !== asking.id) {
       asking.answer(false);
@@ -676,8 +671,9 @@
       {#if detail.lines.length === 0 && detail.status === "ready"}
         <p class="empty">{S.notesNoSpeech()}</p>
       {:else}
-        <!-- R34, R35: a new list when the note stops recording, so the final transcript is never announced. -->
-        {#key liveLines(detail)}
+        <!-- R34, R35: a new list when the note stops recording, so the final transcript is never announced; note R19,
+             R20: and for each note, so a name or words still being typed end in the note they were typed in. -->
+        {#key `${detail.id} ${liveLines(detail)}`}
           <ul
             class="lines"
             aria-live={liveLines(detail)}

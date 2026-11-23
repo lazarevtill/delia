@@ -83,12 +83,12 @@ export function lineTextToSave(typed: string, saved: string): string | null {
   return text === "" || text === saved ? null : text;
 }
 
-/** R20: Re-transcribe of note `id`. One request of a note decides at a time: `close` closes its transcript to changes,
- * false while a request of it still decides, which then adds nothing. A correction still being typed is saved first, as
- * Enter would, so Cancel or a refusal never loses it, and so are the changes asked for before it; then the note as
- * saved, not the page's copy, decides: while it holds edited, `ask` asks whether to replace the changes. `start` asks
- * for the run; the transcript stays closed once it is asked for (`stillClosed`), and otherwise opens again (`reopen`).
- * A refusal is thrown, for the page to say why. */
+/** R20: Re-transcribe of note `id`. One request of a note decides at a time: `close` closes its transcript to changes
+ * until the run is asked for or not (`reopen`), false while a request of it still decides, which then adds nothing. A
+ * correction still being typed is saved first, as Enter would, so Cancel or a refusal never loses it, and so are the
+ * changes asked for before it; then the note as saved, not the page's copy, decides: while it holds edited, `ask` asks
+ * whether to replace the changes, and `start` asks for the run. While the run waits or runs, the shell refuses changes
+ * of the transcript. A refusal is thrown, for the page to say why. */
 export async function askRetranscribe(
   id: string,
   deps: {
@@ -106,19 +106,10 @@ export async function askRetranscribe(
   try {
     await editQueue.ended(id);
     const note = await deps.read();
-    if (note === null || (note.edited && !(await deps.ask()))) {
-      deps.reopen();
-      return;
+    if (note !== null && (!note.edited || (await deps.ask()))) {
+      await deps.start();
     }
-    await deps.start();
-  } catch (e) {
+  } finally {
     deps.reopen();
-    throw e;
   }
-}
-
-/** R20: the note whose transcript Re-transcribe keeps closed after the run was asked for, while it waits: only while it
- * is the note shown and still ready, so it takes changes again once the run made it ready, or another note showed. */
-export function stillClosed(closed: string | null, shown: { id: string; status: string } | null): string | null {
-  return closed !== null && shown !== null && shown.id === closed && shown.status === "ready" ? closed : null;
 }

@@ -12,19 +12,23 @@
 
   /** What the field holds while it is open, else null. */
   let typed = $state<string | null>(null);
-  /** The title saving, shown until the note as saved comes back with it. */
+  /** The newest title asked for, shown until the note as saved comes back with it. */
   let saving = $state<string | null>(null);
+  /** How many titles were asked for: only the newest one's failure brings back what was typed. */
+  let asked = 0;
   let field = $state<HTMLInputElement | null>(null);
   let shown = $state<HTMLButtonElement | null>(null);
   let editing: { end: () => void; cancel: () => void } | null = null;
 
   $effect(() => {
-    void title;
-    saving = null;
+    if (title === saving) {
+      saving = null;
+    }
   });
 
   async function begin(text: string, focus: boolean) {
-    const before = title;
+    // A title still saving is the one a new change starts from.
+    const before = saving ?? title;
     const note = id;
     typed = text;
     editing = openEdit(`title/${note}`, () => typed ?? before, (last) => {
@@ -34,9 +38,10 @@
       if (next === null) {
         return;
       }
+      const mine = ++asked;
       saving = next;
       void editQueue.run(note, () => invoke("notes_rename", { id: note, title: next })).then((saved) => {
-        if (!saved) {
+        if (!saved && mine === asked) {
           saving = null;
           if (editing === null) {
             void begin(last, false); // what was typed stays in the field, without taking the focus
