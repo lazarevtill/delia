@@ -586,6 +586,8 @@
         <p class="unreadable" role="status">{S.notesSearchLong(String(SEARCH.queryMaxChars))}</p>
       {/if}
     </div>
+    <!-- The rows scroll on their own beside the note, the search above them staying in view. -->
+    <div class="rows">
     {#if list.notes.length === 0}
       <p class="empty">{S.notesEmpty()}</p>
     {:else if hits !== null && visible.length === 0}
@@ -617,6 +619,7 @@
     {#if list.unreadable > 0}
       <p class="unreadable">{S.notesUnreadable(String(list.unreadable))}</p>
     {/if}
+    </div>
   </section>
 
   <section class="detail">
@@ -836,12 +839,26 @@
     gap: 24px;
     align-items: flex-start;
   }
+  /* A list beside the note, as Windows' list-and-detail pages have it: it stays at the top of the page while the note
+     scrolls, and its rows scroll on their own under the search. */
   .list {
+    position: sticky;
+    top: 0;
     width: 300px;
+    max-height: calc(100vh - 56px);
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
+  }
+  .rows {
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
     gap: 4px;
+  }
+  .rows > * {
+    flex-shrink: 0;
   }
   /* A narrow window: the list above the note, each the page's width. */
   @media (max-width: 900px) {
@@ -849,14 +866,14 @@
       flex-direction: column;
       align-items: stretch;
     }
-    /* The list scrolls in its own box, so the note it opens shows below it at once. */
+    /* The list stays in the page's flow, its rows in a box of their own, so the note it opens shows below it at once. */
     .list {
+      position: static;
       width: auto;
-      max-height: 45vh;
-      overflow: auto;
+      max-height: none;
     }
-    .list > * {
-      flex-shrink: 0;
+    .rows {
+      max-height: 45vh;
     }
   }
   /* A list item: the subtle fill on hover and when selected, with the selection indicator at its start. */
@@ -902,6 +919,7 @@
   }
   /* The search box on its own row, the filters two to a row, each named in Caption above it. */
   .search {
+    flex-shrink: 0;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
