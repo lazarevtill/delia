@@ -3264,6 +3264,41 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn summary_speakers() -> String {
+        let en = "Suggest speaker names";
+        let ru = "Предложить имена спикеров";
+        let es = "Sugerir nombres de hablantes";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_speakers_shown() -> String {
+        let en = "The names it suggests are next to the speakers in the transcript; a click gives one.";
+        let ru = "Предложенные имена стоят рядом со спикерами в расшифровке; клик присваивает имя.";
+        let es = "Los nombres que sugiere están junto a los hablantes en la transcripción; un clic asigna uno.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_speakers_none() -> String {
+        let en = "It suggested no name for the speakers left to name.";
+        let ru = "Имён для оставшихся спикеров не предложено.";
+        let es = "No sugirió ningún nombre para los hablantes que faltan.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_speaker_suggestion(a0: &str) -> String {
+        let en = "{0}?";
+        let ru = "{0}?";
+        let es = "¿{0}?";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn note_speaker_suggest(a0: &str, a1: &str) -> String {
+        let en = "Name {1} {0}";
+        let ru = "Назвать {1}: {0}";
+        let es = "Llamar {0} a {1}";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

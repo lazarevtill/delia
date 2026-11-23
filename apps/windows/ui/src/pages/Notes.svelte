@@ -61,7 +61,8 @@
   import NoteTitle from "../components/NoteTitle.svelte";
   import SpeakerName from "../components/SpeakerName.svelte";
   import LineWords from "../components/LineWords.svelte";
-  import { askRetranscribe, editQueue, editsSaved, noteShown } from "../lib/edits.ts";
+  import { labels as speakerLabels } from "../lib/speakers.ts";
+  import { askRetranscribe, editQueue, editsSaved, noteShown, saveEdit } from "../lib/edits.ts";
 
   let {
     status,
@@ -93,6 +94,24 @@
   // Marks R2: the highlights of the ready note shown, read again when they change; only the newest read shows.
   let marks = $state<{ note: string; view: MarksView }>({ note: "", view: NO_MARKS });
   let markError = $state<{ note: string; text: string } | null>(null);
+  // Summary R23: the names the speakers answer of the note shown suggests, by speaker id.
+  let suggestions = $state<{ note: string; names: Map<string, string> }>({ note: "", names: new Map() });
+
+  /** R23: each speaker's first line the transcript shows, the one its suggestion shows on; worked out once a change. */
+  const firstLines = $derived.by(() => {
+    const first = new Map<string, string>();
+    for (const line of detail?.lines ?? []) {
+      if (!first.has(line.speaker) && (hideFillers ? withoutFillers(line.text) : line.text) !== "") {
+        first.set(line.speaker, line.id);
+      }
+    }
+    return first;
+  });
+
+  /** R23, note R19: a suggested name applied with one click, saved as a rename typed in the speaker's field is. */
+  function nameSpeaker(id: string, speaker: string, name: string) {
+    void saveEdit(id, `speaker/${id}/${speaker}`, name, () => invoke("notes_rename_speaker", { id, speaker, name }));
+  }
   let marksRead = 0;
   async function loadMarks(id: string) {
     const mine = ++marksRead;
@@ -691,7 +710,12 @@
         <CollectionPick id={detail.id} />
         <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
         {#if detail.status === "ready"}
-          <SummaryPanel id={detail.id} ontime={showTime} />
+          <SummaryPanel
+            id={detail.id}
+            ontime={showTime}
+            speakers={speakerLabels(detail.speakers)}
+            onsuggest={(names) => (suggestions = { note: detail?.id ?? "", names })}
+          />
           <Ask only={detail.id} ontime={showTime} />
           <WebhookSend id={detail.id} />
           <SpeakerInsights note={detail} {playable} />
@@ -733,6 +757,15 @@
                     <span class="speaker">{speakerName(detail, line.speaker)}</span>
                   {:else}
                     <SpeakerName note={detail.id} line={line.id} speaker={who} editable={transcriptEditable} />
+                    {@const suggestion = suggestions.note === detail.id ? suggestions.names.get(who.id) : undefined}
+                    {#if suggestion !== undefined && transcriptEditable && firstLines.get(who.id) === line.id}
+                      <button
+                        type="button"
+                        class="suggest link"
+                        aria-label={S.noteSpeakerSuggest(suggestion, who.name)}
+                        onclick={() => nameSpeaker(detail.id, who.id, suggestion)}>{S.noteSpeakerSuggestion(suggestion)}</button
+                      >
+                    {/if}
                   {/if}
                   {#if playable}
                     <button
@@ -1003,6 +1036,14 @@
     display: flex;
     gap: 8px;
     align-items: baseline;
+  }
+  /* A name the summary engine suggests: muted until the pointer is on it, a question until a click gives it (summary
+     R23). */
+  .lines button.suggest {
+    color: var(--delia-muted);
+  }
+  .lines button.suggest:hover {
+    color: var(--delia-text);
   }
   .lines .speaker {
     font-weight: 600;

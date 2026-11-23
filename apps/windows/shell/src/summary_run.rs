@@ -37,6 +37,8 @@ struct PromptJson {
     labels: LabelsJson,
     templates: Vec<Instructions>,
     follow_ups: Vec<Instructions>,
+    /// R23: the follow-up that suggests names for the speaker labels; the page offers it apart from the others.
+    speakers: Instructions,
 }
 
 #[derive(Deserialize)]
@@ -108,11 +110,16 @@ impl Kind {
     /// The template's or follow-up's instructions: the config's, else for a summary the user's own template `own`
     /// gives (R19); another id is refused.
     fn instructions(&self, own: impl FnOnce(&str) -> Option<String>) -> Result<String, String> {
-        let (list, id) = match self {
-            Kind::Summary(id) => (&CONFIG.prompt.templates, id),
-            Kind::FollowUp(id) => (&CONFIG.prompt.follow_ups, id),
+        let found = match self {
+            Kind::Summary(id) => CONFIG.prompt.templates.iter().find(|i| &i.id == id),
+            Kind::FollowUp(id) => CONFIG
+                .prompt
+                .follow_ups
+                .iter()
+                .chain(std::iter::once(&CONFIG.prompt.speakers))
+                .find(|i| &i.id == id),
         };
-        if let Some(found) = list.iter().find(|i| &i.id == id) {
+        if let Some(found) = found {
             return Ok(found.instructions.clone());
         }
         match self {
@@ -833,12 +840,15 @@ mod tests {
         assert!(!unchanged(&before, None), "a deleted note");
     }
 
-    // spec: summary R14 R15
+    // spec: summary R14 R15 R23
     #[test]
     fn a_run_takes_only_a_template_or_follow_up_the_config_names() {
         let none = |_: &str| None;
         assert!(Kind::Summary("general".into()).instructions(none).is_ok());
         assert!(Kind::FollowUp("email".into()).instructions(none).is_ok());
+        // R23: the speakers follow-up is a follow-up, never a template.
+        assert!(Kind::FollowUp("speakers".into()).instructions(none).is_ok());
+        assert!(Kind::Summary("speakers".into()).instructions(none).is_err());
         assert!(Kind::Summary("email".into()).instructions(none).is_err());
         assert!(Kind::FollowUp("general".into()).instructions(none).is_err());
         // R19: a summary may take the user's own template; a follow-up never does.

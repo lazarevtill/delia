@@ -23,10 +23,27 @@
   import { peopleQueue } from "./People.svelte";
   import { editsSaved } from "../lib/edits.ts";
   import { type CollectionsView, collectionTemplate } from "../lib/collections.ts";
+  import { NAME_MAX_CHARS, SPEAKERS_FOLLOW_UP, type SpeakerLabel, suggestedNames } from "../lib/speakers.ts";
 
-  let { id, ontime }: { id: string; ontime?: (ms: number) => void } = $props();
+  let {
+    id,
+    ontime,
+    speakers = [],
+    onsuggest,
+  }: {
+    id: string;
+    ontime?: (ms: number) => void;
+    /** R23: the note's speakers, so the panel offers names only while one is left to name. */
+    speakers?: SpeakerLabel[];
+    /** R23: the names the saved speakers answer suggests, by speaker id, each time it is read. */
+    onsuggest?: (names: Map<string, string>) => void;
+  } = $props();
 
   let view = $state<SummaryView | null>(null);
+  // R23: a speaker other than the user's own still has the name Delia gave it.
+  const nameable = $derived(speakers.some((s) => !s.isMe && s.name === s.automatic));
+  const suggested = $derived(suggestedNames(view?.followUps[SPEAKERS_FOLLOW_UP]?.text ?? "", speakers, NAME_MAX_CHARS));
+  $effect(() => onsuggest?.(suggested));
   let host = $state<string | null>(null);
   let template = $state<string>(TEMPLATES[0]);
   let own = $state<TemplatesView["templates"]>([]);
@@ -224,7 +241,20 @@
             {followUpName(kind)}
           </button>
         {/each}
+        {#if nameable}
+          <button
+            type="button"
+            onclick={() => start("notes_follow_up", { kind: SPEAKERS_FOLLOW_UP })}
+            aria-disabled={view.running !== null}
+            disabled={view.running !== null}
+          >
+            {S.summarySpeakers()}
+          </button>
+        {/if}
       </div>
+    {/if}
+    {#if view.followUps[SPEAKERS_FOLLOW_UP] && nameable}
+      <p class="detail" role="status">{suggested.size > 0 ? S.summarySpeakersShown() : S.summarySpeakersNone()}</p>
     {/if}
     {#each FOLLOW_UPS as kind (kind)}
       {#if view.followUps[kind]}

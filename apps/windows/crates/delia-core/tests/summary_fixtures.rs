@@ -211,6 +211,16 @@ fn the_shipped_prompt_has_every_template_and_follow_up_the_app_offers() {
     };
     assert_eq!(ids("templates"), ["general", "one-on-one", "standup"]);
     assert_eq!(ids("followUps"), ["actions", "email"]);
+    // spec: summary R23 — the speakers follow-up, offered apart, and the longest name it may suggest.
+    assert_eq!(config["prompt"]["speakers"]["id"], "speakers");
+    assert!(
+        !config["prompt"]["speakers"]["instructions"]
+            .as_str()
+            .unwrap()
+            .trim()
+            .is_empty()
+    );
+    assert!(config["speakerNameMaxChars"].as_u64().unwrap() > 0);
 }
 
 // spec: summary R18
