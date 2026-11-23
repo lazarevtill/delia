@@ -881,14 +881,12 @@
       flex-direction: column;
       align-items: stretch;
     }
-    /* The list stays in the page's flow, its rows in a box of their own, so the note it opens shows below it at once. */
+    /* The list stays in the page's flow, the search and its rows within 55 % of the window's height, the rows scrolling
+       on their own, so the note it opens shows below it at once. */
     .list {
       position: static;
       width: auto;
-      max-height: none;
-    }
-    .rows {
-      max-height: 45vh;
+      max-height: 55vh;
     }
   }
   /* A list item: the subtle fill on hover and when selected, with the selection indicator at its start. */
