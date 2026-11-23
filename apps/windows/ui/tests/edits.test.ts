@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  askRetranscribe,
   automaticName,
   editQueue,
   endOpenEdits,
@@ -9,6 +10,7 @@ import {
   nameToSave,
   openEdit,
   openEdits,
+  stillClosed,
   titleToSave,
 } from "../src/lib/edits.ts";
 import { withoutFillers } from "../src/lib/fillers.ts";
@@ -93,4 +95,92 @@ test("a close ends every edit still typed, as Enter would, before it waits for t
   release();
   await flushed;
   assert.deepEqual(order, ["a: Title of a", "b: Line of b", "closed"]);
+});
+
+/** Re-transcribe's steps, logged in order, with the note as saved holding `edited` and the question answered `yes`. */
+function steps(edited: boolean, yes: boolean, refuse = false) {
+  const log: string[] = [];
+  let closed: string | null = null;
+  const deps = {
+    close: () => {
+      if (closed === "n1") {
+        return false;
+      }
+      closed = "n1";
+      log.push("close");
+      return true;
+    },
+    reopen: () => {
+      closed = null;
+      log.push("reopen");
+    },
+    read: async () => (log.push("read"), { edited }),
+    ask: async () => (log.push("ask"), yes),
+    start: async () => {
+      log.push("start");
+      if (refuse) {
+        throw new Error("refused");
+      }
+    },
+  };
+  return { log, deps, closed: () => closed };
+}
+
+/** A line's words still typed in note n1, saved once its turn comes. */
+function typedLine(log: string[]) {
+  openEdit("line/n1/l2/600", () => "The budget is fine.", (text) =>
+    void editQueue.run("n1", async () => {
+      await Promise.resolve();
+      log.push(`save: ${text}`);
+    }),
+  );
+}
+
+// spec: note R20, recording R32
+test("Re-transcribe saves a correction still open and the changes asked for, then reads the note and runs it", async () => {
+  const { log, deps, closed } = steps(false, false);
+  typedLine(log);
+  await askRetranscribe("n1", deps);
+  assert.deepEqual(log, ["close", "save: The budget is fine.", "read", "start"], "no question when not edited");
+  assert.equal(closed(), "n1", "the transcript stays closed while the run waits");
+});
+
+// spec: note R20
+test("Re-transcribe of an edited note asks first: Re-transcribe runs it, Cancel keeps the changes and reopens it", async () => {
+  const yes = steps(true, true);
+  await askRetranscribe("n1", yes.deps);
+  assert.deepEqual(yes.log, ["close", "read", "ask", "start"]);
+
+  const no = steps(true, false);
+  typedLine(no.log);
+  await askRetranscribe("n1", no.deps);
+  assert.deepEqual(no.log, ["close", "save: The budget is fine.", "read", "ask", "reopen"], "the correction is saved");
+  assert.equal(no.closed(), null);
+});
+
+// spec: note R20, recording R32
+test("one Re-transcribe of a note decides at a time, and one refused reopens the transcript and says why", async () => {
+  const { log, deps } = steps(true, true);
+  let answer!: (yes: boolean) => void;
+  deps.ask = () => (log.push("ask"), new Promise((resolve) => (answer = resolve)));
+  const first = askRetranscribe("n1", deps);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await askRetranscribe("n1", deps); // a second click while the question waits
+  answer(false);
+  await first;
+  assert.deepEqual(log, ["close", "read", "ask", "reopen"]);
+
+  const refused = steps(false, false, true);
+  await assert.rejects(askRetranscribe("n1", refused.deps), /refused/);
+  assert.deepEqual(refused.log, ["close", "read", "start", "reopen"]);
+});
+
+// spec: note R20
+test("the transcript stays closed after the run was asked for until the note leaves ready or another note shows", () => {
+  const note = (id: string, status: string) => ({ id, status });
+  assert.equal(stillClosed("n1", note("n1", "ready")), "n1");
+  assert.equal(stillClosed("n1", note("n1", "processing")), null, "the run began");
+  assert.equal(stillClosed("n1", note("n2", "ready")), null, "another note");
+  assert.equal(stillClosed("n1", null), null);
+  assert.equal(stillClosed(null, note("n1", "ready")), null);
 });

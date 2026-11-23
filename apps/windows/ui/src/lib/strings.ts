@@ -1250,6 +1250,12 @@ export const S = {
     const es = "Editar texto";
     return pick(en, ru, es);
   },
+  noteRetranscribeAsk(): string {
+    const en = "Writing the transcript again replaces your changes to it.";
+    const ru = "Новая расшифровка заменит ваши изменения в ней.";
+    const es = "Si vuelves a escribir la transcripción, se reemplazan los cambios que le hiciste.";
+    return pick(en, ru, es);
+  },
   islandOpen(): string {
     const en = "Open note";
     const ru = "Открыть заметку";

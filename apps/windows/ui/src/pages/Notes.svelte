@@ -61,7 +61,7 @@
   import NoteTitle from "../components/NoteTitle.svelte";
   import SpeakerName from "../components/SpeakerName.svelte";
   import LineWords from "../components/LineWords.svelte";
-  import { editQueue, endOpenEdits } from "../lib/edits.ts";
+  import { askRetranscribe, editQueue, endOpenEdits, stillClosed } from "../lib/edits.ts";
 
   let {
     status,
@@ -266,8 +266,6 @@
       }
     }),
   );
-  /** R19, R20: a ready note's speaker names and words take changes. */
-  const transcriptEditable = $derived(detail !== null && detail.status === "ready");
 
   // Search R2: runs `search.delayMs` after the last change of the box or a filter, and again when `listKey` or `saved`
   // changes; only the newest search's answer shows.
@@ -382,8 +380,53 @@
     }
   }
 
+  // Note R20: the note whose transcript Re-transcribe closed to changes, and the question it waits on, which asks on the
+  // page with the focus on its answer; leaving the note is Cancel.
+  let closed = $state<string | null>(null);
+  let asking = $state<{ id: string; answer: (yes: boolean) => void } | null>(null);
+  let againButton = $state<HTMLButtonElement | null>(null);
+  /** R19, R20: a ready note's speaker names and words take changes, except while Re-transcribe closed them. */
+  const transcriptEditable = $derived(detail !== null && detail.status === "ready" && closed !== detail.id);
+  $effect(() => {
+    if (closed !== null && stillClosed(closed, detail) === null) {
+      closed = null;
+    }
+  });
+  $effect(() => {
+    if (asking !== null && detail?.id !== asking.id) {
+      asking.answer(false);
+    }
+  });
+
   function retranscribe(id: string) {
-    void act(() => invoke("notes_retranscribe", { id }));
+    error = null;
+    askRetranscribe(id, {
+      close: () => {
+        if (closed === id) {
+          return false;
+        }
+        closed = id;
+        return true;
+      },
+      reopen: () => {
+        if (closed === id) {
+          closed = null;
+        }
+      },
+      read: () => invoke<NoteFile | null>("notes_get", { id }),
+      ask: () =>
+        new Promise<boolean>((resolve) => {
+          asking = {
+            id,
+            answer: (yes) => {
+              asking = null;
+              resolve(yes);
+            },
+          };
+          void tick().then(() => againButton?.focus());
+        }),
+      start: () => invoke("notes_retranscribe", { id }),
+    }).catch((e: unknown) => (error = String(e)));
   }
 
   function retry(id: string) {
@@ -726,11 +769,26 @@
         </button>
       {/if}
       {#if detail.status === "ready" && audioKept}
-        <div class="retranscribe">
-          <button type="button" onclick={() => retranscribe(detail.id)} aria-disabled={pending}>
-            {S.notesActionRetranscribe()}
-          </button>
-        </div>
+        {#if asking !== null && asking.id === detail.id}
+          {@const { answer } = asking}
+          <div class="retranscribe ask" role="group" aria-labelledby="retranscribe-ask">
+            <p id="retranscribe-ask">{S.noteRetranscribeAsk()}</p>
+            <button type="button" bind:this={againButton} onclick={() => answer(true)}>
+              {S.notesActionRetranscribe()}
+            </button>
+            <button type="button" onclick={() => answer(false)}>{S.noteCancel()}</button>
+          </div>
+        {:else}
+          <div class="retranscribe">
+            <button
+              type="button"
+              onclick={() => retranscribe(detail.id)}
+              aria-disabled={pending || closed === detail.id}
+            >
+              {S.notesActionRetranscribe()}
+            </button>
+          </div>
+        {/if}
       {/if}
       {#if exported !== null && exported.id === detail.id}
         <p class="exported" role="status">{exported.text}</p>
@@ -951,6 +1009,16 @@
   }
   .retranscribe {
     margin-top: 8px;
+  }
+  .retranscribe.ask {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .retranscribe.ask p {
+    flex-basis: 100%;
+    margin: 0;
   }
   .exported {
     color: var(--delia-muted);

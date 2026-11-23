@@ -2400,7 +2400,8 @@
       "ru": "Новая расшифровка заменит ваши изменения в ней.",
       "es": "Si vuelves a escribir la transcripción, se reemplazan los cambios que le hiciste.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "note.retranscribe.again": {

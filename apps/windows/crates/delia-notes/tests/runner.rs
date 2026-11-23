@@ -1262,6 +1262,47 @@ fn a_transcript_takes_no_change_while_a_run_of_it_waits_or_runs_and_its_title_do
     let _ = std::fs::remove_dir_all(root);
 }
 
+// spec: note R20, recording R32
+#[test]
+fn retranscribe_of_an_edited_note_replaces_the_changes_and_clears_edited() {
+    let (root, store) = temp_store("retranscribe-edited");
+    let id = store.create(1000).unwrap();
+    store.save(&ready_call(&id)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 2.0, 0.1);
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    notes.rename(&id, "Budget call".into()).unwrap();
+    notes.rename_speaker(&id, "p2", "Ana".into()).unwrap();
+    notes
+        .edit_line(&id, "l2", 600, "The budget is fine.".into())
+        .unwrap();
+    assert!(notes.get(&id).unwrap().edited);
+
+    notes.retranscribe(&id).unwrap();
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready);
+    assert!(
+        !done.edited,
+        "the new transcript holds no change of the user's"
+    );
+    assert!(
+        done.lines.iter().all(|l| l.text != "The budget is fine."),
+        "{:?}",
+        done.lines
+    );
+    assert!(done.speakers.iter().all(|s| s.name != "Ana"));
+    assert_eq!(
+        done.title, "Budget call",
+        "the title is no part of the transcript"
+    );
+    assert_eq!(
+        NoteStore::at(root.clone()).unwrap().load(&id).unwrap(),
+        done
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: recording R32
 #[test]
 fn retranscribe_replaces_the_lines_and_keeps_the_language() {

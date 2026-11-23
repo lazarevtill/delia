@@ -1486,6 +1486,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn note_retranscribe_ask() -> String {
+        let en = "Writing the transcript again replaces your changes to it.";
+        let ru = "Новая расшифровка заменит ваши изменения в ней.";
+        let es = "Si vuelves a escribir la transcripción, se reemplazan los cambios que le hiciste.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn island_open() -> String {
         let en = "Open note";
         let ru = "Открыть заметку";
