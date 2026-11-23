@@ -1287,6 +1287,12 @@ impl Notes {
         self.inner.status(id)
     }
 
+    /// Whether a Record is opening its devices, from the click until its recording is in the recorder's slot or the start
+    /// failed; never waits.
+    pub fn starting(&self) -> bool {
+        self.inner.starting.load(Ordering::SeqCst)
+    }
+
     /// The louder source's level now, never waiting: `None` with no recording, and while the recorder is busy, as
     /// while a device reopens for up to `deviceAnswerMs` (R16). The pill's wave reads it on the window's thread.
     pub fn louder_level(&self) -> Option<f32> {

@@ -48,16 +48,17 @@ fn shows(on: bool, recording: bool) -> bool {
 
 /// R44: a run saved the note `id` ready. Off the runner's thread, as showing calls Windows' notification platform.
 pub(crate) fn ready(app: &AppHandle, id: &str) {
+    // None while the notes are still opening at launch, when the pill shows nothing either.
+    let Some(state) = app.try_state::<NotesState>() else {
+        return;
+    };
     // A recording at this moment drops it, also one that ends before the worker runs, as the pill drops notes ready.
-    let recording = crate::island::recording();
+    let then = recording(&state);
     let (app, id) = (app.clone(), id.to_string());
     tauri::async_runtime::spawn_blocking(move || {
-        // None while the notes are still opening at launch, when the pill shows nothing either.
-        let Some(state) = app.try_state::<NotesState>() else {
-            return;
-        };
+        let state = app.state::<NotesState>();
         let on = state.settings.lock().unwrap().ready_notification;
-        if !shows(on, recording || crate::island::recording()) {
+        if !shows(on, then || recording(&state)) {
             return;
         }
         let Some(note) = state.notes.get(&id) else {
@@ -71,6 +72,12 @@ pub(crate) fn ready(app: &AppHandle, id: &str) {
             );
         }
     });
+}
+
+/// Whether a recording runs, paused or not, by the recorder's newest report, which the pill follows, or a Record is
+/// opening its devices, whose first report comes once they are open (R25); neither waits for the recorder.
+fn recording(state: &NotesState) -> bool {
+    crate::island::recording() || state.notes.starting()
 }
 
 /// R44: "Notes ready" over the note's title, each set as text, so a title is never read as markup.
