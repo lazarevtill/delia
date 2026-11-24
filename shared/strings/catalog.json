@@ -1112,6 +1112,14 @@
         "windows"
       ]
     },
+    "summary.error.key-in-answer": {
+      "en": "The AI's answer repeated your key, so Delia didn't keep it.",
+      "ru": "Ответ ИИ повторил ваш ключ, поэтому Delia его не сохранила.",
+      "es": "La respuesta de la IA repitió tu clave, así que Delia no la guardó.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.error.rejected": {
       "en": "The engine refused the request.",
       "ru": "Сервис отклонил запрос.",

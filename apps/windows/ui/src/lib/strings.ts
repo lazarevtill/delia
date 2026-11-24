@@ -818,6 +818,12 @@ export const S = {
     const es = "El motor tuvo un problema. Inténtalo más tarde.";
     return pick(en, ru, es);
   },
+  summaryErrorKeyInAnswer(): string {
+    const en = "The AI's answer repeated your key, so Delia didn't keep it.";
+    const ru = "Ответ ИИ повторил ваш ключ, поэтому Delia его не сохранила.";
+    const es = "La respuesta de la IA repitió tu clave, así que Delia no la guardó.";
+    return pick(en, ru, es);
+  },
   summaryErrorRejected(): string {
     const en = "The engine refused the request.";
     const ru = "Сервис отклонил запрос.";

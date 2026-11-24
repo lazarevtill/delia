@@ -305,14 +305,19 @@ pub(crate) fn ask(
         max_answer_bytes: CONFIG.max_answer_bytes,
     };
     let (status, body) = send(&request, &limits).map_err(|e| (e.code(), send_words(e)))?;
-    answer(
+    let text = answer(
         engine.preset.protocol(),
         status,
         &body,
         key,
         CONFIG.detail_chars,
     )
-    .map_err(|f| (f.code, failure_words(&f)))
+    .map_err(|f| (f.code, failure_words(&f)))?;
+    // R6, R9: refused, never rewritten, so no page shows the key and no file keeps it.
+    if key.is_some_and(|k| !k.is_empty() && text.contains(k)) {
+        return Err(("keyInAnswer", s::summary_error_key_in_answer()));
+    }
+    Ok(text)
 }
 
 /// R13: sends the engine the config's fixed check, no call content, and gives back its answer.
@@ -559,6 +564,26 @@ mod tests {
             listener.accept().is_err(),
             "nothing reached the engine's new host"
         );
+    }
+
+    // spec: summary R6 R9
+    #[test]
+    fn an_answer_that_holds_the_whole_key_is_refused_not_rewritten() {
+        let (url, sent) = engine_once(
+            r#"{"choices": [{"message": {"content": "Your key is test-key."}, "finish_reason": "stop"}]}"#,
+        );
+        let (settings, _) =
+            edited(&Settings::default(), "litellm", &format!("{url}/v1"), "m").unwrap();
+        let litellm = engine(&settings, "litellm").unwrap();
+        let saved = Saved {
+            key: "test-key".into(),
+            host: "127.0.0.1".into(),
+        };
+        let reply = ask(&litellm, Some(&saved), "s", "u");
+        sent.join().unwrap();
+        let (code, words) = reply.unwrap_err();
+        assert_eq!(code, "keyInAnswer");
+        assert!(!words.contains("test-key"), "{words}");
     }
 }
 
