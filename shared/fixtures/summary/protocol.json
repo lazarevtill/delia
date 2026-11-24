@@ -581,6 +581,25 @@
       }
     },
     {
+      "name": "masked-message-that-still-holds-the-key-is-dropped",
+      "protocol": "openai",
+      "status": 401,
+      "key": "sk-***",
+      "body": {
+        "error": {
+          "message": "sk-sk-***"
+        }
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "unauthorized",
+        "detail": null
+      }
+    },
+    {
       "name": "openai-refusal-field",
       "protocol": "openai",
       "status": 200,

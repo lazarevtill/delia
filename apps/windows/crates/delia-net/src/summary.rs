@@ -259,7 +259,8 @@ pub struct Failure {
 }
 
 /// R6: the text of an answer, or why there is none. The engine's own error message has the request's `key` masked,
-/// wherever it is echoed, and is cut to `detail_chars` characters after that.
+/// wherever it is echoed, and is cut to `detail_chars` characters after that; one that, masked, still holds the whole
+/// key is dropped.
 pub fn answer(
     protocol: Protocol,
     status: u16,
@@ -268,15 +269,18 @@ pub fn answer(
     detail_chars: usize,
 ) -> Result<String, Failure> {
     let json: Option<Value> = serde_json::from_slice(body).ok();
+    let key = key.filter(|k| !k.is_empty());
     let detail: Option<String> = json
         .as_ref()
         .and_then(|j| j["error"]["message"].as_str())
         .map(str::trim)
         .filter(|m| !m.is_empty())
-        .map(|m| match key.filter(|k| !k.is_empty()) {
+        .map(|m| match key {
             Some(key) => m.replace(key, "***"),
             None => m.to_string(),
         })
+        // as `sk-sk-***` masked for the key `sk-***`
+        .filter(|m| key.is_none_or(|key| !m.contains(key)))
         .map(|m| m.chars().take(detail_chars).collect());
     let fail = |code| Failure {
         code,
