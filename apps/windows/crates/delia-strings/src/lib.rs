@@ -2811,7 +2811,7 @@ pub mod s {
 
     pub fn notes_import() -> String {
         let en = "Import audio or video…";
-        let ru = "Импортировать аудио или видео…";
+        let ru = "Импорт аудио или видео…";
         let es = "Importar audio o video…";
         pick(en, ru, es).to_string()
     }

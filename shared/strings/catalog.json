@@ -5053,7 +5053,7 @@
     },
     "notes.import": {
       "en": "Import audio or video…",
-      "ru": "Импортировать аудио или видео…",
+      "ru": "Импорт аудио или видео…",
       "es": "Importar audio o video…",
       "platforms": [
         "windows",

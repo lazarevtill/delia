@@ -3174,7 +3174,7 @@ enum S {
 
     static func notesImport() -> String {
         let en = "Import audio or video…"
-        let ru = "Импортировать аудио или видео…"
+        let ru = "Импорт аудио или видео…"
         let es = "Importar audio o video…"
         return pick(en, ru, es)
     }

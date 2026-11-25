@@ -74,7 +74,7 @@
   function showLine(line: { id: string; startMs: number }) {
     document
       .querySelector(`ul.lines li[data-line-id="${CSS.escape(line.id)}"]`)
-      ?.scrollIntoView({ block: "center", behavior: "smooth" });
+      ?.scrollIntoView({ block: "center" });
     if (playable) {
       player.playFrom(line.startMs);
     }

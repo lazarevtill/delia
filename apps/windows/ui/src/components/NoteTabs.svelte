@@ -57,7 +57,8 @@
   }
 </script>
 
-<div class="tabs" role="tablist">
+<!-- A draft has no transcript yet: it shows My notes with no tabs (note R23). -->
+<div class="tabs" role="tablist" hidden={status === "draft"}>
   {#each NOTE_TABS as t (t)}
     <button
       type="button"
