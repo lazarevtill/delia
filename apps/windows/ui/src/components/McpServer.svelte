@@ -44,7 +44,7 @@
   });
 </script>
 
-<h2>{S.mcpHeading()}</h2>
+<h3>{S.mcpHeading()}</h3>
 <label>
   <input
     type="checkbox"
@@ -99,8 +99,5 @@
     font: 12px/1.4 "Cascadia Mono", Consolas, monospace;
     overflow-wrap: anywhere;
     user-select: all;
-  }
-  h2 {
-    margin: 0 0 4px;
   }
 </style>

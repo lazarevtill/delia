@@ -280,7 +280,7 @@
               {/if}
               {#if answer !== null}
                 <div class="answer">
-                  <Markdown text={answer.text} />
+                  <Markdown text={answer.text} under={2} />
                   <p class="detail">{S.askFrom(answer.calls.map((c) => `${c.title} (${startText(c.start, new Date())})`).join(", "))}</p>
                   <button type="button" onclick={copy}>{copied ? S.askCopied() : S.askCopy()}</button>
                 </div>

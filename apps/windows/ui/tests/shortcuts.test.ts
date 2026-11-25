@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { type Keys, WINDOW, captureCommands, endsOnWindowBlur, recorded, windowCommand, windowKey } from "../src/lib/shortcuts.ts";
+import { type Keys, WINDOW, captureCommands, endsOnWindowBlur, ignoreHeld, recorded, windowCommand, windowKey } from "../src/lib/shortcuts.ts";
 import { canExport } from "../src/lib/notes.ts";
 import type { NoteFile } from "../src/lib/note-file.ts";
 
@@ -150,4 +150,15 @@ test("Changes one after another keep their releases, returns and settings in ord
   assert.equal(await endA, "off");
   assert.equal(await set, "set");
   assert.deepEqual(sent, ["on", "off", "on", "set"], "each command waits for the one before");
+});
+
+// spec: note R17
+test("a key held down never answers a question: its repeats do nothing on the confirming button", () => {
+  let prevented = 0;
+  const key = (repeat: boolean) => ({ repeat, preventDefault: () => prevented++ });
+  ignoreHeld(key(false));
+  assert.equal(prevented, 0, "the first press works");
+  ignoreHeld(key(true));
+  ignoreHeld(key(true));
+  assert.equal(prevented, 2, "each repeat is stopped");
 });

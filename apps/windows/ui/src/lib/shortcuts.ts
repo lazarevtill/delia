@@ -117,3 +117,13 @@ export function recorded(keys: Keys): Recorded {
   }
   return { kind: "combination", text: [...held, key].join("+") };
 }
+
+/**
+ * Note R17, collections R6: a question's confirming button takes the focus, and Enter acts on keydown, so the repeats
+ * of a key still held from opening the question would answer it: they are stopped on that button.
+ */
+export function ignoreHeld(event: { repeat: boolean; preventDefault(): void }): void {
+  if (event.repeat) {
+    event.preventDefault();
+  }
+}

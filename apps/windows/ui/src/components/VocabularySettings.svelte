@@ -47,7 +47,7 @@
   });
 </script>
 
-<h2>{S.settingsVocabulary()}</h2>
+<h3>{S.settingsVocabulary()}</h3>
 <p class="detail">{S.settingsVocabularyDetail()}</p>
 {#if view !== null && view.newer}
   <p class="error" role="alert">{S.vocabularyErrorNewer()}</p>

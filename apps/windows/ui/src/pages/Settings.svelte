@@ -246,6 +246,26 @@
     input.checked = login === "on";
   }
 
+  // The groups, in the page's order, each with its heading's id.
+  const GROUPS = [
+    ["settings-general", S.settingsGeneral()],
+    ["settings-recording", S.settingsRecording()],
+    ["settings-summaries", S.summarySettingsHeading()],
+    ["settings-calendar", S.calendarHeading()],
+    ["settings-words", S.settingsWords()],
+    ["settings-sharing", S.settingsSharing()],
+    ["settings-storage", S.settingsStorage()],
+    ["settings-setup", S.pageSetup()],
+  ] as const;
+
+  // A group's heading brought to the top at once, no motion of Delia's own, and given the focus; never a `#anchor`,
+  // as the URL hash is the page (lib/view.ts).
+  function jump(id: string) {
+    const heading = document.getElementById(id);
+    heading?.scrollIntoView({ block: "start" });
+    heading?.focus({ preventScroll: true });
+  }
+
   async function openStartupApps() {
     loginError = null;
     try {
@@ -256,182 +276,218 @@
   }
 </script>
 
+
 <h1>{S.pageSettings()}</h1>
-<section>
-  <label>
-    <input
-      type="checkbox"
-      role="switch"
-      checked={login === "on"}
-      disabled={login === null || login === "windowsOff"}
-      onchange={(event) => switchLogin(event.currentTarget)}
-    />
-    {S.settingsLaunchAtLogin()}
-  </label>
-  {#if login === "windowsOff"}
-    <p class="detail">{S.settingsLaunchAtLoginWindowsOff()}</p>
-    <button type="button" onclick={openStartupApps}>{S.settingsLaunchAtLoginOpen()}</button>
-  {/if}
-  {#if loginError}
-    <p class="error" role="alert">{loginError}</p>
-  {/if}
+<nav class="sections" aria-label={S.settingsSections()}>
+  <ul>
+    {#each GROUPS as [id, name] (id)}
+      <li><button type="button" onclick={() => jump(id)}>{name}</button></li>
+    {/each}
+  </ul>
+</nav>
+
+<!-- Windows Settings: a heading for each group, then its cards. -->
+<section class="group">
+  <h2 id="settings-general" tabindex="-1">{S.settingsGeneral()}</h2>
+  <div class="card">
+    <label>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={login === "on"}
+        disabled={login === null || login === "windowsOff"}
+        onchange={(event) => switchLogin(event.currentTarget)}
+      />
+      {S.settingsLaunchAtLogin()}
+    </label>
+    {#if login === "windowsOff"}
+      <p class="detail">{S.settingsLaunchAtLoginWindowsOff()}</p>
+      <button type="button" onclick={openStartupApps}>{S.settingsLaunchAtLoginOpen()}</button>
+    {/if}
+    {#if loginError}
+      <p class="error" role="alert">{loginError}</p>
+    {/if}
+  </div>
+  <div class="card">
+    <label>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={pill === true}
+        disabled={pill === null}
+        onchange={(event) => switchPill(event.currentTarget.checked)}
+      />
+      {S.settingsPill()}
+    </label>
+    {#if pillError}
+      <p class="error" role="alert">{pillError}</p>
+    {/if}
+  </div>
+  <div class="card">
+    <label>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={toast === true}
+        disabled={toast === null}
+        onchange={(event) => switchToast(event.currentTarget.checked)}
+      />
+      {S.settingsReadyNotification()}
+    </label>
+    {#if toastError}
+      <p class="error" role="alert">{toastError}</p>
+    {/if}
+  </div>
 </section>
-<section>
-  <label>
-    <input
-      type="checkbox"
-      role="switch"
-      checked={pill === true}
-      disabled={pill === null}
-      onchange={(event) => switchPill(event.currentTarget.checked)}
-    />
-    {S.settingsPill()}
-  </label>
-  {#if pillError}
-    <p class="error" role="alert">{pillError}</p>
-  {/if}
+
+<section class="group">
+  <h2 id="settings-recording" tabindex="-1">{S.settingsRecording()}</h2>
+  <div class="card">
+    <h3>{S.settingsShortcut()}</h3>
+    <p class="detail">{S.settingsShortcutDetail()}</p>
+    {#if shortcut !== null}
+      <p class="combination">
+        <kbd id="shortcut-combination">{shortcut.combination}</kbd>
+        <button
+          type="button"
+          class="change"
+          aria-pressed={capturing}
+          aria-describedby="shortcut-combination"
+          onclick={change}
+          onkeydown={captureKey}
+          onblur={() => void endCapture()}
+        >
+          {S.settingsShortcutChange()}
+        </button>
+      </p>
+    {/if}
+    <p class="detail" role="status">{capturing ? S.settingsShortcutPress() : ""}</p>
+    {#if shortcutError}
+      <p class="error" role="alert">{shortcutError}</p>
+    {/if}
+    {#if shortcut !== null && !shortcut.registered && !capturing}
+      <p class="error" role="alert">{S.settingsShortcutTaken(shortcut.combination)}</p>
+    {/if}
+  </div>
+  <div class="card">
+    <label>
+      <input
+        type="checkbox"
+        role="switch"
+        aria-describedby="detect-meetings-detail"
+        checked={detect === true}
+        disabled={detect === null}
+        onchange={(event) => switchDetect(event.currentTarget.checked)}
+      />
+      {S.settingsDetectMeetings()}
+    </label>
+    <p class="detail" id="detect-meetings-detail">{S.settingsDetectMeetingsDetail()}</p>
+    <label>
+      <input
+        type="checkbox"
+        role="switch"
+        aria-describedby="record-meetings-detail"
+        checked={detect === true && record === true}
+        disabled={detect !== true || record === null}
+        onchange={(event) => switchRecord(event.currentTarget.checked)}
+      />
+      {S.settingsRecordMeetings()}
+    </label>
+    <p class="detail" id="record-meetings-detail">{S.settingsRecordMeetingsDetail()}</p>
+    {#if detectionError}
+      <p class="error" role="alert">{detectionError}</p>
+    {/if}
+  </div>
 </section>
-<section>
-  <label>
-    <input
-      type="checkbox"
-      role="switch"
-      checked={toast === true}
-      disabled={toast === null}
-      onchange={(event) => switchToast(event.currentTarget.checked)}
-    />
-    {S.settingsReadyNotification()}
-  </label>
-  {#if toastError}
-    <p class="error" role="alert">{toastError}</p>
-  {/if}
+
+<section class="group">
+  <h2 id="settings-summaries" tabindex="-1">{S.summarySettingsHeading()}</h2>
+  <div class="card"><SummaryEngines /></div>
+  <div class="card"><SummaryTemplates /></div>
 </section>
-<section>
-  <label>
-    <input
-      type="checkbox"
-      role="switch"
-      aria-describedby="fillers-detail"
-      checked={fillers === true}
-      disabled={fillers === null}
-      onchange={(event) => switchFillers(event.currentTarget.checked)}
-    />
-    {S.settingsFillers()}
-  </label>
-  <p class="detail" id="fillers-detail">{S.settingsFillersDetail()}</p>
-  {#if fillersError}
-    <p class="error" role="alert">{fillersError}</p>
-  {/if}
+
+<section class="group">
+  <h2 id="settings-calendar" tabindex="-1">{S.calendarHeading()}</h2>
+  <div class="card"><CalendarSettings /></div>
 </section>
-<section>
-  <label>
-    <input
-      type="checkbox"
-      role="switch"
-      aria-describedby="detect-meetings-detail"
-      checked={detect === true}
-      disabled={detect === null}
-      onchange={(event) => switchDetect(event.currentTarget.checked)}
-    />
-    {S.settingsDetectMeetings()}
-  </label>
-  <p class="detail" id="detect-meetings-detail">{S.settingsDetectMeetingsDetail()}</p>
-  <label>
-    <input
-      type="checkbox"
-      role="switch"
-      aria-describedby="record-meetings-detail"
-      checked={detect === true && record === true}
-      disabled={detect !== true || record === null}
-      onchange={(event) => switchRecord(event.currentTarget.checked)}
-    />
-    {S.settingsRecordMeetings()}
-  </label>
-  <p class="detail" id="record-meetings-detail">{S.settingsRecordMeetingsDetail()}</p>
-  {#if detectionError}
-    <p class="error" role="alert">{detectionError}</p>
-  {/if}
+
+<!-- Hide filler words sits with Vocabulary: both change the transcript's words, neither the recording. -->
+<section class="group">
+  <h2 id="settings-words" tabindex="-1">{S.settingsWords()}</h2>
+  <div class="card"><VocabularySettings /></div>
+  <div class="card">
+    <label>
+      <input
+        type="checkbox"
+        role="switch"
+        aria-describedby="fillers-detail"
+        checked={fillers === true}
+        disabled={fillers === null}
+        onchange={(event) => switchFillers(event.currentTarget.checked)}
+      />
+      {S.settingsFillers()}
+    </label>
+    <p class="detail" id="fillers-detail">{S.settingsFillersDetail()}</p>
+    {#if fillersError}
+      <p class="error" role="alert">{fillersError}</p>
+    {/if}
+  </div>
+  <div class="card"><CollectionsSettings /></div>
 </section>
-<section>
-  <h2>{S.settingsShortcut()}</h2>
-  <p class="detail">{S.settingsShortcutDetail()}</p>
-  {#if shortcut !== null}
-    <p class="combination">
-      <kbd id="shortcut-combination">{shortcut.combination}</kbd>
-      <button
-        type="button"
-        class="change"
-        aria-pressed={capturing}
-        aria-describedby="shortcut-combination"
-        onclick={change}
-        onkeydown={captureKey}
-        onblur={() => void endCapture()}
-      >
-        {S.settingsShortcutChange()}
-      </button>
-    </p>
-  {/if}
-  <p class="detail" role="status">{capturing ? S.settingsShortcutPress() : ""}</p>
-  {#if shortcutError}
-    <p class="error" role="alert">{shortcutError}</p>
-  {/if}
-  {#if shortcut !== null && !shortcut.registered && !capturing}
-    <p class="error" role="alert">{S.settingsShortcutTaken(shortcut.combination)}</p>
-  {/if}
+
+<section class="group">
+  <h2 id="settings-sharing" tabindex="-1">{S.settingsSharing()}</h2>
+  <div class="card"><WebhookSettings /></div>
+  <div class="card"><McpServer /></div>
 </section>
-<section>
-  <CalendarSettings />
+
+<section class="group">
+  <h2 id="settings-storage" tabindex="-1">{S.settingsStorage()}</h2>
+  <div class="card"><RetentionSettings /></div>
 </section>
-<section>
-  <SummaryEngines />
+
+<section class="group">
+  <h2 id="settings-setup" tabindex="-1">{S.pageSetup()}</h2>
+  <!-- R14: closed unless a step has failed, as the Mac's Troubleshooting is; the Setup page has the same list. -->
+  <details class="card setup" bind:open={setupOpen}>
+    <summary>{S.setupProgress(String(progress(steps).done), String(progress(steps).total))}</summary>
+    <StepList {steps} {micDenied} {onAction} />
+  </details>
 </section>
-<section>
-  <SummaryTemplates />
-</section>
-<section>
-  <VocabularySettings />
-</section>
-<section>
-  <CollectionsSettings />
-</section>
-<section>
-  <WebhookSettings />
-</section>
-<section>
-  <RetentionSettings />
-</section>
-<section>
-  <McpServer />
-</section>
-<!-- R14: closed unless a step has failed, as the Mac's Troubleshooting is; the Setup page has the same list. -->
-<details class="setup" bind:open={setupOpen}>
-  <summary>
-    <h2>{S.pageSetup()}</h2>
-    <span class="detail">{S.setupProgress(String(progress(steps).done), String(progress(steps).total))}</span>
-  </summary>
-  <StepList {steps} {micDenied} {onAction} />
-</details>
 
 <style>
-  /* Windows Settings: each setting or group is a card, its title in Body Strong, the cards 4 px apart. */
-  section,
-  .setup {
+  /* One button per group, in a row that wraps. */
+  .sections ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* Windows Settings: a group's heading in Subtitle, then its cards 4 px apart, each titled in Body Strong. */
+  .group {
     max-width: 960px;
+    margin-top: 32px;
+  }
+  /* Brought to the top by the sections' buttons, with room above it. */
+  .group > h2 {
+    margin: 0 0 8px;
+    scroll-margin-top: 16px;
+  }
+  .card {
     padding: 12px 16px;
     border: 1px solid var(--stroke-card);
     border-radius: var(--radius-control);
     background: var(--fill-card);
   }
-  section + section,
-  section + .setup {
+  .card + .card {
     margin-top: 4px;
   }
-  section :global(h2),
-  .setup :global(h2) {
+  .card :global(h3) {
     margin: 0 0 4px;
-    font: 600 14px/20px var(--font-text);
   }
-  section :global(p:last-child) {
+  .card :global(p:last-child) {
     margin-bottom: 0;
   }
   .combination {
@@ -441,12 +497,6 @@
   }
   .setup summary {
     min-height: 20px;
-  }
-  .setup summary :global(h2) {
-    display: inline;
-  }
-  .setup summary .detail {
-    margin-left: 8px;
   }
   .setup[open] summary {
     margin-bottom: 12px;

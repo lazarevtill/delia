@@ -525,9 +525,9 @@ export const S = {
     return pick(en, ru, es);
   },
   notesUnreadable(a0: string): string {
-    const en = "{0} notes could not be opened. Their files were left untouched.";
+    const en = "Notes that could not be opened: {0}. Their files were left untouched.";
     const ru = "Не удалось открыть заметок: {0}. Их файлы не тронуты.";
-    const es = "No se pudieron abrir {0} notas. Sus archivos quedaron intactos.";
+    const es = "Notas que no se pudieron abrir: {0}. Sus archivos quedaron intactos.";
     return fill(pick(en, ru, es), [a0]);
   },
   notesErrorAudioMissing(): string {
@@ -1035,15 +1035,15 @@ export const S = {
     return pick(en, ru, es);
   },
   askSends(a0: string, a1: string): string {
-    const en = "Sends your question to {1} with the notes on the newest calls: {0}.";
-    const ru = "Отправит ваш вопрос на {1} вместе с записями о последних звонках: {0}.";
-    const es = "Envía tu pregunta a {1} junto con las notas de las llamadas más recientes: {0}.";
+    const en = "Sends your question and the notes on your newest calls ({0}) to {1}.";
+    const ru = "Отправит ваш вопрос и записи о последних звонках ({0}) на {1}.";
+    const es = "Envía tu pregunta y las notas de tus llamadas más recientes ({0}) a {1}.";
     return fill(pick(en, ru, es), [a0, a1]);
   },
   askLeft(a0: string): string {
-    const en = "Older calls that do not fit stay out: {0}.";
-    const ru = "Не поместятся и не отправятся более старые звонки: {0}.";
-    const es = "Las llamadas más antiguas que no caben quedan fuera: {0}.";
+    const en = "Older calls that do not fit stay out ({0}).";
+    const ru = "Более старые звонки не поместятся и не отправятся ({0}).";
+    const es = "Las llamadas más antiguas que no caben quedan fuera ({0}).";
     return fill(pick(en, ru, es), [a0]);
   },
   askNone(): string {
@@ -1310,10 +1310,46 @@ export const S = {
     const es = "Ahora no";
     return pick(en, ru, es);
   },
+  settingsRecording(): string {
+    const en = "Recording";
+    const ru = "Запись";
+    const es = "Grabación";
+    return pick(en, ru, es);
+  },
   homeRecent(): string {
     const en = "Recent notes";
     const ru = "Недавние заметки";
     const es = "Notas recientes";
+    return pick(en, ru, es);
+  },
+  settingsGeneral(): string {
+    const en = "General";
+    const ru = "Основные";
+    const es = "General";
+    return pick(en, ru, es);
+  },
+  settingsSections(): string {
+    const en = "Sections";
+    const ru = "Разделы";
+    const es = "Secciones";
+    return pick(en, ru, es);
+  },
+  settingsWords(): string {
+    const en = "Words and collections";
+    const ru = "Слова и коллекции";
+    const es = "Palabras y colecciones";
+    return pick(en, ru, es);
+  },
+  settingsSharing(): string {
+    const en = "Sharing";
+    const ru = "Обмен данными";
+    const es = "Compartir";
+    return pick(en, ru, es);
+  },
+  settingsStorage(): string {
+    const en = "Storage";
+    const ru = "Хранение";
+    const es = "Almacenamiento";
     return pick(en, ru, es);
   },
   summaryHeading(): string {
@@ -1461,9 +1497,9 @@ export const S = {
     return pick(en, ru, es);
   },
   summaryRewrite(): string {
-    const en = "Write again";
-    const ru = "Написать заново";
-    const es = "Escribir de nuevo";
+    const en = "Rewrite summary";
+    const ru = "Написать ещё раз";
+    const es = "Reescribir resumen";
     return pick(en, ru, es);
   },
   summaryCancel(): string {
@@ -1803,9 +1839,9 @@ export const S = {
     return fill(pick(en, ru, es), [a0]);
   },
   briefSends(a0: string, a1: string): string {
-    const en = "Sends {0} earlier calls with these people to {1}.";
-    const ru = "Отправит {0} прошлых звонков с этими людьми на {1}.";
-    const es = "Envía {0} llamadas anteriores con estas personas a {1}.";
+    const en = "Sends the meeting's title, people and agenda and your earlier calls with these people ({0}) to {1}.";
+    const ru = "Отправит название, участников и повестку встречи и прошлые звонки с этими людьми ({0}) на {1}.";
+    const es = "Envía el título, los asistentes y la agenda de la reunión y tus llamadas anteriores con estas personas ({0}) a {1}.";
     return fill(pick(en, ru, es), [a0, a1]);
   },
   briefNone(): string {
@@ -2031,15 +2067,15 @@ export const S = {
     return fill(pick(en, ru, es), [a0]);
   },
   insightsPace(a0: string): string {
-    const en = "{0} words a minute";
-    const ru = "{0} слов в минуту";
-    const es = "{0} palabras por minuto";
+    const en = "Words a minute: {0}";
+    const ru = "Слов в минуту: {0}";
+    const es = "Palabras por minuto: {0}";
     return fill(pick(en, ru, es), [a0]);
   },
   insightsPaceFast(a0: string): string {
-    const en = "{0} words a minute, fast";
-    const ru = "{0} слов в минуту, быстро";
-    const es = "{0} palabras por minuto, rápido";
+    const en = "Words a minute: {0}, fast";
+    const ru = "Слов в минуту: {0}, быстро";
+    const es = "Palabras por minuto: {0}, rápido";
     return fill(pick(en, ru, es), [a0]);
   },
   insightsQuestions(a0: string): string {
@@ -2349,9 +2385,9 @@ export const S = {
     return fill(pick(en, ru, es), [a0]);
   },
   playbackPlaySpeaker(a0: string): string {
-    const en = "Play {0}'s lines";
+    const en = "Play lines: {0}";
     const ru = "Прослушать реплики: {0}";
-    const es = "Reproducir lo que dijo {0}";
+    const es = "Reproducir intervenciones: {0}";
     return fill(pick(en, ru, es), [a0]);
   },
   playbackClip(): string {
@@ -2570,6 +2606,12 @@ export const S = {
     const es = "Eliminar colección";
     return pick(en, ru, es);
   },
+  settingsCollectionsDeleteAsk(a0: string): string {
+    const en = "Delete “{0}”? Its notes stay, in no collection.";
+    const ru = "Удалить коллекцию «{0}»? Её заметки останутся, без коллекции.";
+    const es = "¿Eliminar “{0}”? Sus notas se quedan, sin colección.";
+    return fill(pick(en, ru, es), [a0]);
+  },
   settingsCollectionsTemplate(): string {
     const en = "Summary template";
     const ru = "Шаблон резюме";
@@ -2650,7 +2692,7 @@ export const S = {
   },
   askCallSends(a0: string): string {
     const en = "Sends your question to {0} with this call's notes, summary and transcript.";
-    const ru = "Отправляет ваш вопрос в {0} вместе с заметками, сводкой и расшифровкой этого звонка.";
+    const ru = "Отправит ваш вопрос на {0} вместе с заметками, резюме и расшифровкой этого звонка.";
     const es = "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.";
     return fill(pick(en, ru, es), [a0]);
   },
@@ -2769,9 +2811,9 @@ export const S = {
     return pick(en, ru, es);
   },
   notesUnhighlight(): string {
-    const en = "Remove the highlight";
+    const en = "Remove highlight";
     const ru = "Снять выделение";
-    const es = "Quitar el destacado";
+    const es = "Quitar destacado";
     return pick(en, ru, es);
   },
   notesHighlightComment(): string {

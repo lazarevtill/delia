@@ -55,7 +55,7 @@
   });
 </script>
 
-<h2>{S.settingsWebhook()}</h2>
+<h3>{S.settingsWebhook()}</h3>
 <p class="detail">{S.settingsWebhookDetail()}</p>
 {#if view !== null}
   <p class="detail">{view.host === null ? S.settingsWebhookNone() : S.settingsWebhookSaved(view.host)}</p>

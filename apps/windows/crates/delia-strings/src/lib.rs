@@ -640,9 +640,9 @@ pub mod s {
     }
 
     pub fn notes_unreadable(a0: &str) -> String {
-        let en = "{0} notes could not be opened. Their files were left untouched.";
+        let en = "Notes that could not be opened: {0}. Their files were left untouched.";
         let ru = "Не удалось открыть заметок: {0}. Их файлы не тронуты.";
-        let es = "No se pudieron abrir {0} notas. Sus archivos quedaron intactos.";
+        let es = "Notas que no se pudieron abrir: {0}. Sus archivos quedaron intactos.";
         fill(pick(en, ru, es), &[a0])
     }
 
@@ -1235,16 +1235,16 @@ pub mod s {
     }
 
     pub fn ask_sends(a0: &str, a1: &str) -> String {
-        let en = "Sends your question to {1} with the notes on the newest calls: {0}.";
-        let ru = "Отправит ваш вопрос на {1} вместе с записями о последних звонках: {0}.";
-        let es = "Envía tu pregunta a {1} junto con las notas de las llamadas más recientes: {0}.";
+        let en = "Sends your question and the notes on your newest calls ({0}) to {1}.";
+        let ru = "Отправит ваш вопрос и записи о последних звонках ({0}) на {1}.";
+        let es = "Envía tu pregunta y las notas de tus llamadas más recientes ({0}) a {1}.";
         fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn ask_left(a0: &str) -> String {
-        let en = "Older calls that do not fit stay out: {0}.";
-        let ru = "Не поместятся и не отправятся более старые звонки: {0}.";
-        let es = "Las llamadas más antiguas que no caben quedan fuera: {0}.";
+        let en = "Older calls that do not fit stay out ({0}).";
+        let ru = "Более старые звонки не поместятся и не отправятся ({0}).";
+        let es = "Las llamadas más antiguas que no caben quedan fuera ({0}).";
         fill(pick(en, ru, es), &[a0])
     }
 
@@ -1556,10 +1556,52 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn settings_recording() -> String {
+        let en = "Recording";
+        let ru = "Запись";
+        let es = "Grabación";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn home_recent() -> String {
         let en = "Recent notes";
         let ru = "Недавние заметки";
         let es = "Notas recientes";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_general() -> String {
+        let en = "General";
+        let ru = "Основные";
+        let es = "General";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_sections() -> String {
+        let en = "Sections";
+        let ru = "Разделы";
+        let es = "Secciones";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_words() -> String {
+        let en = "Words and collections";
+        let ru = "Слова и коллекции";
+        let es = "Palabras y colecciones";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_sharing() -> String {
+        let en = "Sharing";
+        let ru = "Обмен данными";
+        let es = "Compartir";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_storage() -> String {
+        let en = "Storage";
+        let ru = "Хранение";
+        let es = "Almacenamiento";
         pick(en, ru, es).to_string()
     }
 
@@ -1732,9 +1774,9 @@ pub mod s {
     }
 
     pub fn summary_rewrite() -> String {
-        let en = "Write again";
-        let ru = "Написать заново";
-        let es = "Escribir de nuevo";
+        let en = "Rewrite summary";
+        let ru = "Написать ещё раз";
+        let es = "Reescribir resumen";
         pick(en, ru, es).to_string()
     }
 
@@ -2131,9 +2173,9 @@ pub mod s {
     }
 
     pub fn brief_sends(a0: &str, a1: &str) -> String {
-        let en = "Sends {0} earlier calls with these people to {1}.";
-        let ru = "Отправит {0} прошлых звонков с этими людьми на {1}.";
-        let es = "Envía {0} llamadas anteriores con estas personas a {1}.";
+        let en = "Sends the meeting's title, people and agenda and your earlier calls with these people ({0}) to {1}.";
+        let ru = "Отправит название, участников и повестку встречи и прошлые звонки с этими людьми ({0}) на {1}.";
+        let es = "Envía el título, los asistentes y la agenda de la reunión y tus llamadas anteriores con estas personas ({0}) a {1}.";
         fill(pick(en, ru, es), &[a0, a1])
     }
 
@@ -2397,16 +2439,16 @@ pub mod s {
     }
 
     pub fn insights_pace(a0: &str) -> String {
-        let en = "{0} words a minute";
-        let ru = "{0} слов в минуту";
-        let es = "{0} palabras por minuto";
+        let en = "Words a minute: {0}";
+        let ru = "Слов в минуту: {0}";
+        let es = "Palabras por minuto: {0}";
         fill(pick(en, ru, es), &[a0])
     }
 
     pub fn insights_pace_fast(a0: &str) -> String {
-        let en = "{0} words a minute, fast";
-        let ru = "{0} слов в минуту, быстро";
-        let es = "{0} palabras por minuto, rápido";
+        let en = "Words a minute: {0}, fast";
+        let ru = "Слов в минуту: {0}, быстро";
+        let es = "Palabras por minuto: {0}, rápido";
         fill(pick(en, ru, es), &[a0])
     }
 
@@ -2768,9 +2810,9 @@ pub mod s {
     }
 
     pub fn playback_play_speaker(a0: &str) -> String {
-        let en = "Play {0}'s lines";
+        let en = "Play lines: {0}";
         let ru = "Прослушать реплики: {0}";
-        let es = "Reproducir lo que dijo {0}";
+        let es = "Reproducir intervenciones: {0}";
         fill(pick(en, ru, es), &[a0])
     }
 
@@ -3026,6 +3068,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn settings_collections_delete_ask(a0: &str) -> String {
+        let en = "Delete “{0}”? Its notes stay, in no collection.";
+        let ru = "Удалить коллекцию «{0}»? Её заметки останутся, без коллекции.";
+        let es = "¿Eliminar “{0}”? Sus notas se quedan, sin colección.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn settings_collections_template() -> String {
         let en = "Summary template";
         let ru = "Шаблон резюме";
@@ -3119,7 +3168,7 @@ pub mod s {
 
     pub fn ask_call_sends(a0: &str) -> String {
         let en = "Sends your question to {0} with this call's notes, summary and transcript.";
-        let ru = "Отправляет ваш вопрос в {0} вместе с заметками, сводкой и расшифровкой этого звонка.";
+        let ru = "Отправит ваш вопрос на {0} вместе с заметками, резюме и расшифровкой этого звонка.";
         let es = "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.";
         fill(pick(en, ru, es), &[a0])
     }
@@ -3258,9 +3307,9 @@ pub mod s {
     }
 
     pub fn notes_unhighlight() -> String {
-        let en = "Remove the highlight";
+        let en = "Remove highlight";
         let ru = "Снять выделение";
-        let es = "Quitar el destacado";
+        let es = "Quitar destacado";
         pick(en, ru, es).to_string()
     }
 

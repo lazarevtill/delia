@@ -1,11 +1,12 @@
 <script lang="ts">
   // Settings > Collections (docs/specs/collections.md R1 to R4): the user's collections in their order, each with its
   // name, the summary template its notes start at and the rules that sort a note that becomes ready into it; Add and
-  // Delete. Every change is saved at once and read back.
-  import { onMount } from "svelte";
+  // Delete, which asks first (R6). Every change is saved at once and read back.
+  import { onMount, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { S } from "../lib/strings.ts";
+  import { ignoreHeld } from "../lib/shortcuts.ts";
   import { NO_COLLECTIONS, type CollectionsView, type Rule, keptDraft } from "../lib/collections.ts";
   import { TEMPLATES, type TemplatesView, latestRead, templateName } from "../lib/summary.ts";
 
@@ -17,6 +18,13 @@
   /** What is typed in each collection's name and rules, until it is saved. */
   let names = $state<Record<string, string>>({});
   let rules = $state<Record<string, Rule[]>>({});
+  /** R6: the collection whose Delete collection waits for its question's answer, one at a time. */
+  let deleting = $state<string | null>(null);
+  let confirmDelete = $state<HTMLButtonElement | null>(null);
+  // Each collection's Delete collection, which takes the focus back after Cancel, and the heading that takes it once
+  // the collection is gone.
+  const askers: Record<string, HTMLButtonElement> = {};
+  let heading = $state<HTMLHeadingElement | null>(null);
 
   // Only the newest read shows, whichever answers last.
   const read = latestRead(() => invoke<CollectionsView>("collections_get"));
@@ -65,6 +73,16 @@
     });
   }
 
+  // R6: asks on the page, with the focus on its answer.
+  function askDelete(id: string) {
+    if (busy) {
+      return;
+    }
+    deleting = id;
+    error = null;
+    void tick().then(() => confirmDelete?.focus());
+  }
+
   // One change at a time; each reads the collections again, so the page shows what is saved.
   async function change(change: Record<string, unknown>) {
     if (busy) {
@@ -76,6 +94,10 @@
       await invoke("collections_change", { change });
       if (change.kind === "add") {
         adding = "";
+      }
+      if (change.kind === "delete") {
+        deleting = null;
+        void tick().then(() => heading?.focus());
       }
       // The field saved takes what is saved; what is typed in the collection's other fields stays.
       if (typeof change.id === "string") {
@@ -122,7 +144,7 @@
   });
 </script>
 
-<h2>{S.settingsCollections()}</h2>
+<h3 bind:this={heading} tabindex="-1">{S.settingsCollections()}</h3>
 <p class="detail">{S.settingsCollectionsDetail()}</p>
 {#if view.newer}
   <p class="error" role="alert">{S.collectionsErrorNewer()}</p>
@@ -144,10 +166,36 @@
           onclick={() => change({ kind: "rename", id: collection.id, name: names[collection.id] ?? "" })}
           >{S.settingsCollectionsRename()}</button
         >
-        <button type="button" aria-disabled={busy} onclick={() => change({ kind: "delete", id: collection.id })}
-          >{S.settingsCollectionsDelete()}</button
+        <button
+          type="button"
+          bind:this={askers[collection.id]}
+          aria-disabled={busy}
+          onclick={() => askDelete(collection.id)}>{S.settingsCollectionsDelete()}</button
         >
       </div>
+      {#if deleting === collection.id}
+        <div class="ask" role="group" aria-labelledby="delete-ask-{collection.id}">
+          <p id="delete-ask-{collection.id}">{S.settingsCollectionsDeleteAsk(collection.name)}</p>
+          <button
+            type="button"
+            bind:this={confirmDelete}
+            onkeydown={ignoreHeld}
+            aria-disabled={busy}
+            onclick={() => change({ kind: "delete", id: collection.id })}>{S.settingsCollectionsDelete()}</button
+          >
+          <!-- Once the delete is asked for it cannot be taken back, so Cancel waits with the rest. -->
+          <button
+            type="button"
+            aria-disabled={busy}
+            onclick={() => {
+              if (!busy) {
+                deleting = null;
+                askers[collection.id]?.focus();
+              }
+            }}>{S.noteCancel()}</button
+          >
+        </div>
+      {/if}
       <label class="field">
         {S.settingsCollectionsTemplate()}
         <select
@@ -217,8 +265,9 @@
 {/if}
 
 <style>
+  /* Its edge shows on the card in either theme. */
   .collection {
-    border: 1px solid var(--delia-surface);
+    border: 1px solid var(--stroke-control-bottom);
     border-radius: 8px;
     margin: 8px 0;
     padding: 8px 12px;
@@ -240,5 +289,17 @@
   .detail,
   .label {
     color: var(--delia-muted);
+  }
+  /* The question under its row, as the note page's questions are. */
+  .ask {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 6px 0;
+  }
+  .ask p {
+    flex-basis: 100%;
+    margin: 0;
   }
 </style>

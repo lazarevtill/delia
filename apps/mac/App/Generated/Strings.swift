@@ -1087,9 +1087,9 @@ enum S {
     }
 
     static func askSends(_ a0: String, _ a1: String) -> String {
-        let en = "Sends your question to {1} with the notes on the newest calls: {0}."
-        let ru = "Отправит ваш вопрос на {1} вместе с записями о последних звонках: {0}."
-        let es = "Envía tu pregunta a {1} junto con las notas de las llamadas más recientes: {0}."
+        let en = "Sends your question and the notes on your newest calls ({0}) to {1}."
+        let ru = "Отправит ваш вопрос и записи о последних звонках ({0}) на {1}."
+        let es = "Envía tu pregunta y las notas de tus llamadas más recientes ({0}) a {1}."
         return fill(pick(en, ru, es), [a0, a1])
     }
 
@@ -2144,16 +2144,16 @@ enum S {
     }
 
     static func summaryRewrite() -> String {
-        let en = "Write again"
-        let ru = "Написать заново"
-        let es = "Escribir de nuevo"
+        let en = "Rewrite summary"
+        let ru = "Написать ещё раз"
+        let es = "Reescribir resumen"
         return pick(en, ru, es)
     }
 
     static func summaryRewriteTicksMac() -> String {
-        let en = "Writing again replaces this summary and its ticks."
-        let ru = "Если написать заново, эти итоги и отметки заменятся."
-        let es = "Escribir de nuevo reemplaza este resumen y sus marcas."
+        let en = "Rewriting replaces this summary and its ticks."
+        let ru = "Если написать итоги заново, эти итоги и отметки заменятся."
+        let es = "Reescribirlo reemplaza este resumen y sus marcas."
         return pick(en, ru, es)
     }
 
@@ -2704,16 +2704,16 @@ enum S {
     }
 
     static func insightsPace(_ a0: String) -> String {
-        let en = "{0} words a minute"
-        let ru = "{0} слов в минуту"
-        let es = "{0} palabras por minuto"
+        let en = "Words a minute: {0}"
+        let ru = "Слов в минуту: {0}"
+        let es = "Palabras por minuto: {0}"
         return fill(pick(en, ru, es), [a0])
     }
 
     static func insightsPaceFast(_ a0: String) -> String {
-        let en = "{0} words a minute, fast"
-        let ru = "{0} слов в минуту, быстро"
-        let es = "{0} palabras por minuto, rápido"
+        let en = "Words a minute: {0}, fast"
+        let ru = "Слов в минуту: {0}, быстро"
+        let es = "Palabras por minuto: {0}, rápido"
         return fill(pick(en, ru, es), [a0])
     }
 
@@ -3096,9 +3096,9 @@ enum S {
     }
 
     static func playbackPlaySpeaker(_ a0: String) -> String {
-        let en = "Play {0}'s lines"
+        let en = "Play lines: {0}"
         let ru = "Прослушать реплики: {0}"
-        let es = "Reproducir lo que dijo {0}"
+        let es = "Reproducir intervenciones: {0}"
         return fill(pick(en, ru, es), [a0])
     }
 
@@ -3992,9 +3992,9 @@ enum S {
     }
 
     static func notesUnhighlight() -> String {
-        let en = "Remove the highlight"
+        let en = "Remove highlight"
         let ru = "Снять выделение"
-        let es = "Quitar el destacado"
+        let es = "Quitar destacado"
         return pick(en, ru, es)
     }
 

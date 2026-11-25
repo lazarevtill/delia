@@ -153,10 +153,10 @@
                 type="button"
                 class="time link"
                 onclick={() => player.playFrom(line.startMs)}
-                aria-label={S.playbackSeek(clock(line.startMs))}>({clock(line.startMs)})</button
+                aria-label={S.playbackSeek(clock(line.startMs))}>{clock(line.startMs)}</button
               >
             {:else}
-              <span class="time">({clock(line.startMs)})</span>
+              <span class="time">{clock(line.startMs)}</span>
             {/if}
             <LineWords note={detail.id} {line} shown={text} {editable} />
           </li>
@@ -201,7 +201,9 @@
   .empty {
     color: var(--delia-muted);
   }
+  /* The lines' own width decides how a line lays out, so a narrow note column reads as well as a wide one. */
   .lines {
+    container-type: inline-size;
     list-style: none;
     margin: 16px 0;
     padding: 0;
@@ -213,6 +215,17 @@
     display: flex;
     gap: 8px;
     align-items: baseline;
+  }
+  /* A narrow column: the star, the speaker, a suggestion and the time on one line, the words under them at the
+     column's width, with Edit text after them; the page's order is the same either way. */
+  @container (max-width: 480px) {
+    .lines li {
+      flex-wrap: wrap;
+      row-gap: 2px;
+    }
+    .lines li :global(.words) {
+      flex: 1 1 calc(100% - 32px);
+    }
   }
   /* A name the summary engine suggests: muted until the pointer is on it, a question until a click gives it (summary
      R23). */
@@ -226,7 +239,7 @@
     font-weight: 600;
     white-space: nowrap;
   }
-  .lines .time {
+  .lines span.time {
     color: var(--delia-muted);
     font-variant-numeric: tabular-nums;
   }

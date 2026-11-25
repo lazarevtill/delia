@@ -156,7 +156,7 @@
 </script>
 
 <section class="ask" aria-label={only ? S.askCallHeading() : S.askHeading()}>
-  <h2>{only ? S.askCallHeading() : S.askHeading()}</h2>
+  <svelte:element this={only ? "h3" : "h2"} class="heading">{only ? S.askCallHeading() : S.askHeading()}</svelte:element>
   {#if host === null}
     <p class="detail">{S.askChooseEngine()}</p>
   {:else}
@@ -189,7 +189,7 @@
   {/if}
   {#if answer !== null}
     <div class="answer">
-      <Markdown text={answer.text} {ontime} />
+      <Markdown text={answer.text} {ontime} under={only ? 3 : 2} />
       {#if !only}
         <p class="detail">{S.askFrom(answer.calls.map((c) => `${c.title} (${startText(c.start, new Date())})`).join(", "))}</p>
       {/if}
@@ -208,7 +208,7 @@
   .ask {
     margin: 24px 0;
   }
-  h2 {
+  .heading {
     margin: 0 0 8px;
   }
   textarea {
