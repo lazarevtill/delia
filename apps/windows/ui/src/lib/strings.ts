@@ -500,6 +500,12 @@ export const S = {
     const es = "Exportar como Markdown";
     return pick(en, ru, es);
   },
+  notesActionExportShort(): string {
+    const en = "Export";
+    const ru = "Экспорт";
+    const es = "Exportar";
+    return pick(en, ru, es);
+  },
   notesExported(a0: string): string {
     const en = "Saved to {0}";
     const ru = "Сохранено: {0}";
@@ -595,6 +601,36 @@ export const S = {
     const ru = "{0}: не удалось записать звук на диск.";
     const es = "{0}: no se pudo escribir el audio en el disco.";
     return fill(pick(en, ru, es), [a0]);
+  },
+  notesWarningBothInterrupted(): string {
+    const en = "Microphone and computer sound: the audio was interrupted; some may be missing.";
+    const ru = "Микрофон и звук компьютера: звук прерывался, часть могла пропасть.";
+    const es = "Micrófono y sonido de la computadora: el audio se interrumpió; puede faltar una parte.";
+    return pick(en, ru, es);
+  },
+  notesWarningBothDisconnected(): string {
+    const en = "Microphone and computer sound: both devices disconnected or changed.";
+    const ru = "Микрофон и звук компьютера: оба устройства отключились или сменились.";
+    const es = "Micrófono y sonido de la computadora: los dos dispositivos se desconectaron o cambiaron.";
+    return pick(en, ru, es);
+  },
+  notesWarningBothUnavailable(): string {
+    const en = "Neither the microphone nor the computer sound could be opened; nothing was recorded.";
+    const ru = "Не удалось открыть ни микрофон, ни звук компьютера; ничего не записано.";
+    const es = "No se pudieron abrir ni el micrófono ni el sonido de la computadora, así que no se grabó nada.";
+    return pick(en, ru, es);
+  },
+  notesWarningBothOverrun(): string {
+    const en = "Microphone and computer sound: recording fell behind; some audio was lost.";
+    const ru = "Микрофон и звук компьютера: запись не успевала, часть звука потеряна.";
+    const es = "Micrófono y sonido de la computadora: la grabación se retrasó y se perdió parte del audio.";
+    return pick(en, ru, es);
+  },
+  notesWarningBothWriteFailed(): string {
+    const en = "Microphone and computer sound: the audio could not be written to disk.";
+    const ru = "Микрофон и звук компьютера: не удалось записать звук на диск.";
+    const es = "Micrófono y sonido de la computadora: no se pudo escribir el audio en el disco.";
+    return pick(en, ru, es);
   },
   exportTranscript(): string {
     const en = "Transcript";
@@ -1544,6 +1580,12 @@ export const S = {
     const es = "Elige un motor en Configuración para escribir resúmenes.";
     return pick(en, ru, es);
   },
+  summaryOpenSettings(): string {
+    const en = "Open Settings";
+    const ru = "Открыть настройки";
+    const es = "Abrir Configuración";
+    return pick(en, ru, es);
+  },
   summaryTemplate(): string {
     const en = "Template";
     const ru = "Шаблон";
@@ -2034,6 +2076,12 @@ export const S = {
     const en = "Move to Recycle Bin";
     const ru = "Переместить в корзину";
     const es = "Mover a la Papelera de reciclaje";
+    return pick(en, ru, es);
+  },
+  noteDelete(): string {
+    const en = "Delete";
+    const ru = "Удалить";
+    const es = "Eliminar";
     return pick(en, ru, es);
   },
   noteRecycleAsk(a0: string): string {

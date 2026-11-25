@@ -584,6 +584,14 @@
         "windows"
       ]
     },
+    "notes.action.export-short": {
+      "en": "Export",
+      "ru": "Экспорт",
+      "es": "Exportar",
+      "platforms": [
+        "windows"
+      ]
+    },
     "note.export": {
       "en": "Export as Text…",
       "ru": "Экспорт в текстовый файл…",
@@ -720,6 +728,46 @@
       "en": "{0}: the audio could not be written to disk.",
       "ru": "{0}: не удалось записать звук на диск.",
       "es": "{0}: no se pudo escribir el audio en el disco.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.warning.both.interrupted": {
+      "en": "Microphone and computer sound: the audio was interrupted; some may be missing.",
+      "ru": "Микрофон и звук компьютера: звук прерывался, часть могла пропасть.",
+      "es": "Micrófono y sonido de la computadora: el audio se interrumpió; puede faltar una parte.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.warning.both.disconnected": {
+      "en": "Microphone and computer sound: both devices disconnected or changed.",
+      "ru": "Микрофон и звук компьютера: оба устройства отключились или сменились.",
+      "es": "Micrófono y sonido de la computadora: los dos dispositivos se desconectaron o cambiaron.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.warning.both.unavailable": {
+      "en": "Neither the microphone nor the computer sound could be opened; nothing was recorded.",
+      "ru": "Не удалось открыть ни микрофон, ни звук компьютера; ничего не записано.",
+      "es": "No se pudieron abrir ni el micrófono ni el sonido de la computadora, así que no se grabó nada.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.warning.both.overrun": {
+      "en": "Microphone and computer sound: recording fell behind; some audio was lost.",
+      "ru": "Микрофон и звук компьютера: запись не успевала, часть звука потеряна.",
+      "es": "Micrófono y sonido de la computadora: la grabación se retrasó y se perdió parte del audio.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.warning.both.write-failed": {
+      "en": "Microphone and computer sound: the audio could not be written to disk.",
+      "ru": "Микрофон и звук компьютера: не удалось записать звук на диск.",
+      "es": "Micrófono y sonido de la computadora: no se pudo escribir el audio en el disco.",
       "platforms": [
         "windows"
       ]
@@ -3401,6 +3449,14 @@
         "windows"
       ]
     },
+    "summary.open-settings": {
+      "en": "Open Settings",
+      "ru": "Открыть настройки",
+      "es": "Abrir Configuración",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.template": {
       "en": "Template",
       "ru": "Шаблон",
@@ -4330,6 +4386,14 @@
       "en": "Move to Recycle Bin",
       "ru": "Переместить в корзину",
       "es": "Mover a la Papelera de reciclaje",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.delete": {
+      "en": "Delete",
+      "ru": "Удалить",
+      "es": "Eliminar",
       "platforms": [
         "windows"
       ]

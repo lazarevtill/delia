@@ -32,12 +32,14 @@ import {
   waiting,
   waitingView,
   warningLabel,
+  warningsLabel,
 } from "../src/lib/notes.ts";
 import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "../src/lib/note-file.ts";
 import type { StepState, StepView } from "../src/lib/setup.ts";
 import { S } from "../src/lib/strings.ts";
 import events from "./fixtures/events.json" with { type: "json" };
 import notesConfig from "../../../../shared/config/notes.json" with { type: "json" };
+import catalog from "../../../../shared/strings/catalog.json" with { type: "json" };
 
 function fixture(): NoteFile {
   const path = new URL("../../../../shared/fixtures/note/valid/ready-call.json", import.meta.url);
@@ -104,8 +106,52 @@ test("every status, warning and error code of the note file has its own label", 
   assert.equal(statusLabel("from-a-newer-app"), "from-a-newer-app");
 });
 
-test("noteWarnings lists a note's warnings in source order", () => {
-  assert.deepEqual(noteWarnings(fixture()), [{ kind: "system", code: "interrupted" }]);
+// spec: note R23
+test("noteWarnings gives one line per warning, microphone first, a warning of both sources naming both", () => {
+  assert.deepEqual(noteWarnings(fixture()), [{ code: "interrupted", kinds: ["system"] }]);
+  const note = fixture();
+  // The file lists the computer's sound first; the microphone still leads.
+  note.sources = [
+    { ...note.sources[1], kind: "system", warnings: ["overrun", "interrupted"] },
+    { ...note.sources[0], kind: "microphone", warnings: ["interrupted"] },
+  ];
+  assert.deepEqual(noteWarnings(note), [
+    { code: "interrupted", kinds: ["microphone", "system"] },
+    { code: "overrun", kinds: ["system"] },
+  ]);
+  // A source that lists a warning twice still names only itself.
+  note.sources = [{ ...note.sources[0], kind: "system", warnings: ["interrupted", "interrupted"] }];
+  assert.deepEqual(noteWarnings(note), [{ code: "interrupted", kinds: ["system"] }]);
+  note.sources = note.sources.map((source) => ({ ...source, warnings: [] }));
+  assert.deepEqual(noteWarnings(note), []);
+});
+
+// spec: note R23
+test("Export's accessible name starts with its visible label in every language", () => {
+  for (const language of ["en", "ru", "es"] as const) {
+    const short = catalog.strings["notes.action.export-short"][language];
+    assert.ok(catalog.strings["notes.action.export"][language].startsWith(short), language);
+  }
+});
+
+// spec: note R23
+test("a warning of one source names it, one of both sources is one sentence of its own", () => {
+  assert.equal(warningsLabel("interrupted", ["system"]), warningLabel("system", "interrupted"));
+  const codes = ["interrupted", "disconnected", "unavailable", "overrun", "write-failed"];
+  const both = codes.map((code) => warningsLabel(code, ["microphone", "system"]));
+  assert.deepEqual(both, [
+    S.notesWarningBothInterrupted(),
+    S.notesWarningBothDisconnected(),
+    S.notesWarningBothUnavailable(),
+    S.notesWarningBothOverrun(),
+    S.notesWarningBothWriteFailed(),
+  ]);
+  assert.equal(new Set(both).size, codes.length);
+  // A code from a newer app still names both sources.
+  assert.equal(
+    warningsLabel("from-a-newer-app", ["microphone", "system"]),
+    `${warningLabel("microphone", "from-a-newer-app")}; ${warningLabel("system", "from-a-newer-app")}`,
+  );
 });
 
 test("speakerName shows an unknown speaker by its id", () => {

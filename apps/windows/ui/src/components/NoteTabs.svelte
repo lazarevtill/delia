@@ -112,6 +112,10 @@
     color: var(--delia-muted);
     font-weight: 600;
   }
+  /* The first tab's text where the note's text starts, as the title's is. */
+  [role="tab"]:first-child {
+    margin-left: -12px;
+  }
   [role="tab"]:hover {
     background: var(--fill-subtle-hover);
     color: var(--delia-text);

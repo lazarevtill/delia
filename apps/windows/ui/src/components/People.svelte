@@ -155,31 +155,38 @@
     min-width: 0;
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 6px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
+  /* A name as a Windows token: the control's fill and edge, so each reads as one with its Remove. */
   li {
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding: 2px 4px 2px 10px;
-    border-radius: 999px;
-    background: var(--delia-surface);
+    gap: 2px;
+    padding: 1px 2px 1px 8px;
+    border: 1px solid var(--stroke-control);
+    border-radius: var(--radius-control);
+    background: var(--fill-control);
   }
   li.add {
     min-width: 0;
     max-width: 100%;
     padding: 0;
+    border: none;
     background: none;
   }
   li button {
     min-height: 0;
-    padding: 0 4px;
+    padding: 0 6px;
     border: none;
     background: none;
     color: var(--delia-muted);
+  }
+  li button:hover {
+    color: var(--delia-text);
   }
   /* As wide as its placeholder or what is typed, so it follows the last name or wraps whole, never clipped. */
   input {

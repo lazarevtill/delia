@@ -88,12 +88,22 @@ export function latest<T>(): (ask: () => Promise<T>) => Promise<T | undefined> {
   };
 }
 
-/** A note's warnings in source order: microphone first, then the computer's sound. */
-export function noteWarnings(note: NoteFile): { kind: string; code: string }[] {
+/** Note R23: a note's warnings, one line each in source order, microphone first, then the computer's sound; a warning
+ * both sources have is one line with both. */
+export function noteWarnings(note: NoteFile): { code: string; kinds: string[] }[] {
   const order = ["microphone", "system"];
-  return [...note.sources]
-    .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
-    .flatMap((source) => source.warnings.map((code) => ({ kind: source.kind, code })));
+  const lines: { code: string; kinds: string[] }[] = [];
+  for (const source of [...note.sources].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))) {
+    for (const code of source.warnings) {
+      const line = lines.find((l) => l.code === code);
+      if (line === undefined) {
+        lines.push({ code, kinds: [source.kind] });
+      } else if (!line.kinds.includes(source.kind)) {
+        line.kinds.push(source.kind);
+      }
+    }
+  }
+  return lines;
 }
 
 /** A speaker's name; an unknown speaker is shown by its id. */
@@ -294,6 +304,27 @@ export function warningLabel(kind: string, code: string): string {
       return S.notesWarningWriteFailed(source);
     default:
       return `${source}: ${code}`;
+  }
+}
+
+/** Note R23: the line of a note's warning, named by its source, or one sentence of its own for both sources. */
+export function warningsLabel(code: string, kinds: readonly string[]): string {
+  if (kinds.length === 1) {
+    return warningLabel(kinds[0], code);
+  }
+  switch (code) {
+    case "interrupted":
+      return S.notesWarningBothInterrupted();
+    case "disconnected":
+      return S.notesWarningBothDisconnected();
+    case "unavailable":
+      return S.notesWarningBothUnavailable();
+    case "overrun":
+      return S.notesWarningBothOverrun();
+    case "write-failed":
+      return S.notesWarningBothWriteFailed();
+    default:
+      return kinds.map((kind) => warningLabel(kind, code)).join("; ");
   }
 }
 

@@ -275,8 +275,9 @@
     border-top-left-radius: var(--radius-overlay);
     background: var(--fill-layer);
   }
-  /* A narrow window: a narrower pane and less space around the page. */
-  @media (max-width: 800px) {
+  /* Narrower than 1008 px, where Windows' navigation view stops showing its pane expanded: a narrower pane and less
+     space around the page, so a note beside the list keeps its room. */
+  @media (max-width: 1007px) {
     nav {
       width: 160px;
     }
