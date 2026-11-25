@@ -982,6 +982,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_error_key_in_answer() -> String {
+        let en = "The AI's answer repeated your key, so Delia didn't keep it.";
+        let ru = "Ответ ИИ повторил ваш ключ, поэтому Delia его не сохранила.";
+        let es = "La respuesta de la IA repitió tu clave, así que Delia no la guardó.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_error_rejected() -> String {
         let en = "The engine refused the request.";
         let ru = "Сервис отклонил запрос.";
