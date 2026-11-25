@@ -231,7 +231,7 @@ pub fn summary_auto_set(app: AppHandle, id: String, on: bool) -> Result<(), Stri
 pub(crate) fn set_auto<H: Host>(app: &H, id: &str, on: bool) -> Result<(), String> {
     let state = app.notes_state();
     let mut settings = state.settings.lock().unwrap();
-    let engine = engine(&settings, &id)?;
+    let engine = engine(&settings, id)?;
     base_url(&engine.base).map_err(url_words)?;
     let mut changed = settings.clone();
     changed.summary_auto.insert(
