@@ -14,7 +14,10 @@ import {
   liveLines,
   progressbar,
   minutes,
+  NOTE_TABS,
   newerStatus,
+  openTab,
+  tabAfterKey,
   noteWarnings,
   pauseAction,
   progressLabel,
@@ -149,6 +152,39 @@ test("a draft opens with the cursor in My notes, a note with a recording does no
   for (const status of ["recording", "processing", "ready", "failed"] as const) {
     assert.equal(startsInMyNotes({ ...note, status }), false, status);
   }
+});
+
+// spec: note R23 setup R13 recording R34
+test("a note opens on the tab the user chose for it, else Transcript while it records and Notes otherwise", () => {
+  assert.deepEqual(NOTE_TABS, ["notes", "transcript"]);
+  assert.equal(openTab("recording", undefined), "transcript", "the live lines");
+  for (const status of ["draft", "processing", "ready", "failed"] as const) {
+    assert.equal(openTab(status, undefined), "notes", status);
+  }
+  for (const status of ["recording", "processing", "ready", "failed"] as const) {
+    for (const chosen of NOTE_TABS) {
+      assert.equal(openTab(status, chosen), chosen, `${status}, ${chosen} chosen`);
+    }
+  }
+  for (const chosen of NOTE_TABS) {
+    assert.equal(openTab("draft", chosen), "notes", `a draft, back from a recording that never opened, ${chosen} chosen`);
+  }
+});
+
+// spec: note R23
+test("Left, Right, Home and End move between the tabs and wrap at the ends; other keys do nothing", () => {
+  const tabs = ["a", "b", "c"];
+  assert.equal(tabAfterKey("ArrowRight", tabs, "a"), "b");
+  assert.equal(tabAfterKey("ArrowRight", tabs, "c"), "a", "Right on the last wraps to the first");
+  assert.equal(tabAfterKey("ArrowLeft", tabs, "b"), "a");
+  assert.equal(tabAfterKey("ArrowLeft", tabs, "a"), "c", "Left on the first wraps to the last");
+  assert.equal(tabAfterKey("Home", tabs, "c"), "a");
+  assert.equal(tabAfterKey("End", tabs, "a"), "c");
+  for (const key of ["ArrowUp", "ArrowDown", "Tab", "Enter", " ", "a"]) {
+    assert.equal(tabAfterKey(key, tabs, "b"), null, key);
+  }
+  assert.equal(tabAfterKey("ArrowRight", NOTE_TABS, "notes"), "transcript");
+  assert.equal(tabAfterKey("ArrowLeft", NOTE_TABS, "notes"), "transcript");
 });
 
 // spec: recording R34

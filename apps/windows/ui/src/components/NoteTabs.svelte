@@ -1,0 +1,142 @@
+<script module lang="ts">
+  import type { NoteTab } from "../lib/notes.ts";
+  // Note R23: the tab the user last chose for each note, kept while the window lives and never saved.
+  const chosen = new Map<string, NoteTab>();
+</script>
+
+<script lang="ts">
+  // The note page's two tabs (note R23), Notes and Transcript. Both panels stay in the page, the hidden one `hidden`, so
+  // nothing typed, playing or followed in either is lost. The note page makes one per note: the tab it opens on is
+  // picked when the note is shown, and then only the user changes it, so a note that starts or stops recording while
+  // shown keeps its tab.
+  import { untrack, type Snippet } from "svelte";
+  import type { NoteFile } from "../lib/note-file.ts";
+  import { NOTE_TABS, openTab, tabAfterKey } from "../lib/notes.ts";
+  import { S } from "../lib/strings.ts";
+
+  let {
+    id,
+    status,
+    transcriptControl,
+    notes,
+    transcript,
+    onselect,
+  }: {
+    id: string;
+    status: NoteFile["status"];
+    /** Whether the Transcript panel starts with a control, the player, so the panel itself needs no tab stop. */
+    transcriptControl: boolean;
+    notes: Snippet;
+    transcript: Snippet;
+    /** Hears each tab shown by a choice, after the panels changed. */
+    onselect?: (tab: NoteTab) => void;
+  } = $props();
+
+  const uid = $props.id();
+  let tab = $state(untrack(() => openTab(status, chosen.get(id))));
+  // A note made a draft again while shown, as by a recording that never opened its devices, shows Notes (R23).
+  const shown = $derived(status === "draft" ? "notes" : tab);
+  const names = { notes: S.noteTabNotes(), transcript: S.noteTabTranscript() };
+
+  /** Shows `next`, kept as the user's choice for this note. The focus never stays in the panel it hides: it goes to
+   * `next`'s tab, as after a time in the summary or an answer (summary R22). */
+  export function select(next: NoteTab) {
+    chosen.set(id, next);
+    if (next === tab) {
+      return;
+    }
+    const hiding = document.getElementById(`${uid}-${shown}-panel`);
+    tab = next;
+    if (hiding?.contains(document.activeElement)) {
+      document.getElementById(`${uid}-${next}`)?.focus({ preventScroll: true });
+    }
+    onselect?.(next);
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    const next = tabAfterKey(event.key, NOTE_TABS, shown);
+    if (next !== null) {
+      event.preventDefault();
+      select(next);
+      document.getElementById(`${uid}-${next}`)?.focus();
+    }
+  }
+</script>
+
+<!-- A draft has no transcript yet: it shows My notes with no tabs (note R23). -->
+<div class="tabs" role="tablist" hidden={status === "draft"}>
+  {#each NOTE_TABS as t (t)}
+    <button
+      type="button"
+      role="tab"
+      id="{uid}-{t}"
+      aria-selected={shown === t}
+      aria-controls="{uid}-{t}-panel"
+      tabindex={shown === t ? 0 : -1}
+      onclick={() => select(t)}
+      {onkeydown}>{names[t]}</button
+    >
+  {/each}
+</div>
+<div role="tabpanel" id="{uid}-notes-panel" aria-labelledby="{uid}-notes" hidden={shown !== "notes"}>
+  {@render notes()}
+</div>
+<div
+  role="tabpanel"
+  id="{uid}-transcript-panel"
+  aria-labelledby="{uid}-transcript"
+  tabindex={transcriptControl ? undefined : 0}
+  hidden={shown !== "transcript"}
+>
+  {@render transcript()}
+</div>
+
+<style>
+  /* Windows' selector bar: the tabs as text, the selected one in the text colour with a 16 by 3 px coral indicator
+     under it, as the navigation pane's current page has one beside it. */
+  .tabs {
+    display: flex;
+    gap: 4px;
+    margin: 12px 0 4px;
+    border-bottom: 1px solid var(--stroke-divider);
+  }
+  /* `display: flex` above would win over the browser's own `[hidden]`. */
+  .tabs[hidden] {
+    display: none;
+  }
+  [role="tab"] {
+    position: relative;
+    padding: 5px 12px 9px;
+    border: none;
+    background: transparent;
+    color: var(--delia-muted);
+    font-weight: 600;
+  }
+  [role="tab"]:hover {
+    background: var(--fill-subtle-hover);
+    color: var(--delia-text);
+  }
+  [role="tab"]:active {
+    background: var(--fill-subtle-pressed);
+    color: var(--delia-muted);
+  }
+  [role="tab"][aria-selected="true"] {
+    color: var(--delia-text);
+  }
+  [role="tab"][aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 1px;
+    width: 16px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--delia-coral);
+    translate: -50% 0;
+  }
+  @media (forced-colors: active) {
+    [role="tab"][aria-selected="true"]::after {
+      background: Highlight;
+    }
+  }
+</style>

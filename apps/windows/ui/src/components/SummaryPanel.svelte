@@ -181,6 +181,16 @@
   <h3>{S.summaryHeading()}</h3>
   {#if view !== null}
     {@const sendable = host !== null && !view.newer}
+    <!-- The summary first, what a ready note is opened for; writing it again, and where it goes, under it. -->
+    {#if view.summary}
+      {@const { text, createdMs } = view.summary}
+      <div class="answer">
+        <Markdown {text} {ontime} ontick={(index, checked) => tickTask("summary", createdMs, index, checked)} />
+        <button type="button" onclick={() => copy("summary", text)}>
+          {copied === "summary" ? S.summaryCopied() : S.summaryCopy()}
+        </button>
+      </div>
+    {/if}
     {#if view.newer}
       <p class="detail">{S.summaryErrorNewer()}</p>
     {:else}
@@ -219,15 +229,6 @@
     {/if}
     {#if view.failure}
       <p class="error" role="alert">{view.failure}</p>
-    {/if}
-    {#if view.summary}
-      {@const { text, createdMs } = view.summary}
-      <div class="answer">
-        <Markdown {text} {ontime} ontick={(index, checked) => tickTask("summary", createdMs, index, checked)} />
-        <button type="button" onclick={() => copy("summary", text)}>
-          {copied === "summary" ? S.summaryCopied() : S.summaryCopy()}
-        </button>
-      </div>
     {/if}
     {#if sendable}
       <div class="row">
@@ -282,7 +283,7 @@
 
 <style>
   .summary {
-    margin: 16px 0;
+    margin: 12px 0 16px;
   }
   h3 {
     margin: 0 0 8px;

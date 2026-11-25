@@ -68,7 +68,7 @@
 
 {#if view.collections.length > 0 && !view.newer}
   <label class="collection">
-    {S.notesCollection()}
+    <span class="label">{S.notesCollection()}</span>
     <select
       value={collectionOf(view, id)?.id ?? ""}
       aria-disabled={busy}
@@ -90,6 +90,9 @@
     display: flex;
     gap: 8px;
     align-items: center;
-    margin: 8px 0;
+  }
+  /* Named as People is, in Body Strong. */
+  .label {
+    font-weight: 600;
   }
 </style>

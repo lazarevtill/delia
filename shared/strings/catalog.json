@@ -2341,6 +2341,22 @@
         "windows"
       ]
     },
+    "note.tab.notes": {
+      "en": "Notes",
+      "ru": "Заметки",
+      "es": "Notas",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.tab.transcript": {
+      "en": "Transcript",
+      "ru": "Расшифровка",
+      "es": "Transcripción",
+      "platforms": [
+        "windows"
+      ]
+    },
     "note.rename": {
       "en": "Rename",
       "ru": "Переименовать",
@@ -5037,7 +5053,7 @@
     },
     "notes.import": {
       "en": "Import audio or video…",
-      "ru": "Импортировать аудио или видео…",
+      "ru": "Импорт аудио или видео…",
       "es": "Importar audio o video…",
       "platforms": [
         "windows",

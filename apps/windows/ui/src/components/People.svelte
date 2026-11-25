@@ -137,13 +137,22 @@
 </section>
 
 <style>
+  /* The heading as a label before the names, which wrap beside it in a narrow column. */
   .people {
-    margin: 12px 0;
+    display: grid;
+    /* minmax(0, …): the names' column never grows past the note column, whatever is typed. */
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 6px 8px;
   }
   h3 {
-    margin: 0 0 6px;
+    margin: 0;
+  }
+  .people > :not(h3, ul) {
+    grid-column: 1 / -1;
   }
   ul {
+    min-width: 0;
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
@@ -160,6 +169,8 @@
     background: var(--delia-surface);
   }
   li.add {
+    min-width: 0;
+    max-width: 100%;
     padding: 0;
     background: none;
   }
@@ -170,8 +181,10 @@
     background: none;
     color: var(--delia-muted);
   }
+  /* As wide as its placeholder or what is typed, so it follows the last name or wraps whole, never clipped. */
   input {
-    min-width: 160px;
+    field-sizing: content;
+    max-width: 100%;
   }
   .detail {
     color: var(--delia-muted);

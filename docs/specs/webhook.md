@@ -5,7 +5,7 @@ A call sent, on a click, to an address the user set, such as a Zapier, Make or S
 ## What the user sees
 
 - On Windows, Settings has Webhook: the address, which is never shown back once saved, only its host; the format, JSON for Zapier, Make or one's own service, or a Slack message; Save, Test and Remove.
-- On Windows, with an address saved, a ready note has Send to webhook, which names what goes and to which host before the click, and says Sent or why not.
+- On Windows, with an address saved, a ready note has Send to webhook at the end of its Notes tab ([Note file](note.md) R23), never in the command bar, which names what goes and to which host before the click, and says Sent or why not.
 - On the Mac, Settings has Webhook below Recordings' audio: one line saying Delia sends only on a click and keeps the address in the Keychain, the host it sends to (“Sends to hooks.zapier.com.”) or “No address saved.”, the address field with Save, the format, and Test, which VoiceOver hears as “Test the webhook”, and Remove. A note's More menu has Send to webhook, off until an address is saved and for a note that is not ready; it asks first, naming what goes and to which host, and only its Send sends. The note page then says Sent or why not, in one plain sentence.
 
 ## Rules
