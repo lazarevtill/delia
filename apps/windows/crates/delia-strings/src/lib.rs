@@ -2802,6 +2802,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn notes_empty_drop() -> String {
+        let en = "Record a call, or drop an audio or video file on this window.";
+        let ru = "Запишите звонок или перетащите аудио- или видеофайл в это окно.";
+        let es = "Graba una llamada o suelta un archivo de audio o vídeo en esta ventana.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn notes_import_hint() -> String {
         let en = "Or drop a file on this window.";
         let ru = "Или перетащите файл в это окно.";

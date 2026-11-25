@@ -2378,6 +2378,12 @@ export const S = {
     const es = "Importar audio o video…";
     return pick(en, ru, es);
   },
+  notesEmptyDrop(): string {
+    const en = "Record a call, or drop an audio or video file on this window.";
+    const ru = "Запишите звонок или перетащите аудио- или видеофайл в это окно.";
+    const es = "Graba una llamada o suelta un archivo de audio o vídeo en esta ventana.";
+    return pick(en, ru, es);
+  },
   notesImportHint(): string {
     const en = "Or drop a file on this window.";
     const ru = "Или перетащите файл в это окно.";

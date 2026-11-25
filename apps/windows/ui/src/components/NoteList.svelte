@@ -28,7 +28,7 @@
   {#if list.notes.length === 0}
     <p class="empty">{S.notesEmpty()}</p>
     <!-- Import R1: a file can be dropped on the window, said where there is nothing yet. -->
-    <p class="empty">{S.notesImportHint()}</p>
+    <p class="empty">{S.notesEmptyDrop()}</p>
   {:else if searched && listed.length === 0}
     <p class="empty" role="status">{S.notesSearchNone()}</p>
   {/if}

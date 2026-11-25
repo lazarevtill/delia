@@ -25,6 +25,7 @@
 
   let pending = $state(false);
   let error = $state<string | null>(null);
+  const heading = $props.id();
 </script>
 
 <h1>{S.pageHome()}</h1>
@@ -32,8 +33,8 @@
 <RecordControl {status} {micDenied} bind:pending bind:error />
 <UpcomingMeetings {status} bind:pending bind:error />
 {#if list.notes.length > 0}
-  <section class="recent" aria-labelledby="recent-heading">
-    <h2 id="recent-heading">{S.homeRecent()}</h2>
+  <section class="recent" aria-labelledby={heading}>
+    <h2 id={heading}>{S.homeRecent()}</h2>
     <ul>
       {#each recent(list.notes) as note (note.id)}
         <li>

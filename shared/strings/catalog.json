@@ -5044,6 +5044,14 @@
         "mac"
       ]
     },
+    "notes.empty-drop": {
+      "en": "Record a call, or drop an audio or video file on this window.",
+      "ru": "Запишите звонок или перетащите аудио- или видеофайл в это окно.",
+      "es": "Graba una llamada o suelta un archivo de audio o vídeo en esta ventana.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.import-hint": {
       "en": "Or drop a file on this window.",
       "ru": "Или перетащите файл в это окно.",

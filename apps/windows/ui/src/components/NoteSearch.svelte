@@ -138,18 +138,19 @@
       collections,
       collectionFilter,
     );
-    searched = hits !== null;
+    searched = hits !== null || collectionFilter !== "";
   });
 
   // Search R3: Filters says how many are set, folded or not, so a short list is never a mystery.
   const set = $derived(filtersSet(fields, collectionFilter));
+  let toggle = $state<HTMLButtonElement>();
 </script>
 
 <!-- One item of the toolbar's row: the box and Filters, and the panel under them while open. -->
 <div class="search" role="search">
   <div class="bar">
     <input type="search" bind:value={fields.query} aria-label={S.notesSearch()} placeholder={S.notesSearch()} />
-    <button type="button" aria-expanded={open} aria-controls={panel} onclick={() => (open = !open)}>
+    <button type="button" bind:this={toggle} aria-expanded={open} aria-controls={panel} onclick={() => (open = !open)}>
       {set === 0 ? S.notesFilters() : S.notesFiltersSet(String(set))}
     </button>
   </div>
@@ -182,6 +183,8 @@
         onclick={() => {
           fields = { ...EMPTY };
           collectionFilter = "";
+          // Clear goes with what it cleared: the focus goes back to Filters, which now says none is set.
+          toggle?.focus();
         }}>{S.notesSearchClear()}</button
       >
     {/if}
