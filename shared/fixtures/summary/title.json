@@ -162,6 +162,16 @@
       "expected": null
     },
     {
+      "name": "invisible marks dropped",
+      "answer": "\ufeffRe\u00adlease\u200b plan\u2060ning\u180e",
+      "expected": "Release planning"
+    },
+    {
+      "name": "every direction mark dropped",
+      "answer": "\u061cRelease\u200e planning\u2069\u202a",
+      "expected": "Release planning"
+    },
+    {
       "name": "only punctuation",
       "answer": "...",
       "expected": null
