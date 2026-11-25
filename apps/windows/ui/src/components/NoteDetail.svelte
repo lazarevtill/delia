@@ -23,6 +23,7 @@
     statusLabel,
     warningLabel,
   } from "../lib/notes.ts";
+  import type { NoteTab } from "../lib/notes.ts";
   import { withoutFillers } from "../lib/fillers.ts";
   import type { Action } from "../lib/setup.ts";
   import { WINDOW } from "../lib/shortcuts.ts";
@@ -313,6 +314,13 @@
     scroller?.scrollTo({ top: scroller.scrollHeight });
   }
 
+  // R34, note R23: Transcript shown again while the note records follows the live lines as it did, or keeps its place.
+  function tabShown(tab: NoteTab) {
+    if (tab === "transcript" && detail?.status === "recording") {
+      void tick().then(() => (following ? toLive() : (following = shownBottom())));
+    }
+  }
+
   onMount(() => {
     scroller = document.querySelector("main");
     const onScroll = () => (following = shownBottom());
@@ -455,7 +463,7 @@
     {#if exported !== null && exported.id === detail.id}
       <p class="exported" role="status">{exported.text}</p>
     {/if}
-    <NoteTabs bind:this={tabs} id={detail.id} status={detail.status} transcriptControl={playable}>
+    <NoteTabs bind:this={tabs} id={detail.id} status={detail.status} transcriptControl={playable} onselect={tabShown}>
       {#snippet notes()}
         <!-- A ready note's summary first, what it is opened for, then My notes. -->
         {#if detail.status === "ready"}

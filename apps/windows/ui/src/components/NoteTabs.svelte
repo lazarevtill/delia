@@ -20,6 +20,7 @@
     transcriptControl,
     notes,
     transcript,
+    onselect,
   }: {
     id: string;
     status: NoteFile["status"];
@@ -27,6 +28,8 @@
     transcriptControl: boolean;
     notes: Snippet;
     transcript: Snippet;
+    /** Hears each tab shown by a choice, after the panels changed. */
+    onselect?: (tab: NoteTab) => void;
   } = $props();
 
   const uid = $props.id();
@@ -45,6 +48,7 @@
     if (hiding?.contains(document.activeElement)) {
       document.getElementById(`${uid}-${next}`)?.focus({ preventScroll: true });
     }
+    onselect?.(next);
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -93,6 +97,10 @@
     gap: 4px;
     margin: 12px 0 4px;
     border-bottom: 1px solid var(--stroke-divider);
+  }
+  /* `display: flex` above would win over the browser's own `[hidden]`. */
+  .tabs[hidden] {
+    display: none;
   }
   [role="tab"] {
     position: relative;
