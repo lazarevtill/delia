@@ -11,6 +11,7 @@
   import { type CalendarView, nextChange, nextMidnight, todaysMeetings } from "../lib/calendar.ts";
   import type { StatusView } from "../lib/note-file.ts";
   import { S } from "../lib/strings.ts";
+  import { startText } from "../lib/notes.ts";
   import { type EnginesView, hostOf, latestRead } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
 
@@ -279,7 +280,7 @@
               {#if answer !== null}
                 <div class="answer">
                   <Markdown text={answer.text} />
-                  <p class="detail">{S.askFrom(answer.calls.map((c) => `${c.title} (${c.start})`).join(", "))}</p>
+                  <p class="detail">{S.askFrom(answer.calls.map((c) => `${c.title} (${startText(c.start, new Date())})`).join(", "))}</p>
                   <button type="button" onclick={copy}>{copied ? S.askCopied() : S.askCopy()}</button>
                 </div>
               {/if}
