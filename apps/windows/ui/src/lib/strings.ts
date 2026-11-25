@@ -1498,7 +1498,7 @@ export const S = {
   },
   summaryRewrite(): string {
     const en = "Rewrite summary";
-    const ru = "Написать заново";
+    const ru = "Написать ещё раз";
     const es = "Reescribir resumen";
     return pick(en, ru, es);
   },
@@ -1839,9 +1839,9 @@ export const S = {
     return fill(pick(en, ru, es), [a0]);
   },
   briefSends(a0: string, a1: string): string {
-    const en = "Sends your earlier calls with these people ({0}) to {1}.";
-    const ru = "Отправит прошлые звонки с этими людьми ({0}) на {1}.";
-    const es = "Envía tus llamadas anteriores con estas personas ({0}) a {1}.";
+    const en = "Sends the meeting's title, people and agenda and your earlier calls with these people ({0}) to {1}.";
+    const ru = "Отправит название, участников и повестку встречи и прошлые звонки с этими людьми ({0}) на {1}.";
+    const es = "Envía el título, los asistentes y la agenda de la reunión y tus llamadas anteriores con estas personas ({0}) a {1}.";
     return fill(pick(en, ru, es), [a0, a1]);
   },
   briefNone(): string {
@@ -2067,15 +2067,15 @@ export const S = {
     return fill(pick(en, ru, es), [a0]);
   },
   insightsPace(a0: string): string {
-    const en = "{0} words a minute";
+    const en = "Words a minute: {0}";
     const ru = "Слов в минуту: {0}";
-    const es = "{0} palabras por minuto";
+    const es = "Palabras por minuto: {0}";
     return fill(pick(en, ru, es), [a0]);
   },
   insightsPaceFast(a0: string): string {
-    const en = "{0} words a minute, fast";
+    const en = "Words a minute: {0}, fast";
     const ru = "Слов в минуту: {0}, быстро";
-    const es = "{0} palabras por minuto, rápido";
+    const es = "Palabras por minuto: {0}, rápido";
     return fill(pick(en, ru, es), [a0]);
   },
   insightsQuestions(a0: string): string {

@@ -1775,7 +1775,7 @@ pub mod s {
 
     pub fn summary_rewrite() -> String {
         let en = "Rewrite summary";
-        let ru = "Написать заново";
+        let ru = "Написать ещё раз";
         let es = "Reescribir resumen";
         pick(en, ru, es).to_string()
     }
@@ -2173,9 +2173,9 @@ pub mod s {
     }
 
     pub fn brief_sends(a0: &str, a1: &str) -> String {
-        let en = "Sends your earlier calls with these people ({0}) to {1}.";
-        let ru = "Отправит прошлые звонки с этими людьми ({0}) на {1}.";
-        let es = "Envía tus llamadas anteriores con estas personas ({0}) a {1}.";
+        let en = "Sends the meeting's title, people and agenda and your earlier calls with these people ({0}) to {1}.";
+        let ru = "Отправит название, участников и повестку встречи и прошлые звонки с этими людьми ({0}) на {1}.";
+        let es = "Envía el título, los asistentes y la agenda de la reunión y tus llamadas anteriores con estas personas ({0}) a {1}.";
         fill(pick(en, ru, es), &[a0, a1])
     }
 
@@ -2439,16 +2439,16 @@ pub mod s {
     }
 
     pub fn insights_pace(a0: &str) -> String {
-        let en = "{0} words a minute";
+        let en = "Words a minute: {0}";
         let ru = "Слов в минуту: {0}";
-        let es = "{0} palabras por minuto";
+        let es = "Palabras por minuto: {0}";
         fill(pick(en, ru, es), &[a0])
     }
 
     pub fn insights_pace_fast(a0: &str) -> String {
-        let en = "{0} words a minute, fast";
+        let en = "Words a minute: {0}, fast";
         let ru = "Слов в минуту: {0}, быстро";
-        let es = "{0} palabras por minuto, rápido";
+        let es = "Palabras por minuto: {0}, rápido";
         fill(pick(en, ru, es), &[a0])
     }
 

@@ -2145,7 +2145,7 @@ enum S {
 
     static func summaryRewrite() -> String {
         let en = "Rewrite summary"
-        let ru = "Написать заново"
+        let ru = "Написать ещё раз"
         let es = "Reescribir resumen"
         return pick(en, ru, es)
     }
@@ -2704,16 +2704,16 @@ enum S {
     }
 
     static func insightsPace(_ a0: String) -> String {
-        let en = "{0} words a minute"
+        let en = "Words a minute: {0}"
         let ru = "Слов в минуту: {0}"
-        let es = "{0} palabras por minuto"
+        let es = "Palabras por minuto: {0}"
         return fill(pick(en, ru, es), [a0])
     }
 
     static func insightsPaceFast(_ a0: String) -> String {
-        let en = "{0} words a minute, fast"
+        let en = "Words a minute: {0}, fast"
         let ru = "Слов в минуту: {0}, быстро"
-        let es = "{0} palabras por minuto, rápido"
+        let es = "Palabras por minuto: {0}, rápido"
         return fill(pick(en, ru, es), [a0])
     }
 

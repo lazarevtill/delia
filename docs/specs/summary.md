@@ -6,8 +6,8 @@ Windows implements these rules, replayed against the fixtures and a fake engine 
 
 ## What the user sees
 
-- Settings has a Summaries section: the engine (none, Claude, ChatGPT, LiteLLM, a llama.cpp server, Ollama, LM Studio or another OpenAI-compatible server), its address and model, where its requests go, its key, which is never shown back, and Check, which shows the engine's one-word answer or why there is none.
-- Settings has a Templates section: the built-in General, One-on-one and Standup, then the user's own, each with Edit and Delete; Add template, a name and instructions, which may be a prompt or a list of questions for the engine to answer; and the default template (R19, R20).
+- Settings' Summaries group has the engine (none, Claude, ChatGPT, LiteLLM, a llama.cpp server, Ollama, LM Studio or another OpenAI-compatible server), its address and model, where its requests go, its key, which is never shown back, and Check, which shows the engine's one-word answer or why there is none.
+- Under it, in the same group, Templates: the built-in General, One-on-one and Standup, then the user's own, each with Edit and Delete; Add template, a name and instructions, which may be a prompt or a list of questions for the engine to answer; and the default template (R19, R20).
 - A ready note's Notes tab starts with Summary, above My notes ([Note file](note.md) R23): the summary once there is one, with its action items as a task list, and Copy; under it a template (the built-in ones, then the user's own), Write summary, or Rewrite summary, which replaces it, and the host the title, people, agenda, notes and transcript go to, named before anything is sent. While it writes, Cancel.
 - List actions and Follow-up email write their answers under the summary, each with Copy; the follow-up email also has Open in mail app (R21).
 - Suggest speaker names asks the engine for the names of speakers the transcript still calls Others or Person and a number; each name it gives shows beside that speaker in the transcript as "Ana Ruiz?", and only a click gives it (R23).

@@ -3288,7 +3288,7 @@
     },
     "summary.rewrite": {
       "en": "Rewrite summary",
-      "ru": "Написать заново",
+      "ru": "Написать ещё раз",
       "es": "Reescribir resumen",
       "platforms": [
         "windows",
@@ -3899,9 +3899,9 @@
       ]
     },
     "brief.sends": {
-      "en": "Sends your earlier calls with these people ({0}) to {1}.",
-      "ru": "Отправит прошлые звонки с этими людьми ({0}) на {1}.",
-      "es": "Envía tus llamadas anteriores con estas personas ({0}) a {1}.",
+      "en": "Sends the meeting's title, people and agenda and your earlier calls with these people ({0}) to {1}.",
+      "ru": "Отправит название, участников и повестку встречи и прошлые звонки с этими людьми ({0}) на {1}.",
+      "es": "Envía el título, los asistentes y la agenda de la reunión y tus llamadas anteriores con estas personas ({0}) a {1}.",
       "platforms": [
         "windows"
       ]
@@ -4379,18 +4379,18 @@
       ]
     },
     "insights.pace": {
-      "en": "{0} words a minute",
+      "en": "Words a minute: {0}",
       "ru": "Слов в минуту: {0}",
-      "es": "{0} palabras por minuto",
+      "es": "Palabras por minuto: {0}",
       "platforms": [
         "mac",
         "windows"
       ]
     },
     "insights.pace-fast": {
-      "en": "{0} words a minute, fast",
+      "en": "Words a minute: {0}, fast",
       "ru": "Слов в минуту: {0}, быстро",
-      "es": "{0} palabras por minuto, rápido",
+      "es": "Palabras por minuto: {0}, rápido",
       "platforms": [
         "mac",
         "windows"

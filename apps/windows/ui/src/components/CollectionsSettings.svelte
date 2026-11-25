@@ -6,6 +6,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { S } from "../lib/strings.ts";
+  import { ignoreHeld } from "../lib/shortcuts.ts";
   import { NO_COLLECTIONS, type CollectionsView, type Rule, keptDraft } from "../lib/collections.ts";
   import { TEMPLATES, type TemplatesView, latestRead, templateName } from "../lib/summary.ts";
 
@@ -178,6 +179,7 @@
           <button
             type="button"
             bind:this={confirmDelete}
+            onkeydown={ignoreHeld}
             aria-disabled={busy}
             onclick={() => change({ kind: "delete", id: collection.id })}>{S.settingsCollectionsDelete()}</button
           >
