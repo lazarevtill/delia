@@ -23,9 +23,16 @@ const TASK = /^\[( |x|X)\]\s+(.*)$/s;
 /** R16: the level a heading of `level` in `shown` takes under the page's heading of level `under`: the answer's own
  * levels in order, its highest one level down, so none is skipped, and at most 6. */
 export function headingLevel(shown: readonly Block[], level: number, under: number): number {
-  const levels = [...new Set(shown.flatMap((b) => (b.kind === "heading" ? [b.level] : [])))].sort();
+  let levels = answerLevels.get(shown);
+  if (levels === undefined) {
+    levels = [...new Set(shown.flatMap((b) => (b.kind === "heading" ? [b.level] : [])))].sort((a, b) => a - b);
+    answerLevels.set(shown, levels);
+  }
   return Math.min(6, under + 1 + Math.max(0, levels.indexOf(level as 1 | 2 | 3)));
 }
+
+// The answer's own heading levels, worked out once per answer: an answer has a heading per line at most, and each asks.
+const answerLevels = new WeakMap<readonly Block[], number[]>();
 
 /** R16: the blocks of `text`: headings (deeper ones shown as the third level), lists, task lists and paragraphs. */
 export function blocks(text: string): Block[] {
