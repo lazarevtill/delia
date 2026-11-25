@@ -16,7 +16,7 @@
   | Processor only, 16 threads | 255 s | 199 s | 83 s | 6.8 GB |
   | Processor only, 4 threads | | 287 s | | |
 
-- **Not a setup step:** a step that waits for a click keeps setup incomplete, so launch at login would never register (setup R8, R18), and a done step whose file is removed downloads again at launch (R15). The download is offered where it is needed: in the note's Summary area instead of "choose an engine", and at the top of Settings > Summaries, with its size, on a click, after the speech files, resumed at the next launch (models R5). Remove frees it, and nothing downloads it again.
+- **Automatic, with no decision asked (owner, 2026-11-25: "as auto as nearly possible but without decision for user"):** once setup is complete, Delia downloads the model by itself, after the speech files and only while the connection is not metered, and makes "On this PC" the engine when none was chosen. It is not a setup step: a step keeps setup incomplete until it ends, so a 5 GB download would hold launch at login back (setup R8, R18), and a done step whose file is removed downloads again at launch (R15). Settings > Summaries and the note's Summary area show the download's progress while it runs. On a PC it cannot serve (Windows on ARM, under the memory floor, too little free space) nothing is downloaded and Settings says why in one sentence. Remove frees the space and is remembered, so nothing downloads it again; Download brings it back.
 - **No program is downloaded:** the installer carries the program; only the model is downloaded, through the model download path (models R1-R6).
 
 ## Tasks
@@ -45,12 +45,13 @@
    - **The VC++ runtime:** `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll` ship app-local, as the program imports them and Delia never needed them.
    - **Where:** Tauri resources in a folder of their own, not a sidecar.
    - **Listings:** `libraries.json`, NOTICE (MIT; libomp's Apache-2.0 with LLVM exceptions; the VC++ runtime) and `dependencies.md`.
-5. **The offer, the download and Remove:**
-   - **The offer:** the card in the note's Summary area and at the top of Settings > Summaries. It is not offered on Windows on ARM or below a memory floor in config (16 GB); there, Settings says it in one sentence.
-   - **Disk:** the free space must be at least the bytes still missing plus a reserve from config.
-   - **Remove:** stops the program first, then deletes the file and its `.part`.
+5. **The download, Remove and the default:**
+   - **When:** at launch and when setup completes, if the model is missing, not removed by the user, and the PC can serve it; one download at a time, after the speech sets; paused while the connection is metered (Windows' connection cost) and resumed when it is not (models R5); nothing runs once it is there.
+   - **Where it shows:** Settings > Summaries ("On this PC", with the download's progress and size), and the note's Summary area while no engine can write yet.
+   - **Not on this PC:** Windows on ARM, below a memory floor in config (16 GB), or less free space than the bytes still missing plus a reserve from config: no download, one sentence in Settings.
+   - **Remove:** stops the program first, then deletes the file and its `.part`, and saves that the user removed it; Download clears that.
    - **Words:** they avoid "model", "disk" and "device" (`shared/config/plain-language.json`).
-   - **Privacy:** `privacy.md` gets a row for `127.0.0.1`, and the Hugging Face row names this file.
+   - **Privacy:** `privacy.md` gets a row for `127.0.0.1`, and the Hugging Face row names this file. AGENTS.md's model downloads already allow it (no call content).
 
 ## Owner checks
 
