@@ -54,11 +54,11 @@
 
 <style>
   /* A list beside the note, as Windows' list-and-detail pages have it: it stays at the top of the page while the note
-     scrolls, and its rows scroll on their own. */
+     scrolls, and its rows scroll on their own. Its width follows the page's, so the note keeps most of it. */
   .list {
     position: sticky;
     top: 0;
-    width: 300px;
+    width: clamp(260px, 28%, 320px);
     max-height: calc(100vh - 56px);
     flex-shrink: 0;
     overflow-y: auto;
@@ -117,9 +117,11 @@
   .note .title {
     font-weight: 600;
   }
+  /* A line that wraps never leaves one word alone on its last line. */
   .meta {
     color: var(--delia-muted);
     font-size: 13px;
+    text-wrap: pretty;
   }
   .unreadable {
     color: var(--delia-muted);

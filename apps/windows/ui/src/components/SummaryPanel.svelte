@@ -24,6 +24,7 @@
   import { editsSaved } from "../lib/edits.ts";
   import { type CollectionsView, collectionTemplate } from "../lib/collections.ts";
   import { NAME_MAX_CHARS, SPEAKERS_FOLLOW_UP, type SpeakerLabel, suggestedNames } from "../lib/speakers.ts";
+  import { openSettingsAt } from "../pages/Settings.svelte";
 
   let {
     id,
@@ -195,7 +196,10 @@
       <p class="detail">{S.summaryErrorNewer()}</p>
     {:else}
       {#if host === null}
-        <p class="detail">{S.summaryChooseEngine()}</p>
+        <div class="row">
+          <span class="detail">{S.summaryChooseEngine()}</span>
+          <button type="button" onclick={() => openSettingsAt("settings-summaries")}>{S.summaryOpenSettings()}</button>
+        </div>
       {/if}
       <!-- A run keeps the engine it started with, so its Cancel stays when the engine is changed meanwhile (R14). -->
       {#if host !== null || view.running !== null}
