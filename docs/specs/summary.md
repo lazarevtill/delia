@@ -15,7 +15,7 @@ Windows implements these rules, replayed against the fixtures and a fake engine 
 - Suggest speaker names asks the engine for the names of speakers the transcript still calls Others or Person and a number; each name it gives shows beside that speaker in the transcript as "Ana Ruiz?", and only a click gives it (R23).
 - A task in the summary or an answer can be ticked, and stays ticked in Copy and the export.
 - Export as Markdown adds the summary after My notes.
-- With no engine chosen, the note says to choose one in Settings, and nothing can be sent; a summary and answers written earlier stay shown, each with Copy.
+- With no engine chosen, the note says to choose one in Settings, with Open Settings beside it (`summary.open-settings`), which opens Settings at its Summaries group as a section's button there does, and nothing can be sent; a summary and answers written earlier stay shown, each with Copy.
 
 ## What the user sees on the Mac
 

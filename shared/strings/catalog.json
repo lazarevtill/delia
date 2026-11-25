@@ -3425,6 +3425,14 @@
         "windows"
       ]
     },
+    "summary.open-settings": {
+      "en": "Open Settings",
+      "ru": "Открыть настройки",
+      "es": "Abrir Configuración",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.template": {
       "en": "Template",
       "ru": "Шаблон",

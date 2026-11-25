@@ -8,6 +8,16 @@
   const capture = captureCommands((on) =>
     invokeShell<{ combination: string; registered: boolean }>("shortcut_capture", { on, window: windowNumber }),
   );
+
+  // The group another page opens Settings at: the URL hash is the page (lib/view.ts), so the group waits here until
+  // the page shows.
+  let opening: string | null = null;
+  /** Opens Settings as the sidebar's link does, with `group`'s heading brought to the top and given the focus as a
+   * section's button does; a summary's Open Settings opens Summaries. */
+  export function openSettingsAt(group: string) {
+    opening = group;
+    location.hash = "#settings";
+  }
 </script>
 
 <script lang="ts">
@@ -265,6 +275,13 @@
     heading?.scrollIntoView({ block: "start" });
     heading?.focus({ preventScroll: true });
   }
+  // Opened at a group from another page; what loads above it later keeps it in place (the browser's scroll anchoring).
+  onMount(() => {
+    if (opening !== null) {
+      jump(opening);
+      opening = null;
+    }
+  });
 
   async function openStartupApps() {
     loginError = null;

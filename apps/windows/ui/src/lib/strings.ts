@@ -1562,6 +1562,12 @@ export const S = {
     const es = "Elige un motor en Configuración para escribir resúmenes.";
     return pick(en, ru, es);
   },
+  summaryOpenSettings(): string {
+    const en = "Open Settings";
+    const ru = "Открыть настройки";
+    const es = "Abrir Configuración";
+    return pick(en, ru, es);
+  },
   summaryTemplate(): string {
     const en = "Template";
     const ru = "Шаблон";

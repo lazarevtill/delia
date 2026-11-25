@@ -1850,6 +1850,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_open_settings() -> String {
+        let en = "Open Settings";
+        let ru = "Открыть настройки";
+        let es = "Abrir Configuración";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_template() -> String {
         let en = "Template";
         let ru = "Шаблон";
