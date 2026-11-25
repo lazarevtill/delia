@@ -158,6 +158,28 @@
     color: var(--delia-text);
     text-decoration-style: solid;
   }
+  /* A time that plays or shows its moment: a small button beside the words, so it reads as one; after `link`, which a
+     time also is, so this wins. */
+  button.time {
+    min-height: 0;
+    padding: 0 6px;
+    border: 1px solid var(--stroke-control);
+    border-bottom-color: var(--stroke-control-bottom);
+    border-radius: var(--radius-control);
+    background: var(--fill-control);
+    color: var(--delia-muted);
+    font: 12px/18px var(--font-text);
+    font-variant-numeric: tabular-nums;
+    text-decoration: none;
+  }
+  button.time:hover {
+    background: var(--fill-control-hover);
+    color: var(--delia-text);
+  }
+  button.time:active {
+    background: var(--fill-control-pressed);
+    color: var(--delia-muted);
+  }
 
   /* Text box, password box, date and combo box: TextControlThemePadding 10,5,6,6; the bottom edge is the strong
      stroke, and the focused one a 2 px accent line. */

@@ -262,7 +262,7 @@
         {@const { text, createdMs } = view.followUps[kind]}
         <div class="answer">
           <h4 class="title">{followUpName(kind)}</h4>
-          <Markdown {text} {ontime} ontick={(index, checked) => tickTask(kind, createdMs, index, checked)} />
+          <Markdown {text} {ontime} under={4} ontick={(index, checked) => tickTask(kind, createdMs, index, checked)} />
           <button type="button" onclick={() => copy(kind, text)}>
             {copied === kind ? S.summaryCopied() : S.summaryCopy()}
           </button>

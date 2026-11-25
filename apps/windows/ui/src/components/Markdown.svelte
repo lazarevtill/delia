@@ -1,8 +1,9 @@
 <script lang="ts">
   // An engine's answer from the safe Markdown subset (docs/specs/summary.md R16): blocks and runs shown as elements,
   // never as HTML, so a tag, link or image in the text stays text. With `ontick`, its task boxes can be ticked (R18);
-  // with `ontime`, its transcript times are buttons that show that moment (R22).
-  import { type Block, type Item, type Run, blocks } from "../lib/markdown.ts";
+  // with `ontime`, its transcript times are buttons that show that moment (R22). Its headings go under the page's
+  // heading of level `under`.
+  import { type Block, type Item, type Run, blocks, headingLevel } from "../lib/markdown.ts";
   import { splitTimes } from "../lib/times.ts";
   import { S } from "../lib/strings.ts";
 
@@ -10,7 +11,13 @@
     text,
     ontick,
     ontime,
-  }: { text: string; ontick?: (index: number, checked: boolean) => void; ontime?: (ms: number) => void } = $props();
+    under = 3,
+  }: {
+    text: string;
+    ontick?: (index: number, checked: boolean) => void;
+    ontime?: (ms: number) => void;
+    under?: number;
+  } = $props();
 
   // Each task numbered in the order of the text, as the shell counts them when one is ticked (R18).
   type Numbered = Item & { index: number | null };
@@ -37,7 +44,7 @@
           type="button"
           class="time link"
           onclick={() => ontime(part.ms)}
-          aria-label={S.summaryTimeShow(part.time)}>({part.time})</button
+          aria-label={S.summaryTimeShow(part.time)}>{part.time}</button
         >{:else}{part.text}{/if}{/each}{:else}{text}{/if}
 {/snippet}
 
@@ -49,7 +56,7 @@
 
 {#each shown as block, i (i)}
   {#if block.kind === "heading"}
-    <svelte:element this={`h${block.level + 3}`} class="heading">{@render line(block.runs)}</svelte:element>
+    <svelte:element this={`h${headingLevel(shown, block.level, under)}`} class="heading">{@render line(block.runs)}</svelte:element>
   {:else if block.kind === "paragraph"}
     <p>{@render line(block.runs)}</p>
   {:else}
@@ -84,8 +91,5 @@
   .tasks {
     list-style: none;
     padding-left: 4px;
-  }
-  .time {
-    color: var(--delia-accent);
   }
 </style>

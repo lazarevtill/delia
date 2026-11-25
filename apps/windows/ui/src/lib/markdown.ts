@@ -20,6 +20,13 @@ const BULLET = /^\s*[-*+]\s+(.*)$/s;
 const NUMBERED = /^\s*\d+[.)]\s+(.*)$/s;
 const TASK = /^\[( |x|X)\]\s+(.*)$/s;
 
+/** R16: the level a heading of `level` in `shown` takes under the page's heading of level `under`: the answer's own
+ * levels in order, its highest one level down, so none is skipped, and at most 6. */
+export function headingLevel(shown: readonly Block[], level: number, under: number): number {
+  const levels = [...new Set(shown.flatMap((b) => (b.kind === "heading" ? [b.level] : [])))].sort();
+  return Math.min(6, under + 1 + Math.max(0, levels.indexOf(level as 1 | 2 | 3)));
+}
+
 /** R16: the blocks of `text`: headings (deeper ones shown as the third level), lists, task lists and paragraphs. */
 export function blocks(text: string): Block[] {
   const out: Block[] = [];
