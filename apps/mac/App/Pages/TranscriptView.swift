@@ -394,7 +394,7 @@ private struct LineRow: View, Equatable {
     }
 }
 
-/// A ready note's line menu: Highlight this line or Remove the highlight, Edit text, and Rename speaker when the line has
+/// A ready note's line menu: Highlight this line or Remove highlight, Edit text, and Rename speaker when the line has
 /// one. Elsewhere the row has no menu of its own, so the words keep the text's own.
 private struct LineMenu: ViewModifier {
     let editable: Bool
@@ -402,7 +402,7 @@ private struct LineMenu: ViewModifier {
     let rename: (() -> Void)?
     /// Select for clip or Remove from clip, while the note's recording is loaded (playback R4).
     let clip: (String, () -> Void)?
-    /// Highlight this line or Remove the highlight, once the note's marks are read (marks R2).
+    /// Highlight this line or Remove highlight, once the note's marks are read (marks R2).
     let mark: (String, () -> Void)?
     func body(content: Content) -> some View {
         if editable || clip != nil || mark != nil {

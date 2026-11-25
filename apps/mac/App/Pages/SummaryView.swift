@@ -1,7 +1,7 @@
 // Spec: docs/specs/summary.md
-// Summary under My notes (R1, R14 to R18, R20 to R22): the template, Write summary or Write again, and, before any click, what
+// Summary under My notes (R1, R14 to R18, R20 to R22): the template, Write summary or Rewrite summary, and, before any click, what
 // goes where: nothing for Apple Intelligence, else a service's name, the AI server on this Mac, or another server's host;
-// while the summary has a task ticked, that Write again replaces it. While a run goes on, "Writing…" and Cancel; while it
+// while the summary has a task ticked, that Rewrite summary replaces it. While a run goes on, "Writing…" and Cancel; while it
 // waits for Apple Intelligence, "Waiting for Apple Intelligence…", Cancel and the card of its state. Why the last run wrote
 // nothing is one card with one sentence and at most one button. Then the summary, Write a task list and Write an email after
 // the call, each answer with Copy and its tasks ticked on a click; the email also with Open in Mail. Nothing is written or
@@ -112,7 +112,7 @@ struct SummaryView: View {
                 }
                 Button(S.summaryCancel()) { runtime.summaries.cancel(id) }
             } else {
-                Button(file?.summary == nil ? S.summaryWriteMac() : S.summaryRewrite()) { runtime.summaries.write(id, template: template(file)) }
+                Button(file?.summary == nil ? S.summaryWriteMac() : S.summaryRewriteMac()) { runtime.summaries.write(id, template: template(file)) }
                     .buttonStyle(.borderedProminent)
             }
         }
@@ -126,7 +126,7 @@ struct SummaryView: View {
             }
         }
         .font(.caption).foregroundStyle(.secondary)
-        // Ruling 3: Write again replaces the summary shown, and so its ticks.
+        // Ruling 3: Rewrite summary replaces the summary shown, and so its ticks.
         if run == nil, let summary = file?.summary, runtime.noteSummary.ticked(summary.text) {
             Text(S.summaryRewriteTicksMac()).font(.caption).foregroundStyle(.secondary)
         }
