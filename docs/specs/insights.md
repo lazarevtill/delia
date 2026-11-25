@@ -1,6 +1,6 @@
 # Speaker insights
 
-How much each speaker of a call talked, for how long at a stretch, how fast and how many questions they asked: the rule in `apps/windows/crates/delia-core/src/insights.rs`, the command `notes_insights` in `apps/windows/shell/src/notes.rs`, the panel in `apps/windows/ui/src/components/SpeakerInsights.svelte`, shown by `apps/windows/ui/src/pages/Notes.svelte`, on the Mac the rule in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Insights.swift` and the panel in `apps/mac/App/Pages/SpeakerInsightsView.swift`, shown by `apps/mac/App/Pages/NotePage.swift`, the limits in `shared/config/insights.json` and the fixtures in `shared/fixtures/insights/`.
+How much each speaker of a call talked, for how long at a stretch, how fast and how many questions they asked: the rule in `apps/windows/crates/delia-core/src/insights.rs`, the command `notes_insights` in `apps/windows/shell/src/notes.rs`, the panel in `apps/windows/ui/src/components/SpeakerInsights.svelte`, shown by `apps/windows/ui/src/components/NoteDetail.svelte`, on the Mac the rule in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Insights.swift` and the panel in `apps/mac/App/Pages/SpeakerInsightsView.swift`, shown by `apps/mac/App/Pages/NotePage.swift`, the limits in `shared/config/insights.json` and the fixtures in `shared/fixtures/insights/`.
 
 ## What the user sees
 

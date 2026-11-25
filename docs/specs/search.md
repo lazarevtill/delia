@@ -1,6 +1,6 @@
 # Search
 
-Finding calls by their words and narrowing the Notes list by person and day: the match, the snippets and the filters in `apps/windows/crates/delia-core/src/search.rs`, the Notes page's commands in `apps/windows/shell/src/search.rs`, its search box and filters in `apps/windows/ui/src/pages/Notes.svelte` with their state in `apps/windows/ui/src/lib/search.ts`, the local MCP server's `search_calls` ([Local MCP server](mcp.md) R9), the Mac's match, snippets and filters in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Search.swift`, its search field and day filter in `apps/mac/App/Pages/NotesPage.swift` with their state in `apps/mac/App/NoteSearch.swift`, the timings and limits in `shared/config/notes.json` and the fixtures in `shared/fixtures/search/`.
+Finding calls by their words and narrowing the Notes list by person and day: the match, the snippets and the filters in `apps/windows/crates/delia-core/src/search.rs`, the Notes page's commands in `apps/windows/shell/src/search.rs`, its search box and filters in `apps/windows/ui/src/components/NoteList.svelte` with their state in `apps/windows/ui/src/lib/search.ts`, the local MCP server's `search_calls` ([Local MCP server](mcp.md) R9), the Mac's match, snippets and filters in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Search.swift`, its search field and day filter in `apps/mac/App/Pages/NotesPage.swift` with their state in `apps/mac/App/NoteSearch.swift`, the timings and limits in `shared/config/notes.json` and the fixtures in `shared/fixtures/search/`.
 
 ## What the user sees
 
