@@ -196,6 +196,12 @@ pub(crate) trait Host: Clone + Send + 'static {
     fn notes_state(&self) -> &NotesState;
     fn key(&self, preset: &str) -> std::io::Result<Option<credentials::Saved>>;
     fn changed(&self, id: &str);
+
+    /// R24: whether a recording runs or is starting.
+    fn recording(&self) -> bool {
+        let notes = &self.notes_state().notes;
+        notes.starting() || notes.status().recording.is_some()
+    }
 }
 
 impl Host for AppHandle {
@@ -387,7 +393,7 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), St
                     Err(e) => Err(("keyRead", s::summary_error_key(&e.to_string()))),
                 };
                 let asked = Asked { note, meeting };
-                let ended = finish(&worker, &id, &kind, &engine, &asked, outcome, began);
+                let ended = finish(&worker, &id, &kind, &engine, &asked, outcome, began, auto);
                 // R27: the note's slot is held through its title, so a click meanwhile is refused as running.
                 if auto {
                     let key = key.ok().flatten();
@@ -474,6 +480,7 @@ fn plan_words(error: PlanError) -> (&'static str, String) {
 
 /// R14, R15: saves the answer, but only while the note is still ready with the transcript and notes it was read with;
 /// otherwise, and on a failure, the note keeps what it had and the page learns why. The caller frees the note's slot.
+#[allow(clippy::too_many_arguments)]
 fn finish<H: Host>(
     host: &H,
     id: &str,
@@ -482,6 +489,7 @@ fn finish<H: Host>(
     asked: &Asked,
     outcome: Result<String, (&'static str, String)>,
     began: Instant,
+    auto: bool,
 ) -> Ended {
     let state = host.notes_state();
     let ended = match outcome {
@@ -496,10 +504,11 @@ fn finish<H: Host>(
                     unchanged(&asked.note, Some(now))
                         && meeting_unchanged(state.notes.store(), id, &asked.meeting)
                 },
-                || save(state, id, kind, engine, text.clone()),
+                || save(state, id, kind, engine, text.clone(), auto),
             );
             match saved {
-                Some(Ok(())) => Ended::Saved(text),
+                Some(Ok(true)) => Ended::Saved(text),
+                Some(Ok(false)) => Ended::Cancelled,
                 Some(Err(words)) => Ended::Failed("saveFailed", words),
                 None => Ended::Failed("changed", s::summary_error_changed()),
             }
@@ -547,14 +556,16 @@ fn meeting_unchanged(store: &NoteStore, id: &str, before: &MeetingFile) -> bool 
     now.attendees == before.attendees && now.agenda == before.agenda
 }
 
-/// R10, R15: the summary replaces the note's summary, a follow-up its earlier answer of that kind; the rest stays.
+/// R10, R15: the summary replaces the note's summary, a follow-up its earlier answer of that kind; the rest stays. An
+/// automatic summary (`auto`) saves nothing over a summary there now; whether it was saved.
 fn save(
     state: &NotesState,
     id: &str,
     kind: &Kind,
     engine: &Engine,
     text: String,
-) -> Result<(), String> {
+    auto: bool,
+) -> Result<bool, String> {
     let _file = FILE.lock().unwrap();
     let store = state.notes.store();
     let mut file = match store
@@ -565,6 +576,10 @@ fn save(
         Loaded::None => SummaryFile::default(),
         Loaded::Newer => return Err(s::summary_error_newer()),
     };
+    // R24: an automatic summary never replaces one, as one the user wrote while it waited.
+    if auto && file.summary.is_some() {
+        return Ok(false);
+    }
     let created_ms = delia_store::now_ms();
     match kind {
         Kind::Summary(template) => {
@@ -590,6 +605,7 @@ fn save(
     }
     store
         .save_summary(id, &file)
+        .map(|()| true)
         .map_err(|e| s::notes_error_save_failed(&e.to_string()))
 }
 
@@ -1008,6 +1024,60 @@ mod tests {
             !RUNS.lock().unwrap().contains_key(&ids[0]),
             "the slot is free"
         );
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24
+    #[test]
+    fn an_automatic_summary_never_replaces_one_saved_meanwhile() {
+        use super::Host;
+        use crate::summary_auto::testing::{app, serial};
+        use delia_store::summary_file::{Loaded, Summary, SummaryFile};
+        let _serial = serial();
+        let (host, ids, root) = app(
+            "saved-meanwhile",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        let state = host.notes_state();
+        let engine = engine(&state.settings.lock().unwrap(), "custom").unwrap();
+        let general = Kind::Summary("general".into());
+        // A summary the user wrote while the automatic run waited for its answer.
+        let mine = SummaryFile {
+            summary: Some(Summary {
+                text: "Mine.".into(),
+                template: "standup".into(),
+                preset: "custom".into(),
+                model: "local".into(),
+                created_ms: 1,
+            }),
+            ..SummaryFile::default()
+        };
+        state.notes.store().save_summary(&ids[0], &mine).unwrap();
+        assert_eq!(
+            super::save(state, &ids[0], &general, &engine, "Automatic.".into(), true),
+            Ok(false)
+        );
+        let text =
+            |state: &crate::notes::NotesState| match state.notes.store().load_summary(&ids[0]) {
+                Ok(Loaded::File(file)) => file.summary.map(|s| s.text),
+                _ => None,
+            };
+        assert_eq!(text(state).as_deref(), Some("Mine."));
+        // A click's run replaces it, as R14 says.
+        assert_eq!(
+            super::save(
+                state,
+                &ids[0],
+                &general,
+                &engine,
+                "Rewritten.".into(),
+                false
+            ),
+            Ok(true)
+        );
+        assert_eq!(text(state).as_deref(), Some("Rewritten."));
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }

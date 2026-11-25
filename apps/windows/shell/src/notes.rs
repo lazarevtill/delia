@@ -57,11 +57,9 @@ pub fn open(
             crate::island::recorder(&handle, &status);
             crate::detection::recorder(&status);
             // Summary R24: the notes saved ready during a recording wait until it stops.
-            let stopped = status.recording.is_none();
+            let recording = status.recording.is_some();
             crate::tray::recorder(&handle, status);
-            if stopped {
-                crate::summary_auto::recording_stopped(&handle);
-            }
+            crate::summary_auto::recorder_changed(&handle, recording);
         }
         NotesEvent::Ready(id) => {
             crate::toast::ready(&handle, &id);
@@ -482,7 +480,11 @@ fn started(
     taken: Option<Event>,
 ) -> Result<String, String> {
     let notes = Arc::clone(&app.state::<NotesState>().notes);
-    let id = notes.start(title, stamp, into).map_err(start_error)?;
+    // Summary R24: a start that fails reports no recorder, so the notes that waited for it are let run here.
+    let id = notes
+        .start(title, stamp, into)
+        .map_err(start_error)
+        .inspect_err(|_| crate::summary_auto::recorder_changed(app, false))?;
     if let Some(event) = taken {
         crate::people::take_event(&notes, &id, &event);
         // A note page open on the draft shows the people the event brought before it takes another change.
