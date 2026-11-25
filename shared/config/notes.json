@@ -1,1 +1,1 @@
-{"myNotesSaveMs": 1000, "closeSaveWaitMs": 2000, "search": {"delayMs": 250, "snippetChars": 160, "queryMaxChars": 200, "cacheBytes": 67108864}}
+{"myNotesSaveMs": 1000, "closeSaveWaitMs": 2000, "search": {"delayMs": 250, "snippetChars": 160, "queryMaxChars": 200, "cacheBytes": 67108864}, "home": {"recentNotes": 5}}

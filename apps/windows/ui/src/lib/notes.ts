@@ -1,8 +1,59 @@
-// What the Notes page shows of a note and the recorder (docs/specs/recording.md, docs/specs/note.md), and the
+// What the Notes page and Home show of a note and the recorder (docs/specs/recording.md, docs/specs/note.md), and the
 // shapes the shell's commands and events send.
-import type { NoteFile, StatusView } from "./note-file.ts";
+import notesConfig from "../../../../../shared/config/notes.json" with { type: "json" };
+import type { NoteFile, NoteListItem, StatusView } from "./note-file.ts";
 import type { Action, StepView } from "./setup.ts";
 import { S } from "./strings.ts";
+
+/**
+ * Note R21: the locale dates and times are written in: the system's regional format (`system`, the WebView's own
+ * language) when it is in the UI language `ui`, as `en-GB` is in English, else the UI language's own.
+ */
+export function dateLocale(ui: string, system: string): string {
+  return system.split("-")[0].toLowerCase() === ui.toLowerCase() ? system : ui;
+}
+
+/** Note R21: the locale of every date and time the window writes. */
+export function windowDateLocale(): string {
+  return dateLocale(S.appLanguage(), globalThis.navigator?.language ?? "");
+}
+
+// Note R21: one formatter per language and with or without the year, made once: the list draws every row again on
+// each notes-changed.
+const startFormats = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * Note R21: a note's local start, `YYYY-MM-DD HH:MM` as the shell writes it, in the UI language: the month's short
+ * name, the day, the hour and the minute, and the year only when it is not `now`'s. Read as written, never moved by
+ * a time zone; a start not of that form, or with no such day or time, shows as it is.
+ */
+export function startText(startLocal: string, now: Date, lang: string = windowDateLocale()): string {
+  const parts = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(startLocal);
+  if (parts === null) {
+    return startLocal;
+  }
+  const [year, month, day, hour, minute] = parts.slice(1).map(Number);
+  const at = new Date(Date.UTC(year, month - 1, day, hour, minute));
+  const real = at.getUTCFullYear() === year && at.getUTCMonth() === month - 1 && at.getUTCDate() === day;
+  if (!real || hour > 23 || minute > 59) {
+    return startLocal;
+  }
+  const withYear = year !== now.getFullYear();
+  const key = `${lang} ${withYear}`;
+  let format = startFormats.get(key);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat(lang, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: "UTC",
+      ...(withYear ? { year: "numeric" } : {}),
+    });
+    startFormats.set(key, format);
+  }
+  return format.format(at);
+}
 
 /** 75 → "1:15", 3725 → "1:02:05". */
 export function clock(ms: number): string {
@@ -159,6 +210,36 @@ export function waitingView(step: StepView | undefined): { label: string; action
     default:
       return { label: S.notesWaitingModel(), action: null };
   }
+}
+
+/** R30: what a note waiting for its engine shows, from that engine's setup step; null when it does not wait. */
+export function waiting(
+  note: NoteListItem | undefined,
+  steps: readonly StepView[],
+): { step: string; label: string; action: Action | null } | null {
+  if (note?.status !== "processing" || note.waitingFor === null) {
+    return null;
+  }
+  const step = note.waitingFor;
+  return { step, ...waitingView(steps.find((s) => s.id === step)) };
+}
+
+/** Note R21, R22: a row's line under its title in the list and Home's Recent notes: its start, its length and its
+ * status, or what it waits for (R30); a draft has no length. */
+export function rowMeta(note: NoteListItem, steps: readonly StepView[], now: Date): string {
+  const start = startText(note.startLocal, now);
+  return note.status === "draft"
+    ? S.notesMetaDraft(start, statusLabel(note.status))
+    : S.notesMetaStatus(
+        start,
+        String(minutes(note.startMs, note.endMs)),
+        waiting(note, steps)?.label ?? statusLabel(note.status),
+      );
+}
+
+/** Note R22: Home's Recent notes, the list's first `home.recentNotes`, as the list orders them (R7). */
+export function recent<T>(notes: readonly T[]): T[] {
+  return notes.slice(0, notesConfig.home.recentNotes);
 }
 
 /** Recording R36: the Pause of a recording, the Resume of a paused one, or null when nothing records. */

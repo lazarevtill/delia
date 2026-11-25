@@ -1542,6 +1542,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn home_recent() -> String {
+        let en = "Recent notes";
+        let ru = "Недавние заметки";
+        let es = "Notas recientes";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_heading() -> String {
         let en = "Summary";
         let ru = "Резюме";
@@ -2459,6 +2466,20 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn notes_filters() -> String {
+        let en = "Filters";
+        let ru = "Фильтры";
+        let es = "Filtros";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_filters_set(a0: &str) -> String {
+        let en = "Filters ({0})";
+        let ru = "Фильтры ({0})";
+        let es = "Filtros ({0})";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn summary_open_mail() -> String {
         let en = "Open in mail app";
         let ru = "Открыть в почте";
@@ -2778,6 +2799,13 @@ pub mod s {
         let en = "Import audio or video…";
         let ru = "Импортировать аудио или видео…";
         let es = "Importar audio o video…";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_empty_drop() -> String {
+        let en = "Record a call, or drop an audio or video file on this window.";
+        let ru = "Запишите звонок или перетащите аудио- или видеофайл в это окно.";
+        let es = "Graba una llamada o suelta un archivo de audio o vídeo en esta ventana.";
         pick(en, ru, es).to_string()
     }
 

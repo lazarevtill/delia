@@ -7,6 +7,7 @@
   import { listen } from "@tauri-apps/api/event";
   import config from "../../../../../shared/config/ask.json" with { type: "json" };
   import { S } from "../lib/strings.ts";
+  import { startText } from "../lib/notes.ts";
   import { type EnginesView, hostOf, latestRead } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
   import { myNotes } from "./MyNotes.svelte";
@@ -190,7 +191,7 @@
     <div class="answer">
       <Markdown text={answer.text} {ontime} />
       {#if !only}
-        <p class="detail">{S.askFrom(answer.calls.map((c) => `${c.title} (${c.start})`).join(", "))}</p>
+        <p class="detail">{S.askFrom(answer.calls.map((c) => `${c.title} (${startText(c.start, new Date())})`).join(", "))}</p>
       {/if}
       <button type="button" onclick={copy}>{copied ? S.askCopied() : S.askCopy()}</button>
     </div>

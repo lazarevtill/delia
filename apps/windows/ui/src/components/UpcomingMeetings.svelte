@@ -11,6 +11,7 @@
   import { type CalendarView, nextChange, nextMidnight, todaysMeetings } from "../lib/calendar.ts";
   import type { StatusView } from "../lib/note-file.ts";
   import { S } from "../lib/strings.ts";
+  import { startText, windowDateLocale } from "../lib/notes.ts";
   import { type EnginesView, hostOf, latestRead } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
 
@@ -27,7 +28,8 @@
   let now = $state(Date.now());
   const meetings = $derived(view?.connected ? todaysMeetings(view.events, now, nextMidnight(now)) : []);
   const recording = $derived(status.recording !== null);
-  const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+  // Note R21: in the locale of the window's other dates.
+  const time = new Intl.DateTimeFormat(windowDateLocale(), { hour: "2-digit", minute: "2-digit" });
 
   // A change's read and the first read can overlap; only the latest one is shown.
   const read = latestRead(() => invoke<CalendarView>("calendar_get"));
@@ -279,7 +281,7 @@
               {#if answer !== null}
                 <div class="answer">
                   <Markdown text={answer.text} />
-                  <p class="detail">{S.askFrom(answer.calls.map((c) => `${c.title} (${c.start})`).join(", "))}</p>
+                  <p class="detail">{S.askFrom(answer.calls.map((c) => `${c.title} (${startText(c.start, new Date())})`).join(", "))}</p>
                   <button type="button" onclick={copy}>{copied ? S.askCopied() : S.askCopy()}</button>
                 </div>
               {/if}

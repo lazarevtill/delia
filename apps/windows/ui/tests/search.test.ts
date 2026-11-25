@@ -1,7 +1,7 @@
 // The Notes page's search and filters (docs/specs/search.md R2).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY, SEARCH, active, reconcilePerson, shown, tooLong } from "../src/lib/search.ts";
+import { EMPTY, SEARCH, active, filtersSet, reconcilePerson, shown, tooLong } from "../src/lib/search.ts";
 
 // spec: search R2
 test("the list is narrowed while a word, a person or a day is set", () => {
@@ -43,4 +43,15 @@ test("the person picked follows the list's spelling of them, and goes when they 
   assert.equal(reconcilePerson("Пётр", ["Петр"]), "Петр");
   assert.equal(reconcilePerson("Ana", ["Bob"]), "");
   assert.equal(reconcilePerson("", ["Bob"]), "");
+});
+
+// spec: search R3
+test("Filters counts the person, the collection and each day set, never the words in the box", () => {
+  assert.equal(filtersSet(EMPTY, ""), 0);
+  assert.equal(filtersSet({ ...EMPTY, query: "budget" }, ""), 0, "the search box is not a filter");
+  assert.equal(filtersSet({ ...EMPTY, person: "Anna Petrova" }, ""), 1);
+  assert.equal(filtersSet({ ...EMPTY, from: "2025-11-01" }, ""), 1);
+  assert.equal(filtersSet({ ...EMPTY, from: "2025-11-01", to: "2025-11-30" }, ""), 2);
+  assert.equal(filtersSet(EMPTY, "c1"), 1, "a collection is a filter");
+  assert.equal(filtersSet({ query: "budget", person: "Anna Petrova", from: "2025-11-01", to: "2025-11-30" }, "c1"), 4);
 });

@@ -1,12 +1,14 @@
 <script lang="ts">
   // Import audio or video… (docs/specs/import.md R1, R5): the Open dialog, a file dropped on the window, the file under
-  // way and why one failed; each new note opens when it is made.
+  // way and why one failed; each new note opens when it is made. In the Notes toolbar's row: the button, which says a
+  // file can be dropped too as its description, and what it says under the row.
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { S } from "../lib/strings.ts";
   import { NO_IMPORT, importStatus, newerView, type ImportView } from "../lib/import.ts";
 
+  const hint = $props.id();
   let view = $state<ImportView>(NO_IMPORT);
   let choosing = $state(false);
   let error = $state<string | null>(null);
@@ -54,26 +56,22 @@
   });
 </script>
 
-<div class="import">
-  <button type="button" onclick={choose} aria-disabled={choosing}>{S.notesImport()}</button>
-  <span class="detail">{S.notesImportHint()}</span>
-  {#if status}
-    <p class="detail" role="status">{status}</p>
-  {/if}
-  {#if error ?? view.error}
-    <p class="error" role="alert">{error ?? view.error}</p>
-  {/if}
-</div>
+<button type="button" onclick={choose} aria-disabled={choosing} aria-describedby={hint} title={S.notesImportHint()}>
+  {S.notesImport()}
+</button>
+<span id={hint} hidden>{S.notesImportHint()}</span>
+{#if status}
+  <p class="detail below" role="status">{status}</p>
+{/if}
+{#if error ?? view.error}
+  <p class="error below" role="alert">{error ?? view.error}</p>
+{/if}
 
 <style>
-  .import {
-    margin: 8px 0 12px;
-  }
-  .detail {
-    color: var(--delia-muted);
-    margin: 4px 8px;
-  }
-  .error {
-    margin: 4px 0;
+  /* A line of its own under the row's controls. */
+  .below {
+    order: 1;
+    flex-basis: 100%;
+    margin: 0;
   }
 </style>

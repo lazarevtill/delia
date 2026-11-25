@@ -2750,6 +2750,7 @@
       "ru": "Недавние заметки",
       "es": "Notas recientes",
       "platforms": [
+        "windows",
         "mac"
       ]
     },
@@ -4435,6 +4436,22 @@
         "mac"
       ]
     },
+    "notes.filters": {
+      "en": "Filters",
+      "ru": "Фильтры",
+      "es": "Filtros",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.filters-set": {
+      "en": "Filters ({0})",
+      "ru": "Фильтры ({0})",
+      "es": "Filtros ({0})",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.search.filter-mac": {
       "en": "Filter by person or day",
       "ru": "Отбор по участнику или дню",
@@ -5025,6 +5042,14 @@
       "platforms": [
         "windows",
         "mac"
+      ]
+    },
+    "notes.empty-drop": {
+      "en": "Record a call, or drop an audio or video file on this window.",
+      "ru": "Запишите звонок или перетащите аудио- или видеофайл в это окно.",
+      "es": "Graba una llamada o suelta un archivo de audio o vídeo en esta ventana.",
+      "platforms": [
+        "windows"
       ]
     },
     "notes.import-hint": {

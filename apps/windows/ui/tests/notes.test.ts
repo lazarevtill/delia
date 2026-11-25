@@ -18,17 +18,23 @@ import {
   noteWarnings,
   pauseAction,
   progressLabel,
+  recent,
+  rowMeta,
   speakerName,
+  startText,
+  dateLocale,
   statusLabel,
   recordInto,
   startsInMyNotes,
+  waiting,
   waitingView,
   warningLabel,
 } from "../src/lib/notes.ts";
-import type { NoteFile, NotesChanged, ProgressView, StatusView } from "../src/lib/note-file.ts";
+import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "../src/lib/note-file.ts";
 import type { StepState, StepView } from "../src/lib/setup.ts";
 import { S } from "../src/lib/strings.ts";
 import events from "./fixtures/events.json" with { type: "json" };
+import notesConfig from "../../../../shared/config/notes.json" with { type: "json" };
 
 function fixture(): NoteFile {
   const path = new URL("../../../../shared/fixtures/note/valid/ready-call.json", import.meta.url);
@@ -206,4 +212,77 @@ test("a note goes to the Recycle Bin unless it records or is transcribed, and th
   assert.equal(afterTrash([{ id: "1" }], "1", "1"), null, "the only one");
   assert.equal(afterTrash(list, "9", "9"), null, "not in the list");
   assert.equal(afterTrash(list, "3", "1"), null, "another note picked meanwhile stays");
+});
+
+// ICU puts a narrow no-break space before AM in some versions and a space in others.
+const plain = (text: string) => text.replace(/\s/g, " ");
+
+// spec: note R21
+// spec: note R21
+test("dates and times take the system's regional format when it is in the UI language, else the UI language's", () => {
+  assert.equal(dateLocale("en", "en-GB"), "en-GB");
+  assert.equal(dateLocale("ru", "ru-RU"), "ru-RU");
+  assert.equal(dateLocale("en", "ru-RU"), "en");
+  assert.equal(dateLocale("es", "ES-mx"), "ES-mx");
+  assert.equal(dateLocale("en", ""), "en");
+});
+
+test("a note's start shows in the UI language, the year only when it is not the current year", () => {
+  const thisYear = new Date(2025, 5, 15);
+  const nextYear = new Date(2026, 0, 1);
+  assert.equal(plain(startText("2025-11-02 09:05", thisYear, "en")), "Nov 2, 9:05 AM");
+  assert.equal(plain(startText("2025-11-02 21:05", thisYear, "ru")), "2 нояб., 21:05");
+  assert.equal(plain(startText("2025-11-02 09:05", thisYear, "es")), "2 nov, 9:05");
+  assert.equal(plain(startText("2025-11-02 09:05", nextYear, "en")), "Nov 2, 2025, 9:05 AM");
+  assert.equal(plain(startText("2025-11-02 09:05", nextYear, "ru")), "2 нояб. 2025 г., 9:05");
+  assert.equal(plain(startText("2025-11-02 09:05", nextYear, "es")), "2 nov 2025, 9:05");
+  // The local start is shown as written, never moved by the page's time zone: the last minute of the year stays there.
+  assert.equal(plain(startText("2025-12-31 23:59", thisYear, "en")), "Dec 31, 11:59 PM");
+  // A start the shell did not write as YYYY-MM-DD HH:MM, or no real day or time, shows as it is.
+  for (const odd of ["0050-11-02 09:05", "2025-13-01 10:00", "2025-02-30 10:00", "2025-11-02 24:00", "2025-11-02T09:05", "", "soon"]) {
+    assert.equal(startText(odd, thisYear, "en"), odd);
+  }
+});
+
+const listItem = (id: string, status: NoteListItem["status"], waitingFor: string | null = null): NoteListItem => ({
+  id,
+  title: `Call ${id}`,
+  startMs: 1_762_070_400_000,
+  endMs: status === "draft" ? null : 1_762_070_400_000 + 63 * 60_000,
+  startLocal: "2025-11-02 09:05",
+  status,
+  waitingFor,
+});
+
+// spec: note R21 R22, recording R30
+test("a row's line says the start, the length and the status as the list says them, a draft with no length", () => {
+  const now = new Date(2025, 5, 15);
+  const start = startText("2025-11-02 09:05", now);
+  const step = (state: StepView["state"]): StepView => ({ id: "model-parakeet", state, reason: null, needsUser: false, progress: null });
+  assert.equal(rowMeta(listItem("1", "ready"), [], now), S.notesMetaStatus(start, "63", S.notesStatusReady()));
+  assert.equal(rowMeta(listItem("2", "draft"), [], now), S.notesMetaDraft(start, S.notesStatusDraft()));
+  assert.equal(rowMeta(listItem("3", "failed"), [], now), S.notesMetaStatus(start, "63", S.notesStatusFailed()));
+  // A note waiting for its engine says what it waits for, from that engine's step.
+  const waits = listItem("4", "processing", "model-parakeet");
+  assert.equal(rowMeta(waits, [step("running")], now), S.notesMetaStatus(start, "63", S.notesWaitingModel()));
+  assert.equal(rowMeta(waits, [step("failed")], now), S.notesMetaStatus(start, "63", S.notesWaitingPending()));
+  assert.deepEqual(waiting(waits, [step("skipped")]), { step: "model-parakeet", label: S.notesWaitingPending(), action: "runAgain" });
+  assert.equal(waiting(listItem("5", "processing"), [step("failed")]), null, "a note transcribed now waits for nothing");
+  assert.equal(waiting(listItem("6", "ready", "model-parakeet"), [step("failed")]), null, "only a processing note waits");
+  assert.equal(waiting(undefined, []), null);
+});
+
+// spec: note R22
+test("Home's Recent notes are the list's first notes, as many as shared/config/notes.json says", () => {
+  const count = notesConfig.home.recentNotes;
+  assert.ok(Number.isInteger(count) && count > 0);
+  const many = Array.from({ length: count + 3 }, (_, i) => listItem(String(100 - i), "ready"));
+  assert.deepEqual(
+    recent(many).map((n) => n.id),
+    many.slice(0, count).map((n) => n.id),
+    "the newest first, in the list's order",
+  );
+  const few = many.slice(0, count - 1);
+  assert.deepEqual(recent(few), few, "fewer notes: all of them");
+  assert.deepEqual(recent([]), [], "no notes: none, and no section");
 });

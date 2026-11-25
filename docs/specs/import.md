@@ -4,7 +4,7 @@ A sound or video file made into a note, decoded and transcribed as a recording i
 
 ## What the user sees
 
-- On Windows, the Notes page has Import audio or video… under Record, and says a file can be dropped on the window too. Each file becomes a note named after it, at the time the file was made, which opens when it is made and is then transcribed as a recording is; the page says which file is being imported and how many wait, or why one could not be.
+- On Windows, the Notes page has Import audio or video… in its toolbar row, after Record. Its description, which a screen reader reads with it and the pointer shows over it, says a file can be dropped on the window too (`notes.import-hint`), and so does the list while there is no note (`notes.empty-drop`). Each file becomes a note named after it, at the time the file was made, which opens when it is made and is then transcribed as a recording is; the page says which file is being imported and how many wait, or why one could not be.
 - On the Mac, Notes' toolbar has Import Audio or Video…, whose help says a file can be dropped on the window too, and the File menu has it after New note. A file can also be dropped on the window or on Delia's Dock icon, or opened with Delia from Finder: Delia lists itself as another app that opens sound and video, never their default one. Each file becomes a note as on Windows, and the top of Notes' list says which file is being imported, with a small progress circle, and how many wait, or why the last one could not be.
 
 ## Rules

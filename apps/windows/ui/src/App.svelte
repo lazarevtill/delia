@@ -4,7 +4,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen, TauriEvent } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { COMPLETE_AT_LAUNCH, newest } from "./lib/setup.ts";
   import type { Action, SetupChanged, StepView } from "./lib/setup.ts";
   import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "./lib/note-file.ts";
@@ -92,6 +92,15 @@
     void openDetail(id);
   }
 
+  // A note opened from elsewhere, as a click in the list and the sidebar: Open last note in the tray (recording R37)
+  // and Home's Recent notes (note R22).
+  function openNote(id: string) {
+    selectNote(id);
+    location.hash = "#notes";
+    // From Home scrolled down to Recent notes: Notes opens at its top, the note's heading in view.
+    void tick().then(() => document.querySelector("main")?.scrollTo({ top: 0 }));
+  }
+
   onMount(() => {
     const onHistory = () => {
       const url = new URL(location.href);
@@ -138,11 +147,7 @@
           location.hash = "#notes";
         }
       }),
-      // Open last note in the tray (recording R37): the note and Notes, as a click in the list and the sidebar.
-      listen<NotesChanged>("open-note", (event) => {
-        selectNote(event.payload.id);
-        location.hash = "#notes";
-      }),
+      listen<NotesChanged>("open-note", (event) => openNote(event.payload.id)),
     ];
     void Promise.all(unlistens).then(() => {
       void invoke<StepView[]>("setup_view").then((view) => {
@@ -203,7 +208,7 @@
 
 <main>
   {#if page === "home"}
-    <Home {steps} {status} {micDenied} />
+    <Home {steps} {status} {micDenied} {list} onopen={openNote} />
   {:else if page === "notes"}
     <Notes {status} {list} bind:detail {audioKept} {progress} {steps} {micDenied} {onAction} onSelect={selectNote} />
   {:else if page === "settings"}
