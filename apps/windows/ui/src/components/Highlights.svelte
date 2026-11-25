@@ -47,7 +47,7 @@
             type="button"
             class="time link"
             onclick={() => onshow(line)}
-            aria-label={S.notesHighlightShow(clock(line.startMs))}>({clock(line.startMs)})</button
+            aria-label={S.notesHighlightShow(clock(line.startMs))}>{clock(line.startMs)}</button
           >
           <span class="speaker">{speakerName(line.speaker)}</span>
           <span>{line.text}</span>
@@ -99,9 +99,6 @@
   .speaker {
     font-weight: 600;
     margin: 0 4px;
-  }
-  .time {
-    color: var(--delia-accent);
   }
   /* The comment and its buttons, which go under it when the column is too narrow for all three. */
   .row {

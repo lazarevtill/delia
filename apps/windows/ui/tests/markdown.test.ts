@@ -1,7 +1,7 @@
 // The safe Markdown subset of summaries (docs/specs/summary.md R16).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blocks, runs } from "../src/lib/markdown.ts";
+import { blocks, headingLevel, runs } from "../src/lib/markdown.ts";
 
 const plain = (text: string) => ({ text, strong: false, em: false, code: false });
 
@@ -69,4 +69,21 @@ test("inline marks: strong, emphasis and code; snake_case words stay whole", () 
     plain(" snake_case_name"),
   ]);
   assert.deepEqual(runs("2 * 3 * 4"), [plain("2 * 3 * 4")]);
+});
+
+// spec: summary R16
+test("an answer's headings go one level under the page's heading, its highest first, none skipped, at most h6", () => {
+  const shown = blocks(["## Summary", "text", "### Key points", "- a", "## Decisions"].join("\n"));
+  const levels = (under: number) =>
+    shown.flatMap((b) => (b.kind === "heading" ? [headingLevel(shown, b.level, under)] : []));
+  assert.deepEqual(levels(3), [4, 5, 4]);
+  assert.deepEqual(levels(2), [3, 4, 3]);
+  // A level the answer skips is not skipped on the page.
+  const gap = blocks("# Title\n### Deep");
+  assert.deepEqual(
+    gap.map((b) => (b.kind === "heading" ? headingLevel(gap, b.level, 4) : 0)),
+    [5, 6],
+  );
+  // Never past h6.
+  assert.equal(headingLevel(gap, 3, 5), 6);
 });

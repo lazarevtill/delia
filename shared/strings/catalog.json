@@ -616,9 +616,9 @@
       "es": "Ir al momento actual"
     },
     "notes.unreadable": {
-      "en": "{0} notes could not be opened. Their files were left untouched.",
+      "en": "Notes that could not be opened: {0}. Their files were left untouched.",
       "ru": "Не удалось открыть заметок: {0}. Их файлы не тронуты.",
-      "es": "No se pudieron abrir {0} notas. Sus archivos quedaron intactos.",
+      "es": "Notas que no se pudieron abrir: {0}. Sus archivos quedaron intactos.",
       "platforms": [
         "windows"
       ]
@@ -1753,18 +1753,18 @@
       ]
     },
     "ask.sends": {
-      "en": "Sends your question to {1} with the notes on the newest calls: {0}.",
-      "ru": "Отправит ваш вопрос на {1} вместе с записями о последних звонках: {0}.",
-      "es": "Envía tu pregunta a {1} junto con las notas de las llamadas más recientes: {0}.",
+      "en": "Sends your question and the notes on your newest calls ({0}) to {1}.",
+      "ru": "Отправит ваш вопрос и записи о последних звонках ({0}) на {1}.",
+      "es": "Envía tu pregunta y las notas de tus llamadas más recientes ({0}) a {1}.",
       "platforms": [
         "windows",
         "mac"
       ]
     },
     "ask.left": {
-      "en": "Older calls that do not fit stay out: {0}.",
-      "ru": "Не поместятся и не отправятся более старые звонки: {0}.",
-      "es": "Las llamadas más antiguas que no caben quedan fuera: {0}.",
+      "en": "Older calls that do not fit stay out ({0}).",
+      "ru": "Более старые звонки не поместятся и не отправятся ({0}).",
+      "es": "Las llamadas más antiguas que no caben quedan fuera ({0}).",
       "platforms": [
         "windows"
       ]
@@ -2574,7 +2574,8 @@
       "ru": "Запись",
       "es": "Grabación",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "settings.call-sound": {
@@ -2871,7 +2872,40 @@
       "ru": "Основные",
       "es": "General",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
+      ]
+    },
+    "settings.sections": {
+      "en": "Sections",
+      "ru": "Разделы",
+      "es": "Secciones",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.words": {
+      "en": "Words and collections",
+      "ru": "Слова и коллекции",
+      "es": "Palabras y colecciones",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.sharing": {
+      "en": "Sharing",
+      "ru": "Обмен данными",
+      "es": "Compartir",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.storage": {
+      "en": "Storage",
+      "ru": "Хранение",
+      "es": "Almacenamiento",
+      "platforms": [
+        "windows"
       ]
     },
     "settings.troubleshooting": {
@@ -3253,18 +3287,18 @@
       ]
     },
     "summary.rewrite": {
-      "en": "Write again",
-      "ru": "Написать заново",
-      "es": "Escribir de nuevo",
+      "en": "Rewrite summary",
+      "ru": "Написать ещё раз",
+      "es": "Reescribir resumen",
       "platforms": [
         "windows",
         "mac"
       ]
     },
     "summary.rewrite-ticks-mac": {
-      "en": "Writing again replaces this summary and its ticks.",
-      "ru": "Если написать заново, эти итоги и отметки заменятся.",
-      "es": "Escribir de nuevo reemplaza este resumen y sus marcas.",
+      "en": "Rewriting replaces this summary and its ticks.",
+      "ru": "Если написать итоги заново, эти итоги и отметки заменятся.",
+      "es": "Reescribirlo reemplaza este resumen y sus marcas.",
       "platforms": [
         "mac"
       ]
@@ -3865,9 +3899,9 @@
       ]
     },
     "brief.sends": {
-      "en": "Sends {0} earlier calls with these people to {1}.",
-      "ru": "Отправит {0} прошлых звонков с этими людьми на {1}.",
-      "es": "Envía {0} llamadas anteriores con estas personas a {1}.",
+      "en": "Sends the meeting's title, people and agenda and your earlier calls with these people ({0}) to {1}.",
+      "ru": "Отправит название, участников и повестку встречи и прошлые звонки с этими людьми ({0}) на {1}.",
+      "es": "Envía el título, los asistentes y la agenda de la reunión y tus llamadas anteriores con estas personas ({0}) a {1}.",
       "platforms": [
         "windows"
       ]
@@ -4345,18 +4379,18 @@
       ]
     },
     "insights.pace": {
-      "en": "{0} words a minute",
-      "ru": "{0} слов в минуту",
-      "es": "{0} palabras por minuto",
+      "en": "Words a minute: {0}",
+      "ru": "Слов в минуту: {0}",
+      "es": "Palabras por minuto: {0}",
       "platforms": [
         "mac",
         "windows"
       ]
     },
     "insights.pace-fast": {
-      "en": "{0} words a minute, fast",
-      "ru": "{0} слов в минуту, быстро",
-      "es": "{0} palabras por minuto, rápido",
+      "en": "Words a minute: {0}, fast",
+      "ru": "Слов в минуту: {0}, быстро",
+      "es": "Palabras por minuto: {0}, rápido",
       "platforms": [
         "mac",
         "windows"
@@ -4944,9 +4978,9 @@
       ]
     },
     "playback.play-speaker": {
-      "en": "Play {0}'s lines",
+      "en": "Play lines: {0}",
       "ru": "Прослушать реплики: {0}",
-      "es": "Reproducir lo que dijo {0}",
+      "es": "Reproducir intervenciones: {0}",
       "platforms": [
         "mac",
         "windows"
@@ -5362,6 +5396,14 @@
         "mac"
       ]
     },
+    "settings.collections-delete-ask": {
+      "en": "Delete “{0}”? Its notes stay, in no collection.",
+      "ru": "Удалить коллекцию «{0}»? Её заметки останутся, без коллекции.",
+      "es": "¿Eliminar “{0}”? Sus notas se quedan, sin colección.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "settings.collections-template": {
       "en": "Summary template",
       "ru": "Шаблон резюме",
@@ -5488,7 +5530,7 @@
     },
     "ask.call-sends": {
       "en": "Sends your question to {0} with this call's notes, summary and transcript.",
-      "ru": "Отправляет ваш вопрос в {0} вместе с заметками, сводкой и расшифровкой этого звонка.",
+      "ru": "Отправит ваш вопрос на {0} вместе с заметками, резюме и расшифровкой этого звонка.",
       "es": "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.",
       "platforms": [
         "windows"
@@ -6143,9 +6185,9 @@
       ]
     },
     "notes.unhighlight": {
-      "en": "Remove the highlight",
+      "en": "Remove highlight",
       "ru": "Снять выделение",
-      "es": "Quitar el destacado",
+      "es": "Quitar destacado",
       "platforms": [
         "windows",
         "mac"

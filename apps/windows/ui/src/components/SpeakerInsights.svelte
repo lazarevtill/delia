@@ -51,7 +51,7 @@
 
 {#if rows.length > 0}
   <details class="insights">
-    <summary>{S.insightsHeading()}</summary>
+    <summary><h3>{S.insightsHeading()}</h3></summary>
     <ul>
       {#each rows as row (row.speaker)}
         {@const name = speakerName(note, row.speaker)}
@@ -89,10 +89,13 @@
   .insights {
     margin: 16px 0;
   }
+  /* A part of the note, as its other parts are: its heading in Body Strong. */
   summary {
     cursor: pointer;
-    font-weight: 600;
-    font-size: 15px;
+  }
+  summary h3 {
+    display: inline;
+    margin: 0;
   }
   ul {
     list-style: none;
@@ -118,12 +121,13 @@
   .facts {
     margin: 4px 0 0;
   }
+  /* The track: the whole recording, a quiet bar behind the speaker's runs in either theme. */
   .timeline {
     position: relative;
     height: 8px;
     margin-top: 4px;
     border-radius: 4px;
-    background: var(--delia-surface);
+    background: color-mix(in srgb, var(--delia-muted) 24%, transparent);
     overflow: hidden;
   }
   .run {
@@ -139,7 +143,7 @@
   .fast {
     color: var(--delia-recording);
   }
-  /* In a Windows contrast theme the runs take the highlight colour and the bar its edge, as background colours are
+  /* In a Windows contrast theme the runs take the highlight colour and the track its edge, as background colours are
      dropped. */
   @media (forced-colors: active) {
     .timeline {

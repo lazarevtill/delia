@@ -26,7 +26,7 @@
   import type { NoteTab } from "../lib/notes.ts";
   import { withoutFillers } from "../lib/fillers.ts";
   import type { Action } from "../lib/setup.ts";
-  import { WINDOW } from "../lib/shortcuts.ts";
+  import { ignoreHeld, WINDOW } from "../lib/shortcuts.ts";
   import { noteOf } from "../lib/view.ts";
   import { S } from "../lib/strings.ts";
   import MyNotes from "./MyNotes.svelte";
@@ -442,7 +442,7 @@
       {@const { answer } = asking}
       <div class="ask" role="group" aria-labelledby="retranscribe-ask">
         <p id="retranscribe-ask">{S.noteRetranscribeAsk()}</p>
-        <button type="button" bind:this={againButton} onclick={() => answer(true)}>
+        <button type="button" bind:this={againButton} onkeydown={ignoreHeld} onclick={() => answer(true)}>
           {S.notesActionRetranscribe()}
         </button>
         <button
@@ -460,7 +460,7 @@
       <div class="ask" role="group" aria-labelledby="trash-ask">
         <p id="trash-ask">{S.noteRecycleAsk(detail.title)}</p>
         <p class="meta">{S.noteRecycleDetail()}</p>
-        <button type="button" bind:this={trashButton} onclick={() => trash(detail.id)} aria-disabled={pending}>
+        <button type="button" bind:this={trashButton} onkeydown={ignoreHeld} onclick={() => trash(detail.id)} aria-disabled={pending}>
           {S.noteRecycle()}
         </button>
         <!-- Once the move is asked for it cannot be taken back, so Cancel waits with the rest. -->

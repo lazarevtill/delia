@@ -58,7 +58,7 @@
   });
 </script>
 
-<h2>{S.settingsRetention()}</h2>
+<h3>{S.settingsRetention()}</h3>
 <p class="detail">{S.settingsRetentionDetail()}</p>
 {#if view !== null}
   {@const current = view}
