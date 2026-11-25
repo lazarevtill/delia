@@ -33,8 +33,11 @@ struct TitleConfig {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Config {
     title: TitleConfig,
+    /// R24: how often an automatic run dropped because the note changed runs again by itself.
+    auto_retries: usize,
 }
 
 static CONFIG: LazyLock<Config> = LazyLock::new(|| {
@@ -42,20 +45,38 @@ static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         .expect("shared/config/summary.json is valid; a test parses it")
 });
 
-/// R24: the notes waiting for their automatic run, in the order they were saved ready, and the one whose run goes on.
+/// R24: the notes waiting for their automatic run, in the order they were saved ready, the one whose run goes on, and
+/// how often each ran again since it was last saved ready because it changed during its run.
 #[derive(Default)]
 struct Queue {
     waiting: VecDeque<String>,
     running: Option<String>,
+    tries: BTreeMap<String, usize>,
 }
 
 impl Queue {
-    /// R24: a note saved ready waits, once; whether it is the note whose run goes on, which is then to stop.
+    /// R24: a note saved ready waits, once, with all its tries again; whether it is the note whose run goes on, which is
+    /// then to stop.
     fn ready(&mut self, id: &str) -> bool {
         if !self.waiting.iter().any(|waiting| waiting == id) {
             self.waiting.push_back(id.to_string());
         }
+        self.tries.remove(id);
         self.running.as_deref() == Some(id)
+    }
+
+    /// R24: the note's automatic run was dropped because the note changed meanwhile: it waits again, last, while it has
+    /// a try left of `retries`; whether it does.
+    fn again(&mut self, id: &str, retries: usize) -> bool {
+        let tries = self.tries.entry(id.to_string()).or_default();
+        if *tries >= retries {
+            return false;
+        }
+        *tries += 1;
+        if !self.waiting.iter().any(|waiting| waiting == id) {
+            self.waiting.push_back(id.to_string());
+        }
+        true
     }
 
     /// R24: the next note to try, while no run goes on and no recording runs.
@@ -77,7 +98,14 @@ impl Queue {
 static QUEUE: Mutex<Queue> = Mutex::new(Queue {
     waiting: VecDeque::new(),
     running: None,
+    tries: BTreeMap::new(),
 });
+
+/// R24: an automatic run of the note was dropped because the note changed while it ran: whether the note runs again by
+/// itself, as it is then, which it does `autoRetries` times at most for each time it is saved ready.
+pub(crate) fn again(id: &str) -> bool {
+    QUEUE.lock().unwrap().again(id, CONFIG.auto_retries)
+}
 /// R24: the notes saved ready while the launch still opens the notes, queued once they are open; none after.
 static PARKED: Mutex<Option<Vec<String>>> = Mutex::new(Some(Vec::new()));
 /// R26: why automatic summaries are paused, in the words of the failure, until the engine, its address or its key
@@ -263,7 +291,7 @@ pub(crate) fn ended<H: Host>(
             summary_run::reopen(id);
             title(host, id, engine, key, &summary, cancel);
         }
-        Ended::Failed(..) | Ended::Cancelled => {}
+        Ended::Failed(..) | Ended::Cancelled | Ended::Again => {}
     }
 }
 
@@ -1032,6 +1060,73 @@ mod tests {
             "no title request during the recording"
         );
         host.set_recording(false);
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R27
+    #[test]
+    fn an_automatic_run_dropped_as_the_note_changed_runs_again_by_itself_a_bounded_number_of_times()
+    {
+        let _serial = serial();
+        let engine = fake("Release planning");
+        let (host, ids, root) = app(
+            "retried",
+            &engine.url,
+            &[
+                ("Call · 11-25 10:01", "2026-11-25 10:01", 1),
+                ("Call · 11-25 11:00", "2026-11-25 11:00", 1),
+                ("Call · 11-25 12:00", "2026-11-25 12:00", 1),
+            ],
+        );
+        let notes = &host.notes_state().notes;
+        let summary = Some((SUMMARY.to_string(), "general".to_string()));
+        // A speaker named during the run: the answer is dropped, and the note runs again as it is now, with no error.
+        *engine.hold.lock().unwrap() = Some("summary");
+        ready(&host, &ids[0]);
+        engine.next();
+        notes.rename_speaker(&ids[0], "me", "Ana".into()).unwrap();
+        *engine.hold.lock().unwrap() = None;
+        engine.release.send(()).unwrap();
+        idle();
+        assert_eq!(saved(&host, &ids[0]), summary);
+        assert_eq!(crate::summary_run::failure(&ids[0]), None, "no error shown");
+        let requests: Vec<(String, String)> = engine.sent.try_iter().collect();
+        assert_eq!(requests.len(), 2, "the summary again, then the title");
+        assert!(requests[0].1.contains("Ana (0:01)"), "{}", requests[0].1);
+        assert_eq!(title(&host, &ids[0]), "Release planning");
+
+        // A title typed during the run: run again, and the typed title stays, with no title request.
+        *engine.hold.lock().unwrap() = Some("summary");
+        ready(&host, &ids[1]);
+        engine.next();
+        notes.rename(&ids[1], "Budget review".into()).unwrap();
+        *engine.hold.lock().unwrap() = None;
+        engine.release.send(()).unwrap();
+        idle();
+        assert_eq!(saved(&host, &ids[1]), summary);
+        assert_eq!(title(&host, &ids[1]), "Budget review");
+        assert_eq!(engine.sent.try_iter().count(), 1, "the summary again only");
+
+        // Changed during every run: run 1 + autoRetries times, then left as a click's run is, its error shown.
+        *engine.hold.lock().unwrap() = Some("summary");
+        ready(&host, &ids[2]);
+        for i in 0..=super::CONFIG.auto_retries {
+            engine.next();
+            notes
+                .edit_line(&ids[2], "l0", 1000, format!("Edited {i}."))
+                .unwrap();
+            engine.release.send(()).unwrap();
+        }
+        idle();
+        *engine.hold.lock().unwrap() = None;
+        assert_eq!(saved(&host, &ids[2]), None);
+        assert_eq!(
+            crate::summary_run::failure(&ids[2]),
+            Some(s::summary_error_changed())
+        );
+        assert!(engine.sent.try_recv().is_err(), "no other run");
+        assert!(super::CONFIG.auto_retries > 0);
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }

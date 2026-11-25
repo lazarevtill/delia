@@ -225,15 +225,22 @@ impl Host for AppHandle {
     }
 }
 
-/// How a run ended: its answer saved, a failure with its code and words, or nothing, as after a Cancel.
+/// How a run ended: its answer saved, a failure with its code and words, nothing, as after a Cancel, or, for an
+/// automatic run whose note changed meanwhile, nothing for now, as the note runs again (R24).
 pub(crate) enum Ended {
     Saved(String),
     Failed(&'static str, String),
     Cancelled,
+    Again,
 }
 
 /// R14: why a note's last run wrote nothing, until its next run starts; memory only.
 static FAILED: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
+
+/// R14: why the note's last run wrote nothing, if it did.
+pub(crate) fn failure(id: &str) -> Option<String> {
+    FAILED.lock().unwrap().get(id).cloned()
+}
 
 /// A note's summary file as the page shows it, with the run in progress and the last failure.
 #[derive(Serialize)]
@@ -262,7 +269,7 @@ pub fn notes_summary(state: State<NotesState>, id: String) -> Result<SummaryView
         summary: file.summary,
         follow_ups: file.follow_ups,
         running: RUNS.lock().unwrap().get(&id).map(|r| r.kind.clone()),
-        failure: FAILED.lock().unwrap().get(&id).cloned(),
+        failure: failure(&id),
         newer,
     })
 }
@@ -539,6 +546,8 @@ fn finish<H: Host>(
                 Some(Ok(true)) => Ended::Saved(text),
                 Some(Ok(false)) => Ended::Cancelled,
                 Some(Err(words)) => Ended::Failed("saveFailed", words),
+                // R24: an automatic run's note changed meanwhile: it runs again as it is now, with no error shown.
+                None if auto && crate::summary_auto::again(id) => Ended::Again,
                 None => Ended::Failed("changed", s::summary_error_changed()),
             }
         }

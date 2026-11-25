@@ -24,6 +24,7 @@
   "customTemplates": {"maxTemplates": 50, "maxNameChars": 60, "maxInstructionsChars": 8000},
   "check": {"system": "Answer with exactly one word.", "user": "Reply with the word OK."},
   "speakerNameMaxChars": 60,
+  "autoRetries": 2,
   "title": {
     "system": "You name meetings. Read the notes on one meeting and write the title a person would give it: a short, natural phrase of at most eight words that says what the meeting was about, not a list of keywords, in the language the notes are written in, or in {0} if you cannot tell. Write only the title, with no quotes and no period.",
     "languages": {"en": "English", "ru": "Russian", "es": "Spanish"},
