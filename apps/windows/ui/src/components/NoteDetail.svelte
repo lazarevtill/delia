@@ -1,8 +1,8 @@
 <script lang="ts">
-  // The note shown on the Notes page (recording R22 to R25, R30, note R9). Its whole markup is made again for each note,
-  // so no part of one note (My notes, its people, its collection, its summary, Ask, the edits) ever outlives it; this
-  // script lives as long as the page, so what it keeps per note (highlights, errors, questions, messages) is kept with
-  // the note's id.
+  // The note shown on the Notes page (recording R22 to R25, R30, note R9). Its whole markup is made again for each
+  // note, so no part of one note (My notes, its people, its collection, its summary, Ask, the edits) ever outlives it;
+  // this script lives as long as the page, so what it keeps per note (highlights, errors, questions, messages) is kept
+  // with the note's id.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount, tick } from "svelte";

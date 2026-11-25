@@ -43,7 +43,8 @@
   let pending = $state(false);
   let error = $state<string | null>(null);
 
-  // Search R2: a summary written or the people of a call saved change what a search finds, as NoteList's `listKey` does not.
+  // Search R2: a summary written or the people of a call saved change what a search finds, as NoteList's `listKey` does
+  // not.
   let saved = $state(0);
   onMount(() => {
     const stops = [
@@ -70,7 +71,7 @@
   );
 
   // The list as the user sees it, searched and filtered: a note moved to the Recycle Bin is followed by one it shows.
-  let listed = $state<NoteListItem[]>([]);
+  let listed = $state.raw<NoteListItem[]>([]);
 
   /** Where the last export was saved, shown only with the note it was made from. */
   let exported = $state<{ id: string; text: string } | null>(null);

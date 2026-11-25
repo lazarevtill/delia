@@ -1,7 +1,7 @@
 <script lang="ts">
   // The transcript of the note shown (recording R34, R35, note R19, R20): its lines with their stars, speaker names and
-  // suggestions, times and words, its Highlights (marks R2, R3) and Save clip (playback R4). The note page makes one per
-  // note, so nothing typed here outlives its note.
+  // suggestions, times and words, its Highlights (marks R2, R3) and Save clip (playback R4). The note page makes one
+  // per note, so nothing typed here outlives its note.
   import { invoke } from "@tauri-apps/api/core";
   import type { NoteFile } from "../lib/note-file.ts";
   import { clock, jumpToLive, liveLines, speakerName } from "../lib/notes.ts";
