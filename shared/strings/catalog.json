@@ -584,6 +584,14 @@
         "windows"
       ]
     },
+    "notes.action.export-short": {
+      "en": "Export",
+      "ru": "Экспорт",
+      "es": "Exportar",
+      "platforms": [
+        "windows"
+      ]
+    },
     "note.export": {
       "en": "Export as Text…",
       "ru": "Экспорт в текстовый файл…",
@@ -4346,6 +4354,14 @@
       "en": "Move to Recycle Bin",
       "ru": "Переместить в корзину",
       "es": "Mover a la Papelera de reciclaje",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.delete": {
+      "en": "Delete",
+      "ru": "Удалить",
+      "es": "Eliminar",
       "platforms": [
         "windows"
       ]

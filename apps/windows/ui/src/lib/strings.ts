@@ -500,6 +500,12 @@ export const S = {
     const es = "Exportar como Markdown";
     return pick(en, ru, es);
   },
+  notesActionExportShort(): string {
+    const en = "Export";
+    const ru = "Экспорт";
+    const es = "Exportar";
+    return pick(en, ru, es);
+  },
   notesExported(a0: string): string {
     const en = "Saved to {0}";
     const ru = "Сохранено: {0}";
@@ -2046,6 +2052,12 @@ export const S = {
     const en = "Move to Recycle Bin";
     const ru = "Переместить в корзину";
     const es = "Mover a la Papelera de reciclaje";
+    return pick(en, ru, es);
+  },
+  noteDelete(): string {
+    const en = "Delete";
+    const ru = "Удалить";
+    const es = "Eliminar";
     return pick(en, ru, es);
   },
   noteRecycleAsk(a0: string): string {

@@ -407,8 +407,9 @@
       {@const label = progressLabel(stage, doneMs, totalMs)}
       <p class="progress" {...progressbar(S.notesStatusProcessing(), doneMs, totalMs, label)}>{label}</p>
     {/if}
-    <!-- The command bar: Export, Re-transcribe, and Move to Recycle Bin set apart at its end. A question opens under
-         it, and its Cancel gives the focus back to the button that asked. -->
+    <!-- The command bar, one row: Export, Re-transcribe, and Delete, which moves to the Recycle Bin, set apart at its
+         end; short labels, each with its whole meaning as its name or tooltip. A question opens under it, and its
+         Cancel gives the focus back to the button that asked. -->
     {#if canExport(detail) || retranscribable || canTrash(detail)}
       <div class="commands">
         {#if canExport(detail)}
@@ -416,10 +417,11 @@
             type="button"
             onclick={() => onexport(detail.id)}
             aria-disabled={pending}
+            aria-label={S.notesActionExport()}
             title={WINDOW.export.text}
             aria-keyshortcuts={WINDOW.export.aria}
           >
-            {S.notesActionExport()}
+            {S.notesActionExportShort()}
           </button>
         {/if}
         {#if retranscribable}
@@ -433,8 +435,15 @@
           </button>
         {/if}
         {#if canTrash(detail)}
-          <button type="button" class="recycle" bind:this={trashAsker} onclick={() => askTrash(detail.id)} aria-disabled={pending}>
-            {S.noteRecycle()}
+          <button
+            type="button"
+            class="recycle"
+            bind:this={trashAsker}
+            title={S.noteRecycle()}
+            onclick={() => askTrash(detail.id)}
+            aria-disabled={pending}
+          >
+            {S.noteDelete()}
           </button>
         {/if}
       </div>

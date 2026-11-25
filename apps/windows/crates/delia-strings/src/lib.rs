@@ -611,6 +611,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn notes_action_export_short() -> String {
+        let en = "Export";
+        let ru = "Экспорт";
+        let es = "Exportar";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn notes_exported(a0: &str) -> String {
         let en = "Saved to {0}";
         let ru = "Сохранено: {0}";
@@ -2414,6 +2421,13 @@ pub mod s {
         let en = "Move to Recycle Bin";
         let ru = "Переместить в корзину";
         let es = "Mover a la Papelera de reciclaje";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_delete() -> String {
+        let en = "Delete";
+        let ru = "Удалить";
+        let es = "Eliminar";
         pick(en, ru, es).to_string()
     }
 
