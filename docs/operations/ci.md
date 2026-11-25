@@ -1,6 +1,8 @@
 # CI
 
-What GitHub Actions runs, on which runner and when, and why only the Linux checks run on their own. Code: `.github/workflows/shared.yml`, `.github/workflows/windows.yml`, `apps/windows/scripts/check-all.mjs`, `apps/mac/scripts/check-all.sh`.
+Understand which checks GitHub runs, which are local, and how to read a result. Start in `.github/workflows/shared.yml`.
+
+Start from the commit you are reviewing, not the most recent workflow with a similar title. Shared jobs run Python and the repository checker on Linux; the Windows workflow is manual and Mac checks run on the host. A failed job with no steps does not establish which test failed.
 
 ## Workflows
 
@@ -49,6 +51,10 @@ The workflows do not run dependency advisory audits, hardware tests or GUI check
 
 ## Reading a run
 
+1. Match the run's commit to the proposed change. A green result on a different commit does not verify this one.
+2. Check the job's steps. If none ran, the status shows a failed job, not a failed assertion or an established cause. Use a readable annotation or log to distinguish infrastructure, setup, and test failures.
+3. Report native results separately. A hosted Shared pass, a mock UI capture, and a check on an installed app establish different things.
+
 ```
 gh run list --branch <branch> --limit 5
 gh run view <id>
@@ -56,3 +62,7 @@ gh run view <id> --log-failed
 ```
 
 A change is ready to merge when Shared shows `completed success` on its pull request and `node scripts/check-all.mjs` passed on the Windows PC, or `apps/mac/scripts/check-all.sh` on the Mac, for the app it touches. The same checks are listed in [Build](build.md).
+
+## Source reference
+
+What GitHub Actions runs, on which runner and when, and why only the Linux checks run on their own. Code: `.github/workflows/shared.yml`, `.github/workflows/windows.yml`, `apps/windows/scripts/check-all.mjs`, `apps/mac/scripts/check-all.sh`.

@@ -1,6 +1,8 @@
 # Dependencies
 
-The direct dependencies, toolchain settings and selected transitive dependencies in `apps/windows/Cargo.toml`, `apps/windows/crates`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `apps/windows/Cargo.lock`, `apps/windows/package-lock.json`, `apps/mac/Packages`, `apps/mac/project.yml`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/build-sherpa-diarizer.py`, `apps/mac/Packages/DeliaKit/Package.resolved`, `shared/config/libraries.json`, `shared/config/sherpa-diarizer-mac.json`, `shared/config/gigaam-reference-requirements.txt`, `shared/config/meetings.json`, `tools/meetings-fetch.sh` and `.github/workflows/`.
+Find the pinned dependencies, toolchains, and system libraries behind each app. Start in `apps/windows/Cargo.toml`.
+
+For build failures, first check the toolchain and lockfiles, then the OS libraries and the separately pinned benchmark environments. Dependency inventory is not a runtime dependency graph; use [Architecture overview](overview.md) to understand which layer calls which.
 
 Never adopt a package version published less than 14 days ago, or a replacement package from an unknown single maintainer to fix an advisory; the repository rule is to choose the latest stable release at least 14 days old and pin it exactly. The table describes the versions actually selected. FluidAudio 0.18.2 is an owner-authorized exception to the 14-day minimum: it is pinned to its exact upstream version and commit; the accuracy and energy evidence is in [Mac](../platforms/mac.md).
 
@@ -120,3 +122,7 @@ The following versions are present in `apps/windows/Cargo.lock`. The GLib adviso
 | zvariant_derive | 5.15.1 | D-Bus derives. [RUSTSEC-2026-0372](https://rustsec.org/advisories/RUSTSEC-2026-0372.html) reports the same move into zbus 6. |
 
 A lockfile includes packages for other targets; their presence alone does not establish exposure in the Windows binary. The workflows do not run `cargo audit` or `npm audit` ([CI](../operations/ci.md)). The vendored deepmerge patch and its tests are described in its [provenance file](../../apps/windows/vendor/deepmerge/PATCH.md).
+
+## Source reference
+
+The direct dependencies, toolchain settings and selected transitive dependencies in `apps/windows/Cargo.toml`, `apps/windows/crates`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `apps/windows/Cargo.lock`, `apps/windows/package-lock.json`, `apps/mac/Packages`, `apps/mac/project.yml`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/build-sherpa-diarizer.py`, `apps/mac/Packages/DeliaKit/Package.resolved`, `shared/config/libraries.json`, `shared/config/sherpa-diarizer-mac.json`, `shared/config/gigaam-reference-requirements.txt`, `shared/config/meetings.json`, `tools/meetings-fetch.sh` and `.github/workflows/`.

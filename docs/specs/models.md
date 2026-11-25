@@ -1,6 +1,8 @@
 # Model downloads
 
-Which model files Delia downloads and how it checks them: the manifests `shared/config/models.json` (Windows) and `shared/config/models-mac.json` (Mac), the client settings in `shared/config/net.json` and the code in `apps/windows/crates/delia-net`, `apps/mac/Packages/DeliaKit/Sources/DeliaNet`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech` and `tools/delialib/models.py`.
+Download, verify, and retry each platform's speech models during setup. Start in `shared/config/models.json`.
+
+Setup chooses the files from the platform manifest. If installation fails, first check the failed set and the reported error; a retry can resume only when the server permits it. A downloaded file and a successfully loaded model can be separate setup states.
 
 Both apps download their models in setup steps. On the Mac, the DeliaNet library downloads and verifies the files of `models-mac.json` by the rules below, with their Mac lines, for the model steps of [Guided setup](setup.md) R21 and R22, into `models/<set>/` in the data folder. Mac speech tests and the bench use `python3 tools/delia.py models <set>` to fetch their pinned models. The user-facing behaviour below describes Windows.
 
@@ -78,3 +80,7 @@ DeliaNet's `DownloadConfig` takes these values and, for R4's rename tries, `held
 
 - Windows: `apps/windows/crates/delia-net`: the manifest and R6 in `apps/windows/crates/delia-net/src/manifest.rs`, the one HTTP client and the download (R1 to R5) in `apps/windows/crates/delia-net/src/download.rs`. The setup step that installs a set is in `apps/windows/shell/src/setup.rs`.
 - Mac: `shared/config/models-mac.json` pins the Core ML set of Parakeet Ultra and the diarizer's ONNX set. DeliaNet installs them: row validation, redirects and one file's transfer (R1 to R5) in `apps/mac/Packages/DeliaKit/Sources/DeliaNet/ModelDownloader.swift`, a manifest's sets, R6 and set installation in `apps/mac/Packages/DeliaKit/Sources/DeliaNet/ModelCatalog.swift`; the app's model steps call them from `apps/mac/App/TranscriptionApp.swift`, and a step that gives way to the note's engine cancels its set, keeping the `.part` for R5's resume. `ModelManifest` in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/SpeechConfig.swift` reads the rows' names, sizes and hashes, with R6's presence check in `Engine.swift` and the diarizer's hash check in `SherpaDiarization.swift`. `tools/delialib/models.py` fetches them with `python tools/delia.py models <set>` ([The delia.py tool](../development/tools.md)).
+
+## Source reference
+
+Which model files Delia downloads and how it checks them: the manifests `shared/config/models.json` (Windows) and `shared/config/models-mac.json` (Mac), the client settings in `shared/config/net.json` and the code in `apps/windows/crates/delia-net`, `apps/mac/Packages/DeliaKit/Sources/DeliaNet`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech` and `tools/delialib/models.py`.

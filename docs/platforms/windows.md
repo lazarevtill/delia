@@ -1,6 +1,17 @@
 # Windows
 
-The Windows app's identity, data folder, main window, tray icon and menu, the pill and its measured cost, the ready notification, meeting detection, single instance, launch at login, the microphone permission, shortcuts, the guided setup's Windows steps, the commands and events between the window and the shell, audio devices, how to build and run it, the measurements behind its speech chunk length, and how its energy and idle are measured, with their baselines and what wakes at rest. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`, `apps/windows/crates/delia-core/src/detection.rs`, `shared/config/speech.json`, `shared/config/presence.json`, `tools/windows-energy.py`.
+Run, troubleshoot, and verify the Windows shell, Notes UI, tray, and capture. Start in `apps/windows/`.
+
+Windows uses a Tauri window plus native tray and capture components. Start with Build and run for a new checkout, or with The pill and Audio devices when the app already opens. The Notes toolbar and Recent notes are current source behavior; the platform document distinguishes that from interactive checks still pending.
+
+## Choose a verification level
+
+| Claim | Evidence to look for |
+| --- | --- |
+| Notes toolbar, filters, or Recent notes state | The source and focused UI tests. Use an installed or test launch to verify actual keyboard focus and click behavior. |
+| Floating controls remain visible | Try an ordinary full-screen window, one competing topmost window, and Win+D and Win+M separately. Record exclusive full-screen as a separate limit. Confirm Settings Off and Quit still remove the controls. |
+| Microphone and system audio really work | Use the opt-in Windows capture checks on suitable inputs and record the actual device and build. |
+| Packaging succeeds | Check that the intended bundle was built. A successful debug binary is not an installer test. |
 
 ## Identity
 
@@ -450,3 +461,7 @@ The whole check, from `apps/windows/` after `npm run tauri build -- --debug --no
 9. Stop the first copy by its process id. `delia.log` is in the data folder, empty when nothing failed.
 
 The UI shows the recording state in Record/Stop, Pause/Resume and its source meters, the tray in its art and its menu, and the pill. `npm run tauri build` makes an unsigned per-user installer ([Build](../operations/build.md#the-installer)); no workflow builds, signs or publishes a release.
+
+## Source reference
+
+The Windows app's identity, data folder, main window, tray icon and menu, the pill and its measured cost, the ready notification, meeting detection, single instance, launch at login, the microphone permission, shortcuts, the guided setup's Windows steps, the commands and events between the window and the shell, audio devices, how to build and run it, the measurements behind its speech chunk length, and how its energy and idle are measured, with their baselines and what wakes at rest. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`, `apps/windows/crates/delia-core/src/detection.rs`, `shared/config/speech.json`, `shared/config/presence.json`, `tools/windows-energy.py`.

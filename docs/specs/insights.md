@@ -1,6 +1,8 @@
 # Speaker insights
 
-How much each speaker of a call talked, for how long at a stretch, how fast and how many questions they asked: the rule in `apps/windows/crates/delia-core/src/insights.rs`, the command `notes_insights` in `apps/windows/shell/src/notes.rs`, the panel in `apps/windows/ui/src/components/SpeakerInsights.svelte`, shown by `apps/windows/ui/src/components/NoteDetail.svelte`, on the Mac the rule in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Insights.swift` and the panel in `apps/mac/App/Pages/SpeakerInsightsView.swift`, shown by `apps/mac/App/Pages/NotePage.swift`, the limits in `shared/config/insights.json` and the fixtures in `shared/fixtures/insights/`.
+Read per-speaker talk time, pace, and other estimates from a ready transcript. Start in `apps/windows/crates/delia-core/src/insights.rs`.
+
+These metrics are derived from the transcript and speaker grouping. Check the source line and [Voice prints](voice-prints.md) before treating a speaker name or count as authoritative.
 
 ## What the user sees
 
@@ -31,3 +33,7 @@ How much each speaker of a call talked, for how long at a stretch, how fast and 
 
 - Windows: R1 in `insights` of `apps/windows/crates/delia-core/src/insights.rs`, tested against the fixture in `apps/windows/crates/delia-core/tests/insights_fixtures.rs`, read by `notes_insights` in `apps/windows/shell/src/notes.rs` with the limits of `shared/config/insights.json`; R2 in `apps/windows/ui/src/components/SpeakerInsights.svelte`, which reads it again when the note or its transcript changes.
 - Mac: R1 in `insights` of `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Insights.swift`, tested against the fixture in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/InsightsTests.swift`, with the limits of `shared/config/insights.json` read at launch by `AppRuntime` in `apps/mac/App/DeliaApp.swift`; R2 in `apps/mac/App/Pages/SpeakerInsightsView.swift`, a bar over the transcript of `apps/mac/App/Pages/NotePage.swift`, which works R1 out again from the transcript as it stands only while it is open; drawn in a window of the test process in `apps/mac/AppTests/TranscriptViewRenderTests.swift`, which pins the reader's line below the open bar, many speakers fitting, and a line scrolled under the bar never showing through it.
+
+## Source reference
+
+How much each speaker of a call talked, for how long at a stretch, how fast and how many questions they asked: the rule in `apps/windows/crates/delia-core/src/insights.rs`, the command `notes_insights` in `apps/windows/shell/src/notes.rs`, the panel in `apps/windows/ui/src/components/SpeakerInsights.svelte`, shown by `apps/windows/ui/src/components/NoteDetail.svelte`, on the Mac the rule in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Insights.swift` and the panel in `apps/mac/App/Pages/SpeakerInsightsView.swift`, shown by `apps/mac/App/Pages/NotePage.swift`, the limits in `shared/config/insights.json` and the fixtures in `shared/fixtures/insights/`.

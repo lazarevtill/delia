@@ -1,6 +1,8 @@
 # Privacy and network
 
-App-owned requests in `apps/windows/crates/delia-net/src/download.rs`, the calendar's in `apps/windows/crates/delia-net/src/google.rs` and `apps/windows/shell/src/calendar.rs`, the summary engine's in `apps/windows/crates/delia-net/src/summary.rs` and `apps/windows/shell/src/summary.rs`, the webhook's in `apps/windows/crates/delia-net/src/webhook.rs` and `apps/windows/shell/src/webhook.rs`, and the Mac library `apps/mac/Packages/DeliaKit/Sources/DeliaNet` with the webhook in `apps/mac/App/Webhook.swift`, the model-fetching tool `tools/delialib/models.py`, their manifests `shared/config/models.json` and `shared/config/models-mac.json`, client settings in `shared/config/net.json`, local Mac loading in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/ParakeetEngine.swift`, and the Windows log writer `apps/windows/crates/delia-core/src/log.rs`.
+Understand what stays local, what leaves the computer, and what triggers a request. Start in `apps/windows/crates/delia-net/` and `apps/mac/Packages/DeliaKit/Sources/DeliaNet/`.
+
+Recording and speech recognition run locally. This does not make every feature offline: model downloads and Windows calendar reads use the network; selected AI engines and a configured webhook can receive content after the user acts. A connected MCP client can independently send data to its own provider. Neither app checks for updates. Use the destination list below to verify the exact fields and trigger, not the name of a feature.
 
 ## Destinations
 
@@ -53,3 +55,7 @@ The Windows app writes `delia.log` ([Storage](storage.md)) only through `delia_c
 - Any other write to the error output fails the workspace's `clippy::print_stderr` lint in `apps/windows/Cargo.toml`; only tests may print (`apps/windows/clippy.toml`).
 
 `delia.log` is the process's error output, so a panic's message and whatever a native library such as sherpa-onnx or ONNX Runtime prints there land in it too, outside these fields.
+
+## Source reference
+
+App-owned requests in `apps/windows/crates/delia-net/src/download.rs`, the calendar's in `apps/windows/crates/delia-net/src/google.rs` and `apps/windows/shell/src/calendar.rs`, the summary engine's in `apps/windows/crates/delia-net/src/summary.rs` and `apps/windows/shell/src/summary.rs`, the webhook's in `apps/windows/crates/delia-net/src/webhook.rs` and `apps/windows/shell/src/webhook.rs`, and the Mac library `apps/mac/Packages/DeliaKit/Sources/DeliaNet` with the webhook in `apps/mac/App/Webhook.swift`, the model-fetching tool `tools/delialib/models.py`, their manifests `shared/config/models.json` and `shared/config/models-mac.json`, client settings in `shared/config/net.json`, local Mac loading in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/ParakeetEngine.swift`, and the Windows log writer `apps/windows/crates/delia-core/src/log.rs`.

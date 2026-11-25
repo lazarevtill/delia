@@ -1,28 +1,28 @@
 # Getting started
 
-Where a new maintainer or agent starts: what to read first, what a fresh checkout needs before its first build, how a change reaches a pull request, how the two apps stay in step and the words the docs use, with `apps/windows/scripts/check-all.mjs`, `apps/mac/scripts/check-all.sh`, `shared/fixtures/pending.json` and `plans/README.md`.
+Build the correct app, make a first change, and collect evidence for a pull request. Start in `apps/windows/scripts/check-all.mjs`.
 
-## What to read first
+Use the short sequence below on the OS you are changing. Read the relevant feature spec before modifying behavior; it tells you what tests need to prove. Start with shared checks, then the native checks for the app you touched.
 
-1. [AGENTS.md](../../AGENTS.md): the rules and the commands.
-2. [The documentation index](../README.md): every doc, one line each.
-3. [Architecture overview](../architecture/overview.md) for the modules, and [Repository areas](../architecture/repository.md) for the folders and scripts.
-4. The host's doc: [Windows](../platforms/windows.md) or [Mac](../platforms/mac.md).
-5. The spec of the feature being changed, in `docs/specs/`.
+## Your first build
 
-## A fresh checkout
+Use the host that matches the app. Building from another OS is not a substitute for the native result.
 
-- **Windows** ([Build](../operations/build.md#windows)): the build tools and toolchains, and a folder with the checked sherpa-onnx static archive named by `SHERPA_ONNX_ARCHIVE_DIR`.
-- **Mac** ([Build](../operations/build.md#mac)): Xcode, `python3` and XcodeGen at the pinned version; `apps/mac/scripts/check-all.sh` makes the generated diarizer framework and Xcode project, which git ignores.
+| Host | Prepare | Run |
+| --- | --- | --- |
+| Windows 11 | Install the C++ build tools and the pinned Node and Rust versions. Set `SHERPA_ONNX_ARCHIVE_DIR` to the folder containing the verified static archive. See [Windows build prerequisites](../operations/build.md#windows). | From the Windows app folder: `node scripts/check-all.mjs`. |
+| Apple Silicon Mac | Use the supported macOS, Xcode, Python and XcodeGen. The aggregate script prepares the generated diarizer framework and project. See [Mac build prerequisites](../operations/build.md#mac). | From the repository root: `apps/mac/scripts/check-all.sh`. |
+| Other hosts | Use a supported Python version for the repository tooling. | From the root: `python -m unittest discover -s tools/tests`, then `python tools/delia.py check`. These do not build either desktop app. |
 
-On each host, its every-check command ([AGENTS.md](../../AGENTS.md#commands)) runs once on the fresh checkout and must pass before any change.
+Run the baseline before making changes. If it fails, record the exact step and resolve it before attributing failures to your patch.
 
-## From change to pull request
+## Make your first change
 
-1. Follow the rules in [AGENTS.md](../../AGENTS.md#rules): commits are small, a bug fix starts with a failing test, and a behaviour change and its docs land in the same commit.
-2. The every-check command of the host whose app changed runs before the pull request opens ([AGENTS.md](../../AGENTS.md#commands)).
-3. On the pull request, CI runs only the shared checks; the Windows checks run on GitHub only by hand, and the Mac has no CI ([CI](../operations/ci.md)).
-4. No workflow builds a release. The Windows installer comes from `npm run tauri build`, unsigned ([Build › The installer](../operations/build.md#the-installer)); the Mac app is signed only to run on the Mac that built it ([Mac › Signing](../platforms/mac.md#signing)).
+1. Pick the behavior in the [feature specs](../README.md#specs). Follow [Architecture overview](../architecture/overview.md) to find the app entry point and the rule or service behind it.
+2. For a bug, reproduce the wrong behavior with a failing test. For a shared rule, check the fixture on both platforms and whether either platform still marks it pending.
+3. Update the code and current-state docs together. For copy, follow [Strings](strings.md); for a numbered behavior, keep its rule ID and update the test named by that ID.
+4. Run the relevant native preflight and the shared checks. If the behavior needs a real microphone, OS permission prompt, or installed build, use the separate [hardware and run checks](hardware-tests.md) and say which steps actually ran.
+5. In the PR, list the changed behavior, test commands, and what is still unverified. A Shared CI pass is not a Windows or Mac app run. See [CI](../operations/ci.md).
 
 ## Two apps in step
 
@@ -40,3 +40,7 @@ A feature has one spec for both apps, and its Code section says which app has no
 - **plan, design:** [Repository areas](../architecture/repository.md#tools-and-automation) says what `plans/` holds and how code and docs cite a design's sections.
 - **`_prive/`:** the git-ignored local folder the docs' commands write to; see [Repository areas](../architecture/repository.md#tools-and-automation).
 - **Coucou:** the MIT project Delia ported code from. Each ported file is listed in `shared/config/ported.json`, and `NOTICE.md` names them.
+
+## Source reference
+
+Where a new maintainer or agent starts: what to read first, what a fresh checkout needs before its first build, how a change reaches a pull request, how the two apps stay in step and the words the docs use, with `apps/windows/scripts/check-all.mjs`, `apps/mac/scripts/check-all.sh`, `shared/fixtures/pending.json` and `plans/README.md`.
