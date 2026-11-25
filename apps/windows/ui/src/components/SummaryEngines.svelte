@@ -4,6 +4,7 @@
   // and whether it writes a ready note's summary and title by itself, which names where they go.
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import { S } from "../lib/strings.ts";
   import { type EngineView, type EnginesView, engineName, hostOf, latestRead } from "../lib/summary.ts";
 
@@ -29,8 +30,10 @@
       if (answer === null) {
         return;
       }
+      // The first read fills the fields whatever asked for it, a pause heard meanwhile included.
+      const first = view === null;
       view = answer;
-      if (keepFields) {
+      if (keepFields && !first) {
         return;
       }
       const engine = answer.engines.find((e) => e.id === answer.chosen);
@@ -125,7 +128,10 @@
   }
 
   onMount(() => {
+    // R26: a pause, or its end, shows at once; the address and model typed and not saved stay.
+    const paused = listen("summary-auto-changed", () => void load(true));
     void load();
+    return () => void paused.then((unlisten) => unlisten());
   });
 </script>
 

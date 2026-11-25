@@ -80,8 +80,17 @@ static QUEUE: Mutex<Queue> = Mutex::new(Queue {
 /// R24: the notes saved ready while the launch still opens the notes, queued once they are open; none after.
 static PARKED: Mutex<Option<Vec<String>>> = Mutex::new(Some(Vec::new()));
 /// R26: why automatic summaries are paused, in the words of the failure, until the engine, its address or its key
-/// changes or a check passes; memory only.
-static PAUSED: Mutex<Option<String>> = Mutex::new(None);
+/// changes or a check passes; memory only. Each of those moves the settings' generation on, so the failure of a run
+/// that started before pauses nothing.
+struct Pause {
+    why: Option<String>,
+    generation: u64,
+}
+
+static PAUSED: Mutex<Pause> = Mutex::new(Pause {
+    why: None,
+    generation: 0,
+});
 
 /// R25, R26: whether the engine writes a ready note's summary by itself now: as its switch says for its host, and only
 /// while nothing paused it.
@@ -90,17 +99,43 @@ pub(crate) fn writes(settings: &Settings, engine: &Engine) -> bool {
         .summary_auto
         .get(engine.preset_id())
         .map(|c| (c.host.as_str(), c.on));
-    auto_on(engine.base(), chosen) && PAUSED.lock().unwrap().is_none()
+    auto_on(engine.base(), chosen) && PAUSED.lock().unwrap().why.is_none()
 }
 
 /// R26: why automatic summaries are paused, if they are.
 pub(crate) fn paused() -> Option<String> {
-    PAUSED.lock().unwrap().clone()
+    PAUSED.lock().unwrap().why.clone()
 }
 
-/// R26: the engine, its address or key changed, or a check passed: automatic summaries go on.
-pub(crate) fn resume() {
-    *PAUSED.lock().unwrap() = None;
+/// R26: the settings' generation now, which an automatic run takes as it starts.
+pub(crate) fn generation() -> u64 {
+    PAUSED.lock().unwrap().generation
+}
+
+/// R26: the engine, its address or key changed, or a check passed: automatic summaries go on, and the window hears it
+/// when they were paused.
+pub(crate) fn resume<H: Host>(host: &H) {
+    let ended = {
+        let mut pause = PAUSED.lock().unwrap();
+        pause.generation += 1;
+        pause.why.take().is_some()
+    };
+    if ended {
+        host.auto_changed();
+    }
+}
+
+/// R26: automatic summaries pause, for why, unless the settings changed since the failed run started; the window hears
+/// it.
+fn pause<H: Host>(host: &H, generation: u64, why: String) {
+    {
+        let mut pause = PAUSED.lock().unwrap();
+        if pause.generation != generation {
+            return;
+        }
+        pause.why = Some(why);
+    }
+    host.auto_changed();
 }
 
 /// R26: whether a failure of an engine whose base URL is `base` would fail again for every call: a key refused or
@@ -168,7 +203,7 @@ fn recorder<H: Host>(host: &H, recording: bool) {
 /// run, and the note runs again once it ended.
 fn queue<H: Host>(host: &H, id: &str) {
     // R26: a note saved ready during a pause gets no summary later, also once the pause ends.
-    if PAUSED.lock().unwrap().is_some() {
+    if PAUSED.lock().unwrap().why.is_some() {
         return;
     }
     if QUEUE.lock().unwrap().ready(id) {
@@ -199,7 +234,8 @@ fn pump<H: Host>(host: &H) {
 }
 
 /// R26, R27: an automatic run's requests ended, its note's slot still held: a failure that would fail again pauses the
-/// next runs, and a saved summary names the note, unless `cancel` stops it first.
+/// next runs, unless the settings' generation moved on since the run started, and a saved summary names the note,
+/// unless `cancel` stops it first.
 pub(crate) fn ended<H: Host>(
     host: &H,
     id: &str,
@@ -207,11 +243,12 @@ pub(crate) fn ended<H: Host>(
     key: Option<&Saved>,
     ended: Ended,
     cancel: &AtomicBool,
+    generation: u64,
 ) {
     match ended {
         Ended::Failed(code, words) if pauses(code, engine.base()) => {
             log("automatic summaries are paused", &[("code", &code)]);
-            *PAUSED.lock().unwrap() = Some(words);
+            pause(host, generation, words);
         }
         Ended::Saved(summary) => {
             summary_run::reopen(id);
@@ -319,7 +356,7 @@ pub(crate) mod testing {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
     use std::time::{Duration, Instant};
 
@@ -358,29 +395,40 @@ pub(crate) mod testing {
         }
     }
 
-    /// The app in a test: its notes and settings, no key saved, the notes the window heard of, and whether a recording
-    /// runs.
+    /// The app in a test: its notes and settings, no key saved, whether a recording runs, and how often the window
+    /// heard that automatic summaries were paused or went on.
     #[derive(Clone)]
-    pub(crate) struct TestHost(Arc<(NotesState, Mutex<Vec<String>>, AtomicBool)>);
+    pub(crate) struct TestHost(Arc<Inner>);
+
+    struct Inner {
+        state: NotesState,
+        recording: AtomicBool,
+        auto_changes: AtomicUsize,
+    }
 
     impl TestHost {
         pub(crate) fn set_recording(&self, recording: bool) {
-            self.0.2.store(recording, Ordering::SeqCst);
+            self.0.recording.store(recording, Ordering::SeqCst);
+        }
+
+        pub(crate) fn auto_changes(&self) -> usize {
+            self.0.auto_changes.load(Ordering::SeqCst)
         }
     }
 
     impl Host for TestHost {
         fn notes_state(&self) -> &NotesState {
-            &self.0.0
+            &self.0.state
         }
         fn key(&self, _: &str) -> std::io::Result<Option<Saved>> {
             Ok(None)
         }
-        fn changed(&self, id: &str) {
-            self.0.1.lock().unwrap().push(id.to_string());
-        }
+        fn changed(&self, _: &str) {}
         fn recording(&self) -> bool {
-            self.0.2.load(Ordering::SeqCst)
+            self.0.recording.load(Ordering::SeqCst)
+        }
+        fn auto_changed(&self) {
+            self.0.auto_changes.fetch_add(1, Ordering::SeqCst);
         }
     }
 
@@ -514,7 +562,10 @@ pub(crate) mod testing {
         std::fs::create_dir_all(&root).unwrap();
         // A test that failed leaves nothing for the next one.
         *super::QUEUE.lock().unwrap_or_else(PoisonError::into_inner) = super::Queue::default();
-        *super::PAUSED.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        super::PAUSED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .why = None;
         let store = NoteStore::at(root.join("notes")).unwrap();
         let ids = notes
             .iter()
@@ -550,11 +601,12 @@ pub(crate) mod testing {
             settings: Mutex::new(settings),
             data_dir: DataDir::at(root.clone()).unwrap(),
         };
-        (
-            TestHost(Arc::new((state, Mutex::default(), AtomicBool::new(false)))),
-            ids,
-            root,
-        )
+        let inner = Inner {
+            state,
+            recording: AtomicBool::new(false),
+            auto_changes: AtomicUsize::new(0),
+        };
+        (TestHost(Arc::new(inner)), ids, root)
     }
 
     /// The note `id` saved ready, as the runner reports it.
@@ -783,7 +835,7 @@ mod tests {
         assert!(waiting().is_empty(), "dropped at once");
         // Until the key, the address or the engine changes, or a check passes.
         *engine.status.lock().unwrap() = 200;
-        resume();
+        resume(&host);
         assert_eq!(paused(), None);
         host.set_recording(false);
         recorder(&host, false);
@@ -855,6 +907,47 @@ mod tests {
             Some((SUMMARY.into(), "general".into()))
         );
         assert_eq!(title(&host, &ids[1]), "Release planning");
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R26
+    #[test]
+    fn a_late_failure_of_settings_changed_since_pauses_nothing_and_the_page_hears_each_pause() {
+        let _serial = serial();
+        let engine = fake("Release planning");
+        let (host, ids, root) = app(
+            "generation",
+            &engine.url,
+            &[
+                ("Call · 11-25 10:01", "2026-11-25 10:01", 1),
+                ("Call · 11-25 11:00", "2026-11-25 11:00", 1),
+            ],
+        );
+        *engine.status.lock().unwrap() = 401;
+        *engine.hold.lock().unwrap() = Some("summary");
+        ready(&host, &ids[0]);
+        engine.next();
+        // The key was saved again while the run waited: its failure belongs to settings gone since.
+        resume(&host);
+        *engine.hold.lock().unwrap() = None;
+        engine.release.send(()).unwrap();
+        idle();
+        assert_eq!(
+            paused(),
+            None,
+            "a failure of settings changed since pauses nothing"
+        );
+        assert_eq!(host.auto_changes(), 0);
+        ready(&host, &ids[1]);
+        idle();
+        assert!(paused().is_some());
+        assert_eq!(host.auto_changes(), 1, "the page hears the pause");
+        resume(&host);
+        assert_eq!(paused(), None);
+        assert_eq!(host.auto_changes(), 2, "and its end");
+        resume(&host);
+        assert_eq!(host.auto_changes(), 2, "nothing paused, nothing heard");
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }

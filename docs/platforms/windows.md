@@ -294,6 +294,7 @@ The window talks to the recorder, the notes and the settings through these comma
 | `templates-changed` | Nothing, when the user's templates or the default template changed; ask `summary_templates` (R19, R20). |
 | `fillers-changed` | The switch's new state: the note page shows the transcript again with or without filler words (R2). |
 | `summary-changed` | The note's id, when one of its summary runs starts and when it ends; ask `notes_summary` for what it is now (R14). |
+| `summary-auto-changed` | Nothing, when automatic summaries were paused or go on again; ask `summary_engines` for why (R26). |
 | `notes-changed` | `{"id"}`: refresh the note and list. Sent for note updates, a skipped queued re-transcription, or a fully successful retention deletion (R31). It does not prove a successful save. |
 | `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system`, `speakers` or `saving` (R2, R33). |
 | `recorder-status` | `{"seq", "recording", "elapsedMs", "paused", "sources", "progress"}`: the recording's id or `null`, the elapsed time on its timeline, which counts a pause, whether it is paused (R36), and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` (`shared/config/recording.json`) while recording. |

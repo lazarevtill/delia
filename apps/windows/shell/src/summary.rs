@@ -217,7 +217,7 @@ pub(crate) fn choose_engine<H: Host>(app: &H, engine: Option<String>) -> Result<
     *settings = changed;
     // R25: an automatic run of the engine it had stops.
     crate::summary_run::cancel_autos();
-    crate::summary_auto::resume();
+    crate::summary_auto::resume(app);
     Ok(())
 }
 
@@ -309,13 +309,14 @@ pub(crate) fn edit_engine<H: Host>(
     *settings = changed;
     // R25: an automatic run with the address and AI it had stops.
     crate::summary_run::cancel_autos();
-    crate::summary_auto::resume();
+    crate::summary_auto::resume(app);
     Ok(())
 }
 
 /// R9, R12: saves the engine's key, trimmed, for the host of its base URL now; an empty one removes it.
 #[tauri::command(async)]
 pub fn summary_key_set(
+    app: AppHandle,
     state: State<NotesState>,
     preset: String,
     key: String,
@@ -324,16 +325,16 @@ pub fn summary_key_set(
     let host = host(&engine.base).unwrap_or_default();
     credentials::save(&credentials::target(&engine.preset.id), &key, &host)
         .map_err(|e| s::summary_error_key(&e.to_string()))?;
-    crate::summary_auto::resume();
+    crate::summary_auto::resume(&app);
     Ok(())
 }
 
 /// R9: removes the engine's key.
 #[tauri::command(async)]
-pub fn summary_key_clear(preset: String) -> Result<(), String> {
+pub fn summary_key_clear(app: AppHandle, preset: String) -> Result<(), String> {
     let target = credentials::target(&self::preset(&preset)?.id);
     credentials::delete(&target).map_err(|e| s::summary_error_key(&e.to_string()))?;
-    crate::summary_auto::resume();
+    crate::summary_auto::resume(&app);
     Ok(())
 }
 
@@ -400,7 +401,11 @@ pub(crate) fn ask(
 
 /// R13: sends the engine the config's fixed check, no call content, and gives back its answer.
 #[tauri::command]
-pub async fn summary_check(state: State<'_, NotesState>, id: String) -> Result<String, String> {
+pub async fn summary_check(
+    app: AppHandle,
+    state: State<'_, NotesState>,
+    id: String,
+) -> Result<String, String> {
     let engine = engine(&state.settings.lock().unwrap(), &id)?;
     tauri::async_runtime::spawn_blocking(move || {
         let key = credentials::read(&credentials::target(&engine.preset.id))
@@ -414,7 +419,7 @@ pub async fn summary_check(state: State<'_, NotesState>, id: String) -> Result<S
         .inspect_err(|(code, _)| log("the summary engine check failed", &[("code", code)]))
         .map_err(|(_, words)| words)
         // R26: a check that passes lets automatic summaries go on.
-        .inspect(|_| crate::summary_auto::resume())
+        .inspect(|_| crate::summary_auto::resume(&app))
     })
     .await
     .map_err(|e| s::error_unexpected(&e.to_string()))?

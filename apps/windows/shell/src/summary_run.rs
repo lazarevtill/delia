@@ -197,6 +197,9 @@ pub(crate) trait Host: Clone + Send + 'static {
     fn key(&self, preset: &str) -> std::io::Result<Option<credentials::Saved>>;
     fn changed(&self, id: &str);
 
+    /// R26: automatic summaries were paused, or went on.
+    fn auto_changed(&self);
+
     /// R24: whether a recording runs or is starting.
     fn recording(&self) -> bool {
         let notes = &self.notes_state().notes;
@@ -215,6 +218,10 @@ impl Host for AppHandle {
 
     fn changed(&self, id: &str) {
         let _ = self.emit("summary-changed", id);
+    }
+
+    fn auto_changed(&self) {
+        let _ = self.emit("summary-auto-changed", ());
     }
 }
 
@@ -318,6 +325,8 @@ fn carried(kind: &Kind, saved: Option<String>) -> Option<String> {
 /// `summary-changed` when it ends. An automatic run (`auto`) also needs the engine to write by itself now, and the note
 /// to have no summary.
 fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), String> {
+    // R26: taken before the settings, so a change after it never lets an old failure pause.
+    let generation = crate::summary_auto::generation();
     let state = host.notes_state();
     let settings = state.settings.lock().unwrap().clone();
     let Some(engine_id) = settings.summary_engine.clone() else {
@@ -397,7 +406,15 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), St
                 // R27: the note's slot is held through its title, so a click meanwhile is refused as running.
                 if auto {
                     let key = key.ok().flatten();
-                    crate::summary_auto::ended(&worker, &id, &engine, key.as_ref(), ended, &cancel);
+                    crate::summary_auto::ended(
+                        &worker,
+                        &id,
+                        &engine,
+                        key.as_ref(),
+                        ended,
+                        &cancel,
+                        generation,
+                    );
                 }
                 RUNS.lock().unwrap().remove(&id);
                 worker.changed(&id);
