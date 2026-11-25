@@ -22,6 +22,7 @@ import {
   rowMeta,
   speakerName,
   startText,
+  dateLocale,
   statusLabel,
   recordInto,
   startsInMyNotes,
@@ -217,6 +218,15 @@ test("a note goes to the Recycle Bin unless it records or is transcribed, and th
 const plain = (text: string) => text.replace(/\s/g, " ");
 
 // spec: note R21
+// spec: note R21
+test("dates and times take the system's regional format when it is in the UI language, else the UI language's", () => {
+  assert.equal(dateLocale("en", "en-GB"), "en-GB");
+  assert.equal(dateLocale("ru", "ru-RU"), "ru-RU");
+  assert.equal(dateLocale("en", "ru-RU"), "en");
+  assert.equal(dateLocale("es", "ES-mx"), "ES-mx");
+  assert.equal(dateLocale("en", ""), "en");
+});
+
 test("a note's start shows in the UI language, the year only when it is not the current year", () => {
   const thisYear = new Date(2025, 5, 15);
   const nextYear = new Date(2026, 0, 1);

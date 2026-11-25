@@ -146,6 +146,9 @@
   <Import />
   <NoteSearch {list} {saved} bind:listed bind:searched bind:error />
 </div>
+{#if error}
+  <p class="error" role="alert">{error}</p>
+{/if}
 
 <div class="columns">
   <NoteList {list} {listed} {searched} selected={detail?.id} {steps} onpick={pick} />

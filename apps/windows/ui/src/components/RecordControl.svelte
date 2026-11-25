@@ -31,7 +31,7 @@
   const recording = $derived(status.recording !== null);
   const pause = $derived(pauseAction(status));
   const micCard = $derived(showsMicCard(micDenied, status.recording));
-  const bare = $derived(compact && !recording && !micCard && !error);
+  const bare = $derived(compact && !recording && !micCard);
 
   async function run(command: string, args?: Record<string, unknown>) {
     if (pending) {
@@ -126,7 +126,8 @@
       {/each}
     </div>
   {/if}
-  {#if error}
+  <!-- In the Notes toolbar the page shows the error on a line of its own, so a failure never reshapes the row. -->
+  {#if error && !compact}
     <p class="error" role="alert">{error}</p>
   {/if}
 </div>

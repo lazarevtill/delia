@@ -5,6 +5,19 @@ import type { NoteFile, NoteListItem, StatusView } from "./note-file.ts";
 import type { Action, StepView } from "./setup.ts";
 import { S } from "./strings.ts";
 
+/**
+ * Note R21: the locale dates and times are written in: the system's regional format (`system`, the WebView's own
+ * language) when it is in the UI language `ui`, as `en-GB` is in English, else the UI language's own.
+ */
+export function dateLocale(ui: string, system: string): string {
+  return system.split("-")[0].toLowerCase() === ui.toLowerCase() ? system : ui;
+}
+
+/** Note R21: the locale of every date and time the window writes. */
+export function windowDateLocale(): string {
+  return dateLocale(S.appLanguage(), globalThis.navigator?.language ?? "");
+}
+
 // Note R21: one formatter per language and with or without the year, made once: the list draws every row again on
 // each notes-changed.
 const startFormats = new Map<string, Intl.DateTimeFormat>();
@@ -14,7 +27,7 @@ const startFormats = new Map<string, Intl.DateTimeFormat>();
  * name, the day, the hour and the minute, and the year only when it is not `now`'s. Read as written, never moved by
  * a time zone; a start not of that form, or with no such day or time, shows as it is.
  */
-export function startText(startLocal: string, now: Date, lang: string = S.appLanguage()): string {
+export function startText(startLocal: string, now: Date, lang: string = windowDateLocale()): string {
   const parts = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(startLocal);
   if (parts === null) {
     return startLocal;
