@@ -103,13 +103,16 @@
   .time {
     color: var(--delia-accent);
   }
+  /* The comment and its buttons, which go under it when the column is too narrow for all three. */
   .row {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin-top: 4px;
   }
   .row input {
-    flex: 1;
+    flex: 1 1 12rem;
+    min-width: 0;
     font: inherit;
   }
 </style>
