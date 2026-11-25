@@ -30,7 +30,7 @@ On the Mac, run the shared Python commands below as `python3`.
   - Rust tests: `cargo test --workspace --locked`, with `SHERPA_ONNX_ARCHIVE_DIR` naming a folder with the checked sherpa-onnx static archive ([Build](docs/operations/build.md))
   - debug build of `target\debug\delia.exe`: `npm run tauri build -- --debug --no-bundle`
   - release build and its installer, `target\release\bundle\nsis\Delia_<version>_x64-setup.exe`: `npm run tauri build` ([Build](docs/operations/build.md#the-installer))
-  - UI run check, against a test launch with the WebView2 DevTools port: `node scripts/ui-check.mjs` ([Windows](docs/platforms/windows.md))
+  - UI run check, against a test launch with the WebView2 DevTools port: `node scripts/ui-check.mjs` ([Windows](docs/platforms/windows.md#the-ui-run-check))
   - hardware tests (play audio, load models): `$env:DELIA_HW_TESTS=1; cargo test -p <crate> --locked -- --ignored --nocapture <name>` ([Hardware tests](docs/development/hardware-tests.md))
 - Mac, from the repository root ([Mac](docs/platforms/mac.md)):
   - once on a fresh checkout, before any DeliaKit or Xcode build (`check-all.sh` runs it too): `python3 apps/mac/scripts/build-sherpa-diarizer.py "$PWD" "$PWD/_prive/sherpa-diarizer-build"` ([Build](docs/operations/build.md#mac))

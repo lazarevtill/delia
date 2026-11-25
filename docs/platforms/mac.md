@@ -4,7 +4,7 @@ The Mac app's identity, data folder, window, menu-bar icon, notch island, calend
 
 ## Where to start
 
-`apps/mac/App/DeliaApp.swift` puts the app together; [Architecture overview](../architecture/overview.md) says what `AppRuntime`, `DeliaApp` and `AppDelegate` each own. The overview lists each module's files, and [Repository areas](../architecture/repository.md) lists each folder and script. To build, test and check the app, read [Build and run](#build-and-run), [The run check](#the-run-check) and [The UI check](#the-ui-check). Signing is in [Signing](#signing). [Capture acceptance](#capture-acceptance), [Speech baseline](#speech-baseline) with its subsections, and every section after [Owner checks](#owner-checks) record measurements and their evidence.
+`apps/mac/App/DeliaApp.swift` puts the app together; [Architecture overview](../architecture/overview.md) says what `AppRuntime`, `DeliaApp` and `AppDelegate` each own. The overview lists each module's files, and [Repository areas](../architecture/repository.md) lists each folder and script. To build, test and check the app, read [Build and run](#build-and-run), [The run check](#the-run-check) and [The UI check](#the-ui-check). Signing is in [Signing](#signing).
 
 ## Identity
 
@@ -340,7 +340,7 @@ A check launch, one with any `-Delia…` argument (`-DeliaCheckData`, `-DeliaRun
 
 The Debug `-DeliaInstanceCheck YES` hook reuses the validated startup recording configuration and closes the window only after its configured sleep succeeds. Configuration, sleep and cancellation failures write `error check-configuration`, `error check-sleep` or `error check-cancelled` and log that public code. Once an error is reported, subsequent page or close notifications cannot replace it with `closed`. A report write failure is logged as `run-check-write` and its numeric error code.
 
-The capture check needs real devices, so the owner grants permissions to this app first. Permission dialogs are owner actions; this check never answers one. Setup completes only when every step, both permission probes included, is done or skipped. A launch over a new data folder reports `welcome`; later window visibility depends on all four saved steps and on Get started. From the repository root, after the Debug build, with no other Delia running:
+The capture check needs real devices, so the owner grants permissions to this app first. Permission dialogs are owner actions; this check never answers one. Setup completes only when every step, both permission probes included, is done or skipped. A launch over a new data folder reports `welcome`; later window visibility depends on every saved step and on Get started. From the repository root, after the Debug build, with no other Delia running:
 
 ```bash
 mkdir -p _prive/capture/run-check

@@ -97,7 +97,7 @@ export PATH="$HOME/xcodegen-$v/xcodegen/bin:$PATH"
 xcodegen --version
 ```
 
-So that new terminals find this XcodeGen, append the export line to `~/.zshrc` from the shell that set `v`, which writes the version out:
+A maintainer who wants new terminals to find this XcodeGen can add the export line to their own shell profile, from the shell that set `v`, which writes the version out; an agent leaves the profile alone:
 
 ```
 echo "export PATH=\"\$HOME/xcodegen-$v/xcodegen/bin:\$PATH\"" >> ~/.zshrc

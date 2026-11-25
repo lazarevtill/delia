@@ -363,7 +363,7 @@ Measured on 2026-11-07 on the owner's PC: an Intel Core Ultra 7 255H with 16 log
 | Quiet, the window never opened, 10 minutes | 0 ms in every run | 4.1 million (3.7 to 8.3 million) | 18 (11 to 34), all in workers of ntdll's thread pool | 3.1 MB |
 | Quiet after the window was open, 10 minutes | 16 ms (0 to 16) | 27 million (26 to 55 million) | 95 (91 to 106) | 6.7 MB |
 | Window open, idle on Home, `delia.exe` and its WebView2 | 203 ms per minute (141 to 297) | 895 million per minute (889 million to 1.03 billion) | 2,298 per minute (2,137 to 2,364) | 191 MB (180 to 191) |
-| Recording, the window closed, the island shown | 430 ms per minute (398 to 523) | 1.82 billion per minute (1.81 to 1.82 billion) | 15,617 per minute (15,597 to 15,809) | 16.1 MB (15.6 to 16.4) |
+| Recording, the window closed, the pill shown | 430 ms per minute (398 to 523) | 1.82 billion per minute (1.81 to 1.82 billion) | 15,617 per minute (15,597 to 15,809) | 16.1 MB (15.6 to 16.4) |
 
 The quiet rows were measured with nothing of Delia on screen at rest; with the pill shown, quiet costs what [Measured cost](#measured-cost) gives, and those are the figures a later change keeps within 20 %.
 

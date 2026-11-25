@@ -36,7 +36,7 @@ A spec is one file per feature in the `specs` folder, with these sections:
 - Fixtures.
 - Code: the Mac and Windows paths that exist now. State when an app has no implementation.
 
-A module with a spec names it on its first line as `// Spec: docs/specs/<name>.md`, above a Rust file's `//!` module doc; a file under several specs gives one such line for each, one after another from the first line. This is an authoring rule, not a checked property. Tests name the rules they pin, for example `spec: detection R3`. A rule only a person can check is marked `(manual)`.
+A new module with a spec names it on its first line as `// Spec: docs/specs/<name>.md`, above a Rust file's `//!` module doc; a file under several specs gives one such line for each, one after another from the first line. This is an authoring rule, not a checked property. Tests name the rules they pin, for example `spec: detection R3`. A rule only a person can check is marked `(manual)`.
 
 ## Rule IDs
 
