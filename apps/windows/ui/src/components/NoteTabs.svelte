@@ -34,6 +34,8 @@
 
   const uid = $props.id();
   let tab = $state(untrack(() => openTab(status, chosen.get(id))));
+  // A note made a draft again while shown, as by a recording that never opened its devices, shows Notes (R23).
+  const shown = $derived(status === "draft" ? "notes" : tab);
   const names = { notes: S.noteTabNotes(), transcript: S.noteTabTranscript() };
 
   /** Shows `next`, kept as the user's choice for this note. The focus never stays in the panel it hides: it goes to
@@ -43,7 +45,7 @@
     if (next === tab) {
       return;
     }
-    const hiding = document.getElementById(`${uid}-${tab}-panel`);
+    const hiding = document.getElementById(`${uid}-${shown}-panel`);
     tab = next;
     if (hiding?.contains(document.activeElement)) {
       document.getElementById(`${uid}-${next}`)?.focus({ preventScroll: true });
@@ -52,7 +54,7 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    const next = tabAfterKey(event.key, NOTE_TABS, tab);
+    const next = tabAfterKey(event.key, NOTE_TABS, shown);
     if (next !== null) {
       event.preventDefault();
       select(next);
@@ -68,15 +70,15 @@
       type="button"
       role="tab"
       id="{uid}-{t}"
-      aria-selected={tab === t}
+      aria-selected={shown === t}
       aria-controls="{uid}-{t}-panel"
-      tabindex={tab === t ? 0 : -1}
+      tabindex={shown === t ? 0 : -1}
       onclick={() => select(t)}
       {onkeydown}>{names[t]}</button
     >
   {/each}
 </div>
-<div role="tabpanel" id="{uid}-notes-panel" aria-labelledby="{uid}-notes" hidden={tab !== "notes"}>
+<div role="tabpanel" id="{uid}-notes-panel" aria-labelledby="{uid}-notes" hidden={shown !== "notes"}>
   {@render notes()}
 </div>
 <div
@@ -84,7 +86,7 @@
   id="{uid}-transcript-panel"
   aria-labelledby="{uid}-transcript"
   tabindex={transcriptControl ? undefined : 0}
-  hidden={tab !== "transcript"}
+  hidden={shown !== "transcript"}
 >
   {@render transcript()}
 </div>

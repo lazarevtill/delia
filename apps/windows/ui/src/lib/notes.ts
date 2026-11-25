@@ -139,6 +139,10 @@ export type NoteTab = (typeof NOTE_TABS)[number];
 /** Note R23: the tab a note opens on: the one the user chose for it, else Transcript while it records, for its live
  * lines (recording R34), else Notes, where a draft has the cursor in My notes (setup R13). */
 export function openTab(status: NoteFile["status"], chosen: NoteTab | undefined): NoteTab {
+  // A draft has no transcript and shows no tabs, also one a recording that never opened its devices made a draft again.
+  if (status === "draft") {
+    return "notes";
+  }
   return chosen ?? (status === "recording" ? "transcript" : "notes");
 }
 

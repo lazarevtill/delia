@@ -161,10 +161,13 @@ test("a note opens on the tab the user chose for it, else Transcript while it re
   for (const status of ["draft", "processing", "ready", "failed"] as const) {
     assert.equal(openTab(status, undefined), "notes", status);
   }
-  for (const status of ["draft", "recording", "processing", "ready", "failed"] as const) {
+  for (const status of ["recording", "processing", "ready", "failed"] as const) {
     for (const chosen of NOTE_TABS) {
       assert.equal(openTab(status, chosen), chosen, `${status}, ${chosen} chosen`);
     }
+  }
+  for (const chosen of NOTE_TABS) {
+    assert.equal(openTab("draft", chosen), "notes", `a draft, back from a recording that never opened, ${chosen} chosen`);
   }
 });
 

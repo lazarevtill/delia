@@ -314,11 +314,28 @@
     scroller?.scrollTo({ top: scroller.scrollHeight });
   }
 
-  // R34, note R23: Transcript shown again while the note records follows the live lines as it did, or keeps its place.
+  // R34, note R23: while the note records, Transcript keeps its own follow and place while Notes shows, whatever the
+  // Notes panel scrolls: shown again, it follows the live lines if it did, else comes back where it was.
+  let transcriptPlace: { follow: boolean; top: number } | null = null;
   function tabShown(tab: NoteTab) {
-    if (tab === "transcript" && detail?.status === "recording") {
-      void tick().then(() => (following ? toLive() : (following = shownBottom())));
+    if (detail?.status !== "recording") {
+      transcriptPlace = null;
+      return;
     }
+    if (tab === "notes") {
+      transcriptPlace = { follow: following, top: scroller?.scrollTop ?? 0 };
+      return;
+    }
+    const place = transcriptPlace;
+    void tick().then(() => {
+      if (place === null || place.follow) {
+        toLive();
+        following = true;
+      } else {
+        scroller?.scrollTo({ top: place.top });
+        following = shownBottom();
+      }
+    });
   }
 
   onMount(() => {
