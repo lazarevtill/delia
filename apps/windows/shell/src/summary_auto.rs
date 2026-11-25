@@ -185,6 +185,20 @@ pub(crate) fn ended<H: Host>(
     pump(host);
 }
 
+/// R27: whether `title` is one Delia gave a note of `start_local`: the catalog's default title or a meeting app's, in
+/// each language, with the apps detection knows.
+fn own(title: &str, start_local: &str) -> bool {
+    let defaults = s::each(|| s::notes_title_default("{0}"));
+    let app_defaults = s::each(|| s::notes_title_app("{0}", "{1}"));
+    own_title(
+        title,
+        start_local,
+        &defaults.each_ref().map(String::as_str),
+        &app_defaults.each_ref().map(String::as_str),
+        &crate::detection::app_names(),
+    )
+}
+
 /// R27: a short request with the saved summary only, whose cleaned answer becomes the note's title while the note still
 /// has the title Delia gave it and no calendar event; a failure changes nothing and pauses nothing.
 fn title<H: Host>(host: &H, id: &str, engine: &Engine, key: Option<&Saved>, summary: &str) {
@@ -192,9 +206,7 @@ fn title<H: Host>(host: &H, id: &str, engine: &Engine, key: Option<&Saved>, summ
     let Some(note) = state.notes.get(id) else {
         return;
     };
-    let defaults = s::each(|| s::notes_title_default("{0}"));
-    let defaults: Vec<&str> = defaults.iter().map(String::as_str).collect();
-    if !own_title(&note.title, &note.start_local, &defaults) {
+    if !own(&note.title, &note.start_local) {
         return;
     }
     match state.notes.store().load_meeting(id) {
@@ -226,9 +238,10 @@ fn title<H: Host>(host: &H, id: &str, engine: &Engine, key: Option<&Saved>, summ
 
 #[cfg(test)]
 mod tests {
-    use super::{QUEUE, Queue, paused, pauses, queue, resume};
+    use super::{QUEUE, Queue, own, paused, pauses, queue, resume};
     use crate::credentials::Saved;
     use crate::notes::NotesState;
+    use crate::strings::s;
     use crate::summary_run::Host;
     use delia_core::note::{Language, Line, Note, NoteStatus, Speaker};
     use delia_core::transcript::Turn;
@@ -261,6 +274,39 @@ mod tests {
         assert_eq!(queue.next(false).as_deref(), Some("b"));
         assert_eq!(queue.next(false).as_deref(), Some("a"));
         assert_eq!(queue.next(false), None);
+    }
+
+    // spec: summary R27
+    #[test]
+    fn delias_own_titles_are_the_catalogs_in_every_language_with_the_detected_apps() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../shared/fixtures/summary/title.json"
+        ))
+        .unwrap();
+        let list = |key: &str| -> Vec<String> {
+            fixture[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_string())
+                .collect()
+        };
+        let each = |made: [String; 3]| made.to_vec();
+        assert_eq!(
+            list("defaults"),
+            each(s::each(|| s::notes_title_default("{0}")))
+        );
+        assert_eq!(
+            list("appDefaults"),
+            each(s::each(|| s::notes_title_app("{0}", "{1}")))
+        );
+        let apps = crate::detection::app_names();
+        for app in list("apps") {
+            assert!(apps.contains(&app.as_str()), "{app}");
+        }
+        assert!(own("Zoom · 11-25 10:01", "2026-11-25 10:01"));
+        assert!(own("Звонок · 11-25 10:01", "2026-11-25 10:01"));
+        assert!(!own("Budget review", "2026-11-25 10:01"));
     }
 
     // spec: summary R26

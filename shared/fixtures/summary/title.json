@@ -15,6 +15,16 @@
     "Звонок · {0}",
     "Llamada · {0}"
   ],
+  "appDefaults": [
+    "{0} · {1}",
+    "{0} · {1}",
+    "{0} · {1}"
+  ],
+  "apps": [
+    "Teams",
+    "Zoom",
+    "Webex"
+  ],
   "clean": [
     {
       "name": "plain",
@@ -238,6 +248,18 @@
     {
       "name": "a meeting app's",
       "title": "Zoom · 11-25 10:01",
+      "startLocal": "2026-11-25 10:01",
+      "expected": true
+    },
+    {
+      "name": "a meeting app's at another start",
+      "title": "Zoom · 11-25 10:02",
+      "startLocal": "2026-11-25 10:01",
+      "expected": false
+    },
+    {
+      "name": "words that are no meeting app",
+      "title": "Budget · 11-25 10:01",
       "startLocal": "2026-11-25 10:01",
       "expected": false
     }

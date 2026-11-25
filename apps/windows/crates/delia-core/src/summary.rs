@@ -360,12 +360,24 @@ fn tidy_title(text: &str, labels: &[&str]) -> String {
     }
 }
 
-/// R27: whether `title` is one Delia gave a note that started at `start_local` (`YYYY-MM-DD HH:MM`): one of `defaults`,
-/// `notes.title.default` in each language, its `{0}` the start's `MM-DD HH:MM`, told from a title typed since as note
-/// R14 and calendar R4 tell a recording's title.
-pub fn own_title(title: &str, start_local: &str, defaults: &[&str]) -> bool {
+/// R27: whether `title` is one Delia gave a note that started at `start_local` (`YYYY-MM-DD HH:MM`), when neither the
+/// user nor a calendar named it: one of `defaults`, `notes.title.default` in each language, its `{0}` the start's
+/// `MM-DD HH:MM`, or of `app_defaults`, `notes.title.app` in each language, its `{0}` one of the meeting `apps` and its
+/// `{1}` that start; told from a title typed since as note R14 and calendar R4 tell a recording's title.
+pub fn own_title(
+    title: &str,
+    start_local: &str,
+    defaults: &[&str],
+    app_defaults: &[&str],
+    apps: &[&str],
+) -> bool {
     let stamp = start_local.get(5..).unwrap_or(start_local);
-    defaults
+    let mut given = defaults
         .iter()
-        .any(|given| titled(title, &given.replace("{0}", stamp), title).is_some())
+        .map(|default| default.replace("{0}", stamp))
+        .chain(app_defaults.iter().flat_map(|default| {
+            apps.iter()
+                .map(move |app| default.replace("{1}", stamp).replace("{0}", app))
+        }));
+    given.any(|given| titled(title, &given, title).is_some())
 }

@@ -264,6 +264,7 @@ fn title_fixtures_match() {
             .collect()
     };
     let (labels, defaults) = (strings("labels"), strings("defaults"));
+    let (app_defaults, apps) = (strings("appDefaults"), strings("apps"));
     let max_chars = fixture["maxChars"].as_u64().unwrap() as usize;
     for case in fixture["clean"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
@@ -277,6 +278,8 @@ fn title_fixtures_match() {
             case["title"].as_str().unwrap(),
             case["startLocal"].as_str().unwrap(),
             &defaults,
+            &app_defaults,
+            &apps,
         );
         assert_eq!(own, case["expected"].as_bool().unwrap(), "{name}");
     }
