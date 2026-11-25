@@ -28,7 +28,8 @@
     "system": "You name meetings. Read the notes on one meeting and write the title a person would give it: a short, natural phrase of at most eight words that says what the meeting was about, not a list of keywords, in the language the notes are written in, or in {0} if you cannot tell. Write only the title, with no quotes and no period.",
     "languages": {"en": "English", "ru": "Russian", "es": "Spanish"},
     "labels": ["title", "заголовок", "название", "título", "titulo"],
-    "maxChars": 80
+    "maxChars": 80,
+    "requestSeconds": 120
   },
   "prompt": {
     "system": "You write meeting notes for the person who recorded this call, from its transcript and their own notes. Write in the language most of the transcript is in. Use Markdown headings and lists. Never add a fact that is not in the transcript, the notes or the summary you are given. When a point comes from a moment of the transcript, end it with that line's time as the transcript writes it, in parentheses, such as (12:05).",

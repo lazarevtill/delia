@@ -301,4 +301,7 @@ fn the_shipped_title_request_names_a_language_and_its_limits_hold() {
     }
     assert!(!title["labels"].as_array().unwrap().is_empty());
     assert!(title["maxChars"].as_u64().unwrap() > 0);
+    // The title request holds the note's slot, so it gets a bound of its own, shorter than a summary's.
+    let seconds = title["requestSeconds"].as_u64().unwrap();
+    assert!(seconds > 0 && seconds < config["requestSeconds"].as_u64().unwrap());
 }

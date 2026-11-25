@@ -29,6 +29,7 @@ struct TitleConfig {
     languages: BTreeMap<String, String>,
     labels: Vec<String>,
     max_chars: usize,
+    request_seconds: u64,
 }
 
 #[derive(Deserialize)]
@@ -266,7 +267,7 @@ pub(crate) fn done<H: Host>(host: &H, id: &str) {
 
 /// R25, R27: whether the engine a run took still writes by itself as Settings has it now: the same engine, address
 /// and AI, its switch on and nothing paused.
-fn still_writes<H: Host>(host: &H, engine: &Engine) -> bool {
+pub(crate) fn still_writes<H: Host>(host: &H, engine: &Engine) -> bool {
     let settings = host.notes_state().settings.lock().unwrap().clone();
     settings.summary_engine.as_deref() == Some(engine.preset_id())
         && summary::engine(&settings, engine.preset_id()).is_ok_and(|now| {
@@ -326,7 +327,7 @@ fn title<H: Host>(
         .map_or("English", String::as_str);
     let system = config.system.replace("{0}", name);
     let labels: Vec<&str> = config.labels.iter().map(String::as_str).collect();
-    let titled = summary::ask(engine, key, &system, summary)
+    let titled = summary::ask_within(engine, key, &system, summary, config.request_seconds)
         .map_err(|(code, _)| code)
         .and_then(|answer| clean_title(&answer, &labels, config.max_chars).ok_or("noTitle"));
     if titled.is_ok() && !summary_run::may_commit(id) {

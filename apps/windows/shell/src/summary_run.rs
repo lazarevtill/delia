@@ -380,6 +380,12 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), St
         RUNS.lock().unwrap().remove(&id);
         return Err(s::notes_error_gone());
     }
+    // R25: a switch turned off or an engine changed while this run was admitted came before `cancel_autos` could see
+    // it in RUNS; the settings are read again now that it can.
+    if auto && !crate::summary_auto::still_writes(host, &engine) {
+        RUNS.lock().unwrap().remove(&id);
+        return Err(s::summary_error_no_engine());
+    }
     FAILED.lock().unwrap().remove(&id);
     let worker = host.clone();
     let started = std::thread::Builder::new()

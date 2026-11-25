@@ -325,6 +325,8 @@ pub fn summary_key_set(
     let host = host(&engine.base).unwrap_or_default();
     credentials::save(&credentials::target(&engine.preset.id), &key, &host)
         .map_err(|e| s::summary_error_key(&e.to_string()))?;
+    // R25: a run going on with the key it read stops; the next one reads the new key.
+    crate::summary_run::cancel_autos();
     crate::summary_auto::resume(&app);
     Ok(())
 }
@@ -334,6 +336,7 @@ pub fn summary_key_set(
 pub fn summary_key_clear(app: AppHandle, preset: String) -> Result<(), String> {
     let target = credentials::target(&self::preset(&preset)?.id);
     credentials::delete(&target).map_err(|e| s::summary_error_key(&e.to_string()))?;
+    crate::summary_run::cancel_autos();
     crate::summary_auto::resume(&app);
     Ok(())
 }
@@ -346,6 +349,17 @@ pub(crate) fn ask(
     saved: Option<&credentials::Saved>,
     system: &str,
     user: &str,
+) -> Result<String, (&'static str, String)> {
+    ask_within(engine, saved, system, user, CONFIG.request_seconds)
+}
+
+/// `ask`, bounded by `request_seconds` instead of `requestSeconds` (the title request, R27).
+pub(crate) fn ask_within(
+    engine: &Engine,
+    saved: Option<&credentials::Saved>,
+    system: &str,
+    user: &str,
+    request_seconds: u64,
 ) -> Result<String, (&'static str, String)> {
     let base = base_url(&engine.base).map_err(|e| (e.code(), url_words(e)))?;
     if saved.is_some_and(|s| Some(&s.host) != host(&base).as_ref()) {
@@ -380,7 +394,7 @@ pub(crate) fn ask(
         }
     };
     let limits = SendLimits {
-        request_seconds: CONFIG.request_seconds,
+        request_seconds,
         max_answer_bytes: CONFIG.max_answer_bytes,
     };
     let (status, body) = send(&request, &limits).map_err(|e| (e.code(), send_words(e)))?;
