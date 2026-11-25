@@ -137,11 +137,18 @@
 </section>
 
 <style>
+  /* The heading as a label before the names, which wrap beside it in a narrow column. */
   .people {
-    margin: 12px 0;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: baseline;
+    gap: 6px 8px;
   }
   h3 {
-    margin: 0 0 6px;
+    margin: 0;
+  }
+  .people > :not(h3, ul) {
+    grid-column: 1 / -1;
   }
   ul {
     display: flex;
@@ -170,8 +177,10 @@
     background: none;
     color: var(--delia-muted);
   }
+  /* As wide as its placeholder or what is typed, so it follows the last name or wraps whole, never clipped. */
   input {
-    min-width: 160px;
+    field-sizing: content;
+    max-width: 100%;
   }
   .detail {
     color: var(--delia-muted);

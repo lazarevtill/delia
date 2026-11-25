@@ -1458,6 +1458,20 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn note_tab_notes() -> String {
+        let en = "Notes";
+        let ru = "Заметки";
+        let es = "Notas";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_tab_transcript() -> String {
+        let en = "Transcript";
+        let ru = "Расшифровка";
+        let es = "Transcripción";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn note_rename() -> String {
         let en = "Rename";
         let ru = "Переименовать";

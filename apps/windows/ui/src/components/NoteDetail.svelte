@@ -41,6 +41,7 @@
   import Ask from "./Ask.svelte";
   import NoteTitle from "./NoteTitle.svelte";
   import Transcript from "./Transcript.svelte";
+  import NoteTabs from "./NoteTabs.svelte";
   import { labels as speakerLabels } from "../lib/speakers.ts";
   import { askRetranscribe, noteShown } from "../lib/edits.ts";
 
@@ -146,6 +147,9 @@
     return saved;
   }
 
+  // Note R23: the shown note's tabs, made again with the rest of the note.
+  let tabs = $state<NoteTabs | null>(null);
+
   // Summary R22: the line a time in the summary or an answer showed, marked in the transcript of its note.
   let marked = $state<{ note: string; line: string | null } | null>(null);
   function showTime(ms: number) {
@@ -159,6 +163,8 @@
       return;
     }
     marked = { note: detail.id, line: line.id };
+    // Note R23: the line is in the Transcript tab.
+    tabs?.select("transcript");
     void tick().then(() =>
       document
         .querySelector(`ul.lines li[data-line-id="${CSS.escape(line.id)}"]`)
@@ -172,6 +178,8 @@
     player.listen((ms) => (heard = detail === null ? null : { note: detail.id, line: lineAt(detail.lines, ms) })),
   );
   const playable = $derived(detail !== null && detail.status === "ready" && audioKept);
+  /** Recording R32: Re-transcribe is offered for a ready note whose audio is kept. */
+  const retranscribable = $derived(playable);
 
   // Playback R4: the message of the last clip saved, shown only with the note it was made from.
   let clip = $state<{ id: string; text: string } | null>(null);
@@ -197,6 +205,9 @@
   /** Note R17: the note whose Move to Recycle Bin waits for its one question's answer. */
   let trashing = $state<string | null>(null);
   let trashButton = $state<HTMLButtonElement | null>(null);
+  // The command bar's buttons that ask, which take the focus back after Cancel.
+  let trashAsker = $state<HTMLButtonElement | null>(null);
+  let againAsker = $state<HTMLButtonElement | null>(null);
 
   // Note R20: the note whose transcript Re-transcribe closed to changes while it decides, and the question it waits on,
   // which asks on the page with the focus on its answer; leaving the note is Cancel.
@@ -320,7 +331,8 @@
 {#if detail === null}
   <p class="empty">{S.notesSelect()}</p>
 {:else}
-  <!-- Everything of one note, made again when another note is shown (note R12, R18 to R20). -->
+  <!-- Everything of one note, made again when another note is shown (note R12, R18 to R20, R23): its header, then the
+       Notes and Transcript tabs. -->
   {#key detail.id}
     <NoteTitle id={detail.id} title={detail.title} />
     <p class="meta">
@@ -328,11 +340,12 @@
         ? S.notesMetaDraft(startText(detail.startLocal, new Date()), statusLabel(detail.status))
         : S.notesMeta(startText(detail.startLocal, new Date()), String(minutes(detail.startMs, detail.endMs)))}
     </p>
+    <div class="about">
+      <People id={detail.id} />
+      <CollectionPick id={detail.id} />
+    </div>
     {#if editError !== null && editError.note === detail.id}
       <p class="error" role="alert">{editError.text}</p>
-    {/if}
-    {#if playable}
-      <Player id={detail.id} />
     {/if}
     {#if detailPause !== null}
       {@const { command, label } = detailPause}
@@ -367,94 +380,125 @@
       {@const label = progressLabel(stage, doneMs, totalMs)}
       <p class="progress" {...progressbar(S.notesStatusProcessing(), doneMs, totalMs, label)}>{label}</p>
     {/if}
-    <People id={detail.id} />
-    <CollectionPick id={detail.id} />
-    <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
-    {#if detail.status === "ready"}
-      <SummaryPanel
-        id={detail.id}
-        ontime={showTime}
-        speakers={speakerLabels(detail.speakers)}
-        onsuggest={(names) => (suggestions = { note: detail?.id ?? "", names })}
-      />
-      <Ask only={detail.id} ontime={showTime} />
-      <WebhookSend id={detail.id} />
-      <SpeakerInsights note={detail} {playable} />
-    {/if}
-    <Transcript
-      {detail}
-      {playable}
-      {hideFillers}
-      editable={transcriptEditable}
-      {heard}
-      {marked}
-      {marks}
-      {markError}
-      {suggestions}
-      {following}
-      {pending}
-      {clip}
-      {act}
-      onmark={mark}
-      onclip={(made) => (clip = made)}
-      tolive={toLive}
-    />
-    {#if canExport(detail)}
-      <button
-        type="button"
-        class="export primary"
-        onclick={() => onexport(detail.id)}
-        aria-disabled={pending}
-        title={WINDOW.export.text}
-        aria-keyshortcuts={WINDOW.export.aria}
-      >
-        {S.notesActionExport()}
-      </button>
-    {/if}
-    {#if detail.status === "ready" && audioKept}
-      {#if asking !== null && asking.id === detail.id}
-        {@const { answer } = asking}
-        <div class="retranscribe ask" role="group" aria-labelledby="retranscribe-ask">
-          <p id="retranscribe-ask">{S.noteRetranscribeAsk()}</p>
-          <button type="button" bind:this={againButton} onclick={() => answer(true)}>
-            {S.notesActionRetranscribe()}
-          </button>
-          <button type="button" onclick={() => answer(false)}>{S.noteCancel()}</button>
-        </div>
-      {:else}
-        <div class="retranscribe">
+    <!-- The command bar: Export, Re-transcribe, and Move to Recycle Bin set apart at its end. A question opens under
+         it, and its Cancel gives the focus back to the button that asked. -->
+    {#if canExport(detail) || retranscribable || canTrash(detail)}
+      <div class="commands">
+        {#if canExport(detail)}
           <button
             type="button"
+            onclick={() => onexport(detail.id)}
+            aria-disabled={pending}
+            title={WINDOW.export.text}
+            aria-keyshortcuts={WINDOW.export.aria}
+          >
+            {S.notesActionExport()}
+          </button>
+        {/if}
+        {#if retranscribable}
+          <button
+            type="button"
+            bind:this={againAsker}
             onclick={() => retranscribe(detail.id)}
             aria-disabled={pending || closed === detail.id}
           >
             {S.notesActionRetranscribe()}
           </button>
-        </div>
-      {/if}
+        {/if}
+        {#if canTrash(detail)}
+          <button type="button" class="recycle" bind:this={trashAsker} onclick={() => askTrash(detail.id)} aria-disabled={pending}>
+            {S.noteRecycle()}
+          </button>
+        {/if}
+      </div>
+    {/if}
+    {#if retranscribable && asking !== null && asking.id === detail.id}
+      {@const { answer } = asking}
+      <div class="ask" role="group" aria-labelledby="retranscribe-ask">
+        <p id="retranscribe-ask">{S.noteRetranscribeAsk()}</p>
+        <button type="button" bind:this={againButton} onclick={() => answer(true)}>
+          {S.notesActionRetranscribe()}
+        </button>
+        <button
+          type="button"
+          onclick={() => {
+            answer(false);
+            againAsker?.focus();
+          }}
+        >
+          {S.noteCancel()}
+        </button>
+      </div>
+    {/if}
+    {#if canTrash(detail) && trashing === detail.id}
+      <div class="ask" role="group" aria-labelledby="trash-ask">
+        <p id="trash-ask">{S.noteRecycleAsk(detail.title)}</p>
+        <p class="meta">{S.noteRecycleDetail()}</p>
+        <button type="button" bind:this={trashButton} onclick={() => trash(detail.id)} aria-disabled={pending}>
+          {S.noteRecycle()}
+        </button>
+        <!-- Once the move is asked for it cannot be taken back, so Cancel waits with the rest. -->
+        <button
+          type="button"
+          onclick={() => {
+            if (!pending) {
+              trashing = null;
+              trashAsker?.focus();
+            }
+          }}
+          aria-disabled={pending}
+        >
+          {S.noteCancel()}
+        </button>
+      </div>
     {/if}
     {#if exported !== null && exported.id === detail.id}
       <p class="exported" role="status">{exported.text}</p>
     {/if}
-    {#if canTrash(detail)}
-      {#if trashing === detail.id}
-        <div class="trash" role="group" aria-labelledby="trash-ask">
-          <p id="trash-ask">{S.noteRecycleAsk(detail.title)}</p>
-          <p class="meta">{S.noteRecycleDetail()}</p>
-          <button type="button" bind:this={trashButton} onclick={() => trash(detail.id)} aria-disabled={pending}>
-            {S.noteRecycle()}
-          </button>
-          <!-- Once the move is asked for it cannot be taken back, so Cancel waits with the rest. -->
-          <button type="button" onclick={() => pending || (trashing = null)} aria-disabled={pending}>
-            {S.noteCancel()}
-          </button>
-        </div>
-      {:else}
-        <div class="trash">
-          <button type="button" onclick={() => askTrash(detail.id)} aria-disabled={pending}>{S.noteRecycle()}</button>
-        </div>
-      {/if}
-    {/if}
+    <NoteTabs bind:this={tabs} id={detail.id} status={detail.status} transcriptControl={playable}>
+      {#snippet notes()}
+        <!-- A ready note's summary first, what it is opened for, then My notes. -->
+        {#if detail.status === "ready"}
+          <SummaryPanel
+            id={detail.id}
+            ontime={showTime}
+            speakers={speakerLabels(detail.speakers)}
+            onsuggest={(names) => (suggestions = { note: detail?.id ?? "", names })}
+          />
+        {/if}
+        <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
+        {#if detail.status === "ready"}
+          <Ask only={detail.id} ontime={showTime} />
+          <WebhookSend id={detail.id} />
+        {/if}
+      {/snippet}
+      {#snippet transcript()}
+        {#if playable}
+          <Player id={detail.id} />
+        {/if}
+        {#if detail.status === "ready"}
+          <SpeakerInsights note={detail} {playable} />
+        {/if}
+        <Transcript
+          {detail}
+          {playable}
+          {hideFillers}
+          editable={transcriptEditable}
+          {heard}
+          {marked}
+          {marks}
+          {markError}
+          {suggestions}
+          {following}
+          {pending}
+          {clip}
+          {act}
+          onmark={mark}
+          onclip={(made) => (clip = made)}
+          tolive={toLive}
+        />
+      {/snippet}
+    </NoteTabs>
   {/key}
 {/if}
 
@@ -462,6 +506,14 @@
   .meta {
     color: var(--delia-muted);
     font-size: 13px;
+  }
+  /* People and Collection on one row, wrapping in a narrow column. */
+  .about {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 24px;
+    margin: 0 0 4px;
   }
   .warning,
   .paused {
@@ -479,34 +531,29 @@
   .empty {
     color: var(--delia-muted);
   }
-  button.export {
-    align-self: flex-start;
-  }
-  .retranscribe {
+  .commands {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
     margin-top: 8px;
   }
-  .retranscribe.ask {
+  /* Set apart at the bar's end. */
+  .commands .recycle {
+    margin-left: auto;
+  }
+  .ask {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+    margin-top: 12px;
   }
-  .retranscribe.ask p {
+  .ask p {
     flex-basis: 100%;
     margin: 0;
   }
   .exported {
+    margin: 8px 0 0;
     color: var(--delia-muted);
-  }
-  .trash {
-    margin-top: 16px;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  .trash p {
-    flex-basis: 100%;
-    margin: 0;
   }
 </style>

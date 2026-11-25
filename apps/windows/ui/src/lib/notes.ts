@@ -132,6 +132,23 @@ export function startsInMyNotes(note: NoteFile): boolean {
   return note.status === "draft";
 }
 
+/** Note R23: the note page's tabs, in their order. */
+export const NOTE_TABS = ["notes", "transcript"] as const;
+export type NoteTab = (typeof NOTE_TABS)[number];
+
+/** Note R23: the tab a note opens on: the one the user chose for it, else Transcript while it records, for its live
+ * lines (recording R34), else Notes, where a draft has the cursor in My notes (setup R13). */
+export function openTab(status: NoteFile["status"], chosen: NoteTab | undefined): NoteTab {
+  return chosen ?? (status === "recording" ? "transcript" : "notes");
+}
+
+/** Note R23: the tab Left, Right, Home or End moves to from `current`, wrapping at the ends; null for any other key. */
+export function tabAfterKey<T>(key: string, tabs: readonly T[], current: T): T | null {
+  const at = tabs.indexOf(current);
+  const to = new Map([["ArrowLeft", at - 1], ["ArrowRight", at + 1], ["Home", 0], ["End", tabs.length - 1]]).get(key);
+  return to === undefined ? null : tabs[(to + tabs.length) % tabs.length];
+}
+
 /**
  * Recording R34: whether a scroller shows its bottom. The pixel of slack is the fractional scroll position a scaled
  * display leaves; a page that fits shows its bottom.

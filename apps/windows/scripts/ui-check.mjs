@@ -1,14 +1,14 @@
 // Drives Delia's own page through the WebView2 DevTools protocol for one launch (Task 9's run check): opens the
-// Notes page, selects a note and waits for a line of its transcript, then takes a screenshot. No OS input is
-// synthesized; the port answers only for the test launch, from its environment variable.
+// Notes page, selects a note and waits for a line of its transcript, selecting the note's tab that holds it, then takes
+// a screenshot. No OS input is synthesized; the port answers only for the test launch, from its environment variable.
 //
 //   node scripts/ui-check.mjs --port 9333 --note 1762070400000 --line "Ставим релиз на пятницу." --shot _prive/phase1-notes.png
 //
 // `--line-file <path>` takes the line from a UTF-8 file instead of an argument, for shells that pass non-ASCII
 // arguments in the system code page (Windows PowerShell 5.1).
 //
-// `--selected` clicks nothing: for a window made again after a close, it waits for the Notes page with the note
-// already selected, then for the line.
+// `--selected` picks no page or note: for a window made again after a close, it waits for the Notes page with the note
+// already selected, then for the line, selecting its tab as without the flag.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -110,14 +110,22 @@ if (selected) {
   await click(noteButton);
 }
 
+// The note's page shows one tab at a time and innerText skips the hidden one: a tab whose panel holds the line is
+// selected by a click, as the user would, so the line shows.
+const shownText = `(() => {
+  const line = ${JSON.stringify(waitedFor)};
+  for (const tab of document.querySelectorAll('[role="tab"][aria-selected="false"]')) {
+    if (document.getElementById(tab.getAttribute("aria-controls"))?.textContent.includes(line)) {
+      tab.click();
+    }
+  }
+  return document.body.innerText;
+})()`;
 const deadline = Date.now() + 10_000;
 let text = "";
 while (Date.now() < deadline) {
   await new Promise((resolve) => setTimeout(resolve, 250));
-  const body = await send("Runtime.evaluate", {
-    expression: "document.body.innerText",
-    returnByValue: true,
-  });
+  const body = await send("Runtime.evaluate", { expression: shownText, returnByValue: true });
   text = body.result.result.value ?? "";
   if (text.includes(waitedFor)) {
     break;

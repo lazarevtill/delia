@@ -2341,6 +2341,22 @@
         "windows"
       ]
     },
+    "note.tab.notes": {
+      "en": "Notes",
+      "ru": "Заметки",
+      "es": "Notas",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.tab.transcript": {
+      "en": "Transcript",
+      "ru": "Расшифровка",
+      "es": "Transcripción",
+      "platforms": [
+        "windows"
+      ]
+    },
     "note.rename": {
       "en": "Rename",
       "ru": "Переименовать",
