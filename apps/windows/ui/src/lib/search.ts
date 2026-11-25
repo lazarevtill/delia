@@ -25,6 +25,11 @@ export function active(fields: SearchFields): boolean {
   return fields.query.trim() !== "" || fields.person !== "" || fields.from !== "" || fields.to !== "";
 }
 
+/** R3: how many filters are set, for Filters' name: the person, the collection and each day; the box is no filter. */
+export function filtersSet(fields: SearchFields, collection: string): number {
+  return [fields.person, collection, fields.from, fields.to].filter((value) => value !== "").length;
+}
+
 /** R2: a query longer than `search.queryMaxChars` characters is not run. */
 export function tooLong(query: string): boolean {
   return [...query].length > SEARCH.queryMaxChars;

@@ -1542,6 +1542,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn home_recent() -> String {
+        let en = "Recent notes";
+        let ru = "Недавние заметки";
+        let es = "Notas recientes";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_heading() -> String {
         let en = "Summary";
         let ru = "Резюме";
@@ -2456,6 +2463,20 @@ pub mod s {
         let en = "The search is too long: at most {0} characters.";
         let ru = "Запрос слишком длинный: не больше {0} символов.";
         let es = "La búsqueda es demasiado larga: como máximo {0} caracteres.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn notes_filters() -> String {
+        let en = "Filters";
+        let ru = "Фильтры";
+        let es = "Filtros";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_filters_set(a0: &str) -> String {
+        let en = "Filters ({0})";
+        let ru = "Фильтры ({0})";
+        let es = "Filtros ({0})";
         fill(pick(en, ru, es), &[a0])
     }
 

@@ -2750,6 +2750,7 @@
       "ru": "Недавние заметки",
       "es": "Notas recientes",
       "platforms": [
+        "windows",
         "mac"
       ]
     },
@@ -4433,6 +4434,22 @@
       "platforms": [
         "windows",
         "mac"
+      ]
+    },
+    "notes.filters": {
+      "en": "Filters",
+      "ru": "Фильтры",
+      "es": "Filtros",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.filters-set": {
+      "en": "Filters ({0})",
+      "ru": "Фильтры ({0})",
+      "es": "Filtros ({0})",
+      "platforms": [
+        "windows"
       ]
     },
     "notes.search.filter-mac": {

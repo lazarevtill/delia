@@ -18,6 +18,7 @@
     pauseAction,
     progressLabel,
     progressbar,
+    startText,
     startsInMyNotes,
     statusLabel,
     warningLabel,
@@ -324,8 +325,8 @@
     <NoteTitle id={detail.id} title={detail.title} />
     <p class="meta">
       {detail.status === "draft"
-        ? S.notesMetaDraft(detail.startLocal, statusLabel(detail.status))
-        : S.notesMeta(detail.startLocal, String(minutes(detail.startMs, detail.endMs)))}
+        ? S.notesMetaDraft(startText(detail.startLocal, new Date()), statusLabel(detail.status))
+        : S.notesMeta(startText(detail.startLocal, new Date()), String(minutes(detail.startMs, detail.endMs)))}
     </p>
     {#if editError !== null && editError.note === detail.id}
       <p class="error" role="alert">{editError.text}</p>

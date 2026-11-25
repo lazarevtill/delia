@@ -1298,6 +1298,12 @@ export const S = {
     const es = "Ahora no";
     return pick(en, ru, es);
   },
+  homeRecent(): string {
+    const en = "Recent notes";
+    const ru = "Недавние заметки";
+    const es = "Notas recientes";
+    return pick(en, ru, es);
+  },
   summaryHeading(): string {
     const en = "Summary";
     const ru = "Резюме";
@@ -2082,6 +2088,18 @@ export const S = {
     const en = "The search is too long: at most {0} characters.";
     const ru = "Запрос слишком длинный: не больше {0} символов.";
     const es = "La búsqueda es demasiado larga: como máximo {0} caracteres.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  notesFilters(): string {
+    const en = "Filters";
+    const ru = "Фильтры";
+    const es = "Filtros";
+    return pick(en, ru, es);
+  },
+  notesFiltersSet(a0: string): string {
+    const en = "Filters ({0})";
+    const ru = "Фильтры ({0})";
+    const es = "Filtros ({0})";
     return fill(pick(en, ru, es), [a0]);
   },
   summaryOpenMail(): string {

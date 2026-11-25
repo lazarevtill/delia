@@ -1,11 +1,11 @@
 <script lang="ts">
-  // The Notes page (recording R22 to R25, R30, note R9): Record pinned at the top, the list newest first, and the
-  // detail of the selected note.
+  // The Notes page (recording R22 to R25, R30, note R9): a toolbar row at the top with Record, Import, the search and
+  // Filters, the list newest first, and the detail of the selected note.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
-  import { canExport, recordInto, waitingView } from "../lib/notes.ts";
+  import { canExport, recordInto, waiting } from "../lib/notes.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { windowCommand } from "../lib/shortcuts.ts";
   import { S } from "../lib/strings.ts";
@@ -14,6 +14,7 @@
   import { myNotes } from "../components/MyNotes.svelte";
   import SetupSummary from "../components/SetupSummary.svelte";
   import NoteList from "../components/NoteList.svelte";
+  import NoteSearch from "../components/NoteSearch.svelte";
   import NoteDetail from "../components/NoteDetail.svelte";
   import { markQueue } from "../lib/marks.ts";
   import { editQueue, editsSaved } from "../lib/edits.ts";
@@ -43,8 +44,8 @@
   let pending = $state(false);
   let error = $state<string | null>(null);
 
-  // Search R2: a summary written or the people of a call saved change what a search finds, as NoteList's `listKey` does
-  // not.
+  // Search R2: a summary written or the people of a call saved change what a search finds, as NoteSearch's `listKey`
+  // does not.
   let saved = $state(0);
   onMount(() => {
     const stops = [
@@ -71,7 +72,8 @@
   );
 
   // The list as the user sees it, searched and filtered: a note moved to the Recycle Bin is followed by one it shows.
-  let listed = $state.raw<NoteListItem[]>([]);
+  let listed = $state.raw<(NoteListItem & { snippet: string | null })[]>([]);
+  let searched = $state(false);
 
   /** Where the last export was saved, shown only with the note it was made from. */
   let exported = $state<{ id: string; text: string } | null>(null);
@@ -130,27 +132,23 @@
     }
   }
 
-  /** R30: what a note waiting for its engine shows, from that engine's setup step; null when it does not wait. */
-  function waiting(note: NoteListItem | undefined): { step: string; label: string; action: Action | null } | null {
-    if (note?.status !== "processing" || note.waitingFor === null) {
-      return null;
-    }
-    const step = note.waitingFor;
-    return { step, ...waitingView(steps.find((s) => s.id === step)) };
-  }
-
-  const detailWaiting = $derived(waiting(list.notes.find((n) => n.id === detail?.id)));
+  const detailWaiting = $derived(waiting(list.notes.find((n) => n.id === detail?.id), steps));
 </script>
 
 <svelte:window onkeydown={onKey} />
 
 <h1>{S.pageNotes()}</h1>
 <SetupSummary {steps} />
-<RecordControl {status} {micDenied} into={recordInto(detail)} bind:pending bind:error />
-<Import />
+<!-- One row: Record, which is the recording card while a call records, Import, and the search with Filters; it wraps in
+     a narrow window. -->
+<div class="toolbar">
+  <RecordControl {status} {micDenied} into={recordInto(detail)} compact bind:pending bind:error />
+  <Import />
+  <NoteSearch {list} {saved} bind:listed bind:searched bind:error />
+</div>
 
 <div class="columns">
-  <NoteList {list} selected={detail?.id} {waiting} {saved} bind:listed bind:error onpick={pick} />
+  <NoteList {list} {listed} {searched} selected={detail?.id} {steps} onpick={pick} />
 
   <section class="detail" bind:this={detailSection}>
     <NoteDetail
@@ -173,6 +171,13 @@
 </div>
 
 <style>
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
   .columns {
     display: flex;
     gap: 24px;

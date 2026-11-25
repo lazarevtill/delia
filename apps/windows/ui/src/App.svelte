@@ -92,6 +92,13 @@
     void openDetail(id);
   }
 
+  // A note opened from elsewhere, as a click in the list and the sidebar: Open last note in the tray (recording R37)
+  // and Home's Recent notes (note R22).
+  function openNote(id: string) {
+    selectNote(id);
+    location.hash = "#notes";
+  }
+
   onMount(() => {
     const onHistory = () => {
       const url = new URL(location.href);
@@ -138,11 +145,7 @@
           location.hash = "#notes";
         }
       }),
-      // Open last note in the tray (recording R37): the note and Notes, as a click in the list and the sidebar.
-      listen<NotesChanged>("open-note", (event) => {
-        selectNote(event.payload.id);
-        location.hash = "#notes";
-      }),
+      listen<NotesChanged>("open-note", (event) => openNote(event.payload.id)),
     ];
     void Promise.all(unlistens).then(() => {
       void invoke<StepView[]>("setup_view").then((view) => {
@@ -203,7 +206,7 @@
 
 <main>
   {#if page === "home"}
-    <Home {steps} {status} {micDenied} />
+    <Home {steps} {status} {micDenied} {list} onopen={openNote} />
   {:else if page === "notes"}
     <Notes {status} {list} bind:detail {audioKept} {progress} {steps} {micDenied} {onAction} onSelect={selectNote} />
   {:else if page === "settings"}

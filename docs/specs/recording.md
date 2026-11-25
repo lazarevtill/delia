@@ -8,7 +8,7 @@ The Mac app provides Record/Stop capture through its menu and existing pages, sa
 
 This section describes Windows. The Mac's view is in [Mac](../platforms/mac.md#the-main-window), [the notch island](../platforms/mac.md#the-notch-island) and the Mac parts of R36, R37 and R40 to R43.
 
-- Record on Home and Notes, whatever the speech models are doing (R30). With a draft open in Notes, Record records into it ([Note file](note.md) R14); otherwise it makes a new note.
+- Record on Home and Notes, whatever the speech models are doing (R30). On Home it is a card. On Notes it is a button at the start of the toolbar row, before Import audio or video…, the search box and Filters; while a call records, paused or not, it is the card Home shows, across the row, with the rest of the row under it. With a draft open in Notes, Record records into it ([Note file](note.md) R14); otherwise it makes a new note.
 - While recording: the elapsed time, both sources with their level, and any warning. The recording note, selected in Notes, shows a live transcript: the microphone as Me, the computer's sound as Others (R34).
 - While the microphone is off in Windows' privacy settings, Home and Notes show its card until Record, Record records the computer's sound alone (R25), and while recording the microphone's line says "Access is off in Windows Settings" rather than "Not connected" ([Guided setup](setup.md) R20).
 - Pause and Resume, next to Stop and in the detail of the note being recorded. While paused, "Paused" shows beside the elapsed time, which keeps counting (R36).

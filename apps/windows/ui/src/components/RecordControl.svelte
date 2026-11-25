@@ -3,7 +3,8 @@
   // Notes pages, whatever the speech models are doing, disabled while an action is pending, keeping a failed action's
   // error visible. Record records into the draft `into` names, else into a new note (note R14). While microphone
   // access is off, the microphone's card shows above Record until a recording runs, and then the microphone's line
-  // says so (setup R20).
+  // says so (setup R20). `compact`, in the Notes toolbar's row: Record alone while there is nothing else to show, and
+  // the whole card across the row while a call records, the microphone's card shows or an action failed.
   import { invoke } from "@tauri-apps/api/core";
   import { S } from "../lib/strings.ts";
   import { clock, pauseAction, sourceLabel, warningLabel } from "../lib/notes.ts";
@@ -15,18 +16,22 @@
     status,
     micDenied,
     into = null,
+    compact = false,
     pending = $bindable(false),
     error = $bindable(null),
   }: {
     status: StatusView;
     micDenied: boolean;
     into?: string | null;
+    compact?: boolean;
     pending?: boolean;
     error?: string | null;
   } = $props();
 
   const recording = $derived(status.recording !== null);
   const pause = $derived(pauseAction(status));
+  const micCard = $derived(showsMicCard(micDenied, status.recording));
+  const bare = $derived(compact && !recording && !micCard && !error);
 
   async function run(command: string, args?: Record<string, unknown>) {
     if (pending) {
@@ -57,8 +62,8 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="control">
-  {#if showsMicCard(micDenied, status.recording)}
+<div class="control" class:compact class:bare>
+  {#if micCard}
     <div class="mic-card" role="status">
       <p>{S.permissionsMicDenied()}</p>
       <button type="button" onclick={() => run("permissions_open_settings")} aria-disabled={pending}>
@@ -91,34 +96,36 @@
       <span class="paused" role="status">{status.paused ? S.recordPaused() : ""}</span>
     </span>
   {/if}
-  <div class="sources">
-    {#each status.sources as source (source.kind)}
-      <p class="source" data-source={source.kind}>
-        <span class="name">{sourceLabel(source.kind)}</span>
-        <span
-          class="bar"
-          data-level={source.level}
-          role="meter"
-          aria-label={sourceLabel(source.kind)}
-          aria-valuemin={0}
-          aria-valuemax={1000}
-          aria-valuenow={source.level}
-        >
-          <span class="fill" style="width: {Math.min(100, source.level / 10)}%"></span>
-        </span>
-        <!-- R36: a paused source is closed on purpose, not "not connected"; setup R20: so is a denied microphone. A
-             change of state and a new warning are announced. -->
-        <span class="status" role="status">
-          {#if !status.paused}
-            <span class="state">{sourceState(source, micDenied)}</span>
-          {/if}
-          {#each source.warnings as code (code)}
-            <span class="warning">{warningLabel(source.kind, code)}</span>
-          {/each}
-        </span>
-      </p>
-    {/each}
-  </div>
+  {#if status.sources.length > 0}
+    <div class="sources">
+      {#each status.sources as source (source.kind)}
+        <p class="source" data-source={source.kind}>
+          <span class="name">{sourceLabel(source.kind)}</span>
+          <span
+            class="bar"
+            data-level={source.level}
+            role="meter"
+            aria-label={sourceLabel(source.kind)}
+            aria-valuemin={0}
+            aria-valuemax={1000}
+            aria-valuenow={source.level}
+          >
+            <span class="fill" style="width: {Math.min(100, source.level / 10)}%"></span>
+          </span>
+          <!-- R36: a paused source is closed on purpose, not "not connected"; setup R20: so is a denied microphone. A
+               change of state and a new warning are announced. -->
+          <span class="status" role="status">
+            {#if !status.paused}
+              <span class="state">{sourceState(source, micDenied)}</span>
+            {/if}
+            {#each source.warnings as code (code)}
+              <span class="warning">{warningLabel(source.kind, code)}</span>
+            {/each}
+          </span>
+        </p>
+      {/each}
+    </div>
+  {/if}
   {#if error}
     <p class="error" role="alert">{error}</p>
   {/if}
@@ -135,6 +142,19 @@
     border: 1px solid var(--stroke-card);
     border-radius: var(--radius-control);
     background: var(--fill-card);
+  }
+  /* In the toolbar's row the card spans the row, and with nothing but Record it is the button alone. */
+  .control.compact {
+    flex: 1 1 100%;
+    margin-bottom: 0;
+  }
+  /* Not a size container: one would be as narrow as nothing, its width no longer the button's. */
+  .control.bare {
+    container-type: normal;
+    flex: none;
+    padding: 0;
+    border: none;
+    background: none;
   }
   .buttons {
     display: flex;
