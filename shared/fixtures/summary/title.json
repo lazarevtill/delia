@@ -98,7 +98,7 @@
     },
     {
       "name": "control and direction marks dropped",
-      "answer": "Release‮ planning\u0007",
+      "answer": "Release\u202e planning\u0007",
       "expected": "Release planning"
     },
     {
@@ -125,6 +125,41 @@
       "name": "Cyrillic counts by characters",
       "answer": "Еженедельная встреча команды разработки и продаж",
       "expected": "Еженедельная встреча команды разработки"
+    },
+    {
+      "name": "a thinking block before the title",
+      "answer": "<think>\nThe meeting was about the release.\n</think>\n\nRelease planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a thinking block on the title's line",
+      "answer": "<think>short</think> Release planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a closing tag only, the opening one sent before",
+      "answer": "The meeting was about the release.\n</think>\nRelease planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a thinking block never closed",
+      "answer": "<think>\nThe meeting was about",
+      "expected": null
+    },
+    {
+      "name": "a lead-in ending in a colon, the title under it",
+      "answer": "Here is a title for the meeting:\n\n“Release planning”",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a label alone, the title under it",
+      "answer": "Title:\nRelease planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a lead-in with nothing under it",
+      "answer": "Here is a title:",
+      "expected": null
     },
     {
       "name": "only punctuation",

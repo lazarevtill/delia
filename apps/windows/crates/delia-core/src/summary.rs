@@ -272,13 +272,21 @@ fn task_box(line: &str) -> Option<usize> {
     Some(line.len() - body.len())
 }
 
-/// R27: the engine's answer to the title request as a note's title: its first line with text, every run of white space
-/// one space, control characters and direction marks dropped; then, until nothing changes, the quotes and Markdown
-/// marks around it, a leading `#`, a leading label of `labels` before a colon, compared in lower case, and the
+/// R27: the engine's answer to the title request as a note's title: without a reasoning model's thinking, its first line
+/// with text, or the next one when that line is a lead-in ending in a colon, as "Here is a title:"; every run of white
+/// space one space, control characters and direction marks dropped; then, until nothing changes, the quotes and
+/// Markdown marks around it, a leading `#`, a leading label of `labels` before a colon, compared in lower case, and the
 /// punctuation at its end; cut to `max_chars` characters at the last word that fits, or at the limit for one longer
 /// word, and tidied again. None when no letter or digit is left.
 pub fn clean_title(answer: &str, labels: &[&str], max_chars: usize) -> Option<String> {
-    let line = answer.lines().find(|l| !l.trim().is_empty())?;
+    let mut lines = unthought(answer)?
+        .lines()
+        .filter(|l| !l.trim().is_empty());
+    let first = lines.next()?;
+    let lead_in = first
+        .trim_end_matches(|c: char| c.is_whitespace() || AROUND.contains(&c))
+        .ends_with(':');
+    let line = if lead_in { lines.next()? } else { first };
     let text: String = line
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -305,9 +313,20 @@ fn direction_mark(c: char) -> bool {
     matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
+/// R27: the quotes and Markdown marks `clean_title` takes from around a title.
+const AROUND: &[char] = &['"', '\'', '`', '*', '_', '«', '»', '“', '”', '„', '‘', '’'];
+
+/// R27: the answer without a reasoning model's thinking: a `<think>` block at its start, nothing left when it is never
+/// closed, or everything up to a closing `</think>` whose opening one went before the answer.
+fn unthought(answer: &str) -> Option<&str> {
+    if let Some(thinking) = answer.trim_start().strip_prefix("<think>") {
+        return thinking.split_once("</think>").map(|(_, after)| after);
+    }
+    Some(answer.split_once("</think>").map_or(answer, |(_, after)| after))
+}
+
 /// R27: `text` without what `clean_title` takes off its ends, again until nothing changes.
 fn tidy_title(text: &str, labels: &[&str]) -> String {
-    const AROUND: &[char] = &['"', '\'', '`', '*', '_', '«', '»', '“', '”', '„', '‘', '’'];
     const END: &[char] = &['.', ',', ';', ':', '!', '?', '…'];
     let around = |c: char| c.is_whitespace() || AROUND.contains(&c);
     let mut text = text.to_string();
