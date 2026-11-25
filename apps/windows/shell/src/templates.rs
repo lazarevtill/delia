@@ -57,6 +57,23 @@ fn default_of(chosen: Option<&str>, own: &Templates) -> String {
     }
 }
 
+/// R24, collections R4: the template a ready note's automatic summary takes, where its picker starts with no summary
+/// saved: its collection's template `collection` while it is there, else the default of the setting `chosen` (R20).
+pub(crate) fn start(data_dir: &DataDir, chosen: Option<&str>, collection: Option<&str>) -> String {
+    let own = match load_templates(data_dir, limits()) {
+        Ok(Loaded::File(own)) => own,
+        _ => Templates::default(),
+    };
+    start_of(chosen, collection, &own)
+}
+
+fn start_of(chosen: Option<&str>, collection: Option<&str>, own: &Templates) -> String {
+    match collection {
+        Some(id) if default_of(Some(id), own) == id => id.to_string(),
+        _ => default_of(chosen, own),
+    }
+}
+
 /// R14, R19: the instructions of the user's template `id`, if there is one.
 pub(crate) fn instructions(data_dir: &DataDir, id: &str) -> Option<String> {
     match load_templates(data_dir, limits()) {
@@ -188,7 +205,7 @@ pub fn summary_template_default(
 
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, default_of};
+    use super::{CONFIG, default_of, start_of};
     use delia_store::templates_file::{Template, Templates};
 
     // spec: summary R20
@@ -207,5 +224,29 @@ mod tests {
         assert_eq!(default_of(Some("custom-1"), &own), "custom-1");
         assert_eq!(default_of(Some("custom-2"), &own), "general");
         assert!(CONFIG.custom_templates.max_templates > 0);
+    }
+
+    // spec: summary R24, collections R4
+    #[test]
+    fn an_automatic_summary_takes_its_collections_template_while_it_is_there_else_the_default() {
+        let own = Templates {
+            next: 2,
+            templates: vec![Template {
+                id: "custom-1".into(),
+                name: "Sales".into(),
+                instructions: "Notes".into(),
+            }],
+        };
+        assert_eq!(
+            start_of(Some("standup"), Some("custom-1"), &own),
+            "custom-1"
+        );
+        assert_eq!(
+            start_of(Some("standup"), Some("one-on-one"), &own),
+            "one-on-one"
+        );
+        assert_eq!(start_of(Some("standup"), Some("custom-2"), &own), "standup");
+        assert_eq!(start_of(Some("standup"), None, &own), "standup");
+        assert_eq!(start_of(None, None, &own), "general");
     }
 }

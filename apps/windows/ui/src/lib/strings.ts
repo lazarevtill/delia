@@ -1365,10 +1365,28 @@ export const S = {
     return pick(en, ru, es);
   },
   summarySettingsDetail(): string {
-    const en = "Delia sends a note's title, people, agenda, your notes and its transcript only to the engine you choose, and only when you click.";
-    const ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку только выбранному сервису и только по нажатию.";
-    const es = "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción solo al motor que elijas, y solo cuando haces clic.";
+    const en = "Delia sends a note's title, people, agenda, your notes and its transcript only to the engine you choose: when you click, or by itself when a note is ready while the switch below is on.";
+    const ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку только выбранному сервису: по нажатию или сама, когда заметка готова, если включён переключатель ниже.";
+    const es = "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción solo al motor que elijas: cuando haces clic, o por sí sola cuando una nota está lista si el interruptor de abajo está activado.";
     return pick(en, ru, es);
+  },
+  summaryAuto(): string {
+    const en = "Write a summary and a title when a note is ready";
+    const ru = "Писать резюме и заголовок, когда заметка готова";
+    const es = "Escribir un resumen y un título cuando una nota esté lista";
+    return pick(en, ru, es);
+  },
+  summaryAutoSends(a0: string): string {
+    const en = "When a call is ready, Delia sends its title, people, agenda, your notes and transcript to {0} without a click, then its summary, to name it.";
+    const ru = "Когда звонок готов, Delia без нажатия отправляет его заголовок, участников, повестку, ваши заметки и расшифровку на {0}, а затем резюме, чтобы назвать заметку.";
+    const es = "Cuando una llamada está lista, Delia envía su título, las personas, la agenda, tus notas y la transcripción a {0} sin un clic, y luego su resumen, para ponerle título.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  summaryAutoPaused(a0: string): string {
+    const en = "Automatic summaries are paused: {0} They go on once you change the engine, its address or its key, or Check works.";
+    const ru = "Автоматические резюме приостановлены: {0} Они продолжатся, когда вы смените сервис, его адрес или ключ или когда пройдёт проверка.";
+    const es = "Los resúmenes automáticos están en pausa: {0} Seguirán cuando cambies el motor, su dirección o su clave, o cuando Comprobar funcione.";
+    return fill(pick(en, ru, es), [a0]);
   },
   summaryEngine(): string {
     const en = "Engine";

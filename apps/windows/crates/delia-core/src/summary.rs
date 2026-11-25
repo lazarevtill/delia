@@ -1,8 +1,9 @@
 // Spec: docs/specs/summary.md
 //! What a summary or a follow-up asks the engine (R1 to R3): the system text, the user's text in its fixed order, and,
-//! for a transcript too long for one request, the parts it is read in and the request built from their notes; and a
-//! tick of an answer's task (R18).
+//! for a transcript too long for one request, the parts it is read in and the request built from their notes; a tick
+//! of an answer's task (R18); and the title an automatic summary gives a note (R27).
 
+use crate::calendar::titled;
 use crate::markdown::{clock, page_space, trimmed_notes};
 
 /// The prompt text of `shared/config/summary.json` (`prompt`), as the request builder takes it.
@@ -269,4 +270,70 @@ fn task_box(line: &str) -> Option<usize> {
         return None;
     }
     Some(line.len() - body.len())
+}
+
+/// R27: the engine's answer to the title request as a note's title: its first line with text, every run of white space
+/// one space, control characters and direction marks dropped; then, until nothing changes, the quotes and Markdown
+/// marks around it, a leading `#`, a leading label of `labels` before a colon, compared in lower case, and the
+/// punctuation at its end; cut to `max_chars` characters at the last word that fits, or at the limit for one longer
+/// word, and tidied again. None when no letter or digit is left.
+pub fn clean_title(answer: &str, labels: &[&str], max_chars: usize) -> Option<String> {
+    let line = answer.lines().find(|l| !l.trim().is_empty())?;
+    let text: String = line
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .filter(|&c| !c.is_control() && !direction_mark(c))
+        .collect();
+    let text = tidy_title(&text, labels);
+    let cut = if text.chars().count() > max_chars {
+        let head: String = text.chars().take(max_chars + 1).collect();
+        match head.rfind(' ') {
+            Some(at) if at > 0 => head[..at].to_string(),
+            _ => head.chars().take(max_chars).collect(),
+        }
+    } else {
+        text
+    };
+    let title = tidy_title(&cut, labels);
+    title.chars().any(char::is_alphanumeric).then_some(title)
+}
+
+/// A mark that changes the direction text is shown in, which could make a title read otherwise than it is.
+fn direction_mark(c: char) -> bool {
+    matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// R27: `text` without what `clean_title` takes off its ends, again until nothing changes.
+fn tidy_title(text: &str, labels: &[&str]) -> String {
+    const AROUND: &[char] = &['"', '\'', '`', '*', '_', '«', '»', '“', '”', '„', '‘', '’'];
+    const END: &[char] = &['.', ',', ';', ':', '!', '?', '…'];
+    let around = |c: char| c.is_whitespace() || AROUND.contains(&c);
+    let mut text = text.to_string();
+    loop {
+        let mut next = text.trim_matches(around).trim_start_matches('#');
+        if let Some((head, rest)) = next.split_once(':')
+            && labels.contains(&head.trim_matches(around).to_lowercase().as_str())
+        {
+            next = rest;
+        }
+        let next = next
+            .trim_end_matches(|c: char| c.is_whitespace() || END.contains(&c))
+            .to_string();
+        if next == text {
+            return text;
+        }
+        text = next;
+    }
+}
+
+/// R27: whether `title` is one Delia gave a note that started at `start_local` (`YYYY-MM-DD HH:MM`): one of `defaults`,
+/// `notes.title.default` in each language, its `{0}` the start's `MM-DD HH:MM`, told from a title typed since as note
+/// R14 and calendar R4 tell a recording's title.
+pub fn own_title(title: &str, start_local: &str, defaults: &[&str]) -> bool {
+    let stamp = start_local.get(5..).unwrap_or(start_local);
+    defaults
+        .iter()
+        .any(|given| titled(title, &given.replace("{0}", stamp), title).is_some())
 }

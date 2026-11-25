@@ -1,10 +1,11 @@
 <script lang="ts">
-  // Settings > Summaries (docs/specs/summary.md R12, R13): the engine summaries go to, its address and model, its key,
-  // which is saved in Credential Manager and never shown back, and the check that sends the engine one fixed line.
+  // Settings > Summaries (docs/specs/summary.md R12, R13, R25, R26): the engine summaries go to, its address and model,
+  // its key, which is saved in Credential Manager and never shown back, the check that sends the engine one fixed line,
+  // and whether it writes a ready note's summary and title by itself, which names where they go.
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { S } from "../lib/strings.ts";
-  import { type EngineView, type EnginesView, engineName, latestRead } from "../lib/summary.ts";
+  import { type EngineView, type EnginesView, engineName, hostOf, latestRead } from "../lib/summary.ts";
 
   let view = $state<EnginesView | null>(null);
   let baseUrl = $state("");
@@ -15,6 +16,8 @@
   let busy = $state(false);
 
   const chosen = $derived<EngineView | undefined>(view?.engines.find((e) => e.id === view?.chosen));
+  // R25: the switch's sentence names the host of the address shown, which the switch saves first.
+  const autoHost = $derived(hostOf(baseUrl.trim()) ?? hostOf(chosen?.endpoint ?? null));
 
   // The first read and each action's read can overlap; only the latest one is shown.
   const read = latestRead(() => invoke<EnginesView>("summary_engines"));
@@ -99,6 +102,21 @@
     void act(() => invoke("summary_key_clear", { preset: id }), true); // saves no field, so it resets none
   }
 
+  // R25: the choice is saved for the host of the address shown, saved first as for Save key; the switch then shows
+  // what is saved, also when the change is refused.
+  function setAuto(engine: EngineView, input: HTMLInputElement) {
+    const on = input.checked;
+    const showSaved = () => (input.checked = chosen?.auto ?? false);
+    if (busy) {
+      showSaved();
+      return;
+    }
+    void act(async () => {
+      await saveShown(engine);
+      await invoke("summary_auto_set", { id: engine.id, on });
+    }).then(showSaved);
+  }
+
   function check(engine: EngineView) {
     void act(async () => {
       await saveShown(engine);
@@ -150,6 +168,23 @@
       {/if}
       <button type="button" onclick={() => check(engine)} aria-disabled={busy}>{S.summaryCheck()}</button>
     </div>
+    <label>
+      <input
+        type="checkbox"
+        role="switch"
+        aria-describedby="summary-auto-detail"
+        checked={engine.auto}
+        aria-disabled={busy}
+        onchange={(event) => setAuto(engine, event.currentTarget)}
+      />
+      {S.summaryAuto()}
+    </label>
+    {#if autoHost !== null}
+      <p class="detail" id="summary-auto-detail">{S.summaryAutoSends(autoHost)}</p>
+    {/if}
+    {#if engine.auto && view.autoPaused !== null}
+      <p class="error" role="status">{S.summaryAutoPaused(view.autoPaused)}</p>
+    {/if}
   {/if}
 {/if}
 {#if answer !== null}

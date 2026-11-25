@@ -87,6 +87,19 @@ pub fn edited_base(before: &str, text: &str) -> Result<(String, bool), UrlError>
     Ok((base, drop_key))
 }
 
+/// R25: whether an engine whose base URL is `base` writes a ready note's summary by itself: as the user chose,
+/// `(host, on)`, while that choice was made for its host now; else only for this computer or the user's own network,
+/// the hosts R7 lets through over `http`. A base URL R7 refuses writes nothing.
+pub fn auto_on(base: &str, chosen: Option<(&str, bool)>) -> bool {
+    let Some(host) = host(base) else {
+        return false;
+    };
+    match chosen {
+        Some((for_host, on)) if for_host == host => on,
+        _ => local(&host),
+    }
+}
+
 /// This computer or a private network: `localhost`, a loopback, private or link-local address.
 pub(crate) fn local(host: &str) -> bool {
     if host.eq_ignore_ascii_case("localhost") {
@@ -349,7 +362,56 @@ pub fn answer(
 
 #[cfg(test)]
 mod tests {
-    use super::{SendError, SendLimits, WireRequest, send};
+    use super::{SendError, SendLimits, WireRequest, auto_on, send};
+
+    // spec: summary R25
+    #[test]
+    fn summaries_are_written_by_themselves_for_an_engine_on_this_computer_and_elsewhere_once_turned_on_for_its_host()
+     {
+        // On by default for this computer and the user's own network, as R7 lets them through over http.
+        for base in [
+            "http://localhost:11434/v1",
+            "http://127.0.0.1:8080",
+            "https://192.168.1.20/v1",
+            "http://[::1]:1234/v1",
+            "http://[fe80::1]/v1",
+        ] {
+            assert!(auto_on(base, None), "{base}");
+        }
+        // Off for another host, Claude's and ChatGPT's among them, until turned on for that host.
+        for base in ["https://api.anthropic.com", "https://llm.example.org/v1"] {
+            assert!(!auto_on(base, None), "{base}");
+        }
+        assert!(auto_on(
+            "https://api.anthropic.com",
+            Some(("api.anthropic.com", true))
+        ));
+        // A choice made for another host is no choice for this one: the default holds.
+        assert!(!auto_on(
+            "https://llm.example.org/v1",
+            Some(("api.anthropic.com", true))
+        ));
+        assert!(auto_on(
+            "http://localhost:11434/v1",
+            Some(("api.anthropic.com", false))
+        ));
+        // The user can turn it off for any engine.
+        assert!(!auto_on(
+            "http://localhost:11434/v1",
+            Some(("localhost", false))
+        ));
+        // A host compared as R12 keeps a key's: in lower case.
+        assert!(auto_on(
+            "https://API.anthropic.com/",
+            Some(("api.anthropic.com", true))
+        ));
+        // An address R7 refuses, or none, sends nothing.
+        assert!(!auto_on(
+            "http://api.anthropic.com",
+            Some(("api.anthropic.com", true))
+        ));
+        assert!(!auto_on("", None));
+    }
     use serde_json::json;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;

@@ -56,11 +56,18 @@ pub fn open(
             let _ = handle.emit("recorder-status", &status_view(&handle, &status));
             crate::island::recorder(&handle, &status);
             crate::detection::recorder(&status);
+            // Summary R24: the notes saved ready during a recording wait until it stops.
+            let stopped = status.recording.is_none();
             crate::tray::recorder(&handle, status);
+            if stopped {
+                crate::summary_auto::recording_stopped(&handle);
+            }
         }
         NotesEvent::Ready(id) => {
             crate::toast::ready(&handle, &id);
+            // Summary R24: sorted first, as a collection may name the template its summary takes.
             crate::collections::became_ready(&handle, &id);
+            crate::summary_auto::became_ready(&handle, &id);
         }
         NotesEvent::NeedsEngine => handle.state::<crate::setup::Setup>().prefer(),
     });
@@ -593,7 +600,7 @@ pub fn notes_insights(state: State<NotesState>, id: String) -> Result<Vec<Insigh
 }
 
 /// Note R17: moves the note's folder to the Recycle Bin; refused while it records, is being transcribed or has a summary
-/// run going. A move that fails deletes nothing.
+/// run going that the user started, while an automatic one is stopped (summary R24). A move that fails deletes nothing.
 #[tauri::command]
 pub async fn notes_trash(
     app: AppHandle,

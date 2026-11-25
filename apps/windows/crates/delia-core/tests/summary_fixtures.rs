@@ -247,3 +247,51 @@ fn tick_fixtures_match() {
         }
     }
 }
+
+// spec: summary R27
+#[test]
+fn title_fixtures_match() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../shared/fixtures/summary/title.json"
+    ))
+    .unwrap();
+    let strings = |key: &str| -> Vec<&str> {
+        fixture[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect()
+    };
+    let (labels, defaults) = (strings("labels"), strings("defaults"));
+    let max_chars = fixture["maxChars"].as_u64().unwrap() as usize;
+    for case in fixture["clean"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let cleaned =
+            delia_core::summary::clean_title(case["answer"].as_str().unwrap(), &labels, max_chars);
+        assert_eq!(cleaned.as_deref(), case["expected"].as_str(), "{name}");
+    }
+    for case in fixture["own"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let own = delia_core::summary::own_title(
+            case["title"].as_str().unwrap(),
+            case["startLocal"].as_str().unwrap(),
+            &defaults,
+        );
+        assert_eq!(own, case["expected"].as_bool().unwrap(), "{name}");
+    }
+}
+
+// spec: summary R27
+#[test]
+fn the_shipped_title_request_names_a_language_and_its_limits_hold() {
+    let config: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../../shared/config/summary.json")).unwrap();
+    let title = &config["title"];
+    assert!(title["system"].as_str().unwrap().contains("{0}"));
+    for language in ["en", "ru", "es"] {
+        assert!(!title["languages"][language].as_str().unwrap().is_empty());
+    }
+    assert!(!title["labels"].as_array().unwrap().is_empty());
+    assert!(title["maxChars"].as_u64().unwrap() > 0);
+}

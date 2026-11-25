@@ -3,7 +3,7 @@
 // commands answer.
 import { S } from "./strings.ts";
 
-/** One engine as `summary_engines` gives it (R12). */
+/** One engine as `summary_engines` gives it (R12), with whether it writes a ready note's summary by itself (R25). */
 export interface EngineView {
   id: string;
   protocol: string;
@@ -12,11 +12,14 @@ export interface EngineView {
   keyNeeded: boolean;
   keySaved: boolean;
   endpoint: string | null;
+  auto: boolean;
 }
 
+/** The engines, the one chosen, and why automatic summaries are paused, if they are (R26). */
 export interface EnginesView {
   chosen: string | null;
   engines: EngineView[];
+  autoPaused: string | null;
 }
 
 /** One saved answer of `notes_summary` (R10). */
