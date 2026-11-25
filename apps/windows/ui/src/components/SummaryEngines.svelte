@@ -111,7 +111,6 @@
   });
 </script>
 
-<h2>{S.summarySettingsHeading()}</h2>
 <p class="detail">{S.summarySettingsDetail()}</p>
 {#if view !== null}
   <label class="field">

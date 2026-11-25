@@ -109,7 +109,7 @@
   });
 </script>
 
-<h2>{S.summaryTemplatesHeading()}</h2>
+<h3>{S.summaryTemplatesHeading()}</h3>
 {#if view !== null}
   {#if view.newer}
     <p class="detail">{S.summaryErrorTemplatesNewer()}</p>

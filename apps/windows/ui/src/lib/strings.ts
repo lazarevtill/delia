@@ -1310,10 +1310,46 @@ export const S = {
     const es = "Ahora no";
     return pick(en, ru, es);
   },
+  settingsRecording(): string {
+    const en = "Recording";
+    const ru = "Запись";
+    const es = "Grabación";
+    return pick(en, ru, es);
+  },
   homeRecent(): string {
     const en = "Recent notes";
     const ru = "Недавние заметки";
     const es = "Notas recientes";
+    return pick(en, ru, es);
+  },
+  settingsGeneral(): string {
+    const en = "General";
+    const ru = "Основные";
+    const es = "General";
+    return pick(en, ru, es);
+  },
+  settingsSections(): string {
+    const en = "Sections";
+    const ru = "Разделы";
+    const es = "Secciones";
+    return pick(en, ru, es);
+  },
+  settingsWords(): string {
+    const en = "Words and collections";
+    const ru = "Слова и коллекции";
+    const es = "Palabras y colecciones";
+    return pick(en, ru, es);
+  },
+  settingsSharing(): string {
+    const en = "Sharing";
+    const ru = "Обмен данными";
+    const es = "Compartir";
+    return pick(en, ru, es);
+  },
+  settingsStorage(): string {
+    const en = "Storage";
+    const ru = "Хранение";
+    const es = "Almacenamiento";
     return pick(en, ru, es);
   },
   summaryHeading(): string {
@@ -2569,6 +2605,12 @@ export const S = {
     const ru = "Удалить коллекцию";
     const es = "Eliminar colección";
     return pick(en, ru, es);
+  },
+  settingsCollectionsDeleteAsk(a0: string): string {
+    const en = "Delete “{0}”? Its notes stay, in no collection.";
+    const ru = "Удалить коллекцию «{0}»? Её заметки останутся, без коллекции.";
+    const es = "¿Eliminar “{0}”? Sus notas se quedan, sin colección.";
+    return fill(pick(en, ru, es), [a0]);
   },
   settingsCollectionsTemplate(): string {
     const en = "Summary template";

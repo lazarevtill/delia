@@ -2574,7 +2574,8 @@
       "ru": "Запись",
       "es": "Grabación",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "settings.call-sound": {
@@ -2871,7 +2872,40 @@
       "ru": "Основные",
       "es": "General",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
+      ]
+    },
+    "settings.sections": {
+      "en": "Sections",
+      "ru": "Разделы",
+      "es": "Secciones",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.words": {
+      "en": "Words and collections",
+      "ru": "Слова и коллекции",
+      "es": "Palabras y colecciones",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.sharing": {
+      "en": "Sharing",
+      "ru": "Обмен данными",
+      "es": "Compartir",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.storage": {
+      "en": "Storage",
+      "ru": "Хранение",
+      "es": "Almacenamiento",
+      "platforms": [
+        "windows"
       ]
     },
     "settings.troubleshooting": {
@@ -5360,6 +5394,14 @@
       "platforms": [
         "windows",
         "mac"
+      ]
+    },
+    "settings.collections-delete-ask": {
+      "en": "Delete “{0}”? Its notes stay, in no collection.",
+      "ru": "Удалить коллекцию «{0}»? Её заметки останутся, без коллекции.",
+      "es": "¿Eliminar “{0}”? Sus notas se quedan, sin colección.",
+      "platforms": [
+        "windows"
       ]
     },
     "settings.collections-template": {

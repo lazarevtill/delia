@@ -100,7 +100,6 @@
   });
 </script>
 
-<h2>{S.calendarHeading()}</h2>
 <p class="detail">{S.calendarDetail()}</p>
 {#if view !== null}
   {#if view.connected}
@@ -148,9 +147,6 @@
 {/if}
 
 <style>
-  h2 {
-    margin: 0 0 12px;
-  }
   .field {
     display: flex;
     flex-direction: column;

@@ -1556,10 +1556,52 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn settings_recording() -> String {
+        let en = "Recording";
+        let ru = "Запись";
+        let es = "Grabación";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn home_recent() -> String {
         let en = "Recent notes";
         let ru = "Недавние заметки";
         let es = "Notas recientes";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_general() -> String {
+        let en = "General";
+        let ru = "Основные";
+        let es = "General";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_sections() -> String {
+        let en = "Sections";
+        let ru = "Разделы";
+        let es = "Secciones";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_words() -> String {
+        let en = "Words and collections";
+        let ru = "Слова и коллекции";
+        let es = "Palabras y colecciones";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_sharing() -> String {
+        let en = "Sharing";
+        let ru = "Обмен данными";
+        let es = "Compartir";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_storage() -> String {
+        let en = "Storage";
+        let ru = "Хранение";
+        let es = "Almacenamiento";
         pick(en, ru, es).to_string()
     }
 
@@ -3024,6 +3066,13 @@ pub mod s {
         let ru = "Удалить коллекцию";
         let es = "Eliminar colección";
         pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_delete_ask(a0: &str) -> String {
+        let en = "Delete “{0}”? Its notes stay, in no collection.";
+        let ru = "Удалить коллекцию «{0}»? Её заметки останутся, без коллекции.";
+        let es = "¿Eliminar “{0}”? Sus notas se quedan, sin colección.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn settings_collections_template() -> String {
