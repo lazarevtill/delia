@@ -2143,9 +2143,9 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryRewriteMac() -> String {
+    static func summaryRewrite() -> String {
         let en = "Rewrite summary"
-        let ru = "Написать итоги заново"
+        let ru = "Написать заново"
         let es = "Reescribir resumen"
         return pick(en, ru, es)
     }

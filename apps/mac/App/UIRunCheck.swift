@@ -780,7 +780,7 @@ struct UICheckConfig: Decodable {
 
     /// Summary under My notes, against the stand-in model (summary R14 to R18, R21, R22): the renamed note, given a kept
     /// recording of silence so its page has the player as most notes do, with Write summary, its answer on screen, a task
-    /// ticked through its own checkbox, with the line that Rewrite summary replaces it, Write a task list, Write a follow-up email
+    /// ticked through its own checkbox, with the line that Write again replaces it, Write a task list, Write a follow-up email
     /// with Open in Mail, each Copy labelled with what it takes, and a time that shows its line; then the newest note with
     /// Apple Intelligence turned off, whose run waits, saying so, with the card of that state and Cancel. Every
     /// own text passes the plain-words rule; the answers, of two sentences each, are external. Drawn in light and dark.
@@ -799,7 +799,7 @@ struct UICheckConfig: Decodable {
         try await until("summary-shown") { let all = nodes(); return [S.summaryHeadingMac(), S.summaryWriteMac(), S.summaryStaysMac()].allSatisfy { UIRunCheckRules.shows(all, $0) } }
         guard let w = window() else { throw UICheckFailure.step("summary-window") }
         try require(pressAccessibilityElement(w, label: S.summaryWriteMac()), "summary-write")
-        try await until("summary-written") { UIRunCheckRules.shows(nodes(), S.summaryRewriteMac()) && UIRunCheckRules.shows(nodes(), "We ship on Friday. Anna books the venue.") }
+        try await until("summary-written") { UIRunCheckRules.shows(nodes(), S.summaryRewrite()) && UIRunCheckRules.shows(nodes(), "We ship on Friday. Anna books the venue.") }
         func file() async -> SummaryFile? { if case .file(let file)? = try? await store.summary(id) { file } else { nil } }
         try require(await file()?.summary?.text.contains("- [ ] Book the venue") == true, "summary-saved")
         let task = "Book the venue (0:01)" // the box's label: the task's whole text, its time too

@@ -3288,17 +3288,10 @@
     },
     "summary.rewrite": {
       "en": "Rewrite summary",
-      "ru": "Написать резюме заново",
+      "ru": "Написать заново",
       "es": "Reescribir resumen",
       "platforms": [
-        "windows"
-      ]
-    },
-    "summary.rewrite-mac": {
-      "en": "Rewrite summary",
-      "ru": "Написать итоги заново",
-      "es": "Reescribir resumen",
-      "platforms": [
+        "windows",
         "mac"
       ]
     },

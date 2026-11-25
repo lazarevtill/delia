@@ -1775,7 +1775,7 @@ pub mod s {
 
     pub fn summary_rewrite() -> String {
         let en = "Rewrite summary";
-        let ru = "Написать резюме заново";
+        let ru = "Написать заново";
         let es = "Reescribir resumen";
         pick(en, ru, es).to_string()
     }

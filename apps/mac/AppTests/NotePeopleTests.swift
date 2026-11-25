@@ -323,8 +323,8 @@ extension FocusedPageTests {
         let content = window.convertToScreen(window.contentLayoutRect), bottom = content.minY
         func inWindow(_ frame: CGRect?) -> Bool { frame.map { content.contains($0) } ?? false }
         // The panes' own rectangles: My notes' scroll area, the scroll area of the summary's answers, the line under Write
-        // summary, and Summary's controls (the template, Write summary or Rewrite summary), read in one walk of the window's tree.
-        let controls: Set = [S.summaryTemplate(), S.summaryWriteMac(), S.summaryRewriteMac()]
+        // summary, and Summary's controls (the template, Write summary or Write again), read in one walk of the window's tree.
+        let controls: Set = [S.summaryTemplate(), S.summaryWriteMac(), S.summaryRewrite()]
         func panes() -> (notes: CGRect?, answers: CGRect?, line: CGRect?, controls: [String: CGRect]) {
             var stack: [(depth: Int, frame: CGRect?)] = []
             var found: (notes: CGRect?, answers: CGRect?, line: CGRect?, controls: [String: CGRect]) = (nil, nil, nil, [:])
@@ -358,7 +358,7 @@ extension FocusedPageTests {
         // A summary written: My notes and Summary share the column in the split, at least 110 and 240 points.
         runtime.summaries.write(id, template: "general")
         try await waitUntil { runtime.summaries.saved[id] == 1 && runtime.noteSummary.file(id).map { if case .file(let f) = $0 { f.summary != nil } else { false } } == true }
-        let split = try await settled { UIRunCheckRules.shows(accessibilityNodes(window), S.summaryRewriteMac()) && $0[summary]!.maxY != then[summary]!.maxY }
+        let split = try await settled { UIRunCheckRules.shows(accessibilityNodes(window), S.summaryRewrite()) && $0[summary]!.maxY != then[summary]!.maxY }
         #expect(inWindow(split[people]) && inWindow(split[notes]) && inWindow(split[summary]), "every heading in the window")
         #expect(split[notes]!.maxY - split[summary]!.maxY >= 110, "My notes keeps its 110 points")
         #expect(split[summary]!.maxY - bottom >= 200, "Summary keeps its room: \(split[summary]!.maxY - bottom)")
@@ -369,7 +369,7 @@ extension FocusedPageTests {
                 "My notes' pane whole in the window, at its 110 points: \(String(describing: shared.notes)) under \(split[notes]!)")
         #expect(inWindow(shared.answers) && split[summary]!.maxY + 10 - (shared.answers?.minY ?? .infinity) >= 240,
                 "the answers' pane whole in the window, at its 240 points: \(String(describing: shared.answers)) under \(split[summary]!)")
-        for label in [S.summaryTemplate(), S.summaryRewriteMac()] {
+        for label in [S.summaryTemplate(), S.summaryRewrite()] {
             #expect(inWindow(shared.controls[label]), "\(label) whole in the window: \(String(describing: shared.controls[label]))")
         }
     }

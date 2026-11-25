@@ -1498,7 +1498,7 @@ export const S = {
   },
   summaryRewrite(): string {
     const en = "Rewrite summary";
-    const ru = "Написать резюме заново";
+    const ru = "Написать заново";
     const es = "Reescribir resumen";
     return pick(en, ru, es);
   },
