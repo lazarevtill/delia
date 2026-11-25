@@ -4,7 +4,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen, TauriEvent } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { COMPLETE_AT_LAUNCH, newest } from "./lib/setup.ts";
   import type { Action, SetupChanged, StepView } from "./lib/setup.ts";
   import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "./lib/note-file.ts";
@@ -97,6 +97,8 @@
   function openNote(id: string) {
     selectNote(id);
     location.hash = "#notes";
+    // From Home scrolled down to Recent notes: Notes opens at its top, the note's heading in view.
+    void tick().then(() => document.querySelector("main")?.scrollTo({ top: 0 }));
   }
 
   onMount(() => {
