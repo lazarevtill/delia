@@ -751,7 +751,7 @@
     "notes.warning.both.unavailable": {
       "en": "Neither the microphone nor the computer sound could be opened; nothing was recorded.",
       "ru": "Не удалось открыть ни микрофон, ни звук компьютера; ничего не записано.",
-      "es": "No se pudo abrir ni el micrófono ni el sonido de la computadora, así que no se grabó nada.",
+      "es": "No se pudieron abrir ni el micrófono ni el sonido de la computadora, así que no se grabó nada.",
       "platforms": [
         "windows"
       ]

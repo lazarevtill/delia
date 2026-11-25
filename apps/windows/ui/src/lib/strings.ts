@@ -617,7 +617,7 @@ export const S = {
   notesWarningBothUnavailable(): string {
     const en = "Neither the microphone nor the computer sound could be opened; nothing was recorded.";
     const ru = "Не удалось открыть ни микрофон, ни звук компьютера; ничего не записано.";
-    const es = "No se pudo abrir ni el micrófono ni el sonido de la computadora, así que no se grabó nada.";
+    const es = "No se pudieron abrir ni el micrófono ni el sonido de la computadora, así que no se grabó nada.";
     return pick(en, ru, es);
   },
   notesWarningBothOverrun(): string {

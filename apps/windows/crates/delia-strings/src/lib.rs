@@ -747,7 +747,7 @@ pub mod s {
     pub fn notes_warning_both_unavailable() -> String {
         let en = "Neither the microphone nor the computer sound could be opened; nothing was recorded.";
         let ru = "Не удалось открыть ни микрофон, ни звук компьютера; ничего не записано.";
-        let es = "No se pudo abrir ni el micrófono ni el sonido de la computadora, así que no se grabó nada.";
+        let es = "No se pudieron abrir ni el micrófono ni el sonido de la computadora, así que no se grabó nada.";
         pick(en, ru, es).to_string()
     }
 

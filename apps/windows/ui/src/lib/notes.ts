@@ -98,7 +98,7 @@ export function noteWarnings(note: NoteFile): { code: string; kinds: string[] }[
       const line = lines.find((l) => l.code === code);
       if (line === undefined) {
         lines.push({ code, kinds: [source.kind] });
-      } else {
+      } else if (!line.kinds.includes(source.kind)) {
         line.kinds.push(source.kind);
       }
     }
