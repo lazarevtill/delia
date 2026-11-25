@@ -79,6 +79,7 @@ use windows::Win32::UI::Accessibility::{
     UiaRaiseAutomationPropertyChangedEvent, UiaRaiseNotificationEvent,
     UiaRaiseStructureChangedEvent, UiaRect, UiaReturnRawElementProvider, UiaRootObjectId,
 };
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI, SystemParametersInfoForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -88,16 +89,20 @@ use windows::Win32::UI::Shell::{
     ABM_NEW, ABM_REMOVE, ABN_FULLSCREENAPP, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
-    GetWindowRect, GetWindowThreadProcessId, IDC_ARROW, IsWindowVisible, KillTimer, LoadCursorW,
-    MA_NOACTIVATE, NONCLIENTMETRICSW, PostMessageW, RegisterClassExW, SPI_GETCLIENTAREAANIMATION,
-    SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, SW_HIDE, SW_SHOWNOACTIVATE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, EVENT_SYSTEM_FOREGROUND, GWLP_USERDATA,
+    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IDC_ARROW, IsIconic,
+    IsWindowVisible, KillTimer, LoadCursorW, MA_NOACTIVATE, NONCLIENTMETRICSW, PostMessageW,
+    RegisterClassExW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SIZE_MINIMIZED,
+    SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, SW_SHOWNOACTIVATE,
+    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer, SetWindowDisplayAffinity, SetWindowLongPtrW,
-    SetWindowTextW, ShowWindow, SystemParametersInfoW, ULW_ALPHA, UpdateLayeredWindow, WA_INACTIVE,
-    WDA_EXCLUDEFROMCAPTURE, WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_GETOBJECT, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
-    WM_MOUSEMOVE, WM_NCDESTROY, WM_SETFOCUS, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSEXW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW, ULW_ALPHA,
+    UpdateLayeredWindow, WA_INACTIVE, WDA_EXCLUDEFROMCAPTURE, WINDOWPOS, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_GETOBJECT, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY, WM_SETFOCUS, WM_SETTINGCHANGE, WM_SIZE,
+    WM_SYSCOMMAND, WM_TIMER, WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::BOOL;
 use windows::core::{BSTR, HRESULT, HSTRING, Interface, PCWSTR, implement, w};
@@ -180,16 +185,8 @@ fn timings() -> &'static Timings {
 }
 
 /// Which of the pill's timers run: the spring's frames while it moves, the blink while she shows (open or recording,
-/// paused too), and the level while she listens. With Windows' animation effects off, or the window hidden, none: she
-/// stays still.
-fn motion_timers(
-    look: Look,
-    paused: bool,
-    motion: bool,
-    springing: bool,
-    visible: bool,
-) -> (bool, bool, bool) {
-    let motion = motion && visible;
+/// paused too), and the level while she listens. With Windows' animation effects off, none: she stays still.
+fn motion_timers(look: Look, paused: bool, motion: bool, springing: bool) -> (bool, bool, bool) {
     let frames = motion && springing;
     // Never in notes ready, as on the Mac.
     let blink = motion && !springing && look != Look::Rest && look != Look::Ready;
@@ -388,10 +385,18 @@ fn became_ready(was_processing: bool, now: Option<NoteStatus>) -> bool {
     was_processing && now == Some(NoteStatus::Ready)
 }
 
-/// Whether the window shows: always while recording or offering a meeting (detection R8), and otherwise unless a
-/// full-screen app covers its monitor.
-fn shown(recording: bool, prompt: bool, full_screen: bool) -> bool {
-    recording || prompt || !full_screen
+/// R40: a change another program asks of the pill's place keeps it shown and above every other window, as only Quit
+/// and the Settings switch take it away; one that leaves the order alone, as Delia's own draws do, keeps its order.
+fn kept_on_top(pos: &mut WINDOWPOS) {
+    pos.flags &= !SWP_HIDEWINDOW;
+    if !pos.flags.contains(SWP_NOZORDER) {
+        pos.hwndInsertAfter = HWND_TOPMOST;
+    }
+}
+
+/// R40: the system commands another program can send the pill, which never minimize, maximize or close it.
+fn refused(command: u32) -> bool {
+    matches!(command & 0xFFF0, SC_MINIMIZE | SC_MAXIMIZE | SC_CLOSE)
 }
 
 /// What sits in the open capsule, from its top: the mascot, a dot, the clock or a button.
@@ -2172,6 +2177,8 @@ const PROMPT: usize = 6;
 const APPBAR: u32 = WM_APP + 1;
 /// The pill's own message that runs a button's command, its index in `Command::ALL` in `wParam`.
 const RUN: u32 = WM_APP + 2;
+/// Posted after a forced minimize, to show the pill again above every window.
+const RAISE: u32 = WM_APP + 3;
 
 /// What the window holds, behind its `GWLP_USERDATA` from `create` until `WM_NCDESTROY`.
 struct State {
@@ -2187,7 +2194,8 @@ struct State {
     tracking: bool,
     /// The close grace's timer runs.
     grace: bool,
-    full_screen: bool,
+    /// Delia destroys the window: its own hide goes through.
+    leaving: bool,
     contrast: bool,
     work: RECT,
     dpi: u32,
@@ -2196,6 +2204,8 @@ struct State {
     name: String,
     /// Registered as an appbar, for `ABN_FULLSCREENAPP`.
     appbar: bool,
+    /// Hears another window coming to the front, to stay above it.
+    foreground: Option<HWINEVENTHOOK>,
     /// The UI Automation root, made at the first `WM_GETOBJECT` that asks for it.
     root: Option<IRawElementProviderSimple>,
     /// Kept while the pill is open or recording, where it draws up to once a second: a factory made for each draw
@@ -2296,23 +2306,16 @@ impl State {
     }
 
     /// Moves the spring on before a draw: a new look while motion is on starts one from the layout drawn last, a
-    /// spring's own frame too; one that has run its time lands. With the effects off, or hidden, a blink in progress
+    /// spring's own frame too; one that has run its time lands. With the effects off, a blink in progress
     /// and the wave drop before the draw, so the still frame has her eyes open.
     fn step_spring(&mut self) {
         let target = self.look();
-        let visible = shown(
-            self.model.is_some(),
-            self.prompt.is_some(),
-            self.full_screen,
-        );
-        if !self.motion || !visible {
+        if !self.motion {
             self.blinking = false;
             self.level = 0.0;
         }
-        let (Some(drawn), Some(from)) = (
-            self.drawn.filter(|_| self.motion && visible),
-            self.layout.clone(),
-        ) else {
+        let (Some(drawn), Some(from)) = (self.drawn.filter(|_| self.motion), self.layout.clone())
+        else {
             self.drawn = Some(target);
             self.spring = None;
             return;
@@ -2341,6 +2344,11 @@ struct Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
+        if let Some(state) = state_of(self.hwnd)
+            && let Ok(mut state) = state.try_borrow_mut()
+        {
+            state.leaving = true;
+        }
         // SAFETY: the window is this one's, made on this thread; WM_DESTROY and WM_NCDESTROY release what it holds.
         unsafe {
             let _ = DestroyWindow(self.hwnd);
@@ -2388,13 +2396,14 @@ impl Window {
             pressed: None,
             tracking: false,
             grace: false,
-            full_screen: false,
+            leaving: false,
             contrast: contrast_is_on(),
             work,
             dpi,
             layout: None,
             name: name(model),
             appbar: false,
+            foreground: None,
             root: None,
             factory: None,
             motion: motion_is_on(),
@@ -2428,10 +2437,32 @@ impl Window {
             }
         } else {
             log(
-                "the pill will not hide for a full-screen app: no appbar",
+                "the pill will not hear of a full-screen app: no appbar",
                 &[],
             );
         }
+        // Out of context, so it costs nothing until a window comes to the front; this process's own are left out.
+        // SAFETY: the callback lives as long as the program; the hook is removed when the window goes.
+        let hook = unsafe {
+            SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                None,
+                Some(foreground),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            )
+        };
+        if hook.is_invalid() {
+            log(
+                "the pill will not come back above a window brought to the front: no hook",
+                &[],
+            );
+        } else if let Some(state) = state_of(hwnd) {
+            state.borrow_mut().foreground = Some(hook);
+        }
+        PILL.with(|pill| pill.set(Some(hwnd.0 as isize)));
         redraw(hwnd);
         Ok(window)
     }
@@ -2665,17 +2696,11 @@ fn follow_timers(hwnd: HWND) {
     // Her ready turn draws frames until a frame with the check is drawn.
     let turning = state.motion && state.ready.is_some() && !state.check_drawn;
     let paused = state.model.as_ref().is_some_and(|model| model.paused);
-    let visible = shown(
-        state.model.is_some(),
-        state.prompt.is_some(),
-        state.full_screen,
-    );
     let (frames, blink, level) = motion_timers(
         look,
         paused,
         state.motion,
         state.spring.is_some() || turning,
-        visible,
     );
     let t = timings();
     // SAFETY: timers of this live window, on its thread.
@@ -2828,7 +2853,6 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
             &[("hresult", &(e.code().0 as u32))],
         );
     }
-    let recording = scene.model.is_some();
     let new_name = match scene.look {
         Look::Ready => s::island_notes_ready(),
         // The prompt's own words, "Meeting detected · Zoom" (detection R8).
@@ -2861,7 +2885,6 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
     state.check_drawn = scene.look == Look::Ready && scene.ready.1;
     // Kept while the pill draws often, the recording too, card or not.
     state.factory = (scene.look != Look::Rest).then_some(factory);
-    let want = shown(recording, state.prompt.is_some(), state.full_screen);
     let root = state.root.clone();
     drop(state);
     // SAFETY: the window is alive on this thread; these send it messages, which borrow its state afresh.
@@ -2869,8 +2892,9 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
         if old_name != new_name {
             let _ = SetWindowTextW(hwnd, &HSTRING::from(new_name.as_str()));
         }
-        if want != IsWindowVisible(hwnd).as_bool() {
-            let _ = ShowWindow(hwnd, if want { SW_SHOWNOACTIVATE } else { SW_HIDE });
+        // The first draw shows it; Delia never hides it again (R40).
+        if !IsWindowVisible(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
     }
     // Only for a client that listens: while recording the name changes every second.
@@ -3106,13 +3130,43 @@ fn capture_lost(hwnd: HWND) {
     }
 }
 
-/// Explorer says a full-screen app opened or closed on the pill's monitor.
-fn full_screen(hwnd: HWND, on: bool) {
-    let changed = state_of(hwnd)
-        .and_then(|cell| cell.try_borrow_mut().ok())
-        .is_some_and(|mut state| std::mem::replace(&mut state.full_screen, on) != on);
-    if changed {
-        redraw(hwnd);
+/// R40: the pill goes back above every other window, without activation, restored if another program minimized it;
+/// at a window coming to the front, a full-screen app opening or a minimize, never on a timer.
+fn raise(hwnd: HWND) {
+    // SAFETY: the window is alive on this thread.
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+        );
+    }
+}
+
+thread_local! {
+    /// The pill's window, for the foreground hook, which gets no context; the pill lives on the main thread.
+    static PILL: std::cell::Cell<Option<isize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Another program's window came to the front: the pill goes back above it (R40).
+unsafe extern "system" fn foreground(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    _hwnd: HWND,
+    _object: i32,
+    _child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    if let Some(pill) = PILL.with(std::cell::Cell::get) {
+        raise(HWND(pill as *mut _));
     }
 }
 
@@ -3135,12 +3189,12 @@ fn appbar_again(hwnd: HWND) {
     };
     if !state.appbar {
         log(
-            "the pill will not hide for a full-screen app: no appbar",
+            "the pill will not hear of a full-screen app: no appbar",
             &[],
         );
     }
-    state.full_screen = false;
     drop(state);
+    raise(hwnd);
     redraw(hwnd);
 }
 
@@ -3163,11 +3217,20 @@ fn root(hwnd: HWND) -> Option<IRawElementProviderSimple> {
 
 /// The window goes: the timer, the appbar and the UI Automation provider with it.
 fn destroyed(hwnd: HWND) {
-    let (registered, root) = state_of(hwnd)
+    let (registered, root, hook) = state_of(hwnd)
         .and_then(|cell| cell.try_borrow_mut().ok())
-        .map_or((false, None), |mut state| {
-            (std::mem::take(&mut state.appbar), state.root.take())
+        .map_or((false, None, None), |mut state| {
+            (
+                std::mem::take(&mut state.appbar),
+                state.root.take(),
+                state.foreground.take(),
+            )
         });
+    PILL.with(|pill| {
+        if pill.get() == Some(hwnd.0 as isize) {
+            pill.set(None);
+        }
+    });
     // SAFETY: the window is alive until WM_NCDESTROY, on this thread; the appbar data names it.
     unsafe {
         for timer in [GRACE, FRAME, BLINK, LEVEL, READY] {
@@ -3176,6 +3239,9 @@ fn destroyed(hwnd: HWND) {
         if registered {
             let mut bar = appbar(hwnd);
             SHAppBarMessage(ABM_REMOVE, &mut bar);
+        }
+        if let Some(hook) = hook {
+            let _ = UnhookWinEvent(hook);
         }
         UiaReturnRawElementProvider(
             hwnd,
@@ -3253,8 +3319,34 @@ unsafe extern "system" fn window_proc(
             place_again(hwnd);
             return LRESULT(0);
         }
+        // A full-screen app opened on the pill's monitor: the pill stays above it, at rest too (R40).
         APPBAR if wparam.0 as u32 == ABN_FULLSCREENAPP => {
-            full_screen(hwnd, lparam.0 != 0);
+            if lparam.0 != 0 {
+                raise(hwnd);
+            }
+            return LRESULT(0);
+        }
+        WM_WINDOWPOSCHANGING => {
+            let leaving = state_of(hwnd)
+                .and_then(|cell| cell.try_borrow().ok())
+                .is_some_and(|state| state.leaving);
+            if !leaving && lparam.0 != 0 {
+                // SAFETY: the message's WINDOWPOS, which Windows reads back after the call.
+                kept_on_top(unsafe { &mut *(lparam.0 as *mut WINDOWPOS) });
+            }
+        }
+        WM_SYSCOMMAND if refused(wparam.0 as u32) => return LRESULT(0),
+        // Delia destroys the window itself; a close another program asks for is not taken.
+        WM_CLOSE => return LRESULT(0),
+        // A minimize another program forced: shown again once the minimize is done.
+        WM_SIZE if wparam.0 as u32 == SIZE_MINIMIZED => {
+            // SAFETY: a message to this live window.
+            unsafe {
+                let _ = PostMessageW(Some(hwnd), RAISE, WPARAM(0), LPARAM(0));
+            }
+        }
+        RAISE => {
+            raise(hwnd);
             return LRESULT(0);
         }
         RUN => {
@@ -3664,9 +3756,10 @@ mod tests {
     use super::{
         Command, Island, Layout, Look, Model, Paint, Part, Scene, Size, Surface, Tint, blink_wait,
         clock, colour, contrast, d2d_colour, dot, hit, index, label, layout, look, make_window,
-        model, motion_timers, name, palette, render, shown, size, spring, springing, timings,
-        toggle, wave_step,
+        model, motion_timers, name, palette, render, size, spring, springing, timings, toggle,
+        wave_step,
     };
+    use super::{HWND, HWND_TOPMOST, WPARAM, kept_on_top};
     use super::{Offer, Pending, keeps, queue};
     use crate::strings::s;
     use delia_audio::TrackStatus;
@@ -3682,6 +3775,7 @@ mod tests {
         COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::SET_WINDOW_POS_FLAGS;
     use windows::Win32::UI::WindowsAndMessaging::{
         DestroyWindow, GWL_EXSTYLE, GetWindowDisplayAffinity, GetWindowLongPtrW,
         WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
@@ -3694,7 +3788,6 @@ mod tests {
         rules: Vec<String>,
         pill: Size,
         looks: Vec<LookCase>,
-        shown: Vec<ShownCase>,
         placements: Vec<Placement>,
         hits: Vec<Hit>,
         models: Vec<ModelCase>,
@@ -3788,16 +3881,6 @@ mod tests {
         open: bool,
         ready: bool,
         look: Look,
-    }
-
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase", deny_unknown_fields)]
-    struct ShownCase {
-        name: String,
-        recording: bool,
-        prompt: bool,
-        full_screen: bool,
-        shown: bool,
     }
 
     /// The layout's inputs and what it gives. Rects are `[left, top, right, bottom]`, the window's in virtual-screen
@@ -3952,7 +4035,6 @@ mod tests {
         assert_eq!(fixture.rules, ["R40"]);
         assert!(
             !fixture.looks.is_empty()
-                && !fixture.shown.is_empty()
                 && !fixture.placements.is_empty()
                 && !fixture.hits.is_empty()
                 && !fixture.models.is_empty()
@@ -4055,14 +4137,82 @@ mod tests {
 
     // spec: recording R40
     #[test]
-    fn a_full_screen_app_hides_the_pill_at_rest_but_not_while_recording() {
-        for case in &fixture().shown {
+    fn nothing_but_delia_hides_the_pill_or_takes_it_off_the_top() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            HWND_BOTTOM, HWND_NOTOPMOST, SWP_HIDEWINDOW, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+            SWP_SHOWWINDOW, WINDOWPOS,
+        };
+        let pos = |after, flags| WINDOWPOS {
+            hwndInsertAfter: after,
+            flags,
+            ..Default::default()
+        };
+        for (name, mut asked, (after, flags)) in [
+            (
+                "hidden by another program: stays shown",
+                pos(
+                    HWND::default(),
+                    SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
+                ),
+                (HWND::default(), SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER),
+            ),
+            (
+                "taken off the top: put back on top",
+                pos(HWND_NOTOPMOST, SWP_NOMOVE | SWP_NOSIZE),
+                (HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE),
+            ),
+            (
+                "sent to the bottom and hidden: on top and shown",
+                pos(HWND_BOTTOM, SWP_HIDEWINDOW),
+                (HWND_TOPMOST, SET_WINDOW_POS_FLAGS(0)),
+            ),
+            (
+                "Delia's own draw, which keeps the order: untouched",
+                pos(HWND::default(), SWP_NOZORDER | SWP_SHOWWINDOW),
+                (HWND::default(), SWP_NOZORDER | SWP_SHOWWINDOW),
+            ),
+        ] {
+            kept_on_top(&mut asked);
             assert_eq!(
-                shown(case.recording, case.prompt, case.full_screen),
-                case.shown,
-                "{}",
-                case.name
+                (asked.hwndInsertAfter, asked.flags),
+                (after, flags),
+                "{name}"
             );
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn another_program_cannot_close_minimize_or_maximize_the_pill() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            HWND_NOTOPMOST, IsIconic, IsWindow, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SWP_NOACTIVATE,
+            SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetWindowPos, WM_CLOSE, WM_SYSCOMMAND,
+        };
+        // SAFETY: plain calls on a window this test makes, never shows and destroys.
+        unsafe {
+            let instance = GetModuleHandleW(None).unwrap().into();
+            let hwnd = make_window(instance, "pill test").unwrap();
+            for command in [SC_MINIMIZE, SC_MAXIMIZE, SC_CLOSE] {
+                SendMessageW(hwnd, WM_SYSCOMMAND, Some(WPARAM(command as usize)), None);
+            }
+            SendMessageW(hwnd, WM_CLOSE, None, None);
+            let alive = IsWindow(Some(hwnd)).as_bool();
+            let minimized = IsIconic(hwnd).as_bool();
+            let moved = SetWindowPos(
+                hwnd,
+                Some(HWND_NOTOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+            let styles = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+            DestroyWindow(hwnd).unwrap();
+            moved.unwrap();
+            assert!(alive, "a close from outside leaves it");
+            assert!(!minimized, "a minimize from outside leaves it");
+            assert_ne!(styles & WS_EX_TOPMOST.0, 0, "it stays on top");
         }
     }
 
@@ -4540,28 +4690,22 @@ mod tests {
     #[test]
     fn timers_run_only_while_something_moves_or_she_shows() {
         use Look::{Open, Recording, Rest};
-        // (look, paused, motion, springing, visible) -> (frames, blink, level)
+        // (look, paused, motion, springing) -> (frames, blink, level)
         let cases = [
-            ((Rest, false, true, false, true), (false, false, false)),
-            ((Rest, false, true, true, true), (true, false, false)),
-            ((Open, false, true, false, true), (false, true, false)),
-            ((Open, false, true, true, true), (true, false, false)),
-            ((Recording, false, true, false, true), (false, true, true)),
-            ((Recording, true, true, false, true), (false, true, false)),
-            (
-                (Recording, false, false, false, true),
-                (false, false, false),
-            ),
-            ((Open, false, false, true, true), (false, false, false)),
-            // Expanded, then hidden by a full-screen app: nothing runs for a window no one sees.
-            ((Open, false, true, false, false), (false, false, false)),
-            ((Open, false, true, true, false), (false, false, false)),
+            ((Rest, false, true, false), (false, false, false)),
+            ((Rest, false, true, true), (true, false, false)),
+            ((Open, false, true, false), (false, true, false)),
+            ((Open, false, true, true), (true, false, false)),
+            ((Recording, false, true, false), (false, true, true)),
+            ((Recording, true, true, false), (false, true, false)),
+            ((Recording, false, false, false), (false, false, false)),
+            ((Open, false, false, true), (false, false, false)),
         ];
-        for ((look, paused, motion, springing, visible), want) in cases {
+        for ((look, paused, motion, springing), want) in cases {
             assert_eq!(
-                motion_timers(look, paused, motion, springing, visible),
+                motion_timers(look, paused, motion, springing),
                 want,
-                "{look:?} paused {paused} motion {motion} springing {springing} visible {visible}"
+                "{look:?} paused {paused} motion {motion} springing {springing}"
             );
         }
     }

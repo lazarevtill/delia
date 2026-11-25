@@ -14,13 +14,6 @@
     {"name": "the prompt during notes ready: the prompt comes first", "recording": false, "prompt": true, "open": false, "ready": true, "look": "prompt"},
     {"name": "a recording during the prompt: the recording comes first", "recording": true, "prompt": true, "open": false, "ready": false, "look": "recording"}
   ],
-  "shown": [
-    {"name": "at rest: shown", "recording": false, "prompt": false, "fullScreen": false, "shown": true},
-    {"name": "at rest under a full-screen app: hidden", "recording": false, "prompt": false, "fullScreen": true, "shown": false},
-    {"name": "recording: shown", "recording": true, "prompt": false, "fullScreen": false, "shown": true},
-    {"name": "recording under a full-screen app: shown all the same", "recording": true, "prompt": false, "fullScreen": true, "shown": true},
-    {"name": "a meeting's prompt under a full-screen app: shown all the same", "recording": false, "prompt": true, "fullScreen": true, "shown": true}
-  ],
   "placements": [
     {"name": "at rest, 100 %: an 8 x 44 px bar 2 px from the right edge, centred, in a window 14 px larger on three sides", "look": "rest", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "window": [1896, 484, 1920, 556], "capsule": [14, 14, 22, 58], "parts": []},
     {"name": "at rest, 125 %: every DIP is 1.25 px, and an odd leftover rounds toward the top", "look": "rest", "paused": false, "workArea": [0, 0, 1920, 1031], "dpi": 120, "word": 0, "textHeight": 0, "window": [1890, 470, 1920, 560], "capsule": [17.5, 17.5, 27.5, 72.5], "parts": []},
