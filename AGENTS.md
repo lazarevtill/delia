@@ -2,7 +2,7 @@
 
 Repository rules for `apps/windows`, `apps/mac`, `shared/` and `tools/`.
 
-Delia records and transcribes calls locally, on Windows and on the Mac. Windows writes a note's summary and follow-ups with the AI engine the user chose on a click, and a ready note's summary and title by itself, on by default for an engine on this computer and for any other once the user turns it on for that engine's host; it reads the Google Calendar the user connects. The Mac writes a note's summary and follow-ups on a click too, and answers a question about the saved calls or writes a brief before a calendar meeting on a click, each on the Mac itself unless the user chose another engine, and reads the calendars of macOS Calendar on the Mac once the user allows it, saying on its island when a meeting is about to start. No bot joins the meeting, and audio never leaves the computer.
+Delia records and transcribes calls locally, on Windows and on the Mac. Windows writes a note's summary and follow-ups with the AI engine the user chose on a click, and a ready note's summary and title by itself, on by default for an engine on this computer (`localhost` or a loopback address) and for any other, one on the user's own network included, once the user turns it on for that engine's host; it reads the Google Calendar the user connects. The Mac writes a note's summary and follow-ups on a click too, and answers a question about the saved calls or writes a brief before a calendar meeting on a click, each on the Mac itself unless the user chose another engine, and reads the calendars of macOS Calendar on the Mac once the user allows it, saying on its island when a meeting is about to start. No bot joins the meeting, and audio never leaves the computer.
 
 Start at [A tour of Delia](docs/development/project-tour.md) for the call-to-note flow and the layer to change. Use the [generated documentation index](docs/README.md) to find a specific contract.
 
@@ -73,6 +73,6 @@ Delia fails, even if it works, when any of these happens:
   - with the local MCP server on, what an AI app the user connected sends to its own provider
 - **Telemetry** or analytics of any kind.
 - **Idle CPU** beyond two background tasks: the detection poll while detection is on, and the calendar refresh while a calendar is connected.
-- **Acting without a click,** except opt-in automatic recording for native meeting apps, and writing a ready note's summary and title automatically, on by default for an engine on this computer and, for any other, once the user turned it on for that engine's host ([Summary and follow-ups](docs/specs/summary.md) R24, R25). Launch at login, on by default, is not an action on the user's behalf ([Guided setup](docs/specs/setup.md) R18).
+- **Acting without a click,** except opt-in automatic recording for native meeting apps, and writing a ready note's summary and title automatically, on by default for an engine on this computer (`localhost` or a loopback address) and, for any other, one on the user's own network included, once the user turned it on for that engine's host ([Summary and follow-ups](docs/specs/summary.md) R24, R25). Launch at login, on by default, is not an action on the user's behalf ([Guided setup](docs/specs/setup.md) R18).
 - **Editing another program's files.**
 - **An automatic speaker label** shown as a verified identity.

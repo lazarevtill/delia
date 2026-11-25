@@ -237,8 +237,8 @@ pub fn summary_auto_set(state: State<NotesState>, id: String, on: bool) -> Resul
 }
 
 /// R12: the settings with an engine's new base URL and model, and whether its key must go first: a key belongs to the
-/// host it was saved for, so a new host drops it, and the choice of automatic summaries made for it too (R25). A base
-/// URL R7 refuses is refused here; an empty one is kept empty.
+/// host it was saved for, so a new host drops it, and automatic summaries turned on for it too (R25). A base URL R7
+/// refuses is refused here; an empty one is kept empty.
 pub(crate) fn edited(
     settings: &Settings,
     id: &str,
@@ -255,7 +255,13 @@ pub(crate) fn edited(
             model: model.trim().to_string(),
         },
     );
-    if drop_key {
+    // R25: a choice turned on holds for its host only; one turned off stays at any address.
+    if drop_key
+        && changed
+            .summary_auto
+            .get(&before.preset.id)
+            .is_some_and(|c| c.on)
+    {
         changed.summary_auto.remove(&before.preset.id);
     }
     Ok((changed, drop_key))
@@ -493,7 +499,27 @@ mod tests {
         )
         .unwrap();
         assert!(drop_key, "another host");
-        // R25: the choice of automatic summaries made for the old host goes with its key.
+        // R25: the choice turned on for the old host goes with its key; one turned off stays at any address.
+        let mut off = Settings::default();
+        off.summary_auto.insert(
+            "ollama".into(),
+            delia_store::settings::AutoChoice {
+                host: "localhost".into(),
+                on: false,
+            },
+        );
+        let (still, drop) = edited(&off, "ollama", "http://127.0.0.1:11434/v1", "m").unwrap();
+        assert!(drop, "another host");
+        assert_eq!(still.summary_auto, off.summary_auto);
+        let ollama = engine(&still, "ollama").unwrap();
+        let chosen = still
+            .summary_auto
+            .get("ollama")
+            .map(|c| (c.host.as_str(), c.on));
+        assert!(
+            !delia_net::summary::auto_on(ollama.base(), chosen),
+            "still off"
+        );
         let mut on = Settings::default();
         on.summary_auto.insert(
             "anthropic".into(),
