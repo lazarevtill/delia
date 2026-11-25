@@ -1,6 +1,8 @@
 # Brand colours
 
-The colour tokens for dark and light mode, the mascot gradient and their checked contrast. Tokens: `shared/brand/tokens/delia-colours.json`, with the same values in `shared/brand/tokens/delia-colours.css` and `shared/brand/tokens/delia-colours.csv`.
+Use the shared light and dark palette and check text contrast. Start in `shared/brand/tokens/delia-colours.json`.
+
+Choose the semantic token for the role rather than copying a hex value into the app. Check normal text in both themes; decorative mascot colors and text colors are different concerns.
 
 ## Tokens
 
@@ -45,3 +47,7 @@ The WCAG 2.2 AA threshold for normal text is 4.5:1. Every foreground listed in t
 - The recording-dot asset is detached from the coral body. Windows shows that tray asset while recording; the Mac does not ([Brand identity](identity.md)).
 
 Reference: [WCAG 2.2, contrast (minimum)](https://www.w3.org/TR/WCAG22/#contrast-minimum).
+
+## Source reference
+
+The colour tokens for dark and light mode, the mascot gradient and their checked contrast. Tokens: `shared/brand/tokens/delia-colours.json`, with the same values in `shared/brand/tokens/delia-colours.css` and `shared/brand/tokens/delia-colours.csv`.

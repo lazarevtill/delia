@@ -1,6 +1,8 @@
 # Build
 
-How to build and test each app on its own host. Code: `apps/windows/`, `apps/mac/`, `apps/mac/scripts/build-sherpa-diarizer.py`, `tools/delia.py`.
+Build and package the Windows or Mac app on its supported host. Start in `apps/windows/`.
+
+Pick the host first. Windows needs its pinned Node and Rust toolchains and the checked sherpa-onnx archive; Mac needs Apple Silicon, the supported macOS and Xcode setup, and its diarizer build before the app build. A debug launch and a signed or bundled release exercise different paths.
 
 CI runs the Linux checks on every pull request and the Windows checks by hand; the Mac checks run only on the owner's Mac: [CI](ci.md).
 
@@ -134,3 +136,7 @@ It then builds the standalone `StartupTests` bundle in Debug and Release with `x
 The script verifies XcodeGen after the package tests and before generating the project. It does not pin or verify the selected Xcode or Swift compiler. The packages build and test on their own, reading `shared/` from the checkout. The app bundles the JSON files of `shared/config/` and the brand art straight from `shared/`, through `project.yml`. `Delia.app` also holds `Contents/MacOS/delia-mcp`, the helper AI apps start for the local MCP server, a second target of `project.yml` that the app's build makes, copies beside the app's executable and signs as it signs the app ([Local MCP server](../specs/mcp.md)). `Delia.xcodeproj` and its `Info.plist` are generated, and git ignores them and `DerivedData`. [Mac](../platforms/mac.md) describes every command and the run check.
 
 The two measurement benches are executable products of `apps/mac/Packages/DeliaKit` that the app never links: `delia-speech-bench` builds with `swift build --package-path apps/mac/Packages/DeliaKit -c release --product delia-speech-bench`, and `delia-transcription-bench` needs `-Xswiftc -DDELIA_MEASUREMENTS` as well (`swift build --package-path apps/mac/Packages/DeliaKit -c release -Xswiftc -DDELIA_MEASUREMENTS --product delia-transcription-bench`), because it uses capture's `CaptureReplay`, which a Release build compiles only with that flag. [Hardware tests](../development/hardware-tests.md#mac-transcription-bench).
+
+## Source reference
+
+How to build and test each app on its own host. Code: `apps/windows/`, `apps/mac/`, `apps/mac/scripts/build-sherpa-diarizer.py`, `tools/delia.py`.

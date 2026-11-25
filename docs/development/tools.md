@@ -1,6 +1,8 @@
 # The delia.py tool
 
-The commands of `tools/delia.py`, their exit codes, the docs, strings, rules, fixtures, notice and config checks, model fetching, energy parsing and the Mac transcription evidence check in `tools/delialib/`, the Mac capture inputs from `apps/mac/scripts/speech-energy.sh`, the Windows speech bench's runner `tools/speech-bench.py`, and the Windows energy tool `tools/windows-energy.py`.
+Pick the right repository check, generator, or measurement utility. Start in `tools/delia.py`.
+
+Use the shared checker before opening a PR. Regenerate only the artifact you changed: the docs index, localized accessors, or notices. A green shared check verifies repository contracts; it does not launch a desktop app or prove recording behavior.
 
 Run every command from the repository root. The tool uses only the Python standard library and needs Python 3.9 or later. It runs on Windows and on the Mac. On the Mac the command is `python3`.
 
@@ -163,3 +165,7 @@ It exits 0 on success, 1 when a measurement or a comparison fails, a metric is m
 A check is a module in `tools/delialib/` with `check(root: Path) -> list[str]`, which returns one error line per problem and an empty list when it passes. Add it to `CHECKS` in `tools/delia.py` and `check` runs it. `tools/delia.py` only parses arguments and dispatches; the rules live in the modules.
 
 Each module has its tests in `tools/tests/`, which build a temporary repository tree. Run them with `python -m unittest discover -s tools/tests -v`.
+
+## Source reference
+
+The commands of `tools/delia.py`, their exit codes, the docs, strings, rules, fixtures, notice and config checks, model fetching, energy parsing and the Mac transcription evidence check in `tools/delialib/`, the Mac capture inputs from `apps/mac/scripts/speech-energy.sh`, the Windows speech bench's runner `tools/speech-bench.py`, and the Windows energy tool `tools/windows-energy.py`.

@@ -1,8 +1,10 @@
 # Writing docs
 
-How a doc is shaped, how a spec numbers its rules and when docs change, with structural checks in `tools/delialib/docs.py` and rule-tag checks in `tools/delialib/rules.py`.
+Write a current-state page and preserve stable, testable spec rules. Start in `tools/delialib/docs.py` and `tools/delialib/rules.py`.
 
-A reader takes a short path, and each level says just enough to choose the next: `AGENTS.md`, then `docs/README.md` (every doc, one line each), then the doc, then the section, then the code paths the section names.
+Lead with the question a reader is trying to answer. State what happens, when it fails, and what leaves the computer before naming source files. Keep rule IDs stable so code and tests can find the exact contract.
+
+Readers start with the [project README](../../README.md) or [Start here](../development/project-tour.md). The generated documentation index is a lookup table, not the onboarding guide. Put long implementation maps after the explanation, rather than in the scope line.
 
 ## Where a doc goes
 
@@ -53,3 +55,7 @@ A behaviour change and its docs land in the same commit. The commit that creates
 Repo knowledge lives in `docs/` and `tools/`, never in agent skills, so every harness and every person sees the same thing. `CLAUDE.md` only points at `AGENTS.md`.
 
 The checks do not verify factual accuracy, scope-line code paths, prose style, filename style or test semantics. Read the named implementation and its assertions when updating a doc. Keep designs and plans in `plans/`, outside `docs/`; docs state only implemented behaviour.
+
+## Source reference
+
+How a doc is shaped, how a spec numbers its rules and when docs change, with structural checks in `tools/delialib/docs.py` and rule-tag checks in `tools/delialib/rules.py`.

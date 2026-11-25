@@ -1,6 +1,8 @@
 # Filler words
 
-The filler words a transcript is shown and exported without: the rule in `apps/windows/crates/delia-core/src/fillers.rs` and, for the note page, `apps/windows/ui/src/lib/fillers.ts`, the switch and the export's use in `apps/windows/shell/src/fillers.rs`, the transcript in `apps/windows/ui/src/components/NoteDetail.svelte` and `apps/windows/ui/src/components/Transcript.svelte`, the switch in `apps/windows/ui/src/pages/Settings.svelte`, on the Mac the rule in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Fillers.swift`, the setting in `apps/mac/App/AppSettings.swift`, the switch in `apps/mac/App/Pages/SettingsPage.swift`, the transcript in `apps/mac/App/Pages/TranscriptView.swift` and the export in `apps/mac/App/Export.swift`, the words in `shared/config/fillers.json` and the fixtures in `shared/fixtures/fillers/`.
+Hide filler words in the displayed transcript and export without losing the saved transcript. Start in `apps/windows/crates/delia-core/src/fillers.rs`.
+
+Compare the displayed line with the saved text before diagnosing a recognition problem. Hiding fillers changes presentation and export; it does not transcribe again or permanently remove the original words.
 
 ## What the user sees
 
@@ -28,3 +30,7 @@ The filler words a transcript is shown and exported without: the rule in `apps/w
 
 - Windows: R1 in `without_fillers` of `apps/windows/crates/delia-core/src/fillers.rs`, tested against the fixture in `apps/windows/crates/delia-core/tests/fillers_fixtures.rs`, and in `withoutFillers` of `apps/windows/ui/src/lib/fillers.ts`, tested against it in `apps/windows/ui/tests/fillers.test.ts`; R2's switch, `fillers_get` and `fillers_set`, and the export's `tidy` in `apps/windows/shell/src/fillers.rs`, read by `notes_export` in `apps/windows/shell/src/notes.rs`; the setting in `apps/windows/crates/delia-store/src/settings.rs`.
 - Mac: R1 in `withoutFillers` of `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Fillers.swift`, and `onlyFillers`, whether R1 leaves a line empty, both tested against the fixture in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/FillersTests.swift`; R2's setting, `hideFillers` of `MacSettings` in `apps/mac/App/AppSettings.swift`, its switch, `FillersSection` in `apps/mac/App/Pages/SettingsPage.swift`, the transcript's lines in `apps/mac/App/Pages/TranscriptView.swift`, and the export's in `exportMarkdown` of `apps/mac/App/Export.swift`, with the words of `shared/config/fillers.json` read at launch by `AppRuntime` in `apps/mac/App/DeliaApp.swift`.
+
+## Source reference
+
+The filler words a transcript is shown and exported without: the rule in `apps/windows/crates/delia-core/src/fillers.rs` and, for the note page, `apps/windows/ui/src/lib/fillers.ts`, the switch and the export's use in `apps/windows/shell/src/fillers.rs`, the transcript in `apps/windows/ui/src/components/NoteDetail.svelte` and `apps/windows/ui/src/components/Transcript.svelte`, the switch in `apps/windows/ui/src/pages/Settings.svelte`, on the Mac the rule in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Fillers.swift`, the setting in `apps/mac/App/AppSettings.swift`, the switch in `apps/mac/App/Pages/SettingsPage.swift`, the transcript in `apps/mac/App/Pages/TranscriptView.swift` and the export in `apps/mac/App/Export.swift`, the words in `shared/config/fillers.json` and the fixtures in `shared/fixtures/fillers/`.

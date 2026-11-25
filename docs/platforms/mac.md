@@ -1,6 +1,17 @@
 # Mac
 
-The Mac app's identity, data folder, window, menu-bar icon, notch island, calendar, detection, setup, note store, the helper for AI apps, capture, transcription, Apple's on-device model, signing, build and checks, and the speech, diarizer, live, system and memory measurements. Code: `apps/mac/App`, `apps/mac/Packages`, `apps/mac/McpHelper`, `apps/mac/scripts`.
+Run, troubleshoot, and verify Delia on Apple Silicon, including native capture and local speech. Start in `apps/mac/`.
+
+Mac uses a native Swift app, a menu-bar entry and recording island, system calendar permissions, and local speech. Start with Build and run if the app will not launch; use Capture acceptance for recording issues and Setup on the Mac for permission or model problems. Treat speech and energy measurements as dated evidence, not release-wide guarantees.
+
+## Choose a verification level
+
+| Claim | Evidence to look for |
+| --- | --- |
+| A service or data contract works | Swift package checks for the exact code and fixture. |
+| A window opens or displays a note | The app UI check with its isolated synthetic notes. |
+| A permission, microphone or computer-audio path works | The opt-in run check or a named device check that reached its capture assertions. |
+| A speech or energy figure applies | Exact model, input, OS, device, build and test conditions. A bench run is not a release-wide guarantee. |
 
 ## Where to start
 
@@ -933,3 +944,7 @@ Current limitations:
 - Project and startup: `apps/mac/project.yml`, `apps/mac/App/SingleInstance.swift`, `apps/mac/App/StartupChecks.swift`, `apps/mac/Tests/StartupTests.swift`.
 - Checks and scripts: `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/instance-check.py`, `apps/mac/scripts/check-mcp-helper.py`, `apps/mac/scripts/build-sherpa-diarizer.py`, `apps/mac/scripts/ui-check.sh`.
 - Evidence: `apps/mac/scripts/speech-energy.sh`, `tools/delialib/transcription_evidence.py`.
+
+## Source reference
+
+The Mac app's identity, data folder, window, menu-bar icon, notch island, calendar, detection, setup, note store, the helper for AI apps, capture, transcription, Apple's on-device model, signing, build and checks, and the speech, diarizer, live, system and memory measurements. Code: `apps/mac/App`, `apps/mac/Packages`, `apps/mac/McpHelper`, `apps/mac/scripts`.

@@ -2,6 +2,10 @@
 
 The owner's ask of 2026-11-25: review and refactor the Windows window's UI and UX. Scope: `apps/windows/ui/src/`, the specs and the Windows doc that describe what it shows, and `apps/windows/scripts/ui-check.mjs`.
 
+## Status
+
+The Notes component split, Notes toolbar, localized dates, Home Recent notes and the note's Notes and Transcript tabs are in the Windows source. Settings grouping and final real-window acceptance remain open. Source implementation does not establish an installed Windows pass.
+
 ## Owner's decisions (2026-11-25)
 
 - **Note page:** tabs. A compact header (title, date, length, people, collection, a command bar), then Notes (My notes, the summary and follow-ups, Ask about this call, Send to webhook) and Transcript (the player, the lines, Highlights, Save clip, Speaker insights).

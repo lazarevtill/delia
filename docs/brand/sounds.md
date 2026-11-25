@@ -1,6 +1,8 @@
 # Sounds
 
-The six sound recipes stored as parameters in `shared/brand/tokens/delia-sounds.json`. There are no rendered sound files, synthesizer or app playback calls.
+Read the sound recipes and distinguish the design from shipped audio. Start in `shared/brand/tokens/delia-sounds.json`.
+
+These are synthesis parameters for six events. There are no rendered audio files or playback integration in this scope. Do not infer that setting a tone here changes what the app plays.
 
 Each cue is a few pure sine notes with soft edges and no added harmonics. Discovery is a small upward interval, stopping is a lower landing, and notes being ready is a three-note resolution.
 
@@ -36,3 +38,7 @@ Each note is written as **onset: note / frequency · attack/decay/release · rel
 - **Notes ready:** a soft G, B, C chime. The quieter B4 leads into the longer C5, a clear resolution with no bright bell overtone.
 - **Error:** a low, rounded bump with a fast but smooth onset and a muted tail; no buzz or alarm pattern.
 - **Heads-up:** two quiet D4 taps with an 80 ms gap. The lower level and slower attacks set it apart from meeting detection.
+
+## Source reference
+
+The six sound recipes stored as parameters in `shared/brand/tokens/delia-sounds.json`. There are no rendered sound files, synthesizer or app playback calls.

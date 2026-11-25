@@ -1,13 +1,25 @@
 # Delia
 
-The desktop apps in `apps/windows` and `apps/mac`, with shared data in `shared/`.
+Delia is a meeting notetaker for Windows and Mac. It records microphone and computer audio, transcribes on the same computer and turns the result into a searchable note. No meeting bot joins the call.
 
-On Windows, Delia records the microphone and system audio, transcribes on the CPU, separates voices and exports notes as Markdown. Audio and transcripts stay on the computer. Setup downloads the models.
+## What you can do
 
-On a click, Windows also writes a note's summary and follow-ups with the AI engine the user chose and answers a question across the saved calls. It offers to record a meeting app it hears on the microphone, serves the saved calls to the AI apps the user connects through a local MCP server, and connects the user's Google Calendar.
+1. Open Delia and follow setup. It checks the OS, permissions and speech models; you can use the rest of the app while it works.
+2. Record a call or import an existing audio or video file. When transcription finishes, open the note to review the text, edit your notes, and find important parts.
+3. Export Markdown or play audio you chose to keep. If you need a summary, a follow-up, or an answer about your calls, use the on-demand AI feature and review its destination first.
 
-On the Mac, Delia records and transcribes calls on the Mac itself, from its menu-bar icon, notch island and main window, after a guided setup. On a click it writes a note's summary and follow-ups, answers a question about the saved calls and writes a brief before a calendar meeting, each on the Mac itself unless the user chose another engine. It offers to record a meeting it detects, serves the saved calls to the AI apps the user connects through a local MCP server, and, once the user allows it, reads macOS Calendar to list today's meetings and say on its island when one is about to start.
+| | Windows | Mac |
+| --- | --- | --- |
+| Supported host | Windows 11, build 22000 or later; the documented build is x64 | macOS 26 or later on Apple Silicon |
+| Recording controls | Main window, tray and floating pill | Main window, menu bar and island |
+| Speech recognition | Local Parakeet through sherpa-onnx | Local Parakeet Ultra through Core ML |
+| Calendar | Google Calendar, once connected | macOS Calendar, once permission is granted |
 
-A separate speech bench measures the Mac's speech recognition for accuracy, meetings and energy; [Mac](docs/platforms/mac.md) describes the results and their limits.
+Recording audio and transcription processing stay local. Some optional actions can send transcript or note text to a selected AI engine or saved webhook. An AI client connected to Delia can have its own data flow. Read [Privacy and network](docs/architecture/privacy.md) for what goes where and when.
 
-Contributors start at [AGENTS.md](AGENTS.md) and [Getting started](docs/development/getting-started.md). [The documentation index](docs/README.md) lists every doc.
+## Where to start
+
+- **Understand the app:** [A tour of Delia](docs/development/project-tour.md) follows a call from recording to a saved note and shows where each piece lives.
+- **Build or contribute:** [Getting started](docs/development/getting-started.md), then [Build](docs/operations/build.md) and the [repository rules](AGENTS.md).
+- **Fix a problem:** [Troubleshooting](docs/operations/troubleshooting.md), then the [Windows](docs/platforms/windows.md) or [Mac](docs/platforms/mac.md) guide.
+- **Verify exact behavior:** the [documentation index](docs/README.md) links to each feature contract, component, and test guide. [Plans](plans/README.md) describe future work and open checks, not shipped behavior.

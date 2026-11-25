@@ -1,6 +1,8 @@
 # Storage
 
-What the data folder holds and which code writes each file: `apps/windows/crates/delia-store`, `apps/windows/crates/delia-net`, `apps/mac/Packages/DeliaKit`, `apps/mac/Packages/DeliaKit/Sources/DeliaNet`, `apps/mac/App/RecordingController.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteCodec.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteStore.swift` and `tools/delialib/models.py`.
+Find where notes, media, and settings live, and how each app writes them. Start in `apps/windows/crates/delia-store`.
+
+Separate three things when investigating a missing note: where the app stores it, what a note contains, and which operation was responsible for saving it. Use this document for location and write order, [Note file](../specs/note.md) for the stored contract, and [Privacy](privacy.md) for credentials and outbound data. Exported copies are not the live note store.
 
 ## Data folder
 
@@ -65,3 +67,7 @@ At launch RecordingController consumes recovery's and the sweep's failures, show
 ## Clocks
 
 Windows `apps/windows/crates/delia-store/src/lib.rs` returns signed wall-clock Unix milliseconds, truncating sub-millisecond precision toward zero. Mac `apps/mac/Packages/DeliaKit/Sources/DeliaStore/Clock.swift` rounds Unix milliseconds down. Neither helper supplies a monotonic clock; Windows capture keeps its own `Instant` in the recorder.
+
+## Source reference
+
+What the data folder holds and which code writes each file: `apps/windows/crates/delia-store`, `apps/windows/crates/delia-net`, `apps/mac/Packages/DeliaKit`, `apps/mac/Packages/DeliaKit/Sources/DeliaNet`, `apps/mac/App/RecordingController.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteCodec.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteStore.swift` and `tools/delialib/models.py`.

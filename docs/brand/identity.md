@@ -1,6 +1,8 @@
 # Brand identity
 
-Delia's look: the mascot, the app and tray icons and the wordmarks, where each asset lives and how to use it at small sizes. Assets: `shared/brand/mascot/`, `shared/brand/icons/`, `shared/brand/tray/`, `shared/brand/wordmarks/`; the mascot readers: `apps/mac/App/Mascot/MascotArt.swift` and `apps/windows/crates/delia-core/src/mascot.rs`; the Mac wordmark: `apps/mac/App/AppCommands.swift`.
+Choose the mascot, icon, or wordmark asset for the surface you are designing. Start in `shared/brand/mascot/`.
+
+First decide whether the asset is an app icon, a small tray/menu-bar symbol, a wordmark, or a mascot state. The artwork and contrast requirements differ by surface. The construction details below matter when changing the source art rather than merely using it.
 
 ## The mascot
 
@@ -60,3 +62,7 @@ Both apps show the recording variant from Record to Stop and the solid one other
 ## Changing the brand
 
 The renders are made once with standard tools and committed; `tools/` does not render them. When the brand changes, redo every affected render by hand with exact shapes, colours, sizes and transparency, and update these docs in the same commit.
+
+## Source reference
+
+Delia's look: the mascot, the app and tray icons and the wordmarks, where each asset lives and how to use it at small sizes. Assets: `shared/brand/mascot/`, `shared/brand/icons/`, `shared/brand/tray/`, `shared/brand/wordmarks/`; the mascot readers: `apps/mac/App/Mascot/MascotArt.swift` and `apps/windows/crates/delia-core/src/mascot.rs`; the Mac wordmark: `apps/mac/App/AppCommands.swift`.

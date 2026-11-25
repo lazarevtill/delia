@@ -1,6 +1,8 @@
 # Hardware tests
 
-The opt-in hardware tests and measurement recipes of both apps, what each needs and how to run it. Code: `apps/windows/crates`, `apps/windows/shell`, `apps/mac/Packages/DeliaKit`, `apps/mac/App`, `apps/mac/AppTests`, `apps/mac/scripts`, `tools/`, `shared/config`.
+Choose a native capture, speech, energy, or device test and record what actually ran. Start in `apps/windows/crates`.
+
+Start with ordinary platform checks. Use this guide when the claim specifically depends on an installed app, a live device, a model download, or a performance measurement. Record the build, input, device, and named branch that reached its assertions. A skipped case or successful harness exit is not a hardware result.
 
 The Windows tests are marked `#[ignore = "hardware: …"]`, except the model-host check, marked `network: …`, and the scale test, marked `scale: …`, so `cargo test --workspace --locked` skips them. Each one fails with a message saying so unless `DELIA_HW_TESTS=1` is set, or `DELIA_SCALE_TESTS=1` for the scale test. The exception is `the_watch_wakes_when_another_process_opens_and_lets_go_of_the_microphone` in `delia-audio`: when `DELIA_HW_TESTS` is not set, it returns at once and reports a pass without having tested anything; any value of the variable runs it. The Windows hardware tests run on a Windows PC from `apps/windows/`. The audio tests that record need a microphone and a playback device; the loopback proof plays about 47 s of speech aloud. The speech tests need the models that guided setup downloads, in `DELIA_MODELS_DIR`, else in `%LOCALAPPDATA%\cloud.lazarev.delia\models`; without them they fail with a missing-model assertion. Without running setup, `python tools/delia.py models parakeet-tdt-0.6b-v3-int8` and `python tools/delia.py models diarizer-pyannote3-campplus` fetch them into the same folder, checking each file's size and sha256 ([The delia.py tool](tools.md)). None of these tests runs from the normal app checks.
 
@@ -660,3 +662,7 @@ Wait for the one bounded check. It must write `PASS Record Stop note WAV close r
 - Mac app: `apps/mac/AppTests/ControllerHardwareTests.swift`, `apps/mac/App/StartupChecks.swift`.
 - Mac scripts: `apps/mac/scripts/check-capture-controller.py`, `apps/mac/scripts/transcription-energy.sh`, `apps/mac/scripts/speech-energy.sh`, `apps/mac/scripts/ui-check.sh`.
 - Tools and shared config: `tools/delialib/transcription_evidence.py`, `tools/gigaam-meetings.py`, `tools/speech-bench.py`, `tools/meetings-fetch.sh`, `shared/config/meetings.json`.
+
+## Source reference
+
+The opt-in hardware tests and measurement recipes of both apps, what each needs and how to run it. Code: `apps/windows/crates`, `apps/windows/shell`, `apps/mac/Packages/DeliaKit`, `apps/mac/App`, `apps/mac/AppTests`, `apps/mac/scripts`, `tools/`, `shared/config`.
