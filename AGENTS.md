@@ -2,9 +2,11 @@
 
 Repository rules for `apps/windows`, `apps/mac`, `shared/` and `tools/`.
 
-Delia records and transcribes calls locally on Windows. The Mac app provides its window, menu-bar icon and guided setup. On a click, Windows writes a note's summary and follow-ups with the AI engine the user chose, and it reads the Google Calendar the user connects. The Mac writes a note's summary and follow-ups on a click too, and answers a question about the saved calls or writes a brief before a calendar meeting on a click, each on the Mac itself unless the user chose another engine, and reads the calendars of macOS Calendar on the Mac once the user allows it, saying on its island when a meeting is about to start. No bot joins the meeting, and audio never leaves the computer.
+Delia records and transcribes calls locally, on Windows and on the Mac. On a click, Windows writes a note's summary and follow-ups with the AI engine the user chose, and it reads the Google Calendar the user connects. The Mac writes a note's summary and follow-ups on a click too, and answers a question about the saved calls or writes a brief before a calendar meeting on a click, each on the Mac itself unless the user chose another engine, and reads the calendars of macOS Calendar on the Mac once the user allows it, saying on its island when a meeting is about to start. No bot joins the meeting, and audio never leaves the computer.
 
 Start at [docs/README.md](docs/README.md): every doc, one line each.
+
+A new maintainer reads [Getting started](docs/development/getting-started.md) next. The designs and open plans are in [plans/](plans/README.md); [Repository areas](docs/architecture/repository.md#tools-and-automation) says how code and docs cite them.
 
 ## Hosts
 
@@ -13,9 +15,13 @@ Start at [docs/README.md](docs/README.md): every doc, one line each.
 
 ## Commands
 
+On the Mac, run the shared Python commands below as `python3`.
+
 - Shared repository checks: `python tools/delia.py check`
 - Tool tests: `python -m unittest discover -s tools/tests`
 - Regenerate the string accessors after editing `shared/strings/catalog.json`: `python tools/delia.py strings`
+- Regenerate `docs/README.md` after adding, renaming or retitling a doc or changing its scope line: `python tools/delia.py docs --write`
+- Regenerate `NOTICE.md` after editing `shared/config/ported.json`, `shared/config/libraries.json`, `shared/config/models.json` or `shared/config/models-mac.json`: `python tools/delia.py notice`
 - Windows energy and idle of a running `delia.exe`, and the 20 % rule against a baseline: `python tools/windows-energy.py measure …` and `python tools/windows-energy.py compare …` ([Windows](docs/platforms/windows.md#energy-and-idle))
 - Windows, from `apps/windows/` ([Windows](docs/platforms/windows.md)):
   - every check, before every pull request (CI runs only the Linux checks on its own): `node scripts/check-all.mjs`
@@ -24,14 +30,16 @@ Start at [docs/README.md](docs/README.md): every doc, one line each.
   - Rust tests: `cargo test --workspace --locked`, with `SHERPA_ONNX_ARCHIVE_DIR` naming a folder with the checked sherpa-onnx static archive ([Build](docs/operations/build.md))
   - debug build of `target\debug\delia.exe`: `npm run tauri build -- --debug --no-bundle`
   - release build and its installer, `target\release\bundle\nsis\Delia_<version>_x64-setup.exe`: `npm run tauri build` ([Build](docs/operations/build.md#the-installer))
-  - UI run check, against a test launch with the WebView2 DevTools port: `node scripts/ui-check.mjs` ([Windows](docs/platforms/windows.md))
+  - UI run check, against a test launch with the WebView2 DevTools port: `node scripts/ui-check.mjs` ([Windows](docs/platforms/windows.md#the-ui-run-check))
   - hardware tests (play audio, load models): `$env:DELIA_HW_TESTS=1; cargo test -p <crate> --locked -- --ignored --nocapture <name>` ([Hardware tests](docs/development/hardware-tests.md))
 - Mac, from the repository root ([Mac](docs/platforms/mac.md)):
+  - once on a fresh checkout, before any DeliaKit or Xcode build (`check-all.sh` runs it too): `python3 apps/mac/scripts/build-sherpa-diarizer.py "$PWD" "$PWD/_prive/sherpa-diarizer-build"` ([Build](docs/operations/build.md#mac))
   - every check, before every pull request (there is no macOS CI): `apps/mac/scripts/check-all.sh`
   - package tests: `swift test --package-path apps/mac/Packages/DeliaCore` and `swift test --package-path apps/mac/Packages/DeliaKit`
-  - the Xcode project, after a change to `apps/mac/project.yml` or a source file added or removed: `xcodegen --spec apps/mac/project.yml`
+  - the Xcode project, on a fresh checkout and after a change to `apps/mac/project.yml` or a source file added or removed: `xcodegen --spec apps/mac/project.yml`
+  - an App or AppTests file added or removed: update the file list in `apps/mac/scripts/check-capture-controller.py`, or its tests never run ([Mac](docs/platforms/mac.md#build-and-run))
   - debug build of `Delia.app` into `DerivedData` in `apps/mac`: `xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build`
-  - run check, against a launch with `-DeliaRunCheck <file>`: [Mac](docs/platforms/mac.md)
+  - UI check, with synthetic notes and no devices, after the Debug build: `apps/mac/scripts/ui-check.sh` ([Mac](docs/platforms/mac.md#the-ui-check)); the capture and transcription run checks need real devices ([Mac](docs/platforms/mac.md#the-run-check))
 
 ## Rules
 
@@ -41,9 +49,10 @@ Start at [docs/README.md](docs/README.md): every doc, one line each.
 - **Versions:** every dependency, toolchain and GitHub Action is the latest stable release that is at least 14 days old, checked against upstream and pinned exactly: Cargo `=x.y.z`, npm without `^` or `~`, Actions by full commit SHA with the version in a comment. Never adopt a replacement package from an unknown single maintainer to fix an advisory. Each one is listed in `docs/architecture/dependencies.md` with why it is needed and when it was checked.
 - **Nothing hardcoded:** identity, repo coordinates, URLs, limits and timings live in `shared/config/`. Apps read shared data at build time or from their own bundle, never from a path on the user's machine.
 - **Strings:** only through `shared/strings/catalog.json` (English, Russian and Spanish), with literal keys and the generated typed accessors.
+- **Local outputs:** `_prive/` is a git-ignored folder for local outputs and evidence; nothing in it is committed or copied into tracked files ([Repository areas](docs/architecture/repository.md#tools-and-automation)).
 - **Secrets:** only in the OS store (Keychain, Credential Manager). Never in code, commands, files, logs, errors or fixtures.
 - **Docs:** current state only; git keeps the history. Each doc is `# Title` plus one scope line naming its code paths. A behaviour change and its docs land in the same commit. `docs/README.md` is generated.
-- **Tests:** pure rules run the shared fixtures in `shared/fixtures/`. Tests name the rules they pin (`spec: <spec> R<n>`). A bug fix starts with a failing test. Hardware tests are opt-in and marked.
+- **Tests:** pure rules run the shared fixtures in `shared/fixtures/`. Tests name the rules they pin (`spec: <spec> R<n>`). A bug fix starts with a failing test. Hardware tests are opt-in and marked. A fixture area that one app's tests do not read yet is listed for that app in `shared/fixtures/pending.json`; the pull request whose tests start reading it removes the entry ([The delia.py tool](docs/development/tools.md#the-fixtures-check)).
 - **Commits:** small, with a plain imperative subject and no trailers. Never `--no-verify`, never force-push.
 - **Line endings:** LF on every text file (`.gitattributes`); generators write LF.
 - **Desktop input:** never send keyboard or mouse input to the desktop, on any host.
