@@ -89,9 +89,10 @@ use windows::Win32::UI::Shell::{
     ABM_NEW, ABM_REMOVE, ABN_FULLSCREENAPP, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, EVENT_SYSTEM_FOREGROUND, GWLP_USERDATA,
-    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IDC_ARROW, IsIconic,
-    IsWindowVisible, KillTimer, LoadCursorW, MA_NOACTIVATE, NONCLIENTMETRICSW, PostMessageW,
+    CHILDID_SELF, CreateWindowExW, DefWindowProcW, DestroyWindow, EVENT_OBJECT_SHOW,
+    EVENT_SYSTEM_FOREGROUND, GA_ROOT, GWL_EXSTYLE, GWLP_USERDATA, GetAncestor, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IDC_ARROW, IsIconic, IsWindowVisible,
+    KillTimer, LoadCursorW, MA_NOACTIVATE, NONCLIENTMETRICSW, OBJID_WINDOW, PostMessageW,
     RegisterClassExW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SIZE_MINIMIZED,
     SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, SW_SHOWNOACTIVATE,
     SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
@@ -392,6 +393,12 @@ fn kept_on_top(pos: &mut WINDOWPOS) {
     if !pos.flags.contains(SWP_NOZORDER) {
         pos.hwndInsertAfter = HWND_TOPMOST;
     }
+}
+
+/// R40: a window shown elsewhere that can cover the pill: another top-level window that is always on top. `object`
+/// and `child` are the event's; only the window itself (`OBJID_WINDOW`, `CHILDID_SELF`) counts, not a part of it.
+fn covers(object: i32, child: i32, top_level: bool, topmost: bool) -> bool {
+    object == OBJID_WINDOW.0 && child == CHILDID_SELF as i32 && top_level && topmost
 }
 
 /// R40: the system commands another program can send the pill, which never minimize, maximize or close it.
@@ -2204,8 +2211,8 @@ struct State {
     name: String,
     /// Registered as an appbar, for `ABN_FULLSCREENAPP`.
     appbar: bool,
-    /// Hears another window coming to the front, to stay above it.
-    foreground: Option<HWINEVENTHOOK>,
+    /// Hear another window coming to the front or showing, to stay above it.
+    hooks: Vec<HWINEVENTHOOK>,
     /// The UI Automation root, made at the first `WM_GETOBJECT` that asks for it.
     root: Option<IRawElementProviderSimple>,
     /// Kept while the pill is open or recording, where it draws up to once a second: a factory made for each draw
@@ -2403,7 +2410,7 @@ impl Window {
             layout: None,
             name: name(model),
             appbar: false,
-            foreground: None,
+            hooks: Vec::new(),
             root: None,
             factory: None,
             motion: motion_is_on(),
@@ -2441,26 +2448,32 @@ impl Window {
                 &[],
             );
         }
-        // Out of context, so it costs nothing until a window comes to the front; this process's own are left out.
-        // SAFETY: the callback lives as long as the program; the hook is removed when the window goes.
-        let hook = unsafe {
-            SetWinEventHook(
-                EVENT_SYSTEM_FOREGROUND,
-                EVENT_SYSTEM_FOREGROUND,
-                None,
-                Some(foreground),
-                0,
-                0,
-                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
-            )
-        };
-        if hook.is_invalid() {
-            log(
-                "the pill will not come back above a window brought to the front: no hook",
-                &[],
-            );
-        } else if let Some(state) = state_of(hwnd) {
-            state.borrow_mut().foreground = Some(hook);
+        // Out of context, so they cost nothing until a window comes to the front or shows; this process's own are
+        // left out.
+        for (event, callback) in [
+            (EVENT_SYSTEM_FOREGROUND, foreground as WinEvent),
+            (EVENT_OBJECT_SHOW, shown_elsewhere as WinEvent),
+        ] {
+            // SAFETY: the callback lives as long as the program; the hook is removed when the window goes.
+            let hook = unsafe {
+                SetWinEventHook(
+                    event,
+                    event,
+                    None,
+                    Some(callback),
+                    0,
+                    0,
+                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+                )
+            };
+            if hook.is_invalid() {
+                log(
+                    "the pill will not come back above another window: no hook",
+                    &[("event", &event)],
+                );
+            } else if let Some(state) = state_of(hwnd) {
+                state.borrow_mut().hooks.push(hook);
+            }
         }
         PILL.with(|pill| pill.set(Some(hwnd.0 as isize)));
         redraw(hwnd);
@@ -3150,6 +3163,9 @@ fn raise(hwnd: HWND) {
     }
 }
 
+/// A WinEvent callback, as `SetWinEventHook` takes it.
+type WinEvent = unsafe extern "system" fn(HWINEVENTHOOK, u32, HWND, i32, i32, u32, u32);
+
 thread_local! {
     /// The pill's window, for the foreground hook, which gets no context; the pill lives on the main thread.
     static PILL: std::cell::Cell<Option<isize>> = const { std::cell::Cell::new(None) };
@@ -3166,6 +3182,32 @@ unsafe extern "system" fn foreground(
     _time: u32,
 ) {
     if let Some(pill) = PILL.with(std::cell::Cell::get) {
+        raise(HWND(pill as *mut _));
+    }
+}
+
+/// Another program showed a window, as an always-on-top one can be shown without coming to the front: when it can
+/// cover the pill, the pill goes back above it (R40).
+unsafe extern "system" fn shown_elsewhere(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    hwnd: HWND,
+    object: i32,
+    child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    let Some(pill) = PILL.with(std::cell::Cell::get) else {
+        return;
+    };
+    // SAFETY: plain queries of a window handle the event names; a handle gone meanwhile reads as nothing.
+    let (top_level, topmost) = unsafe {
+        (
+            GetAncestor(hwnd, GA_ROOT) == hwnd,
+            GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0,
+        )
+    };
+    if hwnd.0 as isize != pill && covers(object, child, top_level, topmost) {
         raise(HWND(pill as *mut _));
     }
 }
@@ -3217,13 +3259,13 @@ fn root(hwnd: HWND) -> Option<IRawElementProviderSimple> {
 
 /// The window goes: the timer, the appbar and the UI Automation provider with it.
 fn destroyed(hwnd: HWND) {
-    let (registered, root, hook) = state_of(hwnd)
+    let (registered, root, hooks) = state_of(hwnd)
         .and_then(|cell| cell.try_borrow_mut().ok())
-        .map_or((false, None, None), |mut state| {
+        .map_or((false, None, Vec::new()), |mut state| {
             (
                 std::mem::take(&mut state.appbar),
                 state.root.take(),
-                state.foreground.take(),
+                std::mem::take(&mut state.hooks),
             )
         });
     PILL.with(|pill| {
@@ -3240,7 +3282,7 @@ fn destroyed(hwnd: HWND) {
             let mut bar = appbar(hwnd);
             SHAppBarMessage(ABM_REMOVE, &mut bar);
         }
-        if let Some(hook) = hook {
+        for hook in hooks {
             let _ = UnhookWinEvent(hook);
         }
         UiaReturnRawElementProvider(
@@ -3759,7 +3801,7 @@ mod tests {
         model, motion_timers, name, palette, render, size, spring, springing, timings, toggle,
         wave_step,
     };
-    use super::{HWND, HWND_TOPMOST, WPARAM, kept_on_top};
+    use super::{HWND, HWND_TOPMOST, WPARAM, covers, kept_on_top};
     use super::{Offer, Pending, keeps, queue};
     use crate::strings::s;
     use delia_audio::TrackStatus;
@@ -4177,6 +4219,25 @@ mod tests {
                 (asked.hwndInsertAfter, asked.flags),
                 (after, flags),
                 "{name}"
+            );
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn another_always_on_top_window_shown_without_the_front_puts_the_pill_back_on_top() {
+        // (object, child, top-level, always on top) -> raise
+        for ((object, child, top_level, topmost), want) in [
+            ((0, 0, true, true), true),
+            ((0, 0, true, false), false),
+            ((0, 0, false, true), false),
+            ((-4, 0, true, true), false),
+            ((0, 3, true, true), false),
+        ] {
+            assert_eq!(
+                covers(object, child, top_level, topmost),
+                want,
+                "object {object} child {child} top-level {top_level} topmost {topmost}"
             );
         }
     }
