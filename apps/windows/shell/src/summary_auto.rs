@@ -200,6 +200,14 @@ fn recorder<H: Host>(host: &H, recording: bool) {
     }
 }
 
+/// R24: a recording started as the note's run was admitted: it waits again, first.
+pub(crate) fn wait_again(id: &str) {
+    let mut queue = QUEUE.lock().unwrap();
+    if !queue.waiting.iter().any(|waiting| waiting == id) {
+        queue.waiting.push_front(id.to_string());
+    }
+}
+
 /// R24: the note waits for its run; a Ready of the note whose automatic run goes on, as after Re-transcribe, stops that
 /// run, and the note runs again once it ended.
 fn queue<H: Host>(host: &H, id: &str) {
@@ -216,8 +224,8 @@ fn queue<H: Host>(host: &H, id: &str) {
 /// R24: starts the next note's run while none goes on and no recording runs; a note that may not run now, as one with a
 /// summary or with the switch off, is dropped from the queue.
 fn pump<H: Host>(host: &H) {
-    let recording = host.recording();
     loop {
+        let recording = host.recording();
         // The note is taken as the one running before the queue is let go, so no other note starts meanwhile.
         let id = {
             let mut queue = QUEUE.lock().unwrap();
@@ -300,9 +308,6 @@ fn title<H: Host>(
     summary: &str,
     cancel: &AtomicBool,
 ) {
-    if cancel.load(Ordering::SeqCst) || !still_writes(host, engine) {
-        return;
-    }
     let state = host.notes_state();
     let Some(note) = state.notes.get(id) else {
         return;
@@ -327,6 +332,11 @@ fn title<H: Host>(
         .map_or("English", String::as_str);
     let system = config.system.replace("{0}", name);
     let labels: Vec<&str> = config.labels.iter().map(String::as_str).collect();
+    // Right before it is sent: a Cancel or a change of Settings meanwhile, or a recording that started, also while the
+    // summary was being saved, when no Cancel is taken, stops it.
+    if cancel.load(Ordering::SeqCst) || !still_writes(host, engine) || host.recording() {
+        return;
+    }
     let titled = summary::ask_within(engine, key, &system, summary, config.request_seconds)
         .map_err(|(code, _)| code)
         .and_then(|answer| clean_title(&answer, &labels, config.max_chars).ok_or("noTitle"));
@@ -404,12 +414,22 @@ pub(crate) mod testing {
     struct Inner {
         state: NotesState,
         recording: AtomicBool,
+        /// A recording starts from this read of `recording` on, counted since `record_from_read`.
+        recording_from: AtomicUsize,
+        reads: AtomicUsize,
         auto_changes: AtomicUsize,
     }
 
     impl TestHost {
         pub(crate) fn set_recording(&self, recording: bool) {
             self.0.recording.store(recording, Ordering::SeqCst);
+        }
+
+        /// A recording that starts at the `read`-th look at the recorder from now, as one that starts while a run is
+        /// admitted; `usize::MAX` for none.
+        pub(crate) fn record_from_read(&self, read: usize) {
+            self.0.reads.store(0, Ordering::SeqCst);
+            self.0.recording_from.store(read, Ordering::SeqCst);
         }
 
         pub(crate) fn auto_changes(&self) -> usize {
@@ -426,7 +446,9 @@ pub(crate) mod testing {
         }
         fn changed(&self, _: &str) {}
         fn recording(&self) -> bool {
+            let read = self.0.reads.fetch_add(1, Ordering::SeqCst) + 1;
             self.0.recording.load(Ordering::SeqCst)
+                || read >= self.0.recording_from.load(Ordering::SeqCst)
         }
         fn auto_changed(&self) {
             self.0.auto_changes.fetch_add(1, Ordering::SeqCst);
@@ -605,6 +627,8 @@ pub(crate) mod testing {
         let inner = Inner {
             state,
             recording: AtomicBool::new(false),
+            recording_from: AtomicUsize::new(usize::MAX),
+            reads: AtomicUsize::new(0),
             auto_changes: AtomicUsize::new(0),
         };
         (TestHost(Arc::new(inner)), ids, root)
@@ -949,6 +973,65 @@ mod tests {
         assert_eq!(host.auto_changes(), 2, "and its end");
         resume(&host);
         assert_eq!(host.auto_changes(), 2, "nothing paused, nothing heard");
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24
+    #[test]
+    fn a_recording_that_starts_as_an_automatic_run_is_admitted_stops_it_before_anything_is_sent() {
+        let _serial = serial();
+        let engine = fake("Release planning");
+        let (host, ids, root) = app(
+            "admitted",
+            &engine.url,
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        // The queue's look at the recorder finds none; the run's own, once it holds the note, finds one.
+        host.record_from_read(2);
+        ready(&host, &ids[0]);
+        settled();
+        assert!(engine.sent.try_recv().is_err(), "nothing sent");
+        assert_eq!(waiting(), [ids[0].clone()], "it waits again");
+        host.record_from_read(usize::MAX);
+        recorder(&host, false);
+        idle();
+        assert_eq!(
+            saved(&host, &ids[0]),
+            Some((SUMMARY.into(), "general".into()))
+        );
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R27
+    #[test]
+    fn a_recording_that_starts_while_the_summary_is_saved_still_stops_the_title() {
+        let _serial = serial();
+        let engine = fake("Release planning");
+        let (host, ids, root) = app(
+            "commit",
+            &engine.url,
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        *engine.hold.lock().unwrap() = Some("summary");
+        ready(&host, &ids[0]);
+        engine.next();
+        // The recorder's report came while the summary was being saved, when no Cancel is taken.
+        host.set_recording(true);
+        *engine.hold.lock().unwrap() = None;
+        engine.release.send(()).unwrap();
+        settled();
+        assert_eq!(
+            saved(&host, &ids[0]),
+            Some((SUMMARY.into(), "general".into()))
+        );
+        assert_eq!(title(&host, &ids[0]), "Call · 11-25 10:01");
+        assert!(
+            engine.sent.try_recv().is_err(),
+            "no title request during the recording"
+        );
+        host.set_recording(false);
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }

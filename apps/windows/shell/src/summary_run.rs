@@ -386,6 +386,12 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), St
         RUNS.lock().unwrap().remove(&id);
         return Err(s::summary_error_no_engine());
     }
+    // R24: so is a recording that started meanwhile, which found no run to stop: the note waits again instead.
+    if auto && host.recording() {
+        RUNS.lock().unwrap().remove(&id);
+        crate::summary_auto::wait_again(&id);
+        return Err(s::summary_error_running());
+    }
     FAILED.lock().unwrap().remove(&id);
     let worker = host.clone();
     let started = std::thread::Builder::new()
