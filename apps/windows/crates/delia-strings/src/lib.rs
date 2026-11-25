@@ -1681,9 +1681,9 @@ pub mod s {
     }
 
     pub fn summary_settings_detail() -> String {
-        let en = "Delia sends a note's title, people, agenda, your notes and its transcript only to the engine you choose: when you click, or by itself when a note is ready while the switch below is on.";
-        let ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку только выбранному сервису: по нажатию или сама, когда заметка готова, если включён переключатель ниже.";
-        let es = "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción solo al motor que elijas: cuando haces clic, o por sí sola cuando una nota está lista si el interruptor de abajo está activado.";
+        let en = "Delia sends a note's title, people, agenda, your notes and its transcript only to the engine you choose. Choosing it, or saving its address, also lets Delia send each call there by itself once the call is ready; the switch below turns that off.";
+        let ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку только выбранному сервису. Когда вы выбираете его или сохраняете его адрес, Delia будет и сама отправлять туда каждый звонок, как только он готов; переключатель ниже это выключает.";
+        let es = "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción solo al motor que elijas. Al elegirlo o guardar su dirección, Delia también le enviará cada llamada por sí sola en cuanto esté lista; el interruptor de abajo lo desactiva.";
         pick(en, ru, es).to_string()
     }
 

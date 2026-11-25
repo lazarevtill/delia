@@ -1,7 +1,8 @@
 <script lang="ts">
   // Settings > Summaries (docs/specs/summary.md R12, R13, R25, R26): the engine summaries go to, its address and model,
   // its key, which is saved in Credential Manager and never shown back, the check that sends the engine one fixed line,
-  // and whether it writes a ready note's summary and title by itself, which names where they go.
+  // and whether it writes a ready note's summary and title by itself, which choosing it or saving its address turns on,
+  // with where they go named under the engine.
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
@@ -148,6 +149,12 @@
   </label>
   {#if chosen}
     {@const engine = chosen}
+    {@const sends = engine.auto && autoHost !== null}
+    <!-- R25: choosing an engine or saving its address turns its switch on, so the host its calls go to without a click
+         is named here, where the engine is chosen. -->
+    {#if sends}
+      <p class="detail" id="summary-auto-detail">{S.summaryAutoSends(autoHost)}</p>
+    {/if}
     <label class="field">
       {S.summaryBaseUrl()}
       <input type="url" bind:value={baseUrl} readonly={busy} spellcheck="false" autocomplete="off" />
@@ -178,16 +185,13 @@
       <input
         type="checkbox"
         role="switch"
-        aria-describedby="summary-auto-detail"
+        aria-describedby={sends ? "summary-auto-detail" : undefined}
         checked={engine.auto}
         aria-disabled={busy}
         onchange={(event) => setAuto(engine, event.currentTarget)}
       />
       {S.summaryAuto()}
     </label>
-    {#if autoHost !== null}
-      <p class="detail" id="summary-auto-detail">{S.summaryAutoSends(autoHost)}</p>
-    {/if}
     {#if engine.auto && view.autoPaused !== null}
       <p class="error" role="status">{S.summaryAutoPaused(view.autoPaused)}</p>
     {/if}

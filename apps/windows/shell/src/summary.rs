@@ -212,7 +212,10 @@ pub(crate) fn choose_engine<H: Host>(app: &H, engine: Option<String>) -> Result<
         .transpose()?;
     let mut settings = state.settings.lock().unwrap();
     let mut changed = settings.clone();
-    changed.summary_engine = engine;
+    changed.summary_engine = engine.clone();
+    if let Some(id) = &engine {
+        changed = consented(changed, id);
+    }
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;
     // R25: an automatic run of the engine it had stops.
@@ -248,6 +251,20 @@ pub(crate) fn set_auto<H: Host>(app: &H, id: &str, on: bool) -> Result<(), Strin
         crate::summary_run::cancel_autos();
     }
     Ok(())
+}
+
+/// R25: choosing the engine `id`, or saving its address, is the user's consent to its writing by itself: on for the
+/// host of its address then, unless the user turned it off, which stays off; nothing for an address R7 refuses.
+pub(crate) fn consented(mut settings: Settings, id: &str) -> Settings {
+    if settings.summary_auto.get(id).is_some_and(|c| !c.on) {
+        return settings;
+    }
+    if let Some(host) = engine(&settings, id).ok().and_then(|e| host(&e.base)) {
+        settings
+            .summary_auto
+            .insert(id.to_string(), AutoChoice { host, on: true });
+    }
+    settings
 }
 
 /// R12: the settings with an engine's new base URL and model, and whether its key must go first: a key belongs to the
@@ -301,6 +318,7 @@ pub(crate) fn edit_engine<H: Host>(
     let state = app.notes_state();
     let mut settings = state.settings.lock().unwrap();
     let (changed, drop_key) = edited(&settings, id, base, model)?;
+    let changed = consented(changed, id);
     if drop_key {
         credentials::delete(&credentials::target(id))
             .map_err(|e| s::summary_error_key(&e.to_string()))?;
@@ -482,7 +500,7 @@ fn failure_words(failure: &Failure) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, ask, edited, engine, preset};
+    use super::{CONFIG, ask, consented, edited, engine, preset};
     use crate::credentials::Saved;
     use delia_store::settings::{EngineChoice, Settings};
     use std::io::{BufRead, BufReader, Read, Write};
@@ -530,6 +548,58 @@ mod tests {
             (ollama.base.as_str(), ollama.model.as_str()),
             ("http://localhost:11434/v1", "llama3")
         );
+    }
+
+    // spec: summary R25
+    #[test]
+    fn choosing_an_engine_or_saving_its_address_turns_it_on_for_its_host_unless_turned_off() {
+        use delia_store::settings::AutoChoice;
+        let chosen =
+            |s: &Settings, id: &str| s.summary_auto.get(id).map(|c| (c.host.clone(), c.on));
+        // Claude chosen: on for its host, which Settings names under it.
+        let on = consented(Settings::default(), "anthropic");
+        assert_eq!(
+            chosen(&on, "anthropic"),
+            Some(("api.anthropic.com".into(), true))
+        );
+        // Turned off by the user, it stays off.
+        let mut off = Settings::default();
+        off.summary_auto.insert(
+            "anthropic".into(),
+            AutoChoice {
+                host: "api.anthropic.com".into(),
+                on: false,
+            },
+        );
+        assert_eq!(consented(off.clone(), "anthropic"), off);
+        // An address saved for another host: on for that host.
+        let (moved, _) =
+            edited(&on, "anthropic", "https://llm.example.org/anthropic", "m").unwrap();
+        assert_eq!(
+            chosen(&consented(moved, "anthropic"), "anthropic"),
+            Some(("llm.example.org".into(), true))
+        );
+        // No address, or one R7 refuses, turns nothing on.
+        let (empty, _) = edited(&Settings::default(), "custom", "", "m").unwrap();
+        assert_eq!(chosen(&consented(empty, "custom"), "custom"), None);
+        // Through the command: saved with the choice.
+        let _serial = crate::summary_auto::testing::serial();
+        let (host, _, root) =
+            crate::summary_auto::testing::app("consent", "http://127.0.0.1:9", &[]);
+        super::choose_engine(&host, Some("anthropic".into())).unwrap();
+        let state = crate::summary_run::Host::notes_state(&host);
+        let settings = state.settings.lock().unwrap().clone();
+        assert_eq!(
+            chosen(&settings, "anthropic"),
+            Some(("api.anthropic.com".into(), true))
+        );
+        assert_eq!(
+            delia_store::settings::load_settings(&state.data_dir),
+            settings,
+            "saved"
+        );
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // spec: summary R12 R25
