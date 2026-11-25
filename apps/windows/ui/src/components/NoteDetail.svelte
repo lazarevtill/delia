@@ -316,17 +316,18 @@
 
   // R34, note R23: while the note records, Transcript keeps its own follow and place while Notes shows, whatever the
   // Notes panel scrolls: shown again, it follows the live lines if it did, else comes back where it was.
-  let transcriptPlace: { follow: boolean; top: number } | null = null;
+  let transcriptPlace: { note: string; follow: boolean; top: number } | null = null;
   function tabShown(tab: NoteTab) {
     if (detail?.status !== "recording") {
       transcriptPlace = null;
       return;
     }
     if (tab === "notes") {
-      transcriptPlace = { follow: following, top: scroller?.scrollTop ?? 0 };
+      transcriptPlace = { note: detail.id, follow: following, top: scroller?.scrollTop ?? 0 };
       return;
     }
-    const place = transcriptPlace;
+    // Kept for its own note only: this script outlives each note shown.
+    const place = transcriptPlace?.note === detail.id ? transcriptPlace : null;
     void tick().then(() => {
       if (place === null || place.follow) {
         toLive();
