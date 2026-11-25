@@ -8,7 +8,26 @@ pub mod s {
     const RUSSIAN: u16 = 0x19;
     const SPANISH: u16 = 0x0a;
 
+    thread_local! {
+        /// The language `each` asks for while it calls its accessors on this thread; none otherwise.
+        static EACH: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// What `text`, a call of accessors, gives in each language of the catalog, English, Russian and Spanish, whatever
+    /// Windows' own: for a rule that must know a text in every language, as Delia's own titles.
+    pub fn each<T>(text: impl Fn() -> T) -> [T; 3] {
+        ["en", "ru", "es"].map(|lang| {
+            EACH.with(|each| each.set(Some(lang)));
+            let made = text();
+            EACH.with(|each| each.set(None));
+            made
+        })
+    }
+
     fn lang() -> &'static str {
+        if let Some(each) = EACH.with(std::cell::Cell::get) {
+            return each;
+        }
         // SAFETY: the call takes no arguments and cannot fail.
         let id = unsafe { GetUserDefaultUILanguage() };
         match id & 0x3ff {
@@ -3402,5 +3421,12 @@ pub mod s {
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {
         assert_eq!(fill("{0} and {1}", &["{1}", "b"]), "{1} and b");
         assert_eq!(fill("{2} {x} {", &["a"]), "{2} {x} {");
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn each_gives_a_text_in_every_language_then_windows_own_again() {
+        assert_eq!(each(lang), ["en", "ru", "es"]);
+        assert_eq!(EACH.with(std::cell::Cell::get), None);
     }
 }
