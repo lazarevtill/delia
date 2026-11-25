@@ -89,13 +89,13 @@ use windows::Win32::UI::Shell::{
     ABM_NEW, ABM_REMOVE, ABN_FULLSCREENAPP, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CHILDID_SELF, CreateWindowExW, DefWindowProcW, DestroyWindow, EVENT_OBJECT_SHOW,
-    EVENT_SYSTEM_FOREGROUND, GA_ROOT, GWL_EXSTYLE, GWLP_USERDATA, GetAncestor, GetWindowLongPtrW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, EVENT_OBJECT_REORDER, EVENT_OBJECT_SHOW,
+    EVENT_SYSTEM_FOREGROUND, GW_HWNDPREV, GWLP_USERDATA, GetWindow, GetWindowLongPtrW,
     GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IDC_ARROW, IsIconic, IsWindowVisible,
-    KillTimer, LoadCursorW, MA_NOACTIVATE, NONCLIENTMETRICSW, OBJID_WINDOW, PostMessageW,
-    RegisterClassExW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SIZE_MINIMIZED,
-    SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, SW_SHOWNOACTIVATE,
-    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+    KillTimer, LoadCursorW, MA_NOACTIVATE, NONCLIENTMETRICSW, PostMessageW, RegisterClassExW,
+    SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SIZE_MINIMIZED, SPI_GETCLIENTAREAANIMATION,
+    SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, SW_SHOWNOACTIVATE, SWP_HIDEWINDOW,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer, SetWindowDisplayAffinity, SetWindowLongPtrW,
     SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW, ULW_ALPHA,
     UpdateLayeredWindow, WA_INACTIVE, WDA_EXCLUDEFROMCAPTURE, WINDOWPOS, WINEVENT_OUTOFCONTEXT,
@@ -139,6 +139,8 @@ struct Size {
     stop_square_dip: f32,
     stop_corner_dip: f32,
     close_grace_ms: u32,
+    /// How long the pill waits before it goes back above a covering window again (R40).
+    raise_cooldown_ms: u32,
     /// How long the spring between the bar and the open capsule takes.
     open_ms: u32,
     /// The card beside the recording pill: its width, padding, text size, level bar, gaps and the live line's lines.
@@ -395,10 +397,19 @@ fn kept_on_top(pos: &mut WINDOWPOS) {
     }
 }
 
-/// R40: a window shown elsewhere that can cover the pill: another top-level window that is always on top. `object`
-/// and `child` are the event's; only the window itself (`OBJID_WINDOW`, `CHILDID_SELF`) counts, not a part of it.
-fn covers(object: i32, child: i32, top_level: bool, topmost: bool) -> bool {
-    object == OBJID_WINDOW.0 && child == CHILDID_SELF as i32 && top_level && topmost
+/// Whether two window rectangles share any pixel.
+fn overlaps(a: &RECT, b: &RECT) -> bool {
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+}
+
+/// R40: a window covering the pill puts it back on top, unless it went back on top less than `cooldown` ago, so two
+/// windows that both keep themselves on top never trade places without end.
+fn may_raise(
+    covered: bool,
+    since: Option<std::time::Duration>,
+    cooldown: std::time::Duration,
+) -> bool {
+    covered && since.is_none_or(|since| since >= cooldown)
 }
 
 /// R40: the system commands another program can send the pill, which never minimize, maximize or close it.
@@ -2450,17 +2461,17 @@ impl Window {
         }
         // Out of context, so they cost nothing until a window comes to the front or shows; this process's own are
         // left out.
-        for (event, callback) in [
-            (EVENT_SYSTEM_FOREGROUND, foreground as WinEvent),
-            (EVENT_OBJECT_SHOW, shown_elsewhere as WinEvent),
+        for (event, last) in [
+            (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
+            (EVENT_OBJECT_SHOW, EVENT_OBJECT_REORDER),
         ] {
             // SAFETY: the callback lives as long as the program; the hook is removed when the window goes.
             let hook = unsafe {
                 SetWinEventHook(
                     event,
-                    event,
+                    last,
                     None,
-                    Some(callback),
+                    Some(elsewhere),
                     0,
                     0,
                     WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
@@ -3163,16 +3174,39 @@ fn raise(hwnd: HWND) {
     }
 }
 
-/// A WinEvent callback, as `SetWinEventHook` takes it.
-type WinEvent = unsafe extern "system" fn(HWINEVENTHOOK, u32, HWND, i32, i32, u32, u32);
-
 thread_local! {
-    /// The pill's window, for the foreground hook, which gets no context; the pill lives on the main thread.
+    /// The pill's window, for the hooks, which get no context; the pill lives on the main thread.
     static PILL: std::cell::Cell<Option<isize>> = const { std::cell::Cell::new(None) };
+    /// When a hook last put the pill back on top.
+    static RAISED: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
 }
 
-/// Another program's window came to the front: the pill goes back above it (R40).
-unsafe extern "system" fn foreground(
+/// Whether a shown window above the pill in the order shares a pixel with it.
+fn covered(pill: HWND) -> bool {
+    let mut mine = RECT::default();
+    // SAFETY: plain queries of live window handles; a handle gone meanwhile ends the walk or reads as nothing.
+    unsafe {
+        if GetWindowRect(pill, &mut mine).is_err() {
+            return false;
+        }
+        let mut above = GetWindow(pill, GW_HWNDPREV);
+        while let Ok(window) = above {
+            let mut theirs = RECT::default();
+            if IsWindowVisible(window).as_bool()
+                && GetWindowRect(window, &mut theirs).is_ok()
+                && overlaps(&mine, &theirs)
+            {
+                return true;
+            }
+            above = GetWindow(window, GW_HWNDPREV);
+        }
+    }
+    false
+}
+
+/// Another program's window came to the front, showed, hid or moved in the order, as one made always on top, or
+/// shown so, without coming to the front, does: when a window now covers the pill, the pill goes back above it (R40).
+unsafe extern "system" fn elsewhere(
     _hook: HWINEVENTHOOK,
     _event: u32,
     _hwnd: HWND,
@@ -3181,34 +3215,15 @@ unsafe extern "system" fn foreground(
     _thread: u32,
     _time: u32,
 ) {
-    if let Some(pill) = PILL.with(std::cell::Cell::get) {
-        raise(HWND(pill as *mut _));
-    }
-}
-
-/// Another program showed a window, as an always-on-top one can be shown without coming to the front: when it can
-/// cover the pill, the pill goes back above it (R40).
-unsafe extern "system" fn shown_elsewhere(
-    _hook: HWINEVENTHOOK,
-    _event: u32,
-    hwnd: HWND,
-    object: i32,
-    child: i32,
-    _thread: u32,
-    _time: u32,
-) {
     let Some(pill) = PILL.with(std::cell::Cell::get) else {
         return;
     };
-    // SAFETY: plain queries of a window handle the event names; a handle gone meanwhile reads as nothing.
-    let (top_level, topmost) = unsafe {
-        (
-            GetAncestor(hwnd, GA_ROOT) == hwnd,
-            GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0,
-        )
-    };
-    if hwnd.0 as isize != pill && covers(object, child, top_level, topmost) {
-        raise(HWND(pill as *mut _));
+    let pill = HWND(pill as *mut _);
+    let since = RAISED.with(|raised| raised.get().map(|at| at.elapsed()));
+    let cooldown = std::time::Duration::from_millis(size().raise_cooldown_ms.into());
+    if may_raise(covered(pill), since, cooldown) {
+        raise(pill);
+        RAISED.with(|raised| raised.set(Some(std::time::Instant::now())));
     }
 }
 
@@ -3801,7 +3816,7 @@ mod tests {
         model, motion_timers, name, palette, render, size, spring, springing, timings, toggle,
         wave_step,
     };
-    use super::{HWND, HWND_TOPMOST, WPARAM, covers, kept_on_top};
+    use super::{HWND, HWND_TOPMOST, WPARAM, kept_on_top, may_raise, overlaps};
     use super::{Offer, Pending, keeps, queue};
     use crate::strings::s;
     use delia_audio::TrackStatus;
@@ -4225,21 +4240,36 @@ mod tests {
 
     // spec: recording R40
     #[test]
-    fn another_always_on_top_window_shown_without_the_front_puts_the_pill_back_on_top() {
-        // (object, child, top-level, always on top) -> raise
-        for ((object, child, top_level, topmost), want) in [
-            ((0, 0, true, true), true),
-            ((0, 0, true, false), false),
-            ((0, 0, false, true), false),
-            ((-4, 0, true, true), false),
-            ((0, 3, true, true), false),
-        ] {
-            assert_eq!(
-                covers(object, child, top_level, topmost),
-                want,
-                "object {object} child {child} top-level {top_level} topmost {topmost}"
-            );
-        }
+    fn a_window_covering_the_pill_puts_it_back_on_top_but_never_trades_places_without_end() {
+        use std::time::Duration;
+        let pill = RECT {
+            left: 1890,
+            top: 470,
+            right: 1920,
+            bottom: 560,
+        };
+        let beside = RECT {
+            left: 0,
+            top: 0,
+            right: 1890,
+            bottom: 1040,
+        };
+        let over = RECT {
+            left: 1500,
+            top: 500,
+            right: 1900,
+            bottom: 900,
+        };
+        assert!(!overlaps(&pill, &beside), "edges that touch share no pixel");
+        assert!(overlaps(&pill, &over));
+        let cooldown = Duration::from_millis(1000);
+        assert!(may_raise(true, None, cooldown), "the first time");
+        assert!(may_raise(true, Some(Duration::from_secs(5)), cooldown));
+        assert!(
+            !may_raise(true, Some(Duration::from_millis(200)), cooldown),
+            "two windows fighting"
+        );
+        assert!(!may_raise(false, None, cooldown), "nothing covers it");
     }
 
     // spec: recording R40

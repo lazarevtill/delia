@@ -210,6 +210,7 @@ Mac: `Pipeline` has the same stages, events and effects (R1 to R12), so its effe
 | `pill.clockDip` | 10 | The clock's text, semibold, in the message font's face. |
 | `pill.stopDip`, `pill.stopAlpha`, `pill.stopSquareDip`, `pill.stopCornerDip` | 22, 0.16, 8, 2 | Stop: its own white disc and its rounded square. |
 | `pill.closeGraceMs` | 250 | How long the pill stays open after the pointer has left it. |
+| `pill.raiseCooldownMs` | 1000 | How long the pill waits before it goes back above a covering window again, so it and another window that also keeps itself on top never trade places without end. |
 | `pill.openMs` | 180 | How long the spring between the bar and the open capsule takes. |
 | `pill.cardWidthDip` | 240 | The card's width. |
 | `pill.cardPaddingDip` | 10 | The card's padding, and its corners' radius. |
