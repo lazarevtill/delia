@@ -17,6 +17,7 @@ use delia_store::settings::Settings;
 use delia_store::summary_file::Loaded;
 use serde::Deserialize;
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 use tauri::{AppHandle, Manager};
 
@@ -164,25 +165,43 @@ fn pump<H: Host>(host: &H) {
     }
 }
 
-/// R24, R26, R27: an automatic run ended: a failure that would fail again pauses the next ones, a saved summary names
-/// the note; then the next note runs.
+/// R26, R27: an automatic run's requests ended, its note's slot still held: a failure that would fail again pauses the
+/// next runs, and a saved summary names the note, unless `cancel` stops it first.
 pub(crate) fn ended<H: Host>(
     host: &H,
     id: &str,
     engine: &Engine,
     key: Option<&Saved>,
     ended: Ended,
+    cancel: &AtomicBool,
 ) {
     match ended {
         Ended::Failed(code, words) if pauses(code, engine.base()) => {
             log("automatic summaries are paused", &[("code", &code)]);
             *PAUSED.lock().unwrap() = Some(words);
         }
-        Ended::Saved(summary) => title(host, id, engine, key, &summary),
+        Ended::Saved(summary) => {
+            summary_run::reopen(id);
+            title(host, id, engine, key, &summary, cancel);
+        }
         Ended::Failed(..) | Ended::Cancelled => {}
     }
+}
+
+/// R24: an automatic run ended and its note's slot is free: the next note runs.
+pub(crate) fn done<H: Host>(host: &H, id: &str) {
     QUEUE.lock().unwrap().ended(id);
     pump(host);
+}
+
+/// R25, R27: whether the engine a run took still writes by itself as Settings has it now: the same engine, address
+/// and AI, its switch on and nothing paused.
+fn still_writes<H: Host>(host: &H, engine: &Engine) -> bool {
+    let settings = host.notes_state().settings.lock().unwrap().clone();
+    settings.summary_engine.as_deref() == Some(engine.preset_id())
+        && summary::engine(&settings, engine.preset_id()).is_ok_and(|now| {
+            now.base() == engine.base() && now.model() == engine.model() && writes(&settings, &now)
+        })
 }
 
 /// R27: whether `title` is one Delia gave a note of `start_local`: the catalog's default title or a meeting app's, in
@@ -200,8 +219,19 @@ fn own(title: &str, start_local: &str) -> bool {
 }
 
 /// R27: a short request with the saved summary only, whose cleaned answer becomes the note's title while the note still
-/// has the title Delia gave it and no calendar event; a failure changes nothing and pauses nothing.
-fn title<H: Host>(host: &H, id: &str, engine: &Engine, key: Option<&Saved>, summary: &str) {
+/// has the title Delia gave it and no calendar event; a failure changes nothing and pauses nothing. A Cancel, the switch
+/// turned off or the engine changed stops it, before the request or before the title is saved.
+fn title<H: Host>(
+    host: &H,
+    id: &str,
+    engine: &Engine,
+    key: Option<&Saved>,
+    summary: &str,
+    cancel: &AtomicBool,
+) {
+    if cancel.load(Ordering::SeqCst) || !still_writes(host, engine) {
+        return;
+    }
     let state = host.notes_state();
     let Some(note) = state.notes.get(id) else {
         return;
@@ -229,6 +259,9 @@ fn title<H: Host>(host: &H, id: &str, engine: &Engine, key: Option<&Saved>, summ
     let titled = summary::ask(engine, key, &system, summary)
         .map_err(|(code, _)| code)
         .and_then(|answer| clean_title(&answer, &labels, config.max_chars).ok_or("noTitle"));
+    if titled.is_ok() && !summary_run::may_commit(id) {
+        return;
+    }
     match titled.map(|title| state.notes.rename_if(id, &note.title, title)) {
         Ok(Ok(_)) => {}
         Ok(Err(_)) => log("an automatic title could not be saved", &[]),
@@ -237,11 +270,11 @@ fn title<H: Host>(host: &H, id: &str, engine: &Engine, key: Option<&Saved>, summ
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{QUEUE, Queue, own, paused, pauses, queue, resume};
+pub(crate) mod testing {
+    //! What the tests of the automatic runs share: the app with its notes and a fake engine on 127.0.0.1.
+
     use crate::credentials::Saved;
     use crate::notes::NotesState;
-    use crate::strings::s;
     use crate::summary_run::Host;
     use delia_core::note::{Language, Line, Note, NoteStatus, Speaker};
     use delia_core::transcript::Turn;
@@ -249,11 +282,270 @@ mod tests {
     use delia_store::DataDir;
     use delia_store::notes::NoteStore;
     use delia_store::settings::Settings;
-    use delia_store::summary_file::{Loaded, Summary, SummaryFile};
+    use delia_store::summary_file::Loaded;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
-    use std::sync::{Arc, Mutex, mpsc};
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
     use std::time::{Duration, Instant};
+
+    /// The queue, the runs and the pause are the app's own, one each: the tests that run them take turns.
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    pub(crate) fn serial() -> MutexGuard<'static, ()> {
+        SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    struct NoSpeech;
+
+    impl Engines for NoSpeech {
+        fn installed(&self) -> bool {
+            false
+        }
+        fn decoder(&self) -> Result<Arc<dyn Decoder>, String> {
+            Err(String::new())
+        }
+        fn diarizer_installed(&self) -> bool {
+            false
+        }
+        fn diarize(&self, _: &[f32]) -> Result<Vec<Turn>, String> {
+            Err(String::new())
+        }
+        fn embedding_model(&self) -> String {
+            String::new()
+        }
+    }
+
+    struct Awake;
+
+    impl Power for Awake {
+        fn keep_awake(&self) -> Box<dyn Send> {
+            Box::new(())
+        }
+    }
+
+    /// The app in a test: its notes and settings, no key saved, and the notes the window heard of.
+    #[derive(Clone)]
+    pub(crate) struct TestHost(Arc<(NotesState, Mutex<Vec<String>>)>);
+
+    impl Host for TestHost {
+        fn notes_state(&self) -> &NotesState {
+            &self.0.0
+        }
+        fn key(&self, _: &str) -> std::io::Result<Option<Saved>> {
+            Ok(None)
+        }
+        fn changed(&self, id: &str) {
+            self.0.1.lock().unwrap().push(id.to_string());
+        }
+    }
+
+    /// A fake engine on 127.0.0.1: a title request, told by its system text, gets `title`, any other `summary`, with
+    /// the status `status` holds. A request of the kind `hold` names, `summary` or `title`, waits for `release` before
+    /// it answers. Each request's system and user text are sent back as it comes.
+    pub(crate) struct Fake {
+        pub(crate) url: String,
+        pub(crate) sent: mpsc::Receiver<(String, String)>,
+        pub(crate) status: Arc<Mutex<u16>>,
+        pub(crate) hold: Arc<Mutex<Option<&'static str>>>,
+        pub(crate) release: mpsc::Sender<()>,
+    }
+
+    pub(crate) const SUMMARY: &str = "## Summary\nShip on Friday (0:01).";
+
+    pub(crate) fn fake(title: &'static str) -> Fake {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (tx, sent) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let status = Arc::new(Mutex::new(200));
+        let hold = Arc::new(Mutex::new(None));
+        let (answering, holding) = (Arc::clone(&status), Arc::clone(&hold));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                let system = body["messages"][0]["content"].as_str().unwrap().to_string();
+                let user = body["messages"][1]["content"].as_str().unwrap().to_string();
+                let kind = if system.starts_with("You name meetings") {
+                    "title"
+                } else {
+                    "summary"
+                };
+                let _ = tx.send((system, user));
+                if *holding.lock().unwrap() == Some(kind) {
+                    let _ = released.recv();
+                }
+                let status = *answering.lock().unwrap();
+                let answer = if kind == "title" { title } else { SUMMARY };
+                let reply = match status {
+                    200 => serde_json::json!({"choices": [{"message": {"content": answer}, "finish_reason": "stop"}]}),
+                    _ => serde_json::json!({"error": {"message": "invalid key"}}),
+                }
+                .to_string();
+                let head = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    reply.len()
+                );
+                let _ = stream.write_all((head + &reply).as_bytes());
+            }
+        });
+        Fake {
+            url,
+            sent,
+            status,
+            hold,
+            release,
+        }
+    }
+
+    impl Fake {
+        /// The next request the engine took, within ten seconds.
+        pub(crate) fn next(&self) -> (String, String) {
+            self.sent.recv_timeout(Duration::from_secs(10)).unwrap()
+        }
+    }
+
+    /// A ready note of one speaker, with `lines` lines of transcript; many make a call read in parts (R3).
+    fn ready_note(id: &str, title: &str, start_local: &str, lines: usize) -> Note {
+        let text = if lines > 1 {
+            "word ".repeat(19)
+        } else {
+            "Let's ship on Friday.".into()
+        };
+        Note {
+            id: id.into(),
+            title: title.into(),
+            start_ms: 1_764_064_860_000,
+            end_ms: Some(1_764_064_920_000),
+            start_local: start_local.into(),
+            status: NoteStatus::Ready,
+            language: Language::Auto,
+            error: None,
+            my_notes: String::new(),
+            edited: false,
+            sources: Vec::new(),
+            speakers: vec![Speaker {
+                id: "me".into(),
+                name: "Me".into(),
+                color: 0,
+                is_me: true,
+                voice_print: None,
+            }],
+            lines: (0..lines)
+                .map(|i| Line {
+                    id: format!("l{i}"),
+                    speaker: "me".into(),
+                    start_ms: 1000 + i as u64 * 1000,
+                    end_ms: 1500 + i as u64 * 1000,
+                    text: text.clone(),
+                })
+                .collect(),
+        }
+    }
+
+    /// The app over a new data folder `name`, whose notes `notes`, each a title, a start and a number of lines, are
+    /// saved ready and opened as the app opens them, with the engine `custom` at `url`; their ids in that order.
+    pub(crate) fn app(
+        name: &str,
+        url: &str,
+        notes: &[(&str, &str, usize)],
+    ) -> (TestHost, Vec<String>, PathBuf) {
+        let root = std::env::temp_dir().join(format!("delia-auto-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let store = NoteStore::at(root.join("notes")).unwrap();
+        let ids = notes
+            .iter()
+            .enumerate()
+            .map(|(i, (title, start, lines))| {
+                let id = store.create(1_764_064_860_000 + i as i64).unwrap();
+                store.save(&ready_note(&id, title, start, *lines)).unwrap();
+                id
+            })
+            .collect();
+        let (mut settings, _) = crate::summary::edited(
+            &Settings::default(),
+            "custom",
+            &format!("{url}/v1"),
+            "local",
+        )
+        .unwrap();
+        settings.summary_engine = Some("custom".into());
+        let state = NotesState {
+            notes: Arc::new(Notes::open(
+                store,
+                Arc::new(NoSpeech),
+                Arc::new(Awake),
+                Labels {
+                    me: "Me".into(),
+                    person: "Person {0}".into(),
+                    others: "Others".into(),
+                    call: "Call · {0}".into(),
+                },
+                u64::MAX,
+                Arc::new(|_| {}),
+            )),
+            settings: Mutex::new(settings),
+            data_dir: DataDir::at(root.clone()).unwrap(),
+        };
+        (TestHost(Arc::new((state, Mutex::default()))), ids, root)
+    }
+
+    /// The note `id` saved ready, as the runner reports it.
+    pub(crate) fn ready(host: &TestHost, id: &str) {
+        super::queue(host, id);
+    }
+
+    /// Waits until no note waits for an automatic run and none goes on.
+    pub(crate) fn idle() {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            {
+                let queue = super::QUEUE.lock().unwrap();
+                if queue.running.is_none() && queue.waiting.is_empty() {
+                    return;
+                }
+            }
+            assert!(Instant::now() < deadline, "the automatic runs never ended");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// The note's saved summary and its template.
+    pub(crate) fn saved(host: &TestHost, id: &str) -> Option<(String, String)> {
+        match host.notes_state().notes.store().load_summary(id).unwrap() {
+            Loaded::File(file) => file.summary.map(|s| (s.text, s.template)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn title(host: &TestHost, id: &str) -> String {
+        host.notes_state().notes.get(id).unwrap().title
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::{SUMMARY, app, fake, idle, ready, saved, serial, title};
+    use super::{Queue, own, paused, pauses, resume};
+    use crate::strings::s;
+    use crate::summary_run::Host;
+    use delia_store::summary_file::{Summary, SummaryFile};
 
     // spec: summary R24
     #[test]
@@ -339,171 +631,24 @@ mod tests {
         assert!(pauses("network", "ftp://llm.example.org"));
     }
 
-    struct NoSpeech;
-
-    impl Engines for NoSpeech {
-        fn installed(&self) -> bool {
-            false
-        }
-        fn decoder(&self) -> Result<Arc<dyn Decoder>, String> {
-            Err(String::new())
-        }
-        fn diarizer_installed(&self) -> bool {
-            false
-        }
-        fn diarize(&self, _: &[f32]) -> Result<Vec<Turn>, String> {
-            Err(String::new())
-        }
-        fn embedding_model(&self) -> String {
-            String::new()
-        }
-    }
-
-    struct Awake;
-
-    impl Power for Awake {
-        fn keep_awake(&self) -> Box<dyn Send> {
-            Box::new(())
-        }
-    }
-
-    /// The app in a test: its notes and settings, no key saved, and the notes the window heard of.
-    #[derive(Clone)]
-    struct TestHost(Arc<(NotesState, Mutex<Vec<String>>)>);
-
-    impl Host for TestHost {
-        fn notes_state(&self) -> &NotesState {
-            &self.0.0
-        }
-        fn key(&self, _: &str) -> std::io::Result<Option<Saved>> {
-            Ok(None)
-        }
-        fn changed(&self, id: &str) {
-            self.0.1.lock().unwrap().push(id.to_string());
-        }
-    }
-
-    /// A fake engine on 127.0.0.1: a title request, by its system text, gets `title`, any other `summary`, both with
-    /// the status `status` holds; each request's system and user text are sent back.
-    fn engine(
-        summary: &'static str,
-        title: &'static str,
-        status: Arc<Mutex<u16>>,
-    ) -> (String, mpsc::Receiver<(String, String)>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut length = 0;
-                loop {
-                    let mut line = String::new();
-                    reader.read_line(&mut line).unwrap();
-                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                        length = v.trim().parse().unwrap();
-                    }
-                    if line == "\r\n" {
-                        break;
-                    }
-                }
-                let mut sent = vec![0; length];
-                reader.read_exact(&mut sent).unwrap();
-                let body: serde_json::Value = serde_json::from_slice(&sent).unwrap();
-                let system = body["messages"][0]["content"].as_str().unwrap().to_string();
-                let user = body["messages"][1]["content"].as_str().unwrap().to_string();
-                let answer = if system.starts_with("You name meetings") {
-                    title
-                } else {
-                    summary
-                };
-                let _ = tx.send((system, user));
-                let status = *status.lock().unwrap();
-                let reply = match status {
-                    200 => serde_json::json!({"choices": [{"message": {"content": answer}, "finish_reason": "stop"}]}),
-                    _ => serde_json::json!({"error": {"message": "invalid key"}}),
-                }
-                .to_string();
-                let head = format!(
-                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    reply.len()
-                );
-                let _ = stream.write_all((head + &reply).as_bytes());
-            }
-        });
-        (url, rx)
-    }
-
-    fn ready_note(id: &str, title: &str, start_local: &str) -> Note {
-        Note {
-            id: id.into(),
-            title: title.into(),
-            start_ms: 1_764_064_860_000,
-            end_ms: Some(1_764_064_920_000),
-            start_local: start_local.into(),
-            status: NoteStatus::Ready,
-            language: Language::Auto,
-            error: None,
-            my_notes: String::new(),
-            edited: false,
-            sources: Vec::new(),
-            speakers: vec![Speaker {
-                id: "me".into(),
-                name: "Me".into(),
-                color: 0,
-                is_me: true,
-                voice_print: None,
-            }],
-            lines: vec![Line {
-                id: "l1".into(),
-                speaker: "me".into(),
-                start_ms: 1000,
-                end_ms: 2000,
-                text: "Let's ship on Friday.".into(),
-            }],
-        }
-    }
-
-    /// Waits until no note waits for an automatic run and none goes on.
-    fn idle() {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            {
-                let queue = QUEUE.lock().unwrap();
-                if queue.running.is_none() && queue.waiting.is_empty() {
-                    return;
-                }
-            }
-            assert!(Instant::now() < deadline, "the automatic runs never ended");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-
     // spec: summary R24 R25 R26 R27
     #[test]
     fn a_note_saved_ready_gets_a_summary_then_a_title_with_no_click_and_a_typed_title_stays() {
-        let root = std::env::temp_dir().join(format!("delia-auto-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let store = NoteStore::at(root.join("notes")).unwrap();
+        let _serial = serial();
+        let engine = fake("Title: «Release planning».");
         // Delia's own title, a title the user typed, one with a summary already, and three for the pause.
-        let notes: Vec<(String, &str)> = [
-            ("Call · 11-25 10:01", "2026-11-25 10:01"),
-            ("Budget review", "2026-11-25 11:00"),
-            ("Call · 11-25 12:00", "2026-11-25 12:00"),
-            ("Call · 11-25 13:00", "2026-11-25 13:00"),
-            ("Call · 11-25 14:00", "2026-11-25 14:00"),
-            ("Llamada · 11-25 15:00", "2026-11-25 15:00"),
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(i, (title, start))| {
-            let id = store.create(1_764_064_860_000 + i as i64).unwrap();
-            store.save(&ready_note(&id, title, start)).unwrap();
-            (id, title)
-        })
-        .collect();
+        let (host, ids, root) = app(
+            "end-to-end",
+            &engine.url,
+            &[
+                ("Call · 11-25 10:01", "2026-11-25 10:01", 1),
+                ("Budget review", "2026-11-25 11:00", 1),
+                ("Call · 11-25 12:00", "2026-11-25 12:00", 1),
+                ("Call · 11-25 13:00", "2026-11-25 13:00", 1),
+                ("Call · 11-25 14:00", "2026-11-25 14:00", 1),
+                ("Llamada · 11-25 15:00", "2026-11-25 15:00", 1),
+            ],
+        );
         let written = SummaryFile {
             summary: Some(Summary {
                 text: "Written by hand.".into(),
@@ -514,68 +659,33 @@ mod tests {
             }),
             ..SummaryFile::default()
         };
-        store.save_summary(&notes[2].0, &written).unwrap();
+        let store = host.notes_state().notes.store();
+        store.save_summary(&ids[2], &written).unwrap();
 
-        let status = Arc::new(Mutex::new(200));
-        let (url, sent) = engine(
-            "## Summary\nShip on Friday (0:01).",
-            "Title: «Release planning».",
-            Arc::clone(&status),
-        );
-        let (mut settings, _) = crate::summary::edited(
-            &Settings::default(),
-            "custom",
-            &format!("{url}/v1"),
-            "local",
-        )
-        .unwrap();
-        settings.summary_engine = Some("custom".into());
-        let state = NotesState {
-            notes: Arc::new(Notes::open(
-                store,
-                Arc::new(NoSpeech),
-                Arc::new(Awake),
-                Labels {
-                    me: "Me".into(),
-                    person: "Person {0}".into(),
-                    others: "Others".into(),
-                    call: "Call · {0}".into(),
-                },
-                u64::MAX,
-                Arc::new(|_| {}),
-            )),
-            settings: Mutex::new(settings),
-            data_dir: DataDir::at(root.clone()).unwrap(),
-        };
-        let host = TestHost(Arc::new((state, Mutex::default())));
-        let saved = |id: &str| match host.notes_state().notes.store().load_summary(id).unwrap() {
-            Loaded::File(file) => file.summary.map(|s| (s.text, s.template)),
-            _ => None,
-        };
-        let title = |id: &str| host.notes_state().notes.get(id).unwrap().title;
-
-        for (id, _) in &notes[..3] {
-            queue(&host, id);
+        for id in &ids[..3] {
+            ready(&host, id);
         }
         idle();
-        let summary = "## Summary\nShip on Friday (0:01).".to_string();
+        let summary = Some((SUMMARY.to_string(), "general".to_string()));
+        assert_eq!(saved(&host, &ids[0]), summary);
         assert_eq!(
-            saved(&notes[0].0),
-            Some((summary.clone(), "general".into()))
+            title(&host, &ids[0]),
+            "Release planning",
+            "Delia's own title"
         );
-        assert_eq!(title(&notes[0].0), "Release planning", "Delia's own title");
+        assert_eq!(saved(&host, &ids[1]), summary);
         assert_eq!(
-            saved(&notes[1].0),
-            Some((summary.clone(), "general".into()))
+            title(&host, &ids[1]),
+            "Budget review",
+            "a typed title stays"
         );
-        assert_eq!(title(&notes[1].0), "Budget review", "a typed title stays");
         assert_eq!(
-            saved(&notes[2].0),
+            saved(&host, &ids[2]),
             Some(("Written by hand.".into(), "general".into())),
             "a summary is never replaced"
         );
-        assert_eq!(title(&notes[2].0), "Call · 11-25 12:00");
-        let requests: Vec<(String, String)> = sent.try_iter().collect();
+        assert_eq!(title(&host, &ids[2]), "Call · 11-25 12:00");
+        let requests: Vec<(String, String)> = engine.sent.try_iter().collect();
         assert_eq!(
             requests.len(),
             3,
@@ -584,34 +694,73 @@ mod tests {
         assert!(requests[0].1.contains("Me (0:01): Let's ship on Friday."));
         assert!(requests[1].0.starts_with("You name meetings"));
         assert_eq!(
-            requests[1].1, summary,
+            requests[1].1, SUMMARY,
             "the title request carries the saved summary only"
         );
         assert!(requests[2].1.starts_with("Title: Budget review"));
 
         // R26: a key the engine refuses pauses automatic summaries; a note saved ready meanwhile sends nothing.
-        *status.lock().unwrap() = 401;
-        queue(&host, &notes[3].0);
+        *engine.status.lock().unwrap() = 401;
+        ready(&host, &ids[3]);
         idle();
-        assert_eq!(sent.try_iter().count(), 1);
+        assert_eq!(engine.sent.try_iter().count(), 1);
         assert!(paused().is_some());
-        assert_eq!(saved(&notes[3].0), None);
-        queue(&host, &notes[4].0);
+        assert_eq!(saved(&host, &ids[3]), None);
+        ready(&host, &ids[4]);
         idle();
-        assert_eq!(sent.try_iter().count(), 0, "paused");
+        assert_eq!(engine.sent.try_iter().count(), 0, "paused");
         // Until the key, the address or the engine changes, or a check passes.
-        *status.lock().unwrap() = 200;
+        *engine.status.lock().unwrap() = 200;
         resume();
         assert_eq!(paused(), None);
-        queue(&host, &notes[5].0);
+        ready(&host, &ids[5]);
         idle();
-        assert_eq!(saved(&notes[5].0), Some((summary, "general".into())));
+        assert_eq!(saved(&host, &ids[5]), summary);
         assert_eq!(
-            title(&notes[5].0),
+            title(&host, &ids[5]),
             "Release planning",
             "Spanish is Delia's own too"
         );
-        assert_eq!(sent.try_iter().count(), 2);
+        assert_eq!(engine.sent.try_iter().count(), 2);
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R25
+    #[test]
+    fn turning_the_switch_off_or_changing_the_engine_stops_the_automatic_run_and_its_requests() {
+        let _serial = serial();
+        let engine = fake("Release planning");
+        // Long calls, read in parts: the run is stopped between them.
+        let long = [
+            ("Call · 11-25 10:01", "2026-11-25 10:01", 300),
+            ("Call · 11-25 11:00", "2026-11-25 11:00", 300),
+            ("Call · 11-25 12:00", "2026-11-25 12:00", 300),
+        ];
+        let (host, ids, root) = app("stopped", &engine.url, &long);
+        let base = format!("{}/v1", engine.url);
+        let changes: [&dyn Fn() -> Result<(), String>; 3] = [
+            &|| crate::summary::set_auto(&host, "custom", false),
+            &|| crate::summary::edit_engine(&host, "custom", &base, "another"),
+            &|| crate::summary::choose_engine(&host, Some("custom".into())),
+        ];
+        for ((id, change), (given, _, _)) in ids.iter().zip(changes).zip(long) {
+            crate::summary::set_auto(&host, "custom", true).unwrap();
+            *engine.hold.lock().unwrap() = Some("summary");
+            ready(&host, id);
+            engine.next(); // its first part, which waits
+            change().unwrap();
+            *engine.hold.lock().unwrap() = None;
+            engine.release.send(()).unwrap();
+            idle();
+            assert_eq!(saved(&host, id), None, "{id}");
+            assert_eq!(title(&host, id), given, "no title either");
+            assert_eq!(
+                engine.sent.try_iter().count(),
+                0,
+                "no other part and no title"
+            );
+        }
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }

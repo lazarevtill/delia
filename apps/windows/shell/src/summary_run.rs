@@ -163,6 +163,23 @@ pub(crate) fn unless_running<T>(id: &str, act: impl FnOnce() -> T) -> Option<T> 
     }
 }
 
+/// R25: the switch was turned off, or the engine changed: every automatic run stops, its remaining requests and its
+/// title's too, unless it is saving its answer.
+pub(crate) fn cancel_autos() {
+    for run in RUNS.lock().unwrap().values() {
+        if run.auto && !run.committing {
+            run.cancel.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+/// R27: the summary of the note's automatic run is saved and its title is still to come, which a Cancel stops again.
+pub(crate) fn reopen(id: &str) {
+    if let Some(run) = RUNS.lock().unwrap().get_mut(id) {
+        run.committing = false;
+    }
+}
+
 /// R24: stops the note's automatic run, as Cancel does; a run the user started goes on.
 pub(crate) fn cancel_auto(id: &str) {
     if let Some(run) = RUNS.lock().unwrap().get(id)
@@ -273,7 +290,7 @@ pub fn notes_summary_cancel(id: String) {
 
 /// R14: whether the run of `id` may save its answer: not when a Cancel came first. From then on a Cancel is too late,
 /// so one that was taken always wins and one that was not never changes what is saved.
-fn may_commit(id: &str) -> bool {
+pub(crate) fn may_commit(id: &str) -> bool {
     match RUNS.lock().unwrap().get_mut(id) {
         Some(run) if !run.cancel.load(Ordering::SeqCst) => {
             run.committing = true;
@@ -371,9 +388,15 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), St
                 };
                 let asked = Asked { note, meeting };
                 let ended = finish(&worker, &id, &kind, &engine, &asked, outcome, began);
+                // R27: the note's slot is held through its title, so a click meanwhile is refused as running.
                 if auto {
                     let key = key.ok().flatten();
-                    crate::summary_auto::ended(&worker, &id, &engine, key.as_ref(), ended);
+                    crate::summary_auto::ended(&worker, &id, &engine, key.as_ref(), ended, &cancel);
+                }
+                RUNS.lock().unwrap().remove(&id);
+                worker.changed(&id);
+                if auto {
+                    crate::summary_auto::done(&worker, &id);
                 }
             }
         });
@@ -450,7 +473,7 @@ fn plan_words(error: PlanError) -> (&'static str, String) {
 }
 
 /// R14, R15: saves the answer, but only while the note is still ready with the transcript and notes it was read with;
-/// otherwise, and on a failure, the note keeps what it had and the page learns why. The note's slot is freed last.
+/// otherwise, and on a failure, the note keeps what it had and the page learns why. The caller frees the note's slot.
 fn finish<H: Host>(
     host: &H,
     id: &str,
@@ -493,7 +516,6 @@ fn finish<H: Host>(
         }
         _ => log("a summary run ended", &[("duration", &began.elapsed())]),
     }
-    RUNS.lock().unwrap().remove(id);
     host.changed(id);
     ended
 }
@@ -952,6 +974,42 @@ mod tests {
         assert_eq!(Kind::Summary("standup".into()).name(), "summary");
         assert_eq!(Kind::FollowUp("actions".into()).name(), "actions");
         assert!(CONFIG.part_share > 0.0 && CONFIG.part_share < 1.0);
+    }
+
+    // spec: summary R24 R27
+    #[test]
+    fn a_click_while_the_title_is_asked_for_is_refused_as_running_and_the_title_lands() {
+        use crate::summary_auto::testing::{app, fake, idle, ready, serial, title};
+        let _serial = serial();
+        let engine = fake("Release planning");
+        *engine.hold.lock().unwrap() = Some("title");
+        let (host, ids, root) = app(
+            "click-in-title",
+            &engine.url,
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        ready(&host, &ids[0]);
+        engine.next(); // the summary
+        engine.next(); // the title request, which waits
+        assert_eq!(
+            super::start(
+                &host,
+                ids[0].clone(),
+                Kind::FollowUp("actions".into()),
+                false
+            ),
+            Err(crate::strings::s::summary_error_running()),
+            "the note's run goes on until its title is written"
+        );
+        engine.release.send(()).unwrap();
+        idle();
+        assert_eq!(title(&host, &ids[0]), "Release planning");
+        assert!(
+            !RUNS.lock().unwrap().contains_key(&ids[0]),
+            "the slot is free"
+        );
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // spec: summary R18

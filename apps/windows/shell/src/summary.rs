@@ -6,6 +6,7 @@
 use crate::credentials;
 use crate::notes::NotesState;
 use crate::strings::s;
+use crate::summary_run::Host;
 use delia_core::log::log;
 use delia_net::summary::{
     AnthropicConfig, Failure, Protocol, SendError, SendLimits, UrlError, WireRequest, answer,
@@ -14,7 +15,7 @@ use delia_net::summary::{
 use delia_store::settings::{AutoChoice, EngineChoice, Settings, save_settings};
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 /// The part of `shared/config/summary.json` the app reads here.
 #[derive(Deserialize)]
@@ -200,10 +201,12 @@ pub fn summary_engines(state: State<NotesState>) -> Result<EnginesView, String> 
 
 /// R12: the engine summaries go to, or none; saved before it is taken.
 #[tauri::command(async)]
-pub fn summary_engine_choose(
-    state: State<NotesState>,
-    engine: Option<String>,
-) -> Result<(), String> {
+pub fn summary_engine_choose(app: AppHandle, engine: Option<String>) -> Result<(), String> {
+    choose_engine(&app, engine)
+}
+
+pub(crate) fn choose_engine<H: Host>(app: &H, engine: Option<String>) -> Result<(), String> {
+    let state = app.notes_state();
     let engine = engine
         .map(|id| preset(&id).map(|p| p.id.clone()))
         .transpose()?;
@@ -212,6 +215,8 @@ pub fn summary_engine_choose(
     changed.summary_engine = engine;
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;
+    // R25: an automatic run of the engine it had stops.
+    crate::summary_run::cancel_autos();
     crate::summary_auto::resume();
     Ok(())
 }
@@ -219,7 +224,12 @@ pub fn summary_engine_choose(
 /// R25: whether the engine `id` writes a ready note's summary by itself, saved for the host of its address now; an
 /// address R7 refuses is refused.
 #[tauri::command(async)]
-pub fn summary_auto_set(state: State<NotesState>, id: String, on: bool) -> Result<(), String> {
+pub fn summary_auto_set(app: AppHandle, id: String, on: bool) -> Result<(), String> {
+    set_auto(&app, &id, on)
+}
+
+pub(crate) fn set_auto<H: Host>(app: &H, id: &str, on: bool) -> Result<(), String> {
+    let state = app.notes_state();
     let mut settings = state.settings.lock().unwrap();
     let engine = engine(&settings, &id)?;
     base_url(&engine.base).map_err(url_words)?;
@@ -233,6 +243,10 @@ pub fn summary_auto_set(state: State<NotesState>, id: String, on: bool) -> Resul
     );
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;
+    // R25: turned off, the automatic run going on stops too.
+    if !on {
+        crate::summary_run::cancel_autos();
+    }
     Ok(())
 }
 
@@ -270,19 +284,31 @@ pub(crate) fn edited(
 /// R12: saves an engine's base URL and model; a new host removes its key first, so the key never goes to it.
 #[tauri::command(async)]
 pub fn summary_engine_edit(
-    state: State<NotesState>,
+    app: AppHandle,
     id: String,
     base_url: String,
     model: String,
 ) -> Result<(), String> {
+    edit_engine(&app, &id, &base_url, &model)
+}
+
+pub(crate) fn edit_engine<H: Host>(
+    app: &H,
+    id: &str,
+    base: &str,
+    model: &str,
+) -> Result<(), String> {
+    let state = app.notes_state();
     let mut settings = state.settings.lock().unwrap();
-    let (changed, drop_key) = edited(&settings, &id, &base_url, &model)?;
+    let (changed, drop_key) = edited(&settings, id, base, model)?;
     if drop_key {
-        credentials::delete(&credentials::target(&id))
+        credentials::delete(&credentials::target(id))
             .map_err(|e| s::summary_error_key(&e.to_string()))?;
     }
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;
+    // R25: an automatic run with the address and AI it had stops.
+    crate::summary_run::cancel_autos();
     crate::summary_auto::resume();
     Ok(())
 }
