@@ -140,7 +140,8 @@
   /* The heading as a label before the names, which wrap beside it in a narrow column. */
   .people {
     display: grid;
-    grid-template-columns: auto 1fr;
+    /* minmax(0, …): the names' column never grows past the note column, whatever is typed. */
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: baseline;
     gap: 6px 8px;
   }
@@ -151,6 +152,7 @@
     grid-column: 1 / -1;
   }
   ul {
+    min-width: 0;
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
@@ -167,6 +169,8 @@
     background: var(--delia-surface);
   }
   li.add {
+    min-width: 0;
+    max-width: 100%;
     padding: 0;
     background: none;
   }
