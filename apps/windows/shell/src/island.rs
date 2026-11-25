@@ -140,8 +140,10 @@ struct Size {
     stop_square_dip: f32,
     stop_corner_dip: f32,
     close_grace_ms: u32,
-    /// How long the pill waits before it goes back above a covering window again (R40).
+    /// How long the pill waits before it goes back above the same covering window again, and how many windows it goes
+    /// back above within that time at most (R40).
     raise_cooldown_ms: u32,
+    raise_limit: u32,
     /// How long the spring between the bar and the open capsule takes.
     open_ms: u32,
     /// The card beside the recording pill: its width, padding, text size, level bar, gaps and the live line's lines.
@@ -416,16 +418,23 @@ fn overlaps(a: &RECT, b: &RECT) -> bool {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 }
 
-/// R40: a window covering the pill, `covering`, puts it back on top, unless that same window made it go back on top
-/// less than `cooldown` ago (`last`: the window and how long ago), so the pill and a window that also keeps itself on
-/// top never trade places without end, while any other window covering it puts it back at once.
+/// R40: a window covering the pill, `covering`, puts it back on top, unless that same window made it do so less than
+/// `cooldown` ago, or `limit` windows already did: `recent` holds each window that did and how long ago. So the pill
+/// and windows that also keep themselves on top, one or several taking turns, never trade places without end, while
+/// a window newly covering it puts it back at once.
 fn may_raise(
     covering: Option<isize>,
-    last: Option<(isize, std::time::Duration)>,
+    recent: &[(isize, std::time::Duration)],
     cooldown: std::time::Duration,
+    limit: usize,
 ) -> bool {
     covering.is_some_and(|window| {
-        last.is_none_or(|(before, since)| before != window || since >= cooldown)
+        let live: Vec<isize> = recent
+            .iter()
+            .filter(|(_, since)| *since < cooldown)
+            .map(|(before, _)| *before)
+            .collect();
+        live.len() < limit && !live.contains(&window)
     })
 }
 
@@ -3194,8 +3203,8 @@ fn raise(hwnd: HWND) {
 thread_local! {
     /// The pill's window, for the hooks, which get no context; the pill lives on the main thread.
     static PILL: std::cell::Cell<Option<isize>> = const { std::cell::Cell::new(None) };
-    /// The window a hook last put the pill back above, and when.
-    static RAISED: std::cell::Cell<Option<(isize, std::time::Instant)>> = const { std::cell::Cell::new(None) };
+    /// The windows hooks put the pill back above within the last `raiseCooldownMs`, and when.
+    static RAISED: std::cell::RefCell<Vec<(isize, std::time::Instant)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// The nearest shown window above the pill in the order that shares a pixel with it.
@@ -3249,15 +3258,22 @@ unsafe extern "system" fn elsewhere(
         return;
     }
     let pill = HWND(pill as *mut _);
-    let last = RAISED.with(|raised| raised.get().map(|(window, at)| (window, at.elapsed())));
     let cooldown = std::time::Duration::from_millis(size().raise_cooldown_ms.into());
+    let limit = size().raise_limit as usize;
     let covering = covered(pill);
-    if may_raise(covering, last, cooldown)
-        && let Some(window) = covering
-    {
-        raise(pill);
-        RAISED.with(|raised| raised.set(Some((window, std::time::Instant::now()))));
-    }
+    RAISED.with_borrow_mut(|raised| {
+        raised.retain(|(_, at)| at.elapsed() < cooldown);
+        let recent: Vec<_> = raised
+            .iter()
+            .map(|(window, at)| (*window, at.elapsed()))
+            .collect();
+        if may_raise(covering, &recent, cooldown, limit)
+            && let Some(window) = covering
+        {
+            raise(pill);
+            raised.push((window, std::time::Instant::now()));
+        }
+    });
 }
 
 /// Explorer started again: the old registration is removed, the pill registers again, and any full-screen app is
@@ -4296,22 +4312,30 @@ mod tests {
         assert!(!overlaps(&pill, &beside), "edges that touch share no pixel");
         assert!(overlaps(&pill, &over));
         let cooldown = Duration::from_millis(1000);
-        let (a, b) = (1, 2);
-        assert!(may_raise(Some(a), None, cooldown), "the first time");
-        assert!(may_raise(
-            Some(a),
-            Some((a, Duration::from_secs(5))),
-            cooldown
-        ));
+        let (a, b, c) = (1, 2, 3);
+        let ago = |window, ms| (window, Duration::from_millis(ms));
+        assert!(may_raise(Some(a), &[], cooldown, 2), "the first time");
         assert!(
-            !may_raise(Some(a), Some((a, Duration::from_millis(200))), cooldown),
+            may_raise(Some(a), &[ago(a, 5000)], cooldown, 2),
+            "long after"
+        );
+        assert!(
+            !may_raise(Some(a), &[ago(a, 200)], cooldown, 2),
             "the same window fighting"
         );
         assert!(
-            may_raise(Some(b), Some((a, Duration::from_millis(200))), cooldown),
+            may_raise(Some(b), &[ago(a, 200)], cooldown, 2),
             "another window right after"
         );
-        assert!(!may_raise(None, None, cooldown), "nothing covers it");
+        assert!(
+            !may_raise(Some(a), &[ago(b, 100), ago(a, 200)], cooldown, 2),
+            "two windows taking turns keep their pause"
+        );
+        assert!(
+            !may_raise(Some(c), &[ago(b, 100), ago(a, 200)], cooldown, 2),
+            "never more than the limit within the pause"
+        );
+        assert!(!may_raise(None, &[], cooldown, 2), "nothing covers it");
     }
 
     // spec: recording R40
@@ -4736,6 +4760,7 @@ mod tests {
             assert!((0.0..=1.0).contains(&alpha), "{alpha}");
         }
         assert!(size.close_grace_ms > 0 && size.zone_dip > 0.0);
+        assert!(size.raise_cooldown_ms > 0 && size.raise_limit > 0);
     }
 
     // spec: recording R40. docs/brand/colours.md: the pill's ink and dots are dark-mode brand tokens.
