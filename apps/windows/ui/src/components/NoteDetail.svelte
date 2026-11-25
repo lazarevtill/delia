@@ -21,7 +21,7 @@
     startText,
     startsInMyNotes,
     statusLabel,
-    warningLabel,
+    warningsLabel,
   } from "../lib/notes.ts";
   import type { NoteTab } from "../lib/notes.ts";
   import { withoutFillers } from "../lib/fillers.ts";
@@ -380,8 +380,9 @@
         <button type="button" onclick={() => act(() => invoke(command))} aria-disabled={pending}>{label}</button>
       </p>
     {/if}
-    {#each noteWarnings(detail) as warning (warning.kind + warning.code)}
-      <p class="warning">{warningLabel(warning.kind, warning.code)}</p>
+    <!-- One quiet line per warning, the same one of both sources as one sentence (R23). -->
+    {#each noteWarnings(detail) as { code, kinds } (code)}
+      <p class="warning">{warningsLabel(code, kinds)}</p>
     {/each}
     {#if detail.error !== null}
       <p class="error" role="alert">
@@ -544,6 +545,12 @@
   .warning,
   .paused {
     color: var(--delia-muted);
+  }
+  /* Quiet, in the size of the line under the title; a wrap never leaves one word alone. */
+  .warning {
+    margin: 0 0 4px;
+    font-size: 13px;
+    text-wrap: pretty;
   }
   .pause-note {
     display: flex;

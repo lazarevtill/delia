@@ -723,6 +723,41 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn notes_warning_both_interrupted() -> String {
+        let en = "Microphone and computer sound: the audio was interrupted; some may be missing.";
+        let ru = "Микрофон и звук компьютера: звук прерывался, часть могла пропасть.";
+        let es = "Micrófono y sonido de la computadora: el audio se interrumpió; puede faltar una parte.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_warning_both_disconnected() -> String {
+        let en = "Microphone and computer sound: both devices disconnected or changed.";
+        let ru = "Микрофон и звук компьютера: оба устройства отключились или сменились.";
+        let es = "Micrófono y sonido de la computadora: los dos dispositivos se desconectaron o cambiaron.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_warning_both_unavailable() -> String {
+        let en = "Neither the microphone nor the computer sound could be opened; nothing was recorded.";
+        let ru = "Не удалось открыть ни микрофон, ни звук компьютера; ничего не записано.";
+        let es = "No se pudo abrir ni el micrófono ni el sonido de la computadora, así que no se grabó nada.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_warning_both_overrun() -> String {
+        let en = "Microphone and computer sound: recording fell behind; some audio was lost.";
+        let ru = "Микрофон и звук компьютера: запись не успевала, часть звука потеряна.";
+        let es = "Micrófono y sonido de la computadora: la grabación se retrasó y se perdió parte del audio.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_warning_both_write_failed() -> String {
+        let en = "Microphone and computer sound: the audio could not be written to disk.";
+        let ru = "Микрофон и звук компьютера: не удалось записать звук на диск.";
+        let es = "Micrófono y sonido de la computadora: no se pudo escribir el audio en el disco.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn export_transcript() -> String {
         let en = "Transcript";
         let ru = "Расшифровка";
