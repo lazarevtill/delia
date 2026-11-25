@@ -89,13 +89,14 @@ use windows::Win32::UI::Shell::{
     ABM_NEW, ABM_REMOVE, ABN_FULLSCREENAPP, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, EVENT_OBJECT_REORDER, EVENT_OBJECT_SHOW,
-    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MOVESIZEEND, GW_HWNDPREV, GWLP_USERDATA, GetWindow,
-    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IDC_ARROW, IsIconic,
-    IsWindowVisible, KillTimer, LoadCursorW, MA_NOACTIVATE, NONCLIENTMETRICSW, PostMessageW,
-    RegisterClassExW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SIZE_MINIMIZED,
-    SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, SW_SHOWNOACTIVATE,
-    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+    CHILDID_SELF, CreateWindowExW, DefWindowProcW, DestroyWindow, EVENT_OBJECT_REORDER,
+    EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MOVESIZEEND, GA_ROOT, GW_HWNDPREV,
+    GWLP_USERDATA, GetAncestor, GetDesktopWindow, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, HWND_TOPMOST, IDC_ARROW, IsIconic, IsWindowVisible, KillTimer,
+    LoadCursorW, MA_NOACTIVATE, NONCLIENTMETRICSW, OBJID_WINDOW, PostMessageW, RegisterClassExW,
+    SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SIZE_MINIMIZED, SPI_GETCLIENTAREAANIMATION,
+    SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, SW_SHOWNOACTIVATE, SWP_HIDEWINDOW,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer, SetWindowDisplayAffinity, SetWindowLongPtrW,
     SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW, ULW_ALPHA,
     UpdateLayeredWindow, WA_INACTIVE, WDA_EXCLUDEFROMCAPTURE, WINDOWPOS, WINEVENT_OUTOFCONTEXT,
@@ -394,6 +395,19 @@ fn kept_on_top(pos: &mut WINDOWPOS) {
     pos.flags &= !SWP_HIDEWINDOW;
     if !pos.flags.contains(SWP_NOZORDER) {
         pos.hwndInsertAfter = HWND_TOPMOST;
+    }
+}
+
+/// R40: whether a hooked event can mean a window newly covers the pill, so the pill looks at the windows above it:
+/// another window came to the front or the user ended moving or sizing one, a top-level window itself showed
+/// (`OBJID_WINDOW`, `CHILDID_SELF`), or the desktop's windows changed order. A menu, a mouse capture, a hide or a
+/// control inside a window never makes it look.
+fn relevant(event: u32, object: i32, child: i32, top_level: bool, desktop: bool) -> bool {
+    match event {
+        EVENT_SYSTEM_FOREGROUND | EVENT_SYSTEM_MOVESIZEEND => true,
+        EVENT_OBJECT_SHOW => object == OBJID_WINDOW.0 && child == CHILDID_SELF as i32 && top_level,
+        EVENT_OBJECT_REORDER => desktop,
+        _ => false,
     }
 }
 
@@ -3212,16 +3226,28 @@ fn covered(pill: HWND) -> Option<isize> {
 /// pill goes back above it (R40).
 unsafe extern "system" fn elsewhere(
     _hook: HWINEVENTHOOK,
-    _event: u32,
-    _hwnd: HWND,
-    _object: i32,
-    _child: i32,
+    event: u32,
+    hwnd: HWND,
+    object: i32,
+    child: i32,
     _thread: u32,
     _time: u32,
 ) {
     let Some(pill) = PILL.with(std::cell::Cell::get) else {
         return;
     };
+    // SAFETY: plain queries of the handle the event names; one gone meanwhile reads as no window.
+    let (top_level, desktop) = match event {
+        EVENT_OBJECT_SHOW => (unsafe { GetAncestor(hwnd, GA_ROOT) } == hwnd, false),
+        EVENT_OBJECT_REORDER => (
+            false,
+            hwnd.is_invalid() || hwnd == unsafe { GetDesktopWindow() },
+        ),
+        _ => (false, false),
+    };
+    if !relevant(event, object, child, top_level, desktop) {
+        return;
+    }
     let pill = HWND(pill as *mut _);
     let last = RAISED.with(|raised| raised.get().map(|(window, at)| (window, at.elapsed())));
     let cooldown = std::time::Duration::from_millis(size().raise_cooldown_ms.into());
@@ -3823,7 +3849,7 @@ mod tests {
         model, motion_timers, name, palette, render, size, spring, springing, timings, toggle,
         wave_step,
     };
-    use super::{HWND, HWND_TOPMOST, WPARAM, kept_on_top, may_raise, overlaps};
+    use super::{HWND, HWND_TOPMOST, WPARAM, kept_on_top, may_raise, overlaps, relevant};
     use super::{Offer, Pending, keeps, queue};
     use crate::strings::s;
     use delia_audio::TrackStatus;
@@ -4286,6 +4312,35 @@ mod tests {
             "another window right after"
         );
         assert!(!may_raise(None, None, cooldown), "nothing covers it");
+    }
+
+    // spec: recording R40
+    #[test]
+    fn only_a_window_that_can_newly_cover_the_pill_makes_it_look() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EVENT_OBJECT_HIDE, EVENT_OBJECT_REORDER, EVENT_OBJECT_SHOW, EVENT_SYSTEM_CAPTURESTART,
+            EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MENUSTART, EVENT_SYSTEM_MOVESIZEEND,
+        };
+        // (event, object, child, top-level, the desktop) -> look
+        for ((event, object, child, top_level, desktop), want) in [
+            ((EVENT_SYSTEM_FOREGROUND, 0, 0, true, false), true),
+            ((EVENT_SYSTEM_MOVESIZEEND, 0, 0, true, false), true),
+            ((EVENT_SYSTEM_MENUSTART, 0, 0, true, false), false),
+            ((EVENT_SYSTEM_CAPTURESTART, 0, 0, true, false), false),
+            ((EVENT_OBJECT_SHOW, 0, 0, true, false), true),
+            ((EVENT_OBJECT_SHOW, 0, 0, false, false), false),
+            ((EVENT_OBJECT_SHOW, -8, 0, true, false), false),
+            ((EVENT_OBJECT_SHOW, 0, 4, true, false), false),
+            ((EVENT_OBJECT_HIDE, 0, 0, true, false), false),
+            ((EVENT_OBJECT_REORDER, -4, 0, false, true), true),
+            ((EVENT_OBJECT_REORDER, -4, 0, true, false), false),
+        ] {
+            assert_eq!(
+                relevant(event, object, child, top_level, desktop),
+                want,
+                "event {event:#x} object {object} child {child} top-level {top_level} desktop {desktop}"
+            );
+        }
     }
 
     // spec: recording R40
