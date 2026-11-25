@@ -288,7 +288,11 @@ fn the_shipped_title_request_names_a_language_and_its_limits_hold() {
     let config: serde_json::Value =
         serde_json::from_str(include_str!("../../../../../shared/config/summary.json")).unwrap();
     let title = &config["title"];
-    assert!(title["system"].as_str().unwrap().contains("{0}"));
+    let system = title["system"].as_str().unwrap();
+    assert!(system.contains("{0}"));
+    // Measured on a local model: asked for a natural phrase, not keywords, it names a meeting as a person would.
+    assert!(system.contains("a short, natural phrase"), "{system}");
+    assert!(system.contains("not a list of keywords"), "{system}");
     for language in ["en", "ru", "es"] {
         assert!(!title["languages"][language].as_str().unwrap().is_empty());
     }
