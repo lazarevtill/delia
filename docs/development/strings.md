@@ -36,7 +36,7 @@ A key becomes one function. Dots and hyphens are word breaks: `tray.open` is `tr
 - `lang`, `pick` and `fill` are the helpers inside the generated code; no key may produce one of those names.
 - The Rust file calls the `windows-sys` crate and needs its `Win32_Globalization` feature. It carries `#[rustfmt::skip]`, because the generator owns its layout.
 
-`apps/mac/scripts/privacy-strings.py` maps capture.mic-usage and capture.system-usage to NSMicrophoneUsageDescription and NSAudioCaptureUsageDescription. It generates `InfoPlist.strings` in `apps/mac/App/Generated/en.lproj`, `ru.lproj` and `es.lproj`, one for each language of the catalog, and updates the English fallback properties in project.yml. The existing App resource entry includes both localizations. These descriptions are catalog data, not duplicated handwritten English.
+`apps/mac/scripts/privacy-strings.py` maps `capture.mic-usage`, `capture.system-usage` and `calendar.usage-mac` to NSMicrophoneUsageDescription, NSAudioCaptureUsageDescription and NSCalendarsFullAccessUsageDescription. It writes `InfoPlist.strings` in `apps/mac/App/Generated/en.lproj`, `ru.lproj` and `es.lproj`, one for each language of the catalog, and writes the English values into project.yml as the fallback. These descriptions are catalog data, not duplicated handwritten English.
 
 ## The language
 

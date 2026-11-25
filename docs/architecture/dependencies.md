@@ -64,7 +64,7 @@ The buffer/converter/WAV consumers in `apps/mac/Packages/DeliaKit/Sources/DeliaA
 
 | System dependency | Current consumer |
 |---|---|
-| Foundation | URLSession for model transfers, with an ephemeral configuration and redirects refused by its delegate; FileHandle for `.part` files. |
+| Foundation | URLSession for model transfers, summary-engine posts and webhook posts, each with an ephemeral configuration and redirects refused by its delegate; FileHandle for `.part` files. |
 | CryptoKit | SHA-256 of each model file. |
 | Darwin | `openat`, `mkdirat`, `renameat`, `unlinkat` and `fsync` on folders opened without following symlinks. |
 

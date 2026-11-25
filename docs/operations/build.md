@@ -6,7 +6,7 @@ CI runs the Linux checks on every pull request and the Windows checks by hand; t
 
 ## Both apps
 
-From the repository root, with Python 3.9 or later:
+From the repository root, with Python 3.9 or later (`python` on Windows, `python3` on the Mac):
 
 ```
 python tools/delia.py check
@@ -17,7 +17,7 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 
 ## Windows
 
-The Windows PC builds `apps/windows`. It needs Windows 11, the Visual Studio C++ build tools, and rustup and Node. Node is the version in `apps/windows/.nvmrc`. Rust is the version in `apps/windows/rust-toolchain.toml`: run `rustup toolchain install` in `apps/windows` once, and rustup installs it.
+The Windows PC builds `apps/windows`. It needs Windows 11; Visual Studio or its Build Tools with the "Desktop development with C++" workload, which brings the MSVC x64 linker and a Windows SDK; rustup; and Node. Node is the version in `apps/windows/.nvmrc`. Rust is the version in `apps/windows/rust-toolchain.toml`: run `rustup toolchain install` in `apps/windows` once, and rustup installs it.
 
 From `apps/windows`, every check of the repository and the app, in CI's order, stopping at the first that fails. It also fails when a crate of the workspace passed no test, so deleting a crate's tests can't leave the run green; `scripts/test-counts.mjs` reads that from the `cargo test` output, and `npm test` tests it. On the Python side, `unittest` of Python 3.12 or later exits with 5 when no test ran.
 
@@ -38,6 +38,8 @@ npm run tauri build -- --debug --no-bundle
 ```
 
 The last command builds the front end into `dist` and then `target\debug\delia.exe` with the front end inside. A plain `cargo build` makes a `delia.exe` that loads the Vite dev server instead; use `npm run tauri dev` for that. [Windows](../platforms/windows.md) describes every command.
+
+`npm test` runs only the files named in the `test` script of `apps/windows/package.json`, not every test file. A new front-end or script test that is not added there never runs, and the zero-test guard covers only the Rust crates.
 
 Every executable of the shell crate, its tests' too, carries the app manifest `apps/windows/shell/windows-app-manifest.xml`, which asks for Common Controls 6: `apps/windows/shell/build.rs` has the linker embed it, and Tauri's build step embeds none of its own. Tauri's step alone puts it in `delia.exe` only, and a test executable whose code reaches `TaskDialogIndirect`, which only Common Controls 6 has, does not start: `STATUS_ENTRYPOINT_NOT_FOUND`.
 
@@ -69,7 +71,12 @@ The archive is built against the static C runtime (`/MT`), and a Rust binary lin
 
 ## Mac
 
-The owner's Mac builds `apps/mac`. It needs macOS 26 or later on Apple Silicon, the Xcode in [Dependencies](../architecture/dependencies.md), and XcodeGen, installed once with Homebrew and pinned so that `brew upgrade` leaves it as it is:
+The owner's Mac builds `apps/mac`. It needs:
+
+- macOS 26 or later on Apple Silicon.
+- A full Xcode, not only the Command Line Tools, as the active developer directory (`xcode-select -p` names the Xcode app), with Swift 6.4 or later and the macOS 27 SDK or later. `apps/mac/App/AppleTextModel.swift` compiles FoundationModels API that exists only from macOS 27. No exact Xcode is pinned ([Dependencies](../architecture/dependencies.md)).
+- A `python3` whose `tarfile` has extraction filters, for `apps/mac/scripts/build-sherpa-diarizer.py`: 3.12 or later, or 3.9.17, 3.10.12 or 3.11.4 or later. `python3 -c "import tarfile; tarfile.data_filter"` fails on a python3 without them.
+- XcodeGen at the pinned version, installed once with Homebrew and pinned so that `brew upgrade` leaves it as it is:
 
 ```
 brew install xcodegen
@@ -77,7 +84,26 @@ brew pin xcodegen
 xcodegen --version
 ```
 
-The last command must print the XcodeGen version in [Dependencies](../architecture/dependencies.md).
+`xcodegen --version` must print the XcodeGen version in [Dependencies](../architecture/dependencies.md).
+
+Homebrew installs only its current XcodeGen. When it prints another version, take that version's `xcodegen.zip` from XcodeGen's GitHub releases and check its sha256 against the digest GitHub lists for the asset. Unpack it outside the repository and keep the folder whole, because `bin/xcodegen` reads its presets from `share/xcodegen` beside it. Then put that `bin` folder first on PATH. From the repository root, `v` takes the pinned version from `apps/mac/scripts/check-all.sh`:
+
+```
+v=$(sed -n 's/^xcodegen_version=\([^ ]*\).*/\1/p' apps/mac/scripts/check-all.sh)
+curl -L -o ~/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/$v/xcodegen.zip
+shasum -a 256 ~/xcodegen.zip
+unzip -d ~/xcodegen-$v ~/xcodegen.zip
+export PATH="$HOME/xcodegen-$v/xcodegen/bin:$PATH"
+xcodegen --version
+```
+
+A maintainer who wants new terminals to find this XcodeGen can add the export line to their own shell profile, from the shell that set `v`, which writes the version out; an agent leaves the profile alone:
+
+```
+echo "export PATH=\"\$HOME/xcodegen-$v/xcodegen/bin:\$PATH\"" >> ~/.zshrc
+```
+
+A newer release moves the pin only once it is at least 14 days old: `xcodegen_version` in `apps/mac/scripts/check-all.sh` and the XcodeGen row of [Dependencies](../architecture/dependencies.md) change together.
 
 From the repository root, every check of the repository and the Mac app, stopping at the first that fails. It also fails when a package, the controller host or a startup suite passed no test or ended without its run's summary, so deleting tests or a test process that exits early can't leave the run green, and when `xcodegen --version` names another version.
 

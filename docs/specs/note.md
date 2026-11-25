@@ -7,16 +7,16 @@ The Mac app's RecordingController uses NoteStore to create a note before capture
 ## What the user sees
 
 - The Notes page lists loaded notes newest first and puts a new recording first, each with its title, local start time, length in minutes and status (R7).
-- On Windows, a search box and filters by person and day narrow the list ([Search](search.md)).
+- In both apps, a search box and filters by person and day narrow the list; on the Mac they sit in Notes' toolbar ([Search](search.md)).
 - When some notes could not be opened, the page says how many, below the list (R6).
 - A selected note shows its title, start time and length, its warnings, its progress while it is transcribed, and its transcript: each line with its speaker and time. A ready note in which no word was heard says so.
 - A draft, the note the first run opens on, is listed as "Not recorded yet" with its start time and no length, and opens with the cursor in My notes; Record records into it (R13, R14).
 - A selected note, in any status, has My notes: a plain text editor whose text is saved into the note as the user types (R11, R12). A save that fails says why below it, and the text stays.
 - A note with an error shows it. A failed note has Retry, unless its error is `audio-missing`.
-- On Windows, with a webhook saved, a ready note has Send to webhook ([Webhook](webhook.md)).
-- On Windows, a ready note with transcript lines has Speaker insights ([Speaker insights](insights.md)).
-- On Windows, a ready note whose audio is kept has its recording to play, from any line, and Save clip ([Playback](playback.md)).
-- On Windows, the transcript is shown and exported without filler words while Settings' switch is on ([Filler words](fillers.md)).
+- In both apps, with a webhook saved, a ready note has Send to webhook, on the Mac in its More menu ([Webhook](webhook.md)).
+- In both apps, a ready note with transcript lines has Speaker insights ([Speaker insights](insights.md)).
+- In both apps, a ready note whose audio is kept has its recording to play, from any line, and Save clip ([Playback](playback.md)).
+- In both apps, the transcript is shown and exported without filler words while Settings' switch is on ([Filler words](fillers.md)).
 - On Windows, a note that neither records nor is being transcribed has Move to Recycle Bin, which asks once on the page (R17).
 - On Windows, a selected note's title is edited in place, in any status (R18), and in a ready note a speaker's name and a line's words are changed in the transcript (R19, R20); a name the summary engine suggests is given to a speaker by a click on it (R19, [Summary and follow-ups](summary.md) R23).
 - A ready note has Export as Markdown (R4, R9), with the user's My notes and then the note's summary ([Summary](summary.md) R17) before the transcript, and, while its audio is kept, Re-transcribe with a choice of Auto or Russian ([Recording and transcription](recording.md) R32), which asks first while the transcript holds the user's changes (R20).
@@ -127,7 +127,7 @@ if notes is not empty: out += "\n## " + labels.myNotes + "\n\n" + notes + "\n"
 summary = the note's saved summary taken as notes are, its headings nested (summary.md R17); empty when it has none
 if summary is not empty: out += "\n## " + labels.summary + "\n\n" + summary + "\n"
 marked = the transcript lines with a mark by their id and start (marks.md R3), in the transcript's order
-if marked is not empty (Windows):
+if marked is not empty:
   out += "\n## " + labels.highlights + "\n\n"
   out += (for each: "- **" + its speaker's name + "** (" + clock(line.startMs) + "): " + line.text +
           (" — " + comment when it has one)) joined by "\n"
@@ -151,6 +151,8 @@ The schema version the app writes is the constant `SCHEMA_VERSION` in `apps/wind
 `shared/config/notes.json` holds two timings of R12:
 - `myNotesSaveMs` (1000): how long after the first change not saved yet the My notes editor saves. The Windows front end reads it at build time.
 - `closeSaveWaitMs` (2000): how long a window close waits for the page to save My notes before the window is destroyed anyway. The shell reads it at build time.
+
+Its `search` object holds the Notes search limits ([Search](search.md)).
 
 ## Failure and privacy
 

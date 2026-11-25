@@ -18,11 +18,11 @@ One matrix job has two entries: Python 3.9.25 on `ubuntu-24.04`, and Python 3.15
 
 ### Windows
 
-Node comes from `apps/windows/.nvmrc` through `actions/setup-node`, and Rust, with rustfmt and clippy, from `apps/windows/rust-toolchain.toml` through rustup, which the runner has. Then, in `apps/windows`:
+Node comes from `apps/windows/.nvmrc` through `actions/setup-node`, and Rust, with rustfmt and clippy, from `apps/windows/rust-toolchain.toml` through rustup, which the runner has. Python is the one the `windows-latest` image has; the workflow does not install or pin it. Then, in `apps/windows`:
 
 1. Restore this month's Rust build cache (below).
 2. Download the sherpa-onnx static archive of the version in the workflow's `env` into `$RUNNER_TEMP/sherpa`, check its sha256 and set `SHERPA_ONNX_ARCHIVE_DIR` to that folder, so the crate's build script never downloads it unchecked ([Build](build.md)).
-3. `node scripts/check-all.mjs`, the same command as a local run: the shared checks, `npm ci`, `npm test`, `npx svelte-check`, `cargo fmt --check`, clippy with warnings as errors, `cargo test --workspace --locked`, which must pass at least one test in every crate, and the debug build of `delia.exe`, stopping at the first that fails.
+3. `node scripts/check-all.mjs`, the same command as a local run: `python tools/delia.py check` and the tool tests (`python -m unittest discover -s tools/tests`), `npm ci`, `npm test`, `npx svelte-check`, `cargo fmt --all --check`, clippy with warnings as errors, `cargo test --workspace --locked`, which must pass at least one test in every crate, and the debug build of `delia.exe`, stopping at the first that fails.
 
 The debug build makes a broken Tauri configuration or icon fail the run.
 
