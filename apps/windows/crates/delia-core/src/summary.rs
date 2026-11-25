@@ -274,8 +274,8 @@ fn task_box(line: &str) -> Option<usize> {
 
 /// R27: the engine's answer to the title request as a note's title: without a reasoning model's thinking, its first line
 /// with text, or the next one when that line is a lead-in ending in a colon, as "Here is a title:"; every run of white
-/// space one space, control characters and direction marks dropped; then, until nothing changes, the quotes and
-/// Markdown marks around it, a leading `#`, a leading label of `labels` before a colon, compared in lower case, and the
+/// space one space, control characters and direction marks dropped first; then, until nothing changes, the quotes and
+/// Markdown marks around it, a list's or a quote's mark at its start, a leading `#`, a leading label of `labels` before a colon, compared in lower case, and the
 /// punctuation at its end; cut to `max_chars` characters at the last word that fits, or at the limit for one longer
 /// word, and tidied again. None when no letter or digit is left.
 pub fn clean_title(answer: &str, labels: &[&str], max_chars: usize) -> Option<String> {
@@ -285,13 +285,14 @@ pub fn clean_title(answer: &str, labels: &[&str], max_chars: usize) -> Option<St
         .trim_end_matches(|c: char| c.is_whitespace() || AROUND.contains(&c))
         .ends_with(':');
     let line = if lead_in { lines.next()? } else { first };
-    let text: String = line
+    // Marks first, so one between two spaces leaves one space.
+    let text = line
+        .chars()
+        .filter(|&c| c.is_whitespace() || !(c.is_control() || direction_mark(c)))
+        .collect::<String>()
         .split_whitespace()
         .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .filter(|&c| !c.is_control() && !direction_mark(c))
-        .collect();
+        .join(" ");
     let text = tidy_title(&text, labels);
     let cut = if text.chars().count() > max_chars {
         let head: String = text.chars().take(max_chars + 1).collect();
@@ -325,17 +326,43 @@ fn direction_mark(c: char) -> bool {
 /// R27: the quotes and Markdown marks `clean_title` takes from around a title.
 const AROUND: &[char] = &['"', '\'', '`', '*', '_', '«', '»', '“', '”', '„', '‘', '’'];
 
-/// R27: the answer without a reasoning model's thinking: a `<think>` block at its start, nothing left when it is never
-/// closed, or everything up to a closing `</think>` whose opening one went before the answer.
+/// R27: the answer without a reasoning model's thinking: a `<think>` or `<thinking>` block at its start, in any case,
+/// nothing left when it is never closed, or everything up to the first closing tag whose opening one went before the
+/// answer.
 fn unthought(answer: &str) -> Option<&str> {
-    if let Some(thinking) = answer.trim_start().strip_prefix("<think>") {
-        return thinking.split_once("</think>").map(|(_, after)| after);
+    // ASCII lower case keeps every byte offset, so the offsets found in `lower` cut `answer`.
+    let lower = answer.to_ascii_lowercase();
+    let opened = ["<think>", "<thinking>"]
+        .iter()
+        .any(|tag| lower.trim_start().starts_with(tag));
+    let closed = ["</think>", "</thinking>"]
+        .iter()
+        .filter_map(|tag| lower.find(tag).map(|at| at + tag.len()))
+        .min();
+    match closed {
+        Some(end) => Some(&answer[end..]),
+        None if opened => None,
+        None => Some(answer),
     }
-    Some(
-        answer
-            .split_once("</think>")
-            .map_or(answer, |(_, after)| after),
-    )
+}
+
+/// R27: `text` without a list's or a quote's mark at its start (`-`, `+`, `>`, or a number and `.` or `)`), when white
+/// space follows it, so "2027 budget" stays.
+fn unlisted(text: &str) -> &str {
+    let mark = if text.starts_with(['-', '+', '>']) {
+        1
+    } else {
+        let digits = text.chars().take_while(char::is_ascii_digit).count();
+        if digits == 0 || !text[digits..].starts_with(['.', ')']) {
+            return text;
+        }
+        digits + 1
+    };
+    if text[mark..].starts_with(char::is_whitespace) {
+        &text[mark..]
+    } else {
+        text
+    }
 }
 
 /// R27: `text` without what `clean_title` takes off its ends, again until nothing changes.
@@ -344,7 +371,7 @@ fn tidy_title(text: &str, labels: &[&str]) -> String {
     let around = |c: char| c.is_whitespace() || AROUND.contains(&c);
     let mut text = text.to_string();
     loop {
-        let mut next = text.trim_matches(around).trim_start_matches('#');
+        let mut next = unlisted(text.trim_matches(around)).trim_start_matches('#');
         if let Some((head, rest)) = next.split_once(':')
             && labels.contains(&head.trim_matches(around).to_lowercase().as_str())
         {

@@ -200,6 +200,41 @@
       "name": "a label alone",
       "answer": "Title:",
       "expected": null
+    },
+    {
+      "name": "a thinking block in capitals",
+      "answer": "<THINK>short</THINK>\nRelease planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a thinking block named thinking",
+      "answer": "<thinking>\nThe meeting was about the release.\n</thinking>\nRelease planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a list mark",
+      "answer": "- Release planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a numbered list mark",
+      "answer": "1. Release planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a quote mark",
+      "answer": "> Release planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a mark alone between two spaces",
+      "answer": "Release \u200b planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a number that is the title stays",
+      "answer": "2027 budget",
+      "expected": "2027 budget"
     }
   ],
   "own": [

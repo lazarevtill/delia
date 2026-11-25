@@ -101,9 +101,9 @@ pub fn auto_on(base: &str, chosen: Option<(&str, bool)>) -> bool {
     }
 }
 
-/// R25: this computer: `localhost`, with its final dot or not, or a loopback address.
+/// R25: this computer: `localhost` or a loopback address. `localhost.` is not, as the proxy rule (`local`) sends it on.
 fn loopback(host: &str) -> bool {
-    host.trim_end_matches('.').eq_ignore_ascii_case("localhost")
+    host.eq_ignore_ascii_case("localhost")
         || host
             .trim_start_matches('[')
             .trim_end_matches(']')
@@ -383,7 +383,6 @@ mod tests {
         for base in [
             "http://localhost:11434/v1",
             "http://LOCALHOST:11434/v1",
-            "https://localhost./v1",
             "http://127.0.0.1:8080",
             "http://127.5.6.7:8080",
             "http://[::1]:1234/v1",
@@ -392,6 +391,7 @@ mod tests {
         }
         // Off for any other host until turned on for it: the user's own network, Claude and ChatGPT among them.
         for base in [
+            "https://localhost./v1",
             "https://192.168.1.20/v1",
             "http://10.0.0.5:11434/v1",
             "http://[fe80::1]/v1",
