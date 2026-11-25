@@ -2,7 +2,7 @@
 
 Who was in a call, what it was for and the calendar event it was: on Windows a note's meeting file in `apps/windows/crates/delia-store/src/meeting_file.rs`, read and written by `apps/windows/crates/delia-store/src/notes.rs`; on the Mac its rules in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Meeting.swift`, read and written by `NoteStore` in `apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteStore.swift` and read without a change by `apps/mac/Packages/DeliaKit/Sources/DeliaStore/ReadOnlyLibrary.swift`, and the page's people in `apps/mac/App/NotePeople.swift` and `apps/mac/App/Pages/PeopleView.swift`; its limits in `shared/config/people.json` and the fixtures in `shared/fixtures/people/`.
 
-Windows reads and writes the file, replayed against the fixtures, the note page edits its people, and a recording that takes a calendar event fills it ([phase 4 plan](../../plans/2026-11-17-phase-4-windows-people-calendar.md)). The Mac reads, checks and writes the file by the same rules, replayed against the same fixtures, and its note page edits its people; and a recording that takes a meeting of macOS Calendar fills it ([Calendar](calendar.md) R10).
+Windows reads and writes the file, replayed against the fixtures, the note page edits its people, and a recording that takes a calendar event fills it ([Calendar](calendar.md) R10). The Mac reads, checks and writes the file by the same rules, replayed against the same fixtures, and its note page edits its people; and a recording that takes a meeting of macOS Calendar fills it ([Calendar](calendar.md) R10).
 
 ## What the user sees
 

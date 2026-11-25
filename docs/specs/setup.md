@@ -1,6 +1,6 @@
 # Guided setup
 
-The Setup page, on the Mac Home's getting-ready line and Settings' Troubleshooting, and the step runner behind them: the steps, the rules both apps implement, the settings in `shared/config/setup.json`, the Mac model steps in `shared/config/model-steps-mac.json`, the saved state in `setup-state.json` and the fixtures in `shared/fixtures/setup/`.
+The Setup page, on the Mac Home's getting-ready line and Settings' Troubleshooting, and the step runner behind them: the steps and the rules both apps implement, the runner in `apps/windows/crates/delia-core/src/setup.rs` and `apps/mac/Packages/DeliaCore/Sources/DeliaCore/SetupRunner.swift`, the step lists in `apps/windows/shell/src/setup.rs` and `apps/mac/App/SetupController.swift`, the Windows page in `apps/windows/ui/src/pages/Setup.svelte`, the settings in `shared/config/setup.json`, the Mac model steps in `shared/config/model-steps-mac.json`, the saved state in `setup-state.json` and the fixtures in `shared/fixtures/setup/`.
 
 ## What the user sees
 

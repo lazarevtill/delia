@@ -36,7 +36,7 @@ A spec is one file per feature in the `specs` folder, with these sections:
 - Fixtures.
 - Code: the Mac and Windows paths that exist now. State when an app has no implementation.
 
-A module with a spec should name it in its header comment. This is an authoring rule, not a checked property. Tests name the rules they pin, for example `spec: detection R3`. A rule only a person can check is marked `(manual)`.
+A module with a spec names it on its first line as `// Spec: docs/specs/<name>.md`, above a Rust file's `//!` module doc; a file under several specs gives one such line for each, one after another from the first line. This is an authoring rule, not a checked property. Tests name the rules they pin, for example `spec: detection R3`. A rule only a person can check is marked `(manual)`.
 
 ## Rule IDs
 
@@ -52,4 +52,4 @@ A behaviour change and its docs land in the same commit. The commit that creates
 
 Repo knowledge lives in `docs/` and `tools/`, never in agent skills, so every harness and every person sees the same thing. `CLAUDE.md` only points at `AGENTS.md`.
 
-The checks do not verify factual accuracy, scope-line code paths, prose style, filename style or test semantics. Read the named implementation and its assertions when updating a doc. Keep design proposals outside `docs/`; docs state only implemented behaviour.
+The checks do not verify factual accuracy, scope-line code paths, prose style, filename style or test semantics. Read the named implementation and its assertions when updating a doc. Keep designs and plans in `plans/`, outside `docs/`; docs state only implemented behaviour.
