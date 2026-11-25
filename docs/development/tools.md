@@ -2,7 +2,7 @@
 
 The commands of `tools/delia.py`, their exit codes, the docs, strings, rules, fixtures, notice and config checks, model fetching, energy parsing and the Mac transcription evidence check in `tools/delialib/`, the Mac capture inputs from `apps/mac/scripts/speech-energy.sh`, the Windows speech bench's runner `tools/speech-bench.py`, and the Windows energy tool `tools/windows-energy.py`.
 
-Run every command from the repository root. The tool uses only the Python standard library and needs Python 3.9 or later. It runs on Windows and on the Mac.
+Run every command from the repository root. The tool uses only the Python standard library and needs Python 3.9 or later. It runs on Windows and on the Mac. On the Mac the command is `python3`.
 
 ## Commands
 
@@ -48,12 +48,12 @@ It reads every `.md` file under `docs/` except `docs/README.md`. The extension i
 
 It reads `shared/strings/catalog.json` and the three generated files named in [Strings](strings.md). Each error is one line that names the key or the file. It reports:
 
-- A catalog that cannot be read, is not valid JSON, repeats a key, or does not declare `"languages": ["en", "ru"]` and a `"strings"` object.
+- A catalog that cannot be read, is not valid JSON, repeats a key, or does not declare `"languages": ["en", "ru", "es"]` and a `"strings"` object.
 - A key that is not lowercase dotted words, or whose accessor name is reserved or is also another key's.
 - A key with a missing or empty English, Russian or Spanish text, or an unknown language field other than the optional `platforms` metadata.
 - A `platforms` value that is not a nonempty list of unique strings drawn from `windows` and `mac`. An omitted value defaults to both platforms; generation filters accessors accordingly.
 - A text with a lone surrogate, half of a UTF-16 pair that a JSON escape can write and UTF-8 cannot hold, a control character, a brace that is not a placeholder, or placeholders that skip a number.
-- A key whose placeholders differ between the two languages.
+- A key whose Russian or Spanish placeholders differ from its English ones.
 - A generated file that is missing, or that differs from what the generator writes. The comparison is by bytes, so a file with CRLF line endings is stale.
 - A key with no literal accessor match in a source file under apps/: `S.<name>` in a `.ts`, `.svelte` or `.swift` file, or `s::<name>(` in a `.rs` file. The generated files and the build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit`, `DerivedData` and `__pycache__` do not count.
 - A generated file when `shared/strings/catalog.json` is missing. With neither the catalog nor a generated file, the check passes.
@@ -105,7 +105,7 @@ Each folder directly inside `shared/fixtures` is a fixture area. For each area n
 
 The three required manifests and the optional Mac model manifest are JSON lists in `shared/config/`:
 
-- `ported.json`: `[{"path", "from", "license"}]`. `path` is the file in Delia and `from` is its source in Coucou.
+- `ported.json`: `[{"path", "from", "license"}]`. `path` is the file in Delia and `from` is its source in Coucou, the project Delia ported code from.
 - `libraries.json`: `[{"name", "version", "license", "url"}]`. The libraries linked into Delia's binaries, statically or as the archive brings them.
 - `models.json` and, when present, `models-mac.json`: `[{"name", "url", "sha256", "size", "license", "origin", "allowedRedirectHosts"}]`. `size` is an integer in bytes and `allowedRedirectHosts` is a list of host names.
 
