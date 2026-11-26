@@ -89,6 +89,10 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
+    // An input method composing keeps its keys: its Enter ends the word, never opens an option.
+    if (event.isComposing) {
+      return;
+    }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       if (!open) {
