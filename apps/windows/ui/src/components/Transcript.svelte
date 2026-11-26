@@ -268,6 +268,15 @@
       onkeydown={keys}><span aria-hidden="true">{"\uE711"}</span></button
     >
   </div>
+{:else if detail.lines.length > 0}
+  <!-- Note R26: the bar can be found without its key: a visible button opens it. -->
+  <button
+    type="button"
+    class="find-open"
+    title={`${S.noteFind()} (${WINDOW.find.text})`}
+    aria-keyshortcuts={WINDOW.find.aria}
+    onclick={() => void find()}><span class="glyph" aria-hidden="true">{"\uE721"}</span>{S.noteFind()}</button
+  >
 {/if}
 {#if detail.lines.length === 0 && detail.status === "ready"}
   <p class="empty">{S.notesNoSpeech()}</p>
@@ -389,6 +398,15 @@
   .find input {
     flex: 1;
     min-width: 0;
+  }
+  .find-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 12px 0 0;
+  }
+  .find-open .glyph {
+    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
   }
   .said {
     position: absolute;
