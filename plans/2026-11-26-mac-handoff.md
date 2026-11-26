@@ -109,6 +109,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
+| TBD | Note R25: find in the transcript; `note.find*` added for Windows; `shared/fixtures/note/find.json`; shortcuts R7 and a Ctrl+F case in the `window` cases of `shared/fixtures/shortcuts/combinations.json` | Find in the transcript with ⌘F, the Mac's way, with R25's match rule: any case, no accents, ё as е, none overlapping. Port `findIn` of `apps/windows/ui/src/lib/find.ts` to DeliaCore and replay `note/find.json`; no check asks for it, as the Mac already reads the `note` area. Add `mac` to the `note.find*` texts it uses, and a `Mac:` line under R25 for what differs, as the system's find bar. |
 | #165 | Note R24: progress as a bar, in the list and at the sidebar's foot; `notes.stage.*-short` and `notes.activity.*` added for Windows | Section 3, row 2. |
 | #164 | `notes.warning.both.*` added for Windows; note R23's command bar | Section 3, row 5. The command bar is Windows layout. |
 | #162 | One `summary.rewrite` text for both apps; `Strings.swift` regenerated, no other Swift changed. Settings grouped; collections R6 | Nothing for the string: build and run the UI check once to see the Rewrite summary button reads right. R6 is section 3, row 4. |
