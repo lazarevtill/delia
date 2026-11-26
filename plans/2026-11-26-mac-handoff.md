@@ -109,6 +109,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
+| TBD | Setup R24: Windows Settings' Appearance, with Theme and Language, each Windows' own until picked; `settings.appearance`, `settings.theme*` and `settings.language*` added for Windows only, so `Strings.swift` is unchanged. Ask R5, webhook R3 and mcp R10 say "the language Delia shows" | Nothing: the Mac follows macOS's appearance and language, as R24's last line says. Only if the owner wants the same on the Mac does it get its own two lists. |
 | #165 | Note R24: progress as a bar, in the list and at the sidebar's foot; `notes.stage.*-short` and `notes.activity.*` added for Windows | Section 3, row 2. |
 | #164 | `notes.warning.both.*` added for Windows; note R23's command bar | Section 3, row 5. The command bar is Windows layout. |
 | #162 | One `summary.rewrite` text for both apps; `Strings.swift` regenerated, no other Swift changed. Settings grouped; collections R6 | Nothing for the string: build and run the UI check once to see the Rewrite summary button reads right. R6 is section 3, row 4. |
