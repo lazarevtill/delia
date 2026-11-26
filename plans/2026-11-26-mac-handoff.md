@@ -99,7 +99,7 @@ Four pieces, in this order; the first is written, the others are designed.
 
 ### A refresh of the Windows UI
 
-A refresh of the note page, sidebar, Ask panel and search is coming on Windows; its plan will be added to `plans/` and this hand-off.
+A refresh of the note page, sidebar, Ask and search is planned on Windows in [A calmer, more automatic Delia on Windows](2026-11-26-windows-refresh.md). Each of its slices lists what the Mac needs here when it lands; Ask with sources and the calendar link are in progress first.
 
 ## 5. Messages between the sessions
 

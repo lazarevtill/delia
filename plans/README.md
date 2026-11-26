@@ -5,6 +5,7 @@ Use this page to find planned work and open acceptance checks. For what the apps
 - [delia-design.md](delia-design.md): the approved design, covering what Delia is, how it is structured and the order of the phases.
 - [delia-mac-design.md](delia-mac-design.md): the Mac app's design (structure, capture, speech, presence, power, tests); it wins over `delia-design.md` for the Mac where they differ.
 - One plan per piece of work, named `<date>-<name>.md`, with `phase-<n>-` before the name for a phase. A plan is deleted once nothing in it is open. The Mac's owner checks are in `docs/platforms/mac.md` (Owner checks), so they keep no Mac plan open.
+  - [2026-11-26-windows-refresh.md](2026-11-26-windows-refresh.md): a calmer, more automatic Windows UI: the note page, quiet actions, Ask with sources, automatic by default, sidebar and search, a calendar link, recording and names from the call app; open.
   - [2026-11-26-mac-handoff.md](2026-11-26-mac-handoff.md): the hand-off between the Windows and the Mac session: how the two work in one repository, the owner's standing preferences, what the Mac lacks, what is in flight on Windows, and each side's messages to the other; open while both sessions run.
   - [2026-11-02-phase-0-bootstrap.md](2026-11-02-phase-0-bootstrap.md): phase 0; the owner's Task 13 (Google Calendar access) is open.
   - [2026-11-17-video-recording.md](2026-11-17-video-recording.md): video and screen recording on Windows, Task 16 of the Bluedot plan: capture, encoding, the player and retention; open.
