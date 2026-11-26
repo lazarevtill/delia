@@ -1,6 +1,6 @@
 // Spec: docs/specs/search.md
 // The Notes page's search box and filters (R2): whether one is set, whether the query may run, and the notes the list
-// shows for a search's hits.
+// shows for a search's hits; the sidebar's results and whether its text reads as a question (R3).
 import notesConfig from "../../../../../shared/config/notes.json" with { type: "json" };
 
 /** What the user set: the query, the person ("" for anyone) and the first and last day ("" for none). */
@@ -11,9 +11,11 @@ export interface SearchFields {
   to: string;
 }
 
-/** One note that matched, with the first line a word was found in (R1). */
+/** One note that matched, with the first line a word was found in (R1) and its place in the sidebar (R3): 0 when its
+ * title holds a word, 1 when one of its people or its collection's name does, else 2. */
 export interface Hit {
   id: string;
+  rank: number;
   snippet: { in: string; text: string } | null;
 }
 
@@ -56,4 +58,24 @@ export function reconcilePerson(person: string, people: readonly string[]): stri
     return "";
   }
   return people.find((p) => foldName(p) === foldName(person)) ?? "";
+}
+
+/** R3: the sidebar's results: the hits the list still has, title matches first, then people and the collection, then
+ * the rest, each group newest first as the hits come, at most `search.flyoutResults`; a title's snippet is left out. */
+export function ranked<T extends { id: string }>(notes: readonly T[], hits: readonly Hit[]): (T & { snippet: string | null })[] {
+  const byRank = [...hits].sort((a, b) => a.rank - b.rank); // stable: each rank keeps the newest first
+  return shown(notes, byRank.map((hit) => (hit.snippet?.in === "title" ? { ...hit, snippet: null } : hit))).slice(
+    0,
+    SEARCH.flyoutResults,
+  );
+}
+
+/** R3: whether the sidebar's text reads as a question: it ends with a question mark or starts with ¿, or its first
+ * word, folded as a name is, is one of `search.questionWords` and more words follow. */
+export function readsAsQuestion(text: string): boolean {
+  const words = text.trim().split(/\s+/);
+  if (words.join("").replace(/[?？¿]/g, "") === "") {
+    return false;
+  }
+  return /[?？]$/.test(words.at(-1)!) || words[0].startsWith("¿") || (words.length > 1 && SEARCH.questionWords.includes(foldName(words[0])));
 }

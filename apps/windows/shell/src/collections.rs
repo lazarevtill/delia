@@ -115,6 +115,21 @@ pub(crate) fn template_of(data_dir: &DataDir, note: &str) -> Option<String> {
         .template
 }
 
+/// Search R3: the name of the collection each note is in, for the sidebar's order; none when the file cannot be read.
+pub(crate) fn names(data_dir: &DataDir) -> BTreeMap<String, String> {
+    let Ok(Loaded::File(file)) = load_collections(data_dir, *LIMITS) else {
+        return BTreeMap::new();
+    };
+    file.notes
+        .into_iter()
+        .filter_map(|(note, at)| {
+            let at = at?;
+            let collection = file.collections.iter().find(|c| c.id == at)?;
+            Some((note, collection.name.clone()))
+        })
+        .collect()
+}
+
 /// R3: the notes saved ready while the launch still opens the notes, sorted once they are open; none after.
 static WAITING: Mutex<Option<Vec<String>>> = Mutex::new(Some(Vec::new()));
 

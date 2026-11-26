@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The main window (design 7.9): a sidebar with every page, Setup only until setup completes, all
-  // usable during setup (setup R13), the recorder status and the note list shared by the Home and Notes pages.
+  // The main window (design 7.9): a sidebar with the search (search R3) and every page, Setup only until setup
+  // completes, all usable during setup (setup R13), the recorder status and the note list shared by the pages.
   import { invoke } from "@tauri-apps/api/core";
   import { listen, TauriEvent } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -18,6 +18,7 @@
   import Notes from "./pages/Notes.svelte";
   import Settings from "./pages/Settings.svelte";
   import Setup from "./pages/Setup.svelte";
+  import SidebarSearch from "./components/SidebarSearch.svelte";
 
   const COMMAND: Record<Action, string> = {
     retry: "setup_retry",
@@ -56,6 +57,13 @@
   const busy = $derived(activity(list.notes, progress, steps));
   // Setup R20: microphone access is off in Windows' privacy settings, as the last check found it.
   let micDenied = $state(false);
+
+  // Search R3: the question the sidebar's Ask about this puts in Home's Ask; nothing is sent until Ask is clicked.
+  let question = $state<{ text: string } | null>(null);
+  function askAbout(text: string) {
+    question = { text };
+    location.hash = "#home";
+  }
 
   // Commands answer in any order: two changes in a row ask twice, and only the newer answer is shown.
   const askList = latest<{ notes: NoteListItem[]; unreadable: number }>();
@@ -109,6 +117,9 @@
     const onHistory = () => {
       const url = new URL(location.href);
       page = pageOf(url);
+      if (page !== "home") {
+        question = null;
+      }
       const next = followingShown(url, selected);
       if (next !== null) {
         history.replaceState(null, "", next);
@@ -176,7 +187,7 @@
   });
 
   // Shortcuts R7: Ctrl+, opens Settings from any page. A window shortcut never does what WebView2 would with its keys:
-  // Ctrl+R reloads the page there. Ctrl+R and Ctrl+E act in the Record control and Notes.
+  // Ctrl+R reloads the page there. Ctrl+R and Ctrl+E act in the Record control and Notes, Ctrl+K in the sidebar's search.
   function onKey(event: KeyboardEvent) {
     // Repeats too: a held Ctrl+R runs once and never reaches WebView2's reload.
     if (windowKey(event) !== null) {
@@ -197,6 +208,7 @@
 
 <nav aria-label={S.navLabel()}>
   <p class="app">{S.appName()}</p>
+  <SidebarSearch {list} onopen={openNote} onask={askAbout} />
   {#each sidebar(steps, COMPLETE_AT_LAUNCH) as item (item)}
     <a
       href="#{item}"
@@ -218,7 +230,7 @@
 
 <main>
   {#if page === "home"}
-    <Home {steps} {status} {micDenied} {list} {progress} onopen={openNote} />
+    <Home {steps} {status} {micDenied} {list} {progress} {question} onopen={openNote} />
   {:else if page === "notes"}
     <Notes {status} {list} bind:detail {audioKept} {progress} {steps} {micDenied} {onAction} onSelect={selectNote} />
   {:else if page === "settings"}

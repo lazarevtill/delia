@@ -1,0 +1,142 @@
+{
+  "rules": [
+    "R3"
+  ],
+  "ranks": [
+    {
+      "name": "a word in the title comes first",
+      "title": "Pricing with Ana",
+      "people": [
+        "Ana Ruiz"
+      ],
+      "collection": "Sales",
+      "query": "ana",
+      "rank": 0
+    },
+    {
+      "name": "one of the words in the title is enough",
+      "title": "Roadmap",
+      "people": [],
+      "collection": null,
+      "query": "pricing roadmap",
+      "rank": 0
+    },
+    {
+      "name": "a word in one of the people's names",
+      "title": "Weekly",
+      "people": [
+        "Ben Okafor",
+        "ana@example.com"
+      ],
+      "collection": null,
+      "query": "example.com",
+      "rank": 1
+    },
+    {
+      "name": "a word in the collection's name",
+      "title": "Weekly",
+      "people": [],
+      "collection": "Sales",
+      "query": "sales pricing",
+      "rank": 1
+    },
+    {
+      "name": "only in the notes, the summary or the transcript",
+      "title": "Weekly",
+      "people": [
+        "Ana Ruiz"
+      ],
+      "collection": "Sales",
+      "query": "pricing",
+      "rank": 2
+    },
+    {
+      "name": "no people and no collection",
+      "title": "Weekly",
+      "people": [],
+      "collection": null,
+      "query": "pricing",
+      "rank": 2
+    },
+    {
+      "name": "case and ё compared as the search compares them",
+      "title": "Ёлка и встреча",
+      "people": [],
+      "collection": null,
+      "query": "ЕЛКА",
+      "rank": 0
+    },
+    {
+      "name": "a person compared in lower case",
+      "title": "Weekly",
+      "people": [
+        "Олёна"
+      ],
+      "collection": null,
+      "query": "олена",
+      "rank": 1
+    }
+  ],
+  "questions": [
+    {
+      "text": "what did Ana say about pricing",
+      "question": true
+    },
+    {
+      "text": "  How   was the call  ",
+      "question": true
+    },
+    {
+      "text": "pricing?",
+      "question": true
+    },
+    {
+      "text": "pricing？",
+      "question": true
+    },
+    {
+      "text": "¿qué dijo Ana sobre el precio",
+      "question": true
+    },
+    {
+      "text": "cuando empieza el piloto",
+      "question": true
+    },
+    {
+      "text": "Что сказала Аня о цене",
+      "question": true
+    },
+    {
+      "text": "чьё предложение приняли",
+      "question": true
+    },
+    {
+      "text": "pricing",
+      "question": false
+    },
+    {
+      "text": "pricing roadmap Ana",
+      "question": false
+    },
+    {
+      "text": "what",
+      "question": false
+    },
+    {
+      "text": "whatever we decided",
+      "question": false
+    },
+    {
+      "text": "?",
+      "question": false
+    },
+    {
+      "text": " ¿ ? ",
+      "question": false
+    },
+    {
+      "text": "",
+      "question": false
+    }
+  ]
+}

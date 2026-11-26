@@ -2228,6 +2228,18 @@ export const S = {
     const es = "La búsqueda es demasiado larga: como máximo {0} caracteres.";
     return fill(pick(en, ru, es), [a0]);
   },
+  searchSidebar(): string {
+    const en = "Search or ask";
+    const ru = "Поиск или вопрос";
+    const es = "Buscar o preguntar";
+    return pick(en, ru, es);
+  },
+  searchAsk(): string {
+    const en = "Ask about this";
+    const ru = "Спросить об этом";
+    const es = "Preguntar sobre esto";
+    return pick(en, ru, es);
+  },
   notesFilters(): string {
     const en = "Filters";
     const ru = "Фильтры";

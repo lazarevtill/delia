@@ -14,7 +14,7 @@
   import { peopleQueue } from "./People.svelte";
   import { editsSaved } from "../lib/edits.ts";
 
-  let { only, ontime }: { only?: string; ontime?: (ms: number) => void } = $props();
+  let { only, ontime, fill }: { only?: string; ontime?: (ms: number) => void; fill?: { text: string } | null } = $props();
 
   type AskPlan = { taken: number; left: number; calls: string[] };
   type AskAnswer = { text: string; calls: { id: string; title: string; start: string }[] };
@@ -61,6 +61,24 @@
     clearTimeout(timer);
     timer = setTimeout(() => void refresh(), config.planDelayMs);
   }
+
+  // Search R3: the sidebar's Ask about this fills the question in and puts the focus on it once the box shows; nothing
+  // is sent until Ask is clicked.
+  let box = $state<HTMLTextAreaElement>();
+  let focusing = $state(false);
+  $effect(() => {
+    if (fill) {
+      question = fill.text;
+      typed();
+      focusing = true;
+    }
+  });
+  $effect(() => {
+    if (focusing && box) {
+      box.focus();
+      focusing = false;
+    }
+  });
 
   // The ready calls the plan was last read for: a live recording's changes leave them as they are, so they read
   // nothing again; a call that becomes ready, or goes, does.
@@ -161,6 +179,7 @@
     <p class="detail">{S.askChooseEngine()}</p>
   {:else}
     <textarea
+      bind:this={box}
       bind:value={question}
       oninput={typed}
       placeholder={only ? S.askCallPlaceholder() : S.askPlaceholder()}

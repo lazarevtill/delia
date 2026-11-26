@@ -4606,6 +4606,22 @@
         "mac"
       ]
     },
+    "search.sidebar": {
+      "en": "Search or ask",
+      "ru": "Поиск или вопрос",
+      "es": "Buscar o preguntar",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "search.ask": {
+      "en": "Ask about this",
+      "ru": "Спросить об этом",
+      "es": "Preguntar sobre esto",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.filters": {
       "en": "Filters",
       "ru": "Фильтры",

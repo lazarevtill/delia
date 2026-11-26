@@ -2646,6 +2646,20 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn search_sidebar() -> String {
+        let en = "Search or ask";
+        let ru = "Поиск или вопрос";
+        let es = "Buscar o preguntar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn search_ask() -> String {
+        let en = "Ask about this";
+        let ru = "Спросить об этом";
+        let es = "Preguntar sobre esto";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn notes_filters() -> String {
         let en = "Filters";
         let ru = "Фильтры";

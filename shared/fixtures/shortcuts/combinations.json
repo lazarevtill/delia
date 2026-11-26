@@ -55,6 +55,8 @@
     {"name": "Ctrl+R", "keys": {"keyCode": 82, "ctrlKey": true}, "command": "record"},
     {"name": "Ctrl+E", "keys": {"keyCode": 69, "ctrlKey": true}, "command": "export"},
     {"name": "Ctrl+,", "keys": {"keyCode": 188, "ctrlKey": true}, "command": "settings"},
+    {"name": "Ctrl+K", "keys": {"keyCode": 75, "ctrlKey": true}, "command": "search"},
+    {"name": "Ctrl+Shift+K", "keys": {"keyCode": 75, "ctrlKey": true, "shiftKey": true}, "command": null},
     {"name": "R alone types", "keys": {"keyCode": 82}, "command": null},
     {"name": "Ctrl+Shift+R", "keys": {"keyCode": 82, "ctrlKey": true, "shiftKey": true}, "command": null},
     {"name": "AltGr+E, which types a letter on some layouts", "keys": {"keyCode": 69, "ctrlKey": true, "altKey": true}, "command": null},

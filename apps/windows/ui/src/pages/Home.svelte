@@ -15,6 +15,7 @@
     micDenied,
     list,
     progress,
+    question,
     onopen,
   }: {
     steps: StepView[];
@@ -22,6 +23,7 @@
     micDenied: boolean;
     list: { notes: NoteListItem[]; unreadable: number };
     progress: ProgressView | null;
+    question: { text: string } | null;
     onopen: (id: string) => void;
   } = $props();
 
@@ -49,7 +51,7 @@
     </ul>
   </section>
 {/if}
-<Ask />
+<Ask fill={question} />
 
 <style>
   .recent {
