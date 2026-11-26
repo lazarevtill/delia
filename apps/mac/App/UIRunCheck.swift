@@ -821,13 +821,26 @@ struct UICheckConfig: Decodable {
         try await until("summary-email-written") { UIRunCheckRules.shows(nodes(), S.summaryOpenMailMac()) }
         let copies = nodes().filter { $0.role == "AXButton" && $0.label.hasPrefix(S.summaryCopy()) }.map(\.label)
         try require(Set(copies) == [S.summaryCopySummaryMac(), S.summaryCopyActionsMac(), S.summaryCopyEmailMac()], "summary-copy-labels")
-        // Suggest speaker names: its line under the follow-ups, and its name beside Person 2's first line, there as the line's
-        // VoiceOver action, which gives it.
+        // Suggest speaker names: its answer saved, and its name beside Person 2's first line, there as the line's VoiceOver
+        // action, which gives it. The line under the follow-ups is scrolled out of the answers' lazy card by the email's reveal,
+        // so the App tests pin it.
+        let asked = runtime.summaries.saved[id, default: 0], suggest = S.noteSpeakerSuggest("Ana Ruiz", automaticSpeakerName("p2"))
         try require(pressAccessibilityElement(w, label: S.summarySpeakers()), "summary-speakers")
-        try await until("summary-speakers-shown") { UIRunCheckRules.shows(nodes(), S.summarySpeakersShown()) }
+        try await until("summary-speakers-saved") { runtime.summaries.saved[id, default: 0] > asked && runtime.summaries.running[id] == nil }
+        try require(await file()?.followUps["speakers"] != nil, "summary-speakers-answer")
+        func suggested() -> Bool {
+            var found = false
+            _ = accessibilityNodes(w, stop: { node, object in
+                found = node.label.hasPrefix(clockText(ms(2)) + ",")
+                    && (object.value(forKey: "accessibilityCustomActions") as? [NSAccessibilityCustomAction])?.contains { $0.name == suggest } == true
+                return found
+            })
+            return found
+        }
+        try await until("summary-speakers-suggested") { suggested() }
         try accessibilityTree(w).write(to: report.appending(path: "summary-tree.txt"), atomically: true, encoding: .utf8)
         try await images(w, "summary")
-        try require(performAccessibilityAction(w, label: clockText(ms(2)), action: S.noteSpeakerSuggest("Ana Ruiz", automaticSpeakerName("p2"))), "summary-speakers-name")
+        try require(performAccessibilityAction(w, label: clockText(ms(2)), action: suggest), "summary-speakers-name")
         try await until("summary-speakers-named") {
             runtime.transcription.transcript.speakers.contains { $0.id == "p2" && $0.name == "Ana Ruiz" } && !UIRunCheckRules.shows(nodes(), S.summarySpeakers())
         }
