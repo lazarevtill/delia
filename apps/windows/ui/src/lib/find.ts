@@ -29,7 +29,17 @@ function fold(text: string): { folded: string; from: number[] } {
   let folded = "";
   const from: number[] = [];
   let at = 0;
-  for (const char of text) {
+  const chars = Array.from(text);
+  for (let i = 0; i < chars.length; i++) {
+    const char = chars[i];
+    // A decomposed й (и and a combining breve) is й too, so the breve is not stripped from it.
+    if ((char === "и" || char === "И") && chars[i + 1] === "̆") {
+      folded += "й";
+      from.push(at);
+      at += chars[i].length + chars[i + 1].length;
+      i++;
+      continue;
+    }
     let part = folds.get(char);
     if (part === undefined) {
       const lower = char.toLowerCase();
@@ -37,7 +47,7 @@ function fold(text: string): { folded: string; from: number[] } {
       folds.set(char, part);
     }
     folded += part;
-    for (let i = 0; i < part.length; i++) {
+    for (let k = 0; k < part.length; k++) {
       from.push(at);
     }
     at += char.length;

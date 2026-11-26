@@ -101,3 +101,10 @@ test("each line gets its own matches, the current one marked apart", () => {
   );
   assert.deepEqual(pieces("", []), [{ text: "", mark: null }], "an empty line is one piece");
 });
+
+// spec: note R26
+test("a decomposed й is found as й and never as и", () => {
+  assert.deepEqual(findIn("мой дом", "мой"), [{ start: 0, end: 4 }]);
+  assert.deepEqual(findIn("мой дом", "мои"), []);
+  assert.deepEqual(findIn("мой", "мой"), [{ start: 0, end: 3 }]);
+});
