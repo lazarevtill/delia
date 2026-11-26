@@ -302,6 +302,8 @@ fn asked_ids(state: &NotesState, question: &str, only: Option<&str>) -> Vec<Stri
     let ready = ready_ids(state);
     match only {
         Some(id) => ready.into_iter().filter(|r| r == id).collect(),
+        // R3: `build` refuses a question this long; it is not ranked first, so a huge paste costs no read of the calls.
+        None if question.chars().count() > CONFIG.max_question_chars => ready,
         None => {
             let names = crate::collections::names_by_note(&state.data_dir);
             let today = crate::notes::local_stamp();
