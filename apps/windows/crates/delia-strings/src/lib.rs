@@ -590,6 +590,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn notes_activity_queued(a0: &str, a1: &str) -> String {
+        let en = "{0} · {1} more waiting";
+        let ru = "{0} · ещё {1} в очереди";
+        let es = "{0} · {1} más en espera";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
     pub fn notes_action_retry() -> String {
         let en = "Retry";
         let ru = "Повторить";

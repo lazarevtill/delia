@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
+  activity,
   afterTrash,
   atBottom,
   canTrash,
@@ -430,4 +431,27 @@ test("a row of a note being transcribed says its stage, never its time, and a wa
   const waits = listItem("1", "processing", "model-parakeet");
   const step: StepView = { id: "model-parakeet", state: "running", reason: null, needsUser: false, progress: null };
   assert.equal(rowMeta(waits, [step], now, report("1", "microphone")), S.notesMetaStatus(start, "63", S.notesWaitingModel()));
+});
+
+// spec: note R24
+test("the sidebar's line names the stage of the note transcribed and how many more wait, never a time", () => {
+  const notes = [listItem("4", "ready"), listItem("3", "processing"), listItem("2", "processing"), listItem("1", "processing")];
+  const running = notes[2];
+  assert.equal(activity([listItem("1", "ready"), listItem("2", "recording"), listItem("3", "draft")], null, []), null);
+  assert.deepEqual(activity(notes, report("2", "microphone"), []), {
+    note: running,
+    text: S.notesActivityQueued(S.notesStageMicrophoneShort(), "2"),
+  });
+  // A chunk later the text is the same; only a new stage or count changes it.
+  assert.deepEqual(activity(notes, report("2", "microphone", 59_000), []), activity(notes, report("2", "microphone"), []));
+  assert.deepEqual(activity([running], report("2", "speakers"), []), { note: running, text: S.notesStageSpeakers() });
+  // Nothing reported yet, or a report kept from a run that ended: the first note being transcribed, by its status.
+  assert.deepEqual(activity(notes, report("4", "saving"), []), {
+    note: notes[1],
+    text: S.notesActivityQueued(S.notesStatusProcessing(), "2"),
+  });
+  // A note that waits for its engine says what it waits for, never a number.
+  const waits = listItem("5", "processing", "model-parakeet");
+  const failed: StepView = { id: "model-parakeet", state: "failed", reason: "x", needsUser: false, progress: null };
+  assert.deepEqual(activity([waits], null, [failed]), { note: waits, text: S.notesWaitingPending() });
 });

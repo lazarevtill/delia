@@ -313,6 +313,22 @@ export function rowMeta(
     : S.notesMetaStatus(start, String(minutes(note.startMs, note.endMs)), nowLabel(note, steps, progress));
 }
 
+/** Note R24: the sidebar's line while notes are transcribed: the note transcribed now, else the first one listed, what
+ * it is at and how many more wait; null while none is. It holds no time, so it changes only with a stage or a count. */
+export function activity(
+  notes: readonly NoteListItem[],
+  progress: ProgressView | null,
+  steps: readonly StepView[],
+): { note: NoteListItem; text: string } | null {
+  const busy = notes.filter((n) => n.status === "processing");
+  const note = busy.find((n) => runningProgress(n, progress) !== null) ?? busy[0];
+  if (note === undefined) {
+    return null;
+  }
+  const text = nowLabel(note, steps, progress);
+  return { note, text: busy.length > 1 ? S.notesActivityQueued(text, String(busy.length - 1)) : text };
+}
+
 /** Note R22: Home's Recent notes, the list's first `home.recentNotes`, as the list orders them (R7). */
 export function recent<T>(notes: readonly T[]): T[] {
   return notes.slice(0, notesConfig.home.recentNotes);

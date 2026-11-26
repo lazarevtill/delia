@@ -482,6 +482,12 @@ export const S = {
     const es = "Transcribiendo el sonido de la computadora";
     return pick(en, ru, es);
   },
+  notesActivityQueued(a0: string, a1: string): string {
+    const en = "{0} · {1} more waiting";
+    const ru = "{0} · ещё {1} в очереди";
+    const es = "{0} · {1} más en espera";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
   notesActionRetry(): string {
     const en = "Retry";
     const ru = "Повторить";

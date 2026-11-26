@@ -563,6 +563,14 @@
         "windows"
       ]
     },
+    "notes.activity.queued": {
+      "en": "{0} · {1} more waiting",
+      "ru": "{0} · ещё {1} в очереди",
+      "es": "{0} · {1} más en espera",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.action.retry": {
       "en": "Retry",
       "ru": "Повторить",
