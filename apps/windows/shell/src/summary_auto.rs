@@ -1211,12 +1211,12 @@ mod tests {
         let (host, ids, root) = app("stopped", &engine.url, &long);
         let base = format!("{}/v1", engine.url);
         let changes: [&dyn Fn() -> Result<(), String>; 3] = [
-            &|| crate::summary::set_auto(&host, "custom", false),
+            &|| crate::summary::set_auto(&host, "custom", false, None),
             &|| crate::summary::edit_engine(&host, "custom", &base, "another"),
             &|| crate::summary::choose_engine(&host, Some("custom".into())),
         ];
         for ((id, change), (given, _, _)) in ids.iter().zip(changes).zip(long) {
-            crate::summary::set_auto(&host, "custom", true).unwrap();
+            crate::summary::set_auto(&host, "custom", true, None).unwrap();
             *engine.hold.lock().unwrap() = Some("summary");
             ready(&host, id);
             engine.next(); // its first part, which waits

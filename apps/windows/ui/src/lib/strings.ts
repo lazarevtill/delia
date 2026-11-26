@@ -1418,6 +1418,12 @@ export const S = {
     const es = "Cuando una llamada está lista, Delia envía su título, las personas, la agenda, tus notas y la transcripción a {0} sin un clic, y luego su resumen, para ponerle título.";
     return fill(pick(en, ru, es), [a0]);
   },
+  summaryAutoUnsaved(a0: string, a1: string): string {
+    const en = "{1} is not saved yet, so calls still go to {0} until you click Save.";
+    const ru = "{1} ещё не сохранён, поэтому звонки уходят на {0}, пока вы не нажмёте «Сохранить».";
+    const es = "{1} aún no está guardado, así que las llamadas siguen yendo a {0} hasta que hagas clic en Guardar.";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
   summaryAutoPaused(a0: string): string {
     const en = "Automatic summaries are paused: {0} They go on once you change the engine, its address or its key, or Check works.";
     const ru = "Автоматические резюме приостановлены: {0} Они продолжатся, когда вы смените сервис, его адрес или ключ или когда пройдёт проверка.";

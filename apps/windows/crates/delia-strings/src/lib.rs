@@ -1701,6 +1701,13 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn summary_auto_unsaved(a0: &str, a1: &str) -> String {
+        let en = "{1} is not saved yet, so calls still go to {0} until you click Save.";
+        let ru = "{1} ещё не сохранён, поэтому звонки уходят на {0}, пока вы не нажмёте «Сохранить».";
+        let es = "{1} aún no está guardado, así que las llamadas siguen yendo a {0} hasta que hagas clic en Guardar.";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
     pub fn summary_auto_paused(a0: &str) -> String {
         let en = "Automatic summaries are paused: {0} They go on once you change the engine, its address or its key, or Check works.";
         let ru = "Автоматические резюме приостановлены: {0} Они продолжатся, когда вы смените сервис, его адрес или ключ или когда пройдёт проверка.";

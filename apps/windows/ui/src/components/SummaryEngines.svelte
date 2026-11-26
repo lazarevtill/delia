@@ -7,7 +7,14 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { S } from "../lib/strings.ts";
-  import { type EngineView, type EnginesView, engineName, hostOf, latestRead } from "../lib/summary.ts";
+  import {
+    type EngineView,
+    type EnginesView,
+    autoDestination,
+    engineName,
+    keepsFields,
+    latestRead,
+  } from "../lib/summary.ts";
 
   let view = $state<EnginesView | null>(null);
   let baseUrl = $state("");
@@ -19,7 +26,8 @@
 
   const chosen = $derived<EngineView | undefined>(view?.engines.find((e) => e.id === view?.chosen));
   // R25: the switch's sentence names the host of the address shown, which the switch saves first.
-  const autoHost = $derived(hostOf(baseUrl.trim()) ?? hostOf(chosen?.endpoint ?? null));
+  // R25: where ready calls go without a click is the saved address's host; one typed and not saved is named as such.
+  const destination = $derived(chosen ? autoDestination(chosen, baseUrl) : { sends: null, unsaved: null });
 
   // The first read and each action's read can overlap; only the latest one is shown.
   const read = latestRead(() => invoke<EnginesView>("summary_engines"));
@@ -31,10 +39,11 @@
       if (answer === null) {
         return;
       }
-      // The first read fills the fields whatever asked for it, a pause heard meanwhile included.
-      const first = view === null;
+      // Typed fields stay only for the engine they were typed for: the first read, and one that shows another engine,
+      // fill them whatever asked for the read, a pause heard meanwhile included.
+      const keep = keepsFields(view, answer, keepFields);
       view = answer;
-      if (keepFields && !first) {
+      if (keep) {
         return;
       }
       const engine = answer.engines.find((e) => e.id === answer.chosen);
@@ -106,8 +115,8 @@
     void act(() => invoke("summary_key_clear", { preset: id }), true); // saves no field, so it resets none
   }
 
-  // R25: the choice is saved for the host of the address shown, saved first as for Save key; the switch then shows
-  // what is saved, also when the change is refused.
+  // R25: the choice is saved for the host of the address shown; the switch then shows what is saved, also when the
+  // change is refused.
   function setAuto(engine: EngineView, input: HTMLInputElement) {
     const on = input.checked;
     const showSaved = () => (input.checked = chosen?.auto ?? false);
@@ -115,10 +124,9 @@
       showSaved();
       return;
     }
-    void act(async () => {
-      await saveShown(engine);
-      await invoke("summary_auto_set", { id: engine.id, on });
-    }).then(showSaved);
+    // The address and model shown are saved with the switch in one save, so one typed as it is turned off never turns
+    // it on for that address meanwhile (R25).
+    void act(() => invoke("summary_auto_set", { id: engine.id, on, baseUrl, model })).then(showSaved);
   }
 
   function check(engine: EngineView) {
@@ -149,11 +157,14 @@
   </label>
   {#if chosen}
     {@const engine = chosen}
-    {@const sends = engine.auto && autoHost !== null}
+    {@const sends = destination.sends}
     <!-- R25: choosing an engine or saving its address turns its switch on, so the host its calls go to without a click
-         is named here, where the engine is chosen. -->
-    {#if sends}
-      <p class="detail" id="summary-auto-detail">{S.summaryAutoSends(autoHost)}</p>
+         is named here, where the engine is chosen: the saved address's, with one typed and not saved named as such. -->
+    {#if sends !== null}
+      <p class="detail" id="summary-auto-detail">{S.summaryAutoSends(sends)}</p>
+      {#if destination.unsaved !== null}
+        <p class="detail">{S.summaryAutoUnsaved(sends, destination.unsaved)}</p>
+      {/if}
     {/if}
     <label class="field">
       {S.summaryBaseUrl()}
@@ -185,7 +196,7 @@
       <input
         type="checkbox"
         role="switch"
-        aria-describedby={sends ? "summary-auto-detail" : undefined}
+        aria-describedby={sends !== null ? "summary-auto-detail" : undefined}
         checked={engine.auto}
         aria-disabled={busy}
         onchange={(event) => setAuto(engine, event.currentTarget)}
