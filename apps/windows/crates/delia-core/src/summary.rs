@@ -10,6 +10,8 @@ use crate::markdown::{clock, page_space, trimmed_notes};
 pub struct Prompt<'a> {
     pub system: &'a str,
     pub part_system: &'a str,
+    /// `prompt.closing`: a line after the instructions, which a small model follows better there than before them.
+    pub closing: Option<&'a str>,
     pub labels: Labels<'a>,
 }
 
@@ -153,9 +155,12 @@ pub fn from_parts(
     })
 }
 
-/// R2: the shared system text, then the template's or the follow-up's instructions.
+/// R2: the shared system text, then the template's or the follow-up's instructions, then the closing line, if any.
 fn system(prompt: &Prompt, instructions: &str) -> String {
-    format!("{}\n\n{}", prompt.system, instructions)
+    match prompt.closing {
+        Some(closing) => format!("{}\n\n{instructions}\n\n{closing}", prompt.system),
+        None => format!("{}\n\n{instructions}", prompt.system),
+    }
 }
 
 /// R1: the sections before the transcript: the title, My notes and, for a follow-up, the summary.

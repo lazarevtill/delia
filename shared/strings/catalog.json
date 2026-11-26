@@ -1361,6 +1361,166 @@
         "windows"
       ]
     },
+    "summary.error.local-program": {
+      "en": "Part of Delia is missing on this PC. Install Delia again.",
+      "ru": "На этом компьютере не хватает части Delia. Установите Delia заново.",
+      "es": "Falta una parte de Delia en este PC. Vuelve a instalar Delia.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.error.local-file": {
+      "en": "Delia has not downloaded what it needs to write summaries on this PC.",
+      "ru": "Delia ещё не скачала то, что нужно для резюме на этом компьютере.",
+      "es": "Delia aún no ha descargado lo que necesita para escribir resúmenes en este PC.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.error.local-blocked": {
+      "en": "Windows did not let Delia start writing summaries on this PC.",
+      "ru": "Windows не позволила Delia начать писать резюме на этом компьютере.",
+      "es": "Windows no dejó que Delia empezara a escribir resúmenes en este PC.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.error.local-start": {
+      "en": "Delia could not start writing summaries on this PC. It may need more free memory.",
+      "ru": "Delia не смогла начать писать резюме на этом компьютере. Возможно, не хватает свободной памяти.",
+      "es": "Delia no pudo empezar a escribir resúmenes en este PC. Puede que falte memoria libre.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.error.local-stopped": {
+      "en": "Delia stopped writing on this PC. Try again.",
+      "ru": "Delia прервала работу над резюме на этом компьютере. Попробуйте ещё раз.",
+      "es": "Delia dejó de escribir en este PC. Inténtalo de nuevo.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.error.on-this-pc": {
+      "en": "Summaries on this PC have no address, AI or key to change.",
+      "ru": "У резюме на этом компьютере нет адреса, ИИ или ключа, которые можно изменить.",
+      "es": "Los resúmenes en este PC no tienen dirección, IA ni clave que cambiar.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.on-this-pc": {
+      "en": "Delia writes summaries on this PC itself, and nothing about your calls is sent anywhere.",
+      "ru": "Delia пишет резюме прямо на этом компьютере, и ничего о ваших звонках никуда не отправляется.",
+      "es": "Delia escribe los resúmenes en este mismo PC y no se envía nada de tus llamadas a ningún sitio.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.title": {
+      "en": "Summaries on this PC",
+      "ru": "Резюме на этом компьютере",
+      "es": "Resúmenes en este PC",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.ready": {
+      "en": "Delia can write summaries on this PC. What it needs takes {0}.",
+      "ru": "Delia может писать резюме на этом компьютере. Нужное для этого занимает {0}.",
+      "es": "Delia puede escribir resúmenes en este PC. Lo que necesita ocupa {0}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.downloading": {
+      "en": "Delia is downloading what it needs to write summaries on this PC: {0} of {1}.",
+      "ru": "Delia скачивает то, что нужно для резюме на этом компьютере: {0} из {1}.",
+      "es": "Delia está descargando lo que necesita para escribir resúmenes en este PC: {0} de {1}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.waiting": {
+      "en": "Once setup is done, Delia downloads what it needs to write summaries on this PC, {0}.",
+      "ru": "Когда настройка закончится, Delia скачает то, что нужно для резюме на этом компьютере, {0}.",
+      "es": "Cuando termine la configuración, Delia descargará lo que necesita para escribir resúmenes en este PC, {0}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.idle": {
+      "en": "Delia can download what it needs to write summaries on this PC, {0}.",
+      "ru": "Delia может скачать то, что нужно для резюме на этом компьютере, {0}.",
+      "es": "Delia puede descargar lo que necesita para escribir resúmenes en este PC, {0}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.metered": {
+      "en": "Delia waits for a connection that is not metered to download what it needs to write summaries on this PC, {0}. It tries again at its next start.",
+      "ru": "Delia ждёт безлимитного подключения, чтобы скачать то, что нужно для резюме на этом компьютере, {0}. Она попробует снова при следующем запуске.",
+      "es": "Delia espera una conexión sin límite de datos para descargar lo que necesita para escribir resúmenes en este PC, {0}. Lo intentará de nuevo la próxima vez que se abra.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.removed": {
+      "en": "Removed. Delia writes no summaries on this PC until you download it again, {0}.",
+      "ru": "Удалено. Delia не пишет резюме на этом компьютере, пока вы не скачаете это снова, {0}.",
+      "es": "Eliminado. Delia no escribe resúmenes en este PC hasta que lo vuelvas a descargar, {0}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.arm": {
+      "en": "Summaries on this PC need an Intel or AMD processor.",
+      "ru": "Для резюме на этом компьютере нужен процессор Intel или AMD.",
+      "es": "Los resúmenes en este PC necesitan un procesador Intel o AMD.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.memory": {
+      "en": "Summaries on this PC need {0} of memory, and this PC has {1}.",
+      "ru": "Для резюме на этом компьютере нужно {0} памяти, а у этого компьютера {1}.",
+      "es": "Los resúmenes en este PC necesitan {0} de memoria, y este PC tiene {1}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.space": {
+      "en": "Summaries on this PC need {0} of free space, and this PC has {1}. Free some space, then click Download.",
+      "ru": "Для резюме на этом компьютере нужно {0} свободного места, а свободно {1}. Освободите место и нажмите «Скачать».",
+      "es": "Los resúmenes en este PC necesitan {0} de espacio libre, y este PC tiene {1}. Libera espacio y luego haz clic en Descargar.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.remove": {
+      "en": "Remove",
+      "ru": "Удалить",
+      "es": "Eliminar",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.download": {
+      "en": "Download",
+      "ru": "Скачать",
+      "es": "Descargar",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.preparing": {
+      "en": "Delia is getting ready to write summaries on this PC: {0} %.",
+      "ru": "Delia готовится писать резюме на этом компьютере: {0} %.",
+      "es": "Delia se está preparando para escribir resúmenes en este PC: {0} %.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.error.no-engine": {
       "en": "Choose a summary engine in Settings first.",
       "ru": "Сначала выберите сервис для резюме в настройках.",
@@ -3166,6 +3326,14 @@
       "platforms": [
         "windows",
         "mac"
+      ]
+    },
+    "summary.engine.delia": {
+      "en": "On this PC",
+      "ru": "На этом компьютере",
+      "es": "En este PC",
+      "platforms": [
+        "windows"
       ]
     },
     "summary.engine.ollama": {
@@ -5554,6 +5722,14 @@
       "es": "¿Eliminar “{0}”? Sus notas se quedan, sin colección.",
       "platforms": [
         "windows"
+      ]
+    },
+    "settings.collections-delete-ask-mac": {
+      "en": "Delete “{0}” and leave its notes in no collection?",
+      "ru": "Удалить коллекцию «{0}» и оставить её заметки без коллекции?",
+      "es": "¿Eliminar “{0}” y dejar sus notas sin colección?",
+      "platforms": [
+        "mac"
       ]
     },
     "settings.collections-template": {
