@@ -3199,6 +3199,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn settings_collections_item(a0: &str, a1: &str) -> String {
+        let en = "{0}, notes: {1}";
+        let ru = "{0}, заметок: {1}";
+        let es = "{0}, notas: {1}";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
     pub fn settings_collections_none() -> String {
         let en = "No collections yet.";
         let ru = "Коллекций пока нет.";

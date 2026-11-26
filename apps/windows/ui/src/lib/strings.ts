@@ -2702,6 +2702,12 @@ export const S = {
     const es = "Agrupa tus llamadas. Una llamada lista va a la primera colección con una regla que cumpla; puedes mover cualquier llamada tú mismo desde su página.";
     return pick(en, ru, es);
   },
+  settingsCollectionsItem(a0: string, a1: string): string {
+    const en = "{0}, notes: {1}";
+    const ru = "{0}, заметок: {1}";
+    const es = "{0}, notas: {1}";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
   settingsCollectionsNone(): string {
     const en = "No collections yet.";
     const ru = "Коллекций пока нет.";

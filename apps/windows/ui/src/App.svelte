@@ -87,8 +87,16 @@
   let adding = $state<string | null>(null);
   let addError = $state<string | null>(null);
   let addBusy = false;
+  // Each opening of the form: an answer that comes after its form was closed changes nothing.
+  let addOpened = 0;
   let addBox = $state<HTMLInputElement>();
   let addButton = $state<HTMLButtonElement>();
+  function openAdd() {
+    addOpened++;
+    adding = "";
+    addError = null;
+    void tick().then(() => addBox?.focus());
+  }
   function closeAdd() {
     adding = null;
     addError = null;
@@ -98,12 +106,17 @@
     if (addBusy || adding === null) {
       return;
     }
+    const mine = addOpened;
     addBusy = true;
     try {
       await invoke("collections_change", { change: { kind: "add", name: adding } });
-      closeAdd();
+      if (mine === addOpened && adding !== null) {
+        closeAdd();
+      }
     } catch (e) {
-      addError = String(e);
+      if (mine === addOpened && adding !== null) {
+        addError = String(e);
+      }
     } finally {
       addBusy = false;
     }
@@ -300,6 +313,8 @@
           <a
             href="#notes"
             data-collection={item.id}
+            title={item.name}
+            aria-label={S.settingsCollectionsItem(item.name, String(counted[item.id]))}
             aria-current={page === "notes" && collection === item.id ? "page" : undefined}
             onclick={() => (collection = item.id)}
           >
@@ -315,10 +330,7 @@
         type="button"
         class="add"
         bind:this={addButton}
-        onclick={() => {
-          adding = "";
-          void tick().then(() => addBox?.focus());
-        }}
+        onclick={openAdd}
       >
         <span class="icon" aria-hidden="true">&#xE710;</span>
         {S.settingsCollectionsAdd()}
@@ -436,13 +448,14 @@
     color: var(--delia-muted);
     font: 12px/16px var(--font-text);
   }
+  /* 3 px around the items, so the scrolling list never clips their focus ring. */
   .collections ul {
     display: flex;
     flex-direction: column;
     gap: 4px;
     min-height: 0;
-    margin: 0;
-    padding: 0;
+    margin: -3px;
+    padding: 3px;
     overflow-y: auto;
     list-style: none;
   }

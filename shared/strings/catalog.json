@@ -5519,6 +5519,14 @@
         "mac"
       ]
     },
+    "settings.collections-item": {
+      "en": "{0}, notes: {1}",
+      "ru": "{0}, заметок: {1}",
+      "es": "{0}, notas: {1}",
+      "platforms": [
+        "windows"
+      ]
+    },
     "settings.collections-none": {
       "en": "No collections yet.",
       "ru": "Коллекций пока нет.",
