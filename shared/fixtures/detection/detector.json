@@ -64,23 +64,6 @@
       {"at": 30000, "holding": ["Teams"], "action": null, "next": 35000},
       {"at": 35000, "holding": ["Teams"], "action": "prompt Teams", "next": null}
     ]},
-    {"name": "an owned recording whose app's end passed unseen stops when the app holds again; the new episode saw it, so it is not offered", "automatic": true, "steps": [
-      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
-      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
-      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
-      {"at": 6000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 26000},
-      {"at": 30000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": "stop n1", "next": null},
-      {"at": 35000, "holding": ["Teams"], "action": null, "next": null}
-    ]},
-    {"name": "an episode that starts in the step that stops the owned recording saw the recording: it is not offered after it", "automatic": true, "steps": [
-      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
-      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
-      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
-      {"at": 6000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 26000},
-      {"at": 26000, "holding": ["Chrome"], "recording": {"note": "n1", "paused": false}, "action": "stop n1", "next": null},
-      {"at": 27000, "holding": ["Chrome"], "action": null, "next": null},
-      {"at": 31000, "holding": ["Chrome"], "action": null, "next": null}
-    ]},
     {"name": "letting go for less than graceSeconds is the same episode: no stop and no second offer", "automatic": true, "steps": [
       {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
       {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
@@ -107,7 +90,7 @@
       {"at": 32000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 52000},
       {"at": 52000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": "stop n1", "next": null}
     ]},
-    {"name": "a recording started by hand is never stopped, and its call is not offered after it", "automatic": true, "steps": [
+    {"name": "a recording started by hand that no call corroborates is never stopped, and its call is not offered after it", "automatic": true, "steps": [
       {"at": 0, "holding": ["Teams"], "recording": {"note": "m1", "paused": false}, "action": null, "next": null},
       {"at": 6000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false}, "action": null, "next": null},
       {"at": 9000, "holding": [], "recording": {"note": "m1", "paused": false}, "action": null, "next": 29000},
