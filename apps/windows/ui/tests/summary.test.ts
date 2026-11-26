@@ -1,7 +1,16 @@
 // The summary pages' state (docs/specs/summary.md R16).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { latestRead, pickTemplate, startTemplate, templateName } from "../src/lib/summary.ts";
+import {
+  type EngineView,
+  type EnginesView,
+  autoDestination,
+  keepsFields,
+  latestRead,
+  pickTemplate,
+  startTemplate,
+  templateName,
+} from "../src/lib/summary.ts";
 import templates from "../../../../shared/fixtures/summary/templates.json" with { type: "json" };
 
 /** A load whose calls each answer, or fail, when the test says so. */
@@ -83,4 +92,51 @@ test("the picker follows the start until the user chooses, and keeps a choice un
   const mine = { template: "custom-1", chosen: true, pickedFrom: 5 };
   assert.equal(pickTemplate(mine, saved, ["custom-1"], null).template, "custom-1");
   assert.equal(pickTemplate(mine, { template: "standup", createdMs: 5 }, [], null).template, "standup");
+});
+
+/** An engine as `summary_engines` gives it, at `baseUrl`, writing by itself or not. */
+function engine(id: string, baseUrl: string, auto: boolean): EngineView {
+  return {
+    id,
+    protocol: "openai",
+    baseUrl,
+    model: "m",
+    keyNeeded: false,
+    keySaved: false,
+    endpoint: `${baseUrl}/chat/completions`,
+    auto,
+  };
+}
+
+// spec: summary R25
+test("the host calls go to without a click is the saved address's, and a typed one is named as not saved yet", () => {
+  const cloud = engine("litellm", "https://llm.example.org/v1", true);
+  assert.deepEqual(autoDestination(cloud, "https://llm.example.org/v1"), { sends: "llm.example.org", unsaved: null });
+  // A path or a model typed on the same host changes nothing of where calls go.
+  assert.deepEqual(autoDestination(cloud, " https://llm.example.org/v2 "), { sends: "llm.example.org", unsaved: null });
+  // Another host typed and not saved: calls still go to the saved one.
+  assert.deepEqual(autoDestination(cloud, "http://localhost:11434/v1"), {
+    sends: "llm.example.org",
+    unsaved: "localhost:11434",
+  });
+  assert.deepEqual(autoDestination(cloud, "not a url"), { sends: "llm.example.org", unsaved: null });
+  // An engine that does not write by itself sends nothing without a click.
+  assert.deepEqual(autoDestination(engine("litellm", "https://llm.example.org/v1", false), "http://localhost/v1"), {
+    sends: null,
+    unsaved: null,
+  });
+});
+
+// spec: summary R16 R26
+test("a read keeps the fields typed only while it shows the engine they were typed for", () => {
+  const view = (chosen: string | null): EnginesView => ({
+    chosen,
+    engines: [engine("ollama", "http://localhost:11434/v1", true), engine("litellm", "https://llm.example.org/v1", false)],
+    autoPaused: null,
+  });
+  assert.equal(keepsFields(view("ollama"), view("ollama"), true), true, "a pause heard: the same engine");
+  assert.equal(keepsFields(view("ollama"), view("ollama"), false), false, "an action's read fills them");
+  // Another engine chosen meanwhile, its own read overtaken by the pause's: its fields are filled.
+  assert.equal(keepsFields(view("ollama"), view("litellm"), true), false);
+  assert.equal(keepsFields(null, view("ollama"), true), false, "the first read fills them");
 });

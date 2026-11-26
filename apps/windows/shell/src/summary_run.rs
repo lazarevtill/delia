@@ -1,7 +1,8 @@
 // Spec: docs/specs/summary.md
-//! A note's summary and follow-ups (R14, R15): written on a click only, for a ready note, one at a time per note, by the
-//! engine the user chose, with a long transcript read in parts that a Cancel stops between requests, and saved in the
-//! note's summary file only while the note is still as it was read; and a tick of an answer's task (R18).
+//! A note's summary and follow-ups (R14, R15): written on a click, or for a ready note's summary by itself (R24), for a
+//! ready note, one at a time per note, by the engine the user chose, with a long transcript read in parts that a Cancel
+//! stops between requests, and saved in the note's summary file only while the note is still as it was read; and a
+//! tick of an answer's task (R18).
 
 use crate::credentials;
 use crate::notes::NotesState;
@@ -137,24 +138,136 @@ impl Kind {
     }
 }
 
-/// R14: the run of each note that has one, with its Cancel, and whether it is saving its answer, which a Cancel no longer
-/// stops.
+/// R14: the run of each note that has one, with its Cancel, whether it is saving its answer, which a Cancel no longer
+/// stops, and whether it is automatic (R24).
 struct Run {
     kind: String,
     cancel: Arc<AtomicBool>,
     committing: bool,
+    auto: bool,
+    /// Why the run was stopped, first reason first, also while it was saving its answer, when no Cancel is taken.
+    stopped: Option<Stop>,
+}
+
+/// Why a run was stopped: the user's Cancel or the note's move away, a change of Settings or a key (R25), a recording
+/// that started (R24), or the note saved ready again (R24).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stop {
+    User,
+    Settings,
+    Recording,
+    Ready,
 }
 
 static RUNS: LazyLock<Mutex<HashMap<String, Run>>> = LazyLock::new(Mutex::default);
 /// Note R17: `act`, the note's move away, only while no run of it goes on, with the runs held meanwhile, so none starts
-/// until the move is done; a run that starts after it finds no note (`start`). `None` when a run goes on.
+/// until the move is done; a run that starts after it finds no note (`start`). An automatic run not saving its answer
+/// yet is stopped by the move instead (R24). `None` when another run goes on.
 pub(crate) fn unless_running<T>(id: &str, act: impl FnOnce() -> T) -> Option<T> {
-    let runs = RUNS.lock().unwrap();
-    (!runs.contains_key(id)).then(act)
+    let mut runs = RUNS.lock().unwrap();
+    match runs.get_mut(id) {
+        None => Some(act()),
+        Some(run) if run.auto && !run.committing => {
+            stop(run, Stop::User);
+            Some(act())
+        }
+        Some(_) => None,
+    }
+}
+
+/// R24, R25: marks `run` stopped for `why` unless something stopped it before, and takes the Cancel at once; while
+/// the run saves its answer, which no Cancel stops, the stop waits for its title, after it (`reopen`). Whether `why`
+/// is the reason the run stopped.
+fn stop(run: &mut Run, why: Stop) -> bool {
+    let first = *run.stopped.get_or_insert(why) == why;
+    if !run.committing {
+        run.cancel.store(true, Ordering::SeqCst);
+    }
+    first
+}
+
+/// R25: the switch was turned off, the engine, its address or AI changed, or its key was saved or removed: every
+/// automatic run stops, its remaining requests and its title's too; one saving its summary keeps it, and its title is
+/// stopped.
+pub(crate) fn cancel_autos() {
+    for run in RUNS.lock().unwrap().values_mut() {
+        if run.auto {
+            stop(run, Stop::Settings);
+        }
+    }
+}
+
+/// R27: the summary of the note's automatic run is saved and its title is still to come, which a Cancel stops again,
+/// as does a stop that came while the summary was saved.
+pub(crate) fn reopen(id: &str) {
+    if let Some(run) = RUNS.lock().unwrap().get_mut(id) {
+        run.committing = false;
+        if run.stopped.is_some() {
+            run.cancel.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+/// R24: stops the note's automatic run for `why`, a recording or the note saved ready again, as Cancel does; a run the
+/// user started goes on. Whether `why` stopped it, and nothing before, as the user's Cancel.
+pub(crate) fn cancel_auto(id: &str, why: Stop) -> bool {
+    match RUNS.lock().unwrap().get_mut(id) {
+        Some(run) if run.auto => stop(run, why),
+        _ => false,
+    }
+}
+
+/// What a run needs of the app: its notes and settings, an engine's saved key (R9), and the window, which hears
+/// `summary-changed`. The app is the one host; the tests give their own.
+pub(crate) trait Host: Clone + Send + 'static {
+    fn notes_state(&self) -> &NotesState;
+    fn key(&self, preset: &str) -> std::io::Result<Option<credentials::Saved>>;
+    fn changed(&self, id: &str);
+
+    /// R26: automatic summaries were paused, or went on.
+    fn auto_changed(&self);
+
+    /// R24: whether a recording runs or is starting.
+    fn recording(&self) -> bool {
+        let notes = &self.notes_state().notes;
+        notes.starting() || notes.status().recording.is_some()
+    }
+}
+
+impl Host for AppHandle {
+    fn notes_state(&self) -> &NotesState {
+        self.state::<NotesState>().inner()
+    }
+
+    fn key(&self, preset: &str) -> std::io::Result<Option<credentials::Saved>> {
+        credentials::read(&credentials::target(preset))
+    }
+
+    fn changed(&self, id: &str) {
+        let _ = self.emit("summary-changed", id);
+    }
+
+    fn auto_changed(&self) {
+        let _ = self.emit("summary-auto-changed", ());
+    }
+}
+
+/// How a run ended: its answer saved, a failure with its code and words, nothing, as after a Cancel, or, for an
+/// automatic run whose note changed meanwhile, nothing for now, as the note runs again (R24).
+pub(crate) enum Ended {
+    Saved(String),
+    Failed(&'static str, String),
+    Cancelled,
+    Again,
 }
 
 /// R14: why a note's last run wrote nothing, until its next run starts; memory only.
 static FAILED: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
+
+/// R14: why the note's last run wrote nothing, if it did.
+pub(crate) fn failure(id: &str) -> Option<String> {
+    FAILED.lock().unwrap().get(id).cloned()
+}
 
 /// A note's summary file as the page shows it, with the run in progress and the last failure.
 #[derive(Serialize)]
@@ -183,47 +296,48 @@ pub fn notes_summary(state: State<NotesState>, id: String) -> Result<SummaryView
         summary: file.summary,
         follow_ups: file.follow_ups,
         running: RUNS.lock().unwrap().get(&id).map(|r| r.kind.clone()),
-        failure: FAILED.lock().unwrap().get(&id).cloned(),
+        failure: failure(&id),
         newer,
     })
 }
 
 /// R14: writes the note's summary with the template `template`.
 #[tauri::command(async)]
-pub fn notes_summarize(
-    app: AppHandle,
-    state: State<NotesState>,
-    id: String,
-    template: String,
-) -> Result<(), String> {
-    start(&app, &state, id, Kind::Summary(template))
+pub fn notes_summarize(app: AppHandle, id: String, template: String) -> Result<(), String> {
+    start(&app, id, Kind::Summary(template), false)
 }
 
 /// R15: writes the follow-up `kind` of the note.
 #[tauri::command(async)]
-pub fn notes_follow_up(
-    app: AppHandle,
-    state: State<NotesState>,
-    id: String,
-    kind: String,
-) -> Result<(), String> {
-    start(&app, &state, id, Kind::FollowUp(kind))
+pub fn notes_follow_up(app: AppHandle, id: String, kind: String) -> Result<(), String> {
+    start(&app, id, Kind::FollowUp(kind), false)
+}
+
+/// R24: starts a ready note's automatic summary with the template its picker would start at (collections R4), while
+/// the engine writes by itself for its host now and nothing paused it (R25, R26), the note has no summary and no run of
+/// it goes on; refused otherwise.
+pub(crate) fn start_auto<H: Host>(host: &H, id: &str) -> Result<(), String> {
+    let state = host.notes_state();
+    let chosen = state.settings.lock().unwrap().summary_template.clone();
+    let collection = crate::collections::template_of(&state.data_dir, id);
+    let template = templates::start(&state.data_dir, chosen.as_deref(), collection.as_deref());
+    start(host, id.to_string(), Kind::Summary(template), true)
 }
 
 /// R14: stops the note's run after the request it is waiting for; that answer and every later one are not saved. A run
 /// already saving its answer goes on.
 #[tauri::command(async)]
 pub fn notes_summary_cancel(id: String) {
-    if let Some(run) = RUNS.lock().unwrap().get(&id)
+    if let Some(run) = RUNS.lock().unwrap().get_mut(&id)
         && !run.committing
     {
-        run.cancel.store(true, Ordering::SeqCst);
+        stop(run, Stop::User);
     }
 }
 
 /// R14: whether the run of `id` may save its answer: not when a Cancel came first. From then on a Cancel is too late,
 /// so one that was taken always wins and one that was not never changes what is saved.
-fn may_commit(id: &str) -> bool {
+pub(crate) fn may_commit(id: &str) -> bool {
     match RUNS.lock().unwrap().get_mut(id) {
         Some(run) if !run.cancel.load(Ordering::SeqCst) => {
             run.committing = true;
@@ -241,14 +355,21 @@ fn carried(kind: &Kind, saved: Option<String>) -> Option<String> {
     }
 }
 
-/// R14, R15: checks everything a run needs, takes the note's slot and starts the run; the page hears
-/// `summary-changed` when it ends.
-fn start(app: &AppHandle, state: &NotesState, id: String, kind: Kind) -> Result<(), String> {
+/// R14, R15, R24: checks everything a run needs, takes the note's slot and starts the run; the page hears
+/// `summary-changed` when it ends. An automatic run (`auto`) also needs the engine to write by itself now, and the note
+/// to have no summary.
+fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), String> {
+    // R26: taken before the settings, so a change after it never lets an old failure pause.
+    let generation = crate::summary_auto::generation();
+    let state = host.notes_state();
     let settings = state.settings.lock().unwrap().clone();
     let Some(engine_id) = settings.summary_engine.clone() else {
         return Err(s::summary_error_no_engine());
     };
     let engine = summary::engine(&settings, &engine_id)?;
+    if auto && !crate::summary_auto::writes(&settings, &engine) {
+        return Err(s::summary_error_no_engine());
+    }
     let instructions = kind.instructions(|own| templates::instructions(&state.data_dir, own))?;
     let note = state.notes.get(&id).ok_or_else(s::notes_error_gone)?;
     if note.status != NoteStatus::Ready {
@@ -263,6 +384,9 @@ fn start(app: &AppHandle, state: &NotesState, id: String, kind: Kind) -> Result<
         Loaded::File(file) => file.summary.map(|s| s.text),
         Loaded::None => None,
     };
+    if auto && saved.is_some() {
+        return Err(s::summary_error_running());
+    }
     let summary_text = carried(&kind, saved);
     // People R1: the call's people and agenda go with the title; a file that cannot be read gives none.
     let meeting = match store.load_meeting(&id) {
@@ -281,6 +405,8 @@ fn start(app: &AppHandle, state: &NotesState, id: String, kind: Kind) -> Result<
                 kind: kind.name(),
                 cancel: Arc::clone(&cancel),
                 committing: false,
+                auto,
+                stopped: None,
             },
         );
     }
@@ -289,18 +415,29 @@ fn start(app: &AppHandle, state: &NotesState, id: String, kind: Kind) -> Result<
         RUNS.lock().unwrap().remove(&id);
         return Err(s::notes_error_gone());
     }
+    // R25: a switch turned off or an engine changed while this run was admitted came before `cancel_autos` could see
+    // it in RUNS; the settings are read again now that it can.
+    if auto && !crate::summary_auto::still_writes(host, &engine) {
+        RUNS.lock().unwrap().remove(&id);
+        return Err(s::summary_error_no_engine());
+    }
+    // R24: so is a recording that started meanwhile, which found no run to stop: the note waits again instead.
+    if auto && host.recording() {
+        RUNS.lock().unwrap().remove(&id);
+        crate::summary_auto::wait_again(&id);
+        return Err(s::summary_error_running());
+    }
     FAILED.lock().unwrap().remove(&id);
-    let worker = app.clone();
+    let worker = host.clone();
     let started = std::thread::Builder::new()
         .name("delia-summary".into())
         .spawn({
             let id = id.clone();
             move || {
                 let began = Instant::now();
-                let key = credentials::read(&credentials::target(engine.preset_id()))
-                    .map_err(|e| ("keyRead", s::summary_error_key(&e.to_string())));
-                let outcome = key.and_then(|key| {
-                    run(
+                let key = worker.key(engine.preset_id());
+                let outcome = match &key {
+                    Ok(key) => run(
                         &engine,
                         key.as_ref(),
                         &note,
@@ -308,17 +445,36 @@ fn start(app: &AppHandle, state: &NotesState, id: String, kind: Kind) -> Result<
                         summary_text.as_deref(),
                         &instructions,
                         &cancel,
-                    )
-                });
+                    ),
+                    Err(e) => Err(("keyRead", s::summary_error_key(&e.to_string()))),
+                };
                 let asked = Asked { note, meeting };
-                finish(&worker, &id, &kind, &engine, &asked, outcome, began);
+                let ended = finish(&worker, &id, &kind, &engine, &asked, outcome, began, auto);
+                // R27: the note's slot is held through its title, so a click meanwhile is refused as running.
+                if auto {
+                    let key = key.ok().flatten();
+                    crate::summary_auto::ended(
+                        &worker,
+                        &id,
+                        &engine,
+                        key.as_ref(),
+                        ended,
+                        &cancel,
+                        generation,
+                    );
+                }
+                RUNS.lock().unwrap().remove(&id);
+                worker.changed(&id);
+                if auto {
+                    crate::summary_auto::done(&worker, &id);
+                }
             }
         });
     if started.is_err() {
         RUNS.lock().unwrap().remove(&id);
         return Err(s::error_unexpected("the summary could not start"));
     }
-    let _ = app.emit("summary-changed", &id);
+    host.changed(&id);
     Ok(())
 }
 
@@ -387,19 +543,21 @@ fn plan_words(error: PlanError) -> (&'static str, String) {
 }
 
 /// R14, R15: saves the answer, but only while the note is still ready with the transcript and notes it was read with;
-/// otherwise, and on a failure, the note keeps what it had and the page learns why. The note's slot is freed last.
-fn finish(
-    app: &AppHandle,
+/// otherwise, and on a failure, the note keeps what it had and the page learns why. The caller frees the note's slot.
+#[allow(clippy::too_many_arguments)]
+fn finish<H: Host>(
+    host: &H,
     id: &str,
     kind: &Kind,
     engine: &Engine,
     asked: &Asked,
     outcome: Result<String, (&'static str, String)>,
     began: Instant,
-) {
-    let state = app.state::<NotesState>();
-    let failure = match outcome {
-        Ok(_) if !may_commit(id) => None,
+    auto: bool,
+) -> Ended {
+    let state = host.notes_state();
+    let ended = match outcome {
+        Ok(_) if !may_commit(id) => Ended::Cancelled,
         Ok(text) => {
             // The people and agenda it was asked with must still be the note's: checked under the lock their writes
             // take, then the note's under its own, so neither changes between the check and the save.
@@ -410,27 +568,31 @@ fn finish(
                     unchanged(&asked.note, Some(now))
                         && meeting_unchanged(state.notes.store(), id, &asked.meeting)
                 },
-                || save(&state, id, kind, engine, text),
+                || save(state, id, kind, engine, text.clone(), auto),
             );
             match saved {
-                Some(result) => result.err(),
-                None => Some(s::summary_error_changed()),
+                Some(Ok(true)) => Ended::Saved(text),
+                Some(Ok(false)) => Ended::Cancelled,
+                Some(Err(words)) => Ended::Failed("saveFailed", words),
+                // R24: an automatic run's note changed meanwhile: it runs again as it is now, with no error shown.
+                None if auto && crate::summary_auto::again(id) => Ended::Again,
+                None => Ended::Failed("changed", s::summary_error_changed()),
             }
         }
-        Err(("cancelled", _)) => None,
+        Err(("cancelled", _)) => Ended::Cancelled,
         Err((code, words)) => {
             log("a summary run failed", &[("code", &code)]);
-            Some(words)
+            Ended::Failed(code, words)
         }
     };
-    match &failure {
-        Some(words) => {
+    match &ended {
+        Ended::Failed(_, words) => {
             FAILED.lock().unwrap().insert(id.to_string(), words.clone());
         }
-        None => log("a summary run ended", &[("duration", &began.elapsed())]),
+        _ => log("a summary run ended", &[("duration", &began.elapsed())]),
     }
-    RUNS.lock().unwrap().remove(id);
-    let _ = app.emit("summary-changed", id);
+    host.changed(id);
+    ended
 }
 
 /// R14: whether the note is still what the run read: ready, with the same title, My notes and transcript, its speakers'
@@ -460,14 +622,16 @@ fn meeting_unchanged(store: &NoteStore, id: &str, before: &MeetingFile) -> bool 
     now.attendees == before.attendees && now.agenda == before.agenda
 }
 
-/// R10, R15: the summary replaces the note's summary, a follow-up its earlier answer of that kind; the rest stays.
+/// R10, R15: the summary replaces the note's summary, a follow-up its earlier answer of that kind; the rest stays. An
+/// automatic summary (`auto`) saves nothing over a summary there now; whether it was saved.
 fn save(
     state: &NotesState,
     id: &str,
     kind: &Kind,
     engine: &Engine,
     text: String,
-) -> Result<(), String> {
+    auto: bool,
+) -> Result<bool, String> {
     let _file = FILE.lock().unwrap();
     let store = state.notes.store();
     let mut file = match store
@@ -478,6 +642,10 @@ fn save(
         Loaded::None => SummaryFile::default(),
         Loaded::Newer => return Err(s::summary_error_newer()),
     };
+    // R24: an automatic summary never replaces one, as one the user wrote while it waited.
+    if auto && file.summary.is_some() {
+        return Ok(false);
+    }
     let created_ms = delia_store::now_ms();
     match kind {
         Kind::Summary(template) => {
@@ -503,6 +671,7 @@ fn save(
     }
     store
         .save_summary(id, &file)
+        .map(|()| true)
         .map_err(|e| s::notes_error_save_failed(&e.to_string()))
 }
 
@@ -780,6 +949,8 @@ mod tests {
                     kind: "summary".into(),
                     cancel: Arc::clone(&cancel),
                     committing: false,
+                    auto: false,
+                    stopped: None,
                 },
             );
             cancel
@@ -799,18 +970,46 @@ mod tests {
         RUNS.lock().unwrap().remove("test-commit-first");
     }
 
-    // spec: note R17
+    // spec: note R17, summary R24
     #[test]
-    fn a_note_moves_away_only_while_no_run_of_it_goes_on() {
-        RUNS.lock().unwrap().insert(
-            "test-trash-running".into(),
-            Run {
-                kind: "summary".into(),
-                cancel: Default::default(),
-                committing: false,
-            },
-        );
+    fn a_note_moves_away_only_while_no_run_of_it_goes_on_but_its_own_automatic_run() {
+        let run = |auto: bool, committing: bool| Run {
+            kind: "summary".into(),
+            cancel: Default::default(),
+            committing,
+            auto,
+            stopped: None,
+        };
+        RUNS.lock()
+            .unwrap()
+            .insert("test-trash-running".into(), run(false, false));
         assert_eq!(super::unless_running("test-trash-running", || 1), None);
+        // R24: the move stops an automatic run instead, unless it is saving its answer already.
+        RUNS.lock()
+            .unwrap()
+            .insert("test-trash-running".into(), run(true, false));
+        assert_eq!(super::unless_running("test-trash-running", || 1), Some(1));
+        let cancelled = RUNS.lock().unwrap()["test-trash-running"]
+            .cancel
+            .load(std::sync::atomic::Ordering::SeqCst);
+        assert!(cancelled, "the automatic run was stopped");
+        RUNS.lock()
+            .unwrap()
+            .insert("test-trash-running".into(), run(true, true));
+        assert_eq!(super::unless_running("test-trash-running", || 1), None);
+        // A Ready stops an automatic run (R24), never a run the user started.
+        RUNS.lock()
+            .unwrap()
+            .insert("test-trash-running".into(), run(false, false));
+        assert!(!super::cancel_auto(
+            "test-trash-running",
+            super::Stop::Ready
+        ));
+        assert!(
+            !RUNS.lock().unwrap()["test-trash-running"]
+                .cancel
+                .load(std::sync::atomic::Ordering::SeqCst)
+        );
         RUNS.lock().unwrap().remove("test-trash-running");
         // While the move runs, the runs are held, so no run is admitted until it is done.
         assert_eq!(
@@ -862,6 +1061,139 @@ mod tests {
         assert_eq!(Kind::Summary("standup".into()).name(), "summary");
         assert_eq!(Kind::FollowUp("actions".into()).name(), "actions");
         assert!(CONFIG.part_share > 0.0 && CONFIG.part_share < 1.0);
+    }
+
+    // spec: summary R25 R27
+    #[test]
+    fn a_settings_or_key_change_while_the_summary_is_saved_stops_the_title_after_it() {
+        use std::sync::Arc;
+        use std::sync::atomic::Ordering;
+        // `cancel_autos` stops every automatic run there is: the tests that run them wait their turn.
+        let _serial = crate::summary_auto::testing::serial();
+        let id = "test-pending-cancel";
+        let cancel = Arc::new(AtomicBool::new(false));
+        RUNS.lock().unwrap().insert(
+            id.into(),
+            Run {
+                kind: "summary".into(),
+                cancel: Arc::clone(&cancel),
+                committing: true,
+                auto: true,
+                stopped: None,
+            },
+        );
+        // A key saved, an address saved or the switch turned off while the summary is being saved: too late for it.
+        super::cancel_autos();
+        assert!(!cancel.load(Ordering::SeqCst), "the summary is still saved");
+        // Its title, after it, is stopped.
+        super::reopen(id);
+        assert!(cancel.load(Ordering::SeqCst), "the title is not asked for");
+        // A user's own Cancel while it saves is too late for the title as well, as R14 says of the run.
+        let quiet = Arc::new(AtomicBool::new(false));
+        RUNS.lock().unwrap().insert(
+            id.into(),
+            Run {
+                kind: "summary".into(),
+                cancel: Arc::clone(&quiet),
+                committing: true,
+                auto: true,
+                stopped: None,
+            },
+        );
+        super::notes_summary_cancel(id.into());
+        super::reopen(id);
+        assert!(!quiet.load(Ordering::SeqCst));
+        RUNS.lock().unwrap().remove(id);
+    }
+
+    // spec: summary R24 R27
+    #[test]
+    fn a_click_while_the_title_is_asked_for_is_refused_as_running_and_the_title_lands() {
+        use crate::summary_auto::testing::{app, fake, idle, ready, serial, title};
+        let _serial = serial();
+        let engine = fake("Release planning");
+        *engine.hold.lock().unwrap() = Some("title");
+        let (host, ids, root) = app(
+            "click-in-title",
+            &engine.url,
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        ready(&host, &ids[0]);
+        engine.next(); // the summary
+        engine.next(); // the title request, which waits
+        assert_eq!(
+            super::start(
+                &host,
+                ids[0].clone(),
+                Kind::FollowUp("actions".into()),
+                false
+            ),
+            Err(crate::strings::s::summary_error_running()),
+            "the note's run goes on until its title is written"
+        );
+        engine.release.send(()).unwrap();
+        idle();
+        assert_eq!(title(&host, &ids[0]), "Release planning");
+        assert!(
+            !RUNS.lock().unwrap().contains_key(&ids[0]),
+            "the slot is free"
+        );
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24
+    #[test]
+    fn an_automatic_summary_never_replaces_one_saved_meanwhile() {
+        use super::Host;
+        use crate::summary_auto::testing::{app, serial};
+        use delia_store::summary_file::{Loaded, Summary, SummaryFile};
+        let _serial = serial();
+        let (host, ids, root) = app(
+            "saved-meanwhile",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        let state = host.notes_state();
+        let engine = engine(&state.settings.lock().unwrap(), "custom").unwrap();
+        let general = Kind::Summary("general".into());
+        // A summary the user wrote while the automatic run waited for its answer.
+        let mine = SummaryFile {
+            summary: Some(Summary {
+                text: "Mine.".into(),
+                template: "standup".into(),
+                preset: "custom".into(),
+                model: "local".into(),
+                created_ms: 1,
+            }),
+            ..SummaryFile::default()
+        };
+        state.notes.store().save_summary(&ids[0], &mine).unwrap();
+        assert_eq!(
+            super::save(state, &ids[0], &general, &engine, "Automatic.".into(), true),
+            Ok(false)
+        );
+        let text =
+            |state: &crate::notes::NotesState| match state.notes.store().load_summary(&ids[0]) {
+                Ok(Loaded::File(file)) => file.summary.map(|s| s.text),
+                _ => None,
+            };
+        assert_eq!(text(state).as_deref(), Some("Mine."));
+        // A click's run replaces it, as R14 says.
+        assert_eq!(
+            super::save(
+                state,
+                &ids[0],
+                &general,
+                &engine,
+                "Rewritten.".into(),
+                false
+            ),
+            Ok(true)
+        );
+        assert_eq!(text(state).as_deref(), Some("Rewritten."));
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // spec: summary R18

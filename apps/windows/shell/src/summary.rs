@@ -6,15 +6,16 @@
 use crate::credentials;
 use crate::notes::NotesState;
 use crate::strings::s;
+use crate::summary_run::Host;
 use delia_core::log::log;
 use delia_net::summary::{
     AnthropicConfig, Failure, Protocol, SendError, SendLimits, UrlError, WireRequest, answer,
-    anthropic_request, base_url, edited_base, host, openai_request, send,
+    anthropic_request, auto_on, base_url, edited_base, host, openai_request, send,
 };
-use delia_store::settings::{EngineChoice, Settings, save_settings};
+use delia_store::settings::{AutoChoice, EngineChoice, Settings, save_settings};
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 /// The part of `shared/config/summary.json` the app reads here.
 #[derive(Deserialize)]
@@ -115,6 +116,11 @@ impl Engine {
         &self.model
     }
 
+    /// R25: the base URL the user has for it, as `settings.json` holds it.
+    pub(crate) fn base(&self) -> &str {
+        &self.base
+    }
+
     /// R3: the longest user's text the engine takes.
     pub(crate) fn max_request_chars(&self) -> usize {
         self.preset.max_request_chars
@@ -131,7 +137,8 @@ pub(crate) fn engine(settings: &Settings, id: &str) -> Result<Engine, String> {
     })
 }
 
-/// One engine as the page shows it. `endpoint` is where its requests go, when its base URL is taken (R7).
+/// One engine as the page shows it. `endpoint` is where its requests go, when its base URL is taken (R7); `auto`
+/// whether it writes a ready note's summary by itself, for its host now (R25).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineView {
@@ -142,12 +149,16 @@ pub struct EngineView {
     key_needed: bool,
     key_saved: bool,
     endpoint: Option<String>,
+    auto: bool,
 }
 
+/// The engines, the one chosen, and why automatic summaries are paused, if they are (R26).
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EnginesView {
     chosen: Option<String>,
     engines: Vec<EngineView>,
+    auto_paused: Option<String>,
 }
 
 /// R12: every engine, with the one chosen; whether a key is saved, never the key.
@@ -163,7 +174,12 @@ pub fn summary_engines(state: State<NotesState>) -> Result<EnginesView, String> 
             let key_saved = credentials::read(&credentials::target(&p.id))
                 .map_err(|e| s::summary_error_key(&e.to_string()))?
                 .is_some_and(|saved| Some(saved.host) == host(&engine.base));
+            let chosen = settings
+                .summary_auto
+                .get(&p.id)
+                .map(|c| (c.host.as_str(), c.on));
             Ok(EngineView {
+                auto: auto_on(&engine.base, chosen),
                 id: &p.id,
                 protocol: &p.protocol,
                 endpoint: base_url(&engine.base)
@@ -179,28 +195,116 @@ pub fn summary_engines(state: State<NotesState>) -> Result<EnginesView, String> 
     Ok(EnginesView {
         chosen: settings.summary_engine,
         engines,
+        auto_paused: crate::summary_auto::paused(),
     })
 }
 
 /// R12: the engine summaries go to, or none; saved before it is taken.
 #[tauri::command(async)]
-pub fn summary_engine_choose(
-    state: State<NotesState>,
-    engine: Option<String>,
-) -> Result<(), String> {
+pub fn summary_engine_choose(app: AppHandle, engine: Option<String>) -> Result<(), String> {
+    choose_engine(&app, engine)
+}
+
+pub(crate) fn choose_engine<H: Host>(app: &H, engine: Option<String>) -> Result<(), String> {
+    let state = app.notes_state();
     let engine = engine
         .map(|id| preset(&id).map(|p| p.id.clone()))
         .transpose()?;
     let mut settings = state.settings.lock().unwrap();
     let mut changed = settings.clone();
-    changed.summary_engine = engine;
+    changed.summary_engine = engine.clone();
+    if let Some(id) = &engine {
+        changed = consented(changed, id);
+    }
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;
+    // R25: an automatic run of the engine it had stops.
+    crate::summary_run::cancel_autos();
+    crate::summary_auto::resume(app);
     Ok(())
 }
 
+/// R25: whether the engine `id` writes a ready note's summary by itself, saved for the host of its address now, with
+/// the address and AI the page shows when it gives them; an address R7 refuses is refused.
+#[tauri::command(async)]
+pub fn summary_auto_set(
+    app: AppHandle,
+    id: String,
+    on: bool,
+    base_url: Option<String>,
+    model: Option<String>,
+) -> Result<(), String> {
+    let shown = base_url.zip(model);
+    set_auto(
+        &app,
+        &id,
+        on,
+        shown
+            .as_ref()
+            .map(|(base, model)| (base.as_str(), model.as_str())),
+    )
+}
+
+/// R25: the switch of the engine `id`, and the address and AI `shown` typed with it, in one save, so an address typed
+/// as the switch is turned off never turns it on for a moment; a changed address or AI is an engine change, as
+/// `summary_engine_edit` makes it, that stops a run going on and ends a pause (R26).
+pub(crate) fn set_auto<H: Host>(
+    app: &H,
+    id: &str,
+    on: bool,
+    shown: Option<(&str, &str)>,
+) -> Result<(), String> {
+    let state = app.notes_state();
+    let mut settings = state.settings.lock().unwrap();
+    let before = engine(&settings, id)?;
+    let (mut changed, drop_key) = match shown {
+        Some((base, model)) => edited(&settings, id, base, model)?,
+        None => (settings.clone(), false),
+    };
+    let now = engine(&changed, id)?;
+    base_url(&now.base).map_err(url_words)?;
+    changed.summary_auto.insert(
+        now.preset.id.clone(),
+        AutoChoice {
+            host: host(&now.base).unwrap_or_default(),
+            on,
+        },
+    );
+    if drop_key {
+        credentials::delete(&credentials::target(id))
+            .map_err(|e| s::summary_error_key(&e.to_string()))?;
+    }
+    save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
+    *settings = changed;
+    drop(settings);
+    let moved = before.base != now.base || before.model != now.model;
+    // R25: turned off, or another address or AI, the automatic run going on stops too.
+    if !on || moved {
+        crate::summary_run::cancel_autos();
+    }
+    if moved {
+        crate::summary_auto::resume(app);
+    }
+    Ok(())
+}
+
+/// R25: choosing the engine `id`, or saving its address, is the user's consent to its writing by itself: on for the
+/// host of its address then, unless the user turned it off, which stays off; nothing for an address R7 refuses.
+pub(crate) fn consented(mut settings: Settings, id: &str) -> Settings {
+    if settings.summary_auto.get(id).is_some_and(|c| !c.on) {
+        return settings;
+    }
+    if let Some(host) = engine(&settings, id).ok().and_then(|e| host(&e.base)) {
+        settings
+            .summary_auto
+            .insert(id.to_string(), AutoChoice { host, on: true });
+    }
+    settings
+}
+
 /// R12: the settings with an engine's new base URL and model, and whether its key must go first: a key belongs to the
-/// host it was saved for, so a new host drops it. A base URL R7 refuses is refused here; an empty one is kept empty.
+/// host it was saved for, so a new host drops it, and automatic summaries turned on for it too (R25). A base URL R7
+/// refuses is refused here; an empty one is kept empty.
 pub(crate) fn edited(
     settings: &Settings,
     id: &str,
@@ -217,31 +321,55 @@ pub(crate) fn edited(
             model: model.trim().to_string(),
         },
     );
+    // R25: a choice turned on holds for its host only; one turned off stays at any address.
+    if drop_key
+        && changed
+            .summary_auto
+            .get(&before.preset.id)
+            .is_some_and(|c| c.on)
+    {
+        changed.summary_auto.remove(&before.preset.id);
+    }
     Ok((changed, drop_key))
 }
 
 /// R12: saves an engine's base URL and model; a new host removes its key first, so the key never goes to it.
 #[tauri::command(async)]
 pub fn summary_engine_edit(
-    state: State<NotesState>,
+    app: AppHandle,
     id: String,
     base_url: String,
     model: String,
 ) -> Result<(), String> {
+    edit_engine(&app, &id, &base_url, &model)
+}
+
+pub(crate) fn edit_engine<H: Host>(
+    app: &H,
+    id: &str,
+    base: &str,
+    model: &str,
+) -> Result<(), String> {
+    let state = app.notes_state();
     let mut settings = state.settings.lock().unwrap();
-    let (changed, drop_key) = edited(&settings, &id, &base_url, &model)?;
+    let (changed, drop_key) = edited(&settings, id, base, model)?;
+    let changed = consented(changed, id);
     if drop_key {
-        credentials::delete(&credentials::target(&id))
+        credentials::delete(&credentials::target(id))
             .map_err(|e| s::summary_error_key(&e.to_string()))?;
     }
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;
+    // R25: an automatic run with the address and AI it had stops.
+    crate::summary_run::cancel_autos();
+    crate::summary_auto::resume(app);
     Ok(())
 }
 
 /// R9, R12: saves the engine's key, trimmed, for the host of its base URL now; an empty one removes it.
 #[tauri::command(async)]
 pub fn summary_key_set(
+    app: AppHandle,
     state: State<NotesState>,
     preset: String,
     key: String,
@@ -249,14 +377,21 @@ pub fn summary_key_set(
     let engine = engine(&state.settings.lock().unwrap(), &preset)?;
     let host = host(&engine.base).unwrap_or_default();
     credentials::save(&credentials::target(&engine.preset.id), &key, &host)
-        .map_err(|e| s::summary_error_key(&e.to_string()))
+        .map_err(|e| s::summary_error_key(&e.to_string()))?;
+    // R25: a run going on with the key it read stops; the next one reads the new key.
+    crate::summary_run::cancel_autos();
+    crate::summary_auto::resume(&app);
+    Ok(())
 }
 
 /// R9: removes the engine's key.
 #[tauri::command(async)]
-pub fn summary_key_clear(preset: String) -> Result<(), String> {
+pub fn summary_key_clear(app: AppHandle, preset: String) -> Result<(), String> {
     let target = credentials::target(&self::preset(&preset)?.id);
-    credentials::delete(&target).map_err(|e| s::summary_error_key(&e.to_string()))
+    credentials::delete(&target).map_err(|e| s::summary_error_key(&e.to_string()))?;
+    crate::summary_run::cancel_autos();
+    crate::summary_auto::resume(&app);
+    Ok(())
 }
 
 /// R4, R5, R8, R12: `system` and `user` sent to the engine with its saved key, and its answer, or the code and the words
@@ -267,6 +402,17 @@ pub(crate) fn ask(
     saved: Option<&credentials::Saved>,
     system: &str,
     user: &str,
+) -> Result<String, (&'static str, String)> {
+    ask_within(engine, saved, system, user, CONFIG.request_seconds)
+}
+
+/// `ask`, bounded by `request_seconds` instead of `requestSeconds` (the title request, R27).
+pub(crate) fn ask_within(
+    engine: &Engine,
+    saved: Option<&credentials::Saved>,
+    system: &str,
+    user: &str,
+    request_seconds: u64,
 ) -> Result<String, (&'static str, String)> {
     let base = base_url(&engine.base).map_err(|e| (e.code(), url_words(e)))?;
     if saved.is_some_and(|s| Some(&s.host) != host(&base).as_ref()) {
@@ -301,7 +447,7 @@ pub(crate) fn ask(
         }
     };
     let limits = SendLimits {
-        request_seconds: CONFIG.request_seconds,
+        request_seconds,
         max_answer_bytes: CONFIG.max_answer_bytes,
     };
     let (status, body) = send(&request, &limits).map_err(|e| (e.code(), send_words(e)))?;
@@ -322,7 +468,11 @@ pub(crate) fn ask(
 
 /// R13: sends the engine the config's fixed check, no call content, and gives back its answer.
 #[tauri::command]
-pub async fn summary_check(state: State<'_, NotesState>, id: String) -> Result<String, String> {
+pub async fn summary_check(
+    app: AppHandle,
+    state: State<'_, NotesState>,
+    id: String,
+) -> Result<String, String> {
     let engine = engine(&state.settings.lock().unwrap(), &id)?;
     tauri::async_runtime::spawn_blocking(move || {
         let key = credentials::read(&credentials::target(&engine.preset.id))
@@ -335,6 +485,8 @@ pub async fn summary_check(state: State<'_, NotesState>, id: String) -> Result<S
         )
         .inspect_err(|(code, _)| log("the summary engine check failed", &[("code", code)]))
         .map_err(|(_, words)| words)
+        // R26: a check that passes lets automatic summaries go on.
+        .inspect(|_| crate::summary_auto::resume(&app))
     })
     .await
     .map_err(|e| s::error_unexpected(&e.to_string()))?
@@ -383,7 +535,7 @@ fn failure_words(failure: &Failure) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, ask, edited, engine, preset};
+    use super::{CONFIG, ask, consented, edited, engine, preset};
     use crate::credentials::Saved;
     use delia_store::settings::{EngineChoice, Settings};
     use std::io::{BufRead, BufReader, Read, Write};
@@ -433,7 +585,135 @@ mod tests {
         );
     }
 
-    // spec: summary R12
+    // spec: summary R25
+    #[test]
+    fn choosing_an_engine_or_saving_its_address_turns_it_on_for_its_host_unless_turned_off() {
+        use delia_store::settings::AutoChoice;
+        let chosen =
+            |s: &Settings, id: &str| s.summary_auto.get(id).map(|c| (c.host.clone(), c.on));
+        // Claude chosen: on for its host, which Settings names under it.
+        let on = consented(Settings::default(), "anthropic");
+        assert_eq!(
+            chosen(&on, "anthropic"),
+            Some(("api.anthropic.com".into(), true))
+        );
+        // Turned off by the user, it stays off.
+        let mut off = Settings::default();
+        off.summary_auto.insert(
+            "anthropic".into(),
+            AutoChoice {
+                host: "api.anthropic.com".into(),
+                on: false,
+            },
+        );
+        assert_eq!(consented(off.clone(), "anthropic"), off);
+        // An address saved for another host: on for that host.
+        let (moved, _) =
+            edited(&on, "anthropic", "https://llm.example.org/anthropic", "m").unwrap();
+        assert_eq!(
+            chosen(&consented(moved, "anthropic"), "anthropic"),
+            Some(("llm.example.org".into(), true))
+        );
+        // No address, or one R7 refuses, turns nothing on.
+        let (empty, _) = edited(&Settings::default(), "custom", "", "m").unwrap();
+        assert_eq!(chosen(&consented(empty, "custom"), "custom"), None);
+        // Through the command: saved with the choice.
+        let _serial = crate::summary_auto::testing::serial();
+        let (host, _, root) =
+            crate::summary_auto::testing::app("consent", "http://127.0.0.1:9", &[]);
+        super::choose_engine(&host, Some("anthropic".into())).unwrap();
+        let state = crate::summary_run::Host::notes_state(&host);
+        let settings = state.settings.lock().unwrap().clone();
+        assert_eq!(
+            chosen(&settings, "anthropic"),
+            Some(("api.anthropic.com".into(), true))
+        );
+        assert_eq!(
+            delia_store::settings::load_settings(&state.data_dir),
+            settings,
+            "saved"
+        );
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R25
+    #[test]
+    fn the_switch_saves_an_address_typed_with_it_in_one_save_and_off_stays_off() {
+        use crate::summary_run::Host;
+        use delia_store::settings::{AutoChoice, load_settings};
+        let _serial = crate::summary_auto::testing::serial();
+        let (host, _, root) =
+            crate::summary_auto::testing::app("switch-and-address", "http://127.0.0.1:9", &[]);
+        let state = host.notes_state();
+        let custom = |state: &crate::notes::NotesState| {
+            let settings = state.settings.lock().unwrap().clone();
+            let engine = engine(&settings, "custom").unwrap();
+            (
+                engine.base().to_string(),
+                engine.model().to_string(),
+                settings.summary_auto.get("custom").cloned(),
+            )
+        };
+        // Turned off while another address is typed: the address and the switch off land in one save, and no
+        // choice of that address turns it on.
+        super::set_auto(
+            &host,
+            "custom",
+            false,
+            Some(("http://127.0.0.1:11434/v1/", "other")),
+        )
+        .unwrap();
+        let off = AutoChoice {
+            host: "127.0.0.1".into(),
+            on: false,
+        };
+        assert_eq!(
+            custom(state),
+            (
+                "http://127.0.0.1:11434/v1".into(),
+                "other".into(),
+                Some(off)
+            )
+        );
+        assert_eq!(
+            load_settings(&state.data_dir),
+            state.settings.lock().unwrap().clone(),
+            "saved"
+        );
+        // Turned on with an address typed: on for that address.
+        super::set_auto(
+            &host,
+            "custom",
+            true,
+            Some(("http://127.0.0.1:8080/v1", "m")),
+        )
+        .unwrap();
+        let on = AutoChoice {
+            host: "127.0.0.1".into(),
+            on: true,
+        };
+        assert_eq!(
+            custom(state),
+            ("http://127.0.0.1:8080/v1".into(), "m".into(), Some(on))
+        );
+        // An address R7 refuses changes nothing.
+        let before = state.settings.lock().unwrap().clone();
+        assert!(
+            super::set_auto(
+                &host,
+                "custom",
+                false,
+                Some(("http://api.example.org/v1", "m"))
+            )
+            .is_err()
+        );
+        assert_eq!(*state.settings.lock().unwrap(), before);
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R12 R25
     #[test]
     fn a_new_host_drops_the_engines_key_and_a_refused_url_changes_nothing() {
         let settings = Settings::default();
@@ -445,6 +725,40 @@ mod tests {
         )
         .unwrap();
         assert!(drop_key, "another host");
+        // R25: the choice turned on for the old host goes with its key; one turned off stays at any address.
+        let mut off = Settings::default();
+        off.summary_auto.insert(
+            "ollama".into(),
+            delia_store::settings::AutoChoice {
+                host: "localhost".into(),
+                on: false,
+            },
+        );
+        let (still, drop) = edited(&off, "ollama", "http://127.0.0.1:11434/v1", "m").unwrap();
+        assert!(drop, "another host");
+        assert_eq!(still.summary_auto, off.summary_auto);
+        let ollama = engine(&still, "ollama").unwrap();
+        let chosen = still
+            .summary_auto
+            .get("ollama")
+            .map(|c| (c.host.as_str(), c.on));
+        assert!(
+            !delia_net::summary::auto_on(ollama.base(), chosen),
+            "still off"
+        );
+        let mut on = Settings::default();
+        on.summary_auto.insert(
+            "anthropic".into(),
+            delia_store::settings::AutoChoice {
+                host: "api.anthropic.com".into(),
+                on: true,
+            },
+        );
+        let (moved, _) =
+            edited(&on, "anthropic", "https://llm.example.org/anthropic", "m").unwrap();
+        assert!(moved.summary_auto.is_empty());
+        let (kept, _) = edited(&on, "anthropic", "https://api.anthropic.com/", "m").unwrap();
+        assert_eq!(kept.summary_auto, on.summary_auto, "the same host keeps it");
         let (_, same) = edited(
             &settings,
             "anthropic",
