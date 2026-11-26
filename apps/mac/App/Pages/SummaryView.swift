@@ -160,8 +160,8 @@ struct SummaryView: View {
         return LazyVStack(alignment: .leading, spacing: 0) {
             if let summary = file.summary {
                 answer(summary, slot: .summary, key: "summary", title: nil)
-                // R15: each follow-up takes the summary with it.
-                HStack {
+                // R15: each follow-up takes the summary with it. The buttons wrap to a second line in a narrow column.
+                Wrap(spacing: 8) {
                     ForEach(kinds, id: \.self) { kind in
                         Button(followUpAction(kind)) {
                             if runtime.summaries.followUp(id, kind) == nil, let run = runtime.summaries.tokens[id] {

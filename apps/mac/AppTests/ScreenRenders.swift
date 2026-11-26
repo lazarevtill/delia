@@ -383,6 +383,10 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     try await shoot(window(rest), "11j2-note-speakers-offered", to: folder)
     runner.followUp(id, "speakers"); try await written(4)
     try await shoot(window(rest), "11j3-note-speakers", to: folder)
+    // The follow-ups' row at the note column's narrowest, 440 points as the player's bar needs: its buttons wrap, none cut.
+    let speakersNote = try await rest.recording.store.load(id)
+    try await shoot(SummaryView(runtime: rest, note: speakersNote, roomy: true, picked: rest.ui.pickedTemplate(id)).frame(width: 440).padding(20),
+                    "11j4-note-follow-ups-narrow", to: folder, settings: true)
     try await nameAnna("Anna")
     writer.hold()
     runner.write(id, template: "general")
