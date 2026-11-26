@@ -20,7 +20,7 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 
 # entry fields and their JSON types
 PORTED_FIELDS = {"path": str, "from": str, "license": str}
-LIBRARY_FIELDS = {"name": str, "version": str, "license": str, "url": str}
+LIBRARY_FIELDS = {"name": str, "version": str, "license": str, "url": str, "shipped": str}
 MODEL_FIELDS = {"name": str, "url": str, "sha256": str, "size": int, "license": str, "origin": str, "allowedRedirectHosts": list}
 WHAT = {str: "a string", int: "an integer", list: "a list of strings"}
 
@@ -85,7 +85,7 @@ def _library(l):
         "",
         f"- URL: {l['url']}",
         f"- License: {l['license']}",
-        f"- Linked statically into Delia's binaries",
+        f"- {l['shipped']}",
     ])
 
 

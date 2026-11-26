@@ -22,7 +22,7 @@ MODEL = {
     "allowedRedirectHosts": ["cdn.example.org", "files.example.org"],
 }
 PORTED = {"path": "apps/windows/crates/core/src/detect.rs", "from": "src/detect.rs", "license": "MIT"}
-LIBRARY = {"name": "sherpa-onnx", "version": "2.0.1", "license": "Apache-2.0", "url": "https://github.com/k2-fsa/sherpa-onnx"}
+LIBRARY = {"name": "sherpa-onnx", "version": "2.0.1", "license": "Apache-2.0", "url": "https://github.com/k2-fsa/sherpa-onnx", "shipped": "Linked statically into Delia's binaries"}
 
 
 class NoticeTree(unittest.TestCase):
@@ -95,6 +95,7 @@ class Notice(NoticeTree):
             ("{}", "[]", "[]"),
             (json.dumps([bad]), "[]", "[]"),
             ("[]", json.dumps([dict(LIBRARY, version=2)]), "[]"),
+            ("[]", json.dumps([{k: v for k, v in LIBRARY.items() if k != "shipped"}]), "[]"),
             ("[]", "[]", json.dumps([dict(MODEL, size="big")])),
             ("[]", "[]", json.dumps([dict(MODEL, allowedRedirectHosts="a")])),
             ("[]", "[]", json.dumps([dict(MODEL, extra=1)])),

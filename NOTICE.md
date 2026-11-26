@@ -52,6 +52,24 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 - License: Apache-2.0
 - Linked statically into Delia's binaries
 
+### llama.cpp 1.0.0 (build b12359)
+
+- URL: https://github.com/ggml-org/llama.cpp
+- License: MIT
+- Shipped as files of their own in the Windows installer's `llama` folder: `llama-server.exe` and its libraries
+
+### LLVM OpenMP runtime 20.1
+
+- URL: https://github.com/llvm/llvm-project/tree/main/openmp
+- License: Apache-2.0 WITH LLVM-exception
+- Shipped as `libomp.dll` in the Windows installer's `llama` folder, as the llama.cpp release brings it
+
+### Microsoft Visual C++ runtime 14.52.37029.0
+
+- URL: https://learn.microsoft.com/visualstudio/releases/2026/redistribution
+- License: Microsoft Visual Studio distributable code
+- Shipped as `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` in the Windows installer's `llama` folder, for llama.cpp's files, as Microsoft's Visual C++ Redistributable (x64) brings them
+
 ## Models
 
 ### parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx
@@ -106,6 +124,15 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 - Size: 28281164 bytes
 - License: Apache-2.0
 - Original model: CAM++ speech_campplus_sv_zh_en_16k-common_advanced by the 3D-Speaker project of Alibaba, https://www.modelscope.cn/models/iic/speech_campplus_sv_zh_en_16k-common_advanced, converted to ONNX for sherpa-onnx
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### gemma-4-e4b-it/gemma-4-E4B_q4_0-it.gguf
+
+- URL: https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/4b4a2c1d584be7264f87aac328a1bc739ce81b6c/gemma-4-E4B_q4_0-it.gguf
+- SHA-256: 676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee
+- Size: 5154941280 bytes
+- License: Apache-2.0
+- Original model: Gemma 4 E4B instruction-tuned by Google, quantization-aware trained to q4_0 and published as GGUF by Google, https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf
 - Allowed redirect hosts: huggingface.co, *.hf.co
 
 ## Models (Mac)
