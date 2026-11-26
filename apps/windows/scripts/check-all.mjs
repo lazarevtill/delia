@@ -59,6 +59,11 @@ if (!process.env.SHERPA_ONNX_ARCHIVE_DIR) {
   console.error("SHERPA_ONNX_ARCHIVE_DIR is not set: fetch and check the archive as docs/operations/build.md says.");
   process.exit(1);
 }
+// The shell's build script makes its llama folder from it, on a fresh checkout and in CI (docs/operations/build.md).
+if (!process.env.LLAMA_SERVER_ARCHIVE_DIR) {
+  console.error("LLAMA_SERVER_ARCHIVE_DIR is not set: fetch the llama.cpp archive as docs/operations/build.md says.");
+  process.exit(1);
+}
 
 const done = [];
 for (const [name, command, cwd, guard] of steps) {

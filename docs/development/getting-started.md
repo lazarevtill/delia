@@ -10,7 +10,7 @@ Use the host that matches the app. Building from another OS is not a substitute 
 
 | Host | Prepare | Run |
 | --- | --- | --- |
-| Windows 11 | Install the C++ build tools and the pinned Node and Rust versions. Set `SHERPA_ONNX_ARCHIVE_DIR` to the folder containing the verified static archive. See [Windows build prerequisites](../operations/build.md#windows). | From the Windows app folder: `node scripts/check-all.mjs`. |
+| Windows 11 | Install the C++ build tools and the pinned Node and Rust versions. Set `SHERPA_ONNX_ARCHIVE_DIR` to the folder containing the verified static archive, and `LLAMA_SERVER_ARCHIVE_DIR` to the folder containing the llama.cpp zip. See [Windows build prerequisites](../operations/build.md#windows). | From the Windows app folder: `node scripts/check-all.mjs`. |
 | Apple Silicon Mac | Use the supported macOS, Xcode, Python and XcodeGen. The aggregate script prepares the generated diarizer framework and project. See [Mac build prerequisites](../operations/build.md#mac). | From the repository root: `apps/mac/scripts/check-all.sh`. |
 | Other hosts | Use a supported Python version for the repository tooling. | From the root: `python -m unittest discover -s tools/tests`, then `python tools/delia.py check`. These do not build either desktop app. |
 

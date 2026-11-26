@@ -2,7 +2,7 @@
 
 Build and package the Windows or Mac app on its supported host. Start in `apps/windows/`.
 
-Pick the host first. Windows needs its pinned Node and Rust toolchains and the checked sherpa-onnx archive; Mac needs Apple Silicon, the supported macOS and Xcode setup, and its diarizer build before the app build. A debug launch and a signed or bundled release exercise different paths.
+Pick the host first. Windows needs its pinned Node and Rust toolchains, the checked sherpa-onnx archive and the llama.cpp archive; Mac needs Apple Silicon, the supported macOS and Xcode setup, and its diarizer build before the app build. A debug launch and a signed or bundled release exercise different paths.
 
 CI runs the Linux checks on every pull request and the Windows checks by hand; the Mac checks run only on the owner's Mac: [CI](ci.md).
 
@@ -27,7 +27,7 @@ From `apps/windows`, every check of the repository and the app, in CI's order, s
 node scripts/check-all.mjs
 ```
 
-It first requires `SHERPA_ONNX_ARCHIVE_DIR` to be set. It does not recheck the archive hash itself. It runs the shared check, then the tool tests, then:
+It first requires `SHERPA_ONNX_ARCHIVE_DIR` and `LLAMA_SERVER_ARCHIVE_DIR` to be set. It does not recheck the sherpa-onnx archive's hash itself; the shell's build script checks the llama.cpp archive's ([The llama.cpp archive](#the-llamacpp-archive)). It runs the shared check, then the tool tests, then:
 
 ```
 npm ci
@@ -50,7 +50,7 @@ Every executable of the shell crate, its tests' too, carries the app manifest `a
 From `apps/windows`, `npm run tauri build` builds the release `target\release\delia.exe` and its installer, `target\release\bundle\nsis\Delia_<version>_x64-setup.exe`, with the version of `apps/windows/Cargo.toml`. The bundle settings in `shell/tauri.conf.json` make one NSIS installer (`bundle.targets`), in English and Russian, chosen by Windows' display language. The Tauri CLI fetches NSIS 3.13 and `nsis_tauri_utils` 0.5.3 into `%LOCALAPPDATA%\tauri\NSIS` the first time, checking each download's SHA-1, and reuses them after ([Dependencies](../architecture/dependencies.md)). Every other build and check passes `--no-bundle`.
 
 - **Install:** for the current user, with no administrator rights, into `%LOCALAPPDATA%\Delia\`, with a Start menu shortcut, which carries the identifier as its AppUserModelID, under which Windows shows Delia's notifications ([Windows](../platforms/windows.md#the-ready-notification)), and an entry in Settings, Apps, Installed apps. Installing again over it, also a newer version, replaces the program and keeps everything else, after asking to close a running Delia, and a running `delia-mcp.exe` the same way (`shell/installer-hooks.nsh`), which the AI app that started it starts again. WebView2 is part of Windows 11; the installer fetches Microsoft's bootstrapper only when it is missing.
-- **What it holds:** `delia.exe`, with the front end, sherpa-onnx, onnxruntime and the C runtime inside ([The sherpa-onnx archive](#the-sherpa-onnx-archive)), and `delia-mcp.exe` beside it, the local MCP server, a second binary of `shell` (`src/bin`), which Tauri builds and installs with the main one (`default-run`) ([Local MCP server](../specs/mcp.md)). The speech models are not in it: guided setup downloads them on the first run ([Guided setup](../specs/setup.md)).
+- **What it holds:** `delia.exe`, with the front end, sherpa-onnx, onnxruntime and the C runtime inside ([The sherpa-onnx archive](#the-sherpa-onnx-archive)); `delia-mcp.exe` beside it, the local MCP server, a second binary of `shell` (`src/bin`), which Tauri builds and installs with the main one (`default-run`) ([Local MCP server](../specs/mcp.md)); and the `llama` folder, llama.cpp's `llama-server.exe` with its libraries and the VC++ runtime they import, 26 files and 90,339,232 bytes, which nothing starts yet ([The llama.cpp archive](#the-llamacpp-archive)). The speech models are not in it: guided setup downloads them on the first run ([Guided setup](../specs/setup.md)).
 - **Uninstall:** closes a running `delia-mcp.exe` as it closes Delia, then removes the program, its shortcut and its entry. Delia's data folder, `%LOCALAPPDATA%\cloud.lazarev.delia\` with the notes, the recordings and the models, stays, unless "Delete the application data" is checked, which deletes it for good. Launch at login's `Run` value goes: Tauri's uninstaller removes only a value named after the product, so Delia's hook `shell/installer-hooks.nsh` (`bundle.windows.nsis.installerHooks`) removes the one named after the identifier, unless the uninstaller runs for an update. When the value was there and the data folder stays, the hook leaves `launch-at-login.removed` in it, so a Delia installed again, also by an upgrade whose installer uninstalls first, as its page suggests, registers again at its next launch ([Guided setup](../specs/setup.md) R18).
 - **Not signed:** no certificate signs the installer or `delia.exe`, so SmartScreen warns about an unknown publisher the first time it runs ("More info", then "Run anyway"), and a PC whose policy allows only signed programs refuses it. No workflow builds or publishes it.
 
@@ -70,6 +70,29 @@ if ((Get-FileHash "$dir\$name").Hash -ne "23E7B986B197EDA0BBC47FF3D7D5C87AFD6EF2
 A hash mismatch stops this setup before the variable is set. Open a new terminal so it sees the variable. The build copies the archive to `target\sherpa-onnx-prebuilt\` and unpacks it there, and reads the variable again only when that folder is gone. A new sherpa-onnx version needs a new archive and a new sha256, together with the crate pin.
 
 The archive is built against the static C runtime (`/MT`), and a Rust binary links the dynamic one by default; one binary with both makes the linker warn `LNK4098: defaultlib 'LIBCMT' conflicts`. `apps/windows/.cargo/config.toml` therefore gives every binary of the workspace the same C runtime tauri-build gives `delia.exe`: the C startup and the VC runtime static, the Universal CRT dynamic. One setting covers the shell, every crate's tests and any later crate that links `delia-speech`.
+
+### The llama.cpp archive
+
+The shell ships llama.cpp's server, from the release zip `shared/config/llama-server.json` names under `archive`, as the Tauri resource folder `llama` (`bundle.resources` in `shell/tauri.conf.json`), not as a sidecar, so the program and its DLLs stay in one folder. The shell's build script, `apps/windows/shell/build.rs` with `build/llama_server.rs`, makes `apps/windows/shell/llama/`, which git ignores, when it is missing:
+
+- **The zip:** from the folder `LLAMA_SERVER_ARCHIVE_DIR` names; a zip of another size or sha256 than `archive`'s fails the build. Without the variable the build fails and downloads nothing.
+- **Its files:** Windows' own `tar.exe` takes out exactly the files `files` lists, each with its size and sha256: `llama-server.exe`, a 9.7 KB stub that loads `llama-server-impl.dll`, then `llama-common.dll`, `llama.dll`, `mtmd.dll`, `ggml.dll`, `ggml-base.dll`, `ggml-vulkan.dll`, the thirteen `ggml-cpu-*.dll` and `libomp.dll`. The zip's other programs and `ggml-rpc.dll` never ship.
+- **The VC++ runtime:** `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll`, which those files import, from the Build Tools: `vswhere.exe` names the newest Visual Studio with the C++ tools, and its default redist version's `VC\Redist\MSVC\<version>\x64\Microsoft.VC*.CRT` folder holds them. `vcRuntime` pins each one's size and sha256, so Build Tools with another redist version fail the build until the pins change ([Dependencies](../architecture/dependencies.md)).
+
+It makes the folder as `llama.partial\` and renames it once every file matches, so a stopped build leaves no folder that looks done. A later build reads neither the zip nor the Build Tools: it checks the folder holds exactly the pinned files, each of its size and sha256, and fails on an extra, missing or changed file until the folder is removed. After a pin change, remove `apps/windows/shell/llama/` and build again. Tauri's build step copies the folder beside the binary, into `target\<profile>\llama\`, and the installer puts it in `llama\` of the install folder.
+
+Fetch the zip once into a folder outside the repository and set the variable for your user, from the repository root in PowerShell:
+
+```
+$a = (Get-Content -Raw shared\config\llama-server.json | ConvertFrom-Json).archive
+$dir = "$HOME\llama-server"
+New-Item -ItemType Directory -Force $dir
+Invoke-WebRequest $a.url -OutFile "$dir\$($a.name)"
+if ((Get-FileHash "$dir\$($a.name)").Hash -ne $a.sha256) { throw "Archive checksum mismatch" }
+[Environment]::SetEnvironmentVariable("LLAMA_SERVER_ARCHIVE_DIR", $dir, "User")
+```
+
+Open a new terminal so it sees the variable. A new llama.cpp release needs a new `archive` and new `files` pins in the config, and its files' imports checked again ([Dependencies](../architecture/dependencies.md)).
 
 ## Mac
 
@@ -139,4 +162,4 @@ The two measurement benches are executable products of `apps/mac/Packages/DeliaK
 
 ## Source reference
 
-How to build and test each app on its own host. Code: `apps/windows/`, `apps/mac/`, `apps/mac/scripts/build-sherpa-diarizer.py`, `tools/delia.py`.
+How to build and test each app on its own host. Code: `apps/windows/`, `apps/windows/shell/build.rs`, `apps/windows/shell/build/llama_server.rs`, `shared/config/llama-server.json`, `apps/mac/`, `apps/mac/scripts/build-sherpa-diarizer.py`, `tools/delia.py`.

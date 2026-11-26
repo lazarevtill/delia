@@ -39,8 +39,8 @@
    - **Limits:** `maxRequestChars` 60,000 (a call of about an hour in one request), an answer of at most 4,096 tokens, and its own request limit (1,800 s), since a processor-only PC takes minutes.
    - **Default:** when the download completes and no engine was ever chosen, `delia` is saved as the engine, once.
    - **Automatic runs:** S2's automatic summary treats it as on this computer.
-4. **The bundle:**
-   - **Fetch:** the build fetches the zip and checks its sha256 itself.
+4. **The bundle** (done; [Build](../docs/operations/build.md#the-llamacpp-archive)):
+   - **Fetch:** the build takes the zip from the folder `LLAMA_SERVER_ARCHIVE_DIR` names and checks its sha256 itself.
    - **What ships:** an allowlist with each file's sha256 in config (the build fails on a missing or extra file): `llama-server.exe` (a stub), `llama-server-impl.dll`, `llama-common.dll`, `llama.dll`, `mtmd.dll`, `ggml.dll`, `ggml-base.dll`, `libomp.dll`, `ggml-vulkan.dll` and the `ggml-cpu-*.dll` set. Never `llama-connect.exe`, `ggml-rpc*` or the tools.
    - **The VC++ runtime:** `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll` ship app-local, as the program imports them and Delia never needed them.
    - **Where:** Tauri resources in a folder of their own, not a sidecar.

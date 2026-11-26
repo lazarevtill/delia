@@ -12,6 +12,14 @@ name = "delia_lib"
 
 [build-dependencies]
 tauri-build = { version = "=2.7.4", features = [] }
+# build/llama_server.rs: the config and the sha256 of the llama.cpp archive and each file it ships.
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+sha2 = "=0.11.1"
+
+# tests/llama_server.rs compiles build/llama_server.rs.
+[dev-dependencies]
+sha2 = "=0.11.1"
 
 [dependencies]
 delia-audio = { path = "../crates/delia-audio" }

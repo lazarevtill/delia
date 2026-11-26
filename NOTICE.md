@@ -52,6 +52,24 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 - License: Apache-2.0
 - Linked statically into Delia's binaries
 
+### llama.cpp 1.0.0 (build b12359)
+
+- URL: https://github.com/ggml-org/llama.cpp
+- License: MIT
+- Shipped as files of their own in the Windows installer's `llama` folder: `llama-server.exe` and its libraries
+
+### LLVM OpenMP runtime 20.1
+
+- URL: https://github.com/llvm/llvm-project/tree/main/openmp
+- License: Apache-2.0 WITH LLVM-exception
+- Shipped as `libomp.dll` in the Windows installer's `llama` folder, as the llama.cpp release brings it
+
+### Microsoft Visual C++ runtime 14.44.35211.0
+
+- URL: https://learn.microsoft.com/visualstudio/releases/2022/redistribution
+- License: Microsoft Visual Studio distributable code
+- Shipped as `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` in the Windows installer's `llama` folder, for llama.cpp's files
+
 ## Models
 
 ### parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx

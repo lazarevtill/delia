@@ -53,4 +53,13 @@ jobs:
           curl -fsSL -o "$name" "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_ONNX_VERSION}/$name"
           echo "${SHERPA_ONNX_ARCHIVE_SHA256}  $name" | sha256sum -c -
           echo "SHERPA_ONNX_ARCHIVE_DIR=$RUNNER_TEMP/sherpa" >> "$GITHUB_ENV"
+      # The zip llama.cpp's server ships from; the shell's build script checks it and each file it takes again.
+      - name: Fetch the llama.cpp archive and check its sha256
+        run: |
+          set -euo pipefail
+          read -r name url sha256 < <(node -p "const a = require('../../shared/config/llama-server.json').archive; [a.name, a.url, a.sha256].join(' ')")
+          mkdir -p "$RUNNER_TEMP/llama"
+          curl -fsSL -o "$RUNNER_TEMP/llama/$name" "$url"
+          echo "$sha256  $RUNNER_TEMP/llama/$name" | sha256sum -c -
+          echo "LLAMA_SERVER_ARCHIVE_DIR=$RUNNER_TEMP/llama" >> "$GITHUB_ENV"
       - run: node scripts/check-all.mjs
