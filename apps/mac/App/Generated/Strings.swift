@@ -491,6 +491,41 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func notesWarningBothInterruptedMac() -> String {
+        let en = "Microphone and computer sound: the sound was interrupted, so a little may be missing."
+        let ru = "Микрофон и звук компьютера: звук прерывался, часть могла пропасть."
+        let es = "Micrófono y sonido de la computadora: el sonido se interrumpió, así que puede faltar un poco."
+        return pick(en, ru, es)
+    }
+
+    static func notesWarningBothDisconnectedMac() -> String {
+        let en = "Microphone and computer sound: both changed or were unplugged, so there may be a short gap."
+        let ru = "Микрофон и звук компьютера: оба подключения сменились или пропали, в записи может быть короткий пропуск."
+        let es = "Micrófono y sonido de la computadora: los dos cambiaron o se desconectaron, así que puede haber un breve corte."
+        return pick(en, ru, es)
+    }
+
+    static func notesWarningBothUnavailableMac() -> String {
+        let en = "Delia couldn't open the microphone or the computer's sound, so nothing was recorded."
+        let ru = "Delia не удалось открыть ни микрофон, ни звук компьютера, поэтому ничего не записано."
+        let es = "Delia no pudo abrir ni el micrófono ni el sonido de la computadora, así que no se grabó nada."
+        return pick(en, ru, es)
+    }
+
+    static func notesWarningBothOverrunMac() -> String {
+        let en = "Microphone and computer sound: the Mac was too busy, so a little sound was lost."
+        let ru = "Микрофон и звук компьютера: Mac был слишком занят, поэтому немного звука потерялось."
+        let es = "Micrófono y sonido de la computadora: la Mac estaba demasiado ocupada, así que se perdió un poco de sonido."
+        return pick(en, ru, es)
+    }
+
+    static func notesWarningBothWriteFailedMac() -> String {
+        let en = "Microphone and computer sound: Delia couldn't save some of the sound; check that the Mac has free space."
+        let ru = "Микрофон и звук компьютера: Delia не удалось сохранить часть звука; проверьте, есть ли на Mac свободное место."
+        let es = "Micrófono y sonido de la computadora: Delia no pudo guardar parte del sonido; revisa que la Mac tenga espacio libre."
+        return pick(en, ru, es)
+    }
+
     static func exportTranscript() -> String {
         let en = "Transcript"
         let ru = "Расшифровка"
