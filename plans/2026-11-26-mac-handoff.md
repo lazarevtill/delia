@@ -21,7 +21,7 @@
   2. a failing test first for a bug fix; a behaviour change and its docs in the same commit;
   3. `apps/mac/scripts/check-all.sh` passes (there is no macOS CI; Windows runs `node scripts/check-all.mjs` from `apps/windows`), with `python3 tools/delia.py check` and `python3 -m unittest discover -s tools/tests` for shared files;
   4. `codex review --base origin/main` locally, and its findings fixed or answered;
-  5. push, open the pull request, and comment `@codex review` on it;
+  5. with the owner's go-ahead for this session, push, open the pull request, and comment `@codex review` on it;
   6. wait for that review and fix what it finds;
   7. `gh pr merge --merge --delete-branch`.
 - **Commits:** small, a plain imperative subject, no trailers and no co-author lines. Never `--no-verify`, never a force-push; bring `main` in with a merge.
@@ -31,7 +31,7 @@
 ## 2. The owner's standing preferences
 
 - **As automatic as possible, with no decision asked of the user.** Delia does the useful thing by itself where the anti-goals of `AGENTS.md` allow it, and does not ask the user to choose first. An explicit choice of the user always wins over anything automatic: Pause, Stop, Cancel, a switch turned off, a title typed, a speaker named.
-- **The same holds for the sessions:** build, test, review and merge without asking the owner to decide what a rule already decides. Ask only where the anti-goals, a secret, the owner's devices or money are involved.
+- **The same holds for the sessions:** build, test and review without asking the owner to decide what a rule already decides. Commits, pushes and merges need the owner's go-ahead in that session (the owner gives it when starting the session); this page grants none. Ask only where the anti-goals, a secret, the owner's devices or money are involved.
 - **No other company's app is named** in the repository or in the UI, for comparison or as a source of an idea: not in code, comments, strings, docs, plans, commit subjects or branch names. The exceptions are functional: the meeting apps and AI apps Delia detects or connects to, which `shared/config/` lists, and the engines and services the user chooses. Some plan file names predate this rule and may be renamed; link a plan through [plans/README.md](README.md).
 - **Ideas are reimplemented from behaviour, never from code.** Nothing is copied from another product; a library is used only as `docs/architecture/dependencies.md` lists it.
 - **Mac choices are for the Mac alone:** the Mac does a thing the native way and replays a shared fixture only where its rule is the same rule; where it differs, the spec gets its `Mac:` line.
