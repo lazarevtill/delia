@@ -2429,6 +2429,54 @@
         "windows"
       ]
     },
+    "note.find": {
+      "en": "Find in transcript",
+      "ru": "Найти в расшифровке",
+      "es": "Buscar en la transcripción",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.find.count": {
+      "en": "{0} of {1}",
+      "ru": "{0} из {1}",
+      "es": "{0} de {1}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.find.none": {
+      "en": "No results",
+      "ru": "Нет совпадений",
+      "es": "Sin resultados",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.find.previous": {
+      "en": "Previous match",
+      "ru": "Предыдущее совпадение",
+      "es": "Coincidencia anterior",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.find.next": {
+      "en": "Next match",
+      "ru": "Следующее совпадение",
+      "es": "Siguiente coincidencia",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.find.close": {
+      "en": "Close find",
+      "ru": "Закрыть поиск",
+      "es": "Cerrar búsqueda",
+      "platforms": [
+        "windows"
+      ]
+    },
     "note.rename": {
       "en": "Rename",
       "ru": "Переименовать",

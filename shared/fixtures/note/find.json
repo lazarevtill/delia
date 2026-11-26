@@ -1,0 +1,18 @@
+{
+  "rules": ["R25"],
+  "cases": [
+    {"name": "any case and accent", "text": "José dijo JOSE y jose", "query": "jose", "marked": "[José] dijo [JOSE] y [jose]"},
+    {"name": "an accent typed finds the plain letter", "text": "Cafe con café", "query": "café", "marked": "[Cafe] con [café]"},
+    {"name": "ё read as е, as search R1 reads it", "text": "Ещё раз, еще раз", "query": "еще", "marked": "[Ещё] раз, [еще] раз"},
+    {"name": "ñ read as n", "text": "En España", "query": "espana", "marked": "En [España]"},
+    {"name": "a combining accent stays with its letter", "text": "José y jose", "query": "josé", "marked": "[José] y [jose]"},
+    {"name": "a capital I with a dot lowers to i", "text": "İstanbul", "query": "istanbul", "marked": "[İstanbul]"},
+    {"name": "a phrase across a space", "text": "Ставим релиз на пятницу.", "query": "релиз на", "marked": "Ставим [релиз на] пятницу."},
+    {"name": "the query without its leading and trailing white space", "text": "the plan", "query": "  plan ", "marked": "the [plan]"},
+    {"name": "white space alone finds nothing", "text": "a b", "query": "   ", "marked": "a b"},
+    {"name": "matches never overlap", "text": "aaaaa", "query": "aa", "marked": "[aa][aa]a"},
+    {"name": "nothing found", "text": "hello", "query": "bye", "marked": "hello"},
+    {"name": "characters outside the BMP stay whole", "text": "🎉 Ok 🎉 ok", "query": "ok", "marked": "🎉 [Ok] 🎉 [ok]"},
+    {"name": "a match ending inside a syllable takes the whole syllable", "text": "각 가", "query": "가", "marked": "[각] [가]"}
+  ]
+}

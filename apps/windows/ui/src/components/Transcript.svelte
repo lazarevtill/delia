@@ -1,14 +1,17 @@
 <script lang="ts">
   // The transcript of the note shown (recording R34, R35, note R19, R20): its lines with their stars, speaker names and
-  // suggestions, times and words, its Highlights (marks R2, R3) and Save clip (playback R4). The note page makes one
-  // per note, so nothing typed here outlives its note.
+  // suggestions, times and words, its Highlights (marks R2, R3), Save clip (playback R4) and the find bar (note R25).
+  // The note page makes one per note, so nothing typed here outlives its note.
   import { invoke } from "@tauri-apps/api/core";
+  import { tick } from "svelte";
   import type { NoteFile } from "../lib/note-file.ts";
   import { clock, jumpToLive, liveLines, speakerName } from "../lib/notes.ts";
   import { withoutFillers } from "../lib/fillers.ts";
   import { clipRange, heardIn, player } from "../lib/player.ts";
   import { markOf, type MarksView } from "../lib/marks.ts";
   import { saveEdit } from "../lib/edits.ts";
+  import { currentIndex, matches, ranges, step, type Match } from "../lib/find.ts";
+  import { WINDOW } from "../lib/shortcuts.ts";
   import { S } from "../lib/strings.ts";
   import Highlights from "./Highlights.svelte";
   import SpeakerName from "./SpeakerName.svelte";
@@ -80,6 +83,103 @@
     }
   }
 
+  // Note R25: the find bar, its text, kept while the note is shown, and the match the user is on.
+  let finding = $state(false);
+  let query = $state("");
+  let current = $state<Match | null>(null);
+  let bar = $state<HTMLElement | null>(null);
+  let field = $state<HTMLInputElement | null>(null);
+  let list = $state<HTMLElement | null>(null);
+  // Where the focus was before the bar opened, for Esc to put it back.
+  let before: Element | null = null;
+  /** R25: the matches in the words as the lines show them, found again as lines arrive or change. */
+  const found = $derived(
+    finding
+      ? matches(
+          detail.lines.map((l) => ({ ...l, text: hideFillers ? withoutFillers(l.text) : l.text })),
+          query,
+        )
+      : [],
+  );
+  const at = $derived(currentIndex(found, current));
+  const byLine = $derived(ranges(found, at));
+  const counter = $derived(
+    query.trim() === ""
+      ? ""
+      : found.length === 0
+        ? S.noteFindNone()
+        : S.noteFindCount(String(at + 1), String(found.length)),
+  );
+
+  /** R25: opens the find bar, or selects its text again, with the focus in its field. The focus it came from is read
+   * here, before the note page selects Transcript, which may move it. */
+  export async function find() {
+    if (!finding) {
+      before = document.activeElement;
+      finding = true;
+    }
+    await tick();
+    field?.focus();
+    field?.select();
+    show();
+  }
+
+  /** R25: the current match brought to the middle of the page when the bar or the page's edge hides it; the focus
+   * stays where it is. */
+  function show() {
+    void tick().then(() => {
+      const mark = list?.querySelector("mark.current");
+      const page = mark?.closest("main")?.getBoundingClientRect();
+      if (!mark || !page || !bar) {
+        return;
+      }
+      const shown = mark.getBoundingClientRect();
+      if (shown.top < bar.getBoundingClientRect().bottom || shown.bottom > page.bottom) {
+        mark.scrollIntoView({ block: "center" });
+      }
+    });
+  }
+
+  function typed(event: Event & { currentTarget: HTMLInputElement }) {
+    query = event.currentTarget.value;
+    // A changed text goes to its first match, which then stays current as lines arrive.
+    current = found[0] ?? null;
+    show();
+  }
+
+  function go(by: 1 | -1) {
+    if (found.length > 0) {
+      current = found[step(at, found.length, by)];
+      show();
+    }
+  }
+
+  /** R25: Esc closes the bar and takes its marks off; the focus goes back where it was when that still shows, else to
+   * Transcript's tab, and the page stays where the find left it. */
+  function close() {
+    const tab = document.getElementById(bar?.closest('[role="tabpanel"]')?.getAttribute("aria-labelledby") ?? "");
+    const back =
+      before instanceof HTMLElement && before !== document.body && before.isConnected && before.checkVisibility()
+        ? before
+        : tab;
+    finding = false;
+    current = null;
+    back?.focus({ preventScroll: true });
+  }
+
+  function keys(event: KeyboardEvent) {
+    if (event.isComposing) {
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+    } else if (event.key === "Enter" && event.currentTarget === field) {
+      event.preventDefault();
+      go(event.shiftKey ? -1 : 1);
+    }
+  }
+
   // Playback R4: the lines the user selected in the transcript, saved as a clip where the Save As dialog says.
   function saveClip(id: string) {
     const selection = window.getSelection();
@@ -102,16 +202,63 @@
   }
 </script>
 
+{#if finding}
+  <!-- Note R25: at the top of the transcript, kept in view while the page scrolls. -->
+  <div class="find" role="search" bind:this={bar}>
+    <input
+      bind:this={field}
+      type="text"
+      value={query}
+      oninput={typed}
+      onkeydown={keys}
+      aria-label={S.noteFind()}
+      placeholder={S.noteFind()}
+      aria-keyshortcuts={WINDOW.find.aria}
+    />
+    <span class="count" role="status">{counter}</span>
+    <button
+      type="button"
+      class="icon"
+      aria-label={S.noteFindPrevious()}
+      title={S.noteFindPrevious()}
+      aria-keyshortcuts="Shift+Enter"
+      aria-disabled={found.length === 0}
+      onclick={() => go(-1)}
+      onkeydown={keys}><span aria-hidden="true">{"\uE70E"}</span></button
+    >
+    <button
+      type="button"
+      class="icon"
+      aria-label={S.noteFindNext()}
+      title={S.noteFindNext()}
+      aria-keyshortcuts="Enter"
+      aria-disabled={found.length === 0}
+      onclick={() => go(1)}
+      onkeydown={keys}><span aria-hidden="true">{"\uE70D"}</span></button
+    >
+    <button
+      type="button"
+      class="icon"
+      aria-label={S.noteFindClose()}
+      title={S.noteFindClose()}
+      aria-keyshortcuts="Escape"
+      onclick={close}
+      onkeydown={keys}><span aria-hidden="true">{"\uE711"}</span></button
+    >
+  </div>
+{/if}
 {#if detail.lines.length === 0 && detail.status === "ready"}
   <p class="empty">{S.notesNoSpeech()}</p>
 {:else}
   <!-- R34, R35: a new list when the note stops recording, so the final transcript is never announced; note R19,
-       R20: and for each note, so a name or words still being typed end in the note they were typed in. -->
+       R20: and for each note, so a name or words still being typed end in the note they were typed in. While the find
+       bar is open the live lines are not read out, so neither are its marks (note R25). -->
   {#key `${detail.id} ${liveLines(detail)}`}
     <ul
+      bind:this={list}
       class="lines"
-      aria-live={liveLines(detail)}
-      aria-relevant={liveLines(detail) === undefined ? undefined : "additions"}
+      aria-live={finding ? undefined : liveLines(detail)}
+      aria-relevant={finding || liveLines(detail) === undefined ? undefined : "additions"}
     >
       {#each detail.lines as line (line.id)}
         {@const text = hideFillers ? withoutFillers(line.text) : line.text}
@@ -158,7 +305,7 @@
             {:else}
               <span class="time">{clock(line.startMs)}</span>
             {/if}
-            <LineWords note={detail.id} {line} shown={text} {editable} />
+            <LineWords note={detail.id} {line} shown={text} {editable} found={byLine.get(line.id)} />
           </li>
         {/if}
       {/each}
@@ -200,6 +347,46 @@
 <style>
   .empty {
     color: var(--delia-muted);
+  }
+  /* Note R25: a bar in a flyout's look, held at the top of the page while the transcript scrolls under it. */
+  .find {
+    position: sticky;
+    top: 8px;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 480px;
+    margin: 12px 0 0;
+    padding: 4px;
+    border: 1px solid var(--stroke-card);
+    border-radius: var(--radius-overlay);
+    background: var(--delia-surface);
+    box-shadow: 0 8px 16px rgb(0 0 0 / 0.14);
+  }
+  .find input {
+    flex: 1;
+    min-width: 0;
+  }
+  .find .count {
+    padding: 0 4px;
+    color: var(--delia-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  /* Windows' own ChevronUp, ChevronDown and Cancel icons, on subtle buttons. */
+  .find button.icon {
+    min-width: 32px;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    font: 14px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  }
+  .find button.icon:hover {
+    background: var(--fill-subtle-hover);
+  }
+  .find button.icon:active {
+    background: var(--fill-subtle-pressed);
   }
   /* The lines' own width decides how a line lays out, so a narrow note column reads as well as a wide one. */
   .lines {

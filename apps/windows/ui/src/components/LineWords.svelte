@@ -2,10 +2,11 @@
   // A transcript line's words (docs/specs/note.md R20), as the transcript shows them. In a ready note, Edit text, a
   // pencil at the line's end, opens a field in their place on the words as saved, filler words and all: Enter or a click
   // away saves them, Esc puts them back, and blank words keep the old ones. Only the line's text changes. A save that
-  // fails says why on the page.
+  // fails says why on the page. The find bar's matches in them are marked (R25).
   import { invoke } from "@tauri-apps/api/core";
   import { onDestroy, tick } from "svelte";
   import { lineTextToSave, openEdit, saveEdit, startsFrom } from "../lib/edits.ts";
+  import { pieces, type Range } from "../lib/find.ts";
   import { S } from "../lib/strings.ts";
 
   let {
@@ -13,12 +14,15 @@
     line,
     shown,
     editable,
+    found = [],
   }: {
     note: string;
     line: { id: string; startMs: number; text: string };
     /** The words as the transcript shows them, without filler words while that switch is on. */
     shown: string;
     editable: boolean;
+    /** R25: the find bar's matches in `shown`. */
+    found?: readonly Range[];
   } = $props();
 
   let typed = $state<string | null>(null);
@@ -81,7 +85,11 @@
 </script>
 
 {#if typed === null}
-  <span class="words">{shown}</span>
+  <span class="words"
+    >{#each pieces(shown, found) as piece}{#if piece.mark === null}{piece.text}{:else}<mark
+          class:current={piece.mark === "current"}>{piece.text}</mark
+        >{/if}{/each}</span
+  >
   {#if editable}
     <button
       bind:this={pencil}
@@ -105,6 +113,26 @@
 {/if}
 
 <style>
+  /* R25: a match is tinted peach, the current one coral, as the selection is; the text keeps its colour. */
+  mark {
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--delia-peach) 45%, transparent);
+    color: inherit;
+  }
+  mark.current {
+    background: var(--delia-coral);
+    color: var(--text-on-accent);
+  }
+  @media (forced-colors: active) {
+    mark {
+      background: Mark;
+      color: MarkText;
+    }
+    mark.current {
+      background: Highlight;
+      color: HighlightText;
+    }
+  }
   textarea.words {
     flex: 1;
     min-height: 0;
