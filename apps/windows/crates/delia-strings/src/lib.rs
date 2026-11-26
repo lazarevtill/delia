@@ -730,6 +730,13 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn notes_stopped_call_ended(a0: &str) -> String {
+        let en = "Stopped by itself: the call ended at {0}.";
+        let ru = "Запись остановилась сама: звонок закончился в {0}.";
+        let es = "La grabación se detuvo sola: la llamada terminó a las {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn notes_warning_both_interrupted() -> String {
         let en = "Microphone and computer sound: the audio was interrupted; some may be missing.";
         let ru = "Микрофон и звук компьютера: звук прерывался, часть могла пропасть.";

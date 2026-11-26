@@ -315,16 +315,36 @@ fn refused(error: &windows::core::Error, generation: u64) {
 /// R5: the owned recording ends with its meeting, as Stop does, cut back to `at`, only while it is that note's and not
 /// paused, and only while runner `generation` is the running one, checked as it stops (R6).
 fn stop(app: &AppHandle, note: String, at: Instant, generation: u64) {
-    let notes = Arc::clone(&app.state::<NotesState>().notes);
+    let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let Some(_fence) = current(generation) else {
             return;
         };
-        match notes.stop_running_at(&note, at) {
-            Ok(_) | Err(ActionError::NotRecording) => {}
+        match handle
+            .state::<NotesState>()
+            .notes
+            .stop_running_at(&note, at)
+        {
+            Ok(true) => stopped(&handle, &note),
+            Ok(false) | Err(ActionError::NotRecording) => {}
             Err(e) => crate::error_dialog(&notes::action_error(e)),
         }
     });
+}
+
+/// Note R24: a recording that stopped by itself says so on the pill, as a prompt shows, or, with the pill off, in a
+/// Windows notification.
+fn stopped(app: &AppHandle, note: &str) {
+    let state = app.state::<NotesState>();
+    let Some(line) = notes::stopped_line(&state.notes, note) else {
+        return;
+    };
+    if state.settings.lock().unwrap().show_pill {
+        let note = note.to_string();
+        crate::island::prompt(app, Some(crate::island::Offer::Stopped { note, line }));
+    } else {
+        crate::toast::stopped(app, note, &line);
+    }
 }
 
 /// The Settings switches (R6).

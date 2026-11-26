@@ -18,6 +18,7 @@ use delia_store::DataDir;
 use delia_store::note_file::write_note;
 use delia_store::notes::NoteStore;
 use delia_store::settings::{Settings, load_settings};
+use delia_store::stop_file::StopReason;
 use delia_store::summary_file::Loaded;
 use serde::Serialize;
 use serde_json::Value;
@@ -403,6 +404,23 @@ pub fn notes_list(state: State<NotesState>) -> ListAnswer {
 #[tauri::command(async)]
 pub fn notes_audio_kept(state: State<NotesState>, id: String) -> bool {
     state.notes.audio_kept(&id)
+}
+
+/// Note R24: the line that says why the note's recording stopped by itself, "Stopped by itself: the call ended at
+/// 11:42", the note's end in local time; none when it did not, or its stop file is one this version cannot read.
+pub(crate) fn stopped_line(notes: &Notes, id: &str) -> Option<String> {
+    let file = notes.store().read_stop(id).ok().flatten()?;
+    let stamp = local_stamp_at(notes.get(id)?.end_ms?);
+    let at = stamp.get(11..).unwrap_or(&stamp);
+    Some(match file.reason {
+        StopReason::CallEnded => s::notes_stopped_call_ended(at),
+    })
+}
+
+/// Note R24: the line of the note shown, asked with the note.
+#[tauri::command(async)]
+pub fn notes_stopped(state: State<NotesState>, id: String) -> Option<String> {
+    stopped_line(&state.notes, &id)
 }
 
 /// The note file as it is stored, verbatim.

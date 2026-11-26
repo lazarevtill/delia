@@ -51,6 +51,7 @@
     status,
     progress,
     audioKept,
+    stopped,
     waiting,
     listed,
     editError,
@@ -66,6 +67,8 @@
     status: StatusView;
     progress: ProgressView | null;
     audioKept: boolean;
+    /** Note R24: why the note's recording stopped by itself, as one line, or null. */
+    stopped: string | null;
     waiting: { step: string; label: string; action: Action | null } | null;
     listed: readonly { id: string }[];
     editError: { note: string; text: string } | null;
@@ -384,6 +387,10 @@
     {#each noteWarnings(detail) as { code, kinds } (code)}
       <p class="warning">{warningsLabel(code, kinds)}</p>
     {/each}
+    <!-- Note R24: one quiet line when the recording stopped by itself at its call's end. -->
+    {#if stopped !== null}
+      <p class="meta">{stopped}</p>
+    {/if}
     {#if detail.error !== null}
       <p class="error" role="alert">
         {errorLabel(detail.error.code, detail.error.detail)}

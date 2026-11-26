@@ -1896,7 +1896,7 @@ trait Surface {
 }
 
 /// What the pill offers to record: a meeting app on the microphone (detection R4) or a calendar event about to start
-/// (calendar R12).
+/// (calendar R12); or a recording that stopped by itself, which it tells as a prompt (note R24).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Offer {
     Meeting(String),
@@ -1905,20 +1905,25 @@ pub(crate) enum Offer {
         id: String,
         line: String,
     },
+    /// The note and the line that says why its recording stopped.
+    Stopped {
+        note: String,
+        line: String,
+    },
 }
 
 impl Offer {
     fn line(&self) -> String {
         match self {
             Offer::Meeting(app) => s::detection_prompt(app),
-            Offer::Event { line, .. } => line.clone(),
+            Offer::Event { line, .. } | Offer::Stopped { line, .. } => line.clone(),
         }
     }
 
     /// How long the offer shows.
     fn shown_ms(&self) -> u32 {
         match self {
-            Offer::Meeting(_) => crate::detection::prompt_ms(),
+            Offer::Meeting(_) | Offer::Stopped { .. } => crate::detection::prompt_ms(),
             Offer::Event { .. } => crate::calendar::heads_up_ms(),
         }
     }
@@ -2160,13 +2165,16 @@ fn queue(pending: &mut Pending, offer: Option<Offer>) {
     }
 }
 
-/// The prompt's card: "Meeting detected · Zoom", or a calendar event's line, and Record.
+/// The prompt's card: "Meeting detected · Zoom", or a calendar event's line, and Record; a stop's line and Open note.
 fn prompt_card(offer: &Offer) -> Card {
     Card {
         line: Some(offer.line()),
         sources: Vec::new(),
         warnings: Vec::new(),
-        button: Command::RecordMeeting,
+        button: match offer {
+            Offer::Stopped { .. } => Command::LastNote,
+            Offer::Meeting(_) | Offer::Event { .. } => Command::RecordMeeting,
+        },
     }
 }
 
@@ -2590,6 +2598,21 @@ impl Window {
             }
         }
         redraw(self.hwnd);
+    }
+}
+
+/// Note R24: the note of the stop the pill shows, taken away with its prompt; none while a recording shows, as its
+/// card's Open note is the recording's.
+fn take_stopped(state: &mut State) -> Option<String> {
+    if state.model.is_some() {
+        return None;
+    }
+    match state.prompt.take() {
+        Some((Offer::Stopped { note, .. }, _)) => Some(note),
+        other => {
+            state.prompt = other;
+            None
+        }
     }
 }
 
@@ -3481,6 +3504,23 @@ unsafe extern "system" fn window_proc(
                         }
                         _ => {}
                     }
+                    redraw(hwnd);
+                    return LRESULT(0);
+                }
+                // Note R24: a stop's Open note opens its note, and the stop's prompt goes.
+                let stopped = (command == Command::LastNote)
+                    .then(|| {
+                        state_of(hwnd)
+                            .and_then(|cell| cell.try_borrow_mut().ok())
+                            .and_then(|mut state| take_stopped(&mut state))
+                    })
+                    .flatten();
+                if let Some(note) = stopped {
+                    // SAFETY: a timer of this live window, on its thread.
+                    unsafe {
+                        let _ = KillTimer(Some(hwnd), PROMPT);
+                    }
+                    crate::show_note(&app, &note);
                     redraw(hwnd);
                     return LRESULT(0);
                 }
@@ -4802,6 +4842,7 @@ mod tests {
             let name = match offer {
                 Some(Offer::Meeting(app)) => app.clone(),
                 Some(Offer::Event { id, .. }) => id.clone(),
+                Some(Offer::Stopped { note, .. }) => note.clone(),
                 None => "none".into(),
             };
             self.log.borrow_mut().push(format!("prompt {name}"));

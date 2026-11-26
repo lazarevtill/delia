@@ -602,6 +602,12 @@ export const S = {
     const es = "{0}: no se pudo escribir el audio en el disco.";
     return fill(pick(en, ru, es), [a0]);
   },
+  notesStoppedCallEnded(a0: string): string {
+    const en = "Stopped by itself: the call ended at {0}.";
+    const ru = "Запись остановилась сама: звонок закончился в {0}.";
+    const es = "La grabación se detuvo sola: la llamada terminó a las {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
   notesWarningBothInterrupted(): string {
     const en = "Microphone and computer sound: the audio was interrupted; some may be missing.";
     const ru = "Микрофон и звук компьютера: звук прерывался, часть могла пропасть.";

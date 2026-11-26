@@ -1,6 +1,7 @@
 // Spec: docs/specs/recording.md
 //! The ready notification (R44): a Windows notification when a run saves a note ready, while `readyNotification` is
-//! on and nothing records, whose click opens the note; and its Settings switch.
+//! on and nothing records, whose click opens the note; and its Settings switch. With the pill off, a recording that
+//! stopped by itself says so in one too (note R24).
 
 use crate::notes::NotesState;
 use crate::strings::s;
@@ -65,13 +66,28 @@ pub(crate) fn ready(app: &AppHandle, id: &str) {
             return;
         };
         // The log holds the error's code, never the note's title.
-        if let Err(e) = show(&app, &id, &note.title) {
+        if let Err(e) = show(&app, &id, &s::island_notes_ready(), &note.title) {
             log(
                 "could not show the ready notification",
                 &[("hresult", &(e.code().0 as u32))],
             );
         }
     });
+}
+
+/// Note R24: with the pill off, a recording that stopped by itself says so: its line over the note's title, whose
+/// click opens the note. Off the main thread, as showing calls Windows' notification platform.
+pub(crate) fn stopped(app: &AppHandle, id: &str, line: &str) {
+    let Some(note) = app.state::<NotesState>().notes.get(id) else {
+        return;
+    };
+    // The log holds the error's code, never the note's title.
+    if let Err(e) = show(app, id, line, &note.title) {
+        log(
+            "could not show the stop notification",
+            &[("hresult", &(e.code().0 as u32))],
+        );
+    }
 }
 
 /// Whether a recording runs, paused or not, by the recorder's newest report, which the pill follows, or a Record is
@@ -95,10 +111,10 @@ fn content(heading: &str, title: &str) -> windows_core::Result<XmlDocument> {
     Ok(content)
 }
 
-/// Shows the notification as Delia's, by its identifier; a click opens the note as Open last note does (R37).
-fn show(app: &AppHandle, id: &str, title: &str) -> windows_core::Result<()> {
-    let toast =
-        ToastNotification::CreateToastNotification(&content(&s::island_notes_ready(), title)?)?;
+/// Shows the notification, `heading` over the note's title, as Delia's, by its identifier; a click opens the note as
+/// Open last note does (R37).
+fn show(app: &AppHandle, id: &str, heading: &str, title: &str) -> windows_core::Result<()> {
+    let toast = ToastNotification::CreateToastNotification(&content(heading, title)?)?;
     let (opens, note) = (app.clone(), id.to_string());
     toast.Activated(&TypedEventHandler::new(
         move |toast: Ref<ToastNotification>, _| {
@@ -125,7 +141,7 @@ fn show(app: &AppHandle, id: &str, title: &str) -> windows_core::Result<()> {
             forget(toast.as_ref());
             let code = failed.as_ref().and_then(|failed| failed.ErrorCode().ok());
             log(
-                "could not show the ready notification",
+                "could not show a notification",
                 &[("hresult", &code.map_or(0, |code| code.0 as u32))],
             );
             Ok(())
