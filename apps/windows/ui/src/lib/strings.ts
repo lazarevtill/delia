@@ -944,6 +944,36 @@ export const S = {
     const es = "La clave guardada era para otra dirección. Vuelve a agregar la clave para esta.";
     return pick(en, ru, es);
   },
+  summaryErrorLocalProgram(): string {
+    const en = "Part of Delia is missing on this PC. Install Delia again.";
+    const ru = "На этом компьютере не хватает части Delia. Установите Delia заново.";
+    const es = "Falta una parte de Delia en este PC. Vuelve a instalar Delia.";
+    return pick(en, ru, es);
+  },
+  summaryErrorLocalFile(): string {
+    const en = "Delia has not downloaded what it needs to write summaries on this PC.";
+    const ru = "Delia ещё не скачала то, что нужно для резюме на этом компьютере.";
+    const es = "Delia aún no ha descargado lo que necesita para escribir resúmenes en este PC.";
+    return pick(en, ru, es);
+  },
+  summaryErrorLocalBlocked(): string {
+    const en = "Windows did not let Delia start writing summaries on this PC.";
+    const ru = "Windows не позволила Delia начать писать резюме на этом компьютере.";
+    const es = "Windows no dejó que Delia empezara a escribir resúmenes en este PC.";
+    return pick(en, ru, es);
+  },
+  summaryErrorLocalStart(): string {
+    const en = "Delia could not start writing summaries on this PC. It may need more free memory.";
+    const ru = "Delia не смогла начать писать резюме на этом компьютере. Возможно, не хватает свободной памяти.";
+    const es = "Delia no pudo empezar a escribir resúmenes en este PC. Puede que falte memoria libre.";
+    return pick(en, ru, es);
+  },
+  summaryErrorLocalStopped(): string {
+    const en = "Delia stopped writing on this PC. Try again.";
+    const ru = "Delia прервала работу над резюме на этом компьютере. Попробуйте ещё раз.";
+    const es = "Delia dejó de escribir en este PC. Inténtalo de nuevo.";
+    return pick(en, ru, es);
+  },
   summaryErrorNoEngine(): string {
     const en = "Choose a summary engine in Settings first.";
     const ru = "Сначала выберите сервис для резюме в настройках.";

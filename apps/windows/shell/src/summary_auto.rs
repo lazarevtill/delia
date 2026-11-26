@@ -172,7 +172,15 @@ fn pause<H: Host>(host: &H, generation: u64, why: String) {
 fn pauses(code: &str, base: &str) -> bool {
     matches!(
         code,
-        "unauthorized" | "notFound" | "keyHost" | "noKey" | "insecure"
+        "unauthorized"
+            | "notFound"
+            | "keyHost"
+            | "noKey"
+            | "insecure"
+            | "localProgram"
+            | "localFile"
+            | "localBlocked"
+            | "localStart"
     ) || base_url(base).is_err()
 }
 
@@ -199,8 +207,17 @@ pub(crate) fn notes_opened(app: &AppHandle) {
     }
 }
 
+/// R28: whether the recorder's last report was of a recording.
+static RECORDING: AtomicBool = AtomicBool::new(false);
+
 /// R24: the recorder reported, or a recording's start failed.
 pub(crate) fn recorder_changed(app: &AppHandle, recording: bool) {
+    // R28: a recording that starts ends the program on this PC, so it never competes with the live transcript.
+    if recording && !RECORDING.swap(true, Ordering::SeqCst) {
+        crate::local_engine::kill();
+    } else if !recording {
+        RECORDING.store(false, Ordering::SeqCst);
+    }
     if app.try_state::<NotesState>().is_some() {
         recorder(app, recording);
     }

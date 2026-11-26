@@ -46,5 +46,13 @@
       "vcruntime140.dll": {"size": 176488, "sha256": "eb1ee979bf02324712346e5bdbfc59c785388bc50d18cc2688aae4b0734915a0"},
       "vcruntime140_1.dll": {"size": 50544, "sha256": "a14b4a42a2c6df04d6d53a8340816023d953406f7f3d94996c7cab30c414ff63"}
     }
+  },
+  "run": {
+    "folder": "llama",
+    "program": "llama-server.exe",
+    "model": "gemma-4-e4b-it/gemma-4-E4B_q4_0-it.gguf",
+    "arguments": ["--host", "127.0.0.1", "--port", "{port}", "--offline", "--no-slots", "--no-ui", "--cache-ram", "0", "-m", "{model}", "-c", "32768", "-np", "1", "-n", "4096", "--reasoning", "off", "-ngl", "99", "-t", "{threads}"],
+    "startSeconds": 180,
+    "pollMs": 250
   }
 }

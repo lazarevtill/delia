@@ -10,6 +10,7 @@ mod export;
 mod fillers;
 mod import;
 mod island;
+mod local_engine;
 mod login;
 mod marks;
 mod mcp;
@@ -242,6 +243,8 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
         ("error.data-folder", text)
     })?;
     let data = dir.root().to_path_buf();
+    // Summary R28: the program of the engine on this PC, beside delia.exe, and its file in the data folder.
+    local_engine::init(&data);
     let setup = Setup::new(dir).map_err(|e| ("error.unexpected", s::error_unexpected(&e)))?;
     let complete = setup.is_complete();
     app.manage(setup);

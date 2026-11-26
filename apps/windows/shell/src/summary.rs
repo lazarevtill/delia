@@ -39,6 +39,9 @@ struct Preset {
     model: String,
     key: String,
     max_request_chars: usize,
+    /// R28: the engine is the program Delia runs on this PC, answering on the port of its lease.
+    #[serde(default)]
+    program: bool,
 }
 
 #[derive(Deserialize)]
@@ -119,6 +122,11 @@ impl Engine {
     /// R25: the base URL the user has for it, as `settings.json` holds it.
     pub(crate) fn base(&self) -> &str {
         &self.base
+    }
+
+    /// R28: whether the engine is the program on this PC.
+    pub(crate) fn on_this_pc(&self) -> bool {
+        self.preset.program
     }
 
     /// R3: the longest user's text the engine takes.
@@ -414,6 +422,15 @@ pub(crate) fn ask_within(
     user: &str,
     request_seconds: u64,
 ) -> Result<String, (&'static str, String)> {
+    if engine.preset.program {
+        let lease = crate::local_engine::lease();
+        let answer = on_this_pc(&lease, engine, system, user, request_seconds);
+        // R28: a failed request ends the program; the next one starts it again.
+        if answer.is_err() {
+            crate::local_engine::kill();
+        }
+        return answer;
+    }
     let base = base_url(&engine.base).map_err(|e| (e.code(), url_words(e)))?;
     if saved.is_some_and(|s| Some(&s.host) != host(&base).as_ref()) {
         return Err(("keyHost", s::summary_error_key_host()));
@@ -422,11 +439,40 @@ pub(crate) fn ask_within(
     if engine.preset.key == "required" && key.is_none() {
         return Err(("noKey", s::summary_error_no_key()));
     }
+    exchange(engine, &base, key, system, user, request_seconds)
+}
+
+/// R28: the request to the program on this PC: its preset's base URL on the port of the lease's start, with that
+/// start's key, sent once the program answers and while it runs.
+fn on_this_pc(
+    lease: &crate::local_engine::Lease,
+    engine: &Engine,
+    system: &str,
+    user: &str,
+    request_seconds: u64,
+) -> Result<String, (&'static str, String)> {
+    let failed = |f: crate::local_engine::Failure| (f.code(), f.words());
+    let program = crate::local_engine::shipped().map_err(failed)?;
+    let (port, key) = lease.ready(program).map_err(failed)?;
+    let base = base_url(&format!("{}:{port}", engine.preset.base_url))
+        .map_err(|e| (e.code(), url_words(e)))?;
+    exchange(engine, &base, Some(&key), system, user, request_seconds)
+}
+
+/// R4 to R6, R8: the request sent to `base` with `key`, and the answer's text.
+fn exchange(
+    engine: &Engine,
+    base: &str,
+    key: Option<&str>,
+    system: &str,
+    user: &str,
+    request_seconds: u64,
+) -> Result<String, (&'static str, String)> {
     let request: WireRequest = match engine.preset.protocol() {
         Protocol::Anthropic => {
             let a = &CONFIG.anthropic;
             anthropic_request(
-                &base,
+                base,
                 &engine.model,
                 key,
                 system,
@@ -443,7 +489,7 @@ pub(crate) fn ask_within(
             )
         }
         Protocol::OpenAi => {
-            openai_request(&base, &CONFIG.openai.path, &engine.model, key, system, user)
+            openai_request(base, &CONFIG.openai.path, &engine.model, key, system, user)
         }
     };
     let limits = SendLimits {

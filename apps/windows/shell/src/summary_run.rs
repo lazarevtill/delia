@@ -150,6 +150,8 @@ struct Run {
     auto: bool,
     /// Why the run was stopped, first reason first, also while it was saving its answer, when no Cancel is taken.
     stopped: Option<Stop>,
+    /// R28: the run's engine is the program on this PC, which its Cancel ends.
+    on_this_pc: bool,
 }
 
 /// Why a run was stopped: the user's Cancel or the note's move away, a change of Settings or a key (R25), a recording
@@ -331,10 +333,16 @@ pub(crate) fn start_auto<H: Host>(host: &H, id: &str) -> Result<(), String> {
 /// already saving its answer goes on.
 #[tauri::command(async)]
 pub fn notes_summary_cancel(id: String) {
-    if let Some(run) = RUNS.lock().unwrap().get_mut(&id)
-        && !run.committing
-    {
-        stop(run, Stop::User);
+    let on_this_pc = match RUNS.lock().unwrap().get_mut(&id) {
+        Some(run) if !run.committing => {
+            stop(run, Stop::User);
+            run.on_this_pc
+        }
+        _ => false,
+    };
+    // R28: the request it waits for ends with the program, which the next request starts again.
+    if on_this_pc {
+        crate::local_engine::kill();
     }
 }
 
@@ -410,6 +418,7 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), St
                 committing: false,
                 auto,
                 stopped: None,
+                on_this_pc: engine.on_this_pc(),
             },
         );
     }
@@ -437,6 +446,8 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), St
         .spawn({
             let id = id.clone();
             move || {
+                // R28: the program on this PC runs from the first request through the title (R27).
+                let _held = engine.on_this_pc().then(crate::local_engine::lease);
                 let began = Instant::now();
                 let key = worker.key(engine.preset_id());
                 let outcome = match &key {
@@ -523,7 +534,10 @@ fn run(
                 if cancel.load(Ordering::SeqCst) {
                     return Err(("cancelled", String::new()));
                 }
-                answers.push(summary::ask(engine, key, &part.system, &part.user)?);
+                answers.push(asked(
+                    cancel,
+                    summary::ask(engine, key, &part.system, &part.user),
+                )?);
             }
             from_parts(&prompt, &input, instructions, &answers, max_chars).map_err(plan_words)?
         }
@@ -531,11 +545,28 @@ fn run(
     if cancel.load(Ordering::SeqCst) {
         return Err(("cancelled", String::new()));
     }
-    let text = summary::ask(engine, key, &request.system, &request.user)?;
+    let text = asked(
+        cancel,
+        summary::ask(engine, key, &request.system, &request.user),
+    )?;
     if cancel.load(Ordering::SeqCst) {
         return Err(("cancelled", String::new()));
     }
     Ok(text)
+}
+
+/// R14, R28: a request that failed after a Cancel, as when the Cancel ended the program it waited for, was cancelled.
+fn asked(
+    cancel: &AtomicBool,
+    answer: Result<String, (&'static str, String)>,
+) -> Result<String, (&'static str, String)> {
+    answer.map_err(|failure| {
+        if cancel.load(Ordering::SeqCst) {
+            ("cancelled", String::new())
+        } else {
+            failure
+        }
+    })
 }
 
 fn plan_words(error: PlanError) -> (&'static str, String) {
@@ -954,6 +985,7 @@ mod tests {
                     committing: false,
                     auto: false,
                     stopped: None,
+                    on_this_pc: false,
                 },
             );
             cancel
@@ -982,6 +1014,7 @@ mod tests {
             committing,
             auto,
             stopped: None,
+            on_this_pc: false,
         };
         RUNS.lock()
             .unwrap()
@@ -1083,6 +1116,7 @@ mod tests {
                 committing: true,
                 auto: true,
                 stopped: None,
+                on_this_pc: false,
             },
         );
         // A key saved, an address saved or the switch turned off while the summary is being saved: too late for it.
@@ -1101,6 +1135,7 @@ mod tests {
                 committing: true,
                 auto: true,
                 stopped: None,
+                on_this_pc: false,
             },
         );
         super::notes_summary_cancel(id.into());

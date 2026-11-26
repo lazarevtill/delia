@@ -20,6 +20,9 @@ pub struct Config {
     /// The files taken out of the zip, and nothing else of it.
     pub files: BTreeMap<String, Pin>,
     pub vc_runtime: VcRuntime,
+    /// How the app starts the program, which the build does not read (`src/local_engine.rs`).
+    #[serde(rename = "run", default)]
+    _run: serde::de::IgnoredAny,
 }
 
 #[derive(Deserialize)]

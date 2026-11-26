@@ -1148,6 +1148,41 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_error_local_program() -> String {
+        let en = "Part of Delia is missing on this PC. Install Delia again.";
+        let ru = "На этом компьютере не хватает части Delia. Установите Delia заново.";
+        let es = "Falta una parte de Delia en este PC. Vuelve a instalar Delia.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_error_local_file() -> String {
+        let en = "Delia has not downloaded what it needs to write summaries on this PC.";
+        let ru = "Delia ещё не скачала то, что нужно для резюме на этом компьютере.";
+        let es = "Delia aún no ha descargado lo que necesita para escribir resúmenes en este PC.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_error_local_blocked() -> String {
+        let en = "Windows did not let Delia start writing summaries on this PC.";
+        let ru = "Windows не позволила Delia начать писать резюме на этом компьютере.";
+        let es = "Windows no dejó que Delia empezara a escribir resúmenes en este PC.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_error_local_start() -> String {
+        let en = "Delia could not start writing summaries on this PC. It may need more free memory.";
+        let ru = "Delia не смогла начать писать резюме на этом компьютере. Возможно, не хватает свободной памяти.";
+        let es = "Delia no pudo empezar a escribir resúmenes en este PC. Puede que falte memoria libre.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_error_local_stopped() -> String {
+        let en = "Delia stopped writing on this PC. Try again.";
+        let ru = "Delia прервала работу над резюме на этом компьютере. Попробуйте ещё раз.";
+        let es = "Delia dejó de escribir en este PC. Inténtalo de nuevo.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_error_no_engine() -> String {
         let en = "Choose a summary engine in Settings first.";
         let ru = "Сначала выберите сервис для резюме в настройках.";
