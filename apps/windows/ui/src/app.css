@@ -302,6 +302,28 @@
     background: var(--text-disabled);
   }
 
+  /* A progress bar, as the level meter is drawn: a 4 px track with the coral fill; a still one, which counts nothing,
+     full and muted. Always with a value, so Chromium never draws its moving indeterminate bar. */
+  progress {
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 4px;
+    border: none;
+    border-radius: 2px;
+    background: var(--stroke-control-bottom);
+    overflow: hidden;
+  }
+  progress::-webkit-progress-bar {
+    background: var(--stroke-control-bottom);
+  }
+  progress::-webkit-progress-value {
+    background: var(--delia-coral);
+  }
+  progress.still::-webkit-progress-value {
+    background: var(--delia-muted);
+  }
+
   kbd {
     padding: 1px 6px;
     border: 1px solid var(--stroke-control);
@@ -336,6 +358,19 @@
       border-color: GrayText;
     }
     input[type="checkbox"][role="switch"]:disabled::before {
+      background: GrayText;
+    }
+    progress {
+      forced-color-adjust: none;
+      outline: 1px solid CanvasText;
+    }
+    progress::-webkit-progress-bar {
+      background: Canvas;
+    }
+    progress::-webkit-progress-value {
+      background: Highlight;
+    }
+    progress.still::-webkit-progress-value {
       background: GrayText;
     }
   }

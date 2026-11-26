@@ -1,0 +1,302 @@
+{
+  "rules": [
+    "R27"
+  ],
+  "labels": [
+    "title",
+    "заголовок",
+    "название",
+    "título",
+    "titulo"
+  ],
+  "maxChars": 40,
+  "defaults": [
+    "Call · {0}",
+    "Звонок · {0}",
+    "Llamada · {0}"
+  ],
+  "appDefaults": [
+    "{0} · {1}",
+    "{0} · {1}",
+    "{0} · {1}"
+  ],
+  "apps": [
+    "Teams",
+    "Zoom",
+    "Webex"
+  ],
+  "clean": [
+    {
+      "name": "plain",
+      "answer": "Release planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "trimmed, its period dropped",
+      "answer": "  Release planning.  \n",
+      "expected": "Release planning"
+    },
+    {
+      "name": "every trailing mark dropped",
+      "answer": "Who owns QA?!",
+      "expected": "Who owns QA"
+    },
+    {
+      "name": "parentheses stay",
+      "answer": "Release (v2)",
+      "expected": "Release (v2)"
+    },
+    {
+      "name": "straight quotes",
+      "answer": "\"Release planning\"",
+      "expected": "Release planning"
+    },
+    {
+      "name": "guillemets",
+      "answer": "«Планирование релиза»",
+      "expected": "Планирование релиза"
+    },
+    {
+      "name": "curly quotes and a period after them",
+      "answer": "“Planificación del lanzamiento”.",
+      "expected": "Planificación del lanzamiento"
+    },
+    {
+      "name": "an English label",
+      "answer": "Title: Release planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a bold Spanish label",
+      "answer": "**Título:** Planificación del lanzamiento",
+      "expected": "Planificación del lanzamiento"
+    },
+    {
+      "name": "a Russian label and quotes",
+      "answer": "Название: «Бюджет на третий квартал»",
+      "expected": "Бюджет на третий квартал"
+    },
+    {
+      "name": "a label in capitals",
+      "answer": "TITLE: Release planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "words before a colon that are no label stay",
+      "answer": "Budget: Q3 review",
+      "expected": "Budget: Q3 review"
+    },
+    {
+      "name": "a heading",
+      "answer": "# Release planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a hash inside stays",
+      "answer": "Moving to C#",
+      "expected": "Moving to C#"
+    },
+    {
+      "name": "the first line with text",
+      "answer": "\n\n  Release planning\nThe team agreed to ship on Friday.",
+      "expected": "Release planning"
+    },
+    {
+      "name": "white space inside becomes one space",
+      "answer": "Release\tplanning   call",
+      "expected": "Release planning call"
+    },
+    {
+      "name": "control and direction marks dropped",
+      "answer": "Release\u202e planning\u0007",
+      "expected": "Release planning"
+    },
+    {
+      "name": "cut at the last word that fits",
+      "answer": "Quarterly budget review with the financial team",
+      "expected": "Quarterly budget review with the"
+    },
+    {
+      "name": "a cut that falls between words",
+      "answer": "Quarterly budget review with the finance team",
+      "expected": "Quarterly budget review with the finance"
+    },
+    {
+      "name": "a cut keeps no trailing mark",
+      "answer": "Quarterly budget review, planning: financial team",
+      "expected": "Quarterly budget review, planning"
+    },
+    {
+      "name": "one word longer than the limit is cut at it",
+      "answer": "Supercalifragilisticexpialidocious-and-so-on-and-on",
+      "expected": "Supercalifragilisticexpialidocious-and-s"
+    },
+    {
+      "name": "Cyrillic counts by characters",
+      "answer": "Еженедельная встреча команды разработки и продаж",
+      "expected": "Еженедельная встреча команды разработки"
+    },
+    {
+      "name": "a thinking block before the title",
+      "answer": "<think>\nThe meeting was about the release.\n</think>\n\nRelease planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a thinking block on the title's line",
+      "answer": "<think>short</think> Release planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a closing tag only, the opening one sent before",
+      "answer": "The meeting was about the release.\n</think>\nRelease planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a thinking block never closed",
+      "answer": "<think>\nThe meeting was about",
+      "expected": null
+    },
+    {
+      "name": "a lead-in ending in a colon, the title under it",
+      "answer": "Here is a title for the meeting:\n\n“Release planning”",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a label alone, the title under it",
+      "answer": "Title:\nRelease planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a lead-in with nothing under it",
+      "answer": "Here is a title:",
+      "expected": null
+    },
+    {
+      "name": "invisible marks dropped",
+      "answer": "\ufeffRe\u00adlease\u200b plan\u2060ning\u180e",
+      "expected": "Release planning"
+    },
+    {
+      "name": "every direction mark dropped",
+      "answer": "\u061cRelease\u200e planning\u2069\u202a",
+      "expected": "Release planning"
+    },
+    {
+      "name": "only punctuation",
+      "answer": "...",
+      "expected": null
+    },
+    {
+      "name": "only quotes and marks",
+      "answer": "\"**\"",
+      "expected": null
+    },
+    {
+      "name": "blank",
+      "answer": "   \n \t",
+      "expected": null
+    },
+    {
+      "name": "a label alone",
+      "answer": "Title:",
+      "expected": null
+    },
+    {
+      "name": "a thinking block in capitals",
+      "answer": "<THINK>short</THINK>\nRelease planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a thinking block named thinking",
+      "answer": "<thinking>\nThe meeting was about the release.\n</thinking>\nRelease planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a list mark",
+      "answer": "- Release planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a numbered list mark",
+      "answer": "1. Release planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a quote mark",
+      "answer": "> Release planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a mark alone between two spaces",
+      "answer": "Release \u200b planning",
+      "expected": "Release planning"
+    },
+    {
+      "name": "a number that is the title stays",
+      "answer": "2027 budget",
+      "expected": "2027 budget"
+    }
+  ],
+  "own": [
+    {
+      "name": "English",
+      "title": "Call · 11-25 10:01",
+      "startLocal": "2026-11-25 10:01",
+      "expected": true
+    },
+    {
+      "name": "Russian",
+      "title": "Звонок · 11-25 10:01",
+      "startLocal": "2026-11-25 10:01",
+      "expected": true
+    },
+    {
+      "name": "Spanish",
+      "title": "Llamada · 11-25 10:01",
+      "startLocal": "2026-11-25 10:01",
+      "expected": true
+    },
+    {
+      "name": "another start",
+      "title": "Call · 11-25 10:02",
+      "startLocal": "2026-11-25 10:01",
+      "expected": false
+    },
+    {
+      "name": "typed by the user",
+      "title": "Budget review",
+      "startLocal": "2026-11-25 10:01",
+      "expected": false
+    },
+    {
+      "name": "the default with a word added",
+      "title": "Call · 11-25 10:01 Ana",
+      "startLocal": "2026-11-25 10:01",
+      "expected": false
+    },
+    {
+      "name": "another case",
+      "title": "call · 11-25 10:01",
+      "startLocal": "2026-11-25 10:01",
+      "expected": false
+    },
+    {
+      "name": "a meeting app's",
+      "title": "Zoom · 11-25 10:01",
+      "startLocal": "2026-11-25 10:01",
+      "expected": true
+    },
+    {
+      "name": "a meeting app's at another start",
+      "title": "Zoom · 11-25 10:02",
+      "startLocal": "2026-11-25 10:01",
+      "expected": false
+    },
+    {
+      "name": "words that are no meeting app",
+      "title": "Budget · 11-25 10:01",
+      "startLocal": "2026-11-25 10:01",
+      "expected": false
+    }
+  ]
+}

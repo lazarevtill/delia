@@ -80,6 +80,15 @@ class Generated(StringsTree):
         self.assertIn("setupStepOsVersion()", ts)
         self.assertIn("pub fn setup_step_os_version() -> String", rust)
 
+    def test_rust_gives_a_text_in_each_language_on_request(self):
+        # A rule that must know a text in every language, whatever Windows' own, asks for each one.
+        self.generate()
+        rust = self.read(RUST).decode("utf-8")
+        self.assertIn("pub fn each<T>(text: impl Fn() -> T) -> [T; 3] {", rust)
+        self.assertIn('["en", "ru", "es"].map(', rust)
+        self.assertIn("if let Some(each) = EACH.with(std::cell::Cell::get) {", rust)
+        self.assertIn("assert_eq!(each(lang), [\"en\", \"ru\", \"es\"]);", rust)
+
     def test_files_are_lf_utf8_with_the_header(self):
         self.generate()
         self.use_every_key()
@@ -203,8 +212,8 @@ class CatalogRules(StringsTree):
 
     def test_bad_keys_are_reported(self):
         entry = {"en": "x", "ru": "x", "es": "x"}
-        errors = self.errors({"Tray.Open": entry, "tray_open": entry, "a-b.c": entry, "a.b-c": entry, "lang": entry})
-        self.assertEqual(len(errors), 4, errors)  # two bad keys, one clash, one reserved helper name
+        errors = self.errors({"Tray.Open": entry, "tray_open": entry, "a-b.c": entry, "a.b-c": entry, "lang": entry, "each": entry})
+        self.assertEqual(len(errors), 5, errors)  # two bad keys, one clash, two reserved helper names
 
     def test_duplicate_json_key_and_bad_json_are_reported(self):
         self.write(strings.CATALOG, '{"languages": ["en", "ru", "es"], "strings": {"a.b": {"en": "x", "ru": "x", "es": "x"}, "a.b": {"en": "y", "ru": "y", "es": "y"}}}\n')

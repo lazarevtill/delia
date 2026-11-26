@@ -1,10 +1,20 @@
 <script lang="ts">
-  // Settings > Summaries (docs/specs/summary.md R12, R13): the engine summaries go to, its address and model, its key,
-  // which is saved in Credential Manager and never shown back, and the check that sends the engine one fixed line.
+  // Settings > Summaries (docs/specs/summary.md R12, R13, R25, R26): the engine summaries go to, its address and model,
+  // its key, which is saved in Credential Manager and never shown back, the check that sends the engine one fixed line,
+  // and whether it writes a ready note's summary and title by itself, which choosing it or saving its address turns on,
+  // with where they go named under the engine.
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import { S } from "../lib/strings.ts";
-  import { type EngineView, type EnginesView, engineName, latestRead } from "../lib/summary.ts";
+  import {
+    type EngineView,
+    type EnginesView,
+    autoDestination,
+    engineName,
+    keepsFields,
+    latestRead,
+  } from "../lib/summary.ts";
 
   let view = $state<EnginesView | null>(null);
   let baseUrl = $state("");
@@ -15,6 +25,9 @@
   let busy = $state(false);
 
   const chosen = $derived<EngineView | undefined>(view?.engines.find((e) => e.id === view?.chosen));
+  // R25: the switch's sentence names the host of the address shown, which the switch saves first.
+  // R25: where ready calls go without a click is the saved address's host; one typed and not saved is named as such.
+  const destination = $derived(chosen ? autoDestination(chosen, baseUrl) : { sends: null, unsaved: null });
 
   // The first read and each action's read can overlap; only the latest one is shown.
   const read = latestRead(() => invoke<EnginesView>("summary_engines"));
@@ -26,8 +39,11 @@
       if (answer === null) {
         return;
       }
+      // Typed fields stay only for the engine they were typed for: the first read, and one that shows another engine,
+      // fill them whatever asked for the read, a pause heard meanwhile included.
+      const keep = keepsFields(view, answer, keepFields);
       view = answer;
-      if (keepFields) {
+      if (keep) {
         return;
       }
       const engine = answer.engines.find((e) => e.id === answer.chosen);
@@ -99,6 +115,20 @@
     void act(() => invoke("summary_key_clear", { preset: id }), true); // saves no field, so it resets none
   }
 
+  // R25: the choice is saved for the host of the address shown; the switch then shows what is saved, also when the
+  // change is refused.
+  function setAuto(engine: EngineView, input: HTMLInputElement) {
+    const on = input.checked;
+    const showSaved = () => (input.checked = chosen?.auto ?? false);
+    if (busy) {
+      showSaved();
+      return;
+    }
+    // The address and model shown are saved with the switch in one save, so one typed as it is turned off never turns
+    // it on for that address meanwhile (R25).
+    void act(() => invoke("summary_auto_set", { id: engine.id, on, baseUrl, model })).then(showSaved);
+  }
+
   function check(engine: EngineView) {
     void act(async () => {
       await saveShown(engine);
@@ -107,7 +137,10 @@
   }
 
   onMount(() => {
+    // R26: a pause, or its end, shows at once; the address and model typed and not saved stay.
+    const paused = listen("summary-auto-changed", () => void load(true));
     void load();
+    return () => void paused.then((unlisten) => unlisten());
   });
 </script>
 
@@ -124,6 +157,15 @@
   </label>
   {#if chosen}
     {@const engine = chosen}
+    {@const sends = destination.sends}
+    <!-- R25: choosing an engine or saving its address turns its switch on, so the host its calls go to without a click
+         is named here, where the engine is chosen: the saved address's, with one typed and not saved named as such. -->
+    {#if sends !== null}
+      <p class="detail" id="summary-auto-detail">{S.summaryAutoSends(sends)}</p>
+      {#if destination.unsaved !== null}
+        <p class="detail">{S.summaryAutoUnsaved(sends, destination.unsaved)}</p>
+      {/if}
+    {/if}
     <label class="field">
       {S.summaryBaseUrl()}
       <input type="url" bind:value={baseUrl} readonly={busy} spellcheck="false" autocomplete="off" />
@@ -150,6 +192,20 @@
       {/if}
       <button type="button" onclick={() => check(engine)} aria-disabled={busy}>{S.summaryCheck()}</button>
     </div>
+    <label>
+      <input
+        type="checkbox"
+        role="switch"
+        aria-describedby={sends !== null ? "summary-auto-detail" : undefined}
+        checked={engine.auto}
+        aria-disabled={busy}
+        onchange={(event) => setAuto(engine, event.currentTarget)}
+      />
+      {S.summaryAuto()}
+    </label>
+    {#if engine.auto && view.autoPaused !== null}
+      <p class="error" role="status">{S.summaryAutoPaused(view.autoPaused)}</p>
+    {/if}
   {/if}
 {/if}
 {#if answer !== null}

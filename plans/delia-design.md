@@ -45,13 +45,13 @@ Non-goals:
 
 Anti-goals: Delia fails even if it works when any of these happens.
 - **Data leaves the computer beyond this list:**
-  - The summary request goes only to the AI provider the user chose. It holds the transcript, the user's notes, the title, attendees and agenda. With a self-hosted endpoint, it stays on the user's own machines.
+  - The summary request goes only to the AI provider the user chose, on a click or, on Windows, for a ready note while the automatic summaries switch is on. It holds the transcript, the user's notes, the title, attendees and agenda. With a self-hosted endpoint, it stays on the user's own machines. The title request after an automatic summary holds the saved summary only.
   - A webhook the user saves (owner, 2026-11-17: Bluedot's paid features), only on a click: the call, as JSON or a Slack message, to that address alone.
   - Calendar reads (Windows), model downloads and the update check carry no call content.
   - If the user turns on the local MCP server, a connected client such as Claude Code can send call content to its own provider. Delia says so when the server is turned on.
 - **Telemetry** or analytics of any kind.
 - **CPU use while idle** beyond two background tasks: the detection poll while detection is on, and the calendar refresh while a calendar is connected.
-- **Acting without a click:** Delia records or sends anything on the user's behalf without one. The one exception is opt-in automatic recording for native meeting apps.
+- **Acting without a click:** Delia records or sends anything on the user's behalf without one. The exceptions are opt-in automatic recording for native meeting apps and, on Windows, writing a ready note's summary and title, on by default for an engine on this computer and, for any other, from the moment the user chooses that engine or saves its address, unless the user turned it off.
 - An automatic speaker label is presented as a verified identity.
 
 ## 3. Owner decisions
@@ -73,6 +73,7 @@ Anti-goals: Delia fails even if it works when any of these happens.
 - **Spanish:** transcribed by the same multilingual model (§7.8).
 - **NPU on Windows** through OpenVINO, accepted by a tolerance rule (§7.8).
 - **Interface languages:** English, Russian and Spanish (Spanish added by the owner, 2026-11-17).
+- **Automatic summary and title** (2026-11-25): on Windows, a note saved ready gets its summary and a title without a click, on by default for an engine on this computer and, for any other host, from the moment the user chooses that engine or saves its address, which is the consent, with no further decision asked (owner, 2026-11-25: "as auto as nearly possible but without decision for user"), and a switch to turn it off; the title replaces only the one Delia gave the note, never one the user typed or a calendar event's ([Summary and follow-ups](../docs/specs/summary.md) R24 to R27). A built-in local engine is planned separately.
 - **Bluedot's paid features** (2026-11-17): everything Bluedot's paid plans offer that a local, single-user app can do comes to Delia (`plans/2026-11-17-bluedot-parity.md`).
 
 **Structure:**
@@ -423,7 +424,7 @@ Each phase becomes its own plan and ends with something the owner can run.
   - `windows.yml` runs on changes to `apps/windows/**` or `shared/**`.
   - There is no macOS CI (2026-11-04): every Mac check runs on the owner's MacBook, through one local command, before each pull request.
 - **Idle CPU:** zero beyond the two background tasks in §2.
-- **Clicks:** never act for the user without a click, except opt-in automatic recording. Never edit another program's files.
+- **Clicks:** never act for the user without a click, except opt-in automatic recording and the automatic summary and title of §3. Never edit another program's files.
 - **Commits:** small, with plain messages, no trailers.
 
 ## 11. Open questions for the owner

@@ -8,7 +8,26 @@ pub mod s {
     const RUSSIAN: u16 = 0x19;
     const SPANISH: u16 = 0x0a;
 
+    thread_local! {
+        /// The language `each` asks for while it calls its accessors on this thread; none otherwise.
+        static EACH: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// What `text`, a call of accessors, gives in each language of the catalog, English, Russian and Spanish, whatever
+    /// Windows' own: for a rule that must know a text in every language, as Delia's own titles.
+    pub fn each<T>(text: impl Fn() -> T) -> [T; 3] {
+        ["en", "ru", "es"].map(|lang| {
+            EACH.with(|each| each.set(Some(lang)));
+            let made = text();
+            EACH.with(|each| each.set(None));
+            made
+        })
+    }
+
     fn lang() -> &'static str {
+        if let Some(each) = EACH.with(std::cell::Cell::get) {
+            return each;
+        }
         // SAFETY: the call takes no arguments and cannot fail.
         let id = unsafe { GetUserDefaultUILanguage() };
         match id & 0x3ff {
@@ -574,6 +593,27 @@ pub mod s {
         let ru = "Сохранение";
         let es = "Guardando";
         pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_stage_microphone_short() -> String {
+        let en = "Transcribing your microphone";
+        let ru = "Расшифровка микрофона";
+        let es = "Transcribiendo tu micrófono";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_stage_system_short() -> String {
+        let en = "Transcribing the computer's sound";
+        let ru = "Расшифровка звука компьютера";
+        let es = "Transcribiendo el sonido de la computadora";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_activity_queued(a0: &str, a1: &str) -> String {
+        let en = "{0} · {1} more waiting";
+        let ru = "{0} · ещё {1} в очереди";
+        let es = "{0} · {1} más en espera";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn notes_action_retry() -> String {
@@ -1662,10 +1702,38 @@ pub mod s {
     }
 
     pub fn summary_settings_detail() -> String {
-        let en = "Delia sends a note's title, people, agenda, your notes and its transcript only to the engine you choose, and only when you click.";
-        let ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку только выбранному сервису и только по нажатию.";
-        let es = "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción solo al motor que elijas, y solo cuando haces clic.";
+        let en = "Delia sends a note's title, people, agenda, your notes and its transcript only to the engine you choose. Choosing it, or saving its address, also lets Delia send each call there by itself once the call is ready; the switch below turns that off.";
+        let ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку только выбранному сервису. Когда вы выбираете его или сохраняете его адрес, Delia будет и сама отправлять туда каждый звонок, как только он готов; переключатель ниже это выключает.";
+        let es = "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción solo al motor que elijas. Al elegirlo o guardar su dirección, Delia también le enviará cada llamada por sí sola en cuanto esté lista; el interruptor de abajo lo desactiva.";
         pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_auto() -> String {
+        let en = "Write a summary and a title when a note is ready";
+        let ru = "Писать резюме и заголовок, когда заметка готова";
+        let es = "Escribir un resumen y un título cuando una nota esté lista";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_auto_sends(a0: &str) -> String {
+        let en = "When a call is ready, Delia sends its title, people, agenda, your notes and transcript to {0} without a click, then its summary, to name it.";
+        let ru = "Когда звонок готов, Delia без нажатия отправляет его заголовок, участников, повестку, ваши заметки и расшифровку на {0}, а затем резюме, чтобы назвать заметку.";
+        let es = "Cuando una llamada está lista, Delia envía su título, las personas, la agenda, tus notas y la transcripción a {0} sin un clic, y luego su resumen, para ponerle título.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn summary_auto_unsaved(a0: &str, a1: &str) -> String {
+        let en = "{1} is not saved yet, so calls still go to {0} until you click Save.";
+        let ru = "{1} ещё не сохранён, поэтому звонки уходят на {0}, пока вы не нажмёте «Сохранить».";
+        let es = "{1} aún no está guardado, así que las llamadas siguen yendo a {0} hasta que hagas clic en Guardar.";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn summary_auto_paused(a0: &str) -> String {
+        let en = "Automatic summaries are paused: {0} They go on once you change the engine, its address or its key, or Check works.";
+        let ru = "Автоматические резюме приостановлены: {0} Они продолжатся, когда вы смените сервис, его адрес или ключ или когда пройдёт проверка.";
+        let es = "Los resúmenes automáticos están en pausa: {0} Seguirán cuando cambies el motor, su dirección o su clave, o cuando Comprobar funcione.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn summary_engine() -> String {
@@ -3458,5 +3526,12 @@ pub mod s {
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {
         assert_eq!(fill("{0} and {1}", &["{1}", "b"]), "{1} and b");
         assert_eq!(fill("{2} {x} {", &["a"]), "{2} {x} {");
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn each_gives_a_text_in_every_language_then_windows_own_again() {
+        assert_eq!(each(lang), ["en", "ru", "es"]);
+        assert_eq!(EACH.with(std::cell::Cell::get), None);
     }
 }
