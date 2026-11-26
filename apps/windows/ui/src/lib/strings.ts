@@ -2978,4 +2978,34 @@ export const S = {
     const es = "Llamar {0} a {1}";
     return fill(pick(en, ru, es), [a0, a1]);
   },
+  notesDayToday(): string {
+    const en = "Today";
+    const ru = "Сегодня";
+    const es = "Hoy";
+    return pick(en, ru, es);
+  },
+  notesDayYesterday(): string {
+    const en = "Yesterday";
+    const ru = "Вчера";
+    const es = "Ayer";
+    return pick(en, ru, es);
+  },
+  notesRowPeopleTwo(a0: string, a1: string): string {
+    const en = "{0}, {1}";
+    const ru = "{0}, {1}";
+    const es = "{0}, {1}";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  notesRowPeopleMore(a0: string, a1: string, a2: string): string {
+    const en = "{0}, {1} +{2}";
+    const ru = "{0}, {1} +{2}";
+    const es = "{0}, {1} +{2}";
+    return fill(pick(en, ru, es), [a0, a1, a2]);
+  },
+  notesMenuMove(): string {
+    const en = "Move to collection";
+    const ru = "Переместить в коллекцию";
+    const es = "Mover a la colección";
+    return pick(en, ru, es);
+  },
 };

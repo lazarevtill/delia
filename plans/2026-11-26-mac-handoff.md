@@ -109,6 +109,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
+| TBD (`windows/list-by-day`) | Note R7, R21: the Windows list under day headers in the list's order, Today, Yesterday, the weekday, then the date, each row with its people and collection and a menu with Move to collection and Delete; `notes.day.*`, `notes.row.people-*` and `notes.menu.move` added for Windows; `Strings.swift` unchanged | Nothing required: the Mac has its own list, already grouped by day (`groupByDay`), and R7's `Mac:` line says what it shows. If the Mac wants Today, Yesterday and the weekday as headers, `byDay` in `apps/windows/ui/src/lib/notes.ts` is the rule and its tests the cases; add `mac` to `notes.day.*`. |
 | #165 | Note R24: progress as a bar, in the list and at the sidebar's foot; `notes.stage.*-short` and `notes.activity.*` added for Windows | Section 3, row 2. |
 | #164 | `notes.warning.both.*` added for Windows; note R23's command bar | Section 3, row 5. The command bar is Windows layout. |
 | #162 | One `summary.rewrite` text for both apps; `Strings.swift` regenerated, no other Swift changed. Settings grouped; collections R6 | Nothing for the string: build and run the UI check once to see the Rewrite summary button reads right. R6 is section 3, row 4. |

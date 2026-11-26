@@ -10,6 +10,7 @@ use delia_notes::Notes;
 use delia_store::meeting_file::{FromEvent, LIMITS, MeetingFile, with_event};
 use delia_store::summary_file::Loaded;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, State};
 
@@ -56,6 +57,27 @@ pub fn notes_meeting(state: State<NotesState>, id: String) -> Result<MeetingView
         .load_meeting(&id)
         .map_err(|e| s::error_unexpected(&e.to_string()))?;
     Ok(view(loaded))
+}
+
+/// Note R7: every call's people by note id, for the list's rows, read as a reader that changes nothing reads them
+/// (R2); a note with none, or whose meeting file cannot be read, is left out.
+// shortcut: reads every note's meeting file on each call, as the search's person list does; keep them in memory when
+// that grows slow.
+#[tauri::command(async)]
+pub fn notes_attendees(state: State<NotesState>) -> HashMap<String, Vec<String>> {
+    let store = state.notes.store();
+    state
+        .notes
+        .list()
+        .0
+        .into_iter()
+        .filter_map(|header| match store.read_meeting(&header.id) {
+            Ok(Some(meeting)) if !meeting.attendees.is_empty() => {
+                Some((header.id, meeting.attendees))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// R3: saves the call's people, taken by R1's rules, and keeps the rest of its meeting file.
