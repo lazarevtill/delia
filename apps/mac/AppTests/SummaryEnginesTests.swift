@@ -207,3 +207,196 @@ private final class Keychains: Sendable {
     engine.release(); await checking.value
     #expect(runtime.engines.answer == "Summary." && runtime.appSettings.value.summaryEngines["ollama"]?.model == "llama3")
 }
+
+/// Engine `id`'s switch as `settings.json` holds it.
+@MainActor private func entry(_ runtime: AppRuntime, _ id: String) -> AutoChoice? {
+    runtime.appSettings.value.autoChoice(id).map { AutoChoice(host: $0.host, on: $0.on) }
+}
+/// The pause's, the runs' and the consent's counts (rulings 6, 7, 10).
+@MainActor private func counts(_ engines: SummaryEngines) -> [Int] { [engines.moves, engines.stops, engines.consents] }
+@MainActor private func plus(_ before: [Int], _ moved: [Int]) -> [Int] { zip(before, moved).map(+) }
+
+/// Whether an engine writes a ready note's summary by itself, its switch and what moves the pause, the runs and the consent
+/// (R25, R26); one at a time, as each builds a whole runtime.
+@Suite(.serialized) @MainActor struct AutomaticEngineTests {
+    // spec: summary R25: Apple's model writes by itself with no entry until its switch is turned off, which a relaunch keeps
+    @Test(.timeLimit(.minutes(1))) func applesModelWritesByItselfUntilTurnedOff() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try engines(dir)
+        #expect(runtime.engines.auto(runtime.engines.chosen) && entry(runtime, "apple") == nil)
+        #expect(await runtime.engines.setAuto("apple", on: false))
+        #expect(!runtime.engines.auto(runtime.engines.chosen) && entry(runtime, "apple") == AutoChoice(host: nil, on: false))
+        let again = try engines(dir)
+        #expect(!again.engines.auto(again.engines.chosen))
+        #expect(await again.engines.setAuto("apple", on: true) && again.engines.auto(again.engines.chosen))
+    }
+
+    // spec: summary R25: a server on this Mac writes by itself with no entry, at `localhost` or a loopback address
+    @Test(.timeLimit(.minutes(1))) func aServerOnThisMacWritesByItselfWithNoEntry() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try engines(dir), engines = runtime.engines
+        await engines.choose("ollama")
+        #expect(engines.auto(engines.chosen) && entry(runtime, "ollama") == nil)
+        #expect(await engines.save("ollama", base: "http://127.0.0.1:11434/v1", model: "llama3") && engines.auto(engines.chosen))
+        #expect(await engines.save("ollama", base: "http://[::1]:11434/v1", model: "llama3") && engines.auto(engines.chosen))
+    }
+
+    // spec: summary R25: an engine elsewhere with no entry writes nothing by itself: a service, and a server on the user's network
+    @Test(.timeLimit(.minutes(1))) func anEngineElsewhereWithNoEntryWritesNothingByItself() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engines = try engines(dir).engines
+        await engines.choose("anthropic")
+        #expect(!engines.auto(engines.chosen))
+        await engines.choose("ollama")
+        #expect(await engines.save("ollama", base: "http://192.168.1.5:11434/v1", model: "") && !engines.auto(engines.chosen))
+    }
+
+    // spec: summary R25: a server with no saved address writes nothing, even with an entry turned on, and its switch saves nothing
+    @Test(.timeLimit(.minutes(1))) func aServerWithNoSavedAddressWritesNothingAndItsSwitchIsOff() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try engines(dir), engines = runtime.engines
+        await engines.choose("custom")
+        #expect(!engines.auto(engines.chosen))
+        #expect(await !engines.setAuto("custom", on: true) && entry(runtime, "custom") == nil)
+        try await runtime.appSettings.update { $0.setAuto("custom", AutoChoice(host: nil, on: true)) } // as written by hand
+        #expect(!engines.auto(engines.chosen))
+    }
+
+    // spec: summary R25: the switch acts on the saved engine alone, so turning it off saves while the address typed is refused
+    @Test(.timeLimit(.minutes(1))) func turningTheSwitchOffIsSavedEvenWithAnAddressTypedThatIsRefused() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try engines(dir), engines = runtime.engines
+        await engines.choose("ollama")
+        #expect(await !engines.save("ollama", base: "http://example.com/v1", model: "") && engines.message == S.summaryErrorInsecure())
+        #expect(await engines.setAuto("ollama", on: false))
+        #expect(entry(runtime, "ollama") == AutoChoice(host: "localhost", on: false) && !engines.auto(engines.chosen))
+        #expect(engines.chosen.base == "http://localhost:11434/v1" && engines.message.isEmpty)
+    }
+
+    // spec: summary R25: the switch writes its entry and nothing else: the address, the AI and the key stay as they were
+    @Test(.timeLimit(.minutes(1))) func theSwitchNeverTouchesTheAddressOrTheKey() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try engines(dir), engines = runtime.engines
+        #expect(await engines.saveKey("anthropic", "sk-1", base: "https://api.anthropic.com", model: "claude-opus-5-5"))
+        await engines.choose("anthropic")
+        let before = runtime.appSettings.value.summaryEngines
+        #expect(await engines.setAuto("anthropic", on: true))
+        #expect(entry(runtime, "anthropic") == AutoChoice(host: "api.anthropic.com", on: true) && engines.auto(engines.chosen))
+        #expect(await engines.setAuto("anthropic", on: false) && !engines.auto(engines.chosen))
+        #expect(runtime.appSettings.value.summaryEngines == before && runtime.appSettings.value.summaryEngine == "anthropic")
+        #expect(try engines.keys("anthropic").read()?.address == "sk-1" && engines.chosen.keySaved)
+    }
+
+    // spec: summary R26: a Test that answers moves the pause alone; one that fails moves nothing
+    @Test(.timeLimit(.minutes(1))) func aTestThatAnswersMovesThePauseOnly() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let answering = Shared(true), engine = FakeEngine { _ in answering.value ? (200, "OK") : (401, "no") }
+        let engines = try engines(dir, engine).engines
+        await engines.choose("ollama")
+        var moved: [Bool] = []
+        engines.moved = { moved.append($0) }
+        let before = counts(engines)
+        await engines.check("ollama", base: engines.chosen.base, model: engines.chosen.model).value
+        #expect(engines.answer == "OK" && counts(engines) == plus(before, [1, 0, 0]) && moved == [false])
+        answering.value = false
+        await engines.check("ollama", base: engines.chosen.base, model: engines.chosen.model).value
+        #expect(engines.answer == nil && counts(engines) == plus(before, [1, 0, 0]) && moved == [false])
+    }
+
+    // spec: summary R25 R26: a Test of a typed, changed address saves it, which stops runs and is consent, once
+    @Test(.timeLimit(.minutes(1))) func aTestThatSavesAnotherAddressStopsRuns() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engines = try engines(dir, FakeEngine { _ in (200, "OK") }).engines
+        await engines.choose("ollama")
+        var moved: [Bool] = []
+        engines.moved = { moved.append($0) }
+        let before = counts(engines)
+        await engines.check("ollama", base: "http://127.0.0.1:11434/v1", model: "llama3").value
+        #expect(engines.answer == "OK" && engines.chosen.base == "http://127.0.0.1:11434/v1")
+        #expect(counts(engines) == plus(before, [1, 1, 1]) && moved == [true])
+    }
+
+    // spec: summary R26: a template saved or the default chosen moves the pause alone, once each
+    @Test(.timeLimit(.minutes(1))) func aTemplateChangeMovesThePauseOnly() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try engines(dir), engines = runtime.engines, templates = runtime.templates
+        var changes = 0, moved: [Bool] = []
+        templates.changed = { changes += 1; engines.pauseMoved() } // as the app wires it
+        engines.moved = { moved.append($0) }
+        await templates.load().value
+        let before = counts(engines)
+        #expect(await templates.change(.add(name: "Deals", instructions: "List the deal's next steps.")).value)
+        #expect(await !templates.change(.add(name: "", instructions: "x")).value)
+        await templates.chooseDefault("standup")
+        #expect(changes == 2 && counts(engines) == plus(before, [2, 0, 0]) && moved == [false, false])
+    }
+
+    // spec: summary R25 R26: a key saved or removed moves the pause and the runs and is no consent; the switch, a choice and a
+    // saved address or AI are consent too
+    @Test(.timeLimit(.minutes(1))) func aKeyMovesNoConsentAndTheSwitchAChoiceAndASavedAddressOrAiEachDo() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engines = try engines(dir).engines
+        var before = counts(engines)
+        #expect(await engines.saveKey("anthropic", "sk-1", base: "https://api.anthropic.com", model: "claude-opus-5-5"))
+        #expect(counts(engines) == plus(before, [1, 1, 0])); before = counts(engines)
+        await engines.removeKey("anthropic")
+        #expect(counts(engines) == plus(before, [1, 1, 0])); before = counts(engines)
+        #expect(await engines.choose("anthropic"))
+        #expect(counts(engines) == plus(before, [1, 1, 1])); before = counts(engines)
+        #expect(await engines.setAuto("anthropic", on: false))
+        #expect(counts(engines) == plus(before, [1, 1, 1])); before = counts(engines)
+        #expect(await engines.save("anthropic", base: "https://api.anthropic.com", model: "claude-sonnet-5-5"))
+        #expect(counts(engines) == plus(before, [1, 1, 1])); before = counts(engines)
+        #expect(await engines.save("anthropic", base: "https://proxy.example.com", model: "claude-sonnet-5-5"))
+        #expect(counts(engines) == plus(before, [1, 1, 1]))
+    }
+
+    // spec: summary R25 R26: a change moves the counts once, and only when it took effect: nothing changed, a refusal and a save
+    // that failed move nothing; an address and a key saved at once move them once
+    @Test(.timeLimit(.minutes(1))) func everyChangeMovesOnceAndOnlyWhenItTookEffect() async throws {
+        let dir = try launchedBefore(tempDir()); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let failing = Shared(false)
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, settingsWrite: { data, url in
+            if failing.value { throw CocoaError(.fileWriteNoPermission) }
+            try writeAtomic(data, to: url)
+        })
+        let engines = runtime.engines
+        var moved: [Bool] = []
+        engines.moved = { moved.append($0) }
+        let start = counts(engines)
+        #expect(await engines.choose("apple"))
+        #expect(await engines.save("ollama", base: "http://localhost:11434/v1", model: ""))
+        #expect(await !engines.save("ollama", base: "ftp://localhost", model: ""))
+        #expect(counts(engines) == start && moved.isEmpty)
+        #expect(await engines.setAuto("apple", on: true))
+        #expect(counts(engines) == plus(start, [1, 1, 1]))
+        #expect(await engines.setAuto("apple", on: true))
+        #expect(counts(engines) == plus(start, [1, 1, 1]))
+        failing.value = true
+        #expect(await !engines.choose("ollama"))
+        #expect(await !engines.setAuto("apple", on: false))
+        #expect(counts(engines) == plus(start, [1, 1, 1]))
+        failing.value = false
+        #expect(await engines.saveKey("openai", "sk-2", base: "https://gpu.example.com/v1", model: "gpt-5"))
+        #expect(counts(engines) == plus(start, [2, 2, 2]) && moved == [true, true])
+    }
+
+    // spec: summary R25: until the switch is on, the words and failures that say "on this Mac" keep their meaning: a server that
+    // needs no key at a loopback host, `localhost.` included; the automatic run's own reading is `writesOnThisMac`
+    @Test(.timeLimit(.minutes(1))) func todaysWordsForAServerOnThisMacAreUnchanged() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engines = try engines(dir).engines
+        await engines.choose("ollama")
+        #expect(engines.chosen.onThisMac)
+        #expect(await engines.save("ollama", base: "https://localhost.:11434/v1", model: ""))
+        #expect(engines.chosen.onThisMac && !engines.auto(engines.chosen))
+        guard case .success(let dotted) = engines.snapshot() else { Issue.record("no snapshot"); return }
+        #expect(dotted.writer.onThisMac && !dotted.onThisMac)
+        await engines.choose("anthropic")
+        #expect(await engines.save("anthropic", base: "http://localhost:4000", model: "claude-opus-5-5"))
+        #expect(!engines.chosen.onThisMac)
+        guard case .success(let proxy) = engines.snapshot() else { Issue.record("no snapshot"); return }
+        #expect(!proxy.writer.onThisMac && proxy.onThisMac)
+        #expect(EngineSnapshot.apple(FakeTextModel()).onThisMac && !EngineSnapshot.apple(FakeTextModel()).writer.onThisMac)
+    }
+}
