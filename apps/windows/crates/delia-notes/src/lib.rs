@@ -1161,7 +1161,7 @@ impl Notes {
         let Some(live) = live else {
             return Err(ActionError::NotRecording);
         };
-        self.end(live, asked, end_ms);
+        self.end(live, asked, end_ms, None);
         Ok(())
     }
 
@@ -1200,10 +1200,10 @@ impl Notes {
             None => -(origin.duration_since(left).as_millis() as i64),
         };
         let since = now.saturating_duration_since(origin).as_millis() as u64;
-        let asked =
-            cut_at(left_ms, since, rules).map_or(now, |at| origin + Duration::from_millis(at));
+        let cut = cut_at(left_ms, since, rules);
+        let asked = cut.map_or(now, |at| origin + Duration::from_millis(at));
         let end_ms = now_ms - (now - asked).as_millis() as i64;
-        self.end(live, asked, end_ms);
+        self.end(live, asked, end_ms, cut);
         // Note R25: only once it stopped, so a stop cut short never says it stopped by itself.
         let why = StopFile {
             reason: StopReason::CallEnded,
@@ -1217,7 +1217,8 @@ impl Notes {
 
     /// Ends a recording taken out of the recorder's slot at Stop's instant: its devices, its watch and live threads,
     /// its note saved processing, and its transcript queued.
-    fn end(&self, mut live: Live, asked: Instant, end_ms: i64) {
+    /// A `cut`, in ms on the timeline, also drops the live lines that end after it (detection R5).
+    fn end(&self, mut live: Live, asked: Instant, end_ms: i64, cut: Option<u64>) {
         let _ = live.wake.send(());
         let _ = live.live_wake.send(());
         let statuses = live.recorder.stop_tracks(asked);
@@ -1229,12 +1230,12 @@ impl Notes {
         }
         let id = live.recorder.id.clone();
         let sources = statuses.iter().map(|s| s.info()).collect();
-        let cut_ms = asked
-            .saturating_duration_since(live.recorder.origin)
-            .as_millis() as u64;
         self.inner.update(&id, |note| {
-            // Detection R5: the live lines past a cut go in the same save, as the WAVs no longer hold their words.
-            note.lines.retain(|line| line.start_ms < cut_ms);
+            // Detection R5: a line that ends past the cut goes whole in the same save, as the WAVs no longer hold its
+            // last words and a line keeps no word's time; the final run decodes what the WAVs hold.
+            if let Some(cut) = cut {
+                note.lines.retain(|line| line.end_ms <= cut);
+            }
             pin_stop(note, end_ms, sources)
         });
         self.inner.queue(runner::Job::Stop(id));
@@ -1958,7 +1959,24 @@ mod tests {
         assert_eq!(record(&notes), Err(StartError::AlreadyRecording));
         assert_eq!(power.counts(), (1, 0), "Record while recording takes none");
 
+        // A live line whose last word ends a moment past Stop's instant, as its rounding can give.
+        let labels = notes.inner.labels.clone();
+        let late = Line {
+            id: "live-1".into(),
+            speaker: "me".into(),
+            start_ms: 0,
+            end_ms: 3_600_000,
+            text: "hello".into(),
+        };
+        notes
+            .inner
+            .update(&id, |note| add_live_line(note, late, &labels));
         notes.stop().unwrap();
+        assert_eq!(
+            notes.get(&id).unwrap().lines.len(),
+            1,
+            "a Stop by hand cuts no live line"
+        );
         assert_eq!(power.counts(), (1, 1), "Stop, as Quit while recording");
         assert_eq!(
             notes.store().read_stop(&id).unwrap(),
@@ -2051,6 +2069,10 @@ mod tests {
         notes
             .inner
             .update(&id, |note| add_live_line(note, line(2, 500), &labels));
+        // A line from 250 to 350 ms, across the cut: its words past the cut are gone from the WAV too.
+        notes
+            .inner
+            .update(&id, |note| add_live_line(note, line(3, 250), &labels));
         notes
             .set_my_notes(&id, "typed after the call".into())
             .unwrap();
@@ -2067,7 +2089,11 @@ mod tests {
         );
         let note = notes.get(&id).unwrap();
         let lines: Vec<&str> = note.lines.iter().map(|l| l.id.as_str()).collect();
-        assert_eq!(lines, ["live-1"], "the live line after the cut is gone");
+        assert_eq!(
+            lines,
+            ["live-1"],
+            "the live lines after the cut and across it are gone"
+        );
         assert_eq!(note.my_notes, "typed after the call", "My notes stay");
         let before = asked_ms - note.end_ms.unwrap();
         assert!(

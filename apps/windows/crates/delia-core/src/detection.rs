@@ -291,6 +291,18 @@ impl Detector {
         });
     }
 
+    /// R5: the stop of `note` was refused, as by a Pause that came first: it is no longer under way, also when a Resume
+    /// came before the next step could see the Pause.
+    pub fn refused(&mut self, note: &str) {
+        if self
+            .stopping
+            .as_ref()
+            .is_some_and(|stopping| stopping.note == note)
+        {
+            self.stopping = None;
+        }
+    }
+
     /// R7: the next moment at which a step may act with nothing else changed: an episode's offer, or its end. `None`
     /// while no episode waits for either. While a stop is under way an offer waits for the recorder's report instead.
     pub fn next(&self, rules: &Rules) -> Option<u64> {

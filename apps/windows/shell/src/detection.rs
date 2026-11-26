@@ -92,6 +92,8 @@ enum Wake {
     Changed,
     /// R5: the recording of this note belongs to this app.
     Owns { app: String, note: String },
+    /// R5: the stop of this note's recording was refused, as by a Pause that came first.
+    Refused(String),
     /// Detection was turned off.
     Quit,
 }
@@ -305,6 +307,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             read |= rereads(&wake);
             match wake {
                 Ok(Wake::Owns { app, note }) => detector.own(&app, &note),
+                Ok(Wake::Refused(note)) => detector.refused(&note),
                 Ok(Wake::Sessions | Wake::Changed) | Err(RecvTimeoutError::Timeout) => {}
                 Ok(Wake::Quit) | Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -356,7 +359,9 @@ fn stop(
         let notes = &handle.state::<NotesState>().notes;
         match notes.stop_running_at(&note, left, inferred, &rules) {
             Ok(true) => stopped(&handle, &note),
-            Ok(false) | Err(ActionError::NotRecording) => {}
+            // A Pause came first; the runner learns it, as a Resume may come before its next step sees the Pause.
+            Ok(false) => wake(Wake::Refused(note)),
+            Err(ActionError::NotRecording) => {}
             Err(e) => crate::error_dialog(&notes::action_error(e)),
         }
     });
@@ -454,6 +459,10 @@ mod tests {
             app: "Teams".into(),
             note: "n1".into()
         })));
+        assert!(
+            !rereads(&Ok(Wake::Refused("n1".into()))),
+            "a refused stop changes no session"
+        );
         assert!(!rereads(&Err(RecvTimeoutError::Disconnected)));
     }
 

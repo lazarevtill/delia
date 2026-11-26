@@ -67,17 +67,22 @@ struct Cut {
 struct Case {
     name: String,
     automatic: bool,
-    steps: Vec<Step>,
+    steps: Vec<Line>,
 }
 
-/// A step of the detector, or a recording given to an app.
+/// A line of a case: a step of the detector, a recording given to an app, or a stop its recording refused.
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
-enum Step {
+enum Line {
     Owns {
         #[serde(rename = "at")]
         _at: u64,
         owns: Owner,
+    },
+    Refused {
+        #[serde(rename = "at")]
+        _at: u64,
+        refused: String,
     },
     Step {
         at: u64,
@@ -203,8 +208,9 @@ fn replay(fixture: &Fixture, pinned: bool) {
         let mut detector = Detector::default();
         for (index, step) in case.steps.iter().enumerate() {
             match step {
-                Step::Owns { owns, .. } => detector.own(&owns.app, &owns.note),
-                Step::Step {
+                Line::Owns { owns, .. } => detector.own(&owns.app, &owns.note),
+                Line::Refused { refused, .. } => detector.refused(refused),
+                Line::Step {
                     at,
                     holding,
                     recording,
