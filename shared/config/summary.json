@@ -11,7 +11,7 @@
   "onThisPc": {
     "id": "delia",
     "protocol": "openai",
-    "baseUrl": "http://127.0.0.1",
+    "baseUrl": "http://127.0.0.1/v1",
     "model": "",
     "key": "none",
     "maxRequestChars": 60000,

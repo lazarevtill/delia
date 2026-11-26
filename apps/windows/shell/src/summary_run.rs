@@ -150,8 +150,8 @@ struct Run {
     auto: bool,
     /// Why the run was stopped, first reason first, also while it was saving its answer, when no Cancel is taken.
     stopped: Option<Stop>,
-    /// R28: the run's engine is the program on this PC, which its Cancel ends.
-    on_this_pc: bool,
+    /// R28: the run's number when its engine is the program on this PC, whose request its Cancel ends.
+    on_this_pc: Option<u64>,
 }
 
 /// Why a run was stopped: the user's Cancel or the note's move away, a change of Settings or a key (R25), a recording
@@ -338,13 +338,26 @@ pub fn notes_summary_cancel(id: String) {
             stop(run, Stop::User);
             run.on_this_pc
         }
-        _ => false,
+        _ => None,
     };
-    // R28: the request it waits for ends with the program, which the next request starts again.
-    if on_this_pc {
-        crate::local_engine::kill();
+    // R28: the request it waits for ends with the program, only while that request holds the program's slot; the
+    // next request starts it again.
+    if let Some(ticket) = on_this_pc {
+        crate::local_engine::end_for(ticket);
     }
 }
+
+/// R30: Remove: every run on this PC stops as Cancel does, before the program ends, so none ends as a failure.
+pub(crate) fn cancel_on_this_pc() {
+    for run in RUNS.lock().unwrap().values_mut() {
+        if run.on_this_pc.is_some() && !run.committing {
+            stop(run, Stop::User);
+        }
+    }
+}
+
+/// R28: the number of the next run, which marks its requests to the program on this PC.
+static TICKETS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// R14: whether the run of `id` may save its answer: not when a Cancel came first. From then on a Cancel is too late,
 /// so one that was taken always wins and one that was not never changes what is saved.
@@ -405,6 +418,11 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), St
         _ => MeetingFile::default(),
     };
     let cancel = Arc::new(AtomicBool::new(false));
+    let ticket = TICKETS.fetch_add(1, Ordering::SeqCst);
+    let mark = crate::local_engine::RunMark {
+        ticket,
+        cancel: Arc::clone(&cancel),
+    };
     {
         let mut runs = RUNS.lock().unwrap();
         if runs.contains_key(&id) {
@@ -418,7 +436,7 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), St
                 committing: false,
                 auto,
                 stopped: None,
-                on_this_pc: engine.on_this_pc(),
+                on_this_pc: engine.on_this_pc().then_some(ticket),
             },
         );
     }
@@ -446,42 +464,44 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), St
         .spawn({
             let id = id.clone();
             move || {
-                // R28: the program on this PC runs from the first request through the title (R27).
-                let _held = engine.on_this_pc().then(crate::local_engine::lease);
-                let began = Instant::now();
-                let key = worker.key(engine.preset_id());
-                let outcome = match &key {
-                    Ok(key) => run(
-                        &engine,
-                        key.as_ref(),
-                        &note,
-                        &meeting,
-                        summary_text.as_deref(),
-                        &instructions,
-                        &cancel,
-                    ),
-                    Err(e) => Err(("keyRead", s::summary_error_key(&e.to_string()))),
-                };
-                let asked = Asked { note, meeting };
-                let ended = finish(&worker, &id, &kind, &engine, &asked, outcome, began, auto);
-                // R27: the note's slot is held through its title, so a click meanwhile is refused as running.
-                if auto {
-                    let key = key.ok().flatten();
-                    crate::summary_auto::ended(
-                        &worker,
-                        &id,
-                        &engine,
-                        key.as_ref(),
-                        ended,
-                        &cancel,
-                        generation,
-                    );
-                }
-                RUNS.lock().unwrap().remove(&id);
-                worker.changed(&id);
-                if auto {
-                    crate::summary_auto::done(&worker, &id);
-                }
+                crate::local_engine::as_run(mark, move || {
+                    // R28: the program on this PC runs from the first request through the title (R27).
+                    let _held = engine.on_this_pc().then(crate::local_engine::lease);
+                    let began = Instant::now();
+                    let key = worker.key(engine.preset_id());
+                    let outcome = match &key {
+                        Ok(key) => run(
+                            &engine,
+                            key.as_ref(),
+                            &note,
+                            &meeting,
+                            summary_text.as_deref(),
+                            &instructions,
+                            &cancel,
+                        ),
+                        Err(e) => Err(("keyRead", s::summary_error_key(&e.to_string()))),
+                    };
+                    let asked = Asked { note, meeting };
+                    let ended = finish(&worker, &id, &kind, &engine, &asked, outcome, began, auto);
+                    // R27: the note's slot is held through its title, so a click meanwhile is refused as running.
+                    if auto {
+                        let key = key.ok().flatten();
+                        crate::summary_auto::ended(
+                            &worker,
+                            &id,
+                            &engine,
+                            key.as_ref(),
+                            ended,
+                            &cancel,
+                            generation,
+                        );
+                    }
+                    RUNS.lock().unwrap().remove(&id);
+                    worker.changed(&id);
+                    if auto {
+                        crate::summary_auto::done(&worker, &id);
+                    }
+                })
             }
         });
     if started.is_err() {
@@ -923,6 +943,24 @@ mod tests {
     }
 
     // spec: summary R14
+    // spec: summary R14 R28
+    #[test]
+    fn a_request_that_failed_after_its_runs_cancel_was_cancelled_and_one_without_failed() {
+        let failed: Result<String, (&'static str, String)> = Err(("network", "gone".into()));
+        assert_eq!(
+            super::asked(&AtomicBool::new(true), failed.clone()).map_err(|(code, _)| code),
+            Err("cancelled")
+        );
+        assert_eq!(
+            super::asked(&AtomicBool::new(false), failed).map_err(|(code, _)| code),
+            Err("network")
+        );
+        assert_eq!(
+            super::asked(&AtomicBool::new(true), Ok("x".into())),
+            Ok("x".to_string())
+        );
+    }
+
     #[test]
     fn a_cancelled_run_sends_nothing_more_and_saves_nothing() {
         let (url, sent) = engine_answering("notes");
@@ -985,7 +1023,7 @@ mod tests {
                     committing: false,
                     auto: false,
                     stopped: None,
-                    on_this_pc: false,
+                    on_this_pc: None,
                 },
             );
             cancel
@@ -1014,7 +1052,7 @@ mod tests {
             committing,
             auto,
             stopped: None,
-            on_this_pc: false,
+            on_this_pc: None,
         };
         RUNS.lock()
             .unwrap()
@@ -1116,7 +1154,7 @@ mod tests {
                 committing: true,
                 auto: true,
                 stopped: None,
-                on_this_pc: false,
+                on_this_pc: None,
             },
         );
         // A key saved, an address saved or the switch turned off while the summary is being saved: too late for it.
@@ -1135,7 +1173,7 @@ mod tests {
                 committing: true,
                 auto: true,
                 stopped: None,
-                on_this_pc: false,
+                on_this_pc: None,
             },
         );
         super::notes_summary_cancel(id.into());

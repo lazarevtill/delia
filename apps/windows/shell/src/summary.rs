@@ -238,22 +238,39 @@ pub fn summary_engine_choose(app: AppHandle, engine: Option<String>) -> Result<(
 }
 
 pub(crate) fn choose_engine<H: Host>(app: &H, engine: Option<String>) -> Result<(), String> {
+    choose(app, engine, false).map(|_| ())
+}
+
+/// R30: the engine on this PC becomes the engine, once: only while no engine is chosen and the one default is still
+/// pending, checked and saved under the settings' lock, so a choice made meanwhile is never replaced. Whether it did.
+pub(crate) fn choose_by_default<H: Host>(app: &H) -> bool {
+    choose(app, Some(on_this_pc_id().to_string()), true).unwrap_or(false)
+}
+
+/// R12, R30: saves `engine` as the engine, or none; by default only as `choose_by_default` says. A choice of the
+/// user's, as a default's, uses the one default up.
+fn choose<H: Host>(app: &H, engine: Option<String>, by_default: bool) -> Result<bool, String> {
     let state = app.notes_state();
     let engine = engine
         .map(|id| preset(&id).map(|p| p.id.clone()))
         .transpose()?;
     let mut settings = state.settings.lock().unwrap();
+    if by_default && !(settings.summary_default_pending && settings.summary_engine.is_none()) {
+        return Ok(false);
+    }
     let mut changed = settings.clone();
     changed.summary_engine = engine.clone();
+    changed.summary_default_pending = false;
     if let Some(id) = &engine {
         changed = consented(changed, id);
     }
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;
+    drop(settings);
     // R25: an automatic run of the engine it had stops.
     crate::summary_run::cancel_autos();
     crate::summary_auto::resume(app);
-    Ok(())
+    Ok(true)
 }
 
 /// R25: whether the engine `id` writes a ready note's summary by itself, saved for the host of its address now, with
@@ -455,12 +472,7 @@ pub(crate) fn ask_within(
 ) -> Result<String, (&'static str, String)> {
     if engine.preset.program {
         let lease = crate::local_engine::lease();
-        let answer = on_this_pc(&lease, engine, system, user, request_seconds);
-        // R28: a failed request ends the program; the next one starts it again.
-        if answer.is_err() {
-            crate::local_engine::kill();
-        }
-        return answer;
+        return on_this_pc(&lease, engine, system, user, request_seconds);
     }
     let base = base_url(&engine.base).map_err(|e| (e.code(), url_words(e)))?;
     if saved.is_some_and(|s| Some(&s.host) != host(&base).as_ref()) {
@@ -484,10 +496,31 @@ fn on_this_pc(
 ) -> Result<String, (&'static str, String)> {
     let failed = |f: crate::local_engine::Failure| (f.code(), f.words());
     let program = crate::local_engine::shipped().map_err(failed)?;
-    let (port, key) = lease.ready(program).map_err(failed)?;
-    let base = base_url(&format!("{}:{port}", engine.preset.base_url))
+    // One request at a time: its time limit starts once it holds the program's one slot.
+    let _slot = crate::local_engine::Slot::take().map_err(failed)?;
+    let ready = lease.ready(program).map_err(failed)?;
+    let base = base_url(&with_port(&engine.preset.base_url, ready.port))
         .map_err(|e| (e.code(), url_words(e)))?;
-    exchange(engine, &base, Some(&key), system, user, request_seconds)
+    let answer = exchange(
+        engine,
+        &base,
+        Some(&ready.key),
+        system,
+        user,
+        request_seconds,
+    );
+    // A failed request ends its own start, and no other; the next request starts the program again.
+    if answer.is_err() {
+        crate::local_engine::end(ready.start);
+    }
+    answer
+}
+
+/// R29: the base URL with the port of the program's start after its host, as `http://127.0.0.1:<port>/v1`.
+fn with_port(base: &str, port: u16) -> String {
+    let host = base.find("://").map_or(0, |i| i + 3);
+    let path = base[host..].find('/').map_or(base.len(), |i| host + i);
+    format!("{}:{port}{}", &base[..path], &base[path..])
 }
 
 /// R4 to R6, R8: the request sent to `base` with `key`, and the answer's text.
@@ -665,7 +698,7 @@ mod tests {
         assert!(here.on_this_pc());
         assert_eq!(
             (here.base(), here.model()),
-            ("http://127.0.0.1", ""),
+            ("http://127.0.0.1/v1", ""),
             "a saved address is ignored"
         );
         assert_eq!(here.max_request_chars(), 60_000);
@@ -678,6 +711,10 @@ mod tests {
         assert!(
             edited(&settings, "delia", "http://127.0.0.1:9/v1", "m").is_err(),
             "no address to edit"
+        );
+        assert_eq!(
+            super::with_port(here.base(), 51234),
+            "http://127.0.0.1:51234/v1"
         );
         assert!(
             !engine(&Settings::default(), "anthropic")
@@ -694,10 +731,72 @@ mod tests {
         assert!(!auto_on(here.base(), Some(("127.0.0.1", false))));
     }
 
+    // spec: summary R30
+    #[test]
+    fn the_engine_on_this_pc_becomes_the_engine_once_and_never_over_a_choice() {
+        use crate::summary_run::Host;
+        let _one = crate::local_engine::tests::one();
+        let (host, _, root) =
+            crate::summary_auto::testing::app("default-once", "http://127.0.0.1:9", &[]);
+        let state = host.notes_state();
+        let engine_now = || state.settings.lock().unwrap().summary_engine.clone();
+        // A first launch's settings: no engine, and the one default still pending.
+        *state.settings.lock().unwrap() = Settings::default();
+        assert!(super::choose_by_default(&host));
+        assert_eq!(engine_now().as_deref(), Some("delia"));
+        assert!(
+            !state.settings.lock().unwrap().summary_default_pending,
+            "used up"
+        );
+        // The user then sets none: it stays none.
+        super::choose_engine(&host, None).unwrap();
+        assert!(!super::choose_by_default(&host));
+        assert_eq!(engine_now(), None);
+        // A user who chose an engine before any default, also one set back to none, never gets one.
+        *state.settings.lock().unwrap() = Settings::default();
+        super::choose_engine(&host, Some("anthropic".into())).unwrap();
+        super::choose_engine(&host, None).unwrap();
+        assert!(!super::choose_by_default(&host));
+        // A file from before the marker reads as not pending (delia-store), so nothing is chosen for it.
+        *state.settings.lock().unwrap() = Settings {
+            summary_default_pending: false,
+            ..Settings::default()
+        };
+        assert!(!super::choose_by_default(&host));
+        assert_eq!(engine_now(), None);
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R28
+    #[test]
+    fn a_request_that_times_out_waiting_behind_another_ends_only_its_own_start() {
+        let _one = crate::local_engine::tests::one();
+        crate::local_engine::tests::use_the_fake();
+        let here = engine(&Settings::default(), "delia").unwrap();
+        let first = {
+            let here = here.clone();
+            std::thread::spawn(move || super::ask_within(&here, None, "s", "first", 60))
+        };
+        crate::local_engine::tests::wait_until_sending();
+        // A title's 1 s limit starts only once the first request is done, then the fake's 2 s answer ends it.
+        let second = super::ask_within(&here, None, "s", "title", 1);
+        assert_eq!(
+            first.join().unwrap(),
+            Ok("Notes from this PC.".to_string()),
+            "the first request kept its program"
+        );
+        assert_eq!(second.map_err(|(code, _)| code), Err("timeout"));
+        assert!(
+            !crate::local_engine::tests::running(),
+            "the failed request ended its own start"
+        );
+    }
+
     // spec: summary R28 R29
     #[test]
     fn the_check_reaches_the_program_on_this_pc_with_the_key_of_its_start() {
-        let _one = crate::local_engine::tests::ONE.lock().unwrap();
+        let _one = crate::local_engine::tests::one();
         crate::local_engine::tests::use_the_fake();
         let here = engine(&Settings::default(), "delia").unwrap();
         // The fake answers only a request with its start's key, which no setting holds.

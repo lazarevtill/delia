@@ -341,7 +341,11 @@ fn fetch(
         .ok()
         .filter(|m| m.is_file() && m.len() <= file.size)
         .map_or(0, |m| m.len());
-    if have > 0 && hash_into(part, &mut hasher).is_err() {
+    if have > 0 && hash_into(part, &mut hasher, stop).is_err() {
+        // R5: a stop while the bytes so far are checked keeps them, and asks for nothing.
+        if stop.load(Ordering::SeqCst) {
+            return Err(NetError::Stopped);
+        }
         (hasher, have) = (Sha256::new(), 0);
     }
     if have == file.size {
@@ -422,11 +426,14 @@ fn content_range_start(response: &Response<ureq::Body>) -> Option<u64> {
     start.parse().ok()
 }
 
-/// Feeds the file at `path` to `hasher`, read in pieces.
-fn hash_into(path: &Path, hasher: &mut Sha256) -> io::Result<()> {
+/// Feeds the file at `path` to `hasher`, read in pieces, until `stop` is set, which ends it as `Interrupted`.
+fn hash_into(path: &Path, hasher: &mut Sha256, stop: &AtomicBool) -> io::Result<()> {
     let mut file = File::open(path)?;
     let mut buf = vec![0; 64 * 1024];
     loop {
+        if stop.load(Ordering::SeqCst) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         match file.read(&mut buf)? {
             0 => return Ok(()),
             n => hasher.update(&buf[..n]),
@@ -437,7 +444,7 @@ fn hash_into(path: &Path, hasher: &mut Sha256) -> io::Result<()> {
 /// The sha256 of the file at `path`, read in pieces, in lowercase hex.
 fn sha256_of(path: &Path) -> io::Result<String> {
     let mut hasher = Sha256::new();
-    hash_into(path, &mut hasher)?;
+    hash_into(path, &mut hasher, &AtomicBool::new(false))?;
     Ok(hex(&hasher.finalize()))
 }
 
@@ -675,6 +682,24 @@ mod tests {
         stop.store(false, Ordering::SeqCst);
         download_file_until(&Http::loopback(), &file, tmp.path(), &mut |_| {}, &stop).unwrap();
         assert_eq!(fs::read(tmp.path().join("model.bin")).unwrap(), b"abc");
+    }
+
+    // spec: models R5
+    #[test]
+    fn a_stop_ends_the_check_of_a_part_before_anything_is_asked_for() {
+        let tmp = TempDir::new("stopped-part");
+        let server = serve(|_| ok(b"abc"));
+        let file = row(&format!("{}/model.bin", server.url), 3, ABC);
+        fs::write(part(tmp.path()), b"ab").unwrap();
+        let stop = AtomicBool::new(true);
+        let result = download_file_until(&Http::loopback(), &file, tmp.path(), &mut |_| {}, &stop);
+        assert!(matches!(result, Err(NetError::Stopped)), "{result:?}");
+        assert_eq!(
+            server.requests.load(Ordering::SeqCst),
+            0,
+            "nothing asked for"
+        );
+        assert_eq!(fs::read(part(tmp.path())).unwrap(), b"ab", "the part stays");
     }
 
     // The redirect rules both apps replay: shared/fixtures/models/redirects.json.

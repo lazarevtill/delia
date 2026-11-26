@@ -8,7 +8,6 @@ use crate::notes::NotesState;
 use crate::setup::Setup;
 use crate::strings::s;
 use delia_net::{Http, NetError, install_set_until, set_files, set_installed};
-use delia_store::settings::Settings;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -145,10 +144,37 @@ fn view(
     }
 }
 
-/// R30: the engine on this PC becomes the engine only when none was ever chosen: none is, and no engine was ever
-/// turned on or off for writing by itself (summary R25), which choosing one does.
-fn never_chose(settings: &Settings) -> bool {
-    settings.summary_engine.is_none() && settings.summary_auto.is_empty()
+/// What a start does: the file is in place, so the default (R30); nothing, as it was removed, this PC cannot run it or
+/// a download runs; wait for a connection that is not metered, also when Windows does not say; or download.
+#[derive(Debug, PartialEq, Eq)]
+enum Begin {
+    Default,
+    Nothing,
+    Metered,
+    Download,
+}
+
+fn begin(
+    installed: bool,
+    removed: bool,
+    unfit: bool,
+    running: bool,
+    metered: impl FnOnce() -> Option<bool>,
+) -> Begin {
+    if installed {
+        Begin::Default
+    } else if removed || unfit || running {
+        Begin::Nothing
+    } else if metered().unwrap_or(true) {
+        Begin::Metered
+    } else {
+        Begin::Download
+    }
+}
+
+/// Whether the user removed the file, until Download.
+fn removed(data: &Path) -> bool {
+    data.join(REMOVED).exists()
 }
 
 /// The folder of the program's file, the set of `shared/config/models.json` it is in.
@@ -183,7 +209,8 @@ fn missing(models: &Path) -> u64 {
 
 /// This PC now: Windows on ARM, its installed memory, and the free space of the data folder's volume.
 fn unfit_now(data: &Path) -> Option<Unfit> {
-    let free = delia_store::free_bytes(data).unwrap_or(u64::MAX);
+    // Free space Windows does not tell is none: no download, and the next launch looks again.
+    let free = delia_store::free_bytes(data).unwrap_or(0);
     unfit(on_arm(), memory(), free, missing(&data.join("models")))
 }
 
@@ -209,20 +236,19 @@ fn memory() -> u64 {
     }
 }
 
-/// Windows' connection cost: a fixed or variable cost, roaming, or over its data limit is metered. No connection is
-/// not: the download fails then, and goes on at the next start.
-fn metered() -> bool {
+/// Windows' connection cost: a fixed or variable cost, roaming, or over its data limit is metered; none when Windows
+/// does not say, as with no connection, which waits as a metered one does, until the next launch.
+fn metered() -> Option<bool> {
     use windows::Networking::Connectivity::{NetworkCostType, NetworkInformation};
-    let Ok(cost) =
-        NetworkInformation::GetInternetConnectionProfile().and_then(|p| p.GetConnectionCost())
-    else {
-        return false;
-    };
-    matches!(
-        cost.NetworkCostType(),
-        Ok(NetworkCostType::Fixed | NetworkCostType::Variable)
-    ) || cost.Roaming().unwrap_or(false)
-        || cost.OverDataLimit().unwrap_or(false)
+    let cost = NetworkInformation::GetInternetConnectionProfile()
+        .and_then(|p| p.GetConnectionCost())
+        .ok()?;
+    let kind = cost.NetworkCostType().ok()?;
+    Some(
+        matches!(kind, NetworkCostType::Fixed | NetworkCostType::Variable)
+            || cost.Roaming().ok()?
+            || cost.OverDataLimit().ok()?,
+    )
 }
 
 fn data(app: &AppHandle) -> Option<PathBuf> {
@@ -244,35 +270,34 @@ pub(crate) fn start(app: &AppHandle) {
         return;
     }
     let models = data.join("models");
-    if set_installed(&models, set()) {
-        default_engine(app);
-        return;
-    }
-    if data.join(REMOVED).exists() || unfit_now(&data).is_some() {
-        emit(app);
-        return;
-    }
+    let installed = set_installed(&models, set());
+    let unfit = !installed && unfit_now(&data).is_some();
     {
+        // Under the driver's lock, which Remove takes to leave its mark: a start never begins after it.
         let mut driver = DRIVER.lock().unwrap();
-        if driver.thread.as_ref().is_some_and(|t| !t.is_finished()) {
-            return;
-        }
-        if metered() {
-            driver.phase = Phase::Metered;
-        } else {
-            STOP.store(false, Ordering::SeqCst);
-            METERED.store(false, Ordering::SeqCst);
-            driver.phase = Phase::Running {
-                done: 0,
-                total: total(),
-            };
-            let worker = app.clone();
-            driver.thread = std::thread::Builder::new()
-                .name("delia-on-this-pc".into())
-                .spawn(move || run(&worker, &models))
-                .ok();
-            if driver.thread.is_none() {
-                driver.phase = Phase::Idle;
+        let running = driver.thread.as_ref().is_some_and(|t| !t.is_finished());
+        match begin(installed, removed(&data), unfit, running, metered) {
+            Begin::Default => {
+                drop(driver);
+                crate::summary::choose_by_default(app);
+            }
+            Begin::Nothing => {}
+            Begin::Metered => driver.phase = Phase::Metered,
+            Begin::Download => {
+                STOP.store(false, Ordering::SeqCst);
+                METERED.store(false, Ordering::SeqCst);
+                driver.phase = Phase::Running {
+                    done: 0,
+                    total: total(),
+                };
+                let worker = app.clone();
+                driver.thread = std::thread::Builder::new()
+                    .name("delia-on-this-pc".into())
+                    .spawn(move || run(&worker, &models))
+                    .ok();
+                if driver.thread.is_none() {
+                    driver.phase = Phase::Idle;
+                }
             }
         }
     }
@@ -288,7 +313,7 @@ fn run(app: &AppHandle, models: &Path) {
     let mut report = |done: u64, total: u64| {
         if looked.elapsed() >= look {
             looked = Instant::now();
-            if metered() {
+            if metered().unwrap_or(true) {
                 METERED.store(true, Ordering::SeqCst);
                 STOP.store(true, Ordering::SeqCst);
             }
@@ -307,21 +332,9 @@ fn run(app: &AppHandle, models: &Path) {
         Err(e) => Phase::Failed(crate::setup::download_failed(e)),
     };
     if result.is_ok() {
-        default_engine(app);
+        crate::summary::choose_by_default(app);
     }
     emit(app);
-}
-
-/// R30: the file is in place; the engine on this PC becomes the engine when none was ever chosen.
-fn default_engine(app: &AppHandle) {
-    let Some(notes) = app.try_state::<NotesState>() else {
-        return;
-    };
-    let never = never_chose(&notes.settings.lock().unwrap());
-    if never {
-        let _ =
-            crate::summary::choose_engine(app, Some(crate::summary::on_this_pc_id().to_string()));
-    }
 }
 
 /// Settings › Summaries and the note's summary area: what the download is doing.
@@ -335,7 +348,7 @@ pub fn summary_local(app: AppHandle) -> LocalView {
     let phase = DRIVER.lock().unwrap().phase.clone();
     view(
         set_installed(&models, set()),
-        data.join(REMOVED).exists(),
+        removed(&data),
         setup_done,
         &phase,
         unfit_now(&data),
@@ -348,17 +361,35 @@ pub fn summary_local(app: AppHandle) -> LocalView {
 #[tauri::command(async)]
 pub fn summary_local_remove(app: AppHandle) -> Result<(), String> {
     let data = data(&app).ok_or_else(|| s::error_unexpected("no notes"))?;
-    fs::write(data.join(REMOVED), b"").map_err(|e| s::error_unexpected(&e.to_string()))?;
-    STOP.store(true, Ordering::SeqCst);
-    let running = DRIVER.lock().unwrap().thread.take();
+    let removed = remove_now(&data);
+    emit(&app);
+    removed.map_err(|e| s::error_unexpected(&e.to_string()))
+}
+
+/// R30: Remove, in its order: its mark, the download's stop and its thread taken under the driver's lock, so no start
+/// begins after it; then every run on this PC stops as Cancel does, before the program ends; then the file and its
+/// `.part` go while no start of the program can begin.
+fn remove_now(data: &Path) -> io::Result<()> {
+    let running = {
+        let mut driver = DRIVER.lock().unwrap();
+        fs::write(data.join(REMOVED), b"")?;
+        STOP.store(true, Ordering::SeqCst);
+        driver.phase = Phase::Idle;
+        driver.thread.take()
+    };
     if let Some(thread) = running {
         let _ = thread.join();
     }
-    crate::local_engine::kill();
-    let removed = remove_files(&data.join("models"));
-    DRIVER.lock().unwrap().phase = Phase::Idle;
-    emit(&app);
-    removed.map_err(|e| s::error_unexpected(&e.to_string()))
+    crate::summary_run::cancel_on_this_pc();
+    crate::local_engine::ended_while(|| remove_files(&data.join("models")))
+}
+
+/// R30: Download forgets the removal.
+fn forget_removal(data: &Path) -> io::Result<()> {
+    match fs::remove_file(data.join(REMOVED)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// The set's folder, with the file and its `.part`; one already gone is no failure.
@@ -373,12 +404,7 @@ fn remove_files(models: &Path) -> io::Result<()> {
 #[tauri::command(async)]
 pub fn summary_local_download(app: AppHandle) -> Result<(), String> {
     let data = data(&app).ok_or_else(|| s::error_unexpected("no notes"))?;
-    match fs::remove_file(data.join(REMOVED)) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => {
-            return Err(s::error_unexpected(&e.to_string()));
-        }
-        _ => {}
-    }
+    forget_removal(&data).map_err(|e| s::error_unexpected(&e.to_string()))?;
     DRIVER.lock().unwrap().phase = Phase::Idle;
     start(&app);
     Ok(())
@@ -387,7 +413,6 @@ pub fn summary_local_download(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use delia_store::settings::AutoChoice;
 
     const GB: u64 = 1_000_000_000;
 
@@ -462,23 +487,56 @@ mod tests {
 
     // spec: summary R30
     #[test]
-    fn the_engine_on_this_pc_becomes_the_engine_only_when_none_was_ever_chosen() {
-        assert!(never_chose(&Settings::default()));
-        let chosen = Settings {
-            summary_engine: Some("anthropic".into()),
-            ..Default::default()
+    fn a_start_downloads_only_when_nothing_holds_it_back() {
+        let go = |installed, removed, unfit, running, metered| {
+            begin(installed, removed, unfit, running, || metered)
         };
-        assert!(!never_chose(&chosen));
-        // An engine chosen once and set back to none was chosen.
-        let mut once = Settings::default();
-        once.summary_auto.insert(
-            "anthropic".into(),
-            AutoChoice {
-                host: "api.anthropic.com".into(),
-                on: true,
-            },
+        assert_eq!(go(false, false, false, false, Some(false)), Begin::Download);
+        assert_eq!(go(true, false, false, false, Some(false)), Begin::Default);
+        assert_eq!(
+            go(false, true, false, false, Some(false)),
+            Begin::Nothing,
+            "removed"
         );
-        assert!(!never_chose(&once));
+        assert_eq!(
+            go(false, false, true, false, Some(false)),
+            Begin::Nothing,
+            "this PC cannot"
+        );
+        assert_eq!(
+            go(false, false, false, true, Some(false)),
+            Begin::Nothing,
+            "one runs"
+        );
+        assert_eq!(go(false, false, false, false, Some(true)), Begin::Metered);
+        assert_eq!(
+            go(false, false, false, false, None),
+            Begin::Metered,
+            "an unknown cost waits too"
+        );
+    }
+
+    // spec: summary R30
+    #[test]
+    fn remove_stops_first_then_deletes_and_is_remembered_until_download() {
+        let data = std::env::temp_dir().join(format!("delia-remove-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&data);
+        let set_dir = data.join("models").join(set());
+        fs::create_dir_all(&set_dir).unwrap();
+        fs::write(set_dir.join("part.bin"), b"x").unwrap();
+        STOP.store(false, Ordering::SeqCst);
+        remove_now(&data).unwrap();
+        assert!(STOP.load(Ordering::SeqCst), "the download was told to stop");
+        assert!(data.join(REMOVED).exists(), "the removal is remembered");
+        assert!(!set_dir.exists(), "the file and its part are gone");
+        assert_eq!(
+            begin(false, removed(&data), false, false, || Some(false)),
+            Begin::Nothing
+        );
+        forget_removal(&data).unwrap();
+        assert!(!removed(&data));
+        forget_removal(&data).unwrap();
+        let _ = fs::remove_dir_all(&data);
     }
 
     // spec: summary R30

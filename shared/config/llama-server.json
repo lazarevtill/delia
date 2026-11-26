@@ -51,7 +51,9 @@
     "folder": "llama",
     "program": "llama-server.exe",
     "model": "gemma-4-e4b-it/gemma-4-E4B_q4_0-it.gguf",
-    "arguments": ["--host", "127.0.0.1", "--port", "{port}", "--offline", "--no-slots", "--no-ui", "--cache-ram", "0", "-m", "{model}", "-c", "32768", "-np", "1", "-n", "4096", "--reasoning", "off", "-ngl", "99", "-t", "{threads}"],
+    "arguments": ["--host", "127.0.0.1", "--port", "{port}", "--offline", "--no-slots", "--no-ui", "--cache-ram", "0", "-m", "{model}", "-c", "32768", "-np", "1", "-n", "4096", "--reasoning", "off", "-ngl", "{gpuLayers}", "-t", "{threads}"],
+    "gpuLayers": 99,
+    "processorArguments": ["--device", "none"],
     "startSeconds": 180,
     "pollMs": 250
   },

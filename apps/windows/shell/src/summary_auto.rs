@@ -212,12 +212,6 @@ static RECORDING: AtomicBool = AtomicBool::new(false);
 
 /// R24: the recorder reported, or a recording's start failed.
 pub(crate) fn recorder_changed(app: &AppHandle, recording: bool) {
-    // R28: a recording that starts ends the program on this PC, so it never competes with the live transcript.
-    if recording && !RECORDING.swap(true, Ordering::SeqCst) {
-        crate::local_engine::kill();
-    } else if !recording {
-        RECORDING.store(false, Ordering::SeqCst);
-    }
     if app.try_state::<NotesState>().is_some() {
         recorder(app, recording);
     }
@@ -227,6 +221,7 @@ pub(crate) fn recorder_changed(app: &AppHandle, recording: bool) {
 /// transcript, and its note waits again, first; one that stopped or failed to start lets the waiting notes run.
 fn recorder<H: Host>(host: &H, recording: bool) {
     if !recording {
+        RECORDING.store(false, Ordering::SeqCst);
         pump(host);
         return;
     }
@@ -237,6 +232,11 @@ fn recorder<H: Host>(host: &H, recording: bool) {
         && summary_run::cancel_auto(&id, Stop::Recording)
     {
         wait_again(&id);
+    }
+    // R28: then a recording that starts ends the program on this PC, so it never competes with the live transcript;
+    // the run it stopped ends as stopped, not as a failure, and waits again.
+    if !RECORDING.swap(true, Ordering::SeqCst) {
+        crate::local_engine::kill();
     }
 }
 
@@ -972,6 +972,44 @@ mod tests {
             Some((SUMMARY.into(), "general".into()))
         );
         assert_eq!(title(&host, &ids[1]), "Release planning");
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R28
+    #[test]
+    fn a_recording_marks_a_run_on_this_pc_stopped_then_ends_the_program_and_the_note_waits_again() {
+        let _one = crate::local_engine::tests::one();
+        crate::local_engine::tests::use_the_fake();
+        let (host, ids, root) = app(
+            "on-this-pc-recording",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        host.notes_state().settings.lock().unwrap().summary_engine = Some("delia".into());
+        recorder(&host, false);
+        ready(&host, &ids[0]);
+        crate::local_engine::tests::wait_until_sending();
+        host.set_recording(true);
+        recorder(&host, true);
+        assert!(
+            !crate::local_engine::tests::running(),
+            "the recording ended the program"
+        );
+        settled();
+        assert_eq!(saved(&host, &ids[0]), None, "nothing saved");
+        assert_eq!(
+            waiting(),
+            [ids[0].clone()],
+            "it waits again, as stopped by the recording"
+        );
+        assert_eq!(
+            crate::summary_run::failure(&ids[0]),
+            None,
+            "no failure shown"
+        );
+        *super::QUEUE.lock().unwrap() = super::Queue::default();
+        super::RECORDING.store(false, std::sync::atomic::Ordering::SeqCst);
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }
