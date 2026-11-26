@@ -158,9 +158,10 @@
     color: var(--delia-text);
     text-decoration-style: solid;
   }
-  /* A time that plays or shows its moment: a small button beside the words, so it reads as one; after `link`, which a
-     time also is, so this wins. */
-  button.time {
+  /* A time that plays or shows its moment, and an answer's source: a small button beside the words, so it reads as one;
+     after `link`, which a time also is, so this wins. */
+  button.time,
+  button.source {
     min-height: 0;
     padding: 0 6px;
     border: 1px solid var(--stroke-control);
@@ -172,11 +173,13 @@
     font-variant-numeric: tabular-nums;
     text-decoration: none;
   }
-  button.time:hover {
+  button.time:hover,
+  button.source:hover {
     background: var(--fill-control-hover);
     color: var(--delia-text);
   }
-  button.time:active {
+  button.time:active,
+  button.source:active {
     background: var(--fill-control-pressed);
     color: var(--delia-muted);
   }
