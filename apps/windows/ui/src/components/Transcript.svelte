@@ -106,7 +106,7 @@
   );
   const at = $derived(currentIndex(found, current));
   // R26: the match found again is kept as current, so the first to arrive while there was none stays current as more
-  // arrive, and a match that took a gone one's place stays too. The first to arrive is read out.
+  // arrive, and a match that took a gone one's place stays too. The first to arrive is read out and shown.
   $effect.pre(() => {
     const next = follow(found, current);
     if (next?.line !== current?.line || next?.start !== current?.start) {
@@ -114,6 +114,8 @@
       current = next;
       if (first) {
         said = counter;
+        // Brought into view as a typed match is, so one that arrives below the page is seen.
+        show();
       }
     }
   });
