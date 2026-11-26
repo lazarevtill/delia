@@ -1,4 +1,10 @@
 {
+  "ask-sources": [
+    "mac"
+  ],
+  "auto-stop": [
+    "mac"
+  ],
   "mac-capture": [
     "windows"
   ],

@@ -2,7 +2,7 @@
   // A transcript line's words (docs/specs/note.md R20), as the transcript shows them. In a ready note, Edit text, a
   // pencil at the line's end, opens a field in their place on the words as saved, filler words and all: Enter or a click
   // away saves them, Esc puts them back, and blank words keep the old ones. Only the line's text changes. A save that
-  // fails says why on the page. The find bar's matches in them are marked (R25).
+  // fails says why on the page. The find bar's matches in them are marked (R26).
   import { invoke } from "@tauri-apps/api/core";
   import { onDestroy, tick } from "svelte";
   import { lineTextToSave, openEdit, saveEdit, startsFrom } from "../lib/edits.ts";
@@ -21,7 +21,7 @@
     /** The words as the transcript shows them, without filler words while that switch is on. */
     shown: string;
     editable: boolean;
-    /** R25: the find bar's matches in `shown`. */
+    /** R26: the find bar's matches in `shown`. */
     found?: readonly Range[];
   } = $props();
 
@@ -113,7 +113,7 @@
 {/if}
 
 <style>
-  /* R25: a match is tinted peach, the current one coral, as the selection is; the text keeps its colour. */
+  /* R26: a match is tinted peach, the current one coral, as the selection is; the text keeps its colour. */
   mark {
     border-radius: 2px;
     background: color-mix(in srgb, var(--delia-peach) 45%, transparent);

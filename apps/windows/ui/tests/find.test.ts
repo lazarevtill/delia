@@ -1,4 +1,4 @@
-// Find in the transcript (docs/specs/note.md R25): the matches, on the shared fixture, and the current match.
+// Find in the transcript (docs/specs/note.md R26): the matches, on the shared fixture, and the current match.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -8,7 +8,7 @@ const fixture = JSON.parse(
   readFileSync(new URL("../../../../shared/fixtures/note/find.json", import.meta.url), { encoding: "utf-8" }),
 ) as { cases: { name: string; text: string; query: string; marked: string }[] };
 
-// spec: note R25
+// spec: note R26
 test("find marks each match in any case and without accents, left to right and never overlapping", () => {
   assert.ok(fixture.cases.length > 0);
   for (const c of fixture.cases) {
@@ -25,7 +25,7 @@ const lines = [
   { id: "l3", startMs: 9000, text: "A plan, and plan B" },
 ];
 
-// spec: note R25
+// spec: note R26
 test("the matches are the lines' in their order, each with its line", () => {
   assert.deepEqual(
     matches(lines, "PLAN").map((m) => [m.line, m.start, m.end]),
@@ -38,7 +38,7 @@ test("the matches are the lines' in their order, each with its line", () => {
   assert.deepEqual(matches(lines, " "), []);
 });
 
-// spec: note R25
+// spec: note R26
 test("Next and Previous wrap at the ends", () => {
   assert.equal(step(0, 3, 1), 1);
   assert.equal(step(2, 3, 1), 0);
@@ -46,7 +46,7 @@ test("Next and Previous wrap at the ends", () => {
   assert.equal(step(0, 1, 1), 0);
 });
 
-// spec: note R25 recording R34. Live lines arrive in the order of their start, so one can come before the current
+// spec: note R26 recording R34. Live lines arrive in the order of their start, so one can come before the current
 // match; the final transcript replaces the live lines with lines of other ids.
 test("the current match stays the one it was as lines arrive, else the first after it, else the last", () => {
   const found = matches(lines, "plan");
@@ -65,7 +65,7 @@ test("the current match stays the one it was as lines arrive, else the first aft
   assert.equal(currentIndex(found, late), 2, "nothing after it: the last");
 });
 
-// spec: note R25
+// spec: note R26
 test("each line gets its own matches, the current one marked apart", () => {
   const found = matches(lines, "plan");
   const byLine = ranges(found, 2);

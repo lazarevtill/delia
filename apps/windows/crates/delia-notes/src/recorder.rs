@@ -12,11 +12,13 @@ use std::time::Instant;
 pub(crate) struct Recorder {
     pub id: String,
     /// `Instant` is QueryPerformanceCounter, which counts the time the PC sleeps (R39), measured on a Modern Standby PC.
-    origin: Instant,
+    pub(crate) origin: Instant,
     /// The microphone, then the computer's sound.
     tracks: [Track; 2],
     /// R16: Windows' device notifications for the tracks, from before they open until Stop.
     watch: Option<DeviceWatch>,
+    /// R36: the user paused it at some moment (detection R5).
+    pub(crate) paused_once: bool,
 }
 
 impl Recorder {
@@ -61,6 +63,7 @@ impl Recorder {
             origin,
             tracks: [mic, system],
             watch: None,
+            paused_once: false,
         })
     }
 
@@ -91,6 +94,7 @@ impl Recorder {
     /// R36: closes both devices at one instant on the timeline, read before either closes, as Stop reads its own (R13).
     /// Pause while paused changes nothing.
     pub(crate) fn pause(&mut self) {
+        self.paused_once = true;
         let at = self.origin.elapsed();
         for track in &mut self.tracks {
             track.pause_at(at);

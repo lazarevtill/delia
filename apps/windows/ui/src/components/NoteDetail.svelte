@@ -1,3 +1,13 @@
+<script lang="ts" module>
+  // Ask R8: the moment a source of an answer on Home opens, shown once its note is.
+  let opening = $state<{ note: string; ms: number } | null>(null);
+
+  /** Ask R8: shows the moment `ms` of the note `note` once the page shows it; with null, none. */
+  export function showOnOpen(note: string, ms: number | null) {
+    opening = ms === null ? null : { note, ms };
+  }
+</script>
+
 <script lang="ts">
   // The note shown on the Notes page (recording R22 to R25, R30, note R9). Its whole markup is made again for each
   // note, so no part of one note (My notes, its people, its collection, its summary, Ask, the edits) ever outlives it;
@@ -20,6 +30,7 @@
     startText,
     startsInMyNotes,
     statusLabel,
+    stoppedLine,
     transcribeBar,
     warningsLabel,
   } from "../lib/notes.ts";
@@ -51,6 +62,7 @@
     status,
     progress,
     audioKept,
+    stopped,
     waiting,
     listed,
     editError,
@@ -66,6 +78,8 @@
     status: StatusView;
     progress: ProgressView | null;
     audioKept: boolean;
+    /** Note R25: why the note's recording stopped by itself, or null. */
+    stopped: string | null;
     waiting: { step: string; label: string; action: Action | null } | null;
     listed: readonly { id: string }[];
     editError: { note: string; text: string } | null;
@@ -150,10 +164,10 @@
 
   // Note R23: the shown note's tabs, made again with the rest of the note.
   let tabs = $state<NoteTabs | null>(null);
-  // Note R25: the shown note's transcript, which has the find bar.
+  // Note R26: the shown note's transcript, which has the find bar.
   let finder = $state<Transcript | null>(null);
 
-  /** Note R25, shortcuts R7: Ctrl+F finds in the transcript, selecting Transcript first; a draft has none. */
+  /** Note R26, shortcuts R7: Ctrl+F finds in the transcript, selecting Transcript first; a draft has none. */
   function onKey(event: KeyboardEvent) {
     if (windowCommand(event) === "find" && detail !== null && detail.status !== "draft") {
       // The bar reads where the focus is before the tab's change can move it.
@@ -186,6 +200,14 @@
       player.playFrom(line.startMs);
     }
   }
+  // Ask R8: a source's moment, once its note and its tabs show.
+  $effect(() => {
+    if (opening !== null && detail?.id === opening.note && tabs !== null) {
+      const { ms } = opening;
+      opening = null;
+      showTime(ms);
+    }
+  });
   onMount(() =>
     player.listen((ms) => (heard = detail === null ? null : { note: detail.id, line: lineAt(detail.lines, ms) })),
   );
@@ -393,6 +415,11 @@
     {#each noteWarnings(detail) as { code, kinds } (code)}
       <p class="warning">{warningsLabel(code, kinds)}</p>
     {/each}
+    <!-- Note R25: one quiet line when the recording stopped by itself at its call's end. -->
+    {@const stopLine = stoppedLine(stopped, detail.endMs)}
+    {#if stopLine !== null}
+      <p class="meta">{stopLine}</p>
+    {/if}
     {#if detail.error !== null}
       <p class="error" role="alert">
         {errorLabel(detail.error.code, detail.error.detail)}

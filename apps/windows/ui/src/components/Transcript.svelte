@@ -1,6 +1,6 @@
 <script lang="ts">
   // The transcript of the note shown (recording R34, R35, note R19, R20): its lines with their stars, speaker names and
-  // suggestions, times and words, its Highlights (marks R2, R3), Save clip (playback R4) and the find bar (note R25).
+  // suggestions, times and words, its Highlights (marks R2, R3), Save clip (playback R4) and the find bar (note R26).
   // The note page makes one per note, so nothing typed here outlives its note.
   import { invoke } from "@tauri-apps/api/core";
   import { tick } from "svelte";
@@ -83,7 +83,7 @@
     }
   }
 
-  // Note R25: the find bar, its text, kept while the note is shown, and the match the user is on.
+  // Note R26: the find bar, its text, kept while the note is shown, and the match the user is on.
   let finding = $state(false);
   let query = $state("");
   let current = $state<Match | null>(null);
@@ -92,7 +92,7 @@
   let list = $state<HTMLElement | null>(null);
   // Where the focus was before the bar opened, for Esc to put it back.
   let before: Element | null = null;
-  /** R25: the matches in the words as the lines show them, found again as lines arrive or change. */
+  /** R26: the matches in the words as the lines show them, found again as lines arrive or change. */
   const found = $derived(
     finding
       ? matches(
@@ -111,7 +111,7 @@
         : S.noteFindCount(String(at + 1), String(found.length)),
   );
 
-  /** R25: opens the find bar, or selects its text again, with the focus in its field. The focus it came from is read
+  /** R26: opens the find bar, or selects its text again, with the focus in its field. The focus it came from is read
    * here, before the note page selects Transcript, which may move it. */
   export async function find() {
     if (!finding) {
@@ -124,7 +124,7 @@
     show();
   }
 
-  /** R25: the current match brought to the middle of the page when the bar or the page's edge hides it; the focus
+  /** R26: the current match brought to the middle of the page when the bar or the page's edge hides it; the focus
    * stays where it is. */
   function show() {
     void tick().then(() => {
@@ -154,7 +154,7 @@
     }
   }
 
-  /** R25: Esc closes the bar and takes its marks off; the focus goes back where it was when that still shows, else to
+  /** R26: Esc closes the bar and takes its marks off; the focus goes back where it was when that still shows, else to
    * Transcript's tab, and the page stays where the find left it. */
   function close() {
     const tab = document.getElementById(bar?.closest('[role="tabpanel"]')?.getAttribute("aria-labelledby") ?? "");
@@ -203,7 +203,7 @@
 </script>
 
 {#if finding}
-  <!-- Note R25: at the top of the transcript, kept in view while the page scrolls. -->
+  <!-- Note R26: at the top of the transcript, kept in view while the page scrolls. -->
   <div class="find" role="search" bind:this={bar}>
     <input
       bind:this={field}
@@ -252,7 +252,7 @@
 {:else}
   <!-- R34, R35: a new list when the note stops recording, so the final transcript is never announced; note R19,
        R20: and for each note, so a name or words still being typed end in the note they were typed in. While the find
-       bar is open the live lines are not read out, so neither are its marks (note R25). -->
+       bar is open the live lines are not read out, so neither are its marks (note R26). -->
   {#key `${detail.id} ${liveLines(detail)}`}
     <ul
       bind:this={list}
@@ -348,7 +348,7 @@
   .empty {
     color: var(--delia-muted);
   }
-  /* Note R25: a bar in a flyout's look, held at the top of the page while the transcript scrolls under it. */
+  /* Note R26: a bar in a flyout's look, held at the top of the page while the transcript scrolls under it. */
   .find {
     position: sticky;
     top: 8px;

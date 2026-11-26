@@ -1,4 +1,4 @@
-// Find in the transcript (docs/specs/note.md R25): where the find bar's text is in the lines' shown words, which match
+// Find in the transcript (docs/specs/note.md R26): where the find bar's text is in the lines' shown words, which match
 // is current, and the pieces a line's words are shown in, its matches marked.
 
 /** A match: in the line `line`, which starts at `startMs`, its shown words from `start` to `end`, in UTF-16 offsets. */
@@ -17,7 +17,7 @@ export interface Range {
 }
 
 /**
- * R25: text as find compares it, each character lowered and stripped of its combining marks after its canonical
+ * R26: text as find compares it, each character lowered and stripped of its combining marks after its canonical
  * decomposition, so É finds e, ñ finds n and ё finds е, as search R1 reads it; `from` holds, for each code unit of
  * `folded`, the offset in `text` of the character it came from, and then `text`'s length.
  */
@@ -37,7 +37,7 @@ function fold(text: string): { folded: string; from: number[] } {
   return { folded, from };
 }
 
-/** R25: where `query`, without its leading and trailing white space, is in `text`, as `fold` compares them: left to
+/** R26: where `query`, without its leading and trailing white space, is in `text`, as `fold` compares them: left to
  * right, none overlapping; none for a query with nothing to find. */
 export function findIn(text: string, query: string): { start: number; end: number }[] {
   const wanted = fold(query.trim()).folded;
@@ -59,7 +59,7 @@ export function findIn(text: string, query: string): { start: number; end: numbe
   return found;
 }
 
-/** R25: the matches of `query` in the lines, in their order, each line's `text` the words the transcript shows. */
+/** R26: the matches of `query` in the lines, in their order, each line's `text` the words the transcript shows. */
 export function matches(lines: readonly { id: string; startMs: number; text: string }[], query: string): Match[] {
   if (query.trim() === "") {
     return [];
@@ -68,7 +68,7 @@ export function matches(lines: readonly { id: string; startMs: number; text: str
 }
 
 /**
- * R25: the index of the current match in `found`: the one it was, by its line and place, as lines arrive or change;
+ * R26: the index of the current match in `found`: the one it was, by its line and place, as lines arrive or change;
  * when that is gone, as when the final transcript replaces the live lines, the first from its line's start and place
  * on, else the last; the first for a new query, and -1 with no match.
  */
@@ -89,12 +89,12 @@ export function currentIndex(found: readonly Match[], current: Match | null): nu
   return after === -1 ? found.length - 1 : after;
 }
 
-/** R25: the match Next (1) or Previous (-1) goes to from `at` of `count`, wrapping at the ends. */
+/** R26: the match Next (1) or Previous (-1) goes to from `at` of `count`, wrapping at the ends. */
 export function step(at: number, count: number, by: 1 | -1): number {
   return (at + by + count) % count;
 }
 
-/** R25: each line's matches, by line id, the one at `current` marked as current. */
+/** R26: each line's matches, by line id, the one at `current` marked as current. */
 export function ranges(found: readonly Match[], current: number): Map<string, Range[]> {
   const byLine = new Map<string, Range[]>();
   found.forEach((m, i) => {
@@ -109,7 +109,7 @@ export function ranges(found: readonly Match[], current: number): Map<string, Ra
   return byLine;
 }
 
-/** R25: a line's words cut at its matches: the text between them as it is, each match marked, the current one apart. */
+/** R26: a line's words cut at its matches: the text between them as it is, each match marked, the current one apart. */
 export function pieces(text: string, found: readonly Range[]): { text: string; mark: null | "match" | "current" }[] {
   const out: { text: string; mark: null | "match" | "current" }[] = [];
   let at = 0;

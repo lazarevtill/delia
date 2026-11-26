@@ -1,5 +1,5 @@
 {
-  "rules": ["R25"],
+  "rules": ["R26"],
   "cases": [
     {"name": "any case and accent", "text": "José dijo JOSE y jose", "query": "jose", "marked": "[José] dijo [JOSE] y [jose]"},
     {"name": "an accent typed finds the plain letter", "text": "Cafe con café", "query": "café", "marked": "[Cafe] con [café]"},
