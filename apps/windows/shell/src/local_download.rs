@@ -519,6 +519,8 @@ mod tests {
     // spec: summary R30
     #[test]
     fn remove_stops_first_then_deletes_and_is_remembered_until_download() {
+        // Remove ends the program: no test that runs the fake program goes on meanwhile.
+        let _one = crate::local_engine::tests::one();
         let data = std::env::temp_dir().join(format!("delia-remove-{}", std::process::id()));
         let _ = fs::remove_dir_all(&data);
         let set_dir = data.join("models").join(set());
