@@ -71,6 +71,7 @@ fn link_fixtures_match() {
             to_ms: case["toMs"].as_i64().unwrap(),
             max: case["max"].as_u64().unwrap() as usize,
             limits: &limits,
+            max_value_chars: fixture["maxValueChars"].as_u64().unwrap() as usize,
             max_steps: fixture["maxRepeatSteps"].as_u64().unwrap(),
             zone: &zone,
         };

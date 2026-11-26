@@ -58,6 +58,7 @@ struct Config {
 struct LinkConfig {
     request_timeout_seconds: u64,
     max_response_bytes: u64,
+    max_value_chars: usize,
     redirect_hosts: Vec<String>,
     max_repeat_steps: u64,
 }
@@ -675,10 +676,24 @@ pub(crate) fn start(app: &AppHandle) {
     std::thread::spawn(move || read_while_connected(&app));
 }
 
+/// R9: clears `reading` when the reading thread ends by a panic, so the next connect starts a new thread. An end
+/// without a panic clears it itself, under the lock where it decides to end, so a thread started after that keeps its
+/// own flag.
+struct Reading<'a>(&'a CalendarState);
+
+impl Drop for Reading<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.lock().reading = false;
+        }
+    }
+}
+
 /// R9, R12: reads now and every `refreshMinutes`, and gives each event its heads-up, until the calendar is
 /// disconnected; between the two it waits on nothing else.
 fn read_while_connected(app: &AppHandle) {
     let state = app.state::<CalendarState>();
+    let _reading = Reading(state.inner());
     let every = Duration::from_secs(config().refresh_minutes * 60);
     let ahead = config().heads_up_minutes * 60_000;
     let mut next_read = Instant::now();
@@ -843,6 +858,7 @@ fn read_link(url: &str, kept: Option<Arc<Kept>>) -> Result<(Fetched, Arc<Kept>),
         &config.link.redirect_hosts,
         config.link.max_response_bytes,
         kept.as_ref().map(|kept| &kept.validators),
+        Duration::from_secs(config.link.request_timeout_seconds),
     )
     .map_err(failed)?;
     let kept = match (answer, kept) {
@@ -857,6 +873,7 @@ fn read_link(url: &str, kept: Option<Arc<Kept>>) -> Result<(Fetched, Arc<Kept>),
         to_ms: now + config.window_hours * 3_600_000,
         max: config.max_events as usize,
         limits: &limits,
+        max_value_chars: config.link.max_value_chars,
         max_steps: config.link.max_repeat_steps,
         zone: &zone_ms,
     };
@@ -1063,6 +1080,10 @@ mod tests {
             link.request_timeout_seconds > 0
                 && link.max_response_bytes > 0
                 && link.max_repeat_steps > 0
+        );
+        assert!(
+            link.max_value_chars >= config.max_agenda_chars,
+            "a whole agenda fits in a value"
         );
     }
 
@@ -1475,6 +1496,31 @@ mod tests {
         // The computer's zone: a floating time reads back as the local time Windows gives for it.
         let floating = zone_ms(None, at(11, 26, 9)).unwrap();
         assert_eq!(crate::notes::local_stamp_at(floating), "2026-11-26 09:00");
+    }
+
+    // spec: calendar R9
+    #[test]
+    fn a_reading_thread_that_panics_leaves_the_next_connect_free_to_start_one() {
+        let state = CalendarState {
+            inner: Mutex::new(Inner {
+                reading: true,
+                ..Inner::default()
+            }),
+            wake: Condvar::new(),
+        };
+        {
+            let _reading = Reading(&state);
+        }
+        assert!(
+            state.lock().reading,
+            "an end without a panic clears it itself, under the lock"
+        );
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _reading = Reading(&state);
+            panic!("a read that went wrong");
+        }));
+        assert!(ended.is_err());
+        assert!(!state.lock().reading);
     }
 
     // spec: calendar R7

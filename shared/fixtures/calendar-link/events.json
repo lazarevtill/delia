@@ -9,6 +9,7 @@
   ],
   "maxAttendees": 30,
   "maxAgendaChars": 2000,
+  "maxValueChars": 8192,
   "maxRepeatSteps": 100000,
   "localMinutes": 60,
   "zoneMinutes": {
@@ -260,12 +261,21 @@
       ]
     },
     {
-      "name": "floating times, a zone the file does not define, a zone no one knows read as floating, a duration, rules Delia does not repeat, and events with no meeting",
+      "name": "floating times, a zone the file does not define, a zone no one knows read as floating, durations, one started days before and still under way, rules Delia does not repeat, and events with no meeting",
       "file": "other.ics",
       "fromMs": 1795651200000,
       "toMs": 1795737600000,
       "max": 50,
       "events": [
+        {
+          "id": "offsite-week@example.net:1795348800000",
+          "title": "Offsite week",
+          "startMs": 1795348800000,
+          "endMs": 1795953600000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
         {
           "id": "morning@example.net:1795674600000",
           "title": "Morning sync",

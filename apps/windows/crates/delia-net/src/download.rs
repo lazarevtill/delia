@@ -87,12 +87,6 @@ impl Http {
         Http::with(false, None, None)
     }
 
-    /// `loopback`, each request bounded as a whole by `request_seconds`.
-    #[cfg(test)]
-    pub(crate) fn loopback_within(request_seconds: u64) -> Http {
-        Http::with(false, None, Some(request_seconds))
-    }
-
     /// Calendar R8, R14: a calendar's client, Google's or a link's, https only and through the proxy the model downloads
     /// use, each request bounded as a whole by `request_seconds`.
     pub fn calendar(request_seconds: u64) -> Http {

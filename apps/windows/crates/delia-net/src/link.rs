@@ -5,6 +5,7 @@
 use crate::download::{capped, max_redirects};
 use crate::summary::UrlError;
 use crate::{Http, next_hop};
+use std::time::{Duration, Instant};
 use ureq::http::Uri;
 
 /// R13: the link as it is kept, trimmed, `webcal` read as `https` and the scheme in lower case, its path and query as
@@ -99,14 +100,16 @@ pub enum Answer {
 /// R14: a GET of `url` with no header of its own but, after an answer that gave them, `If-None-Match` and
 /// `If-Modified-Since` with `last`'s values; the answer's body, at most `max_bytes` of it. It follows at most
 /// `maxRedirects` redirects, each only to a path on the same host or to an `https` address on the link's own host or one
-/// of `redirect_hosts`.
+/// of `redirect_hosts`. The whole read, its redirects with it, is bounded by `limit`.
 pub fn fetch(
     http: &Http,
     url: &str,
     redirect_hosts: &[String],
     max_bytes: u64,
     last: Option<&Validators>,
+    limit: Duration,
 ) -> Result<Answer, LinkError> {
+    let deadline = Instant::now() + limit;
     let own = url
         .parse::<Uri>()
         .ok()
@@ -114,7 +117,17 @@ pub fn fetch(
     let allowed: Vec<String> = redirect_hosts.iter().cloned().chain(own).collect();
     let mut url = url.to_string();
     for _ in 0..=max_redirects() {
-        let mut request = http.agent.get(url.as_str());
+        // Each hop gets only what is left of the whole read's time.
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(LinkError::Timeout);
+        }
+        let mut request = http
+            .agent
+            .get(url.as_str())
+            .config()
+            .timeout_global(Some(left))
+            .build();
         if let Some(last) = last {
             if let Some(etag) = &last.etag {
                 request = request.header("If-None-Match", etag);
@@ -224,6 +237,7 @@ mod tests {
     }
 
     const CALENDAR: &str = "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n";
+    const LIMIT: Duration = Duration::from_secs(10);
 
     fn fresh(body: &str) -> Result<Answer, LinkError> {
         Ok(Answer::Fresh {
@@ -242,6 +256,7 @@ mod tests {
             &[],
             1_000,
             None,
+            LIMIT,
         );
         assert_eq!(got, fresh(CALENDAR));
         let heads = heads.lock().unwrap();
@@ -269,7 +284,7 @@ mod tests {
         });
         let http = Http::loopback();
         let url = format!("{url}/a.ics");
-        let first = fetch(&http, &url, &[], 1_000, None).unwrap();
+        let first = fetch(&http, &url, &[], 1_000, None, LIMIT).unwrap();
         let validators = Validators {
             etag: Some(ETAG.to_string()),
             modified: Some(MODIFIED.to_string()),
@@ -282,7 +297,7 @@ mod tests {
             }
         );
         assert_eq!(
-            fetch(&http, &url, &[], 1_000, Some(&validators)),
+            fetch(&http, &url, &[], 1_000, Some(&validators), LIMIT),
             Ok(Answer::Same)
         );
         let heads = heads.lock().unwrap();
@@ -313,7 +328,14 @@ mod tests {
     #[test]
     fn a_304_to_a_read_that_was_not_conditional_is_a_status() {
         let (url, _) = serve(|_| reply("304 Not Modified", "", ""));
-        let got = fetch(&Http::loopback(), &format!("{url}/a.ics"), &[], 1_000, None);
+        let got = fetch(
+            &Http::loopback(),
+            &format!("{url}/a.ics"),
+            &[],
+            1_000,
+            None,
+            LIMIT,
+        );
         assert_eq!(got, Err(LinkError::Status(304)));
     }
 
@@ -330,6 +352,7 @@ mod tests {
             &[],
             1_000,
             None,
+            LIMIT,
         );
         assert_eq!(got, fresh(CALENDAR));
         assert_eq!(heads.lock().unwrap().len(), 2);
@@ -365,7 +388,7 @@ mod tests {
         let http = Http::loopback();
         let url = format!("{url}/a.ics");
         assert_eq!(
-            fetch(&http, &url, &[], 1_000, None),
+            fetch(&http, &url, &[], 1_000, None, LIMIT),
             Err(LinkError::Redirect)
         );
         assert_eq!(
@@ -376,7 +399,7 @@ mod tests {
         // Allowed, it is reached: over https, which the fake host cannot answer.
         let allowed = ["127.0.0.2".to_string()];
         assert_eq!(
-            fetch(&http, &url, &allowed, 1_000, None),
+            fetch(&http, &url, &allowed, 1_000, None, LIMIT),
             Err(LinkError::Network)
         );
         assert_eq!(reached.load(Ordering::SeqCst), 1);
@@ -387,7 +410,14 @@ mod tests {
     fn redirects_past_the_limit_fail() {
         let (url, _) = serve(|_| reply("302 Found", "Location: /again.ics\r\n", ""));
         assert_eq!(
-            fetch(&Http::loopback(), &format!("{url}/a.ics"), &[], 1_000, None),
+            fetch(
+                &Http::loopback(),
+                &format!("{url}/a.ics"),
+                &[],
+                1_000,
+                None,
+                LIMIT
+            ),
             Err(LinkError::Redirect)
         );
     }
@@ -401,15 +431,15 @@ mod tests {
         });
         let http = Http::loopback();
         assert_eq!(
-            fetch(&http, &format!("{url}/gone.ics"), &[], 1_000, None),
+            fetch(&http, &format!("{url}/gone.ics"), &[], 1_000, None, LIMIT),
             Err(LinkError::Status(404))
         );
         let size = CALENDAR.len() as u64;
         assert_eq!(
-            fetch(&http, &format!("{url}/a.ics"), &[], size - 1, None),
+            fetch(&http, &format!("{url}/a.ics"), &[], size - 1, None, LIMIT),
             Err(LinkError::TooLarge)
         );
-        assert!(fetch(&http, &format!("{url}/a.ics"), &[], size, None).is_ok());
+        assert!(fetch(&http, &format!("{url}/a.ics"), &[], size, None, LIMIT).is_ok());
     }
 
     // spec: calendar R14
@@ -419,11 +449,42 @@ mod tests {
         let url = format!("http://{}/a.ics", listener.local_addr().unwrap());
         // Takes the connection and never answers.
         let held = std::thread::spawn(move || listener.accept().map(|(stream, _)| stream));
-        let started = std::time::Instant::now();
-        let got = fetch(&Http::loopback_within(1), &url, &[], 1_000, None);
+        let started = Instant::now();
+        let got = fetch(
+            &Http::loopback(),
+            &url,
+            &[],
+            1_000,
+            None,
+            Duration::from_secs(1),
+        );
         assert_eq!(got, Err(LinkError::Timeout));
-        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        assert!(started.elapsed() < Duration::from_secs(5));
         drop(held.join());
+    }
+
+    // spec: calendar R14
+    #[test]
+    fn one_limit_bounds_the_whole_read_across_its_redirects() {
+        // Each answer takes 0.7 s: under the limit alone, over it with the redirect before it.
+        let (url, _) = serve(|head| {
+            std::thread::sleep(Duration::from_millis(700));
+            match path(head) {
+                "/a.ics" => reply("302 Found", "Location: /b.ics\r\n", ""),
+                _ => reply("200 OK", "", CALENDAR),
+            }
+        });
+        let started = Instant::now();
+        let got = fetch(
+            &Http::loopback(),
+            &format!("{url}/a.ics"),
+            &[],
+            1_000,
+            None,
+            Duration::from_secs(1),
+        );
+        assert_eq!(got, Err(LinkError::Timeout));
+        assert!(started.elapsed() < Duration::from_millis(1_300));
     }
 
     // spec: calendar R14
@@ -433,7 +494,7 @@ mod tests {
         let url = format!("http://{}/a.ics", listener.local_addr().unwrap());
         drop(listener);
         assert_eq!(
-            fetch(&Http::loopback(), &url, &[], 1_000, None),
+            fetch(&Http::loopback(), &url, &[], 1_000, None, LIMIT),
             Err(LinkError::Network)
         );
     }

@@ -5,9 +5,15 @@
 
 use crate::calendar::{Event, EventLimits, civil_from_days, days_from_civil, days_in_month};
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{BinaryHeap, HashMap};
 
 const DAY: i64 = 86_400;
+
+#[cfg(test)]
+thread_local! {
+    /// The meetings this thread's reads built, each a copy of an event's words.
+    static BUILT: Cell<usize> = const { Cell::new(0) };
+}
 
 /// A wall-clock date and time as a calendar file writes it, in no zone yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,13 +42,14 @@ impl Civil {
 }
 
 /// R15: what a read takes: its window, `from_ms` to `to_ms`, the first `max` meetings by start, R1's limits, how many
-/// steps it may spend in all, and `zone`, the UTC time in ms of a wall-clock time in a zone the file does not define,
+/// characters of a value it reads, how many steps it may spend in all, and `zone`, the UTC time in ms of a wall-clock time in a zone the file does not define,
 /// by its IANA or Windows name, or with none in the computer's zone; none for a zone it does not know.
 pub struct Read<'a> {
     pub from_ms: i64,
     pub to_ms: i64,
     pub max: usize,
     pub limits: &'a EventLimits<'a>,
+    pub max_value_chars: usize,
     pub max_steps: u64,
     pub zone: &'a dyn Fn(Option<&str>, Civil) -> Option<i64>,
 }
@@ -74,7 +81,7 @@ pub fn meetings(file: &[u8], read: &Read) -> Result<Vec<Event>, Unread> {
         read.from_ms.div_euclid(1_000 * DAY),
         read.to_ms.div_euclid(1_000 * DAY),
     );
-    let calendar = components(&text, days)
+    let calendar = components(&text, days, read.max_value_chars)
         .into_iter()
         .find(|c| c.name == "VCALENDAR")
         .ok_or(Unread::NotCalendar)?;
@@ -112,10 +119,13 @@ pub fn meetings(file: &[u8], read: &Read) -> Result<Vec<Event>, Unread> {
         }
     }
     let (from, to) = (read.from_ms.div_euclid(1_000), read.to_ms.div_euclid(1_000));
-    let mut found = Vec::new();
+    // The earliest `max` occurrences by start, then id, with the event each shows; only those kept at the end get a
+    // copy of its words.
+    let mut kept: BinaryHeap<(i64, String, i64, usize)> = BinaryHeap::new();
+    let mut shown: Vec<Meeting> = Vec::new();
     for e in &events {
         let Some(uid) = uid(e) else { continue };
-        let Some(meeting) = meeting(e, user.as_deref(), read.limits) else {
+        let Some(meeting) = meeting(e, user.as_deref(), read.limits, &zones.budget) else {
             continue;
         };
         let Some((start, first, length)) = times(e, &zones) else {
@@ -145,7 +155,7 @@ pub fn meetings(file: &[u8], read: &Read) -> Result<Vec<Event>, Unread> {
                 expand(
                     &rule,
                     wall,
-                    from - length - DAY,
+                    from.saturating_sub(length).saturating_sub(DAY),
                     to + DAY,
                     &utc,
                     &zones.budget,
@@ -164,28 +174,52 @@ pub fn meetings(file: &[u8], read: &Read) -> Result<Vec<Event>, Unread> {
             }
             _ => vec![first],
         };
+        let index = shown.len();
+        let mut any = false;
         for at in starts {
-            let (start_ms, end_ms) = (at * 1_000, (at + length) * 1_000);
-            if end_ms > read.from_ms && start_ms < read.to_ms {
-                found.push(Event {
-                    id: format!("{uid}:{start_ms}"),
-                    title: meeting.title.clone(),
-                    start_ms,
-                    end_ms,
-                    conference: meeting.conference,
-                    attendees: meeting.people.clone(),
-                    agenda: meeting.agenda.clone(),
-                });
+            let times = at.checked_mul(1_000).zip(
+                at.checked_add(length)
+                    .and_then(|end| end.checked_mul(1_000)),
+            );
+            let Some((start_ms, end_ms)) = times else {
+                continue;
+            };
+            let later = kept.len() >= read.max && kept.peek().is_none_or(|last| start_ms > last.0);
+            if end_ms <= read.from_ms || start_ms >= read.to_ms || later {
+                continue;
             }
+            kept.push((start_ms, format!("{uid}:{start_ms}"), end_ms, index));
+            if kept.len() > read.max {
+                kept.pop();
+            }
+            any = true;
+        }
+        if any {
+            shown.push(meeting);
         }
     }
     // A read cut short could have left out meetings, so it gives none.
     if zones.budget.over.get() {
         return Err(Unread::TooComplex);
     }
-    found.sort_by(|a, b| (a.start_ms, &a.id).cmp(&(b.start_ms, &b.id)));
-    found.truncate(read.max);
-    Ok(found)
+    let found = kept
+        .into_sorted_vec()
+        .into_iter()
+        .map(|(start_ms, id, end_ms, index)| {
+            let meeting = &shown[index];
+            #[cfg(test)]
+            BUILT.with(|n| n.set(n.get() + 1));
+            Event {
+                id,
+                title: meeting.title.clone(),
+                start_ms,
+                end_ms,
+                conference: meeting.conference,
+                attendees: meeting.people.clone(),
+                agenda: meeting.agenda.clone(),
+            }
+        });
+    Ok(found.collect())
 }
 
 /// R15: an event's start, its UTC second and its length, its `DTEND` less its `DTSTART` or its `DURATION`; none for an
@@ -197,6 +231,8 @@ fn times<'a>(e: &'a Component, zones: &Zones) -> Option<(When<'a>, i64, i64)> {
         Some(end) => zones.instant(when(end)?, None)? - first,
         None => duration(e.first("DURATION")?.value.trim())?,
     };
+    // An end that is no time in milliseconds is no meeting.
+    first.checked_add(length)?.checked_mul(1_000)?;
     (length > 0).then_some((start, first, length))
 }
 
@@ -268,8 +304,16 @@ impl Line {
     }
 }
 
-/// `name *(";" param) ":" value`, a parameter's value quoted or not; none for a line that is not one.
-fn line(text: &str) -> Option<Line> {
+/// The first `cap` characters of `text`.
+fn cut(text: &str, cap: usize) -> &str {
+    text.char_indices()
+        .nth(cap)
+        .map_or(text, |(at, _)| &text[..at])
+}
+
+/// `name *(";" param) ":" value`, a parameter's value quoted or not, each value its first `cap` characters; none for a
+/// line that is not one.
+fn line(text: &str, cap: usize) -> Option<Line> {
     let end = text.find([';', ':'])?;
     let name = text[..end].trim().to_ascii_uppercase();
     let mut rest = &text[end..];
@@ -296,13 +340,16 @@ fn line(text: &str) -> Option<Line> {
             value.push(',');
             at += 1;
         }
-        params.push((after[..eq].trim().to_ascii_uppercase(), value));
+        params.push((
+            after[..eq].trim().to_ascii_uppercase(),
+            cut(&value, cap).to_string(),
+        ));
         rest = &after[at..];
     }
     Some(Line {
         name,
         params,
-        value: rest.strip_prefix(':')?.to_string(),
+        value: cut(rest.strip_prefix(':')?, cap).to_string(),
     })
 }
 
@@ -354,7 +401,7 @@ const DEPTH: usize = 3;
 /// kept, so no nesting can hold memory or the stack. An event that does not repeat and whose dates and moved date are
 /// all more than a day from the window's `days` (first, last) is dropped as it ends, so a calendar's years of past
 /// events are never held.
-fn components(text: &str, days: (i64, i64)) -> Vec<Component> {
+fn components(text: &str, days: (i64, i64), cap: usize) -> Vec<Component> {
     let mut open = vec![Component::default()];
     let mut deeper = 0usize;
     let close = |open: &mut Vec<Component>| {
@@ -366,20 +413,25 @@ fn components(text: &str, days: (i64, i64)) -> Vec<Component> {
                 _ => None,
             };
             let start = near("DTSTART");
+            // A `DURATION` in place of `DTEND` ends that much after the start.
+            let end = near("DTEND").or_else(|| {
+                let length = duration(done.first("DURATION")?.value.trim())?;
+                Some(start? + length.div_euclid(DAY) + 1)
+            });
             let keep = done.name != "VEVENT"
                 || done.first("RRULE").is_some()
                 || start.is_none()
                 || near("RECURRENCE-ID")
                     .is_some_and(|day| (days.0 - 2..=days.1 + 2).contains(&day))
                 || (start.is_some_and(|day| day <= days.1 + 2)
-                    && near("DTEND").or(start).is_some_and(|day| day >= days.0 - 2));
+                    && end.or(start).is_some_and(|day| day >= days.0 - 2));
             if let (true, Some(parent)) = (keep, open.last_mut()) {
                 parent.children.push(done);
             }
         }
     };
     for text in text.split('\n') {
-        let Some(line) = line(text.strip_suffix('\r').unwrap_or(text)) else {
+        let Some(line) = line(text.strip_suffix('\r').unwrap_or(text), cap) else {
             continue;
         };
         match line.name.as_str() {
@@ -897,8 +949,14 @@ fn address(line: &Line) -> Option<&str> {
         .map(|_| value[7..].trim())
 }
 
-/// R15: what an event shows as a meeting; none when it is cancelled, has no title or the user declined it.
-fn meeting(e: &Component, user: Option<&str>, limits: &EventLimits) -> Option<Meeting> {
+/// R15: what an event shows as a meeting; none when it is cancelled, has no title or the user declined it. Each
+/// attendee spends a step of `budget`, and names are taken only until there are `max_attendees`.
+fn meeting(
+    e: &Component,
+    user: Option<&str>,
+    limits: &EventLimits,
+    budget: &Budget,
+) -> Option<Meeting> {
     let cancelled = e
         .first("STATUS")
         .is_some_and(|l| l.value.trim().eq_ignore_ascii_case("CANCELLED"));
@@ -907,19 +965,17 @@ fn meeting(e: &Component, user: Option<&str>, limits: &EventLimits) -> Option<Me
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     let title = title.trim();
-    let is_user = |a: Option<&str>| a.zip(user).is_some_and(|(a, u)| a.eq_ignore_ascii_case(u));
-    let declined = e.all("ATTENDEE").any(|a| {
-        is_user(address(a))
-            && a.param("PARTSTAT")
-                .is_some_and(|p| p.eq_ignore_ascii_case("DECLINED"))
-    });
-    if cancelled || title.is_empty() || declined {
+    if cancelled || title.is_empty() {
         return None;
     }
+    let is_user = |a: Option<&str>| a.zip(user).is_some_and(|(a, u)| a.eq_ignore_ascii_case(u));
     let organizer = e.first("ORGANIZER");
     let organizer_address = organizer.and_then(address);
     let mut people: Vec<String> = Vec::new();
     let mut add = |person: &Line| {
+        if people.len() >= limits.max_attendees {
+            return;
+        }
         let at = address(person);
         let name = person
             .param("CN")
@@ -943,18 +999,29 @@ fn meeting(e: &Component, user: Option<&str>, limits: &EventLimits) -> Option<Me
         add(organizer);
     }
     for person in e.all("ATTENDEE") {
+        if !budget.spend() {
+            return None;
+        }
         let at = address(person);
+        if is_user(at) {
+            if person
+                .param("PARTSTAT")
+                .is_some_and(|p| p.eq_ignore_ascii_case("DECLINED"))
+            {
+                return None;
+            }
+            continue;
+        }
         let room = person
             .param("CUTYPE")
             .is_some_and(|t| t.eq_ignore_ascii_case("ROOM") || t.eq_ignore_ascii_case("RESOURCE"));
         let organizer_again = at
             .zip(organizer_address)
             .is_some_and(|(a, o)| a.eq_ignore_ascii_case(o));
-        if !room && !is_user(at) && !organizer_again {
+        if !room && !organizer_again {
             add(person);
         }
     }
-    people.truncate(limits.max_attendees);
     let conference = ["URL", "LOCATION", "DESCRIPTION", "X-GOOGLE-CONFERENCE"]
         .iter()
         .filter_map(|name| e.first(name))
@@ -1024,6 +1091,7 @@ mod tests {
             to_ms: 1_795_737_600_000,
             max: 50,
             limits: &limits,
+            max_value_chars: 8_192,
             max_steps: steps,
             zone: &utc_zone,
         };
@@ -1053,6 +1121,75 @@ mod tests {
             titles(&file, 1_000),
             Ok(vec![("Planificación".to_string(), NOON)])
         );
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn only_the_meetings_a_read_keeps_get_a_copy_of_their_words() {
+        // A daily meeting since 2000 that lasts a century: thousands of its occurrences are under way at once.
+        let summary = "S".repeat(1_024);
+        let file = format!(
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nDTSTART:20000101T120000Z\nDTEND:21000101T120000Z\nRRULE:FREQ=DAILY;UNTIL=21000101T000000Z\nSUMMARY:{summary}\nEND:VEVENT\nEND:VCALENDAR\n"
+        );
+        BUILT.with(|n| n.set(0));
+        let found = titles(file.as_bytes(), 1_000_000).unwrap();
+        assert_eq!(found.len(), 50);
+        assert_eq!(
+            BUILT.with(Cell::get),
+            50,
+            "one copy for each meeting kept, none for the others"
+        );
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn a_value_is_read_to_its_first_characters() {
+        let summary = "é".repeat(1 << 20);
+        let file = format!(
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nDTSTART:20261126T120000Z\nDTEND:20261126T130000Z\nSUMMARY:{summary}\nEND:VEVENT\nEND:VCALENDAR\n"
+        );
+        let found = titles(file.as_bytes(), 1_000).unwrap();
+        assert_eq!(found[0].0, "é".repeat(8_192));
+        let quoted = line("X;CN=\"abcdef\":ghijkl", 3).unwrap();
+        assert_eq!(
+            (quoted.param("CN"), quoted.value.as_str()),
+            (Some("abc"), "ghi")
+        );
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn each_attendee_spends_a_step() {
+        let people: String = (0..5_000)
+            .map(|n| format!("ATTENDEE;CN=Person {n}:mailto:p{n}@example.com\n"))
+            .collect();
+        let file = format!(
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nDTSTART:20261126T120000Z\nDTEND:20261126T130000Z\nSUMMARY:Crowd\n{people}END:VEVENT\nEND:VCALENDAR\n"
+        );
+        assert_eq!(
+            titles(file.as_bytes(), 1_000_000).map(|found| found.len()),
+            Ok(1)
+        );
+        assert_eq!(titles(file.as_bytes(), 1_000), Err(Unread::TooComplex));
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn a_duration_past_what_a_time_holds_gives_no_meeting() {
+        for length in [
+            "PT9223372036854775807S",
+            "PT9223372036854775S",
+            "P15250284452471W",
+        ] {
+            let file = format!(
+                "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nDTSTART:20261126T120000Z\nDURATION:{length}\nSUMMARY:Forever\nEND:VEVENT\nBEGIN:VEVENT\nUID:b\nDTSTART:20261126T120000Z\nDURATION:PT1H\nSUMMARY:Hour\nEND:VEVENT\nEND:VCALENDAR\n"
+            );
+            assert_eq!(
+                titles(file.as_bytes(), 1_000),
+                Ok(vec![("Hour".to_string(), NOON)]),
+                "{length}"
+            );
+        }
     }
 
     // spec: calendar R15
@@ -1201,9 +1338,11 @@ END:VCALENDAR
     #[test]
     fn text_escapes_and_quoted_parameters_are_read() {
         assert_eq!(text(r"a\,b\;c\\d\ne\Nf"), "a,b;c\\d\ne\nf");
-        let line =
-            line(r#"ATTENDEE;CN="Moss, Ari: PM";ROLE=REQ-PARTICIPANT:mailto:ari@example.com"#)
-                .unwrap();
+        let line = line(
+            r#"ATTENDEE;CN="Moss, Ari: PM";ROLE=REQ-PARTICIPANT:mailto:ari@example.com"#,
+            100,
+        )
+        .unwrap();
         assert_eq!(line.param("CN"), Some("Moss, Ari: PM"));
         assert_eq!(line.param("ROLE"), Some("REQ-PARTICIPANT"));
         assert_eq!(address(&line), Some("ari@example.com"));
