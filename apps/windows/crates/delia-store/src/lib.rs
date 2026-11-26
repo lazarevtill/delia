@@ -13,6 +13,7 @@ pub mod note_file;
 pub mod notes;
 pub mod settings;
 mod setup_state;
+pub mod stop_file;
 pub mod summary_file;
 pub mod templates_file;
 pub mod vocabulary_file;

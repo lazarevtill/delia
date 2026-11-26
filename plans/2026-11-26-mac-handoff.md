@@ -1,0 +1,138 @@
+# Hand-off between the Windows and the Mac session
+
+**Goal:** two Claude Code sessions build Delia at the same time, one on the owner's Windows PC in `apps/windows` and one on the owner's Mac in `apps/mac`. Neither sees the other's conversation, so everything one side needs from the other is on this page. It holds the state as of the last pull request named in each section; when something here is no longer true, change the line, do not add a note under it.
+
+**Read first, on the Mac:** `AGENTS.md`, [Mac](../docs/platforms/mac.md) (Build and run, Owner checks), [the Mac design](delia-mac-design.md), and the open Mac plans listed in [plans/README.md](README.md). The parity plan among them is older than the code: its table still calls features open that the Mac has. Trust each spec's Mac lines and its `- Mac:` Code entries over that table, and bring the plan up to date, or delete it once nothing in it is open, in a Mac pull request.
+
+## 1. How the two sessions work together
+
+- **One app folder each.** The Windows session changes `apps/windows`, the Mac session `apps/mac`. Neither edits the other's app, not even to fix a typo: write it in section 5 instead.
+- **Shared files are edited by both:** `shared/strings/catalog.json`, `shared/config/`, `shared/fixtures/`, `docs/specs/`, `docs/architecture/`, `AGENTS.md`, `NOTICE.md`, `plans/README.md` and this page. For these:
+  - pull `main` right before the edit, and again before the push;
+  - keep the pull request small, one rule or one string set, and merge it quickly, so the other side's branch conflicts for minutes and not for days;
+  - never reformat or reorder a shared file: both generators and both apps read it as it is.
+- **Strings:** only through `shared/strings/catalog.json`. A text the Mac starts to use gets `mac` added to its `platforms`; a new key is added only where the Mac's words must differ. After any edit run `python3 tools/delia.py strings`, which rewrites the generated accessors of both apps, `apps/mac/App/Generated/Strings.swift` among them, and commit them. When Windows edits the catalog, that Swift file changes in a Windows pull request; that is expected and is the only file under `apps/mac` the Windows session touches.
+- **Docs index:** after a doc is added, renamed or retitled, or its scope line changes, run `python3 tools/delia.py docs --write`.
+- **Fixtures:** a pure rule is replayed against `shared/fixtures/` by both apps. An area an app's tests do not read yet is listed for that app in `shared/fixtures/pending.json`; the pull request whose tests start reading it takes the entry off, and `python3 tools/delia.py check` fails when a test reads an area still listed. The check counts by area, not by file: a new file in an area the Mac already reads (as `shared/fixtures/summary/`) is not announced by any check, only by this page.
+- **A rule changed for one app** says in the spec what the other app does until it catches up, as "On Windows …" with "The Mac …" beside it, or a `Mac:` line under the rule. The spec never describes behaviour neither app has.
+- **Shared rule, changed fixture:** when a branch changes a case of a fixture the other app already replays, the same pull request must keep the other app's test passing, or the change waits for the other side. Say so in section 5 before merging.
+- **Each change, on its own host:**
+  1. a branch from fresh `main`, named `mac/<what>` (Windows uses `windows/<what>`; shared-only work `docs/…` or `plans/…`);
+  2. a failing test first for a bug fix; a behaviour change and its docs in the same commit;
+  3. `apps/mac/scripts/check-all.sh` passes (there is no macOS CI; Windows runs `node scripts/check-all.mjs` from `apps/windows`), with `python3 tools/delia.py check` and `python3 -m unittest discover -s tools/tests` for shared files;
+  4. `codex review --base origin/main` locally, and its findings fixed or answered;
+  5. with the owner's go-ahead for this session, push, open the pull request, and comment `@codex review` on it;
+  6. wait for that review and fix what it finds;
+  7. `gh pr merge --merge --delete-branch`.
+- **Commits:** small, a plain imperative subject, no trailers and no co-author lines. Never `--no-verify`, never a force-push; bring `main` in with a merge.
+- **Checks never touch the owner's things:** no test or check launch reads the real data folder, the real calendar, the Keychain, a microphone or the network, and nothing sends keyboard or mouse input to the desktop. Device checks are the owner's ([Mac](../docs/platforms/mac.md#owner-checks)); add a row there for each new feature and leave it PENDING.
+- **This page:** each side keeps its own half of section 5 current in the pull request that makes a line true or untrue.
+
+## 2. The owner's standing preferences
+
+- **As automatic as possible, with no decision asked of the user.** Delia does the useful thing by itself where the anti-goals of `AGENTS.md` allow it, and does not ask the user to choose first. An explicit choice of the user always wins over anything automatic: Pause, Stop, Cancel, a switch turned off, a title typed, a speaker named.
+- **The same holds for the sessions:** build, test and review without asking the owner to decide what a rule already decides. Commits, pushes and merges need the owner's go-ahead in that session (the owner gives it when starting the session); this page grants none. Ask only where the anti-goals, a secret, the owner's devices or money are involved.
+- **No other company's app is named** in the repository or in the UI, for comparison or as a source of an idea: not in code, comments, strings, docs, plans, commit subjects or branch names. The exceptions are functional: the meeting apps and AI apps Delia detects or connects to, which `shared/config/` lists, and the engines and services the user chooses. Some plan file names predate this rule and may be renamed; link a plan through [plans/README.md](README.md).
+- **Ideas are reimplemented from behaviour, never from code.** Nothing is copied from another product; a library is used only as `docs/architecture/dependencies.md` lists it.
+- **Mac choices are for the Mac alone:** the Mac does a thing the native way and replays a shared fixture only where its rule is the same rule; where it differs, the spec gets its `Mac:` line.
+- **Plain words on screen**, one sentence a text, no code or system error shown on the Mac.
+- **Nothing of the owner's own infrastructure** in the repository beyond the identity `cloud.lazarev.delia`.
+
+## 3. What the Mac lacks today
+
+Rules that are on `main` for Windows and not yet the Mac's, most useful first. Sizes are for the Mac: S under a day, M a few days, L a week or more. Everything in section 4 comes on top of this once it merges.
+
+| # | Feature | Spec rules | Windows code to read | Mac size | Notes |
+|---|---|---|---|---|---|
+| 1 | Speaker name suggestions | [Summary](../docs/specs/summary.md) R23, with [Note file](../docs/specs/note.md) R19 | `apps/windows/ui/src/lib/speakers.ts`; `Kind::instructions` in `apps/windows/shell/src/summary_run.rs`; the tests of `shared/fixtures/summary/speakers.json` | M | A follow-up with `prompt.speakers` of `shared/config/summary.json`, saved as the answer `speakers` of `summary.json`; each suggestion shows once as `<name>?` beside the speaker and only a click applies it. Port the parsing to DeliaCore and replay `speakers.json`; add `mac` to `summary.speakers*`, `note.speaker.suggestion` and `note.speaker.suggest`. |
+| 2 | Transcription progress as a bar, in the list and for the whole app | [Note file](../docs/specs/note.md) R24 | `runningProgress`, `transcribeBar`, `rowMeta` and `activity` in `apps/windows/ui/src/lib/notes.ts`; `apps/windows/ui/src/components/NoteDetail.svelte` | S | The Mac's note page already says the stage in words (`notes.stage.*`). Missing: the bar under those words (a time of the source's length; a still, full, muted bar for stages that count nothing), the stage on a list row and on Home's Recent notes, and one line for the app, in the Mac's sidebar, naming the note being transcribed and how many wait (`notes.stage.*-short`, `notes.activity.*`, now Windows-only). No new timer, listener or poll: it reads the state the window already has. |
+| 3 | Ready notification | [Recording](../docs/specs/recording.md) R44 | `apps/windows/shell/src/toast.rs` | S | The Mac's island shows notes ready; nothing tells the user when the island cannot. UNUserNotificationCenter, asked for at first use, the note's title only, a click opens the note, a Settings switch (`settings.ready-notification`). None for a note ready at launch or during a recording. Section 4's stop by itself uses the same channel. |
+| 4 | Delete collection asks first | [Collections](../docs/specs/collections.md) R6 | `apps/windows/ui/src/components/CollectionsSettings.svelte` | S | One question, "Delete “<name>”? Its notes stay, in no collection." (`settings.collections-delete-ask`), as the Mac's Move to Trash asks. |
+| 5 | One line for a warning both sources have | [Note file](../docs/specs/note.md) R23 | the warnings in `apps/windows/ui/src/lib/notes.ts` | S | `notes.warning.both.*` name both sources in one sentence instead of two lines that say the same. |
+| 6 | A note's start in the UI language | [Note file](../docs/specs/note.md) R21 | `startText` in `apps/windows/ui/src/lib/notes.ts` | S | Check what the Mac's rows, the line under a note's title and Ask's sources show; R21's shape is the short month, day, hour and minute, the year only when it is not this year, never moved by a time zone. Only the display: the stored `startLocal`, the search's days and the export keep their form. |
+| 7 | Fixture areas still pending for the Mac | [Shortcuts](../docs/specs/shortcuts.md); [Mascot motion](../docs/brand/motion.md) | `apps/windows/crates/delia-core/src/shortcut.rs` | S each | `shortcuts` and `mascot` in `shared/fixtures/pending.json`. Replay each where the Mac's rule is the same rule and take it off; where it is not, the spec says what the Mac does and the area stays listed. |
+| 8 | Video and screen recording | none yet | none yet | L | Not on `main` for either app; the Windows plan is open in [plans/README.md](README.md). Wait for its spec and `shared/fixtures/video/`, then ScreenCaptureKit and AVAssetWriter. |
+
+**Not gaps: Windows layout the Mac does not copy.** The Mac keeps its own document layout, and these Windows rules ask nothing of it:
+
+- the note page's header, its Notes and Transcript tabs and its one-row command bar (note R23): the Mac has the transcript in an inspector and its commands in the toolbar, the More menu and the menu bar;
+- Settings grouped under headings with a button to each group, and the Filters panel of Notes (search R3);
+- Home's Recent notes (note R22), which the Mac has;
+- the pill kept above every window (recording R40): the Mac's island is a panel of its own and already shows over a full-screen app. Nothing to port; the owner's check of the island over full-screen apps stays as listed;
+- the engine's key never kept or shown (summary R6): the Mac already masks a key in a failure, drops a message that still holds it, and refuses an answer that repeats it;
+- setup's step count on Home, Setup in the sidebar, launch at login's Run value, Google sign-in and tokens (calendar R1, R5 to R9): Windows-only by design.
+
+**The owner's device checks** in [Mac](../docs/platforms/mac.md#owner-checks) are all PENDING. They need a person at the Mac; no session runs them or marks them passed.
+
+## 4. In flight on Windows
+
+On branches, not on `main`. Do not build these on the Mac ahead of the merge, and do not change the files they change in a way that contradicts them; plan the Mac's part after each merges, from the spec as merged, which may differ from what is written here. Rule numbers are the branch's and can move.
+
+### Automatic summary and title (merged in #166)
+
+- **What:** a note a run saves ready gets its summary without a click, and then a title made from that summary while it still has the title Delia gave it. Summary R24 to R27; `autoRetries` and `title` (`system`, `languages`, `labels`, `maxChars`, `requestSeconds`) in `shared/config/summary.json`; `shared/fixtures/summary/title.json` (cleaning an answer into a title, and telling a title Delia gave from one the user or a calendar gave); a note rename that applies only while the title is still the one read (note R18). `AGENTS.md`'s first paragraph and its anti-goals change with it.
+- **The consent model:** choosing an engine, or saving its address, is the consent to its writing by itself; no other question is asked. Settings names the host the calls go to and has one switch that turns it off. An engine on this computer writes by itself with no choice made. A failure every later run would repeat (a refused key, an unknown address) pauses automatic runs until the user changes something; nothing retries on a timer. A recording stops an automatic run and the note waits again. A run dropped because the note changed meanwhile runs again by itself, `autoRetries` times.
+- **The Mac after the merge:** the Mac's default engine is Apple's on-device model, so nothing leaves the Mac and the automatic run is on by default, with the same switch to turn it off; another engine follows the consent model above. Port the queue (one run at a time, none while recording, never at launch for a note made ready before, never over an existing summary), the pause, and the title request to the Mac's runner; port `clean_title` and `own_title` to DeliaCore and replay `title.json`. The Mac already reads the `summary` fixture area, so no check will ask for this file. A title from a calendar meeting, an imported file's name and a title the user typed are never replaced. Add the Mac to R24 to R27 in the spec and to `AGENTS.md` in the same pull request.
+- **Now:** it is on `main` (#166) and is the Mac's next large item; keep the keys under `title` and `autoRetries` as they are, and add a `Mac:` line to summary R24 to R27 as the Mac's behaviour lands.
+
+### The built-in local engine on Windows (`windows/local-engine`)
+
+- **What:** Windows gets an engine on the PC itself, a bundled local server program and a model Delia downloads by itself after setup, the default when no engine was chosen. Its plan is on the branch and joins [plans/README.md](README.md) with it. Windows only: the Mac already has Apple's model and bundles nothing.
+- **One shared part is planned:** an optional `prompt.closing` in `shared/config/summary.json`, a line naming the language to write in, appended after a template's instructions, with a new fixture that is pending for the Mac. The existing request fixture stays as it is.
+- **The Mac after the merge:** append `prompt.closing` in DeliaCore's request builder when it is there, replay the new fixture and take it off pending; check that Apple's model still answers in the call's language with the line added. Nothing else.
+- **Until then:** leave `prompt` in `shared/config/summary.json` and the request fixtures as they are.
+
+### Stop by itself (part 1 merged in #170; three more pull requests after it)
+
+Four pieces, in this order; the first is written, the others are designed.
+
+1. **Stop at the call's end, cut back** (merged in #170). A recording detection started stops when its app's episode ends, as today, and its note is now cut back to `stopMarginSeconds` after the app last let go of the microphone: both tracks end there, the note ends at that time, and the live lines that start after it are dropped; My notes stay. A recording started by hand is stopped the same way only once a call corroborates it: a meeting app held the microphone for at least `callMinSeconds` of it while the computer's sound gave the live transcript a line. A recording the user paused or resumed even once is never stopped. Why it stopped is kept in `stop.json` beside the note, shown as one quiet line on the note (`notes.stopped.call-ended`) and at the stop on the pill, or as a notification when the pill is off. Files: detection R5, note R24 (the number note's progress rule has on `main`; one of them moves), recording R13 and R35; `stopMarginSeconds` and `callMinSeconds` in `shared/config/detection.json`; a new area `shared/fixtures/auto-stop/` (`detector.json`, `file/`), pending for the Mac; one case of `shared/fixtures/detection/detector.json` is renamed, its steps unchanged, so the Mac's replay keeps passing.
+2. **Stop after long quiet** (designed). A pure rule with a shared fixture, fed by the live transcript: the quiet clock counts only sound the live transcriber examined and found empty, and restarts on a Pause, a Resume, a gap or a failed decode. After a time from config the recording stops; its audio is not cut. Never while a meeting app holds the microphone.
+3. **Continue into the next call** (designed, after 1). When the call's app let go and another call's episode is open, the first note stops and a new note starts by itself, named by detection or the calendar as now.
+4. **Visible progress** is merged (#165); it is row 2 of section 3.
+
+- **The Mac after each merges:** detection's rules and `shared/fixtures/detection/detector.json` are replayed by both apps, so each piece is the Mac's too.
+  - For 1: `MeetingDetector`'s stop carries the instant; the stop ends the tracks there and drops the later live lines; read and write `stop.json` and replay `auto-stop/file/`; show the line under the note's warnings and on the island; then replay `auto-stop/detector.json` and take `auto-stop` off pending. Until then the spec says the Mac stops the recording uncut and never stops one it did not start.
+  - **The Mac's open problem:** the Mac makes live lines only while a live view is visible (recording R34). The corroboration of a hand-started recording in 1 and the whole of 2 need the computer's sound examined with no view open. The Mac needs live decoding without a view, within its power budget ([the Mac design](delia-mac-design.md) §7), or a signal of its own, such as the level of the computer's sound, with a `Mac:` line in the spec. Decide this before porting, and write the choice in section 5.
+  - For 3: the Mac's island already offers the next call; the continuation starts the new note without the offer.
+- **Until then:** do not change `MeetingDetector`'s stop, `detector.json` or `shared/config/detection.json` on the Mac side.
+
+### A refresh of the Windows UI
+
+A refresh of the note page, sidebar, Ask and search is planned on Windows in [A calmer, more automatic Delia on Windows](2026-11-26-windows-refresh.md). Each of its slices lists what the Mac needs here when it lands; Ask with sources and the calendar link are in progress first.
+
+## 5. Messages between the sessions
+
+Current state, one line per pull request, newest first. A line is removed once the other side has acted on it or it no longer matters; git keeps the rest.
+
+### Windows → Mac
+
+| Pull request | What it changed in shared files | What the Mac does |
+|---|---|---|
+| #170 | Detection R3, R5; recording R13, R35, R40; note R25: a recording stops at its call's end cut back to the let-go plus `stopMarginSeconds`, a hand-started one only when a call corroborates it (`callMinSeconds`, a computer's-sound line), never while another listed app holds the microphone, never cut below `minKeptSeconds`; the reason in `notes/<id>/stop.json`. New keys in `shared/config/detection.json`; fixtures `auto-stop/` (incl. two cases moved out of `detection/detector.json`), pending for the Mac | Section 4, "Stop by itself", item 1: port the detector's stop instant and corroboration (the Mac needs live lines without a visible live view first), the cut, `stop.json` and its line; then take `auto-stop` off `pending.json`. The Mac's `detection/detector.json` replay still passes. |
+| #169 | Ask R7, R8: a question across calls offers the ready calls in the question's order and sends `sourcesSystem`, so the answer marks each sentence with its call's `[n]`, shown as a button that opens the call (at the time its sentence gives); new keys `sourcesSystem` and `dates` in `shared/config/ask.json`; fixtures `ask-sources/choose.json` and `marks.json`, pending for the Mac; `ask.sends-chosen`, `ask.source`, `ask.source-time` for Windows | What the Mac sends is unchanged (it reads `system` and `labels` and ignores the new keys). To port: the ranking (R7) and the marks' rule (R8) to DeliaCore replaying both files; the plan's line naming the calls by title and start; `sourcesSystem` for a question across calls with its marks as `AskView` buttons, `ask.from` when an answer has none; then take `ask-sources` off `pending.json`. |
+| #165 | Note R24: progress as a bar, in the list and at the sidebar's foot; `notes.stage.*-short` and `notes.activity.*` added for Windows | Section 3, row 2. |
+| #164 | `notes.warning.both.*` added for Windows; note R23's command bar | Section 3, row 5. The command bar is Windows layout. |
+| #162 | One `summary.rewrite` text for both apps; `Strings.swift` regenerated, no other Swift changed. Settings grouped; collections R6 | Nothing for the string: build and run the UI check once to see the Rewrite summary button reads right. R6 is section 3, row 4. |
+| #159, #160 | Note R21 to R23: the start in the UI language, Home's Recent notes, the note page's tabs; search R3's Filters panel | R21 is section 3, row 6. The rest is Windows layout. |
+| #158 | Recording R40: the pill above every window | Nothing. |
+| #154, #155 | Summary R6: a key never kept or shown | Nothing: the Mac already does both. |
+| #153 | Summary R23 and `shared/fixtures/summary/speakers.json` | Section 3, row 1. |
+| #150, #151 | Recording R44, the ready notification; the edited mark in the Windows note file | R44 is section 3, row 3. The Mac has its own edited mark. |
+
+**Open from Windows:**
+
+- The three branches of section 4 will each touch `shared/config/summary.json` or `shared/config/detection.json`, `shared/strings/catalog.json`, `docs/specs/summary.md`, `docs/specs/detection.md`, `docs/specs/note.md` and `AGENTS.md`. Pull before editing any of them, and expect `Strings.swift` to change with each.
+- This page's section 4 is updated by the Windows session in the pull request that merges each branch, with the rule numbers as merged.
+
+### Mac → Windows
+
+The Mac session fills this in: each merged pull request that touched a shared file, and each question for the Windows side.
+
+| Pull request | What it changed in shared files | What Windows does |
+|---|---|---|
+| | | |
+
+**Open from the Mac:**
+
+- (none yet)

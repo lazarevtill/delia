@@ -4,6 +4,7 @@
 use crate::marks_file::MarksFile;
 use crate::meeting_file::MeetingFile;
 use crate::note_file::{parse_note, valid_id, write_note};
+use crate::stop_file::StopFile;
 use crate::summary_file::{Loaded, SummaryFile};
 use crate::{DataDir, write_atomic};
 use delia_core::note::{Note, NoteHeader, SourceKind};
@@ -214,6 +215,17 @@ impl NoteStore {
 
     /// Marks R1: writes the note's marks file whole, refused as the summary file's save is.
     pub fn save_marks(&self, id: &str, file: &MarksFile) -> io::Result<()> {
+        self.save_side(id, file)
+    }
+
+    /// Note R25: why the note's recording stopped by itself, for a reader that changes nothing: none when the file is
+    /// missing, is one this version cannot read or one a newer version wrote; nothing is set aside.
+    pub fn read_stop(&self, id: &str) -> io::Result<Option<StopFile>> {
+        self.read_side(id)
+    }
+
+    /// Note R25: writes the note's stop file whole, refused as the summary file's save is.
+    pub fn save_stop(&self, id: &str, file: &StopFile) -> io::Result<()> {
         self.save_side(id, file)
     }
 
