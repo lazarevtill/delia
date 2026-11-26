@@ -45,12 +45,14 @@ pub fn link_host(url: &str) -> Option<String> {
 /// R14: why a read of the link gave no calendar. It never holds the link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkError {
-    /// An answer that is not a 2xx.
+    /// An answer that is not a 2xx, nor a 304 to a conditional read.
     Status(u16),
     /// A redirect to a host that is neither the link's nor allowed, or more than `maxRedirects` of them.
     Redirect,
     /// An answer that is no iCalendar file.
     Invalid,
+    /// An answer whose repeats need more than `link.maxRepeatSteps` steps (R15).
+    TooComplex,
     /// The answer did not come within `link.requestTimeoutSeconds`.
     Timeout,
     /// The answer was longer than `link.maxResponseBytes`.
@@ -66,6 +68,7 @@ impl LinkError {
             LinkError::Status(_) => "status",
             LinkError::Redirect => "redirect",
             LinkError::Invalid => "invalid",
+            LinkError::TooComplex => "tooComplex",
             LinkError::Timeout => "timeout",
             LinkError::TooLarge => "tooLarge",
             LinkError::Network => "network",
@@ -73,15 +76,37 @@ impl LinkError {
     }
 }
 
-/// R14: the body of a 2xx answer to a GET of `url` with no header of its own, at most `max_bytes` of it, following at
-/// most `maxRedirects` redirects, each only to a path on the same host or to an `https` address on the link's own
-/// host or one of `redirect_hosts`.
+/// R14: what a server gave with its answer to make the next read conditional, its `ETag` and its `Last-Modified`, as
+/// they came; kept in memory only.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Validators {
+    pub etag: Option<String>,
+    pub modified: Option<String>,
+}
+
+/// R14: a read's answer.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// A 2xx: its body, and what makes the next read conditional.
+    Fresh {
+        body: Vec<u8>,
+        validators: Validators,
+    },
+    /// A 304 to a conditional read: the body read last is the calendar still.
+    Same,
+}
+
+/// R14: a GET of `url` with no header of its own but, after an answer that gave them, `If-None-Match` and
+/// `If-Modified-Since` with `last`'s values; the answer's body, at most `max_bytes` of it. It follows at most
+/// `maxRedirects` redirects, each only to a path on the same host or to an `https` address on the link's own host or one
+/// of `redirect_hosts`.
 pub fn fetch(
     http: &Http,
     url: &str,
     redirect_hosts: &[String],
     max_bytes: u64,
-) -> Result<Vec<u8>, LinkError> {
+    last: Option<&Validators>,
+) -> Result<Answer, LinkError> {
     let own = url
         .parse::<Uri>()
         .ok()
@@ -89,12 +114,32 @@ pub fn fetch(
     let allowed: Vec<String> = redirect_hosts.iter().cloned().chain(own).collect();
     let mut url = url.to_string();
     for _ in 0..=max_redirects() {
-        let response = http.agent.get(url.as_str()).call().map_err(sent)?;
+        let mut request = http.agent.get(url.as_str());
+        if let Some(last) = last {
+            if let Some(etag) = &last.etag {
+                request = request.header("If-None-Match", etag);
+            }
+            if let Some(modified) = &last.modified {
+                request = request.header("If-Modified-Since", modified);
+            }
+        }
+        let response = request.call().map_err(sent)?;
         let status = response.status();
+        if status.as_u16() == 304 && last.is_some() {
+            return Ok(Answer::Same);
+        }
         if !status.is_redirection() {
+            let header = |name: &str| {
+                let value = response.headers().get(name)?.to_str().ok()?;
+                Some(value.to_string()).filter(|v| !v.is_empty())
+            };
+            let validators = Validators {
+                etag: header("etag"),
+                modified: header("last-modified"),
+            };
             let (status, body) = capped(response, max_bytes).map_err(sent)?;
             return match status {
-                200..=299 => Ok(body),
+                200..=299 => Ok(Answer::Fresh { body, validators }),
                 status => Err(LinkError::Status(status)),
             };
         }
@@ -122,9 +167,11 @@ mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
-    /// A loopback server that answers each request with `answer(path)` and keeps each request's head.
+    /// A loopback server that answers each request with `answer(head)`, its request line and headers, and keeps each
+    /// head.
     fn serve(
         answer: impl Fn(&str) -> Vec<u8> + Send + 'static,
     ) -> (String, Arc<Mutex<Vec<String>>>) {
@@ -144,12 +191,28 @@ mod tests {
                     }
                     head.push_str(&line);
                 }
-                let path = head.split(' ').nth(1).unwrap_or_default().to_string();
-                kept.lock().unwrap().push(head);
-                let _ = stream.write_all(&answer(&path));
+                kept.lock().unwrap().push(head.clone());
+                let _ = stream.write_all(&answer(&head));
             }
         });
         (url, heads)
+    }
+
+    /// The path of a request head's first line.
+    fn path(head: &str) -> &str {
+        head.split(' ').nth(1).unwrap_or_default()
+    }
+
+    /// A request head's header names, in lower case and sorted.
+    fn names(head: &str) -> Vec<String> {
+        let mut names: Vec<String> = head
+            .lines()
+            .skip(1)
+            .filter_map(|l| l.split_once(':'))
+            .map(|(name, _)| name.to_ascii_lowercase())
+            .collect();
+        names.sort();
+        names
     }
 
     fn reply(status: &str, headers: &str, body: &str) -> Vec<u8> {
@@ -162,6 +225,13 @@ mod tests {
 
     const CALENDAR: &str = "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n";
 
+    fn fresh(body: &str) -> Result<Answer, LinkError> {
+        Ok(Answer::Fresh {
+            body: body.as_bytes().to_vec(),
+            validators: Validators::default(),
+        })
+    }
+
     // spec: calendar R14
     #[test]
     fn a_read_gets_the_body_with_no_header_of_its_own() {
@@ -171,60 +241,145 @@ mod tests {
             &format!("{url}/private-abc/basic.ics"),
             &[],
             1_000,
+            None,
         );
-        assert_eq!(got.as_deref(), Ok(CALENDAR.as_bytes()));
+        assert_eq!(got, fresh(CALENDAR));
         let heads = heads.lock().unwrap();
         assert_eq!(heads.len(), 1);
         assert!(heads[0].starts_with("GET /private-abc/basic.ics HTTP/1.1\r\n"));
-        let names: Vec<String> = heads[0]
-            .lines()
-            .skip(1)
-            .filter_map(|l| l.split_once(':'))
-            .map(|(name, _)| name.to_ascii_lowercase())
-            .collect();
-        assert!(
-            !names.iter().any(|n| n == "authorization" || n == "cookie"),
-            "{names:?}"
+        // No Referer, no Authorization, no Cookie: only what every request has.
+        assert_eq!(names(&heads[0]), ["accept", "host", "user-agent"]);
+    }
+
+    // spec: calendar R14
+    #[test]
+    fn a_read_after_an_answer_with_validators_is_conditional_and_a_304_keeps_the_last_body() {
+        const ETAG: &str = "\"v1-abc\"";
+        const MODIFIED: &str = "Thu, 26 Nov 2026 08:00:00 GMT";
+        let (url, heads) = serve(|head| {
+            let lower = head.to_ascii_lowercase();
+            match lower.contains("if-none-match") {
+                true => reply("304 Not Modified", "", ""),
+                false => reply(
+                    "200 OK",
+                    &format!("ETag: {ETAG}\r\nLast-Modified: {MODIFIED}\r\n"),
+                    CALENDAR,
+                ),
+            }
+        });
+        let http = Http::loopback();
+        let url = format!("{url}/a.ics");
+        let first = fetch(&http, &url, &[], 1_000, None).unwrap();
+        let validators = Validators {
+            etag: Some(ETAG.to_string()),
+            modified: Some(MODIFIED.to_string()),
+        };
+        assert_eq!(
+            first,
+            Answer::Fresh {
+                body: CALENDAR.as_bytes().to_vec(),
+                validators: validators.clone(),
+            }
         );
+        assert_eq!(
+            fetch(&http, &url, &[], 1_000, Some(&validators)),
+            Ok(Answer::Same)
+        );
+        let heads = heads.lock().unwrap();
+        assert_eq!(names(&heads[0]), ["accept", "host", "user-agent"]);
+        assert_eq!(
+            names(&heads[1]),
+            [
+                "accept",
+                "host",
+                "if-modified-since",
+                "if-none-match",
+                "user-agent"
+            ]
+        );
+        let second = heads[1].to_ascii_lowercase();
+        assert!(
+            second.contains(&format!("if-none-match: {ETAG}\r\n")),
+            "{second}"
+        );
+        let modified = MODIFIED.to_ascii_lowercase();
+        assert!(
+            second.contains(&format!("if-modified-since: {modified}\r\n")),
+            "{second}"
+        );
+    }
+
+    // spec: calendar R14
+    #[test]
+    fn a_304_to_a_read_that_was_not_conditional_is_a_status() {
+        let (url, _) = serve(|_| reply("304 Not Modified", "", ""));
+        let got = fetch(&Http::loopback(), &format!("{url}/a.ics"), &[], 1_000, None);
+        assert_eq!(got, Err(LinkError::Status(304)));
     }
 
     // spec: calendar R14
     #[test]
     fn a_redirect_on_the_same_host_is_followed() {
-        let (url, heads) = serve(|path| match path {
+        let (url, heads) = serve(|head| match path(head) {
             "/old.ics" => reply("301 Moved Permanently", "Location: /new.ics\r\n", ""),
             _ => reply("200 OK", "", CALENDAR),
         });
-        let got = fetch(&Http::loopback(), &format!("{url}/old.ics"), &[], 1_000);
-        assert_eq!(got.as_deref(), Ok(CALENDAR.as_bytes()));
+        let got = fetch(
+            &Http::loopback(),
+            &format!("{url}/old.ics"),
+            &[],
+            1_000,
+            None,
+        );
+        assert_eq!(got, fresh(CALENDAR));
         assert_eq!(heads.lock().unwrap().len(), 2);
+    }
+
+    /// A loopback server on `127.0.0.2` that counts its connections and answers none, as the https host a redirect
+    /// leads to: Delia reaching it shows the redirect was followed.
+    fn elsewhere() -> (u16, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.2:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let count = Arc::new(AtomicUsize::new(0));
+        let seen = count.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                seen.fetch_add(1, Ordering::SeqCst);
+                drop(stream);
+            }
+        });
+        (port, count)
     }
 
     // spec: calendar R14
     #[test]
-    fn a_redirect_to_another_host_is_not_followed() {
-        let (url, heads) = serve(|_| {
+    fn a_redirect_is_followed_only_to_a_host_of_redirect_hosts() {
+        let (port, reached) = elsewhere();
+        let (url, _) = serve(move |_| {
             reply(
                 "302 Found",
-                "Location: https://elsewhere.example.com/x.ics\r\n",
+                &format!("Location: https://127.0.0.2:{port}/calendar.ics\r\n"),
                 "",
             )
         });
-        let got = fetch(&Http::loopback(), &format!("{url}/a.ics"), &[], 1_000);
-        assert_eq!(got, Err(LinkError::Redirect));
-        assert_eq!(heads.lock().unwrap().len(), 1);
-        let allowed = ["elsewhere.example.com".to_string()];
+        let http = Http::loopback();
+        let url = format!("{url}/a.ics");
         assert_eq!(
-            next_hop(
-                "https://cal.example.com/a.ics",
-                "https://elsewhere.example.com/x.ics",
-                &allowed
-            )
-            .ok()
-            .as_deref(),
-            Some("https://elsewhere.example.com/x.ics"),
-            "a host of link.redirectHosts is followed"
+            fetch(&http, &url, &[], 1_000, None),
+            Err(LinkError::Redirect)
         );
+        assert_eq!(
+            reached.load(Ordering::SeqCst),
+            0,
+            "a host not allowed is never reached"
+        );
+        // Allowed, it is reached: over https, which the fake host cannot answer.
+        let allowed = ["127.0.0.2".to_string()];
+        assert_eq!(
+            fetch(&http, &url, &allowed, 1_000, None),
+            Err(LinkError::Network)
+        );
+        assert_eq!(reached.load(Ordering::SeqCst), 1);
     }
 
     // spec: calendar R14
@@ -232,7 +387,7 @@ mod tests {
     fn redirects_past_the_limit_fail() {
         let (url, _) = serve(|_| reply("302 Found", "Location: /again.ics\r\n", ""));
         assert_eq!(
-            fetch(&Http::loopback(), &format!("{url}/a.ics"), &[], 1_000),
+            fetch(&Http::loopback(), &format!("{url}/a.ics"), &[], 1_000, None),
             Err(LinkError::Redirect)
         );
     }
@@ -240,21 +395,35 @@ mod tests {
     // spec: calendar R14
     #[test]
     fn a_status_and_a_body_past_the_limit_fail() {
-        let (url, _) = serve(|path| match path {
+        let (url, _) = serve(|head| match path(head) {
             "/gone.ics" => reply("404 Not Found", "", "no"),
             _ => reply("200 OK", "", CALENDAR),
         });
         let http = Http::loopback();
         assert_eq!(
-            fetch(&http, &format!("{url}/gone.ics"), &[], 1_000),
+            fetch(&http, &format!("{url}/gone.ics"), &[], 1_000, None),
             Err(LinkError::Status(404))
         );
         let size = CALENDAR.len() as u64;
         assert_eq!(
-            fetch(&http, &format!("{url}/a.ics"), &[], size - 1),
+            fetch(&http, &format!("{url}/a.ics"), &[], size - 1, None),
             Err(LinkError::TooLarge)
         );
-        assert!(fetch(&http, &format!("{url}/a.ics"), &[], size).is_ok());
+        assert!(fetch(&http, &format!("{url}/a.ics"), &[], size, None).is_ok());
+    }
+
+    // spec: calendar R14
+    #[test]
+    fn an_answer_past_the_time_is_a_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a.ics", listener.local_addr().unwrap());
+        // Takes the connection and never answers.
+        let held = std::thread::spawn(move || listener.accept().map(|(stream, _)| stream));
+        let started = std::time::Instant::now();
+        let got = fetch(&Http::loopback_within(1), &url, &[], 1_000, None);
+        assert_eq!(got, Err(LinkError::Timeout));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        drop(held.join());
     }
 
     // spec: calendar R14
@@ -264,7 +433,7 @@ mod tests {
         let url = format!("http://{}/a.ics", listener.local_addr().unwrap());
         drop(listener);
         assert_eq!(
-            fetch(&Http::loopback(), &url, &[], 1_000),
+            fetch(&Http::loopback(), &url, &[], 1_000, None),
             Err(LinkError::Network)
         );
     }

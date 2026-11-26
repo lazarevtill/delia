@@ -75,9 +75,13 @@ fn link_fixtures_match() {
             zone: &zone,
         };
         for (ends, bytes) in [("LF", file.clone()), ("CRLF", crlf(&file))] {
-            let got = meetings(&bytes, &read)
-                .map_or(Value::Null, |events| events.iter().map(view).collect());
-            assert_eq!(got, case["events"], "{name} ({ends})");
+            match meetings(&bytes, &read) {
+                Ok(events) => {
+                    let got: Value = events.iter().map(view).collect();
+                    assert_eq!(got, case["events"], "{name} ({ends})");
+                }
+                Err(e) => assert_eq!(Some(e.code()), case["error"].as_str(), "{name} ({ends})"),
+            }
         }
     }
 }

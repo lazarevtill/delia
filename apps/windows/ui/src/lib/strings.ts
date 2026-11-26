@@ -1844,6 +1844,18 @@ export const S = {
     const es = "Delia no pudo acceder al enlace del calendario. Revisa la conexión.";
     return pick(en, ru, es);
   },
+  calendarErrorLinkTooComplex(): string {
+    const en = "Your calendar has more repeating events than Delia can read at once, so it shows the meetings it read last.";
+    const ru = "В календаре больше повторяющихся событий, чем Delia может прочитать за один раз, поэтому она показывает встречи, прочитанные в прошлый раз.";
+    const es = "Tu calendario tiene más eventos repetidos de los que Delia puede leer de una vez, así que muestra las reuniones que leyó la última vez.";
+    return pick(en, ru, es);
+  },
+  calendarErrorLinkGone(): string {
+    const en = "The calendar link is no longer saved on this computer. Paste it again to see your meetings.";
+    const ru = "Ссылка на календарь больше не сохранена на этом компьютере. Вставьте её снова, чтобы видеть встречи.";
+    const es = "El enlace del calendario ya no está guardado en esta computadora. Pégalo de nuevo para ver tus reuniones.";
+    return pick(en, ru, es);
+  },
   calendarHeading(): string {
     const en = "Calendar";
     const ru = "Календарь";

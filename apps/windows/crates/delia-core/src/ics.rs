@@ -36,8 +36,8 @@ impl Civil {
 }
 
 /// R15: what a read takes: its window, `from_ms` to `to_ms`, the first `max` meetings by start, R1's limits, how many
-/// periods its repeats may look at in all, and `zone`, the UTC time in ms of a wall-clock time in a zone the file
-/// does not define, by its IANA or Windows name, or with none in the computer's zone; none for a zone it does not know.
+/// steps it may spend in all, and `zone`, the UTC time in ms of a wall-clock time in a zone the file does not define,
+/// by its IANA or Windows name, or with none in the computer's zone; none for a zone it does not know.
 pub struct Read<'a> {
     pub from_ms: i64,
     pub to_ms: i64,
@@ -47,9 +47,28 @@ pub struct Read<'a> {
     pub zone: &'a dyn Fn(Option<&str>, Civil) -> Option<i64>,
 }
 
+/// R15: why a file gave no meetings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unread {
+    /// It has no `VCALENDAR`.
+    NotCalendar,
+    /// Reading it needs more than the read's steps.
+    TooComplex,
+}
+
+impl Unread {
+    /// The code the log and the window word it by.
+    pub fn code(self) -> &'static str {
+        match self {
+            Unread::NotCalendar => "invalid",
+            Unread::TooComplex => "tooComplex",
+        }
+    }
+}
+
 /// R15: the meetings of `file` that end after `from_ms` and start before `to_ms`, by start, then by id, the first
-/// `max`; none when the file is no calendar.
-pub fn meetings(file: &[u8], read: &Read) -> Option<Vec<Event>> {
+/// `max`; or why there are none: it is no calendar, or it needs more steps than the read has.
+pub fn meetings(file: &[u8], read: &Read) -> Result<Vec<Event>, Unread> {
     let text = unfold(file);
     let days = (
         read.from_ms.div_euclid(1_000 * DAY),
@@ -57,7 +76,8 @@ pub fn meetings(file: &[u8], read: &Read) -> Option<Vec<Event>> {
     );
     let calendar = components(&text, days)
         .into_iter()
-        .find(|c| c.name == "VCALENDAR")?;
+        .find(|c| c.name == "VCALENDAR")
+        .ok_or(Unread::NotCalendar)?;
     // Google names a primary calendar by its owner's address.
     let user = calendar
         .first("X-WR-CALNAME")
@@ -71,7 +91,10 @@ pub fn meetings(file: &[u8], read: &Read) -> Option<Vec<Event>> {
             .filter_map(zone)
             .collect(),
         os: read.zone,
-        steps: Cell::new(read.max_steps),
+        budget: Budget {
+            left: Cell::new(read.max_steps),
+            over: Cell::new(false),
+        },
     };
     let events: Vec<&Component> = calendar
         .children
@@ -95,21 +118,9 @@ pub fn meetings(file: &[u8], read: &Read) -> Option<Vec<Event>> {
         let Some(meeting) = meeting(e, user.as_deref(), read.limits) else {
             continue;
         };
-        let (Some(start), Some(end)) = (
-            e.first("DTSTART").and_then(when),
-            e.first("DTEND").and_then(when),
-        ) else {
+        let Some((start, first, length)) = times(e, &zones) else {
             continue;
         };
-        // An all-day event is no meeting.
-        let (Some(first), Some(last)) = (zones.instant(start, None), zones.instant(end, None))
-        else {
-            continue;
-        };
-        let length = last - first;
-        if length <= 0 {
-            continue;
-        }
         let repeat = e.first("RRULE").and_then(|l| rule(&l.value));
         let starts = match (e.first("RECURRENCE-ID"), repeat, start) {
             (None, Some(rule), When::Utc(wall) | When::Wall(wall, _)) => {
@@ -137,7 +148,7 @@ pub fn meetings(file: &[u8], read: &Read) -> Option<Vec<Event>> {
                     from - length - DAY,
                     to + DAY,
                     &utc,
-                    &zones.steps,
+                    &zones.budget,
                 )
                 .into_iter()
                 .filter_map(|wall| Some((wall, utc(wall)?)))
@@ -168,9 +179,57 @@ pub fn meetings(file: &[u8], read: &Read) -> Option<Vec<Event>> {
             }
         }
     }
+    // A read cut short could have left out meetings, so it gives none.
+    if zones.budget.over.get() {
+        return Err(Unread::TooComplex);
+    }
     found.sort_by(|a, b| (a.start_ms, &a.id).cmp(&(b.start_ms, &b.id)));
     found.truncate(read.max);
-    Some(found)
+    Ok(found)
+}
+
+/// R15: an event's start, its UTC second and its length, its `DTEND` less its `DTSTART` or its `DURATION`; none for an
+/// all-day event, whose start is a date, or one with no length.
+fn times<'a>(e: &'a Component, zones: &Zones) -> Option<(When<'a>, i64, i64)> {
+    let start = when(e.first("DTSTART")?)?;
+    let first = zones.instant(start, None)?;
+    let length = match e.first("DTEND") {
+        Some(end) => zones.instant(when(end)?, None)? - first,
+        None => duration(e.first("DURATION")?.value.trim())?,
+    };
+    (length > 0).then_some((start, first, length))
+}
+
+/// R15: a `DURATION` in seconds, as `PT45M`, `P1DT2H` or `P1W`, a day as 24 hours; none for a negative one or one that
+/// does not read.
+fn duration(text: &str) -> Option<i64> {
+    let text = text.to_ascii_uppercase();
+    let rest = text.strip_prefix('+').unwrap_or(&text).strip_prefix('P')?;
+    let (mut seconds, mut number, mut time, mut read) = (0i64, String::new(), false, false);
+    for c in rest.chars() {
+        match c {
+            '0'..='9' => number.push(c),
+            'T' if number.is_empty() && !time => {
+                time = true;
+                read = false;
+            }
+            unit => {
+                let size = match (unit, time) {
+                    ('W', false) => 7 * DAY,
+                    ('D', false) => DAY,
+                    ('H', true) => 3_600,
+                    ('M', true) => 60,
+                    ('S', true) => 1,
+                    _ => return None,
+                };
+                let n: i64 = number.parse().ok()?;
+                seconds = seconds.checked_add(n.checked_mul(size)?)?;
+                number.clear();
+                read = true;
+            }
+        }
+    }
+    (read && number.is_empty()).then_some(seconds)
 }
 
 /// R15: `file` with each line break and the one space or tab after it removed, as bytes, so a character a line was
@@ -266,7 +325,7 @@ impl Component {
 }
 
 /// The lines R15 reads; the others are not kept.
-const READ: [&str; 18] = [
+const READ: [&str; 19] = [
     "UID",
     "DTSTART",
     "DTEND",
@@ -285,13 +344,19 @@ const READ: [&str; 18] = [
     "TZOFFSETFROM",
     "TZOFFSETTO",
     "X-WR-CALNAME",
+    "DURATION",
 ];
 
-/// The file's components, each with those inside it. An event that does not repeat and whose dates and moved date
-/// are all more than a day from the window's `days` (first, last) is dropped as it ends, so a calendar's years of past
+/// The deepest component R15 reads: `VCALENDAR` › `VTIMEZONE` › `STANDARD`.
+const DEPTH: usize = 3;
+
+/// The file's components, each with those inside it, at most `DEPTH` deep: one deeper is counted to its `END` and never
+/// kept, so no nesting can hold memory or the stack. An event that does not repeat and whose dates and moved date are
+/// all more than a day from the window's `days` (first, last) is dropped as it ends, so a calendar's years of past
 /// events are never held.
 fn components(text: &str, days: (i64, i64)) -> Vec<Component> {
     let mut open = vec![Component::default()];
+    let mut deeper = 0usize;
     let close = |open: &mut Vec<Component>| {
         if let Some(done) = open.pop() {
             // The day a line's date or time falls on, as written.
@@ -318,11 +383,14 @@ fn components(text: &str, days: (i64, i64)) -> Vec<Component> {
             continue;
         };
         match line.name.as_str() {
+            "BEGIN" if deeper > 0 || open.len() > DEPTH => deeper += 1,
             "BEGIN" => open.push(Component {
                 name: line.value.trim().to_ascii_uppercase(),
                 ..Component::default()
             }),
+            "END" if deeper > 0 => deeper -= 1,
             "END" if open.len() > 1 => close(&mut open),
+            _ if deeper > 0 => {}
             _ if READ.contains(&line.name.as_str()) => {
                 if let Some(component) = open.last_mut() {
                     component.lines.push(line);
@@ -423,24 +491,54 @@ fn zone(component: &Component) -> Option<(&str, Vec<Part>)> {
     (!parts.is_empty()).then_some((id, parts))
 }
 
-/// The file's zones by id, the caller's zone for the others, and the periods the read's repeats may still look at.
+/// R15: the steps a read may still spend: one per period and per day a repeat looks at, and one per time read in a
+/// zone the file does not define. Once one is asked for with none left, the read is too much.
+struct Budget {
+    left: Cell<u64>,
+    over: Cell<bool>,
+}
+
+impl Budget {
+    /// Spends a step; false, and the read too much, when none is left.
+    fn spend(&self) -> bool {
+        match self.left.get().checked_sub(1) {
+            Some(left) => {
+                self.left.set(left);
+                true
+            }
+            None => {
+                self.over.set(true);
+                false
+            }
+        }
+    }
+}
+
+/// The file's zones by id, the caller's zone for the others, and the read's budget.
 struct Zones<'a> {
     file: HashMap<&'a str, Vec<Part>>,
     os: &'a dyn Fn(Option<&str>, Civil) -> Option<i64>,
-    steps: Cell<u64>,
+    budget: Budget,
 }
 
 impl Zones<'_> {
-    /// The UTC second of the wall-clock second `wall` in `zone`, or with none in the computer's. A zone of the file
-    /// gives none once the read's steps are spent, as a repeat cut short could have given the wrong offset.
+    /// The UTC second of the wall-clock second `wall` in `zone`, or with none in the computer's; a zone neither the
+    /// file nor the caller knows is read as the computer's. None once the budget is spent.
     fn utc(&self, wall: i64, zone: Option<&str>) -> Option<i64> {
-        match zone.and_then(|z| self.file.get(z)) {
-            Some(parts) => {
-                let offset = self.offset(parts, wall);
-                (self.steps.get() > 0).then_some(wall - offset)
-            }
-            None => (self.os)(zone, Civil::of(wall)).map(|ms| ms.div_euclid(1_000)),
+        if let Some(parts) = zone.and_then(|z| self.file.get(z)) {
+            let offset = self.offset(parts, wall);
+            return (!self.budget.over.get()).then_some(wall - offset);
         }
+        let civil = Civil::of(wall);
+        let ms = match self.budget.spend() {
+            false => None,
+            true => (self.os)(zone, civil),
+        };
+        let ms = match (ms, zone) {
+            (None, Some(_)) if self.budget.spend() => (self.os)(None, civil),
+            (ms, _) => ms,
+        };
+        ms.map(|ms| ms.div_euclid(1_000))
     }
 
     /// The UTC second of a time, a wall-clock one in its own zone or, without one, in `zone`; none for a date.
@@ -458,19 +556,30 @@ impl Zones<'_> {
         let latest = parts
             .iter()
             .filter_map(|part| {
-                let onset = match &part.rule {
-                    None => (part.start <= wall).then_some(part.start),
-                    // A yearly change happens once in any 400 days before `wall`.
-                    Some(rule) => expand(
+                // A yearly change happens once in any 400 days before `end`.
+                let last = |end: i64| {
+                    let rule = part.rule.as_ref()?;
+                    let onsets = expand(
                         rule,
                         part.start,
-                        wall - 400 * DAY,
-                        wall,
+                        end - 400 * DAY,
+                        end,
                         &|w| Some(w - part.from),
-                        &self.steps,
-                    )
-                    .last()
-                    .copied(),
+                        &self.budget,
+                    );
+                    onsets.last().copied()
+                };
+                let onset = match &part.rule {
+                    None => (part.start <= wall).then_some(part.start),
+                    Some(rule) => last(wall).or_else(|| {
+                        // A rule that has ended: its last change before its `UNTIL`.
+                        let end = match rule.until? {
+                            When::Utc(at) => at + part.from,
+                            When::Date(day) => day * DAY + DAY - 1,
+                            When::Wall(at, _) => at,
+                        };
+                        (end < wall).then(|| last(end)).flatten()
+                    }),
                 };
                 onset.map(|onset| (onset, part.to))
             })
@@ -590,15 +699,15 @@ fn rule(text: &str) -> Option<Rule> {
 }
 
 /// R15: the wall-clock seconds of `rule`'s occurrences from `start`, its first, that fall in `low..=high`, ascending.
-/// `utc` gives an occurrence's UTC second, for an `UNTIL` in UTC. Each period looked at spends one of `steps`; with
-/// none left the repeat ends.
+/// `utc` gives an occurrence's UTC second, for an `UNTIL` in UTC. Each period and each day looked at spends a step of
+/// `budget`; with none left the repeat ends, and the read is too much.
 fn expand(
     rule: &Rule,
     start: i64,
     low: i64,
     high: i64,
     utc: &dyn Fn(i64) -> Option<i64>,
-    steps: &Cell<u64>,
+    budget: &Budget,
 ) -> Vec<i64> {
     let past = |wall: i64| match rule.until {
         None => false,
@@ -634,10 +743,9 @@ fn expand(
     };
     let mut seen = 1;
     loop {
-        let Some(left) = steps.get().checked_sub(1) else {
+        if !budget.spend() {
             return found;
-        };
-        steps.set(left);
+        }
         let n = period * rule.interval;
         let (begins, days) = match rule.freq {
             Freq::Daily => (first_day + n, vec![first_day + n]),
@@ -699,6 +807,9 @@ fn expand(
         days.sort_unstable();
         days.dedup();
         for d in days {
+            if !budget.spend() {
+                return found;
+            }
             let wall = d * DAY + time;
             if wall <= start {
                 continue;
@@ -901,7 +1012,7 @@ mod tests {
         Some(((days * 24 + at.hour) * 60 + at.minute) * 60_000 + at.second * 1_000)
     }
 
-    fn titles(file: &[u8], steps: u64) -> Vec<(String, i64)> {
+    fn titles(file: &[u8], steps: u64) -> Result<Vec<(String, i64)>, Unread> {
         let hosts = vec!["video.example.com".to_string()];
         let limits = EventLimits {
             conference_hosts: &hosts,
@@ -917,20 +1028,133 @@ mod tests {
             zone: &utc_zone,
         };
         meetings(file, &read)
-            .unwrap()
-            .into_iter()
-            .map(|e| (e.title, e.start_ms))
-            .collect()
+            .map(|events| events.into_iter().map(|e| (e.title, e.start_ms)).collect())
     }
 
     const NOON: i64 = 1_795_694_400_000; // 2026-11-26T12:00:00Z
+
+    fn zones(steps: u64) -> Zones<'static> {
+        Zones {
+            file: HashMap::new(),
+            os: &utc_zone,
+            budget: Budget {
+                left: Cell::new(steps),
+                over: Cell::new(false),
+            },
+        }
+    }
 
     // spec: calendar R15
     #[test]
     fn a_character_folded_across_lines_comes_back_whole() {
         let mut file = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:20261126T120000Z\r\nDTEND:20261126T130000Z\r\nSUMMARY:Planificaci\xC3".to_vec();
         file.extend_from_slice(b"\r\n \xB3n\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
-        assert_eq!(titles(&file, 1_000), [("Planificación".to_string(), NOON)]);
+        assert_eq!(
+            titles(&file, 1_000),
+            Ok(vec![("Planificación".to_string(), NOON)])
+        );
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn nesting_past_the_deepest_part_read_is_counted_not_kept() {
+        let deep = "BEGIN:X\n".repeat(100_000);
+        let shut = "END:X\n".repeat(100_000);
+        let event = "BEGIN:VEVENT\nUID:a\nDTSTART:20261126T120000Z\nDTEND:20261126T130000Z\nSUMMARY:After\nEND:VEVENT\n";
+        let closed = format!("BEGIN:VCALENDAR\n{deep}{shut}{event}END:VCALENDAR\n");
+        assert_eq!(
+            titles(closed.as_bytes(), 1_000),
+            Ok(vec![("After".to_string(), NOON)])
+        );
+        // Never closed: read to the end all the same.
+        let open = format!("BEGIN:VCALENDAR\n{event}{deep}");
+        assert_eq!(
+            titles(open.as_bytes(), 1_000),
+            Ok(vec![("After".to_string(), NOON)])
+        );
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn each_day_a_repeat_looks_at_spends_a_step() {
+        // A yearly rule on every weekday since 1900: about 46,000 days in 127 periods.
+        let file = b"BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nDTSTART:19000101T120000Z\nDTEND:19000101T130000Z\nRRULE:FREQ=YEARLY;COUNT=999999;BYDAY=MO,TU,WE,TH,FR,SA,SU\nSUMMARY:Every day\nEND:VEVENT\nEND:VCALENDAR\n";
+        assert_eq!(
+            titles(file, 1_000_000),
+            Ok(vec![("Every day".to_string(), NOON)])
+        );
+        assert_eq!(titles(file, 10_000), Err(Unread::TooComplex));
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn a_zone_whose_rules_all_ended_keeps_its_last_change() {
+        // Summer time kept for good from 2011: both rules end, and nothing starts after them.
+        let parts = vec![
+            Part {
+                start: days_from_civil(1970, 3, 29) * DAY + 2 * 3_600,
+                rule: rule("FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU;UNTIL=20110326T230000Z"),
+                from: 10_800,
+                to: 14_400,
+            },
+            Part {
+                start: days_from_civil(1970, 10, 25) * DAY + 3 * 3_600,
+                rule: rule("FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU;UNTIL=20101030T230000Z"),
+                from: 14_400,
+                to: 10_800,
+            },
+        ];
+        let zones = zones(1_000);
+        let at = |y: i64, m: i64, d: i64| zones.offset(&parts, days_from_civil(y, m, d) * DAY);
+        assert_eq!(at(2010, 12, 1), 10_800, "winter time while the rules ran");
+        assert_eq!(
+            at(2026, 1, 15),
+            14_400,
+            "the last change, to summer time, holds"
+        );
+        assert_eq!(at(2026, 7, 1), 14_400);
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn each_time_read_in_the_computers_zone_spends_a_step() {
+        let events: String = (0..40)
+            .map(|n| format!("BEGIN:VEVENT\nUID:{n}\nDTSTART:20261126T120000\nDTEND:20261126T130000\nSUMMARY:Floating\nEND:VEVENT\n"))
+            .collect();
+        let file = format!("BEGIN:VCALENDAR\n{events}END:VCALENDAR\n");
+        assert_eq!(
+            titles(file.as_bytes(), 1_000).map(|found| found.len()),
+            Ok(40)
+        );
+        assert_eq!(titles(file.as_bytes(), 50), Err(Unread::TooComplex));
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn a_byte_order_mark_and_missing_ends_are_read() {
+        let file = b"\xEF\xBB\xBFBEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:20261126T120000Z\r\nDTEND:20261126T130000Z\r\nSUMMARY:Cut off\r\n";
+        assert_eq!(titles(file, 1_000), Ok(vec![("Cut off".to_string(), NOON)]));
+        assert_eq!(titles(b"<html></html>", 1_000), Err(Unread::NotCalendar));
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn a_duration_reads_weeks_days_and_times() {
+        assert_eq!(duration("PT45M"), Some(2_700));
+        assert_eq!(duration("P1DT2H"), Some(93_600));
+        assert_eq!(duration("+P1W"), Some(604_800));
+        assert_eq!(duration("pt1h30m15s"), Some(5_415));
+        for refused in [
+            "-PT1H",
+            "P",
+            "PT",
+            "P1H",
+            "PT1D",
+            "P1DT",
+            "P99999999999999999W",
+        ] {
+            assert_eq!(duration(refused), None, "{refused}");
+        }
     }
 
     // spec: calendar R15
@@ -938,8 +1162,11 @@ mod tests {
     fn a_repeat_ends_when_the_reads_steps_are_spent() {
         // Every day since 1900, counted from the start, so no period can be skipped.
         let file = b"BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nDTSTART:19000101T120000Z\nDTEND:19000101T130000Z\nRRULE:FREQ=DAILY;COUNT=999999\nSUMMARY:Daily\nEND:VEVENT\nEND:VCALENDAR\n";
-        assert_eq!(titles(file, 1_000_000), [("Daily".to_string(), NOON)]);
-        assert_eq!(titles(file, 1_000), []);
+        assert_eq!(
+            titles(file, 1_000_000),
+            Ok(vec![("Daily".to_string(), NOON)])
+        );
+        assert_eq!(titles(file, 1_000), Err(Unread::TooComplex));
         // A time in a zone of the file is no time once they are spent.
         let zoned = b"BEGIN:VCALENDAR
 BEGIN:VTIMEZONE
@@ -959,15 +1186,15 @@ SUMMARY:Zoned
 END:VEVENT
 END:VCALENDAR
 ";
-        assert_eq!(titles(zoned, 1_000), [("Zoned".to_string(), NOON)]);
-        assert_eq!(titles(zoned, 1), []);
+        assert_eq!(titles(zoned, 1_000), Ok(vec![("Zoned".to_string(), NOON)]));
+        assert_eq!(titles(zoned, 1), Err(Unread::TooComplex));
     }
 
     // spec: calendar R15
     #[test]
     fn a_rule_without_a_count_skips_the_periods_before_the_window() {
         let file = b"BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nDTSTART:19000101T120000Z\nDTEND:19000101T130000Z\nRRULE:FREQ=DAILY\nSUMMARY:Daily\nEND:VEVENT\nEND:VCALENDAR\n";
-        assert_eq!(titles(file, 10), [("Daily".to_string(), NOON)]);
+        assert_eq!(titles(file, 20), Ok(vec![("Daily".to_string(), NOON)]));
     }
 
     // spec: calendar R15
@@ -1017,11 +1244,7 @@ END:VCALENDAR
                 to: 3_600,
             },
         ];
-        let zones = Zones {
-            file: HashMap::new(),
-            os: &utc_zone,
-            steps: Cell::new(1_000),
-        };
+        let zones = zones(1_000);
         let at = |y: i64, m: i64, d: i64, h: i64| {
             zones.offset(&parts, days_from_civil(y, m, d) * DAY + h * 3_600)
         };

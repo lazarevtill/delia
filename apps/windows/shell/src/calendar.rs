@@ -10,13 +10,13 @@ use crate::notes::NotesState;
 use crate::strings::s;
 use crate::system::open_uri;
 use delia_core::calendar::{Event, EventLimits, next_heads_up, spend_heads_up, taken};
-use delia_core::ics::{self, Civil};
+use delia_core::ics::{self, Civil, Unread};
 use delia_core::log::log;
 use delia_net::Http;
 use delia_net::google::{
     self, Client, Endpoints, Fetched, FlowError, Google, Limits, Pages, Token, TokenError, Window,
 };
-use delia_net::link::{self, LinkError, link_host, link_url};
+use delia_net::link::{self, Answer, LinkError, Validators, link_host, link_url};
 use delia_store::now_ms;
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -175,21 +175,33 @@ struct Inner {
     revoking: u32,
     /// The events that had their heads-up this launch (R12).
     warned: Vec<String>,
+    /// R13: the connected calendar is a private link.
+    link: bool,
+    /// R14: the link's last answer, for its next read to be conditional and a 304 to be read again.
+    kept: Option<Arc<Kept>>,
+}
+
+/// R14: a link's last answer: what makes the next read conditional, and the calendar it gave. It holds the calendar,
+/// so it has no `Debug`, and it lives in memory only.
+struct Kept {
+    validators: Validators,
+    body: Vec<u8>,
 }
 
 impl CalendarState {
     /// R9, R13: connected when a refresh token for the saved client, or a link, is in Credential Manager.
     pub fn open() -> CalendarState {
-        let connected = match (saved_connection(), saved_link()) {
-            (Ok(google), Ok(link)) => google.is_some() || link.is_some(),
+        let (connected, link) = match (saved_connection(), saved_link()) {
+            (Ok(google), Ok(link)) => (google.is_some() || link.is_some(), link.is_some()),
             _ => {
                 log("the calendar's sign-in could not be read", &[]);
-                false
+                (false, false)
             }
         };
         CalendarState {
             inner: Mutex::new(Inner {
                 connected,
+                link,
                 woken: connected,
                 ..Inner::default()
             }),
@@ -287,6 +299,7 @@ fn link_words(error: LinkError) -> String {
         LinkError::Status(status) => s::calendar_error_link_status(&status.to_string()),
         LinkError::Redirect => s::calendar_error_link_redirect(),
         LinkError::Invalid => s::calendar_error_link_invalid(),
+        LinkError::TooComplex => s::calendar_error_link_too_complex(),
         LinkError::Timeout => s::calendar_error_link_timeout(),
         LinkError::TooLarge => s::calendar_error_too_large(),
         LinkError::Network => s::calendar_error_link_network(),
@@ -388,6 +401,8 @@ fn may_link(inner: &Inner) -> Result<(), String> {
 fn linked(inner: &mut Inner) {
     inner.epoch += 1;
     inner.connected = true;
+    inner.link = true;
+    inner.kept = None;
     inner.access = None;
     inner.events.clear();
     inner.error = None;
@@ -526,6 +541,8 @@ fn forget(inner: &mut Inner, revokes: Option<bool>) {
     }
     inner.epoch += 1;
     inner.connected = false;
+    inner.link = false;
+    inner.kept = None;
     inner.access = None;
     inner.events.clear();
     inner.error = revokes.is_none().then(s::calendar_error_revoke);
@@ -680,13 +697,17 @@ fn read_while_connected(app: &AppHandle) {
                     .as_ref()
                     .filter(|(_, until)| Instant::now() < *until)
                     .map(|(token, _)| token.clone());
-                (inner.epoch, access)
+                (inner.epoch, access, inner.link, inner.kept.clone())
             })
         };
-        if let Some((epoch, access)) = due {
-            let outcome = read(access);
+        if let Some((epoch, access, link, kept)) = due {
+            let (outcome, kept) = match read(access, link, kept) {
+                Ok((fetched, kept)) => (Ok(fetched), kept),
+                Err(failure) => (Err(failure), None),
+            };
             {
                 let mut inner = state.lock();
+                keep(&mut inner, epoch, kept);
                 if take(&mut inner, epoch, outcome) {
                     log("the calendar's refresh token was revoked", &[]);
                     if let Err(e) = credentials::delete(&refresh_target()) {
@@ -755,17 +776,26 @@ pub(crate) fn record_event(app: &AppHandle, id: String) {
 enum Failure {
     Flow(FlowError),
     Link(LinkError),
+    /// R13: the connected link is no longer in Credential Manager.
+    LinkGone,
     /// Credential Manager could not be read, worded.
     Key(String),
 }
 
-/// R8, R14: one read of the next `windowHours`: of the link while one is saved, else of Google with the saved refresh
-/// token when the access token is missing or refused.
-fn read(access: Option<String>) -> Result<Fetched, Failure> {
-    match saved_link() {
-        Ok(Some(saved)) => return read_link(&saved.key),
-        Ok(None) => {}
-        Err(words) => return Err(Failure::Key(words)),
+/// R8, R14: one read of the next `windowHours`: of the link while it is the calendar connected, with its last answer
+/// `kept`, which comes back for its next read; else of Google with the saved refresh token when the access token is
+/// missing or refused.
+fn read(
+    access: Option<String>,
+    link: bool,
+    kept: Option<Arc<Kept>>,
+) -> Result<(Fetched, Option<Arc<Kept>>), Failure> {
+    if link {
+        return match saved_link() {
+            Ok(Some(saved)) => read_link(&saved.key, kept).map(|(f, k)| (f, Some(k))),
+            Ok(None) => Err(Failure::LinkGone),
+            Err(words) => Err(Failure::Key(words)),
+        };
     }
     let (client, refresh) = match saved_connection() {
         Ok(Some(saved)) => saved,
@@ -790,27 +820,36 @@ fn read(access: Option<String>) -> Result<Fetched, Failure> {
             &event_limits(),
         )
     })
+    .map(|fetched| (fetched, None))
     .map_err(|e| {
         log("a calendar read failed", &[("code", &e.code())]);
         Failure::Flow(e)
     })
 }
 
-/// R14, R15: one read of the link: its meetings in the next `windowHours`, the first `maxEvents`.
-fn read_link(url: &str) -> Result<Fetched, Failure> {
+/// R14, R15: one read of the link, conditional on its last answer `kept`: its meetings in the next `windowHours`, the
+/// first `maxEvents`, read from its new answer, or from `kept` again when the server says it has not changed, so the
+/// window moves on; and the answer to keep.
+fn read_link(url: &str, kept: Option<Arc<Kept>>) -> Result<(Fetched, Arc<Kept>), Failure> {
     let config = config();
     let failed = |e: LinkError| {
         log("a calendar link read failed", &[("code", &e.code())]);
         Failure::Link(e)
     };
     let http = Http::calendar(config.link.request_timeout_seconds);
-    let body = link::fetch(
+    let answer = link::fetch(
         &http,
         url,
         &config.link.redirect_hosts,
         config.link.max_response_bytes,
+        kept.as_ref().map(|kept| &kept.validators),
     )
     .map_err(failed)?;
+    let kept = match (answer, kept) {
+        (Answer::Fresh { body, validators }, _) => Arc::new(Kept { validators, body }),
+        (Answer::Same, Some(kept)) => kept,
+        (Answer::Same, None) => return Err(failed(LinkError::Status(304))),
+    };
     let now = now_ms();
     let limits = event_limits();
     let read = ics::Read {
@@ -821,11 +860,25 @@ fn read_link(url: &str) -> Result<Fetched, Failure> {
         max_steps: config.link.max_repeat_steps,
         zone: &zone_ms,
     };
-    let events = ics::meetings(&body, &read).ok_or_else(|| failed(LinkError::Invalid))?;
-    Ok(Fetched {
+    let events = ics::meetings(&kept.body, &read).map_err(|e| {
+        failed(match e {
+            Unread::NotCalendar => LinkError::Invalid,
+            Unread::TooComplex => LinkError::TooComplex,
+        })
+    })?;
+    let fetched = Fetched {
         events,
         token: None,
-    })
+    };
+    Ok((fetched, kept))
+}
+
+/// R14: keeps a link's answer for its next read, when no connect or disconnect came since the read began at `epoch`;
+/// a read that failed, with none, leaves the last one kept.
+fn keep(inner: &mut Inner, epoch: u64, kept: Option<Arc<Kept>>) {
+    if inner.epoch == epoch && inner.connected && kept.is_some() {
+        inner.kept = kept;
+    }
 }
 
 /// R15: the UTC time in ms of the wall-clock time `at` in the zone `name`, an IANA or a Windows name, or with none in
@@ -944,10 +997,21 @@ fn take(inner: &mut Inner, epoch: u64, outcome: Result<Fetched, Failure>) -> boo
             inner.error = Some(s::calendar_error_revoked());
             true
         }
+        // R13: a link removed by hand outside Delia: the calendar is no longer connected, in its own words.
+        Err(Failure::LinkGone) => {
+            inner.epoch += 1;
+            inner.connected = false;
+            inner.link = false;
+            inner.kept = None;
+            inner.events.clear();
+            inner.error = Some(s::calendar_error_link_gone());
+            false
+        }
         Err(failure) => {
             inner.error = match failure {
                 Failure::Key(words) => Some(words),
                 Failure::Link(e) => Some(link_words(e)),
+                Failure::LinkGone => None,
                 Failure::Flow(e) => {
                     // A token Google refused is not used again.
                     if e == FlowError::Unauthorized {
@@ -1282,8 +1346,12 @@ mod tests {
             events: vec![event("old")],
             ..Inner::default()
         };
+        inner.kept = Some(Arc::new(Kept {
+            validators: Validators::default(),
+            body: b"old".to_vec(),
+        }));
         linked(&mut inner);
-        assert!(inner.connected && inner.woken);
+        assert!(inner.connected && inner.link && inner.woken && inner.kept.is_none());
         assert!(inner.events.is_empty() && inner.access.is_none() && inner.error.is_none());
         assert_eq!(inner.epoch, 1, "a read that began before is dropped");
     }
@@ -1295,6 +1363,7 @@ mod tests {
             LinkError::Status(404),
             LinkError::Redirect,
             LinkError::Invalid,
+            LinkError::TooComplex,
             LinkError::Timeout,
             LinkError::TooLarge,
             LinkError::Network,
@@ -1307,6 +1376,56 @@ mod tests {
             assert!(!link_words(e).is_empty(), "{e:?}");
         }
         assert!(link_words(LinkError::Status(410)).contains("410"));
+    }
+
+    // spec: calendar R13
+    #[test]
+    fn a_link_gone_from_credential_manager_disconnects_with_its_own_words() {
+        let mut inner = Inner {
+            link: true,
+            kept: Some(Arc::new(Kept {
+                validators: Validators::default(),
+                body: b"old".to_vec(),
+            })),
+            ..connected()
+        };
+        assert!(
+            !take(&mut inner, 3, Err(Failure::LinkGone)),
+            "no refresh token to remove"
+        );
+        assert!(!inner.connected && !inner.link && inner.kept.is_none() && inner.events.is_empty());
+        assert_eq!(inner.epoch, 4);
+        assert_eq!(inner.error, Some(s::calendar_error_link_gone()));
+        assert_ne!(inner.error, Some(s::calendar_error_revoked()));
+    }
+
+    // spec: calendar R14
+    #[test]
+    fn a_links_answer_is_kept_for_its_next_read_only_while_that_link_is_connected() {
+        let kept = || {
+            Some(Arc::new(Kept {
+                validators: Validators {
+                    etag: Some("\"v1\"".into()),
+                    modified: None,
+                },
+                body: b"BEGIN:VCALENDAR".to_vec(),
+            }))
+        };
+        let mut inner = Inner {
+            link: true,
+            ..connected()
+        };
+        keep(&mut inner, 2, kept());
+        assert!(
+            inner.kept.is_none(),
+            "a read from before a connect is dropped"
+        );
+        keep(&mut inner, 3, kept());
+        assert!(inner.kept.is_some());
+        keep(&mut inner, 3, None);
+        assert!(inner.kept.is_some(), "a failed read keeps the last answer");
+        forget(&mut inner, Some(false));
+        assert!(inner.kept.is_none() && !inner.link);
     }
 
     // spec: calendar R15
@@ -1336,6 +1455,23 @@ mod tests {
             );
         }
         assert_eq!(zone_ms(Some("Mars/Olympus"), at(1, 15, 10)), None);
+        // Across the change to summer time, on 2026-03-29 at 02:00 in Berlin: 00:30Z, then 01:30Z.
+        let minute = |hour, minute| Civil {
+            year: 2026,
+            month: 3,
+            day: 29,
+            hour,
+            minute,
+            second: 0,
+        };
+        assert_eq!(
+            zone_ms(Some("Europe/Berlin"), minute(1, 30)),
+            Some(1_774_744_200_000)
+        );
+        assert_eq!(
+            zone_ms(Some("Europe/Berlin"), minute(3, 30)),
+            Some(1_774_744_200_000 + 3_600_000)
+        );
         // The computer's zone: a floating time reads back as the local time Windows gives for it.
         let floating = zone_ms(None, at(11, 26, 9)).unwrap();
         assert_eq!(crate::notes::local_stamp_at(floating), "2026-11-26 09:00");

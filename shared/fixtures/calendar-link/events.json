@@ -1,5 +1,5 @@
 {
-  "rules": "docs/specs/calendar.md R15: the meetings of an iCalendar file in a read's window. Each expected meeting is its wall-clock time and the offset its zone has then, worked out by hand and turned into ms with Python's own datetime; an id is the event's UID, ':' and its start in ms. localMinutes is the computer's zone and zoneMinutes the zones the file does not define, each a fixed offset for the test. events is null for a file that is no calendar.",
+  "rules": "docs/specs/calendar.md R15: the meetings of an iCalendar file in a read's window. Each expected meeting is its wall-clock time and the offset its zone has then, worked out by hand and turned into ms with Python's own datetime; an id is the event's UID, ':' and its start in ms. localMinutes is the computer's zone and zoneMinutes the zones the file does not define, each a fixed offset for the test. error is the code of a file that gives no meetings: invalid for one that is no calendar, tooComplex for one whose repeats need more than maxRepeatSteps.",
   "conferenceHosts": [
     "meet.google.com",
     "zoom.us",
@@ -260,7 +260,7 @@
       ]
     },
     {
-      "name": "floating times, a zone the file does not define, rules Delia does not repeat, and events with no meeting",
+      "name": "floating times, a zone the file does not define, a zone no one knows read as floating, a duration, rules Delia does not repeat, and events with no meeting",
       "file": "other.ics",
       "fromMs": 1795651200000,
       "toMs": 1795737600000,
@@ -285,10 +285,28 @@
           "agenda": ""
         },
         {
+          "id": "mars@example.net:1795683600000",
+          "title": "Rover standup",
+          "startMs": 1795683600000,
+          "endMs": 1795685400000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
           "id": "ping@example.net:1795694400000",
           "title": "Hourly ping",
           "startMs": 1795694400000,
           "endMs": 1795694700000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "pairing@example.net:1795698000000",
+          "title": "Pairing",
+          "startMs": 1795698000000,
+          "endMs": 1795700700000,
           "conference": false,
           "attendees": [],
           "agenda": ""
@@ -326,12 +344,128 @@
       ]
     },
     {
+      "name": "a count that counts an excluded date, a date excluded from a timed repeat, an UNTIL that is the last occurrence, and months without a 31st and a year without 29 February skipped",
+      "file": "repeats.ics",
+      "fromMs": 1793491200000,
+      "toMs": 1803859200000,
+      "max": 50,
+      "events": [
+        {
+          "id": "count@example.net:1793606400000",
+          "title": "Three days, one excluded",
+          "startMs": 1793606400000,
+          "endMs": 1793607300000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "until@example.net:1793613600000",
+          "title": "Until the third day",
+          "startMs": 1793613600000,
+          "endMs": 1793614500000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "weekly@example.net:1793696400000",
+          "title": "Weekly, a day excluded",
+          "startMs": 1793696400000,
+          "endMs": 1793698200000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "until@example.net:1793700000000",
+          "title": "Until the third day",
+          "startMs": 1793700000000,
+          "endMs": 1793700900000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "count@example.net:1793779200000",
+          "title": "Three days, one excluded",
+          "startMs": 1793779200000,
+          "endMs": 1793780100000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "until@example.net:1793786400000",
+          "title": "Until the third day",
+          "startMs": 1793786400000,
+          "endMs": 1793787300000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "weekly@example.net:1794906000000",
+          "title": "Weekly, a day excluded",
+          "startMs": 1794906000000,
+          "endMs": 1794907800000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "thirtyfirst@example.net:1798714800000",
+          "title": "On the 31st",
+          "startMs": 1798714800000,
+          "endMs": 1798716600000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "thirtyfirst@example.net:1801393200000",
+          "title": "On the 31st",
+          "startMs": 1801393200000,
+          "endMs": 1801395000000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        }
+      ]
+    },
+    {
+      "name": "29 February in a leap year",
+      "file": "repeats.ics",
+      "fromMs": 1835308800000,
+      "toMs": 1835481600000,
+      "max": 50,
+      "events": [
+        {
+          "id": "leap@example.net:1835438400000",
+          "title": "Leap day",
+          "startMs": 1835438400000,
+          "endMs": 1835440200000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        }
+      ]
+    },
+    {
       "name": "a page that is no calendar",
       "file": "login.html",
       "fromMs": 1795651200000,
       "toMs": 1795737600000,
       "max": 50,
-      "events": null
+      "error": "invalid"
+    },
+    {
+      "name": "repeats that need more steps than a read has",
+      "file": "too-many.ics",
+      "fromMs": 1795651200000,
+      "toMs": 1795737600000,
+      "max": 50,
+      "error": "tooComplex"
     }
   ]
 }
