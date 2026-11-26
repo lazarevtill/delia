@@ -1,4 +1,7 @@
 {
+  "ask-sources": [
+    "mac"
+  ],
   "mac-capture": [
     "windows"
   ],
