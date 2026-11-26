@@ -34,6 +34,7 @@ import {
   transcribeBar,
   recordInto,
   startsInMyNotes,
+  stoppedLine,
   waiting,
   waitingView,
   warningLabel,
@@ -582,4 +583,14 @@ test("the sidebar's line names the stage of the note transcribed and how many mo
   const waits = listItem("5", "processing", "model-parakeet");
   const failed: StepView = { id: "model-parakeet", state: "failed", reason: "x", needsUser: false, progress: null };
   assert.deepEqual(activity([waits], null, [failed]), { note: waits, text: S.notesWaitingPending() });
+});
+
+// spec: note R25
+test("a note that stopped by itself at its call's end says so with its end in local hours and minutes", () => {
+  const at = (hour: number, minute: number) => new Date(2026, 10, 26, hour, minute, 30).getTime();
+  assert.equal(stoppedLine("call-ended", at(11, 42)), S.notesStoppedCallEnded("11:42"));
+  assert.equal(stoppedLine("call-ended", at(9, 5)), S.notesStoppedCallEnded("09:05"), "two digits each");
+  assert.equal(stoppedLine(null, at(11, 42)), null, "a note that did not stop by itself");
+  assert.equal(stoppedLine("call-ended", null), null, "no end yet");
+  assert.equal(stoppedLine("quiet", at(11, 42)), null, "a reason this version does not know");
 });

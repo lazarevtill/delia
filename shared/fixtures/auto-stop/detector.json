@@ -1,0 +1,160 @@
+{
+  "rules": ["R5"],
+  "config": {
+    "sustainSeconds": 5,
+    "graceSeconds": 20,
+    "stopMarginSeconds": 5,
+    "minKeptSeconds": 30,
+    "callMinSeconds": 120,
+    "apps": [
+      {"name": "Teams", "windows": ["ms-teams", "teams"], "browser": false},
+      {"name": "Chrome", "windows": ["chrome"], "browser": true}
+    ]
+  },
+  "cuts": [
+    {"name": "a let-go inside the recording cuts at the let-go plus stopMarginSeconds", "left": 600000, "now": 620000, "cut": 605000},
+    {"name": "a let-go before the recording began keeps it whole, also when the margin ends inside it", "left": -2000, "now": 18000, "cut": null},
+    {"name": "a cut that would keep less than minKeptSeconds keeps the recording whole", "left": 3000, "now": 23000, "cut": null},
+    {"name": "a cut that keeps exactly minKeptSeconds cuts", "left": 25000, "now": 45000, "cut": 30000},
+    {"name": "a cut at or after the stop keeps the recording whole", "left": 600000, "now": 605000, "cut": null}
+  ],
+  "cases": [
+    {"name": "a recording detection started stops at its app's episode end, cut back to the let-go plus stopMarginSeconds", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
+      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
+      {"at": 6000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
+      {"at": 600000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 620000},
+      {"at": 620000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": "stop n1", "left": 600000, "inferred": false, "next": null}
+    ]},
+    {"name": "letting go and holding again within graceSeconds: the cut follows the last let-go", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
+      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
+      {"at": 30000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 50000},
+      {"at": 40000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
+      {"at": 70000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 90000},
+      {"at": 90000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": "stop n1", "left": 70000, "inferred": false, "next": null}
+    ]},
+    {"name": "an end whose moment passed unseen, as across a sleep, stops at the let-go before it when the app holds again; that new episode starts in the step that stops, so it is offered afresh", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
+      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
+      {"at": 6000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 26000},
+      {"at": 3600000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": "stop n1", "left": 6000, "inferred": false, "next": null},
+      {"at": 3602000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
+      {"at": 3604000, "holding": ["Teams"], "action": null, "next": 3605000},
+      {"at": 3605000, "holding": ["Teams"], "action": "start Teams", "next": null}
+    ]},
+    {"name": "while a stop is under way, a step that still sees its recording, as at Delia's own microphone closing, neither offers the next call nor counts it offered; once the recorder reports the end, it is offered", "automatic": false, "steps": [
+      {"at": 0, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 10000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 200000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 12}, "action": null, "next": 220000},
+      {"at": 220000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 12}, "action": "stop m1", "left": 200000, "inferred": true, "next": null},
+      {"at": 226000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 12}, "action": null, "next": null},
+      {"at": 227000, "holding": ["Teams"], "action": "prompt Teams", "next": null}
+    ]},
+    {"name": "a stop a Pause overtook is not under way: the recording runs on and the next call counts as offered", "automatic": false, "steps": [
+      {"at": 0, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 10000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 200000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 12}, "action": null, "next": 220000},
+      {"at": 220000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 12}, "action": "stop m1", "left": 200000, "inferred": true, "next": null},
+      {"at": 221000, "holding": ["Teams"], "recording": {"note": "m1", "paused": true, "pausedOnce": true, "othersLines": 12}, "action": null, "next": null},
+      {"at": 300000, "holding": ["Teams"], "action": null, "next": null}
+    ]},
+    {"name": "a stop a Pause refused, and a Resume before the detector woke again: the refusal ends the stop under way, so the next call counts as offered and nothing starts after a later Stop", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
+      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
+      {"at": 6000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
+      {"at": 60000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 80000},
+      {"at": 80000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": "stop n1", "left": 60000, "inferred": false, "next": null},
+      {"at": 80500, "refused": "n1"},
+      {"at": 81000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false, "pausedOnce": true, "othersLines": 0}, "action": null, "next": null},
+      {"at": 200000, "holding": ["Teams"], "action": null, "next": null}
+    ]},
+    {"name": "the owner's episode ends while another app holds the microphone: nothing stops, and only a call that corroborates the recording stops it then", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
+      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
+      {"at": 6000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 26000},
+      {"at": 26000, "holding": ["Chrome"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
+      {"at": 40000, "holding": ["Chrome"], "recording": {"note": "n1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 300000, "holding": [], "recording": {"note": "n1", "paused": false, "pausedOnce": false, "othersLines": 6}, "action": null, "next": 320000},
+      {"at": 320000, "holding": [], "recording": {"note": "n1", "paused": false, "pausedOnce": false, "othersLines": 6}, "action": "stop n1", "left": 300000, "inferred": true, "next": null}
+    ]},
+    {"name": "a recording started by hand that a call corroborates stops at the call's end, cut at its let-go", "automatic": false, "steps": [
+      {"at": 0, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 10000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 200000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 12}, "action": null, "next": 220000},
+      {"at": 220000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 14}, "action": "stop m1", "left": 200000, "inferred": true, "next": null}
+    ]},
+    {"name": "Record pressed during a call: the overlap counts from the recording, and a long enough one corroborates", "automatic": false, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "prompt Teams", "next": null},
+      {"at": 60000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 200000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 3}, "action": null, "next": 220000},
+      {"at": 220000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 3}, "action": "stop m1", "left": 200000, "inferred": true, "next": null}
+    ]},
+    {"name": "an episode longer than callMinSeconds that overlapped the recording for less is no call of it", "automatic": false, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "prompt Teams", "next": null},
+      {"at": 60000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 150000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 5}, "action": null, "next": 170000},
+      {"at": 170000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 5}, "action": null, "next": null}
+    ]},
+    {"name": "a browser's short use of the microphone during a room recording by hand is no call: nothing stops", "automatic": false, "steps": [
+      {"at": 0, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 10000, "holding": ["Chrome"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 40000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 2}, "action": null, "next": 60000},
+      {"at": 60000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 2}, "action": null, "next": null},
+      {"at": 90000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 2}, "action": null, "next": null}
+    ]},
+    {"name": "a call by hand with no live line from the computer's sound, as with no engine, is never adopted: nothing stops", "automatic": false, "steps": [
+      {"at": 0, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 10000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 400000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": 420000},
+      {"at": 420000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null}
+    ]},
+    {"name": "lines the computer's sound gave before the app held the microphone or after it let go corroborate nothing", "automatic": false, "steps": [
+      {"at": 0, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 3}, "action": null, "next": null},
+      {"at": 10000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 3}, "action": null, "next": null},
+      {"at": 200000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 3}, "action": null, "next": 220000},
+      {"at": 210000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 6}, "action": null, "next": 220000},
+      {"at": 220000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 6}, "action": null, "next": null}
+    ]},
+    {"name": "a recording by hand the user paused or resumed is never adopted", "automatic": false, "steps": [
+      {"at": 0, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 10000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 50000, "holding": ["Teams"], "recording": {"note": "m1", "paused": true, "pausedOnce": true, "othersLines": 4}, "action": null, "next": null},
+      {"at": 60000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": true, "othersLines": 4}, "action": null, "next": null},
+      {"at": 200000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": true, "othersLines": 9}, "action": null, "next": 220000},
+      {"at": 220000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": true, "othersLines": 9}, "action": null, "next": null}
+    ]},
+    {"name": "two apps a call corroborates: the first in the file's order is the recording's call, and the other's end stops nothing", "automatic": false, "steps": [
+      {"at": 0, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 10000, "holding": ["Teams", "Chrome"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 300000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 20}, "action": null, "next": 320000},
+      {"at": 320000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 22}, "action": null, "next": null},
+      {"at": 600000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 40}, "action": null, "next": 620000},
+      {"at": 620000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 40}, "action": "stop m1", "left": 600000, "inferred": true, "next": null}
+    ]},
+    {"name": "two apps a call corroborates, the first in the file's order letting go first: nothing stops while the other holds the microphone", "automatic": false, "steps": [
+      {"at": 0, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 10000, "holding": ["Teams", "Chrome"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 200000, "holding": ["Chrome"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 12}, "action": null, "next": 220000},
+      {"at": 220000, "holding": ["Chrome"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 14}, "action": null, "next": null},
+      {"at": 600000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 40}, "action": null, "next": 620000},
+      {"at": 620000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 40}, "action": "stop m1", "left": 600000, "inferred": true, "next": null}
+    ]},
+    {"name": "another recording starts what an episode overlapped afresh", "automatic": false, "steps": [
+      {"at": 0, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 10000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 100000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 8}, "action": null, "next": null},
+      {"at": 110000, "holding": ["Teams"], "action": null, "next": null},
+      {"at": 120000, "holding": ["Teams"], "recording": {"note": "m2", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 200000, "holding": [], "recording": {"note": "m2", "paused": false, "pausedOnce": false, "othersLines": 4}, "action": null, "next": 220000},
+      {"at": 220000, "holding": [], "recording": {"note": "m2", "paused": false, "pausedOnce": false, "othersLines": 4}, "action": null, "next": null}
+    ]}
+  ]
+}

@@ -507,3 +507,15 @@ export function progressLabel(stage: string, doneMs: number, totalMs: number): s
       return S.notesStageSaving();
   }
 }
+
+/** Note R25: the line of a note whose recording stopped by itself, "Stopped by itself: the call ended at 11:42", its end
+ * in local hours and minutes, as the pill says it; null for a note that did not, has no end, or a reason this version
+ * does not know. */
+export function stoppedLine(reason: string | null, endMs: number | null): string | null {
+  if (reason !== "call-ended" || endMs === null) {
+    return null;
+  }
+  const end = new Date(endMs);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return S.notesStoppedCallEnded(`${two(end.getHours())}:${two(end.getMinutes())}`);
+}

@@ -24,6 +24,7 @@
     list,
     detail = $bindable(),
     audioKept,
+    stopped,
     progress,
     steps,
     micDenied,
@@ -34,6 +35,7 @@
     list: { notes: NoteListItem[]; unreadable: number };
     detail: NoteFile | null;
     audioKept: boolean;
+    stopped: string | null;
     progress: ProgressView | null;
     steps: StepView[];
     micDenied: boolean;
@@ -167,6 +169,7 @@
       {status}
       {progress}
       {audioKept}
+      {stopped}
       waiting={detailWaiting}
       {listed}
       {editError}
