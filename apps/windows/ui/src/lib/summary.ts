@@ -3,7 +3,7 @@
 // commands answer.
 import { S } from "./strings.ts";
 
-/** One engine as `summary_engines` gives it (R12). */
+/** One engine as `summary_engines` gives it (R12), with whether it writes a ready note's summary by itself (R25). */
 export interface EngineView {
   id: string;
   protocol: string;
@@ -12,11 +12,14 @@ export interface EngineView {
   keyNeeded: boolean;
   keySaved: boolean;
   endpoint: string | null;
+  auto: boolean;
 }
 
+/** The engines, the one chosen, and why automatic summaries are paused, if they are (R26). */
 export interface EnginesView {
   chosen: string | null;
   engines: EngineView[];
+  autoPaused: string | null;
 }
 
 /** One saved answer of `notes_summary` (R10). */
@@ -162,6 +165,21 @@ export function hostOf(endpoint: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+/** R25: the host a ready call goes to without a click, its saved address's, which the runs take, while the engine
+ * writes by itself, else null; and the host of an address typed as `typed` and not saved yet, when it is another. */
+export function autoDestination(engine: EngineView, typed: string): { sends: string | null; unsaved: string | null } {
+  const sends = engine.auto ? hostOf(engine.endpoint) : null;
+  const shown = hostOf(typed.trim());
+  return { sends, unsaved: sends !== null && shown !== null && shown !== sends ? shown : null };
+}
+
+/** R16, R26: whether a read of the engines, `after`, keeps the address and model typed on the page: only when the
+ * caller asked to (`keep`), as a pause heard does, and the page already showed the same engine, so another engine
+ * chosen meanwhile always gets its own fields. */
+export function keepsFields(before: EnginesView | null, after: EnginesView, keep: boolean): boolean {
+  return keep && before !== null && before.chosen === after.chosen;
 }
 
 /** Wraps a read of the page's state so only the latest call's answer counts: an earlier call that answers or fails

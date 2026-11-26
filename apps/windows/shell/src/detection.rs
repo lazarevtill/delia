@@ -66,6 +66,11 @@ fn rules() -> Rules {
     }
 }
 
+/// Summary R27: the names of the meeting apps a detected recording is named after (`notes.title.app`).
+pub(crate) fn app_names() -> Vec<&'static str> {
+    config().apps.iter().map(|app| app.name.as_str()).collect()
+}
+
 /// R4: how long the prompt shows with nothing holding the pill open.
 pub(crate) fn prompt_ms() -> u32 {
     config().prompt_seconds * 1000

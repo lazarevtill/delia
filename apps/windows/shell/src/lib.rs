@@ -24,6 +24,7 @@ mod setup;
 mod shortcuts;
 pub use delia_strings as strings;
 mod summary;
+mod summary_auto;
 mod summary_run;
 mod system;
 mod templates;
@@ -122,6 +123,7 @@ pub fn run() {
             templates::summary_template_default,
             summary::summary_engine_edit,
             summary::summary_check,
+            summary::summary_auto_set,
             summary_run::notes_summary,
             summary_run::notes_summarize,
             summary_run::notes_follow_up,
@@ -254,8 +256,9 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
     });
     // The notes open after the setup state: their runner then finds the models setup reports installed.
     app.manage(notes::open(app.handle(), models, store, notes_dir));
-    // Collections R3: notes saved ready while the notes opened are sorted now.
+    // Collections R3: notes saved ready while the notes opened are sorted now, then summarized (summary R24).
     collections::notes_opened(app.handle());
+    summary_auto::notes_opened(app.handle());
     app.manage(import::Importer::default());
     // The tray after the notes: its menu reads the last note (recording R37).
     tray::create(app).map_err(|e| ("error.unexpected", s::error_unexpected(&e.to_string())))?;
