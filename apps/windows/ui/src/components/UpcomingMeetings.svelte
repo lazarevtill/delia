@@ -15,7 +15,7 @@
   import { type EnginesView, hostOf, latestRead } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
 
-  type AskPlan = { taken: number; left: number; calls: string[] };
+  type AskPlan = { taken: number; left: number; calls: { id: string }[] };
   type AskAnswer = { text: string; calls: { id: string; title: string; start: string }[] };
 
   let {
@@ -152,7 +152,7 @@
     sending = true;
     briefError = null;
     try {
-      const got = await invoke<AskAnswer>("brief_send", { event: id, calls: plan.calls });
+      const got = await invoke<AskAnswer>("brief_send", { event: id, calls: plan.calls.map((c) => c.id) });
       if (briefing === id) {
         answer = got;
       }
