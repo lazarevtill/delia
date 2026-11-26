@@ -1528,3 +1528,54 @@ func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async
         #expect(rig.took.count == 2)
     }
 }
+
+/// One Record, with a microphone that delivers sound, into `draft` or a new note, until it records; the note as saved then,
+/// and after Stop.
+@MainActor private func recorded(_ controller: RecordingController, into draft: String? = nil, meeting: String? = nil) async throws -> StoredNote {
+    controller.record(into: draft, meeting: meeting)
+    try await waitFor { controller.state == .recording }
+    let id = try #require(controller.lastID), note = try await controller.store.load(id)
+    controller.stop(); try await waitFor { controller.state == .idle }
+    return note
+}
+@MainActor private func soundingController(_ dir: DataDir) throws -> RecordingController {
+    let config = try controllerConfig(), gate = SourceOpenGate()
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source, sounding: true) } }
+    return controller
+}
+
+// spec: summary R27: Record marks the title it gives a note itself, its default, a meeting app's name and the fallback from a
+// calendar meeting's title too long for the note, and never a calendar meeting's title
+@MainActor @Test(.timeLimit(.minutes(1))) func recordMarksTheNoteItNamesAndNotOneACalendarNamed() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let controller = try soundingController(dir)
+    let plain = try await recorded(controller)
+    #expect(plain.header.titleOwn == true && plain.header.title.hasPrefix(S.captureTitle("2").prefix(4)))
+    let app = try await recorded(controller, meeting: "Zoom")
+    #expect(app.header.titleOwn == true && app.header.title.hasPrefix("Zoom"))
+    var title = "Weekly sync"
+    controller.takeEvent = { _, now in CalendarEvent(id: "event-1", title: title, startMs: now, endMs: now + 3_600_000, conference: true, attendees: [], agenda: "") }
+    let met = try await recorded(controller)
+    #expect(met.header.title == "Weekly sync" && met.header.titleOwn == nil)
+    title = String(repeating: "w", count: 300_000) // more than the note's header holds
+    let fallback = try await recorded(controller)
+    #expect(fallback.header.titleOwn == true && fallback.header.title.count < 100)
+}
+
+// spec: summary R27: Record into a draft whose title the user typed leaves it as typed and unmarked; an untitled draft takes
+// Record's own title with the mark
+@MainActor @Test(.timeLimit(.minutes(1))) func recordIntoANamedDraftLeavesItUnmarked() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let controller = try soundingController(dir), store = controller.store
+    let named = try await store.create(startMs: 1, title: S.noteNew(), startLocal: "2026-11-06 09:00", status: .ready)
+    _ = try await store.rename(named.header.id, to: "Budget")
+    let typed = try await recorded(controller, into: named.header.id)
+    #expect(typed.header.title == "Budget" && typed.header.titleOwn == nil)
+    let untitled = try await store.create(startMs: 2, title: S.noteNew(), startLocal: "2026-11-06 09:01", status: .ready)
+    let given = try await recorded(controller, into: untitled.header.id)
+    #expect(given.header.title != S.noteNew() && given.header.titleOwn == true)
+}
