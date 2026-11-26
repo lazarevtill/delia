@@ -26,6 +26,17 @@ import Testing
     }
 }
 
+// spec: note R21: this year is the Gregorian year `startLocal` is written in, in the system's time zone, whatever calendar the
+// system uses, so a start of this year never shows its year on a Mac set to the Buddhist calendar
+@Test func thisYearIsTheGregorianYearInTheSystemsTimeZone() {
+    var buddhist = Calendar(identifier: .buddhist); buddhist.timeZone = TimeZone(identifier: "Asia/Bangkok")!
+    let now = Date(timeIntervalSince1970: 1_793_955_900) // 2026-11-06 09:05 UTC
+    #expect(startYear(now: now, calendar: buddhist) == 2026)
+    #expect(startText("2026-11-06 09:05", thisYear: startYear(now: now, calendar: buddhist), locale: Locale(identifier: "en_GB")) == "6 Nov at 09:05")
+    // The New Year comes by the system's time zone: 2026-12-31 20:00 UTC is already 2027 in Bangkok.
+    #expect(startYear(now: Date(timeIntervalSince1970: 1_798_747_200), calendar: buddhist) == 2027)
+}
+
 // spec: note R21: the system's regional format while its language is the UI language, as en_GB is in English, else the UI
 // language's own
 @Test func aStartTakesTheSystemsFormatOnlyInTheUILanguage() {

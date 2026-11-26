@@ -23,6 +23,13 @@ public func startText(_ startLocal: String, thisYear: Int, locale: Locale, day: 
     return at.formatted(style)
 }
 
+/// R21: the year a start's year is compared with: `now`'s year on the Gregorian calendar `startLocal` is written in, in the
+/// time zone of the system's `calendar`, whatever calendar that is.
+public func startYear(now: Date, calendar: Calendar) -> Int {
+    var gregorian = Calendar(identifier: .gregorian); gregorian.timeZone = calendar.timeZone
+    return gregorian.component(.year, from: now)
+}
+
 /// R21: the locale a start is written in: the system's regional format while its language is Delia's `language`, as en_GB
 /// is in English, else that language's own.
 public func startLocale(language: String, system: Locale) -> Locale {
