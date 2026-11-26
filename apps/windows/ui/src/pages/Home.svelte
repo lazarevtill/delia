@@ -22,7 +22,7 @@
     micDenied: boolean;
     list: { notes: NoteListItem[]; unreadable: number };
     progress: ProgressView | null;
-    onopen: (id: string) => void;
+    onopen: (id: string, ms?: number | null) => void;
   } = $props();
 
   let pending = $state(false);
@@ -49,7 +49,7 @@
     </ul>
   </section>
 {/if}
-<Ask />
+<Ask {onopen} />
 
 <style>
   .recent {

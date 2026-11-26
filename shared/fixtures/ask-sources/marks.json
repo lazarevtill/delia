@@ -1,0 +1,194 @@
+{
+  "rules": [
+    "R8"
+  ],
+  "cases": [
+    {
+      "name": "a mark ends a sentence and opens the time in it",
+      "text": "Ana agreed to ship on Friday (12:05) [2].",
+      "calls": 3,
+      "parts": [
+        {"text": "Ana agreed to ship on Friday (12:05) "},
+        {"call": 2, "time": "12:05", "ms": 725000},
+        {"text": "."}
+      ]
+    },
+    {
+      "name": "a mark whose sentence has no time",
+      "text": "The budget is fine [1].",
+      "calls": 3,
+      "parts": [
+        {"text": "The budget is fine "},
+        {"call": 1, "time": null, "ms": null},
+        {"text": "."}
+      ]
+    },
+    {
+      "name": "a time of the sentence before is not the mark's",
+      "text": "Ana spoke (1:00). Bob agreed [1].",
+      "calls": 1,
+      "parts": [
+        {"text": "Ana spoke (1:00). Bob agreed "},
+        {"call": 1, "time": null, "ms": null},
+        {"text": "."}
+      ]
+    },
+    {
+      "name": "a question or an exclamation mark ends a sentence too",
+      "text": "Who spoke (0:05)? Ana did [1]!",
+      "calls": 1,
+      "parts": [
+        {"text": "Who spoke (0:05)? Ana did "},
+        {"call": 1, "time": null, "ms": null},
+        {"text": "!"}
+      ]
+    },
+    {
+      "name": "a mark after the full stop still ends that sentence",
+      "text": "Ana agreed (0:30). [1]",
+      "calls": 1,
+      "parts": [
+        {"text": "Ana agreed (0:30). "},
+        {"call": 1, "time": "0:30", "ms": 30000}
+      ]
+    },
+    {
+      "name": "the first time of the sentence, with hours",
+      "text": "From (1:02:05) to (1:03:00) [3]",
+      "calls": 3,
+      "parts": [
+        {"text": "From (1:02:05) to (1:03:00) "},
+        {"call": 3, "time": "1:02:05", "ms": 3725000}
+      ]
+    },
+    {
+      "name": "a time that is not one is no time",
+      "text": "Agreed (1:75) [1].",
+      "calls": 1,
+      "parts": [
+        {"text": "Agreed (1:75) "},
+        {"call": 1, "time": null, "ms": null},
+        {"text": "."}
+      ]
+    },
+    {
+      "name": "each mark's sentence starts after the mark before",
+      "text": "Ana spoke (1:00) [1] and Bob (2:00) [2].",
+      "calls": 2,
+      "parts": [
+        {"text": "Ana spoke (1:00) "},
+        {"call": 1, "time": "1:00", "ms": 60000},
+        {"text": " and Bob (2:00) "},
+        {"call": 2, "time": "2:00", "ms": 120000},
+        {"text": "."}
+      ]
+    },
+    {
+      "name": "marks one after another: only the first has a sentence",
+      "text": "Agreed (0:10) [1][2].",
+      "calls": 2,
+      "parts": [
+        {"text": "Agreed (0:10) "},
+        {"call": 1, "time": "0:10", "ms": 10000},
+        {"call": 2, "time": null, "ms": null},
+        {"text": "."}
+      ]
+    },
+    {
+      "name": "a bracket of several numbers is a mark for each, with no time",
+      "text": "Both agreed (2:00) [1, 3].",
+      "calls": 3,
+      "parts": [
+        {"text": "Both agreed (2:00) "},
+        {"call": 1, "time": null, "ms": null},
+        {"call": 3, "time": null, "ms": null},
+        {"text": "."}
+      ]
+    },
+    {
+      "name": "white space inside the bracket",
+      "text": "Agreed [ 2 ].",
+      "calls": 2,
+      "parts": [
+        {"text": "Agreed "},
+        {"call": 2, "time": null, "ms": null},
+        {"text": "."}
+      ]
+    },
+    {
+      "name": "a mark at the start",
+      "text": "[2] says the budget is fine.",
+      "calls": 2,
+      "parts": [
+        {"call": 2, "time": null, "ms": null},
+        {"text": " says the budget is fine."}
+      ]
+    },
+    {
+      "name": "a number no call has stays text",
+      "text": "See [4] and [0].",
+      "calls": 3,
+      "parts": [
+        {"text": "See [4] and [0]."}
+      ]
+    },
+    {
+      "name": "a bracket with one number no call has stays text whole",
+      "text": "Agreed [1, 5].",
+      "calls": 3,
+      "parts": [
+        {"text": "Agreed [1, 5]."}
+      ]
+    },
+    {
+      "name": "a bracket of words, or of a number and letters, stays text",
+      "text": "Read [the notes] [1a].",
+      "calls": 3,
+      "parts": [
+        {"text": "Read [the notes] [1a]."}
+      ]
+    },
+    {
+      "name": "with no call carried, every bracket is text",
+      "text": "Agreed [1].",
+      "calls": 0,
+      "parts": [
+        {"text": "Agreed [1]."}
+      ]
+    },
+    {
+      "name": "no text",
+      "text": "",
+      "calls": 2,
+      "parts": [
+        {"text": ""}
+      ]
+    }
+  ],
+  "cites": [
+    {
+      "name": "an answer with a mark cites its calls",
+      "text": "## Pricing\n\n- Prices go up in March [2].",
+      "calls": 2,
+      "cites": true
+    },
+    {
+      "name": "an answer with no mark falls back to the list of calls",
+      "text": "Nothing in the notes says so.",
+      "calls": 2,
+      "cites": false
+    },
+    {
+      "name": "a mark in a code span is text",
+      "text": "Write `[1]` to cite.",
+      "calls": 2,
+      "cites": false
+    },
+    {
+      "name": "a mark no call has is text",
+      "text": "Agreed [3].",
+      "calls": 2,
+      "cites": false
+    }
+  ]
+}

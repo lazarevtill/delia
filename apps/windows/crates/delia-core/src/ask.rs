@@ -1,8 +1,9 @@
 // Spec: docs/specs/ask.md
-//! What a question across the saved calls asks the engine (R1, R2): the question, then the newest calls that fit, each
-//! never cut.
+//! What a question across the saved calls asks the engine (R1, R2): the question, then the calls that fit, each never
+//! cut, offered in the order the question gives them (R7).
 
 use crate::markdown::{clock, trimmed_notes};
+use crate::search::{fold, words};
 use crate::summary::Line;
 
 /// The words of the request (`shared/config/ask.json`); `{0}` in `call` is the call's number.
@@ -177,6 +178,188 @@ fn block(labels: &AskLabels, n: usize, call: &Call, whole: bool) -> String {
         out.push(format!("{}:\n{}", labels.transcript, lines.join("\n")));
     }
     out.join("\n")
+}
+
+/// R7: the words that name a day in a question (`dates` of `shared/config/ask.json`).
+pub struct Dates<'a> {
+    pub today: &'a [String],
+    pub yesterday: &'a [String],
+    /// January to December, each with its words in every language.
+    pub months: &'a [Vec<String>],
+    /// The words that may stand between a day's number and its month, as `de` in `3 de marzo`.
+    pub joiners: &'a [String],
+}
+
+/// R7: a day a question names: that day (`YYYY-MM-DD`), or that day of a month in any year (`MM-DD`).
+enum Day {
+    On(String),
+    Every(String),
+}
+
+/// R7: the calls a question across calls offers, ranked by it: those on a day it names first, then by the weight of its
+/// words in each, then newest first. Each call is added in turn, newest first, and only where it holds each word is
+/// kept, so no call's text is held after it is added.
+pub struct Ranking {
+    words: Vec<String>,
+    days: Vec<Day>,
+    /// Per call: whether it is on a day named, and for each word 2 when it is in its head, 1 in its body, else 0.
+    calls: Vec<(bool, Vec<usize>)>,
+}
+
+impl Ranking {
+    /// R7: a ranking for `question`, `today` being the local day (`YYYY-MM-DD`) the plan is read.
+    pub fn new(question: &str, dates: &Dates, today: &str) -> Ranking {
+        // A word without the marks around it, as `pricing` in `pricing?`.
+        let all: Vec<String> = words(question)
+            .into_iter()
+            .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string())
+            .filter(|w| !w.is_empty())
+            .collect();
+        let days = named_days(&all, dates, today);
+        let mut words: Vec<String> = Vec::new();
+        for word in all {
+            if !words.contains(&word) {
+                words.push(word);
+            }
+        }
+        Ranking {
+            words,
+            days,
+            calls: Vec::new(),
+        }
+    }
+
+    /// R7: the next call, newest first: its head is its title, its people and its collection's name; its body My
+    /// notes, its summary and its transcript lines as `<speaker's name>: <text>`.
+    pub fn add(&mut self, call: &Call, collection: Option<&str>) {
+        let mut head = vec![call.title.to_string()];
+        head.extend(call.people.iter().cloned());
+        head.extend(collection.map(str::to_string));
+        let mut body = vec![call.my_notes.to_string()];
+        body.extend(call.summary.map(str::to_string));
+        body.extend(
+            call.lines
+                .iter()
+                .map(|l| format!("{}: {}", l.speaker, l.text)),
+        );
+        let (head, body) = (fold(&head.join("\n")), fold(&body.join("\n")));
+        let hits = self
+            .words
+            .iter()
+            .map(|w| {
+                if head.contains(w.as_str()) {
+                    2
+                } else {
+                    usize::from(body.contains(w.as_str()))
+                }
+            })
+            .collect();
+        let named = self.days.iter().any(|day| match day {
+            Day::On(d) => call.start.get(..10) == Some(d.as_str()),
+            Day::Every(d) => call.start.get(5..10) == Some(d.as_str()),
+        });
+        self.calls.push((named, hits));
+    }
+
+    /// R7: the calls added, by their place in turn: those on a day named first, then by score, highest first, in the
+    /// order they were added among equals. A word weighs the number of calls that do not hold it.
+    pub fn order(&self) -> Vec<usize> {
+        let n = self.calls.len();
+        let weights: Vec<usize> = (0..self.words.len())
+            .map(|w| n - self.calls.iter().filter(|(_, hits)| hits[w] > 0).count())
+            .collect();
+        let keys: Vec<(bool, usize)> = self
+            .calls
+            .iter()
+            .map(|(named, hits)| (*named, hits.iter().zip(&weights).map(|(h, w)| h * w).sum()))
+            .collect();
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by_key(|&i| std::cmp::Reverse(keys[i]));
+        order
+    }
+}
+
+/// R7: the days `words` name: a date `YYYY-MM-DD`; today or the day before, by their words; a month with a day's
+/// number right before or after it, or with one joining word between, the number before it looked for first.
+fn named_days(words: &[String], dates: &Dates, today: &str) -> Vec<Day> {
+    let has = |list: &[String], word: &str| list.iter().any(|w| fold(w) == word);
+    let mut days = Vec::new();
+    for (i, word) in words.iter().enumerate() {
+        if is_date(word) {
+            days.push(Day::On(word.clone()));
+        }
+        if has(dates.today, word) {
+            days.push(Day::On(today.to_string()));
+        }
+        if has(dates.yesterday, word) {
+            days.extend(day_before(today).map(Day::On));
+        }
+        let Some(month) = dates.months.iter().position(|m| has(m, word)) else {
+            continue;
+        };
+        let near = |step: isize| {
+            let at = |k: isize| words.get(i.checked_add_signed(step * k)?);
+            let next = at(1)?;
+            day_number(next).or_else(|| {
+                has(dates.joiners, next)
+                    .then(|| at(2).and_then(|w| day_number(w)))
+                    .flatten()
+            })
+        };
+        if let Some(day) = near(-1).or_else(|| near(1)) {
+            days.push(Day::Every(format!("{:02}-{day:02}", month + 1)));
+        }
+    }
+    days
+}
+
+/// R7: a day's number: one or two digits, 1 to 31, maybe followed by letters, as `3rd` or `3-го`.
+fn day_number(word: &str) -> Option<u32> {
+    let digits = word.len() - word.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    if !(1..=2).contains(&digits) || word[digits..].chars().any(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    word[..digits].parse().ok().filter(|d| (1..=31).contains(d))
+}
+
+/// R7: a date `YYYY-MM-DD`, its month 1 to 12 and its day 1 to 31.
+fn is_date(word: &str) -> bool {
+    let b = word.as_bytes();
+    let number = |at: std::ops::Range<usize>| {
+        b[at.clone()]
+            .iter()
+            .all(u8::is_ascii_digit)
+            .then(|| word[at].parse::<u32>().ok())
+            .flatten()
+    };
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && number(0..4).is_some()
+        && number(5..7).is_some_and(|m| (1..=12).contains(&m))
+        && number(8..10).is_some_and(|d| (1..=31).contains(&d))
+}
+
+/// R7: the day before `day` (`YYYY-MM-DD`), leap years counted.
+fn day_before(day: &str) -> Option<String> {
+    let year: i32 = day.get(0..4)?.parse().ok()?;
+    let month: u32 = day.get(5..7)?.parse().ok()?;
+    let date: u32 = day.get(8..10)?.parse().ok()?;
+    let (year, month, date) = match (month, date) {
+        (1, 1) => (year - 1, 12, 31),
+        (_, 1) => {
+            let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+            let last = match month - 1 {
+                2 if leap => 29,
+                2 => 28,
+                4 | 6 | 9 | 11 => 30,
+                _ => 31,
+            };
+            (year, month - 1, last)
+        }
+        _ => (year, month, date - 1),
+    };
+    Some(format!("{year:04}-{month:02}-{date:02}"))
 }
 
 /// R5: the words of a brief's question (`brief` of `shared/config/ask.json`, with the request's labels).

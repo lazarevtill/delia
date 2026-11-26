@@ -1,7 +1,8 @@
-//! Replays `shared/fixtures/detection/detector.json` (docs/specs/detection.md, section Fixtures).
+//! Replays `shared/fixtures/detection/detector.json` and `shared/fixtures/auto-stop/detector.json`
+//! (docs/specs/detection.md, section Fixtures).
 // spec: detection R1 R2 R3 R4 R5
 
-use delia_core::detection::{Action, Detector, MeetingApp, Rules, holding};
+use delia_core::detection::{Action, Detector, MeetingApp, Rules, Running, cut_at, holding};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
@@ -11,7 +12,11 @@ struct Fixture {
     #[serde(rename = "rules")]
     _rules: IgnoredAny,
     config: Config,
+    #[serde(default)]
     names: Vec<Names>,
+    /// R5: where a stop at a call's end cuts its recording.
+    #[serde(default)]
+    cuts: Vec<Cut>,
     cases: Vec<Case>,
 }
 
@@ -20,6 +25,14 @@ struct Fixture {
 struct Config {
     sustain_seconds: u64,
     grace_seconds: u64,
+    /// R5's cut and a call that corroborates a recording, which `detection/detector.json` and the Mac's replay of it
+    /// leave out.
+    #[serde(default)]
+    stop_margin_seconds: u64,
+    #[serde(default)]
+    min_kept_seconds: u64,
+    #[serde(default)]
+    call_min_seconds: u64,
     apps: Vec<App>,
 }
 
@@ -39,22 +52,37 @@ struct Names {
     holding: Vec<String>,
 }
 
+/// R5: a let-go and a stop, in ms from the recording's origin, and the instant the recording is cut back to, or none.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Cut {
+    name: String,
+    left: i64,
+    now: u64,
+    cut: Option<u64>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Case {
     name: String,
     automatic: bool,
-    steps: Vec<Step>,
+    steps: Vec<Line>,
 }
 
-/// A step of the detector, or a recording given to an app.
+/// A line of a case: a step of the detector, a recording given to an app, or a stop its recording refused.
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
-enum Step {
+enum Line {
     Owns {
         #[serde(rename = "at")]
         _at: u64,
         owns: Owner,
+    },
+    Refused {
+        #[serde(rename = "at")]
+        _at: u64,
+        refused: String,
     },
     Step {
         at: u64,
@@ -62,6 +90,11 @@ enum Step {
         #[serde(default)]
         recording: Option<Recording>,
         action: Option<String>,
+        /// R5: a stop's let-go, and whether no one started its recording this way.
+        #[serde(default)]
+        left: Option<u64>,
+        #[serde(default)]
+        inferred: Option<bool>,
         next: Option<u64>,
     },
 }
@@ -74,10 +107,14 @@ struct Owner {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Recording {
     note: String,
     paused: bool,
+    #[serde(default)]
+    paused_once: bool,
+    #[serde(default)]
+    others_lines: u64,
 }
 
 fn fixture() -> Fixture {
@@ -87,10 +124,20 @@ fn fixture() -> Fixture {
     .expect("detector.json")
 }
 
+fn auto_stop() -> Fixture {
+    serde_json::from_str(include_str!(
+        "../../../../../shared/fixtures/auto-stop/detector.json"
+    ))
+    .expect("auto-stop/detector.json")
+}
+
 fn rules(config: &Config) -> Rules {
     Rules {
         sustain_ms: config.sustain_seconds * 1000,
         grace_ms: config.grace_seconds * 1000,
+        margin_ms: config.stop_margin_seconds * 1000,
+        floor_ms: config.min_kept_seconds * 1000,
+        call_min_ms: config.call_min_seconds * 1000,
         apps: config
             .apps
             .iter()
@@ -103,11 +150,11 @@ fn rules(config: &Config) -> Rules {
     }
 }
 
-fn spelled(action: Option<Action>) -> Option<String> {
-    action.map(|action| match action {
+fn spelled(action: &Option<Action>) -> Option<String> {
+    action.as_ref().map(|action| match action {
         Action::Prompt(app) => format!("prompt {app}"),
         Action::Start(app) => format!("start {app}"),
-        Action::Stop(note) => format!("stop {note}"),
+        Action::Stop { note, .. } => format!("stop {note}"),
     })
 }
 
@@ -128,38 +175,75 @@ fn the_apps_holding_the_microphone_come_in_the_files_order() {
 
 #[test]
 fn the_detector_offers_starts_and_stops_as_each_case_says() {
-    let fixture = fixture();
+    replay(&fixture(), false);
+}
+
+// spec: detection R3 R5
+#[test]
+fn a_call_ends_its_recording_cut_back_to_its_apps_let_go() {
+    replay(&auto_stop(), true);
+}
+
+// spec: detection R5
+#[test]
+fn a_cut_keeps_the_recording_whole_when_the_let_go_is_before_it_or_too_early_in_it() {
+    let fixture = auto_stop();
+    let rules = rules(&fixture.config);
+    assert!(!fixture.cuts.is_empty());
+    for case in &fixture.cuts {
+        assert_eq!(
+            cut_at(case.left, case.now, &rules),
+            case.cut,
+            "{}",
+            case.name
+        );
+    }
+}
+
+/// Each case's steps; with `pinned`, every stop names its let-go and whether it was inferred.
+fn replay(fixture: &Fixture, pinned: bool) {
     let rules = rules(&fixture.config);
     assert!(!fixture.cases.is_empty());
     for case in &fixture.cases {
         let mut detector = Detector::default();
         for (index, step) in case.steps.iter().enumerate() {
             match step {
-                Step::Owns { owns, .. } => detector.own(&owns.app, &owns.note),
-                Step::Step {
+                Line::Owns { owns, .. } => detector.own(&owns.app, &owns.note),
+                Line::Refused { refused, .. } => detector.refused(refused),
+                Line::Step {
                     at,
                     holding,
                     recording,
                     action,
+                    left,
+                    inferred,
                     next,
                 } => {
                     let holding: Vec<&str> = holding.iter().map(String::as_str).collect();
-                    let recording = recording
-                        .as_ref()
-                        .map(|recording| (recording.note.as_str(), recording.paused));
+                    let recording = recording.as_ref().map(|recording| Running {
+                        note: &recording.note,
+                        paused: recording.paused,
+                        paused_once: recording.paused_once,
+                        others_lines: recording.others_lines,
+                    });
                     let found = detector.step(&rules, *at, &holding, recording, case.automatic);
-                    assert_eq!(
-                        spelled(found),
-                        *action,
-                        "{}: step {index} at {at}: action",
-                        case.name
-                    );
-                    assert_eq!(
-                        detector.next(&rules),
-                        *next,
-                        "{}: step {index} at {at}: next",
-                        case.name
-                    );
+                    let place = format!("{}: step {index} at {at}", case.name);
+                    assert_eq!(spelled(&found), *action, "{place}: action");
+                    match &found {
+                        Some(Action::Stop {
+                            left: found_left,
+                            inferred: found_inferred,
+                            ..
+                        }) if pinned => {
+                            assert_eq!(Some(*found_left), *left, "{place}: let-go");
+                            assert_eq!(Some(*found_inferred), *inferred, "{place}: inferred");
+                        }
+                        _ => assert!(
+                            left.is_none() && inferred.is_none(),
+                            "{place}: a let-go for no stop"
+                        ),
+                    }
+                    assert_eq!(detector.next(&rules), *next, "{place}: next");
                 }
             }
         }
