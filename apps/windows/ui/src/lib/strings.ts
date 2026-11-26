@@ -470,6 +470,18 @@ export const S = {
     const es = "Guardando";
     return pick(en, ru, es);
   },
+  notesStageMicrophoneShort(): string {
+    const en = "Transcribing your microphone";
+    const ru = "Расшифровка микрофона";
+    const es = "Transcribiendo tu micrófono";
+    return pick(en, ru, es);
+  },
+  notesStageSystemShort(): string {
+    const en = "Transcribing the computer's sound";
+    const ru = "Расшифровка звука компьютера";
+    const es = "Transcribiendo el sonido de la computadora";
+    return pick(en, ru, es);
+  },
   notesActionRetry(): string {
     const en = "Retry";
     const ru = "Повторить";

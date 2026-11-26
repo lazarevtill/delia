@@ -23,10 +23,12 @@ import {
   progressLabel,
   recent,
   rowMeta,
+  runningProgress,
   speakerName,
   startText,
   dateLocale,
   statusLabel,
+  transcribeBar,
   recordInto,
   startsInMyNotes,
   waiting,
@@ -367,4 +369,65 @@ test("Home's Recent notes are the list's first notes, as many as shared/config/n
   const few = many.slice(0, count - 1);
   assert.deepEqual(recent(few), few, "fewer notes: all of them");
   assert.deepEqual(recent([]), [], "no notes: none, and no section");
+});
+
+const report = (id: string, stage: ProgressView["stage"], doneMs = 28_000, totalMs = 60_000): ProgressView => ({
+  id,
+  stage,
+  doneMs,
+  totalMs,
+});
+
+// spec: note R24, recording R30
+test("only the report of a note being transcribed is its progress, never one kept from a run that ended", () => {
+  const mic = report("1", "microphone");
+  assert.equal(runningProgress(listItem("1", "processing"), mic), mic);
+  assert.equal(runningProgress(listItem("1", "ready"), mic), null, "the last report of a run that ended");
+  assert.equal(runningProgress(listItem("2", "processing"), mic), null, "another note's report");
+  assert.equal(runningProgress(listItem("1", "processing", "model-parakeet"), mic), null, "a note that waits for its engine");
+  assert.equal(runningProgress(listItem("1", "processing"), null), null);
+  assert.equal(runningProgress(undefined, mic), null);
+});
+
+// spec: note R24
+test("the header's bar counts a source's transcribed time, and a stage with no number is a still, full bar", () => {
+  assert.deepEqual(transcribeBar(report("1", "microphone")), {
+    text: progressLabel("microphone", 28_000, 60_000),
+    value: 28_000,
+    max: 60_000,
+    still: false,
+  });
+  assert.equal(transcribeBar(report("1", "system", 130_000, 120_000)).value, 120_000, "a report past its total stays within it");
+  for (const stage of ["speakers", "saving"] as const) {
+    assert.deepEqual(
+      transcribeBar(report("1", stage)),
+      { text: progressLabel(stage, 28_000, 60_000), value: 1, max: 1, still: true },
+      stage,
+    );
+  }
+  assert.equal(transcribeBar(report("1", "microphone", 0, 0)).still, true, "a source with no length has nothing to count");
+});
+
+// spec: note R22 R24
+test("a row of a note being transcribed says its stage, never its time, and a wait still says what it waits for", () => {
+  const now = new Date(2025, 5, 15);
+  const start = startText("2025-11-02 09:05", now);
+  const running = listItem("1", "processing");
+  const stages = new Map<ProgressView["stage"], string>([
+    ["microphone", S.notesStageMicrophoneShort()],
+    ["system", S.notesStageSystemShort()],
+    ["speakers", S.notesStageSpeakers()],
+    ["saving", S.notesStageSaving()],
+  ]);
+  for (const [stage, label] of stages) {
+    assert.equal(rowMeta(running, [], now, report("1", stage)), S.notesMetaStatus(start, "63", label), stage);
+  }
+  assert.equal(new Set(stages.values()).size, 4, "each stage has its own words");
+  // The line is the same at every chunk of one stage.
+  assert.equal(rowMeta(running, [], now, report("1", "system", 1_000)), rowMeta(running, [], now, report("1", "system", 59_000)));
+  assert.equal(rowMeta(running, [], now, report("2", "system")), S.notesMetaStatus(start, "63", S.notesStatusProcessing()));
+  assert.equal(rowMeta(listItem("1", "ready"), [], now, report("1", "saving")), S.notesMetaStatus(start, "63", S.notesStatusReady()));
+  const waits = listItem("1", "processing", "model-parakeet");
+  const step: StepView = { id: "model-parakeet", state: "running", reason: null, needsUser: false, progress: null };
+  assert.equal(rowMeta(waits, [step], now, report("1", "microphone")), S.notesMetaStatus(start, "63", S.notesWaitingModel()));
 });

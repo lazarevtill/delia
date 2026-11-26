@@ -208,7 +208,7 @@
 
 <main>
   {#if page === "home"}
-    <Home {steps} {status} {micDenied} {list} onopen={openNote} />
+    <Home {steps} {status} {micDenied} {list} {progress} onopen={openNote} />
   {:else if page === "notes"}
     <Notes {status} {list} bind:detail {audioKept} {progress} {steps} {micDenied} {onAction} onSelect={selectNote} />
   {:else if page === "settings"}

@@ -576,6 +576,20 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn notes_stage_microphone_short() -> String {
+        let en = "Transcribing your microphone";
+        let ru = "Расшифровка микрофона";
+        let es = "Transcribiendo tu micrófono";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_stage_system_short() -> String {
+        let en = "Transcribing the computer's sound";
+        let ru = "Расшифровка звука компьютера";
+        let es = "Transcribiendo el sonido de la computadora";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn notes_action_retry() -> String {
         let en = "Retry";
         let ru = "Повторить";
