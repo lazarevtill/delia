@@ -80,63 +80,75 @@
   "questions": [
     {
       "text": "what did Ana say about pricing",
-      "question": true
+      "ask": "last"
     },
     {
       "text": "  How   was the call  ",
-      "question": true
+      "ask": "last"
     },
     {
       "text": "pricing?",
-      "question": true
+      "ask": "first"
     },
     {
       "text": "pricing？",
-      "question": true
+      "ask": "first"
     },
     {
       "text": "¿qué dijo Ana sobre el precio",
-      "question": true
+      "ask": "first"
     },
     {
       "text": "cuando empieza el piloto",
-      "question": true
+      "ask": "last"
     },
     {
       "text": "Что сказала Аня о цене",
-      "question": true
+      "ask": "last"
     },
     {
       "text": "чьё предложение приняли",
-      "question": true
+      "ask": "last"
+    },
+    {
+      "text": "how was the call?",
+      "ask": "first"
+    },
+    {
+      "text": "do not call list",
+      "ask": "last"
+    },
+    {
+      "text": "como acordamos",
+      "ask": "last"
     },
     {
       "text": "pricing",
-      "question": false
+      "ask": null
     },
     {
       "text": "pricing roadmap Ana",
-      "question": false
+      "ask": null
     },
     {
       "text": "what",
-      "question": false
+      "ask": null
     },
     {
       "text": "whatever we decided",
-      "question": false
+      "ask": null
     },
     {
       "text": "?",
-      "question": false
+      "ask": null
     },
     {
       "text": " ¿ ? ",
-      "question": false
+      "ask": null
     },
     {
       "text": "",
-      "question": false
+      "ask": null
     }
   ]
 }

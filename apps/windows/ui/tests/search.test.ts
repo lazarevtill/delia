@@ -2,11 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { EMPTY, SEARCH, active, filtersSet, ranked, readsAsQuestion, reconcilePerson, shown, tooLong } from "../src/lib/search.ts";
+import { EMPTY, SEARCH, active, askPlace, filtersSet, flyoutOptions, ranked, reconcilePerson, shown, tooLong } from "../src/lib/search.ts";
 
 const sidebar = JSON.parse(
   readFileSync(new URL("../../../../shared/fixtures/search/sidebar.json", import.meta.url), { encoding: "utf-8" }),
-) as { questions: { text: string; question: boolean }[] };
+) as { questions: { text: string; ask: "first" | "last" | null }[] };
 
 // spec: search R2
 test("the list is narrowed while a word, a person or a day is set", () => {
@@ -62,11 +62,29 @@ test("Filters counts the person, the collection and each day set, never the word
 });
 
 // spec: search R3
-test("the sidebar offers Ask first for a text that reads as a question", () => {
+test("a text marked as a question puts Ask first, one whose first word makes it a question puts Ask last", () => {
   assert.ok(sidebar.questions.length > 0);
-  for (const { text, question } of sidebar.questions) {
-    assert.equal(readsAsQuestion(text), question, JSON.stringify(text));
+  for (const { text, ask } of sidebar.questions) {
+    assert.equal(askPlace(text), ask, JSON.stringify(text));
   }
+});
+
+// spec: search R3
+test("the flyout lists the notes of the answer for the words shown only, with Ask about this first or last", () => {
+  const notes = [{ id: "2", title: "Pricing" }, { id: "1", title: "Roadmap" }];
+  const hits = [
+    { id: "2", rank: 0, snippet: { in: "title", text: "Pricing" } },
+    { id: "1", rank: 2, snippet: { in: "transcript", text: "Me: the price" } },
+  ];
+  const kinds = (text: string, found: { query: string; hits: typeof hits } | null) =>
+    flyoutOptions(text, notes, found).map((o) => (o.kind === "ask" ? "ask" : o.note.id));
+  assert.deepEqual(kinds("price?", { query: "price?", hits }), ["ask", "2", "1"], "marked: Ask first");
+  assert.deepEqual(kinds("how price", { query: "how price", hits }), ["2", "1", "ask"], "a first word: Ask after the notes");
+  assert.deepEqual(kinds("price", { query: "price", hits }), ["2", "1"], "no question: no Ask");
+  assert.deepEqual(kinds("prices", { query: "price", hits }), [], "an answer for other words lists no note");
+  assert.deepEqual(kinds("how prices", { query: "how price", hits }), ["ask"], "Ask stays while the answer is on its way");
+  assert.deepEqual(kinds("price", null), [], "nothing before the first answer");
+  assert.deepEqual(kinds("x".repeat(SEARCH.queryMaxChars + 1), { query: "price", hits }), [], "a text too long lists none");
 });
 
 // spec: search R3

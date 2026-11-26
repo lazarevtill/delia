@@ -1,11 +1,11 @@
 <script lang="ts">
   // The sidebar's search (search R3, shortcuts R7, R8): one box at the top of the sidebar that Ctrl+K focuses from any
-  // page, and a flyout under it while it is focused and holds words: Ask about this first when the words read as a
-  // question, then the notes that match, title matches first. Up and Down move through it, Enter opens, Esc closes.
+  // page, and a flyout under it while it is focused and holds words: the notes that match, title matches first, and
+  // Ask about this for a question. Up and Down move through it, Enter opens, Esc closes.
   import { invoke } from "@tauri-apps/api/core";
   import type { NoteListItem } from "../lib/note-file.ts";
   import { startText } from "../lib/notes.ts";
-  import { type Hit, SEARCH, ranked, readsAsQuestion, tooLong } from "../lib/search.ts";
+  import { type FlyoutOption, type Hit, SEARCH, flyoutOptions, tooLong } from "../lib/search.ts";
   import { WINDOW, windowCommand } from "../lib/shortcuts.ts";
   import { S } from "../lib/strings.ts";
 
@@ -24,20 +24,18 @@
   let text = $state("");
   let open = $state(false);
   let active = $state(0);
-  // The newest search's answer and the words it was for, so "No notes match." never shows before the first answer.
+  // The newest search's answer and the words it was for: only an answer for the words shown lists notes.
   let found = $state<{ query: string; hits: Hit[] } | null>(null);
   let error = $state<string | null>(null);
   let searches = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // The words Enter was pressed on while their answer was on its way: it opens the active option once it comes.
+  let entered: string | null = null;
 
   // Search R2's reasons to search again: a note added or gone, renamed or changed in status; never a live line.
   const listKey = $derived(JSON.stringify(list.notes.map((n) => [n.id, n.status, n.title])));
-  const question = $derived(readsAsQuestion(text));
-  const notes = $derived(found === null ? [] : ranked(list.notes, found.hits));
-  type Option = { kind: "ask" } | { kind: "note"; note: (typeof notes)[number] };
-  const options = $derived<Option[]>([
-    ...(question ? [{ kind: "ask" as const }] : []),
-    ...notes.map((note) => ({ kind: "note" as const, note })),
-  ]);
+  type Option = FlyoutOption<NoteListItem>;
+  const options = $derived<Option[]>(flyoutOptions(text, list.notes, found));
   const current = $derived(Math.min(active, options.length - 1));
   // A line under the options: the words are too long, the search failed, or it found none.
   const message = $derived(
@@ -45,42 +43,57 @@
       ? { text: S.notesSearchLong(String(SEARCH.queryMaxChars)), alert: false }
       : error !== null
         ? { text: error, alert: true }
-        : found?.query === text && notes.length === 0
+        : found?.query === text && !options.some((o) => o.kind === "note")
           ? { text: S.notesSearchNone(), alert: false }
           : null,
   );
   // The flyout shows while the box is focused and holds words, once there is something to show.
   const shown = $derived(open && (options.length > 0 || message !== null));
 
-  // Search R3: only while the flyout is open, `search.delayMs` after the last change, over every note (R1), with no
-  // filter; only the newest answer shows.
+  // Search R3: over every note (R1), with no filter; only the newest answer shows.
+  function search(query: string) {
+    const mine = ++searches;
+    invoke<Hit[]>("notes_search", { query, person: null, from: null, to: null }).then(
+      (hits) => {
+        if (mine === searches) {
+          found = { query, hits };
+          error = null;
+          if (entered === query) {
+            entered = null;
+            if (current >= 0) {
+              choose(options[current]);
+            }
+          }
+        }
+      },
+      (e) => {
+        if (mine === searches) {
+          entered = null;
+          error = String(e);
+        }
+      },
+    );
+  }
+
+  // Only while the flyout is open, `search.delayMs` after the last change, and again when the list changes.
   $effect(() => {
     const query = text;
     void listKey;
-    const mine = ++searches;
+    ++searches;
     if (!open || query.trim() === "" || tooLong(query)) {
       return;
     }
-    const timer = setTimeout(() => {
-      invoke<Hit[]>("notes_search", { query, person: null, from: null, to: null }).then(
-        (hits) => {
-          if (mine === searches) {
-            found = { query, hits };
-            error = null;
-          }
-        },
-        (e) => {
-          if (mine === searches) {
-            error = String(e);
-          }
-        },
-      );
-    }, SEARCH.delayMs);
+    timer = setTimeout(() => search(query), SEARCH.delayMs);
     return () => clearTimeout(timer);
   });
 
-  function choose(option: Option) {
+  function close() {
     open = false;
+    entered = null;
+  }
+
+  function choose(option: Option) {
+    close();
     if (option.kind === "ask") {
       onask(text.trim());
     } else {
@@ -100,13 +113,19 @@
       } else if (options.length > 0) {
         active = (current + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
       }
+    } else if (event.key === "Enter" && open && found?.query !== text && !tooLong(text) && error === null) {
+      // The answer for these words is on its way: searched at once, and its active option opened once it comes.
+      event.preventDefault();
+      entered = text;
+      clearTimeout(timer);
+      search(text);
     } else if (event.key === "Enter" && shown && current >= 0) {
       event.preventDefault();
       choose(options[current]);
     } else if (event.key === "Escape" && shown) {
       // Only closes: a search box's own Esc, which empties it, comes with the next press.
       event.preventDefault();
-      open = false;
+      close();
     }
   }
 
@@ -119,11 +138,17 @@
   }
 
   const optionId = (index: number) => `${uid}-option-${index}`;
+  // The active option kept in view as Up and Down move through a list that scrolls.
+  $effect(() => {
+    if (shown) {
+      document.getElementById(optionId(current))?.scrollIntoView({ block: "nearest" });
+    }
+  });
 </script>
 
 <svelte:window onkeydown={onWindowKey} />
 
-<div class="find" role="search">
+<div class="find" role="search" aria-label={S.searchSidebar()}>
   <span class="icon glass" aria-hidden="true">&#xE721;</span>
   <input
     bind:this={box}
@@ -140,10 +165,11 @@
     aria-activedescendant={shown && current >= 0 ? optionId(current) : undefined}
     oninput={() => {
       active = 0;
+      entered = null;
       open = text.trim() !== "";
     }}
     onfocus={() => (open = text.trim() !== "")}
-    onblur={() => (open = false)}
+    onblur={close}
     {onkeydown}
   />
   <!-- A press on the flyout keeps the focus in the box, so the box's blur never closes it before the click. -->
@@ -198,8 +224,13 @@
     width: 100%;
     padding-left: 34px;
   }
-  /* A flyout: the surface, a hairline and a shadow, at least wide enough for a title beside the narrow pane. */
+  /* A flyout: the surface, a hairline and a shadow, at least wide enough for a title beside the narrow pane. It starts
+     89 px down the window, under the pane's padding, the app's name and the focused box, and ends 16 px above its
+     bottom at most, its options scrolling past that. */
   .flyout {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 105px);
     position: absolute;
     z-index: 10;
     top: calc(100% + 4px);
@@ -217,9 +248,11 @@
     display: none;
   }
   ul {
-    list-style: none;
+    min-height: 0;
     margin: 0;
     padding: 0;
+    overflow-y: auto;
+    list-style: none;
   }
   /* An option: a list item of the pane's kind, the glyph beside a title and a line under it. */
   [role="option"] {
@@ -269,6 +302,14 @@
     color: var(--delia-muted);
     font: 12px/16px var(--font-text);
     overflow-wrap: anywhere;
+  }
+  /* An option's line under its title: two lines at most, so a long snippet never makes the list run long. */
+  .text .meta {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
   }
   p {
     margin: 4px 12px;

@@ -84,7 +84,7 @@
 ### 7. Sidebar, search and organising
 
 - [ ] *(in progress: `windows/sidebar-search`)* Collections in the sidebar with counts, and Add collection there (collections R5). **Mac**
-- [ ] *(in progress: `windows/sidebar-search`)* One search box at the top of the sidebar, Ctrl+K, with results from any page; a question in it offers Ask first (search R3, shortcuts R7). **Mac**
+- [ ] *(in progress: `windows/sidebar-search`)* One search box at the top of the sidebar, Ctrl+K, with results from any page; a question in it offers Ask, first when marked as one (search R3, shortcuts R7). **Mac**
 - [ ] Ranked results: title, then people and collection, then notes, then transcript; one typo allowed in long title words; the local MCP search uses the same rule (search R1, mcp R9). **Mac**
 - [ ] Dates and people typed in plain words become filters, in English, Russian and Spanish (search R2). **Mac**
 - [ ] Commands in the search box: go to a page, a collection, a day, a switch.

@@ -70,12 +70,31 @@ export function ranked<T extends { id: string }>(notes: readonly T[], hits: read
   );
 }
 
-/** R3: whether the sidebar's text reads as a question: it ends with a question mark or starts with ¿, or its first
- * word, folded as a name is, is one of `search.questionWords` and more words follow. */
-export function readsAsQuestion(text: string): boolean {
+/** R3: where the flyout offers Ask about this: first when the words are marked as a question, ending with ? or ？ or
+ * starting with ¿; last, after the notes, when only their first word makes them one, being one of
+ * `search.questionWords` folded as a name is with more words after it, so Enter still opens the top note; else
+ * nowhere. A text of nothing but these marks is no question. */
+export function askPlace(text: string): "first" | "last" | null {
   const words = text.trim().split(/\s+/);
   if (words.join("").replace(/[?？¿]/g, "") === "") {
-    return false;
+    return null;
   }
-  return /[?？]$/.test(words.at(-1)!) || words[0].startsWith("¿") || (words.length > 1 && SEARCH.questionWords.includes(foldName(words[0])));
+  if (/[?？]$/.test(words.at(-1)!) || words[0].startsWith("¿")) {
+    return "first";
+  }
+  return words.length > 1 && SEARCH.questionWords.includes(foldName(words[0])) ? "last" : null;
+}
+
+export type FlyoutOption<T> = { kind: "ask" } | { kind: "note"; note: T & { snippet: string | null } };
+
+/** R3: the flyout's options for the words `text`: the notes, `ranked`, only of an answer for these very words, so an
+ * older one never shows nor opens, and Ask about this where `askPlace` puts it. */
+export function flyoutOptions<T extends { id: string }>(
+  text: string,
+  notes: readonly T[],
+  found: { query: string; hits: readonly Hit[] } | null,
+): FlyoutOption<T>[] {
+  const listed = found?.query === text ? ranked(notes, found.hits).map((note) => ({ kind: "note" as const, note })) : [];
+  const place = askPlace(text);
+  return place === "first" ? [{ kind: "ask" }, ...listed] : place === "last" ? [...listed, { kind: "ask" }] : listed;
 }
