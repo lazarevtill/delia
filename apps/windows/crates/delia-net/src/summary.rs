@@ -87,6 +87,30 @@ pub fn edited_base(before: &str, text: &str) -> Result<(String, bool), UrlError>
     Ok((base, drop_key))
 }
 
+/// R25: whether an engine whose base URL is `base` writes a ready note's summary by itself, as the user chose,
+/// `(host, on)`: turned off, never; turned on, while it was for its host now; else only on this computer, `localhost`
+/// or a loopback address. A base URL R7 refuses writes nothing.
+pub fn auto_on(base: &str, chosen: Option<(&str, bool)>) -> bool {
+    let Some(host) = host(base) else {
+        return false;
+    };
+    match chosen {
+        Some((_, false)) => false,
+        Some((for_host, true)) if for_host == host => true,
+        _ => loopback(&host),
+    }
+}
+
+/// R25: this computer: `localhost` or a loopback address. `localhost.` is not, as the proxy rule (`local`) sends it on.
+fn loopback(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
 /// This computer or a private network: `localhost`, a loopback, private or link-local address.
 pub(crate) fn local(host: &str) -> bool {
     if host.eq_ignore_ascii_case("localhost") {
@@ -349,7 +373,72 @@ pub fn answer(
 
 #[cfg(test)]
 mod tests {
-    use super::{SendError, SendLimits, WireRequest, send};
+    use super::{SendError, SendLimits, WireRequest, auto_on, send};
+
+    // spec: summary R25
+    #[test]
+    fn summaries_are_written_by_themselves_on_this_computer_and_elsewhere_once_turned_on_for_its_host()
+     {
+        // On by default only on this computer: localhost or a loopback address.
+        for base in [
+            "http://localhost:11434/v1",
+            "http://LOCALHOST:11434/v1",
+            "http://127.0.0.1:8080",
+            "http://127.5.6.7:8080",
+            "http://[::1]:1234/v1",
+        ] {
+            assert!(auto_on(base, None), "{base}");
+        }
+        // Off for any other host until turned on for it: the user's own network, Claude and ChatGPT among them.
+        for base in [
+            "https://localhost./v1",
+            "https://192.168.1.20/v1",
+            "http://10.0.0.5:11434/v1",
+            "http://[fe80::1]/v1",
+            "http://[fd00::1]/v1",
+            "https://api.anthropic.com",
+            "https://llm.example.org/v1",
+        ] {
+            assert!(!auto_on(base, None), "{base}");
+        }
+        assert!(auto_on(
+            "http://192.168.1.20/v1",
+            Some(("192.168.1.20", true))
+        ));
+        assert!(auto_on(
+            "https://api.anthropic.com",
+            Some(("api.anthropic.com", true))
+        ));
+        // Turned on for another host is no choice for this one: the default holds.
+        assert!(!auto_on(
+            "https://llm.example.org/v1",
+            Some(("api.anthropic.com", true))
+        ));
+        assert!(auto_on(
+            "http://localhost:11434/v1",
+            Some(("api.anthropic.com", true))
+        ));
+        // Turned off, it stays off at any address.
+        assert!(!auto_on(
+            "http://localhost:11434/v1",
+            Some(("localhost", false))
+        ));
+        assert!(!auto_on(
+            "http://127.0.0.1:11434/v1",
+            Some(("localhost", false))
+        ));
+        // A host compared as R12 keeps a key's: in lower case.
+        assert!(auto_on(
+            "https://API.anthropic.com/",
+            Some(("api.anthropic.com", true))
+        ));
+        // An address R7 refuses, or none, sends nothing.
+        assert!(!auto_on(
+            "http://api.anthropic.com",
+            Some(("api.anthropic.com", true))
+        ));
+        assert!(!auto_on("", None));
+    }
     use serde_json::json;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
