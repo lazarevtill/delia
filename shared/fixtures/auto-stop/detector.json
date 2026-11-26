@@ -1,0 +1,38 @@
+{
+  "rules": ["R5"],
+  "config": {
+    "sustainSeconds": 5,
+    "graceSeconds": 20,
+    "stopMarginSeconds": 5,
+    "apps": [
+      {"name": "Teams", "windows": ["ms-teams", "teams"], "browser": false},
+      {"name": "Chrome", "windows": ["chrome"], "browser": true}
+    ]
+  },
+  "cases": [
+    {"name": "a recording detection started stops at its app's episode end, cut back to the let-go plus stopMarginSeconds", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
+      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
+      {"at": 6000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
+      {"at": 600000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 620000},
+      {"at": 620000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": "stop n1", "cut": 605000, "next": null}
+    ]},
+    {"name": "letting go and holding again within graceSeconds: the cut follows the last let-go", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
+      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
+      {"at": 30000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 50000},
+      {"at": 40000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
+      {"at": 70000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 90000},
+      {"at": 90000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": "stop n1", "cut": 75000, "next": null}
+    ]},
+    {"name": "an end whose moment passed unseen, as across a sleep, cuts at the let-go before it", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
+      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
+      {"at": 6000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 26000},
+      {"at": 3600000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": "stop n1", "cut": 11000, "next": null}
+    ]}
+  ]
+}

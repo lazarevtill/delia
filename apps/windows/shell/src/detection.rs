@@ -2,12 +2,12 @@
 //! Meeting detection (R1 to R7): while `detectMeetings` is on, a thread of its own waits on the capture sessions'
 //! watch, the recorder's changes and the detector's next moment, and nothing else. It offers a meeting in the pill,
 //! starts a recording with no question for a native app when `recordMeetings` is on, and stops the recordings it
-//! started when their app's episode ends.
+//! started when their app's episode ends, cut back to when the app let go of the microphone.
 
 use crate::notes::{self, NotesState};
 use crate::strings::s;
 use delia_audio::{SessionWatch, Waker};
-use delia_core::detection::{Action, Detector, MeetingApp, Rules, holding};
+use delia_core::detection::{Action, Detector, MeetingApp, Rules, Running, holding};
 use delia_core::log::log;
 use delia_notes::{ActionError, RecorderStatus};
 use delia_store::settings::save_settings;
@@ -24,6 +24,7 @@ use tauri::{AppHandle, Manager};
 struct Config {
     sustain_seconds: u64,
     grace_seconds: u64,
+    stop_margin_seconds: u64,
     prompt_seconds: u32,
     apps: Vec<App>,
 }
@@ -54,6 +55,7 @@ fn rules() -> Rules {
     Rules {
         sustain_ms: config.sustain_seconds * 1000,
         grace_ms: config.grace_seconds * 1000,
+        margin_ms: config.stop_margin_seconds * 1000,
         apps: config
             .apps
             .iter()
@@ -248,9 +250,10 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             &rules,
             now,
             &apps,
-            recording
-                .as_ref()
-                .map(|(note, paused)| (note.as_str(), *paused)),
+            recording.as_ref().map(|(note, paused)| Running {
+                note,
+                paused: *paused,
+            }),
             automatic,
         );
         match action {
@@ -262,7 +265,10 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 crate::island::prompt(app, Some(crate::island::Offer::Meeting(meeting)));
             }
             Some(Action::Start(meeting)) => record_automatically(app, meeting, generation),
-            Some(Action::Stop(note)) => stop(app, note, generation),
+            // The detector's clock and the recorder's timeline are both QueryPerformanceCounter (recording R13).
+            Some(Action::Stop { note, at }) => {
+                stop(app, note, started + Duration::from_millis(at), generation);
+            }
             None => {}
         }
         let first = match detector.next(&rules) {
@@ -295,15 +301,15 @@ fn refused(error: &windows::core::Error, generation: u64) {
     }
 }
 
-/// R5: the owned recording ends with its meeting, as Stop does, only while it is that note's and not paused, and
-/// only while runner `generation` is the running one, checked as it stops (R6).
-fn stop(app: &AppHandle, note: String, generation: u64) {
+/// R5: the owned recording ends with its meeting, as Stop does, cut back to `at`, only while it is that note's and not
+/// paused, and only while runner `generation` is the running one, checked as it stops (R6).
+fn stop(app: &AppHandle, note: String, at: Instant, generation: u64) {
     let notes = Arc::clone(&app.state::<NotesState>().notes);
     tauri::async_runtime::spawn_blocking(move || {
         let Some(_fence) = current(generation) else {
             return;
         };
-        match notes.stop_running(&note) {
+        match notes.stop_running_at(&note, at) {
             Ok(_) | Err(ActionError::NotRecording) => {}
             Err(e) => crate::error_dialog(&notes::action_error(e)),
         }
@@ -396,6 +402,8 @@ mod tests {
     fn the_shared_config_names_native_apps_and_browsers_with_their_executables() {
         let config = config();
         assert!(config.sustain_seconds > 0 && config.sustain_seconds < config.grace_seconds);
+        // R5: the cut lies before the stop, which comes `graceSeconds` after the let-go.
+        assert!(config.stop_margin_seconds < config.grace_seconds);
         assert!(prompt_ms() > 0);
         let rules = rules();
         // An app only the Mac has, as FaceTime and Safari, lists no executable.

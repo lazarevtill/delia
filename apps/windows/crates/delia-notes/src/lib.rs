@@ -1144,11 +1144,13 @@ impl Notes {
         Ok(())
     }
 
-    /// Detection R5: Stop for the recording of `id` only while it runs: one of another note, or paused, is left as it
-    /// is (`Ok(false)`). The check and the stop share the recorder's lock, so a Pause or another Record in between is
-    /// never stopped.
-    pub fn stop_running(&self, id: &str) -> Result<bool, ActionError> {
-        let (asked, end_ms) = (Instant::now(), delia_store::now_ms());
+    /// Detection R5: Stop for the recording of `id` at its call's end, only while it runs: one of another note, or
+    /// paused, is left as it is (`Ok(false)`). The check and the stop share the recorder's lock, so a Pause or another
+    /// Record in between is never stopped. The tracks are cut back to `at`, when the call ended, and the note ends at
+    /// that instant's wall clock (R13); an `at` that is not inside the recording, as one before its origin, cuts
+    /// nothing, and the recording ends whole, now.
+    pub fn stop_running_at(&self, id: &str, at: Instant) -> Result<bool, ActionError> {
+        let (now, now_ms) = (Instant::now(), delia_store::now_ms());
         let live = {
             let mut slot = self.inner.recorder.lock().unwrap();
             match slot.as_ref() {
@@ -1158,6 +1160,12 @@ impl Notes {
             }
         };
         if let Some(live) = live {
+            let asked = if at > live.recorder.origin && at < now {
+                at
+            } else {
+                now
+            };
+            let end_ms = now_ms - (now - asked).as_millis() as i64;
             self.end(live, asked, end_ms);
         }
         Ok(true)
@@ -1177,8 +1185,14 @@ impl Notes {
         }
         let id = live.recorder.id.clone();
         let sources = statuses.iter().map(|s| s.info()).collect();
-        self.inner
-            .update(&id, |note| pin_stop(note, end_ms, sources));
+        let cut_ms = asked
+            .saturating_duration_since(live.recorder.origin)
+            .as_millis() as u64;
+        self.inner.update(&id, |note| {
+            // Detection R5: the live lines past a cut go in the same save, as the WAVs no longer hold their words.
+            note.lines.retain(|line| line.start_ms < cut_ms);
+            pin_stop(note, end_ms, sources)
+        });
         self.inner.queue(runner::Job::Stop(id));
         (self.inner.emit)(NotesEvent::Recorder(RecorderStatus::default()));
     }
@@ -1893,22 +1907,115 @@ mod tests {
             Arc::new(Parakeet(AtomicBool::new(false))),
             |store, id| Recorder::start_with(store, id, |_| None),
         );
-        assert_eq!(notes.stop_running("n1"), Err(ActionError::NotRecording));
+        assert_eq!(
+            notes.stop_running_at("n1", Instant::now()),
+            Err(ActionError::NotRecording)
+        );
         let id = recording_in_slot(&notes);
         assert_eq!(
-            notes.stop_running("another"),
+            notes.stop_running_at("another", Instant::now()),
             Ok(false),
             "another note's recording"
         );
         notes.pause().unwrap();
-        assert_eq!(notes.stop_running(&id), Ok(false), "a paused one");
+        assert_eq!(
+            notes.stop_running_at(&id, Instant::now()),
+            Ok(false),
+            "a paused one"
+        );
         assert_eq!(notes.status().recording.as_deref(), Some(id.as_str()));
         notes.stop().unwrap();
         assert!(notes.wait_idle(Duration::from_secs(30)));
         let id = recording_in_slot(&notes);
-        assert_eq!(notes.stop_running(&id), Ok(true));
+        assert_eq!(notes.stop_running_at(&id, Instant::now()), Ok(true));
         assert_eq!(notes.status().recording, None);
         assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Processing);
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// The milliseconds a source's WAV of `id` holds.
+    fn wav_ms(notes: &Notes, id: &str) -> u64 {
+        let wav = notes.inner.store.audio_path(id, SourceKind::Microphone);
+        delia_audio::wav_len(&wav).unwrap() as u64 * 1000 / u64::from(delia_audio::SAMPLE_RATE)
+    }
+
+    // spec: detection R5 recording R13 R35
+    #[test]
+    fn a_stop_at_the_calls_end_cuts_the_note_back_and_drops_the_live_lines_after_it() {
+        let (root, notes, _) = counted_notes(
+            "stop-at",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        let id = recording_in_slot(&notes);
+        let origin = notes
+            .inner
+            .recorder
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .recorder
+            .origin;
+        let line = |n: u32, start_ms: u64| Line {
+            id: format!("live-{n}"),
+            speaker: "others".into(),
+            start_ms,
+            end_ms: start_ms + 100,
+            text: "hello".into(),
+        };
+        let labels = notes.inner.labels.clone();
+        notes
+            .inner
+            .update(&id, |note| add_live_line(note, line(1, 100), &labels));
+        notes
+            .inner
+            .update(&id, |note| add_live_line(note, line(2, 500), &labels));
+        notes
+            .set_my_notes(&id, "typed after the call".into())
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(900));
+        let asked_ms = delia_store::now_ms();
+        assert_eq!(
+            notes.stop_running_at(&id, origin + Duration::from_millis(300)),
+            Ok(true)
+        );
+        let note = notes.get(&id).unwrap();
+        let lines: Vec<&str> = note.lines.iter().map(|l| l.id.as_str()).collect();
+        assert_eq!(lines, ["live-1"], "the live line after the cut is gone");
+        assert_eq!(note.my_notes, "typed after the call", "My notes stay");
+        let before = asked_ms - note.end_ms.unwrap();
+        assert!(
+            (450..=900).contains(&before),
+            "the note ends {before} ms before the stop, at the cut"
+        );
+        let wav = wav_ms(&notes, &id);
+        assert!((250..=350).contains(&wav), "the WAV runs {wav} ms");
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: detection R5
+    #[test]
+    fn a_cut_before_the_recording_began_leaves_it_whole() {
+        let (root, notes, _) = counted_notes(
+            "stop-before",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        let before = Instant::now();
+        std::thread::sleep(Duration::from_millis(50));
+        let id = recording_in_slot(&notes);
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(notes.stop_running_at(&id, before), Ok(true));
+        let wav = wav_ms(&notes, &id);
+        assert!(
+            wav >= 350,
+            "the WAV runs {wav} ms: the recording is kept whole"
+        );
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
         let _ = std::fs::remove_dir_all(root);

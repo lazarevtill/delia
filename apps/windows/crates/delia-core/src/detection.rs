@@ -19,6 +19,8 @@ pub struct MeetingApp {
 pub struct Rules {
     pub sustain_ms: u64,
     pub grace_ms: u64,
+    /// R5: how long after its app let go of the microphone a recording that stops with its call still keeps.
+    pub margin_ms: u64,
     pub apps: Vec<MeetingApp>,
 }
 
@@ -46,8 +48,15 @@ pub enum Action {
     Prompt(String),
     /// R4: a recording for this app's episode, with no question.
     Start(String),
-    /// R5: the recording of this note, which this detector owns, ends with its app's episode.
-    Stop(String),
+    /// R5: the recording of this note ends with its app's episode, cut back to `at`, the app's let-go plus `margin_ms`.
+    Stop { note: String, at: u64 },
+}
+
+/// The recording running, as the recorder last reported it.
+#[derive(Clone, Copy, Debug)]
+pub struct Running<'a> {
+    pub note: &'a str,
+    pub paused: bool,
 }
 
 /// An app's episode (R2): when it started, when the app let go of the microphone if it does not hold it now, and
@@ -83,21 +92,20 @@ impl Detector {
         rules: &Rules,
         now: u64,
         holding: &[&str],
-        recording: Option<(&str, bool)>,
+        recording: Option<Running<'_>>,
         automatic: bool,
     ) -> Option<Action> {
+        let recording = recording.map(|running| (running.note, running.paused));
         // R2: let go for `grace_ms`, the episode is over, also when the moment passed unseen and the app holds the
         // microphone again now, which is then a new episode.
-        let mut ended = Vec::new();
-        self.episodes.retain(|app, episode| {
-            let over = episode
-                .left
-                .is_some_and(|left| now >= left + rules.grace_ms);
-            if over {
-                ended.push(app.clone());
-            }
-            !over
-        });
+        let (ended, open): (BTreeMap<String, Episode>, _) = std::mem::take(&mut self.episodes)
+            .into_iter()
+            .partition(|(_, episode)| {
+                episode
+                    .left
+                    .is_some_and(|left| now >= left + rules.grace_ms)
+            });
+        self.episodes = open;
         for &app in holding {
             self.episodes
                 .entry(app.to_string())
@@ -119,17 +127,18 @@ impl Detector {
                 episode.offered = true;
             }
         }
-        // R5: the owned recording stops with its app's episode, unless paused; one that ended, or another running, is
-        // no one's.
+        // R5: the owned recording stops with its app's episode, unless paused, cut back to the app's let-go plus the
+        // margin; one that ended, or another running, is no one's.
         if let Some(owner) = &mut self.owner {
             match recording {
                 Some((running, paused)) if running == owner.note => {
                     owner.seen = true;
-                    if ended.contains(&owner.app) {
+                    if let Some(left) = ended.get(&owner.app).and_then(|episode| episode.left) {
                         let note = owner.note.clone();
                         self.owner = None;
                         if !paused {
-                            return Some(Action::Stop(note));
+                            let at = (left + rules.margin_ms).min(now);
+                            return Some(Action::Stop { note, at });
                         }
                     }
                 }

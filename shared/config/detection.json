@@ -1,6 +1,7 @@
 {
   "sustainSeconds": 5,
   "graceSeconds": 20,
+  "stopMarginSeconds": 5,
   "promptSeconds": 30,
   "apps": [
     {"name": "Teams", "windows": ["ms-teams", "teams"], "mac": ["com.microsoft.teams2", "com.microsoft.teams2.helper"], "browser": false},

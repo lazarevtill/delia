@@ -1,4 +1,7 @@
 {
+  "auto-stop": [
+    "mac"
+  ],
   "mac-capture": [
     "windows"
   ],

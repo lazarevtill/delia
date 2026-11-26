@@ -12,7 +12,7 @@ use std::time::Instant;
 pub(crate) struct Recorder {
     pub id: String,
     /// `Instant` is QueryPerformanceCounter, which counts the time the PC sleeps (R39), measured on a Modern Standby PC.
-    origin: Instant,
+    pub(crate) origin: Instant,
     /// The microphone, then the computer's sound.
     tracks: [Track; 2],
     /// R16: Windows' device notifications for the tracks, from before they open until Stop.
