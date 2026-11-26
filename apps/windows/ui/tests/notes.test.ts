@@ -248,6 +248,9 @@ test("a row's menu moves with Up and Down, wrapping at the ends, and Home and En
   assert.equal(tabAfterKey("Home", items, "b", vertical), "a");
   assert.equal(tabAfterKey("End", items, "b", vertical), "c");
   assert.equal(tabAfterKey("ArrowRight", items, "b", vertical), null);
+  // The focus on the menu itself, as after a click on its label: Up starts from the last item, Down from the first.
+  assert.equal(tabAfterKey("ArrowUp", items, "menu", vertical), "c");
+  assert.equal(tabAfterKey("ArrowDown", items, "menu", vertical), "a");
 });
 
 // spec: recording R34

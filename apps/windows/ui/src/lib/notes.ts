@@ -234,7 +234,8 @@ export function openTab(status: NoteFile["status"], chosen: NoteTab | undefined)
 }
 
 /** Note R23: the tab Left, Right, Home or End moves to from `current`, wrapping at the ends; null for any other key.
- * Note R7: a menu's item, with Up and Down as `[back, forth]`. */
+ * Note R7: a menu's item, with Up and Down as `[back, forth]`; from none of them, back goes to the last, forth to the
+ * first. */
 export function tabAfterKey<T>(
   key: string,
   tabs: readonly T[],
@@ -242,7 +243,7 @@ export function tabAfterKey<T>(
   [back, forth]: readonly [string, string] = ["ArrowLeft", "ArrowRight"],
 ): T | null {
   const at = tabs.indexOf(current);
-  const to = new Map([[back, at - 1], [forth, at + 1], ["Home", 0], ["End", tabs.length - 1]]).get(key);
+  const to = new Map([[back, (at === -1 ? tabs.length : at) - 1], [forth, at + 1], ["Home", 0], ["End", tabs.length - 1]]).get(key);
   return to === undefined ? null : tabs[(to + tabs.length) % tabs.length];
 }
 

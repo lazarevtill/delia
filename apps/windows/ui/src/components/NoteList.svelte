@@ -3,7 +3,8 @@
   // list's order under a header for each day, each row with its people and collection; a click picks one, and a
   // right-click, Shift+F10 or the menu key opens its menu, Move to collection and Delete.
   import { invoke } from "@tauri-apps/api/core";
-  import { listen } from "@tauri-apps/api/event";
+  import { TauriEvent, listen } from "@tauri-apps/api/event";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick } from "svelte";
   import type { NoteListItem, ProgressView } from "../lib/note-file.ts";
   import { byDay, canTrash, rowMeta, rowPeople, runningProgress, tabAfterKey, transcribeBar } from "../lib/notes.ts";
@@ -35,8 +36,15 @@
   } = $props();
 
   const uid = $props.id();
-  // Today is the computer's day when the list is drawn, as each row's year is (R21): no timer redraws it at midnight.
-  const days = $derived(byDay(listed, new Date()));
+  // R21: the computer's clock, read again when the list changes and each time the window gets the focus, as Setup R20
+  // checks the microphone: the page's focus and Windows' activation of the window. No timer.
+  let focused = $state(0);
+  const now = $derived.by(() => {
+    void listed;
+    void focused;
+    return new Date();
+  });
+  const days = $derived(byDay(listed, now));
 
   // Each call's people and the collections, read again when a note comes or goes and when they change.
   let people = $state<Record<string, string[]>>({});
@@ -56,18 +64,24 @@
     void loadPeople();
   });
   onMount(() => {
+    const woke = () => focused++;
+    window.addEventListener("focus", woke);
     const stops = [
       listen("meeting-changed", () => void loadPeople()),
       listen("collections-changed", () => void loadCollections()),
+      getCurrentWindow().listen(TauriEvent.WINDOW_FOCUS, woke),
     ];
     void Promise.all(stops).then(() => {
       void loadPeople();
       void loadCollections();
     });
-    return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
+    return () => {
+      window.removeEventListener("focus", woke);
+      stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
+    };
   });
 
-  // R7: a row's menu, where the pointer was or, from the keyboard, at the row's corner, as Chromium places it.
+  // R7: a row's menu, where the pointer was or, from the keyboard, at the row's middle, as Chromium places it.
   let menu = $state<{ note: NoteListItem; x: number; y: number } | null>(null);
   let menuBox = $state<HTMLElement | null>(null);
   let opener: HTMLElement | null = null;
@@ -153,7 +167,7 @@
           oncontextmenu={(event) => openMenu(event, note)}
         >
           <span class="title">{note.title}</span>
-          <span class="meta">{rowMeta(note, steps, new Date(), progress)}</span>
+          <span class="meta">{rowMeta(note, steps, now, progress)}</span>
           <!-- Note R24: the stage is in the line above, as a button's content is not read as parts; the bar only shows it. -->
           {#if running !== null}
             {@const bar = transcribeBar(running)}
@@ -195,7 +209,8 @@
     >
       {#if moves}
         <div role="group" aria-labelledby="{uid}-move">
-          <p class="label" id="{uid}-move">{S.notesMenuMove()}</p>
+          <!-- A menu owns only items, groups and separators: the label names the group and is no item of its own. -->
+          <p class="label" id="{uid}-move" aria-hidden="true">{S.notesMenuMove()}</p>
           <button type="button" role="menuitemradio" tabindex="-1" aria-checked={current === null} onclick={() => move(note.id, null)}>
             {S.notesCollectionNone()}
           </button>
@@ -229,10 +244,12 @@
 
 <style>
   /* A list beside the note, as Windows' list-and-detail pages have it: it stays at the top of the page while the note
-     scrolls, and its rows scroll on their own. Its width follows the page's, so the note keeps most of it. */
+     scrolls, and its rows scroll on their own. Its width follows the page's, so the note keeps most of it. It lies
+     above the note, whose tabs and Jump to live are positioned, as a row's menu, drawn in the list, reaches over them. */
   .list {
     position: sticky;
     top: 0;
+    z-index: 1;
     width: clamp(260px, 28%, 320px);
     max-height: calc(100vh - 56px);
     flex-shrink: 0;
@@ -393,7 +410,8 @@
     position: relative;
   }
   .menu button[aria-checked="true"]::before {
-    content: "\E73E";
+    /* The check is no part of the item's name; aria-checked says it. */
+    content: "\E73E" / "";
     position: absolute;
     left: 10px;
     font: 12px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets";
