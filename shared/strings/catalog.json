@@ -6388,6 +6388,7 @@
       "ru": "Предложить имена спикеров",
       "es": "Sugerir nombres de hablantes",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -6396,6 +6397,7 @@
       "ru": "Предложенные имена стоят рядом со спикерами в расшифровке; клик присваивает имя.",
       "es": "Los nombres que sugiere están junto a los hablantes en la transcripción; un clic asigna uno.",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -6404,6 +6406,7 @@
       "ru": "Имён для оставшихся спикеров не предложено.",
       "es": "No sugirió ningún nombre para los hablantes que faltan.",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -6412,6 +6415,7 @@
       "ru": "{0}?",
       "es": "¿{0}?",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -6420,6 +6424,7 @@
       "ru": "Назвать {1}: {0}",
       "es": "Llamar {0} a {1}",
       "platforms": [
+        "mac",
         "windows"
       ]
     }

@@ -4046,4 +4046,39 @@ enum S {
         let es = "Delia no pudo leer los destacados de esta nota, así que dejó su archivo tal como está."
         return pick(en, ru, es)
     }
+
+    static func summarySpeakers() -> String {
+        let en = "Suggest speaker names"
+        let ru = "Предложить имена спикеров"
+        let es = "Sugerir nombres de hablantes"
+        return pick(en, ru, es)
+    }
+
+    static func summarySpeakersShown() -> String {
+        let en = "The names it suggests are next to the speakers in the transcript; a click gives one."
+        let ru = "Предложенные имена стоят рядом со спикерами в расшифровке; клик присваивает имя."
+        let es = "Los nombres que sugiere están junto a los hablantes en la transcripción; un clic asigna uno."
+        return pick(en, ru, es)
+    }
+
+    static func summarySpeakersNone() -> String {
+        let en = "It suggested no name for the speakers left to name."
+        let ru = "Имён для оставшихся спикеров не предложено."
+        let es = "No sugirió ningún nombre para los hablantes que faltan."
+        return pick(en, ru, es)
+    }
+
+    static func noteSpeakerSuggestion(_ a0: String) -> String {
+        let en = "{0}?"
+        let ru = "{0}?"
+        let es = "¿{0}?"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func noteSpeakerSuggest(_ a0: String, _ a1: String) -> String {
+        let en = "Name {1} {0}"
+        let ru = "Назвать {1}: {0}"
+        let es = "Llamar {0} a {1}"
+        return fill(pick(en, ru, es), [a0, a1])
+    }
 }

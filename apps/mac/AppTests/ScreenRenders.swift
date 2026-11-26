@@ -196,6 +196,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
             return .success(ru ? "- [ ] Анна пишет приветственное письмо (0:21)\n- [ ] Решить вопрос со страницей цен (0:28)"
                                : "- [ ] Anna drafts the welcome email (0:21)\n- [ ] Settle the pricing page (0:28)")
         }
+        if system.contains("speaker label") { return .success(automaticSpeakerName("p2") + ": " + (ru ? "Анна" : "Anna")) }
         if system.contains("follow-up email") {
             return .success(ru ? "Тема: Запуск беты в четверг\n\nАнна, спасибо за встречу. Бета уходит в четверг первым сорока людям, а черновик письма ты пришлёшь завтра."
                                : "Subject: Beta launch on Thursday\n\nThanks for the call, Anna. The beta goes out on Thursday to the first forty people, and you'll send the welcome email draft tomorrow.")
@@ -362,7 +363,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     rest.search.collection = "collection-2"; rest.library.selection = .page(.notes)
     try await shoot(window(rest), "10d-notes-collection", to: folder)
     rest.search.collection = nil
-    // Summary under My notes (summary R14 to R18, R21, R22): written by the stand-in model, a task ticked, both follow-ups;
+    // Summary under My notes (summary R14 to R18, R21 to R23): written by the stand-in model, a task ticked, both follow-ups;
     // then a summary being written, with Cancel; a run waiting for Apple Intelligence turned off; and a call in a language
     // it can't write. Nothing is sent.
     await rest.library.select(shown.header.id)
@@ -372,6 +373,17 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     runner.followUp(id, "actions"); try await written(2)
     runner.followUp(id, "email"); try await written(3)
     try await shoot(window(rest), "11j-note-summary", to: folder)
+    // Suggest speaker names (summary R23): Anna's speaker back to the name Delia gave it, the name the engine suggests beside
+    // her first line and the line under the follow-ups; then her name again.
+    func nameAnna(_ name: String) async throws {
+        let model = rest.transcription.transcript, stamp = try #require(model.stamp(id))
+        model.edited(try await rest.recording.store.renameSpeaker(id, speaker: "p2", to: name), stamp: stamp)
+    }
+    try await nameAnna(automaticSpeakerName("p2"))
+    try await shoot(window(rest), "11j2-note-speakers-offered", to: folder)
+    runner.followUp(id, "speakers"); try await written(4)
+    try await shoot(window(rest), "11j3-note-speakers", to: folder)
+    try await nameAnna("Anna")
     writer.hold()
     runner.write(id, template: "general")
     try await shoot(window(rest), "11k-note-summary-writing", to: folder)
