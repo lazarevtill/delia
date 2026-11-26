@@ -208,7 +208,13 @@
       stop = unlisten;
       void load();
     });
-    const others = [listen("notes-changed", () => void noteChanged()), listen("summary-changed", replan)];
+    const others = [
+      listen("notes-changed", () => void noteChanged()),
+      listen("summary-changed", replan),
+      // Summary R30: an engine chosen by itself, or the file On this PC in place or removed, changes the brief's host.
+      listen("summary-auto-changed", replan),
+      listen("summary-local-changed", replan),
+    ];
     return () => {
       gone = true;
       stop?.();

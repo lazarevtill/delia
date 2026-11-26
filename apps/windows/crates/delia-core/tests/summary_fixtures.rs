@@ -1,5 +1,6 @@
 // Spec: docs/specs/summary.md
-// Replays shared/fixtures/summary/request.json through the request builder.
+// Replays shared/fixtures/summary/request.json, and summary-closing/request.json with its closing line, through the
+// request builder.
 
 use delia_core::summary::{
     Input, Labels, Line, Plan, PlanError, Prompt, Request, from_parts, plan,
@@ -21,6 +22,7 @@ struct Fixture {
 struct PromptJson {
     system: String,
     part_system: String,
+    closing: Option<String>,
     labels: LabelsJson,
 }
 
@@ -121,13 +123,27 @@ fn error(code: &str) -> PlanError {
 // spec: summary R1 R2 R3
 #[test]
 fn every_request_case_builds_what_the_fixture_expects() {
-    let text = include_str!("../../../../../shared/fixtures/summary/request.json");
-    let fixture: Fixture = serde_json::from_str(text).expect("request.json");
+    replay(include_str!(
+        "../../../../../shared/fixtures/summary/request.json"
+    ));
+}
+
+// spec: summary R2 R3 — the closing line ends a summary's and a follow-up's system text, never a part's.
+#[test]
+fn every_closing_case_builds_what_the_fixture_expects() {
+    replay(include_str!(
+        "../../../../../shared/fixtures/summary-closing/request.json"
+    ));
+}
+
+fn replay(text: &str) {
+    let fixture: Fixture = serde_json::from_str(text).expect("a request fixture");
     assert!(!fixture.cases.is_empty());
     let p = &fixture.prompt;
     let prompt = Prompt {
         system: &p.system,
         part_system: &p.part_system,
+        closing: p.closing.as_deref(),
         labels: Labels {
             title: &p.labels.title,
             attendees: &p.labels.attendees,
@@ -211,6 +227,10 @@ fn the_shipped_prompt_has_every_template_and_follow_up_the_app_offers() {
     };
     assert_eq!(ids("templates"), ["general", "one-on-one", "standup"]);
     assert_eq!(ids("followUps"), ["actions", "email"]);
+    assert_eq!(
+        config["prompt"]["closing"],
+        "Write in the language most of the transcript is in."
+    );
     // spec: summary R23 — the speakers follow-up, offered apart, and the longest name it may suggest.
     assert_eq!(config["prompt"]["speakers"]["id"], "speakers");
     assert!(
