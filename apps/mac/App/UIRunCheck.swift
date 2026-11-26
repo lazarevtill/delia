@@ -172,7 +172,7 @@ struct UICheckConfig: Decodable {
         }
         try await save(1, "Synthetic warnings", lines: 3) {
             $0.header.recorded = [.microphone, .system]
-            $0.header.sources[0].warnings = [.interrupted]; $0.header.sources[1].warnings = [.disconnected]
+            $0.header.sources[0].warnings = [.interrupted]; $0.header.sources[1].warnings = [.interrupted, .disconnected]
         }
         try await save(2, "Synthetic failed", lines: 0) {
             $0.header.status = .failed; $0.header.recorded = [.microphone]; $0.body.error = NoteFailure(code: "decode-failed")
@@ -305,7 +305,9 @@ struct UICheckConfig: Decodable {
 
     private func warnings() async throws {
         let microphone = S.recordSourceMicrophone()
-        try await page("1", "warnings", [warningText(.interrupted, source: .microphone), warningText(.disconnected, source: .system)])
+        // One line for the warning both sources have (note R23), then the computer sound's own.
+        try await page("1", "warnings", [bothWarningText(.interrupted), warningText(.disconnected, source: .system)])
+        try require(!UIRunCheckRules.shows(nodes(), warningText(.interrupted, source: .microphone)), "warnings-both")
         // The live transcript stopped on a failure while this note records: one sentence, never the code.
         guard var recording = runtime.library.selected else { throw UICheckFailure.step("live-note") }
         recording.header.status = .recording
