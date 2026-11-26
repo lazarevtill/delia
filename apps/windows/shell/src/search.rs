@@ -7,6 +7,7 @@ use crate::notes::NotesState;
 use delia_core::search::{self, Filter};
 use delia_store::summary_file::SummaryFile;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 use tauri::State;
 
@@ -61,9 +62,15 @@ pub async fn notes_search(
     }
     let notes = Arc::clone(&state.notes);
     let filter = Filter { person, from, to };
-    let collections = collections::names(&state.data_dir);
+    let data_dir = state.data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let words = search::words(&query);
+        // R3's rank, the only reader of the collections' names, is given to a hit a word found.
+        let collections = if words.is_empty() {
+            BTreeMap::new()
+        } else {
+            collections::names_by_note(&data_dir)
+        };
         let store = notes.store();
         let mut hits = Vec::new();
         for header in notes.list().0 {
