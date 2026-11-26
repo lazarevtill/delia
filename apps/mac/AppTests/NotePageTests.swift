@@ -626,6 +626,26 @@ import Testing
     for text in texts { #expect(!technical.contains { text.lowercased().contains($0) }, "\(text)") }
 }
 
+// spec: note R23: a recorded note's warnings are one line each, microphone first, and one both sources have is one sentence
+// naming both, in its place; each such sentence is plain, the Mac's own, and says what each source's line says
+@MainActor @Test func aWarningBothSourcesHaveIsOneLine() {
+    var microphone = SourceInfo(.microphone), system = SourceInfo(.system)
+    microphone.warnings = [.interrupted, .overrun]; system.warnings = [.disconnected, .interrupted]
+    #expect(noteWarnings([system, microphone]) == [bothWarningText(.interrupted), warningText(.overrun, source: .microphone),
+                                                   warningText(.disconnected, source: .system)])
+    system.warnings = []
+    #expect(noteWarnings([microphone, system]) == [warningText(.interrupted, source: .microphone), warningText(.overrun, source: .microphone)])
+    let technical = ["device", "disk", "windows", "устройств", "диск", "-failed"]
+    for warning in CaptureWarning.allCases {
+        microphone.warnings = [warning]; system.warnings = [warning]
+        let text = bothWarningText(warning)
+        #expect(noteWarnings([microphone, system]) == [text], "\(warning)")
+        #expect(["microphone", "микрофон"].contains { text.localizedCaseInsensitiveContains($0) }
+                && ["computer", "компьютер"].contains { text.localizedCaseInsensitiveContains($0) }, "\(warning): \(text)")
+        #expect(!technical.contains { text.lowercased().contains($0) }, "\(warning): \(text)")
+    }
+}
+
 // spec: mcp R10: an AI app reads a call in the export's own words, as Export as Markdown writes them, with no highlights,
 // which are the window's own choice; check-mcp-helper.py reads them in Russian from the helper itself
 @MainActor @Test func readCallsWordsAreTheExportsWords() {

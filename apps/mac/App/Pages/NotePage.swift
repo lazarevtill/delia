@@ -148,11 +148,7 @@ struct NotePage: View {
         if note.header.isDraft || runtime.recording.lastID == note.header.id && runtime.recording.state != .idle {
             CaptureControls(runtime: runtime, library: library, visible: runtime.ui.windowOnScreen)
         } else {
-            ForEach(note.header.sources, id: \.kind) { source in
-                ForEach(source.warnings, id: \.self) {
-                    Text(warningText($0, source: source.kind)).font(.caption)
-                }
-            }
+            ForEach(noteWarnings(note.header.sources), id: \.self) { Text($0).font(.caption) }
         }
         if let summary = runtime.feed.summary, summary.noteID == note.header.id, summary.liveWarning != nil {
             Text(S.noteLiveStopped()).font(.caption).foregroundStyle(.secondary)
