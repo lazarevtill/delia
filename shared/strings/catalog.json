@@ -5764,6 +5764,14 @@
         "windows"
       ]
     },
+    "settings.collections-delete-ask-mac": {
+      "en": "Delete “{0}” and leave its notes in no collection?",
+      "ru": "Удалить коллекцию «{0}» и оставить её заметки без коллекции?",
+      "es": "¿Eliminar “{0}” y dejar sus notas sin colección?",
+      "platforms": [
+        "mac"
+      ]
+    },
     "settings.collections-template": {
       "en": "Summary template",
       "ru": "Шаблон резюме",

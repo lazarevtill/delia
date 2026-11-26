@@ -3403,6 +3403,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func settingsCollectionsDeleteAskMac(_ a0: String) -> String {
+        let en = "Delete “{0}” and leave its notes in no collection?"
+        let ru = "Удалить коллекцию «{0}» и оставить её заметки без коллекции?"
+        let es = "¿Eliminar “{0}” y dejar sus notas sin colección?"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func settingsCollectionsTemplateMac() -> String {
         let en = "Summary template"
         let ru = "Шаблон итогов"

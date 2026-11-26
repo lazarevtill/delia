@@ -397,6 +397,13 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     // Vocabulary with two saved rows (vocabulary R1).
     #expect(await rest.vocabulary.save([VocabularyEntry(heard: "konkord", written: "Concord"), VocabularyEntry(heard: "delia app", written: "Delia")]) == nil)
     try await shoot(SettingsPage(runtime: rest), "12b-settings-vocabulary", to: folder, settings: true)
+    // Delete collection's question (collections R6), asked through the button's own accessibility press; nothing is deleted.
+    try await shoot(SettingsPage(runtime: rest), "12n-settings-collection-delete", to: folder, settings: true, before: { rest.collections.deleteAsked = nil }, act: { w in
+        #expect(pressAccessibilityElement(w, label: S.settingsCollectionsDelete()))
+        try await settle(20)
+        return [w.attachedSheet].compactMap { $0 }
+    })
+    rest.collections.deleteAsked = nil
     // Summaries and Templates (summary R12, R13, R19, R20) alone: Apple Intelligence, then turned off, then Claude with a key
     // saved and Test answered, then refused with the service's message folded, and the user's own template with the default.
     func summaries() -> some View {

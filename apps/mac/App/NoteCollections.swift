@@ -15,6 +15,8 @@ import Observation
     private(set) var unreadable = false
     /// What the last change ran into, for the page that asked for it; cleared by the next change saved.
     private(set) var message: String?
+    /// R6: the collection Delete collection asks about, until the question is answered.
+    var deleteAsked: NoteCollection?
     let limits: CollectionLimits
     private let store: CollectionsStore
     private let work: SettingsWork
