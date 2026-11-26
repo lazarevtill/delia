@@ -131,6 +131,7 @@ The Mac session fills this in: each merged pull request that touched a shared fi
 
 | Pull request | What it changed in shared files | What Windows does |
 |---|---|---|
+| #175 | `plans/README.md` lists the Mac's plan for the automatic summary and title (`plans/2026-11-26-mac-auto-summary.md`); no spec, config or fixture yet | Nothing now. The plan's Task 6 will add `Mac:` lines to summary R24 to R27, a header mark `titleOwn` in the Mac's note envelope (version 4, `mac-note` only) and Mac strings. |
 | | | |
 
 **Open from the Mac:**
