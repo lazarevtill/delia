@@ -31,6 +31,8 @@
     settings: S.pageSettings,
     setup: S.pageSetup,
   };
+  // Each page's glyph in Segoe Fluent Icons: Home, QuickNote, Setting and CheckList.
+  const ICON: Record<Page, string> = { home: "\uE80F", notes: "\uE70B", settings: "\uE713", setup: "\uE9D5" };
 
   // The page and the selected note live in the URL: a window made again after a close opens at the closed one's URL.
   let page = $state(pageOf(new URL(location.href)));
@@ -203,6 +205,7 @@
       title={item === "settings" ? WINDOW.settings.text : undefined}
       aria-keyshortcuts={item === "settings" ? WINDOW.settings.aria : undefined}
     >
+      <span class="icon" aria-hidden="true">{ICON[item]}</span>
       {TITLE[item]()}
     </a>
   {/each}
@@ -242,10 +245,12 @@
     margin: 4px 16px 12px;
     font: 600 14px/20px var(--font-text);
   }
+  /* NavigationViewItem: a 16 px glyph and the name, 12 px apart. */
   nav a {
     position: relative;
     display: flex;
     align-items: center;
+    gap: 12px;
     min-height: 36px;
     padding: 0 12px 0 16px;
     border-radius: var(--radius-control);
