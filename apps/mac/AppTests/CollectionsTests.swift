@@ -1,9 +1,11 @@
 // The user's collections in the app (docs/specs/collections.md R1, R3, R5): a note sorted once as it becomes ready, Settings'
 // and the note page's changes saved in turn with their refusals, and the Notes list's filter cleared with the others.
+import AppKit
 import DeliaCore
 import DeliaNotes
 import DeliaStore
 import Foundation
+import SwiftUI
 import Testing
 
 // spec: collections R3: a note goes, once, to the first collection with a rule its title matches as its run saves it ready, a
@@ -117,4 +119,27 @@ import Testing
 @MainActor @Test func addRuleOffersAPerson() {
     #expect(ruleKinds == ["title", "person"])
     #expect(ruleKinds.map(ruleName) == [S.settingsCollectionsRuleTitle(), S.settingsCollectionsRulePerson()])
+}
+
+// spec: collections R6: Delete collection asks first, naming the collection in plain words, and deletes nothing until the
+// question is answered; Settings' section in a window of the test process, pressed through its own accessibility, so no input
+// is sent; the question itself is the Settings window's, so none opens here
+@MainActor @Test(.timeLimit(.minutes(1))) func deleteCollectionAsksFirst() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), collections = runtime.collections
+    #expect(await collections.change(.add(name: "Sales")).value)
+    #expect(await collections.change(.move(note: "1", collection: "collection-1")).value)
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false; defer { window.close() }
+    window.contentView = NSHostingView(rootView: Form { CollectionsSection(collections: collections, templates: runtime.templates) }.formStyle(.grouped).frame(width: 480))
+    window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless() // off screen; no input
+    NSApp.finishLaunching(); askOwnAccessibility()
+    try await waitUntil { pressAccessibilityElement(window, label: S.settingsCollectionsDelete()) }
+    await runtime.settingsWork.settle()
+    #expect(collections.deleteAsked?.id == "collection-1" && collections.list.map(\.name) == ["Sales"] && collections.of("1")?.name == "Sales")
+    let words = try JSONDecoder().decode(PlainWords.self, from: Data(contentsOf: URL(filePath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().appending(path: "shared/config/plain-language.json")))
+    let question = try #require(collections.deleteAsked.map { S.settingsCollectionsDeleteAskMac($0.name) })
+    #expect(question.contains("Sales") && UIRunCheckRules.problems(question, words).isEmpty)
 }
