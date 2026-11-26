@@ -1,8 +1,8 @@
 <script lang="ts">
   // The Notes list (recording R22, note R21): the notes as the toolbar's search and filters leave them, newest first, and
   // a click that picks one.
-  import type { NoteListItem } from "../lib/note-file.ts";
-  import { rowMeta } from "../lib/notes.ts";
+  import type { NoteListItem, ProgressView } from "../lib/note-file.ts";
+  import { rowMeta, runningProgress, transcribeBar } from "../lib/notes.ts";
   import type { StepView } from "../lib/setup.ts";
   import { S } from "../lib/strings.ts";
 
@@ -12,6 +12,7 @@
     searched,
     selected,
     steps,
+    progress,
     onpick,
   }: {
     list: { notes: NoteListItem[]; unreadable: number };
@@ -19,6 +20,7 @@
     searched: boolean;
     selected: string | undefined;
     steps: StepView[];
+    progress: ProgressView | null;
     onpick: (id: string) => void;
   } = $props();
 </script>
@@ -33,6 +35,7 @@
     <p class="empty" role="status">{S.notesSearchNone()}</p>
   {/if}
   {#each listed as note (note.id)}
+    {@const running = runningProgress(note, progress)}
     <button
       type="button"
       class="note"
@@ -41,7 +44,12 @@
       onclick={() => onpick(note.id)}
     >
       <span class="title">{note.title}</span>
-      <span class="meta">{rowMeta(note, steps, new Date())}</span>
+      <span class="meta">{rowMeta(note, steps, new Date(), progress)}</span>
+      <!-- Note R24: the stage is in the line above, as a button's content is not read as parts; the bar only shows it. -->
+      {#if running !== null}
+        {@const bar = transcribeBar(running)}
+        <progress class:still={bar.still} value={bar.value} max={bar.max} aria-hidden="true"></progress>
+      {/if}
       {#if note.snippet !== null}
         <span class="snippet">{note.snippet}</span>
       {/if}
@@ -116,6 +124,10 @@
   }
   .note .title {
     font-weight: 600;
+  }
+  .note progress {
+    height: 2px;
+    margin: 4px 0 2px;
   }
   /* A line that wraps never leaves one word alone on its last line. */
   .meta {

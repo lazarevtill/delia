@@ -547,6 +547,30 @@
       "ru": "Сохранение",
       "es": "Guardando"
     },
+    "notes.stage.microphone-short": {
+      "en": "Transcribing your microphone",
+      "ru": "Расшифровка микрофона",
+      "es": "Transcribiendo tu micrófono",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.stage.system-short": {
+      "en": "Transcribing the computer's sound",
+      "ru": "Расшифровка звука компьютера",
+      "es": "Transcribiendo el sonido de la computadora",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.activity.queued": {
+      "en": "{0} · {1} more waiting",
+      "ru": "{0} · ещё {1} в очереди",
+      "es": "{0} · {1} más en espera",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.action.retry": {
       "en": "Retry",
       "ru": "Повторить",
