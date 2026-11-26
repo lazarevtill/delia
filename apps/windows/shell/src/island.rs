@@ -1896,7 +1896,7 @@ trait Surface {
 }
 
 /// What the pill offers to record: a meeting app on the microphone (detection R4) or a calendar event about to start
-/// (calendar R12).
+/// (calendar R12); or a recording that stopped by itself, which it tells as a prompt (note R25).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Offer {
     Meeting(String),
@@ -1905,20 +1905,25 @@ pub(crate) enum Offer {
         id: String,
         line: String,
     },
+    /// The note and the line that says why its recording stopped.
+    Stopped {
+        note: String,
+        line: String,
+    },
 }
 
 impl Offer {
     fn line(&self) -> String {
         match self {
             Offer::Meeting(app) => s::detection_prompt(app),
-            Offer::Event { line, .. } => line.clone(),
+            Offer::Event { line, .. } | Offer::Stopped { line, .. } => line.clone(),
         }
     }
 
     /// How long the offer shows.
     fn shown_ms(&self) -> u32 {
         match self {
-            Offer::Meeting(_) => crate::detection::prompt_ms(),
+            Offer::Meeting(_) | Offer::Stopped { .. } => crate::detection::prompt_ms(),
             Offer::Event { .. } => crate::calendar::heads_up_ms(),
         }
     }
@@ -2067,6 +2072,8 @@ static LATEST: Mutex<RecorderStatus> = Mutex::new(RecorderStatus {
     recording: None,
     elapsed_ms: 0,
     paused: false,
+    paused_once: false,
+    others_lines: 0,
     sources: Vec::new(),
 });
 
@@ -2143,28 +2150,59 @@ pub(crate) fn recorder(app: &AppHandle, status: &RecorderStatus) {
 /// Detection R4, calendar R12: an offer to record, or `None` to take a meeting app's away; a calendar event's stays
 /// until its time is up or a click.
 pub(crate) fn prompt(app: &AppHandle, offer: Option<Offer>) {
-    queue(&mut PENDING.lock().unwrap(), offer);
+    let kept_out = queue(&mut PENDING.lock().unwrap(), offer);
+    if let Some(offer) = kept_out {
+        notify(app, offer);
+    }
     follow(app);
 }
 
-/// Queues `offer` for the main thread; a meeting app's end leaves a heads-up still queued in place, as it leaves a
-/// shown one (`keeps`).
-fn queue(pending: &mut Pending, offer: Option<Offer>) {
-    if !keeps(
-        pending.prompt.as_ref().and_then(Option::as_ref),
-        offer.as_ref(),
-    ) {
-        pending.prompt = Some(offer);
+/// Note R25: a recording that stopped by itself: its line on the pill, as a prompt shows, unless the pill is off or
+/// shows a calendar heads-up, which keeps its place; a notification tells it then.
+pub(crate) fn stopped(app: &AppHandle, note: String, line: String) {
+    let offer = Offer::Stopped { note, line };
+    let pill = app.state::<NotesState>().settings.lock().unwrap().show_pill;
+    if pill {
+        prompt(app, Some(offer));
+    } else {
+        notify(app, offer);
     }
 }
 
-/// The prompt's card: "Meeting detected · Zoom", or a calendar event's line, and Record.
+/// Note R25: a stop the pill does not show is told by a notification instead.
+fn notify(app: &AppHandle, offer: Offer) {
+    if let Offer::Stopped { note, line } = offer {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || crate::toast::stopped(&app, &note, &line));
+    }
+}
+
+/// Queues `offer` for the main thread; a meeting app's end and a stop leave a heads-up still queued in place, as they
+/// leave a shown one (`keeps`). Gives back the stop it did not queue, or the queued one it displaced, so a notification
+/// tells it (note R25).
+fn queue(pending: &mut Pending, offer: Option<Offer>) -> Option<Offer> {
+    if keeps(
+        pending.prompt.as_ref().and_then(Option::as_ref),
+        offer.as_ref(),
+    ) {
+        return offer;
+    }
+    match pending.prompt.replace(offer) {
+        Some(Some(displaced @ Offer::Stopped { .. })) => Some(displaced),
+        _ => None,
+    }
+}
+
+/// The prompt's card: "Meeting detected · Zoom", or a calendar event's line, and Record; a stop's line and Open note.
 fn prompt_card(offer: &Offer) -> Card {
     Card {
         line: Some(offer.line()),
         sources: Vec::new(),
         warnings: Vec::new(),
-        button: Command::RecordMeeting,
+        button: match offer {
+            Offer::Stopped { .. } => Command::LastNote,
+            Offer::Meeting(_) | Offer::Event { .. } => Command::RecordMeeting,
+        },
     }
 }
 
@@ -2572,6 +2610,11 @@ impl Window {
         let shown_ms = match state.try_borrow_mut() {
             Ok(mut state) => {
                 if keeps(state.prompt.as_ref().map(|(shown, _)| shown), offer) {
+                    let app = state.app.clone();
+                    drop(state);
+                    if let Some(offer) = offer {
+                        notify(&app, offer.clone());
+                    }
                     return;
                 }
                 state.prompt = offer.map(|offer| (offer.clone(), false));
@@ -2591,9 +2634,26 @@ impl Window {
     }
 }
 
-/// Calendar R12: a meeting app's end (`None`) leaves a calendar event's heads-up in place.
+/// Note R25: the note of the stop the pill shows, taken away with its prompt; none while a recording shows, as its
+/// card's Open note is the recording's.
+fn take_stopped(recording: bool, prompt: &mut Option<(Offer, bool)>) -> Option<String> {
+    if recording {
+        return None;
+    }
+    match prompt.take() {
+        Some((Offer::Stopped { note, .. }, _)) => Some(note),
+        other => {
+            *prompt = other;
+            None
+        }
+    }
+}
+
+/// Calendar R12, note R25: a calendar event's heads-up stays in place when a meeting app's prompt goes (`None`), and
+/// when a recording's stop is told, which a notification tells instead.
 fn keeps(shown: Option<&Offer>, offer: Option<&Offer>) -> bool {
-    offer.is_none() && matches!(shown, Some(Offer::Event { .. }))
+    matches!(shown, Some(Offer::Event { .. }))
+        && matches!(offer, None | Some(Offer::Stopped { .. }))
 }
 
 /// The prompt's time is up: it goes, or, with the pointer over the pill or UI Automation's Expand, once they leave.
@@ -3482,6 +3542,26 @@ unsafe extern "system" fn window_proc(
                     redraw(hwnd);
                     return LRESULT(0);
                 }
+                // Note R25: a stop's Open note opens its note, and the stop's prompt goes.
+                let stopped = (command == Command::LastNote)
+                    .then(|| {
+                        state_of(hwnd)
+                            .and_then(|cell| cell.try_borrow_mut().ok())
+                            .and_then(|mut state| {
+                                let recording = state.model.is_some();
+                                take_stopped(recording, &mut state.prompt)
+                            })
+                    })
+                    .flatten();
+                if let Some(note) = stopped {
+                    // SAFETY: a timer of this live window, on its thread.
+                    unsafe {
+                        let _ = KillTimer(Some(hwnd), PROMPT);
+                    }
+                    crate::show_note(&app, &note);
+                    redraw(hwnd);
+                    return LRESULT(0);
+                }
                 let ready = (command == Command::LastNote)
                     .then(|| {
                         state_of(hwnd)
@@ -3866,7 +3946,7 @@ mod tests {
         wave_step,
     };
     use super::{HWND, HWND_TOPMOST, WPARAM, kept_on_top, may_raise, overlaps, relevant};
-    use super::{Offer, Pending, keeps, queue};
+    use super::{Offer, Pending, keeps, prompt_card, queue, take_stopped};
     use crate::strings::s;
     use delia_audio::TrackStatus;
     use delia_core::note::{CaptureWarning, SourceKind};
@@ -4179,6 +4259,8 @@ mod tests {
             recording: status.recording.clone(),
             elapsed_ms: status.elapsed_ms,
             paused: status.paused,
+            paused_once: false,
+            others_lines: 0,
             sources: status
                 .sources
                 .iter()
@@ -4532,6 +4614,8 @@ mod tests {
                 recording: Some("n".into()),
                 elapsed_ms: 1000,
                 paused: case.paused,
+                paused_once: false,
+                others_lines: 0,
                 sources: case
                     .sources
                     .iter()
@@ -4796,6 +4880,7 @@ mod tests {
             let name = match offer {
                 Some(Offer::Meeting(app)) => app.clone(),
                 Some(Offer::Event { id, .. }) => id.clone(),
+                Some(Offer::Stopped { note, .. }) => note.clone(),
                 None => "none".into(),
             };
             self.log.borrow_mut().push(format!("prompt {name}"));
@@ -5326,5 +5411,85 @@ mod tests {
         queue(&mut pending, Some(meeting.clone()));
         queue(&mut pending, None);
         assert_eq!(pending.prompt, Some(None));
+    }
+
+    // spec: note R25 calendar R12
+    #[test]
+    fn a_stop_shows_on_the_pill_but_never_over_a_heads_up_which_a_notification_tells_instead() {
+        let meeting = Offer::Meeting("Zoom".into());
+        let event = Offer::Event {
+            id: "e1".into(),
+            line: "Starting soon · Sync".into(),
+        };
+        let stop = Offer::Stopped {
+            note: "n1".into(),
+            line: "Stopped by itself: the call ended at 11:42.".into(),
+        };
+        assert!(keeps(Some(&event), Some(&stop)), "the heads-up stays");
+        assert!(
+            !keeps(Some(&meeting), Some(&stop)),
+            "a meeting's prompt gives way"
+        );
+        assert!(!keeps(None, Some(&stop)));
+
+        // While they wait for the main thread, in either order: the heads-up stays queued and the stop is given back,
+        // for a notification.
+        let mut pending = Pending::default();
+        queue(&mut pending, Some(event.clone()));
+        assert_eq!(queue(&mut pending, Some(stop.clone())), Some(stop.clone()));
+        assert_eq!(pending.prompt, Some(Some(event.clone())));
+        let mut pending = Pending::default();
+        assert_eq!(queue(&mut pending, Some(stop.clone())), None);
+        assert_eq!(
+            queue(&mut pending, Some(event.clone())),
+            Some(stop.clone()),
+            "the heads-up displaces the queued stop, which a notification tells"
+        );
+        assert_eq!(pending.prompt, Some(Some(event.clone())));
+        // Any other offer, or a meeting app's end, that displaces a queued stop gives it back too.
+        for other in [Some(meeting.clone()), None] {
+            let mut pending = Pending::default();
+            queue(&mut pending, Some(stop.clone()));
+            assert_eq!(queue(&mut pending, other.clone()), Some(stop.clone()));
+            assert_eq!(pending.prompt, Some(other));
+        }
+        let mut pending = Pending::default();
+        queue(&mut pending, Some(meeting));
+        assert_eq!(queue(&mut pending, Some(stop.clone())), None);
+        assert_eq!(pending.prompt, Some(Some(stop.clone())));
+        assert_eq!(
+            prompt_card(&stop).button,
+            Command::LastNote,
+            "its card opens the note"
+        );
+        assert_eq!(prompt_card(&event).button, Command::RecordMeeting);
+    }
+
+    // spec: note R25
+    #[test]
+    fn open_note_takes_the_stops_line_away_with_its_note_only_when_it_shows() {
+        let stop = || {
+            Some((
+                Offer::Stopped {
+                    note: "n1".into(),
+                    line: "Stopped by itself: the call ended at 11:42.".into(),
+                },
+                false,
+            ))
+        };
+        let mut prompt = stop();
+        assert_eq!(take_stopped(false, &mut prompt), Some("n1".into()));
+        assert_eq!(prompt, None, "the line goes");
+        let mut prompt = stop();
+        assert_eq!(
+            take_stopped(true, &mut prompt),
+            None,
+            "a recording's card is shown"
+        );
+        assert_eq!(prompt, stop());
+        let meeting = Some((Offer::Meeting("Zoom".into()), false));
+        let mut prompt = meeting.clone();
+        assert_eq!(take_stopped(false, &mut prompt), None);
+        assert_eq!(prompt, meeting, "another prompt stays");
     }
 }

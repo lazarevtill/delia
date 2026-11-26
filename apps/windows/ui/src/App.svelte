@@ -17,6 +17,7 @@
   import { WINDOW, windowCommand, windowKey } from "./lib/shortcuts.ts";
   import { followingShown, noteOf, pageOf, sidebar, withNote } from "./lib/view.ts";
   import type { Page } from "./lib/view.ts";
+  import { showOnOpen } from "./components/NoteDetail.svelte";
   import Home from "./pages/Home.svelte";
   import Notes from "./pages/Notes.svelte";
   import Settings from "./pages/Settings.svelte";
@@ -55,6 +56,8 @@
   let detail = $state<NoteFile | null>(null);
   // Recording R32: whether the shown note's audio is still in its folder, asked with the note.
   let audioKept = $state(false);
+  // Note R25: why the shown note's recording stopped by itself, asked with the note.
+  let stopped = $state<string | null>(null);
   let progress = $state<ProgressView | null>(null);
   // Note R24: the sidebar's line of what is transcribed, from the list and the last report; its text holds no time.
   const busy = $derived(activity(list.notes, progress, steps));
@@ -115,7 +118,7 @@
 
   // Commands answer in any order: two changes in a row ask twice, and only the newer answer is shown.
   const askList = latest<{ notes: NoteListItem[]; unreadable: number }>();
-  const askDetail = latest<[NoteFile | null, boolean]>();
+  const askDetail = latest<[NoteFile | null, boolean, string | null]>();
 
   async function reloadList() {
     const answer = await askList(() => invoke("notes_list"));
@@ -126,10 +129,14 @@
 
   async function openDetail(id: string) {
     const answer = await askDetail(() =>
-      Promise.all([invoke<NoteFile | null>("notes_get", { id }), invoke<boolean>("notes_audio_kept", { id })]),
+      Promise.all([
+        invoke<NoteFile | null>("notes_get", { id }),
+        invoke<boolean>("notes_audio_kept", { id }),
+        invoke<string | null>("notes_stopped", { id }),
+      ]),
     );
     if (answer !== undefined) {
-      [detail, audioKept] = answer;
+      [detail, audioKept, stopped] = answer;
     }
   }
 
@@ -148,14 +155,16 @@
 
   function selectNote(id: string) {
     selected = id;
+    showOnOpen(id, null);
     history.replaceState(null, "", withNote(new URL(location.href), id));
     void openDetail(id);
   }
 
-  // A note opened from elsewhere, as a click in the list and the sidebar: Open last note in the tray (recording R37)
-  // and Home's Recent notes (note R22).
-  function openNote(id: string) {
+  // A note opened from elsewhere, as a click in the list and the sidebar: Open last note in the tray (recording R37),
+  // Home's Recent notes (note R22) and a source of an answer on Home, at its moment when it has one (ask R8).
+  function openNote(id: string, ms: number | null = null) {
     selectNote(id);
+    showOnOpen(id, ms);
     location.hash = "#notes";
     // From Home scrolled down to Recent notes: Notes opens at its top, the note's heading in view.
     void tick().then(() => document.querySelector("main")?.scrollTo({ top: 0 }));
@@ -359,6 +368,7 @@
       {list}
       bind:detail
       {audioKept}
+      {stopped}
       {progress}
       {steps}
       {micDenied}

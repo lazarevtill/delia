@@ -1,23 +1,39 @@
 <script lang="ts">
-  // Ask anything (docs/specs/ask.md R3): a question across the saved calls, the calls it would send and the host named
-  // before the click, and the engine's answer with the calls it used and Copy; nothing is saved. With `only`, a question
-  // about that call alone (R6), whose answer's transcript times show their moment with `ontime` (summary R22).
+  // Ask anything (docs/specs/ask.md R3): a question across the saved calls, the calls it would send, those the question
+  // names first (R7), and the host named before the click, and the engine's answer, whose marks open their calls with
+  // `onopen` (R8), with Copy; nothing is saved. With `only`, a question about that call alone (R6), whose answer's
+  // transcript times show their moment with `ontime` (summary R22).
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import config from "../../../../../shared/config/ask.json" with { type: "json" };
   import { S } from "../lib/strings.ts";
   import { startText } from "../lib/notes.ts";
+  import { cites } from "../lib/sources.ts";
   import { type EnginesView, hostOf, latestRead } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
   import { myNotes } from "./MyNotes.svelte";
   import { peopleQueue } from "./People.svelte";
   import { editsSaved } from "../lib/edits.ts";
 
-  let { only, ontime, fill }: { only?: string; ontime?: (ms: number) => void; fill?: { text: string } | null } = $props();
+  let {
+    only,
+    ontime,
+    onopen,
+    fill,
+  }: {
+    only?: string;
+    ontime?: (ms: number) => void;
+    onopen?: (id: string, ms: number | null) => void;
+    fill?: { text: string } | null;
+  } = $props();
 
-  type AskPlan = { taken: number; left: number; calls: string[] };
-  type AskAnswer = { text: string; calls: { id: string; title: string; start: string }[] };
+  type CallRef = { id: string; title: string; start: string };
+  type AskPlan = { taken: number; left: number; calls: CallRef[] };
+  type AskAnswer = { text: string; calls: CallRef[] };
+
+  /** The calls by their titles and starts, as the page names them. */
+  const named = (calls: CallRef[]) => calls.map((c) => `${c.title} (${startText(c.start, new Date())})`).join(", ");
 
   let question = $state("");
   let host = $state<string | null>(null);
@@ -114,7 +130,7 @@
     answer = null;
     copied = false;
     // What the click names is what goes, whichever call or plan the page shows once the saves end.
-    const asked = { question, calls: plan.calls, only };
+    const asked = { question, calls: plan.calls.map((c) => c.id), only };
     try {
       // R6: the call goes as saved, so its My notes typed a moment ago, its people changes still saving and its own
       // changes (note R18 to R20) go first.
@@ -150,6 +166,25 @@
       sendError = String(e);
     }
   }
+
+  // R8: an answer across calls links each call it marks, by its number in the request, to that call.
+  const sources = $derived.by(() => {
+    if (only !== undefined || answer === null) {
+      return undefined;
+    }
+    const calls = answer.calls;
+    return {
+      count: calls.length,
+      name: (call: number, time: string | null) => {
+        const { title, start } = calls[call - 1];
+        const at = startText(start, new Date());
+        // The name starts with the number the button shows, so it can be called by what it says.
+        return time === null ? S.askSource(String(call), title, at) : S.askSourceTime(String(call), title, at, time);
+      },
+      open: (call: number, ms: number | null) => onopen?.(calls[call - 1].id, ms),
+    };
+  });
+  const cited = $derived(answer !== null && sources !== undefined && cites(answer.text, sources.count));
 
   onMount(() => {
     void refresh();
@@ -199,7 +234,9 @@
       {#if plan.taken === 0}
         <p class="detail">{only ? S.askCallNone() : S.askNone()}</p>
       {:else}
-        <p class="detail">{only ? S.askCallSends(host) : S.askSends(String(plan.taken), host)}</p>
+        <p class="detail">
+          {only ? S.askCallSends(host) : `${S.askSendsChosen(String(plan.taken), host)} ${named(plan.calls)}`}
+        </p>
         {#if plan.left > 0 && !only}
           <p class="detail">{S.askLeft(String(plan.left))}</p>
         {/if}
@@ -208,9 +245,9 @@
   {/if}
   {#if answer !== null}
     <div class="answer">
-      <Markdown text={answer.text} {ontime} under={only ? 3 : 2} />
-      {#if !only}
-        <p class="detail">{S.askFrom(answer.calls.map((c) => `${c.title} (${startText(c.start, new Date())})`).join(", "))}</p>
+      <Markdown text={answer.text} {ontime} {sources} under={only ? 3 : 2} />
+      {#if !only && !cited}
+        <p class="detail">{S.askFrom(named(answer.calls))}</p>
       {/if}
       <button type="button" onclick={copy}>{copied ? S.askCopied() : S.askCopy()}</button>
     </div>

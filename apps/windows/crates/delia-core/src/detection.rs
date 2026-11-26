@@ -19,6 +19,12 @@ pub struct MeetingApp {
 pub struct Rules {
     pub sustain_ms: u64,
     pub grace_ms: u64,
+    /// R5: how long after its app let go of the microphone a recording that stops with its call still keeps.
+    pub margin_ms: u64,
+    /// R5: the least of a recording a cut keeps; a cut that would keep less keeps it whole.
+    pub floor_ms: u64,
+    /// R5: how long an app's episode must overlap a recording detection did not start before the recording is its call's.
+    pub call_min_ms: u64,
     pub apps: Vec<MeetingApp>,
 }
 
@@ -46,17 +52,44 @@ pub enum Action {
     Prompt(String),
     /// R4: a recording for this app's episode, with no question.
     Start(String),
-    /// R5: the recording of this note, which this detector owns, ends with its app's episode.
-    Stop(String),
+    /// R5: the recording of this note ends with its app's episode, which let go of the microphone at `left`; `inferred`
+    /// when no one started it this way, so it stops only while the user never paused it.
+    Stop {
+        note: String,
+        left: u64,
+        inferred: bool,
+    },
 }
 
-/// An app's episode (R2): when it started, when the app let go of the microphone if it does not hold it now, and
-/// whether it was offered (R3).
+/// The recording running, as the recorder last reported it.
 #[derive(Clone, Copy, Debug)]
+pub struct Running<'a> {
+    pub note: &'a str,
+    pub paused: bool,
+    /// The user paused it at some moment, and so may have resumed it (recording R36).
+    pub paused_once: bool,
+    /// How many live lines the computer's sound gave it so far (recording R34).
+    pub others_lines: u64,
+}
+
+/// An app's episode (R2): when it started, when the app let go of the microphone if it does not hold it now, whether
+/// it was offered (R3), and the recording it overlapped (R5).
+#[derive(Clone, Debug)]
 struct Episode {
     since: u64,
     left: Option<u64>,
     offered: bool,
+    call: Option<Call>,
+}
+
+/// R5: the recording an episode overlapped: its note, the first moment a step saw both, and the computer's sound's
+/// live lines of the recording then and when the app last held the microphone.
+#[derive(Clone, Debug)]
+struct Call {
+    note: String,
+    from: u64,
+    lines_from: u64,
+    lines_held: u64,
 }
 
 /// The recording detection started: its app, its note, and whether a step saw it run, as the recorder may report
@@ -68,36 +101,43 @@ struct Owner {
     seen: bool,
 }
 
-/// The episodes open now, and the recording detection started.
+/// The episodes open now, the recording detection started, and a stop under way.
 #[derive(Default)]
 pub struct Detector {
     episodes: BTreeMap<String, Episode>,
     owner: Option<Owner>,
+    stopping: Option<Stopping>,
+}
+
+/// R3, R5: a stop asked for and not yet reported done: its recording's note, and whether it was inferred, as a Pause
+/// refuses an inferred stop once made and an owned one only while it lasts.
+#[derive(Clone, Debug)]
+struct Stopping {
+    note: String,
+    inferred: bool,
 }
 
 impl Detector {
-    /// The detector at `now` in ms: the apps holding the microphone, the recording running (its note and whether it is
-    /// paused), and whether `recordMeetings` is on.
+    /// The detector at `now` in ms: the apps holding the microphone, the recording running, and whether
+    /// `recordMeetings` is on.
     pub fn step(
         &mut self,
         rules: &Rules,
         now: u64,
         holding: &[&str],
-        recording: Option<(&str, bool)>,
+        recording: Option<Running<'_>>,
         automatic: bool,
     ) -> Option<Action> {
         // R2: let go for `grace_ms`, the episode is over, also when the moment passed unseen and the app holds the
         // microphone again now, which is then a new episode.
-        let mut ended = Vec::new();
-        self.episodes.retain(|app, episode| {
-            let over = episode
-                .left
-                .is_some_and(|left| now >= left + rules.grace_ms);
-            if over {
-                ended.push(app.clone());
-            }
-            !over
-        });
+        let (ended, open): (BTreeMap<String, Episode>, _) = std::mem::take(&mut self.episodes)
+            .into_iter()
+            .partition(|(_, episode)| {
+                episode
+                    .left
+                    .is_some_and(|left| now >= left + rules.grace_ms)
+            });
+        self.episodes = open;
         for &app in holding {
             self.episodes
                 .entry(app.to_string())
@@ -105,40 +145,62 @@ impl Detector {
                     since: now,
                     left: None,
                     offered: false,
+                    call: None,
                 })
                 .left = None;
+        }
+        // R5: what each episode saw of the recording running, the live lines until its app lets go included.
+        if let Some(running) = recording {
+            for episode in self.episodes.values_mut() {
+                let call = match &mut episode.call {
+                    Some(call) if call.note == running.note => call,
+                    other => other.insert(Call {
+                        note: running.note.to_string(),
+                        from: now,
+                        lines_from: running.others_lines,
+                        lines_held: running.others_lines,
+                    }),
+                };
+                if episode.left.is_none() {
+                    call.lines_held = running.others_lines;
+                }
+            }
         }
         for (app, episode) in &mut self.episodes {
             if episode.left.is_none() && !holding.contains(&app.as_str()) {
                 episode.left = Some(now);
             }
         }
-        // R3: an episode that sees a recording counts as offered, also one that starts in the step that stops it.
-        if recording.is_some() {
+        // R3, R5: a stop under way lasts until the recorder reports its recording ended; one a Pause overtook is over.
+        if let Some(stopping) = &self.stopping {
+            let under_way = recording.is_some_and(|running| {
+                running.note == stopping.note
+                    && !running.paused
+                    && !(stopping.inferred && running.paused_once)
+            });
+            if !under_way {
+                self.stopping = None;
+            }
+        }
+        if self.stopping.is_some() {
+            return None;
+        }
+        let stop = self.stop(rules, now, holding, recording, &ended);
+        if let Some(Action::Stop { note, inferred, .. }) = &stop {
+            self.stopping = Some(Stopping {
+                note: note.clone(),
+                inferred: *inferred,
+            });
+        }
+        // R3: an episode that sees a recording counts as offered, but for one that starts while a stop at a call's end
+        // is under way, as the next call's after the last one ended.
+        if recording.is_some() && stop.is_none() {
             for episode in self.episodes.values_mut() {
                 episode.offered = true;
             }
         }
-        // R5: the owned recording stops with its app's episode, unless paused; one that ended, or another running, is
-        // no one's.
-        if let Some(owner) = &mut self.owner {
-            match recording {
-                Some((running, paused)) if running == owner.note => {
-                    owner.seen = true;
-                    if ended.contains(&owner.app) {
-                        let note = owner.note.clone();
-                        self.owner = None;
-                        if !paused {
-                            return Some(Action::Stop(note));
-                        }
-                    }
-                }
-                None if !owner.seen => {}
-                _ => self.owner = None,
-            }
-        }
-        if recording.is_some() {
-            return None;
+        if stop.is_some() || recording.is_some() {
+            return stop;
         }
         let due = |episode: &Episode| {
             episode.left.is_none() && !episode.offered && now >= episode.since + rules.sustain_ms
@@ -160,6 +222,66 @@ impl Detector {
         })
     }
 
+    /// R5: the stop of the recording running, at the end of its app's episode, only while no other listed app holds
+    /// the microphone, as a call may go on in it. The owned recording stops unless paused; it is no one's once it ended,
+    /// another runs, or its app's episode ended while another app held the microphone. A recording no one owns, which
+    /// the user never paused, is the call's of the first app in the file's order whose episode overlapped it for
+    /// `call_min_ms` while the computer's sound gave it a live line: its stop is inferred.
+    fn stop(
+        &mut self,
+        rules: &Rules,
+        now: u64,
+        holding: &[&str],
+        recording: Option<Running<'_>>,
+        ended: &BTreeMap<String, Episode>,
+    ) -> Option<Action> {
+        let free = |app: &str| holding.iter().all(|&held| held == app);
+        if let Some(owner) = &mut self.owner {
+            match recording {
+                Some(running) if running.note == owner.note => {
+                    owner.seen = true;
+                    if let Some(left) = ended.get(&owner.app).and_then(|episode| episode.left) {
+                        let owner = self.owner.take()?;
+                        if !running.paused && free(&owner.app) {
+                            return Some(Action::Stop {
+                                note: owner.note,
+                                left,
+                                inferred: false,
+                            });
+                        }
+                    }
+                }
+                None if !owner.seen => {}
+                _ => self.owner = None,
+            }
+        }
+        let running = recording?;
+        if self.owner.is_some() || running.paused || running.paused_once {
+            return None;
+        }
+        let corroborated = |episode: &Episode| {
+            episode.call.as_ref().is_some_and(|call| {
+                call.note == running.note
+                    && episode.left.unwrap_or(now).saturating_sub(call.from) >= rules.call_min_ms
+                    && call.lines_held > call.lines_from
+            })
+        };
+        // The call's app and its let-go when its episode ended now, `None` while it is open.
+        let (app, left) = rules.apps.iter().find_map(|app| {
+            match (ended.get(&app.name), self.episodes.get(&app.name)) {
+                (Some(episode), _) if corroborated(episode) => Some((&app.name, episode.left)),
+                (_, Some(episode)) if corroborated(episode) => Some((&app.name, None)),
+                _ => None,
+            }
+        })?;
+        let left = left?;
+        free(app).then(|| Action::Stop {
+            note: running.note.to_string(),
+            left,
+            inferred: true,
+        })
+    }
+
     /// R5: the recording of `note` belongs to `app`, as the prompt's Record or the automatic start gave it.
     pub fn own(&mut self, app: &str, note: &str) {
         self.owner = Some(Owner {
@@ -169,16 +291,38 @@ impl Detector {
         });
     }
 
+    /// R5: the stop of `note` was refused, as by a Pause that came first: it is no longer under way, also when a Resume
+    /// came before the next step could see the Pause.
+    pub fn refused(&mut self, note: &str) {
+        if self
+            .stopping
+            .as_ref()
+            .is_some_and(|stopping| stopping.note == note)
+        {
+            self.stopping = None;
+        }
+    }
+
     /// R7: the next moment at which a step may act with nothing else changed: an episode's offer, or its end. `None`
-    /// while no episode waits for either.
+    /// while no episode waits for either. While a stop is under way an offer waits for the recorder's report instead.
     pub fn next(&self, rules: &Rules) -> Option<u64> {
         self.episodes
             .values()
             .filter_map(|episode| match episode.left {
                 Some(left) => Some(left + rules.grace_ms),
-                None if !episode.offered => Some(episode.since + rules.sustain_ms),
+                None if !episode.offered && self.stopping.is_none() => {
+                    Some(episode.since + rules.sustain_ms)
+                }
                 None => None,
             })
             .min()
     }
+}
+
+/// R5: where a stop at a call's end cuts its recording, in ms from the recording's origin: `left` the app's let-go,
+/// negative when it was before the recording began, and `now` the stop. `None` keeps the recording whole: a let-go
+/// before it, a cut that would keep less than `floor_ms` of it, or one not before the stop.
+pub fn cut_at(left: i64, now: u64, rules: &Rules) -> Option<u64> {
+    let at = u64::try_from(left).ok()? + rules.margin_ms;
+    (at >= rules.floor_ms && at < now).then_some(at)
 }
