@@ -53,4 +53,16 @@ jobs:
           curl -fsSL -o "$name" "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_ONNX_VERSION}/$name"
           echo "${SHERPA_ONNX_ARCHIVE_SHA256}  $name" | sha256sum -c -
           echo "SHERPA_ONNX_ARCHIVE_DIR=$RUNNER_TEMP/sherpa" >> "$GITHUB_ENV"
+      # The zip llama.cpp's server ships from and Microsoft's redistributable its VC++ runtime comes out of; the
+      # shell's build script checks each again, and each file it takes.
+      - name: Fetch the llama.cpp archive and the VC++ redistributable and check their sha256
+        run: |
+          set -euo pipefail
+          for part in archive:LLAMA_SERVER_ARCHIVE_DIR vcRuntime.redist:VC_REDIST_DIR; do
+            read -r name url sha256 < <(node -p "const a = require('../../shared/config/llama-server.json').${part%%:*}; [a.name, a.url, a.sha256].join(' ')")
+            mkdir -p "$RUNNER_TEMP/${part##*:}"
+            curl -fsSL -o "$RUNNER_TEMP/${part##*:}/$name" "$url"
+            echo "$sha256  $RUNNER_TEMP/${part##*:}/$name" | sha256sum -c -
+            echo "${part##*:}=$RUNNER_TEMP/${part##*:}" >> "$GITHUB_ENV"
+          done
       - run: node scripts/check-all.mjs
