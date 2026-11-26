@@ -1,23 +1,34 @@
 <script lang="ts">
   // An engine's answer from the safe Markdown subset (docs/specs/summary.md R16): blocks and runs shown as elements,
   // never as HTML, so a tag, link or image in the text stays text. With `ontick`, its task boxes can be ticked (R18);
-  // with `ontime`, its transcript times are buttons that show that moment (R22). Its headings go under the page's
-  // heading of level `under`.
+  // with `ontime`, its transcript times are buttons that show that moment (R22); with `sources`, an answer across calls,
+  // each mark of a call is a button that opens it (docs/specs/ask.md R8). Its headings go under the page's heading of
+  // level `under`.
   import { type Block, type Item, type Run, blocks, headingLevel } from "../lib/markdown.ts";
   import { splitTimes } from "../lib/times.ts";
+  import { splitSources } from "../lib/sources.ts";
   import { S } from "../lib/strings.ts";
 
   let {
     text,
     ontick,
     ontime,
+    sources,
     under = 3,
   }: {
     text: string;
     ontick?: (index: number, checked: boolean) => void;
     ontime?: (ms: number) => void;
+    sources?: Sources;
     under?: number;
   } = $props();
+
+  /** Ask R8: the calls an answer was asked with, `count` of them, each named and opened by its number from 1. */
+  type Sources = {
+    count: number;
+    name: (call: number, time: string | null) => string;
+    open: (call: number, ms: number | null) => void;
+  };
 
   // Each task numbered in the order of the text, as the shell counts them when one is ticked (R18).
   type Numbered = Item & { index: number | null };
@@ -39,8 +50,18 @@
   }
 </script>
 
+{#snippet cited(text: string, sources: Sources)}
+  {#each splitSources(text, sources.count) as part, k (k)}{#if "call" in part}<button
+        type="button"
+        class="source"
+        onclick={() => sources.open(part.call, part.ms)}
+        aria-label={sources.name(part.call, part.time)}
+        title={sources.name(part.call, part.time)}>{part.call}</button
+      >{:else}{part.text}{/if}{/each}
+{/snippet}
+
 {#snippet timed(text: string)}
-  {#if ontime}{#each splitTimes(text) as part, k (k)}{#if "time" in part}<button
+  {#if sources}{@render cited(text, sources)}{:else if ontime}{#each splitTimes(text) as part, k (k)}{#if "time" in part}<button
           type="button"
           class="time link"
           onclick={() => ontime(part.ms)}

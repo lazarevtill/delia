@@ -2,15 +2,17 @@
 //! Meeting detection (R1 to R7): while `detectMeetings` is on, a thread of its own waits on the capture sessions'
 //! watch, the recorder's changes and the detector's next moment, and nothing else. It offers a meeting in the pill,
 //! starts a recording with no question for a native app when `recordMeetings` is on, and stops the recordings it
-//! started when their app's episode ends.
+//! started, or that a call corroborates, when their app's episode ends, cut back to when the app let go of the
+//! microphone.
 
 use crate::notes::{self, NotesState};
 use crate::strings::s;
 use delia_audio::{SessionWatch, Waker};
-use delia_core::detection::{Action, Detector, MeetingApp, Rules, holding};
+use delia_core::detection::{Action, Detector, MeetingApp, Rules, Running, holding};
 use delia_core::log::log;
 use delia_notes::{ActionError, RecorderStatus};
 use delia_store::settings::save_settings;
+use delia_store::stop_file::StopReason;
 use serde::Deserialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -24,6 +26,9 @@ use tauri::{AppHandle, Manager};
 struct Config {
     sustain_seconds: u64,
     grace_seconds: u64,
+    stop_margin_seconds: u64,
+    min_kept_seconds: u64,
+    call_min_seconds: u64,
     prompt_seconds: u32,
     apps: Vec<App>,
 }
@@ -54,6 +59,9 @@ fn rules() -> Rules {
     Rules {
         sustain_ms: config.sustain_seconds * 1000,
         grace_ms: config.grace_seconds * 1000,
+        margin_ms: config.stop_margin_seconds * 1000,
+        floor_ms: config.min_kept_seconds * 1000,
+        call_min_ms: config.call_min_seconds * 1000,
         apps: config
             .apps
             .iter()
@@ -84,6 +92,8 @@ enum Wake {
     Changed,
     /// R5: the recording of this note belongs to this app.
     Owns { app: String, note: String },
+    /// R5: the stop of this note's recording was refused, as by a Pause that came first.
+    Refused(String),
     /// Detection was turned off.
     Quit,
 }
@@ -107,8 +117,16 @@ fn current(generation: u64) -> Option<std::sync::MutexGuard<'static, ()>> {
     (GENERATION.load(Ordering::SeqCst) == generation).then_some(effects)
 }
 
-/// The recorder's newest recording and whether it is paused, as its reports say.
-static RECORDING: Mutex<Option<(String, bool)>> = Mutex::new(None);
+/// The recorder's newest report: its recording, whether it is paused or was ever paused, and its live lines of the
+/// computer's sound (R5).
+static RECORDING: Mutex<RecorderStatus> = Mutex::new(RecorderStatus {
+    recording: None,
+    elapsed_ms: 0,
+    paused: false,
+    paused_once: false,
+    others_lines: 0,
+    sources: Vec::new(),
+});
 
 fn wake(wake: Wake) {
     if let Some(runner) = RUNNER.lock().unwrap().as_ref() {
@@ -154,16 +172,14 @@ pub(crate) fn follow(app: &AppHandle) {
     }
 }
 
-/// A recorder report: a recording that started, paused, resumed or ended wakes the runner.
+/// A recorder report: a recording that started, paused, resumed or ended wakes the runner; its other news waits for
+/// the runner's next step.
 pub(crate) fn recorder(status: &RecorderStatus) {
-    let now = status
-        .recording
-        .as_ref()
-        .map(|note| (note.clone(), status.paused));
     let mut recording = RECORDING.lock().unwrap();
-    if *recording != now {
-        *recording = now;
-        drop(recording);
+    let changed = (&recording.recording, recording.paused) != (&status.recording, status.paused);
+    *recording = status.clone();
+    drop(recording);
+    if changed {
         wake(Wake::Changed);
     }
 }
@@ -253,9 +269,12 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             &rules,
             now,
             &apps,
-            recording
-                .as_ref()
-                .map(|(note, paused)| (note.as_str(), *paused)),
+            recording.recording.as_deref().map(|note| Running {
+                note,
+                paused: recording.paused,
+                paused_once: recording.paused_once,
+                others_lines: recording.others_lines,
+            }),
             automatic,
         );
         match action {
@@ -267,7 +286,14 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 crate::island::prompt(app, Some(crate::island::Offer::Meeting(meeting)));
             }
             Some(Action::Start(meeting)) => record_automatically(app, meeting, generation),
-            Some(Action::Stop(note)) => stop(app, note, generation),
+            Some(Action::Stop {
+                note,
+                left,
+                inferred,
+            }) => {
+                let left = on_clock(started, left);
+                stop(app, note, left, inferred, rules.clone(), generation);
+            }
             None => {}
         }
         let first = match detector.next(&rules) {
@@ -278,14 +304,28 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
         for wake in
             std::iter::once(first).chain(std::iter::from_fn(|| receiver.try_recv().ok().map(Ok)))
         {
+            read |= rereads(&wake);
             match wake {
-                Ok(Wake::Sessions) => read = true,
                 Ok(Wake::Owns { app, note }) => detector.own(&app, &note),
-                Ok(Wake::Changed) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(Wake::Refused(note)) => detector.refused(&note),
+                Ok(Wake::Sessions | Wake::Changed) | Err(RecvTimeoutError::Timeout) => {}
                 Ok(Wake::Quit) | Err(RecvTimeoutError::Disconnected) => return,
             }
         }
     }
+}
+
+/// Whether a wake reads the capture sessions again: the watch's notification, and the detector's next moment, so an
+/// episode's end, and the stop it brings, is decided on a fresh read, never on one a missed notification left stale
+/// (R5, R7).
+fn rereads(wake: &Result<Wake, RecvTimeoutError>) -> bool {
+    matches!(wake, Ok(Wake::Sessions) | Err(RecvTimeoutError::Timeout))
+}
+
+/// A moment of the detector, `ms` since the runner's `started`, on the recorder's clock: both are
+/// QueryPerformanceCounter (recording R13).
+fn on_clock(started: Instant, ms: u64) -> Instant {
+    started + Duration::from_millis(ms)
 }
 
 /// The watch Windows refused to runner `generation`: logged, and detection rests until the next launch or the next
@@ -300,19 +340,45 @@ fn refused(error: &windows::core::Error, generation: u64) {
     }
 }
 
-/// R5: the owned recording ends with its meeting, as Stop does, only while it is that note's and not paused, and
-/// only while runner `generation` is the running one, checked as it stops (R6).
-fn stop(app: &AppHandle, note: String, generation: u64) {
-    let notes = Arc::clone(&app.state::<NotesState>().notes);
+/// R5: the recording ends with its meeting, as Stop does, cut back where `rules` say from its app's let-go `left`, only
+/// while it is that note's and not paused, or for an `inferred` stop never paused, and only while runner `generation`
+/// is the running one, checked as it stops (R6).
+fn stop(
+    app: &AppHandle,
+    note: String,
+    left: Instant,
+    inferred: bool,
+    rules: Rules,
+    generation: u64,
+) {
+    let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let Some(_fence) = current(generation) else {
             return;
         };
-        match notes.stop_running(&note) {
-            Ok(_) | Err(ActionError::NotRecording) => {}
+        let notes = &handle.state::<NotesState>().notes;
+        match notes.stop_running_at(&note, left, inferred, &rules) {
+            Ok(true) => stopped(&handle, &note),
+            // A Pause came first; the runner learns it, as a Resume may come before its next step sees the Pause.
+            Ok(false) => wake(Wake::Refused(note)),
+            Err(ActionError::NotRecording) => {}
             Err(e) => crate::error_dialog(&notes::action_error(e)),
         }
     });
+}
+
+/// Note R25: a recording that stopped by itself says so, on the pill or in a notification, from its note's end, also
+/// when why could not be saved beside it.
+fn stopped(app: &AppHandle, note: &str) {
+    let end = app
+        .state::<NotesState>()
+        .notes
+        .get(note)
+        .and_then(|n| n.end_ms);
+    if let Some(end) = end {
+        let line = notes::stop_line(StopReason::CallEnded, end);
+        crate::island::stopped(app, note.to_string(), line);
+    }
 }
 
 /// The Settings switches (R6).
@@ -370,9 +436,45 @@ fn save(
 
 #[cfg(test)]
 mod tests {
-    use super::{GENERATION, RUNNER, config, current, prompt_ms, refused, rules};
+    use super::{
+        GENERATION, RUNNER, Wake, config, current, on_clock, prompt_ms, refused, rereads, rules,
+    };
     use std::sync::atomic::Ordering;
-    use std::sync::mpsc::channel;
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    use std::time::{Duration, Instant};
+
+    // spec: detection R5 R7
+    #[test]
+    fn the_detectors_next_moment_reads_the_sessions_again_before_it_decides() {
+        assert!(
+            rereads(&Err(RecvTimeoutError::Timeout)),
+            "an end's grace is up"
+        );
+        assert!(rereads(&Ok(Wake::Sessions)));
+        assert!(
+            !rereads(&Ok(Wake::Changed)),
+            "the recorder's news changes no session"
+        );
+        assert!(!rereads(&Ok(Wake::Owns {
+            app: "Teams".into(),
+            note: "n1".into()
+        })));
+        assert!(
+            !rereads(&Ok(Wake::Refused("n1".into()))),
+            "a refused stop changes no session"
+        );
+        assert!(!rereads(&Err(RecvTimeoutError::Disconnected)));
+    }
+
+    // spec: detection R5
+    #[test]
+    fn a_let_go_on_the_detectors_clock_is_the_same_moment_on_the_recorders() {
+        let started = Instant::now();
+        let now = started.elapsed().as_millis() as u64;
+        assert_eq!(on_clock(started, 6000) - started, Duration::from_secs(6));
+        assert!(on_clock(started, now) <= Instant::now());
+        assert_eq!(on_clock(started, 0), started);
+    }
 
     // spec: detection R6
     #[test]
@@ -401,6 +503,10 @@ mod tests {
     fn the_shared_config_names_native_apps_and_browsers_with_their_executables() {
         let config = config();
         assert!(config.sustain_seconds > 0 && config.sustain_seconds < config.grace_seconds);
+        // R5: the cut lies before the stop, which comes `graceSeconds` after the let-go, and keeps a floor.
+        assert!(config.stop_margin_seconds < config.grace_seconds);
+        assert!(config.min_kept_seconds > config.stop_margin_seconds);
+        assert!(config.call_min_seconds > config.sustain_seconds);
         assert!(prompt_ms() > 0);
         let rules = rules();
         // An app only the Mac has, as FaceTime and Safari, lists no executable.

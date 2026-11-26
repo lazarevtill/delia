@@ -108,6 +108,7 @@ pub fn run() {
             retention::retention_get,
             retention::retention_set,
             notes::notes_audio_kept,
+            notes::notes_stopped,
             summary::summary_key_set,
             summary::summary_key_clear,
             summary::summary_engines,
