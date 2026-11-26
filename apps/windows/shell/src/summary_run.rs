@@ -35,6 +35,8 @@ struct Config {
 struct PromptJson {
     system: String,
     part_system: String,
+    /// R2: the line after the instructions.
+    closing: Option<String>,
     labels: LabelsJson,
     templates: Vec<Instructions>,
     follow_ups: Vec<Instructions>,
@@ -76,6 +78,7 @@ fn prompt() -> Prompt<'static> {
     Prompt {
         system: &p.system,
         part_system: &p.part_system,
+        closing: p.closing.as_deref(),
         labels: Labels {
             title: &p.labels.title,
             attendees: &p.labels.attendees,
