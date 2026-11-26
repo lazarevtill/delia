@@ -113,11 +113,12 @@
 {/if}
 
 <style>
-  /* R26: a match is tinted peach, the current one coral, as the selection is; the text keeps its colour. */
+  /* R26: a match is peach, the current one coral, both opaque under dark text, so they hold 4.5:1 in both themes and on
+     a highlighted line. */
   mark {
     border-radius: 2px;
-    background: color-mix(in srgb, var(--delia-peach) 45%, transparent);
-    color: inherit;
+    background: var(--delia-peach);
+    color: var(--text-on-accent);
   }
   mark.current {
     background: var(--delia-coral);

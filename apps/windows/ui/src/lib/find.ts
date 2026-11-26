@@ -16,17 +16,26 @@ export interface Range {
   current: boolean;
 }
 
+/** Each character as `fold` reads it, kept once worked out: a transcript has few distinct characters. */
+const folds = new Map<string, string>();
+
 /**
  * R26: text as find compares it, each character lowered and stripped of its combining marks after its canonical
- * decomposition, so É finds e, ñ finds n and ё finds е, as search R1 reads it; `from` holds, for each code unit of
- * `folded`, the offset in `text` of the character it came from, and then `text`'s length.
+ * decomposition, so É finds e, ñ finds n and ё finds е, as search R1 reads it, but й stays й, as R1 keeps it apart
+ * from и; `from` holds, for each code unit of `folded`, the offset in `text` of the character it came from, and then
+ * `text`'s length.
  */
 function fold(text: string): { folded: string; from: number[] } {
   let folded = "";
   const from: number[] = [];
   let at = 0;
   for (const char of text) {
-    const part = char.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+    let part = folds.get(char);
+    if (part === undefined) {
+      const lower = char.toLowerCase();
+      part = lower === "й" ? lower : lower.normalize("NFD").replace(/\p{M}/gu, "");
+      folds.set(char, part);
+    }
     folded += part;
     for (let i = 0; i < part.length; i++) {
       from.push(at);

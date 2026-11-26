@@ -92,6 +92,9 @@
   let list = $state<HTMLElement | null>(null);
   // Where the focus was before the bar opened, for Esc to put it back.
   let before: Element | null = null;
+  // What the counter's live region says: the counter as the user's own open, typing, Next or Previous leave it, so a
+  // live line that changes only the total is not read out.
+  let said = $state("");
   /** R26: the matches in the words as the lines show them, found again as lines arrive or change. */
   const found = $derived(
     finding
@@ -121,6 +124,7 @@
     await tick();
     field?.focus();
     field?.select();
+    said = counter;
     show();
   }
 
@@ -144,18 +148,20 @@
     query = event.currentTarget.value;
     // A changed text goes to its first match, which then stays current as lines arrive.
     current = found[0] ?? null;
+    said = counter;
     show();
   }
 
   function go(by: 1 | -1) {
     if (found.length > 0) {
       current = found[step(at, found.length, by)];
+      said = counter;
       show();
     }
   }
 
   /** R26: Esc closes the bar and takes its marks off; the focus goes back where it was when that still shows, else to
-   * Transcript's tab, and the page stays where the find left it. */
+   * Transcript's tab, and the page stays where the find left it. The current match is kept for the bar opened again. */
   function close() {
     const tab = document.getElementById(bar?.closest('[role="tabpanel"]')?.getAttribute("aria-labelledby") ?? "");
     const back =
@@ -163,7 +169,7 @@
         ? before
         : tab;
     finding = false;
-    current = null;
+    said = "";
     back?.focus({ preventScroll: true });
   }
 
@@ -202,12 +208,16 @@
   }
 </script>
 
+<!-- Note R26: the counter's live region, in the page before the bar opens, so what it says first is read out. -->
+<span class="said" role="status">{said}</span>
 {#if finding}
   <!-- Note R26: at the top of the transcript, kept in view while the page scrolls. -->
-  <div class="find" role="search" bind:this={bar}>
+  <div class="find" role="search" aria-label={S.noteFind()} bind:this={bar}>
     <input
       bind:this={field}
       type="text"
+      autocomplete="off"
+      spellcheck="false"
       value={query}
       oninput={typed}
       onkeydown={keys}
@@ -215,7 +225,7 @@
       placeholder={S.noteFind()}
       aria-keyshortcuts={WINDOW.find.aria}
     />
-    <span class="count" role="status">{counter}</span>
+    <span class="count" aria-hidden="true">{counter}</span>
     <button
       type="button"
       class="icon"
@@ -367,6 +377,14 @@
   .find input {
     flex: 1;
     min-width: 0;
+  }
+  .said {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .find .count {
     padding: 0 4px;
