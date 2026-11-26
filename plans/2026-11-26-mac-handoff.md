@@ -44,7 +44,6 @@ Rules that are on `main` for Windows and not yet the Mac's, most useful first. S
 
 | # | Feature | Spec rules | Windows code to read | Mac size | Notes |
 |---|---|---|---|---|---|
-| 1 | Speaker name suggestions | [Summary](../docs/specs/summary.md) R23, with [Note file](../docs/specs/note.md) R19 | `apps/windows/ui/src/lib/speakers.ts`; `Kind::instructions` in `apps/windows/shell/src/summary_run.rs`; the tests of `shared/fixtures/summary/speakers.json` | M | A follow-up with `prompt.speakers` of `shared/config/summary.json`, saved as the answer `speakers` of `summary.json`; each suggestion shows once as `<name>?` beside the speaker and only a click applies it. Port the parsing to DeliaCore and replay `speakers.json`; add `mac` to `summary.speakers*`, `note.speaker.suggestion` and `note.speaker.suggest`. |
 | 2 | Transcription progress as a bar, in the list and for the whole app | [Note file](../docs/specs/note.md) R24 | `runningProgress`, `transcribeBar`, `rowMeta` and `activity` in `apps/windows/ui/src/lib/notes.ts`; `apps/windows/ui/src/components/NoteDetail.svelte` | S | The Mac's note page already says the stage in words (`notes.stage.*`). Missing: the bar under those words (a time of the source's length; a still, full, muted bar for stages that count nothing), the stage on a list row and on Home's Recent notes, and one line for the app, in the Mac's sidebar, naming the note being transcribed and how many wait (`notes.stage.*-short`, `notes.activity.*`, now Windows-only). No new timer, listener or poll: it reads the state the window already has. |
 | 3 | Ready notification | [Recording](../docs/specs/recording.md) R44 | `apps/windows/shell/src/toast.rs` | S | The Mac's island shows notes ready; nothing tells the user when the island cannot. UNUserNotificationCenter, asked for at first use, the note's title only, a click opens the note, a Settings switch (`settings.ready-notification`). None for a note ready at launch or during a recording. Section 4's stop by itself uses the same channel. |
 | 7 | Fixture areas still pending for the Mac | [Shortcuts](../docs/specs/shortcuts.md); [Mascot motion](../docs/brand/motion.md) | `apps/windows/crates/delia-core/src/shortcut.rs` | S each | `shortcuts` and `mascot` in `shared/fixtures/pending.json`. Replay each where the Mac's rule is the same rule and take it off; where it is not, the spec says what the Mac does and the area stays listed. |
@@ -115,7 +114,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 | #159, #160 | Note R21 to R23: the start in the UI language, Home's Recent notes, the note page's tabs; search R3's Filters panel | R21 is done on the Mac (#177). The rest is Windows layout. |
 | #158 | Recording R40: the pill above every window | Nothing. |
 | #154, #155 | Summary R6: a key never kept or shown | Nothing: the Mac already does both. |
-| #153 | Summary R23 and `shared/fixtures/summary/speakers.json` | Section 3, row 1. |
+| #153 | Summary R23 and `shared/fixtures/summary/speakers.json` | Done on the Mac (#178). |
 | #150, #151 | Recording R44, the ready notification; the edited mark in the Windows note file | R44 is section 3, row 3. The Mac has its own edited mark. |
 
 **Open from Windows:**
@@ -129,6 +128,7 @@ The Mac session fills this in: each merged pull request that touched a shared fi
 
 | Pull request | What it changed in shared files | What Windows does |
 |---|---|---|
+| #178 | Summary R23 for both apps: the Mac replays `speakers.json`; `mac` added to `summary.speakers*`, `note.speaker.suggestion`, `note.speaker.suggest` | Nothing. |
 | #177 | Note R21 for both apps: the Mac shows a note's start in Delia's language; `app.language` gains `mac` | Nothing. |
 | #176 | Note R23: the Mac shows a warning both sources had as one line; five Mac-only `notes.warning.both.*-mac` keys added | Nothing. |
 | #172 | Collections R6: both apps ask before deleting a collection, with the Mac's line; the Mac-only `settings.collections-delete-ask-mac` added | Nothing. |
