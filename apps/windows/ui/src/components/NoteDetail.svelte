@@ -16,11 +16,11 @@
     minutes,
     noteWarnings,
     pauseAction,
-    progressLabel,
-    progressbar,
+    runningProgress,
     startText,
     startsInMyNotes,
     statusLabel,
+    transcribeBar,
     warningsLabel,
   } from "../lib/notes.ts";
   import type { NoteTab } from "../lib/notes.ts";
@@ -67,7 +67,7 @@
     status: StatusView;
     progress: ProgressView | null;
     audioKept: boolean;
-    /** Note R24: why the note's recording stopped by itself, as one line, or null. */
+    /** Note R25: why the note's recording stopped by itself, as one line, or null. */
     stopped: string | null;
     waiting: { step: string; label: string; action: Action | null } | null;
     listed: readonly { id: string }[];
@@ -300,11 +300,7 @@
   /** R36: the note being recorded can be paused and resumed from its own detail too. */
   const detailPause = $derived(detail !== null && detail.id === status.recording ? pauseAction(status) : null);
 
-  const detailProgress = $derived(
-    detail !== null && progress !== null && progress.id === detail.id && detail.status === "processing"
-      ? progress
-      : null,
-  );
+  const detailProgress = $derived(runningProgress(detail, progress));
 
   // R34: the page scrolls in the window's `main`. The live transcript follows its bottom only when it was there before
   // the update, so reading older lines keeps its place; Jump to live brings it back.
@@ -387,7 +383,7 @@
     {#each noteWarnings(detail) as { code, kinds } (code)}
       <p class="warning">{warningsLabel(code, kinds)}</p>
     {/each}
-    <!-- Note R24: one quiet line when the recording stopped by itself at its call's end. -->
+    <!-- Note R25: one quiet line when the recording stopped by itself at its call's end. -->
     {#if stopped !== null}
       <p class="meta">{stopped}</p>
     {/if}
@@ -410,9 +406,19 @@
         </button>
       {/if}
     {:else if detailProgress !== null}
-      {@const { stage, doneMs, totalMs } = detailProgress}
-      {@const label = progressLabel(stage, doneMs, totalMs)}
-      <p class="progress" {...progressbar(S.notesStatusProcessing(), doneMs, totalMs, label)}>{label}</p>
+      {@const bar = transcribeBar(detailProgress)}
+      <!-- R24: the stage's words name the bar, which is the transcribed time of the source's length; a stage with
+           nothing to count has a still, full, muted bar, hidden from screen readers, as it says no amount. -->
+      <div class="progress">
+        <label for="note-progress">{bar.text}</label>
+        <progress
+          id="note-progress"
+          class:still={bar.still}
+          value={bar.value}
+          max={bar.max}
+          aria-hidden={bar.still ? "true" : undefined}
+        ></progress>
+      </div>
     {/if}
     <!-- The command bar, one row: Export, Re-transcribe, and Delete, which moves to the Recycle Bin, set apart at its
          end; short labels, each with its whole meaning as its name or tooltip. A question opens under it, and its
@@ -574,8 +580,14 @@
     gap: 8px;
   }
   .progress {
+    max-width: 360px;
+    margin: 0 0 8px;
     color: var(--delia-muted);
     font-variant-numeric: tabular-nums;
+  }
+  .progress label {
+    display: block;
+    margin-bottom: 6px;
   }
   .empty {
     color: var(--delia-muted);

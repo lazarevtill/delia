@@ -218,13 +218,13 @@ impl NoteStore {
         self.save_side(id, file)
     }
 
-    /// Note R24: why the note's recording stopped by itself, for a reader that changes nothing: none when the file is
+    /// Note R25: why the note's recording stopped by itself, for a reader that changes nothing: none when the file is
     /// missing, is one this version cannot read or one a newer version wrote; nothing is set aside.
     pub fn read_stop(&self, id: &str) -> io::Result<Option<StopFile>> {
         self.read_side(id)
     }
 
-    /// Note R24: writes the note's stop file whole, refused as the summary file's save is.
+    /// Note R25: writes the note's stop file whole, refused as the summary file's save is.
     pub fn save_stop(&self, id: &str, file: &StopFile) -> io::Result<()> {
         self.save_side(id, file)
     }

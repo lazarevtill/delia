@@ -1168,7 +1168,7 @@ impl Notes {
     /// paused, is left as it is (`Ok(false)`). The check and the stop share the recorder's lock, so a Pause or another
     /// Record in between is never stopped. The tracks are cut back to `at`, when the call ended, and the note ends at
     /// that instant's wall clock (R13); an `at` that is not inside the recording, as one before its origin, cuts
-    /// nothing, and the recording ends whole, now. Why it stopped is kept beside the note (note R24).
+    /// nothing, and the recording ends whole, now. Why it stopped is kept beside the note (note R25).
     pub fn stop_running_at(&self, id: &str, at: Instant) -> Result<bool, ActionError> {
         let (now, now_ms) = (Instant::now(), delia_store::now_ms());
         let live = {
@@ -1186,7 +1186,7 @@ impl Notes {
                 now
             };
             let end_ms = now_ms - (now - asked).as_millis() as i64;
-            // Note R24: saved before the note leaves recording, so the page that reads the stop reads why too.
+            // Note R25: saved before the note leaves recording, so the page that reads the stop reads why too.
             let why = StopFile {
                 reason: StopReason::CallEnded,
             };
@@ -1907,7 +1907,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
-    // spec: recording R38 note R24. Quit is the shell's `notes.stop()` on ExitRequested (apps/windows/shell/src/lib.rs).
+    // spec: recording R38 note R25. Quit is the shell's `notes.stop()` on ExitRequested (apps/windows/shell/src/lib.rs).
     #[test]
     fn stop_and_quit_while_recording_end_the_power_request_once() {
         let (root, notes, power) = counted_notes(
@@ -1925,7 +1925,7 @@ mod tests {
         assert_eq!(
             notes.store().read_stop(&id).unwrap(),
             None,
-            "note R24: Stop by hand keeps no reason"
+            "note R25: Stop by hand keeps no reason"
         );
         assert_eq!(notes.stop(), Err(ActionError::NotRecording));
         assert_eq!(power.counts(), (1, 1), "a second Stop ends nothing more");
@@ -1977,7 +1977,7 @@ mod tests {
         delia_audio::wav_len(&wav).unwrap() as u64 * 1000 / u64::from(delia_audio::SAMPLE_RATE)
     }
 
-    // spec: detection R5 recording R13 R35 note R24
+    // spec: detection R5 recording R13 R35 note R25
     #[test]
     fn a_stop_at_the_calls_end_cuts_the_note_back_and_drops_the_live_lines_after_it() {
         let (root, notes, _) = counted_notes(
@@ -2034,7 +2034,7 @@ mod tests {
             Some(StopFile {
                 reason: StopReason::CallEnded
             }),
-            "note R24: why it stopped is kept beside the note"
+            "note R25: why it stopped is kept beside the note"
         );
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);

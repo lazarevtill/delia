@@ -1,7 +1,7 @@
 // Spec: docs/specs/recording.md
 //! The ready notification (R44): a Windows notification when a run saves a note ready, while `readyNotification` is
 //! on and nothing records, whose click opens the note; and its Settings switch. With the pill off, a recording that
-//! stopped by itself says so in one too (note R24).
+//! stopped by itself says so in one too (note R25).
 
 use crate::notes::NotesState;
 use crate::strings::s;
@@ -75,7 +75,7 @@ pub(crate) fn ready(app: &AppHandle, id: &str) {
     });
 }
 
-/// Note R24: with the pill off, a recording that stopped by itself says so: its line over the note's title, whose
+/// Note R25: with the pill off, a recording that stopped by itself says so: its line over the note's title, whose
 /// click opens the note. Off the main thread, as showing calls Windows' notification platform.
 pub(crate) fn stopped(app: &AppHandle, id: &str, line: &str) {
     let Some(note) = app.state::<NotesState>().notes.get(id) else {

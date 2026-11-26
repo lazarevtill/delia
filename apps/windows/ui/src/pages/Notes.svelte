@@ -153,7 +153,7 @@
 {/if}
 
 <div class="columns">
-  <NoteList {list} {listed} {searched} selected={detail?.id} {steps} onpick={pick} />
+  <NoteList {list} {listed} {searched} selected={detail?.id} {steps} {progress} onpick={pick} />
 
   <section class="detail" bind:this={detailSection}>
     <NoteDetail

@@ -8,7 +8,7 @@
   import { COMPLETE_AT_LAUNCH, newest } from "./lib/setup.ts";
   import type { Action, SetupChanged, StepView } from "./lib/setup.ts";
   import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "./lib/note-file.ts";
-  import { latest, newerStatus } from "./lib/notes.ts";
+  import { activity, latest, newerStatus } from "./lib/notes.ts";
   import { followPermissions } from "./lib/permissions.ts";
   import { S } from "./lib/strings.ts";
   import { WINDOW, windowCommand, windowKey } from "./lib/shortcuts.ts";
@@ -49,9 +49,11 @@
   let detail = $state<NoteFile | null>(null);
   // Recording R32: whether the shown note's audio is still in its folder, asked with the note.
   let audioKept = $state(false);
-  // Note R24: the line that says why the shown note's recording stopped by itself, asked with the note.
+  // Note R25: the line that says why the shown note's recording stopped by itself, asked with the note.
   let stopped = $state<string | null>(null);
   let progress = $state<ProgressView | null>(null);
+  // Note R24: the sidebar's line of what is transcribed, from the list and the last report; its text holds no time.
+  const busy = $derived(activity(list.notes, progress, steps));
   // Setup R20: microphone access is off in Windows' privacy settings, as the last check found it.
   let micDenied = $state(false);
 
@@ -210,11 +212,16 @@
       {TITLE[item]()}
     </a>
   {/each}
+  <!-- Note R24: at the pane's foot, opening the note it names; not a live region, so no stage is read out by itself. -->
+  {#if busy !== null}
+    {@const { note, text } = busy}
+    <button type="button" class="activity" title={note.title} onclick={() => openNote(note.id)}>{text}</button>
+  {/if}
 </nav>
 
 <main>
   {#if page === "home"}
-    <Home {steps} {status} {micDenied} {list} onopen={openNote} />
+    <Home {steps} {status} {micDenied} {list} {progress} onopen={openNote} />
   {:else if page === "notes"}
     <Notes {status} {list} bind:detail {audioKept} {stopped} {progress} {steps} {micDenied} {onAction} onSelect={selectNote} />
   {:else if page === "settings"}
@@ -259,6 +266,24 @@
   }
   nav a[aria-current="page"] {
     background: var(--fill-subtle-hover);
+  }
+  /* Note R24: a quiet line in Caption type, as wide as the pane and wrapping, at its foot. */
+  .activity {
+    margin-top: auto;
+    min-height: 36px;
+    padding: 6px 12px 6px 16px;
+    border: none;
+    background: transparent;
+    color: var(--delia-muted);
+    font: 12px/16px var(--font-text);
+    text-align: left;
+    text-wrap: balance;
+  }
+  .activity:hover {
+    background: var(--fill-subtle-hover);
+  }
+  .activity:active {
+    background: var(--fill-subtle-pressed);
   }
   /* The selection indicator: a 3 by 16 pill at the item's start. */
   nav a[aria-current="page"]::before {

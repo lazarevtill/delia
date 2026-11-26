@@ -1896,7 +1896,7 @@ trait Surface {
 }
 
 /// What the pill offers to record: a meeting app on the microphone (detection R4) or a calendar event about to start
-/// (calendar R12); or a recording that stopped by itself, which it tells as a prompt (note R24).
+/// (calendar R12); or a recording that stopped by itself, which it tells as a prompt (note R25).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Offer {
     Meeting(String),
@@ -2601,7 +2601,7 @@ impl Window {
     }
 }
 
-/// Note R24: the note of the stop the pill shows, taken away with its prompt; none while a recording shows, as its
+/// Note R25: the note of the stop the pill shows, taken away with its prompt; none while a recording shows, as its
 /// card's Open note is the recording's.
 fn take_stopped(state: &mut State) -> Option<String> {
     if state.model.is_some() {
@@ -3507,7 +3507,7 @@ unsafe extern "system" fn window_proc(
                     redraw(hwnd);
                     return LRESULT(0);
                 }
-                // Note R24: a stop's Open note opens its note, and the stop's prompt goes.
+                // Note R25: a stop's Open note opens its note, and the stop's prompt goes.
                 let stopped = (command == Command::LastNote)
                     .then(|| {
                         state_of(hwnd)

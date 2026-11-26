@@ -1,14 +1,14 @@
 // Spec: docs/specs/note.md
-//! Why a note's recording stopped by itself, `notes/<id>/stop.json` (R24), beside the note file, whose schema it leaves
+//! Why a note's recording stopped by itself, `notes/<id>/stop.json` (R25), beside the note file, whose schema it leaves
 //! as it is.
 
 use crate::notes::Side;
 use serde::{Deserialize, Serialize};
 
-/// The version this app writes and reads (R24).
+/// The version this app writes and reads (R25).
 pub const STOP_VERSION: i64 = 1;
 
-/// R24: why the recording stopped by itself.
+/// R25: why the recording stopped by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StopReason {
@@ -16,7 +16,7 @@ pub enum StopReason {
     CallEnded,
 }
 
-/// R24: what the file holds.
+/// R25: what the file holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StopFile {
     pub reason: StopReason,
@@ -34,7 +34,7 @@ impl Side for StopFile {
     const FILE: &'static str = "stop.json";
     const VERSION: i64 = STOP_VERSION;
 
-    /// R24: the file as this version reads it; `None` when it is not valid.
+    /// R25: the file as this version reads it; `None` when it is not valid.
     fn parse(bytes: &[u8]) -> Option<StopFile> {
         let on_disk: OnDisk = serde_json::from_slice(bytes).ok()?;
         (on_disk.version == STOP_VERSION).then_some(StopFile {
@@ -42,7 +42,7 @@ impl Side for StopFile {
         })
     }
 
-    /// R24: indented JSON with a final newline.
+    /// R25: indented JSON with a final newline.
     fn write(&self) -> Vec<u8> {
         let mut text = serde_json::to_string_pretty(&OnDisk {
             version: STOP_VERSION,

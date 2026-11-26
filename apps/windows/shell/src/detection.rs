@@ -332,7 +332,7 @@ fn stop(app: &AppHandle, note: String, at: Instant, generation: u64) {
     });
 }
 
-/// Note R24: a recording that stopped by itself says so on the pill, as a prompt shows, or, with the pill off, in a
+/// Note R25: a recording that stopped by itself says so on the pill, as a prompt shows, or, with the pill off, in a
 /// Windows notification.
 fn stopped(app: &AppHandle, note: &str) {
     let state = app.state::<NotesState>();

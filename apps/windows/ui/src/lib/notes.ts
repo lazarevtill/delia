@@ -1,7 +1,7 @@
 // What the Notes page and Home show of a note and the recorder (docs/specs/recording.md, docs/specs/note.md), and the
 // shapes the shell's commands and events send.
 import notesConfig from "../../../../../shared/config/notes.json" with { type: "json" };
-import type { NoteFile, NoteListItem, StatusView } from "./note-file.ts";
+import type { NoteFile, NoteListItem, ProgressView, StatusView } from "./note-file.ts";
 import type { Action, StepView } from "./setup.ts";
 import { S } from "./strings.ts";
 
@@ -255,17 +255,78 @@ export function waiting(
   return { step, ...waitingView(steps.find((s) => s.id === step)) };
 }
 
-/** Note R21, R22: a row's line under its title in the list and Home's Recent notes: its start, its length and its
- * status, or what it waits for (R30); a draft has no length. */
-export function rowMeta(note: NoteListItem, steps: readonly StepView[], now: Date): string {
+/** Note R24: the runner's report when it is of `note`, being transcribed; null for another note's, one kept from a
+ * run that ended, or a note that waits for its engine (recording R30). */
+export function runningProgress(
+  note: { id: string; status: string; waitingFor?: string | null } | null | undefined,
+  progress: ProgressView | null,
+): ProgressView | null {
+  return note != null && note.status === "processing" && note.waitingFor == null && progress?.id === note.id
+    ? progress
+    : null;
+}
+
+/** Note R24: the header's bar of a note being transcribed, with its stage's words: a source's transcribed time of its
+ * length, or, for a stage with nothing to count, a still, full bar. */
+export function transcribeBar(progress: ProgressView): { text: string; value: number; max: number; still: boolean } {
+  const { stage, doneMs, totalMs } = progress;
+  const counts = (stage === "microphone" || stage === "system") && totalMs > 0;
+  return {
+    text: progressLabel(stage, doneMs, totalMs),
+    value: counts ? Math.min(Math.max(doneMs, 0), totalMs) : 1,
+    max: counts ? totalMs : 1,
+    still: !counts,
+  };
+}
+
+/** Note R24: a stage's words with no time, so a line that shows them changes only when the stage does. */
+function stageLabel(stage: string): string {
+  switch (stage) {
+    case "microphone":
+      return S.notesStageMicrophoneShort();
+    case "system":
+      return S.notesStageSystemShort();
+    case "speakers":
+      return S.notesStageSpeakers();
+    default:
+      return S.notesStageSaving();
+  }
+}
+
+/** Note R22, R24: what a note is at: what it waits for (R30), else the stage it is transcribed at, else its status. */
+function nowLabel(note: NoteListItem, steps: readonly StepView[], progress: ProgressView | null): string {
+  const running = runningProgress(note, progress);
+  return waiting(note, steps)?.label ?? (running !== null ? stageLabel(running.stage) : statusLabel(note.status));
+}
+
+/** Note R21, R22, R24: a row's line under its title in the list and Home's Recent notes: its start, its length and
+ * what it is at; a draft has no length. */
+export function rowMeta(
+  note: NoteListItem,
+  steps: readonly StepView[],
+  now: Date,
+  progress: ProgressView | null = null,
+): string {
   const start = startText(note.startLocal, now);
   return note.status === "draft"
     ? S.notesMetaDraft(start, statusLabel(note.status))
-    : S.notesMetaStatus(
-        start,
-        String(minutes(note.startMs, note.endMs)),
-        waiting(note, steps)?.label ?? statusLabel(note.status),
-      );
+    : S.notesMetaStatus(start, String(minutes(note.startMs, note.endMs)), nowLabel(note, steps, progress));
+}
+
+/** Note R24: the sidebar's line while notes are transcribed: the note transcribed now, else the first one listed, what
+ * it is at and how many more wait; null while none is. It holds no time, so it changes only with a stage or a count. */
+export function activity(
+  notes: readonly NoteListItem[],
+  progress: ProgressView | null,
+  steps: readonly StepView[],
+): { note: NoteListItem; text: string } | null {
+  const busy = notes.filter((n) => n.status === "processing");
+  const note = busy.find((n) => runningProgress(n, progress) !== null) ?? busy[0];
+  if (note === undefined) {
+    return null;
+  }
+  const text = nowLabel(note, steps, progress);
+  return { note, text: busy.length > 1 ? S.notesActivityQueued(text, String(busy.length - 1)) : text };
 }
 
 /** Note R22: Home's Recent notes, the list's first `home.recentNotes`, as the list orders them (R7). */

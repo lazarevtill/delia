@@ -1,5 +1,5 @@
 // Spec: docs/specs/note.md
-// Replays shared/fixtures/auto-stop/file/ through a note's stop file (R24).
+// Replays shared/fixtures/auto-stop/file/ through a note's stop file (R25).
 
 use delia_store::notes::NoteStore;
 use delia_store::stop_file::{StopFile, StopReason};
@@ -53,7 +53,7 @@ fn each(folder: &str) -> Vec<(String, Vec<u8>)> {
     found
 }
 
-// spec: note R24
+// spec: note R25
 #[test]
 fn every_valid_file_reads_and_writes_back_byte_for_byte() {
     for (name, bytes) in each("valid") {
@@ -70,7 +70,7 @@ fn every_valid_file_reads_and_writes_back_byte_for_byte() {
     }
 }
 
-// spec: note R24
+// spec: note R25
 #[test]
 fn a_file_this_version_cannot_read_gives_no_reason_and_stays_as_it_is() {
     let mut files = each("invalid");
@@ -90,7 +90,7 @@ fn a_file_this_version_cannot_read_gives_no_reason_and_stays_as_it_is() {
     }
 }
 
-// spec: note R24
+// spec: note R25
 #[test]
 fn no_file_gives_no_reason_and_a_newer_versions_file_is_never_replaced() {
     let s = Store::new("newer");

@@ -406,7 +406,7 @@ pub fn notes_audio_kept(state: State<NotesState>, id: String) -> bool {
     state.notes.audio_kept(&id)
 }
 
-/// Note R24: the line that says why the note's recording stopped by itself, "Stopped by itself: the call ended at
+/// Note R25: the line that says why the note's recording stopped by itself, "Stopped by itself: the call ended at
 /// 11:42", the note's end in local time; none when it did not, or its stop file is one this version cannot read.
 pub(crate) fn stopped_line(notes: &Notes, id: &str) -> Option<String> {
     let file = notes.store().read_stop(id).ok().flatten()?;
@@ -417,7 +417,7 @@ pub(crate) fn stopped_line(notes: &Notes, id: &str) -> Option<String> {
     })
 }
 
-/// Note R24: the line of the note shown, asked with the note.
+/// Note R25: the line of the note shown, asked with the note.
 #[tauri::command(async)]
 pub fn notes_stopped(state: State<NotesState>, id: String) -> Option<String> {
     stopped_line(&state.notes, &id)
