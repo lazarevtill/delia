@@ -1304,10 +1304,17 @@ pub mod s {
         fill(pick(en, ru, es), &[a0, a1])
     }
 
+    pub fn ask_sends_chosen(a0: &str, a1: &str) -> String {
+        let en = "Sends your question and the notes on these calls ({0}) to {1}:";
+        let ru = "Отправит ваш вопрос и записи об этих звонках ({0}) на {1}:";
+        let es = "Envía tu pregunta y las notas de estas llamadas ({0}) a {1}:";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
     pub fn ask_left(a0: &str) -> String {
-        let en = "Older calls that do not fit stay out ({0}).";
-        let ru = "Более старые звонки не поместятся и не отправятся ({0}).";
-        let es = "Las llamadas más antiguas que no caben quedan fuera ({0}).";
+        let en = "Other calls that do not fit stay out ({0}).";
+        let ru = "Остальные звонки не поместятся и не отправятся ({0}).";
+        let es = "Las demás llamadas que no caben quedan fuera ({0}).";
         fill(pick(en, ru, es), &[a0])
     }
 
@@ -1330,6 +1337,20 @@ pub mod s {
         let ru = "По звонкам: {0}";
         let es = "Según las llamadas: {0}";
         fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn ask_source(a0: &str, a1: &str, a2: &str) -> String {
+        let en = "{0}: open “{1}”, {2}";
+        let ru = "{0}: открыть «{1}», {2}";
+        let es = "{0}: abrir «{1}», {2}";
+        fill(pick(en, ru, es), &[a0, a1, a2])
+    }
+
+    pub fn ask_source_time(a0: &str, a1: &str, a2: &str, a3: &str) -> String {
+        let en = "{0}: open “{1}”, {2}, at {3}";
+        let ru = "{0}: открыть «{1}», {2}, на {3}";
+        let es = "{0}: abrir «{1}», {2}, en {3}";
+        fill(pick(en, ru, es), &[a0, a1, a2, a3])
     }
 
     pub fn ask_copy() -> String {

@@ -32,6 +32,10 @@
 | Video and screen recording | Windows Task 16 (own plan) | ScreenCaptureKit and AVAssetWriter. |
 | Spanish in the interface | The string catalog's `es`, landing with the Windows pull request that adds Spanish | That pull request teaches `tools/delialib/strings.py` a third language for all three generated accessors, the Swift one picking Spanish when the first preferred language is Spanish. Once it is on `main`: run `apps/mac/scripts/privacy-strings.py`, which writes `es.lproj`, and `xcodegen`, then check the menus, Settings, the island and the permission prompts in Spanish. |
 
+## Windows → Mac
+
+- **2026-11-26, Ask chooses its calls by the question and cites them** ([Ask anything](../docs/specs/ask.md) R7, R8; `ask-sources/choose.json`, `ask-sources/marks.json`, listed for the Mac in `shared/fixtures/pending.json`). Windows offers a question across calls the ready calls in the order the question gives them (its words weighed by how few calls hold them, twice in a title, people or collection; a day it names first), and sends `sourcesSystem` in place of `system`, so the answer ends a sentence with `[n]`, the call's number in the request; each mark is a button that opens its call, at the time its sentence gives. What the Mac sends is unchanged: it still reads `system` and `labels` and ignores the new keys `sourcesSystem` and `dates` of `shared/config/ask.json`. To port: `Ranking` (R7) and the marks' rule (R8) to DeliaCore, replaying both files; the plan's line names the calls by title and start, as a count of the newest no longer says which go; then send `sourcesSystem` for a question across calls and show its marks as `AskView`'s buttons, falling back to `ask.from` when the answer shows none, and take `ask-sources` off `pending.json`.
+
 ## Done when
 
 - Each feature above that Windows has on `main` works on the Mac, its fixture area is off `pending.json` for the Mac, and `apps/mac/scripts/check-all.sh` passes.
