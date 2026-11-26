@@ -1,0 +1,77 @@
+{
+  "rules": "docs/specs/calendar.md R13: a pasted calendar link as it is kept, and the host Settings shows, or the code it is refused by (invalid, userinfo, query, insecure, scheme).",
+  "cases": [
+    {
+      "text": "https://calendar.google.com/calendar/ical/dana%40example.com/private-0123456789abcdef0123456789abcdef/basic.ics",
+      "url": "https://calendar.google.com/calendar/ical/dana%40example.com/private-0123456789abcdef0123456789abcdef/basic.ics",
+      "error": null,
+      "host": "calendar.google.com"
+    },
+    {
+      "text": "  https://outlook.office365.com/owa/calendar/0f1e2d3c4b5a69788796a5b4c3d2e1f0@example.com/a1b2c3d4e5f60718293a4b5c6d7e8f90123456789/calendar.ics\r\n",
+      "url": "https://outlook.office365.com/owa/calendar/0f1e2d3c4b5a69788796a5b4c3d2e1f0@example.com/a1b2c3d4e5f60718293a4b5c6d7e8f90123456789/calendar.ics",
+      "error": null,
+      "host": "outlook.office365.com"
+    },
+    {
+      "text": "webcal://p42-calendars.example.com/published/2/AbCdEf",
+      "url": "https://p42-calendars.example.com/published/2/AbCdEf",
+      "error": null,
+      "host": "p42-calendars.example.com"
+    },
+    {
+      "text": "WEBCAL://Cal.Example.com/team.ics",
+      "url": "https://Cal.Example.com/team.ics",
+      "error": null,
+      "host": "cal.example.com"
+    },
+    {
+      "text": "HTTPS://cal.example.com:8443/feed.ics?token=abc%2Fdef&lang=en",
+      "url": "https://cal.example.com:8443/feed.ics?token=abc%2Fdef&lang=en",
+      "error": null,
+      "host": "cal.example.com"
+    },
+    {
+      "text": "http://cal.example.com/team.ics",
+      "url": null,
+      "error": "insecure",
+      "host": null
+    },
+    {
+      "text": "ftp://cal.example.com/team.ics",
+      "url": null,
+      "error": "scheme",
+      "host": null
+    },
+    {
+      "text": "https://dana:secret@cal.example.com/team.ics",
+      "url": null,
+      "error": "userinfo",
+      "host": null
+    },
+    {
+      "text": "https://cal.example.com/team.ics#today",
+      "url": null,
+      "error": "query",
+      "host": null
+    },
+    {
+      "text": "calendar.google.com/calendar/ical/dana%40example.com/basic.ics",
+      "url": null,
+      "error": "invalid",
+      "host": null
+    },
+    {
+      "text": "   ",
+      "url": null,
+      "error": "invalid",
+      "host": null
+    },
+    {
+      "text": "https:///team.ics",
+      "url": null,
+      "error": "invalid",
+      "host": null
+    }
+  ]
+}

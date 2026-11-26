@@ -2,7 +2,7 @@
 
 Repository rules for `apps/windows`, `apps/mac`, `shared/` and `tools/`.
 
-Delia records and transcribes calls locally, on Windows and on the Mac. On a click, Windows writes a note's summary and follow-ups with the AI engine the user chose, and it reads the Google Calendar the user connects. The Mac writes a note's summary and follow-ups on a click too, and answers a question about the saved calls or writes a brief before a calendar meeting on a click, each on the Mac itself unless the user chose another engine, and reads the calendars of macOS Calendar on the Mac once the user allows it, saying on its island when a meeting is about to start. No bot joins the meeting, and audio never leaves the computer.
+Delia records and transcribes calls locally, on Windows and on the Mac. On a click, Windows writes a note's summary and follow-ups with the AI engine the user chose, and it reads the calendar the user connects, a Google Calendar or any calendar by its private link. The Mac writes a note's summary and follow-ups on a click too, and answers a question about the saved calls or writes a brief before a calendar meeting on a click, each on the Mac itself unless the user chose another engine, and reads the calendars of macOS Calendar on the Mac once the user allows it, saying on its island when a meeting is about to start. No bot joins the meeting, and audio never leaves the computer.
 
 Start at [A tour of Delia](docs/development/project-tour.md) for the call-to-note flow and the layer to change. Use the [generated documentation index](docs/README.md) to find a specific contract.
 

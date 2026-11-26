@@ -1,0 +1,1046 @@
+// Spec: docs/specs/calendar.md
+//! R15: the meetings of an iCalendar file (RFC 5545), a calendar link's answer, in a read's window: its events with
+//! their repeats, excluded dates and moved occurrences, at their UTC times by the file's own time zones, else by the
+//! zone the caller names.
+
+use crate::calendar::{Event, EventLimits, civil_from_days, days_from_civil, days_in_month};
+use std::cell::Cell;
+use std::collections::HashMap;
+
+const DAY: i64 = 86_400;
+
+/// A wall-clock date and time as a calendar file writes it, in no zone yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Civil {
+    pub year: i64,
+    pub month: i64,
+    pub day: i64,
+    pub hour: i64,
+    pub minute: i64,
+    pub second: i64,
+}
+
+impl Civil {
+    fn of(wall: i64) -> Civil {
+        let (year, month, day) = civil_from_days(wall.div_euclid(DAY));
+        let rest = wall.rem_euclid(DAY);
+        Civil {
+            year,
+            month,
+            day,
+            hour: rest / 3_600,
+            minute: rest % 3_600 / 60,
+            second: rest % 60,
+        }
+    }
+}
+
+/// R15: what a read takes: its window, `from_ms` to `to_ms`, the first `max` meetings by start, R1's limits, how many
+/// periods its repeats may look at in all, and `zone`, the UTC time in ms of a wall-clock time in a zone the file
+/// does not define, by its IANA or Windows name, or with none in the computer's zone; none for a zone it does not know.
+pub struct Read<'a> {
+    pub from_ms: i64,
+    pub to_ms: i64,
+    pub max: usize,
+    pub limits: &'a EventLimits<'a>,
+    pub max_steps: u64,
+    pub zone: &'a dyn Fn(Option<&str>, Civil) -> Option<i64>,
+}
+
+/// R15: the meetings of `file` that end after `from_ms` and start before `to_ms`, by start, then by id, the first
+/// `max`; none when the file is no calendar.
+pub fn meetings(file: &[u8], read: &Read) -> Option<Vec<Event>> {
+    let text = unfold(file);
+    let days = (
+        read.from_ms.div_euclid(1_000 * DAY),
+        read.to_ms.div_euclid(1_000 * DAY),
+    );
+    let calendar = components(&text, days)
+        .into_iter()
+        .find(|c| c.name == "VCALENDAR")?;
+    // Google names a primary calendar by its owner's address.
+    let user = calendar
+        .first("X-WR-CALNAME")
+        .map(|l| l.value.trim().to_ascii_lowercase())
+        .filter(|name| name.contains('@') && !name.contains(char::is_whitespace));
+    let zones = Zones {
+        file: calendar
+            .children
+            .iter()
+            .filter(|c| c.name == "VTIMEZONE")
+            .filter_map(zone)
+            .collect(),
+        os: read.zone,
+        steps: Cell::new(read.max_steps),
+    };
+    let events: Vec<&Component> = calendar
+        .children
+        .iter()
+        .filter(|c| c.name == "VEVENT")
+        .collect();
+    // The occurrences an event with a RECURRENCE-ID replaces, by UID, as UTC seconds.
+    let mut moved: HashMap<&str, Vec<i64>> = HashMap::new();
+    for e in &events {
+        if let (Some(uid), Some(at)) = (uid(e), e.first("RECURRENCE-ID").and_then(when)) {
+            moved
+                .entry(uid)
+                .or_default()
+                .extend(zones.instant(at, None));
+        }
+    }
+    let (from, to) = (read.from_ms.div_euclid(1_000), read.to_ms.div_euclid(1_000));
+    let mut found = Vec::new();
+    for e in &events {
+        let Some(uid) = uid(e) else { continue };
+        let Some(meeting) = meeting(e, user.as_deref(), read.limits) else {
+            continue;
+        };
+        let (Some(start), Some(end)) = (
+            e.first("DTSTART").and_then(when),
+            e.first("DTEND").and_then(when),
+        ) else {
+            continue;
+        };
+        // An all-day event is no meeting.
+        let (Some(first), Some(last)) = (zones.instant(start, None), zones.instant(end, None))
+        else {
+            continue;
+        };
+        let length = last - first;
+        if length <= 0 {
+            continue;
+        }
+        let repeat = e.first("RRULE").and_then(|l| rule(&l.value));
+        let starts = match (e.first("RECURRENCE-ID"), repeat, start) {
+            (None, Some(rule), When::Utc(wall) | When::Wall(wall, _)) => {
+                let zone = match start {
+                    When::Wall(_, zone) => Some(zone),
+                    _ => None,
+                };
+                let utc = |wall: i64| match zone {
+                    Some(zone) => zones.utc(wall, zone),
+                    None => Some(wall),
+                };
+                let excluded: Vec<When> = e
+                    .all("EXDATE")
+                    .flat_map(|l| {
+                        l.value
+                            .split(',')
+                            .filter_map(|v| parse_when(v.trim(), l.param("TZID")))
+                    })
+                    .collect();
+                let gone = moved.get(uid).map(Vec::as_slice).unwrap_or_default();
+                // Wide by the meeting's length and a day each side, so any offset is inside.
+                expand(
+                    &rule,
+                    wall,
+                    from - length - DAY,
+                    to + DAY,
+                    &utc,
+                    &zones.steps,
+                )
+                .into_iter()
+                .filter_map(|wall| Some((wall, utc(wall)?)))
+                .filter(|(wall, at)| {
+                    !gone.contains(at)
+                        && !excluded.iter().any(|x| match x {
+                            When::Date(day) => wall.div_euclid(DAY) == *day,
+                            x => zones.instant(*x, zone) == Some(*at),
+                        })
+                })
+                .map(|(_, at)| at)
+                .collect()
+            }
+            _ => vec![first],
+        };
+        for at in starts {
+            let (start_ms, end_ms) = (at * 1_000, (at + length) * 1_000);
+            if end_ms > read.from_ms && start_ms < read.to_ms {
+                found.push(Event {
+                    id: format!("{uid}:{start_ms}"),
+                    title: meeting.title.clone(),
+                    start_ms,
+                    end_ms,
+                    conference: meeting.conference,
+                    attendees: meeting.people.clone(),
+                    agenda: meeting.agenda.clone(),
+                });
+            }
+        }
+    }
+    found.sort_by(|a, b| (a.start_ms, &a.id).cmp(&(b.start_ms, &b.id)));
+    found.truncate(read.max);
+    Some(found)
+}
+
+/// R15: `file` with each line break and the one space or tab after it removed, as bytes, so a character a line was
+/// folded inside of comes back whole; then read as UTF-8.
+fn unfold(file: &[u8]) -> String {
+    let mut out = Vec::with_capacity(file.len());
+    let mut i = 0;
+    while i < file.len() {
+        match &file[i..] {
+            [b'\r', b'\n', b' ' | b'\t', ..] => i += 3,
+            [b'\n', b' ' | b'\t', ..] => i += 2,
+            [b, ..] => {
+                out.push(*b);
+                i += 1;
+            }
+            [] => break,
+        }
+    }
+    let text = String::from_utf8_lossy(&out);
+    text.strip_prefix('\u{feff}').unwrap_or(&text).to_string()
+}
+
+/// A content line: its name and its parameters' names in upper case, the parameters' values unquoted, and its value.
+struct Line {
+    name: String,
+    params: Vec<(String, String)>,
+    value: String,
+}
+
+impl Line {
+    fn param(&self, name: &str) -> Option<&str> {
+        self.params
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+/// `name *(";" param) ":" value`, a parameter's value quoted or not; none for a line that is not one.
+fn line(text: &str) -> Option<Line> {
+    let end = text.find([';', ':'])?;
+    let name = text[..end].trim().to_ascii_uppercase();
+    let mut rest = &text[end..];
+    let mut params = Vec::new();
+    while let Some(after) = rest.strip_prefix(';') {
+        let eq = after.find('=')?;
+        let mut value = String::new();
+        let mut at = eq + 1;
+        loop {
+            if after[at..].starts_with('"') {
+                let close = at + 1 + after[at + 1..].find('"')?;
+                value.push_str(&after[at + 1..close]);
+                at = close + 1;
+            } else {
+                let stop = after[at..]
+                    .find([',', ';', ':'])
+                    .map_or(after.len(), |n| at + n);
+                value.push_str(&after[at..stop]);
+                at = stop;
+            }
+            if !after[at..].starts_with(',') {
+                break;
+            }
+            value.push(',');
+            at += 1;
+        }
+        params.push((after[..eq].trim().to_ascii_uppercase(), value));
+        rest = &after[at..];
+    }
+    Some(Line {
+        name,
+        params,
+        value: rest.strip_prefix(':')?.to_string(),
+    })
+}
+
+/// A component, the lines R15 reads in it and the components inside it.
+#[derive(Default)]
+struct Component {
+    name: String,
+    lines: Vec<Line>,
+    children: Vec<Component>,
+}
+
+impl Component {
+    fn first(&self, name: &str) -> Option<&Line> {
+        self.lines.iter().find(|l| l.name == name)
+    }
+
+    fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Line> {
+        self.lines.iter().filter(move |l| l.name == name)
+    }
+}
+
+/// The lines R15 reads; the others are not kept.
+const READ: [&str; 18] = [
+    "UID",
+    "DTSTART",
+    "DTEND",
+    "RRULE",
+    "EXDATE",
+    "RECURRENCE-ID",
+    "STATUS",
+    "SUMMARY",
+    "DESCRIPTION",
+    "LOCATION",
+    "URL",
+    "X-GOOGLE-CONFERENCE",
+    "ORGANIZER",
+    "ATTENDEE",
+    "TZID",
+    "TZOFFSETFROM",
+    "TZOFFSETTO",
+    "X-WR-CALNAME",
+];
+
+/// The file's components, each with those inside it. An event that does not repeat and whose dates and moved date
+/// are all more than a day from the window's `days` (first, last) is dropped as it ends, so a calendar's years of past
+/// events are never held.
+fn components(text: &str, days: (i64, i64)) -> Vec<Component> {
+    let mut open = vec![Component::default()];
+    let close = |open: &mut Vec<Component>| {
+        if let Some(done) = open.pop() {
+            // The day a line's date or time falls on, as written.
+            let near = |name: &str| match parse_when(done.first(name)?.value.trim().get(..8)?, None)
+            {
+                Some(When::Date(day)) => Some(day),
+                _ => None,
+            };
+            let start = near("DTSTART");
+            let keep = done.name != "VEVENT"
+                || done.first("RRULE").is_some()
+                || start.is_none()
+                || near("RECURRENCE-ID")
+                    .is_some_and(|day| (days.0 - 2..=days.1 + 2).contains(&day))
+                || (start.is_some_and(|day| day <= days.1 + 2)
+                    && near("DTEND").or(start).is_some_and(|day| day >= days.0 - 2));
+            if let (true, Some(parent)) = (keep, open.last_mut()) {
+                parent.children.push(done);
+            }
+        }
+    };
+    for text in text.split('\n') {
+        let Some(line) = line(text.strip_suffix('\r').unwrap_or(text)) else {
+            continue;
+        };
+        match line.name.as_str() {
+            "BEGIN" => open.push(Component {
+                name: line.value.trim().to_ascii_uppercase(),
+                ..Component::default()
+            }),
+            "END" if open.len() > 1 => close(&mut open),
+            _ if READ.contains(&line.name.as_str()) => {
+                if let Some(component) = open.last_mut() {
+                    component.lines.push(line);
+                }
+            }
+            _ => {}
+        }
+    }
+    while open.len() > 1 {
+        close(&mut open);
+    }
+    open.pop().map(|root| root.children).unwrap_or_default()
+}
+
+/// A time as a file writes it: a date (days since 1970), a UTC time, or a wall-clock time (seconds since 1970 read
+/// as UTC) in the zone its `TZID` names, or floating with none.
+#[derive(Clone, Copy)]
+enum When<'a> {
+    Date(i64),
+    Utc(i64),
+    Wall(i64, Option<&'a str>),
+}
+
+fn when(line: &Line) -> Option<When<'_>> {
+    parse_when(line.value.trim(), line.param("TZID"))
+}
+
+/// `YYYYMMDD`, `YYYYMMDDTHHMMSS` or `YYYYMMDDTHHMMSSZ`.
+fn parse_when<'a>(value: &str, zone: Option<&'a str>) -> Option<When<'a>> {
+    let b = value.as_bytes();
+    let number = |from: usize, len: usize| -> Option<i64> {
+        let part = b.get(from..from + len)?;
+        part.iter()
+            .all(u8::is_ascii_digit)
+            .then(|| part.iter().fold(0, |n, d| n * 10 + i64::from(d - b'0')))
+    };
+    let (year, month, day) = (number(0, 4)?, number(4, 2)?, number(6, 2)?);
+    if !(1..=12).contains(&month) || day < 1 || day > days_in_month(year, month) {
+        return None;
+    }
+    let date = days_from_civil(year, month, day);
+    if b.len() == 8 {
+        return Some(When::Date(date));
+    }
+    let (hour, minute, second) = (number(9, 2)?, number(11, 2)?, number(13, 2)?);
+    if !matches!(b[8], b'T' | b't') || hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+    let wall = date * DAY + hour * 3_600 + minute * 60 + second;
+    match &b[15..] {
+        [] => Some(When::Wall(wall, zone)),
+        [b'Z' | b'z'] => Some(When::Utc(wall)),
+        _ => None,
+    }
+}
+
+/// A part of a `VTIMEZONE`, `STANDARD` or `DAYLIGHT`: where it starts, in the wall-clock time before it, its repeat,
+/// and the offsets in seconds before and after it starts.
+struct Part {
+    start: i64,
+    rule: Option<Rule>,
+    from: i64,
+    to: i64,
+}
+
+/// A `VTIMEZONE`'s id and parts; none without an id or a part.
+fn zone(component: &Component) -> Option<(&str, Vec<Part>)> {
+    let id = component.first("TZID")?.value.trim();
+    let offset = |part: &Component, name: &str| -> Option<i64> {
+        let value = part.first(name)?.value.trim().as_bytes();
+        let (sign, digits) = match value.first()? {
+            b'+' => (1, &value[1..]),
+            b'-' => (-1, &value[1..]),
+            _ => return None,
+        };
+        let digits = std::str::from_utf8(digits).ok()?;
+        let at = |from: usize| digits.get(from..from + 2)?.parse::<i64>().ok();
+        let seconds = if digits.len() == 6 { at(4)? } else { 0 };
+        (digits.len() == 4 || digits.len() == 6)
+            .then_some(sign * (at(0)? * 3_600 + at(2)? * 60 + seconds))
+    };
+    let parts: Vec<Part> = component
+        .children
+        .iter()
+        .filter(|c| c.name == "STANDARD" || c.name == "DAYLIGHT")
+        .filter_map(|part| {
+            let When::Wall(start, _) = when(part.first("DTSTART")?)? else {
+                return None;
+            };
+            Some(Part {
+                start,
+                rule: part.first("RRULE").and_then(|l| rule(&l.value)),
+                from: offset(part, "TZOFFSETFROM")?,
+                to: offset(part, "TZOFFSETTO")?,
+            })
+        })
+        .collect();
+    (!parts.is_empty()).then_some((id, parts))
+}
+
+/// The file's zones by id, the caller's zone for the others, and the periods the read's repeats may still look at.
+struct Zones<'a> {
+    file: HashMap<&'a str, Vec<Part>>,
+    os: &'a dyn Fn(Option<&str>, Civil) -> Option<i64>,
+    steps: Cell<u64>,
+}
+
+impl Zones<'_> {
+    /// The UTC second of the wall-clock second `wall` in `zone`, or with none in the computer's. A zone of the file
+    /// gives none once the read's steps are spent, as a repeat cut short could have given the wrong offset.
+    fn utc(&self, wall: i64, zone: Option<&str>) -> Option<i64> {
+        match zone.and_then(|z| self.file.get(z)) {
+            Some(parts) => {
+                let offset = self.offset(parts, wall);
+                (self.steps.get() > 0).then_some(wall - offset)
+            }
+            None => (self.os)(zone, Civil::of(wall)).map(|ms| ms.div_euclid(1_000)),
+        }
+    }
+
+    /// The UTC second of a time, a wall-clock one in its own zone or, without one, in `zone`; none for a date.
+    fn instant(&self, when: When, zone: Option<Option<&str>>) -> Option<i64> {
+        match when {
+            When::Date(_) => None,
+            When::Utc(at) => Some(at),
+            When::Wall(wall, own) => self.utc(wall, own.or(zone.flatten())),
+        }
+    }
+
+    /// R15: the offset at `wall` of a zone of the file: the `TZOFFSETTO` of the part with the latest start not after
+    /// it, else, before every start, the earliest part's `TZOFFSETFROM`.
+    fn offset(&self, parts: &[Part], wall: i64) -> i64 {
+        let latest = parts
+            .iter()
+            .filter_map(|part| {
+                let onset = match &part.rule {
+                    None => (part.start <= wall).then_some(part.start),
+                    // A yearly change happens once in any 400 days before `wall`.
+                    Some(rule) => expand(
+                        rule,
+                        part.start,
+                        wall - 400 * DAY,
+                        wall,
+                        &|w| Some(w - part.from),
+                        &self.steps,
+                    )
+                    .last()
+                    .copied(),
+                };
+                onset.map(|onset| (onset, part.to))
+            })
+            .max_by_key(|(onset, _)| *onset);
+        match latest {
+            Some((_, to)) => to,
+            None => parts.iter().min_by_key(|p| p.start).map_or(0, |p| p.from),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Freq {
+    Daily,
+    Weekly,
+    Monthly,
+    Yearly,
+}
+
+/// R15: a `RRULE` Delia repeats.
+struct Rule {
+    freq: Freq,
+    interval: i64,
+    count: Option<u64>,
+    until: Option<When<'static>>,
+    /// The ordinal, 0 for every one, and the weekday, 0 for Monday.
+    by_day: Vec<(i64, i64)>,
+    by_month_day: Vec<i64>,
+    by_month: Vec<i64>,
+    week_start: i64,
+}
+
+/// `MO` to `SU` as 0 to 6.
+fn weekday_named(text: &str) -> Option<i64> {
+    ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+        .iter()
+        .position(|d| text.eq_ignore_ascii_case(d))
+        .map(|n| n as i64)
+}
+
+/// The weekday of `day` since 1970-01-01, a Thursday, 0 for Monday.
+fn weekday(day: i64) -> i64 {
+    (day + 3).rem_euclid(7)
+}
+
+/// R15: the rule of a `RRULE` value; none for one Delia does not repeat, so its event has only its start.
+fn rule(text: &str) -> Option<Rule> {
+    let mut freq = None;
+    let mut rule = Rule {
+        freq: Freq::Daily,
+        interval: 1,
+        count: None,
+        until: None,
+        by_day: Vec::new(),
+        by_month_day: Vec::new(),
+        by_month: Vec::new(),
+        week_start: 0,
+    };
+    let numbers = |value: &str, range: std::ops::RangeInclusive<i64>| -> Option<Vec<i64>> {
+        value
+            .split(',')
+            .map(|n| {
+                n.trim()
+                    .parse()
+                    .ok()
+                    .filter(|n| *n != 0 && range.contains(n))
+            })
+            .collect()
+    };
+    for part in text.trim().split(';') {
+        let (key, value) = part.split_once('=')?;
+        let value = value.trim();
+        match key.trim().to_ascii_uppercase().as_str() {
+            "FREQ" => {
+                freq = Some(match value.to_ascii_uppercase().as_str() {
+                    "DAILY" => Freq::Daily,
+                    "WEEKLY" => Freq::Weekly,
+                    "MONTHLY" => Freq::Monthly,
+                    "YEARLY" => Freq::Yearly,
+                    _ => return None,
+                })
+            }
+            // At most 65535, which keeps every period's date in range.
+            "INTERVAL" => rule.interval = value.parse::<u16>().ok().filter(|n| *n > 0)?.into(),
+            "COUNT" => rule.count = Some(value.parse().ok().filter(|n| *n > 0)?),
+            "UNTIL" => rule.until = Some(parse_when(value, None)?),
+            "BYDAY" => {
+                for day in value.split(',') {
+                    let day = day.trim();
+                    let split = day.len().checked_sub(2)?;
+                    let ordinal = match day.get(..split)? {
+                        "" => 0,
+                        n => n.parse().ok().filter(|n: &i64| *n != 0 && n.abs() <= 5)?,
+                    };
+                    rule.by_day
+                        .push((ordinal, weekday_named(day.get(split..)?)?));
+                }
+            }
+            "BYMONTHDAY" => rule.by_month_day = numbers(value, -31..=31)?,
+            "BYMONTH" => rule.by_month = numbers(value, 1..=12)?,
+            "WKST" => rule.week_start = weekday_named(value)?,
+            "BYSETPOS" | "BYWEEKNO" | "BYYEARDAY" | "BYHOUR" | "BYMINUTE" | "BYSECOND" => {
+                return None;
+            }
+            _ => {}
+        }
+    }
+    rule.freq = freq?;
+    // An ordinal weekday is read within a month only.
+    let ordinal = rule.by_day.iter().any(|(n, _)| *n != 0);
+    let month_less = match rule.freq {
+        Freq::Daily | Freq::Weekly => true,
+        Freq::Monthly => false,
+        Freq::Yearly => rule.by_month.is_empty(),
+    };
+    (!(ordinal && month_less)).then_some(rule)
+}
+
+/// R15: the wall-clock seconds of `rule`'s occurrences from `start`, its first, that fall in `low..=high`, ascending.
+/// `utc` gives an occurrence's UTC second, for an `UNTIL` in UTC. Each period looked at spends one of `steps`; with
+/// none left the repeat ends.
+fn expand(
+    rule: &Rule,
+    start: i64,
+    low: i64,
+    high: i64,
+    utc: &dyn Fn(i64) -> Option<i64>,
+    steps: &Cell<u64>,
+) -> Vec<i64> {
+    let past = |wall: i64| match rule.until {
+        None => false,
+        Some(When::Date(day)) => wall.div_euclid(DAY) > day,
+        Some(When::Wall(until, _)) => wall > until,
+        Some(When::Utc(until)) => utc(wall).is_none_or(|at| at > until),
+    };
+    let mut found = Vec::new();
+    if past(start) {
+        return found;
+    }
+    if (low..=high).contains(&start) {
+        found.push(start);
+    }
+    let (first_day, time) = (start.div_euclid(DAY), start.rem_euclid(DAY));
+    let (year, month, day) = civil_from_days(first_day);
+    let first_week = first_day - (weekday(first_day) - rule.week_start).rem_euclid(7);
+    let first_month = year * 12 + month - 1;
+    // Without a count, the periods before the window need not be looked at.
+    let mut period = match rule.count {
+        Some(_) => 0,
+        None => {
+            let low_day = low.div_euclid(DAY);
+            let (low_year, low_month, _) = civil_from_days(low_day);
+            let periods = match rule.freq {
+                Freq::Daily => low_day - first_day,
+                Freq::Weekly => (low_day - first_week).div_euclid(7),
+                Freq::Monthly => low_year * 12 + low_month - 1 - first_month,
+                Freq::Yearly => low_year - year,
+            };
+            (periods.div_euclid(rule.interval) - 1).max(0)
+        }
+    };
+    let mut seen = 1;
+    loop {
+        let Some(left) = steps.get().checked_sub(1) else {
+            return found;
+        };
+        steps.set(left);
+        let n = period * rule.interval;
+        let (begins, days) = match rule.freq {
+            Freq::Daily => (first_day + n, vec![first_day + n]),
+            Freq::Weekly => {
+                let week = first_week + 7 * n;
+                let weekdays = match rule.by_day.is_empty() {
+                    true => vec![weekday(first_day)],
+                    false => rule.by_day.iter().map(|(_, d)| *d).collect(),
+                };
+                let days = weekdays
+                    .iter()
+                    .map(|d| week + (d - rule.week_start).rem_euclid(7))
+                    .collect();
+                (week, days)
+            }
+            Freq::Monthly => {
+                let (y, m) = (
+                    (first_month + n).div_euclid(12),
+                    (first_month + n).rem_euclid(12) + 1,
+                );
+                (days_from_civil(y, m, 1), month_days(rule, y, m, day))
+            }
+            Freq::Yearly => {
+                let y = year + n;
+                let months = match (
+                    rule.by_month.is_empty(),
+                    rule.by_month_day.is_empty() && rule.by_day.is_empty(),
+                ) {
+                    (false, _) => rule.by_month.clone(),
+                    (true, false) => (1..=12).collect(),
+                    (true, true) => vec![month],
+                };
+                let days = months
+                    .iter()
+                    .flat_map(|m| month_days(rule, y, *m, day))
+                    .collect();
+                (days_from_civil(y, 1, 1), days)
+            }
+        };
+        if begins * DAY > high {
+            return found;
+        }
+        let mut days: Vec<i64> = days
+            .into_iter()
+            .filter(|d| {
+                let (y, m, dom) = civil_from_days(*d);
+                let length = days_in_month(y, m);
+                (rule.by_month.is_empty() || rule.by_month.contains(&m))
+                    && (rule.freq != Freq::Daily
+                        || ((rule.by_month_day.is_empty()
+                            || rule
+                                .by_month_day
+                                .iter()
+                                .any(|n| *n == dom || *n == dom - length - 1))
+                            && (rule.by_day.is_empty()
+                                || rule.by_day.iter().any(|(_, w)| *w == weekday(*d)))))
+            })
+            .collect();
+        days.sort_unstable();
+        days.dedup();
+        for d in days {
+            let wall = d * DAY + time;
+            if wall <= start {
+                continue;
+            }
+            if wall > high || past(wall) || rule.count.is_some_and(|count| seen >= count) {
+                return found;
+            }
+            seen += 1;
+            if wall >= low {
+                found.push(wall);
+            }
+        }
+        period += 1;
+    }
+}
+
+/// The days, since 1970, of `month` of `year` that `rule` takes: its `BYMONTHDAY`s (negative from the end), only on its
+/// `BYDAY`s when it has both; else its `BYDAY`s, an ordinal the nth or nth-from-last of that weekday; else `day`,
+/// when the month has it.
+fn month_days(rule: &Rule, year: i64, month: i64, day: i64) -> Vec<i64> {
+    let first = days_from_civil(year, month, 1);
+    let length = days_in_month(year, month);
+    let on_weekday = |d: i64| {
+        rule.by_day.iter().any(|(ordinal, w)| {
+            weekday(first + d - 1) == *w
+                && (*ordinal == 0
+                    || *ordinal == (d - 1) / 7 + 1
+                    || *ordinal == -((length - d) / 7 + 1))
+        })
+    };
+    let days: Vec<i64> = if !rule.by_month_day.is_empty() {
+        (1..=length)
+            .filter(|d| {
+                rule.by_month_day
+                    .iter()
+                    .any(|n| n == d || *n == d - length - 1)
+            })
+            .filter(|d| rule.by_day.is_empty() || on_weekday(*d))
+            .collect()
+    } else if !rule.by_day.is_empty() {
+        (1..=length).filter(|d| on_weekday(*d)).collect()
+    } else {
+        (day <= length).then_some(day).into_iter().collect()
+    };
+    days.into_iter().map(|d| first + d - 1).collect()
+}
+
+/// The event's `UID`; none when it has none.
+fn uid(e: &Component) -> Option<&str> {
+    Some(e.first("UID")?.value.trim()).filter(|uid| !uid.is_empty())
+}
+
+/// What a meeting shows, the same for each of its occurrences.
+struct Meeting {
+    title: String,
+    people: Vec<String>,
+    conference: bool,
+    agenda: String,
+}
+
+/// A text value with its escapes read: `\n` (or `\N`) a line break, and `\,`, `\;` and `\\` the character.
+fn text(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('n' | 'N') => out.push('\n'),
+            Some(next) => out.push(next),
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
+/// The address of an `ORGANIZER` or `ATTENDEE` that is a `mailto:` one.
+fn address(line: &Line) -> Option<&str> {
+    let value = line.value.trim();
+    value
+        .get(..7)
+        .filter(|scheme| scheme.eq_ignore_ascii_case("mailto:"))
+        .map(|_| value[7..].trim())
+}
+
+/// R15: what an event shows as a meeting; none when it is cancelled, has no title or the user declined it.
+fn meeting(e: &Component, user: Option<&str>, limits: &EventLimits) -> Option<Meeting> {
+    let cancelled = e
+        .first("STATUS")
+        .is_some_and(|l| l.value.trim().eq_ignore_ascii_case("CANCELLED"));
+    let title: String = text(&e.first("SUMMARY")?.value)
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let title = title.trim();
+    let is_user = |a: Option<&str>| a.zip(user).is_some_and(|(a, u)| a.eq_ignore_ascii_case(u));
+    let declined = e.all("ATTENDEE").any(|a| {
+        is_user(address(a))
+            && a.param("PARTSTAT")
+                .is_some_and(|p| p.eq_ignore_ascii_case("DECLINED"))
+    });
+    if cancelled || title.is_empty() || declined {
+        return None;
+    }
+    let organizer = e.first("ORGANIZER");
+    let organizer_address = organizer.and_then(address);
+    let mut people: Vec<String> = Vec::new();
+    let mut add = |person: &Line| {
+        let at = address(person);
+        let name = person
+            .param("CN")
+            .map(str::trim)
+            .filter(|n| !n.is_empty() && at.is_none_or(|a| !n.eq_ignore_ascii_case(a)))
+            .or_else(|| {
+                at?.split('@')
+                    .next()
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+            });
+        if let Some(name) = name
+            && !people
+                .iter()
+                .any(|p| p.to_lowercase() == name.to_lowercase())
+        {
+            people.push(name.to_string());
+        }
+    };
+    if let Some(organizer) = organizer.filter(|_| !is_user(organizer_address)) {
+        add(organizer);
+    }
+    for person in e.all("ATTENDEE") {
+        let at = address(person);
+        let room = person
+            .param("CUTYPE")
+            .is_some_and(|t| t.eq_ignore_ascii_case("ROOM") || t.eq_ignore_ascii_case("RESOURCE"));
+        let organizer_again = at
+            .zip(organizer_address)
+            .is_some_and(|(a, o)| a.eq_ignore_ascii_case(o));
+        if !room && !is_user(at) && !organizer_again {
+            add(person);
+        }
+    }
+    people.truncate(limits.max_attendees);
+    let conference = ["URL", "LOCATION", "DESCRIPTION", "X-GOOGLE-CONFERENCE"]
+        .iter()
+        .filter_map(|name| e.first(name))
+        .any(|l| links_to(&text(&l.value), limits.conference_hosts));
+    let agenda = e
+        .first("DESCRIPTION")
+        .map(|l| {
+            text(&l.value)
+                .chars()
+                .take(limits.max_agenda_chars)
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(Meeting {
+        title: title.to_string(),
+        people,
+        conference,
+        agenda,
+    })
+}
+
+/// Whether `text` holds an `http` or `https` link whose host is one of `hosts` or under one.
+fn links_to(text: &str, hosts: &[String]) -> bool {
+    let text = text.to_ascii_lowercase();
+    text.match_indices("http").any(|(at, _)| {
+        let rest = &text[at..];
+        let Some(rest) = rest
+            .strip_prefix("https://")
+            .or_else(|| rest.strip_prefix("http://"))
+        else {
+            return false;
+        };
+        let authority = rest
+            .split(|c: char| c.is_whitespace() || "/?#<>\"')],".contains(c))
+            .next()
+            .unwrap_or_default();
+        let host = authority.rsplit('@').next().unwrap_or_default();
+        let host = host.split(':').next().unwrap_or_default();
+        hosts.iter().any(|h| {
+            let h = h.to_ascii_lowercase();
+            host == h
+                || host
+                    .strip_suffix(&h)
+                    .is_some_and(|rest| rest.ends_with('.'))
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn utc_zone(_: Option<&str>, at: Civil) -> Option<i64> {
+        let days = days_from_civil(at.year, at.month, at.day);
+        Some(((days * 24 + at.hour) * 60 + at.minute) * 60_000 + at.second * 1_000)
+    }
+
+    fn titles(file: &[u8], steps: u64) -> Vec<(String, i64)> {
+        let hosts = vec!["video.example.com".to_string()];
+        let limits = EventLimits {
+            conference_hosts: &hosts,
+            max_attendees: 30,
+            max_agenda_chars: 2_000,
+        };
+        let read = Read {
+            from_ms: 1_795_651_200_000, // 2026-11-26T00:00:00Z
+            to_ms: 1_795_737_600_000,
+            max: 50,
+            limits: &limits,
+            max_steps: steps,
+            zone: &utc_zone,
+        };
+        meetings(file, &read)
+            .unwrap()
+            .into_iter()
+            .map(|e| (e.title, e.start_ms))
+            .collect()
+    }
+
+    const NOON: i64 = 1_795_694_400_000; // 2026-11-26T12:00:00Z
+
+    // spec: calendar R15
+    #[test]
+    fn a_character_folded_across_lines_comes_back_whole() {
+        let mut file = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:20261126T120000Z\r\nDTEND:20261126T130000Z\r\nSUMMARY:Planificaci\xC3".to_vec();
+        file.extend_from_slice(b"\r\n \xB3n\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+        assert_eq!(titles(&file, 1_000), [("Planificación".to_string(), NOON)]);
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn a_repeat_ends_when_the_reads_steps_are_spent() {
+        // Every day since 1900, counted from the start, so no period can be skipped.
+        let file = b"BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nDTSTART:19000101T120000Z\nDTEND:19000101T130000Z\nRRULE:FREQ=DAILY;COUNT=999999\nSUMMARY:Daily\nEND:VEVENT\nEND:VCALENDAR\n";
+        assert_eq!(titles(file, 1_000_000), [("Daily".to_string(), NOON)]);
+        assert_eq!(titles(file, 1_000), []);
+        // A time in a zone of the file is no time once they are spent.
+        let zoned = b"BEGIN:VCALENDAR
+BEGIN:VTIMEZONE
+TZID:Z
+BEGIN:STANDARD
+DTSTART:16010101T000000
+RRULE:FREQ=YEARLY
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0100
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:a
+DTSTART;TZID=Z:20261126T130000
+DTEND;TZID=Z:20261126T140000
+SUMMARY:Zoned
+END:VEVENT
+END:VCALENDAR
+";
+        assert_eq!(titles(zoned, 1_000), [("Zoned".to_string(), NOON)]);
+        assert_eq!(titles(zoned, 1), []);
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn a_rule_without_a_count_skips_the_periods_before_the_window() {
+        let file = b"BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nDTSTART:19000101T120000Z\nDTEND:19000101T130000Z\nRRULE:FREQ=DAILY\nSUMMARY:Daily\nEND:VEVENT\nEND:VCALENDAR\n";
+        assert_eq!(titles(file, 10), [("Daily".to_string(), NOON)]);
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn text_escapes_and_quoted_parameters_are_read() {
+        assert_eq!(text(r"a\,b\;c\\d\ne\Nf"), "a,b;c\\d\ne\nf");
+        let line =
+            line(r#"ATTENDEE;CN="Moss, Ari: PM";ROLE=REQ-PARTICIPANT:mailto:ari@example.com"#)
+                .unwrap();
+        assert_eq!(line.param("CN"), Some("Moss, Ari: PM"));
+        assert_eq!(line.param("ROLE"), Some("REQ-PARTICIPANT"));
+        assert_eq!(address(&line), Some("ari@example.com"));
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn a_conference_link_is_a_link_to_a_listed_host_or_one_under_it() {
+        let hosts = [
+            "video.example.com".to_string(),
+            "call.example.org".to_string(),
+        ];
+        assert!(links_to("Join https://eu1.video.example.com/j/1", &hosts));
+        assert!(links_to("<https://call.example.org/abc>", &hosts));
+        assert!(links_to("HTTP://user@Video.Example.COM:443/j/1", &hosts));
+        assert!(!links_to("https://notvideo.example.com/j/1", &hosts));
+        assert!(!links_to("video.example.com/j/1, call.example.org", &hosts));
+        assert!(!links_to(
+            "https://example.com/?u=https:/video.example.com",
+            &hosts
+        ));
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn a_zone_of_the_file_takes_the_latest_change_before_the_time() {
+        let parts = vec![
+            Part {
+                start: days_from_civil(1970, 3, 29) * DAY + 2 * 3_600,
+                rule: rule("FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU"),
+                from: 3_600,
+                to: 7_200,
+            },
+            Part {
+                start: days_from_civil(1970, 10, 25) * DAY + 3 * 3_600,
+                rule: rule("FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU"),
+                from: 7_200,
+                to: 3_600,
+            },
+        ];
+        let zones = Zones {
+            file: HashMap::new(),
+            os: &utc_zone,
+            steps: Cell::new(1_000),
+        };
+        let at = |y: i64, m: i64, d: i64, h: i64| {
+            zones.offset(&parts, days_from_civil(y, m, d) * DAY + h * 3_600)
+        };
+        assert_eq!(
+            at(2026, 3, 29, 1),
+            3_600,
+            "before the change to summer time"
+        );
+        assert_eq!(at(2026, 3, 29, 3), 7_200, "after it");
+        assert_eq!(
+            at(2026, 10, 25, 2),
+            7_200,
+            "the hour that comes twice is read the first time"
+        );
+        assert_eq!(at(2026, 10, 25, 3), 3_600);
+        assert_eq!(
+            at(1960, 1, 1, 0),
+            3_600,
+            "before every change, the earliest part's offset before it"
+        );
+    }
+}

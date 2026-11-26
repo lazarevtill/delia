@@ -52,6 +52,7 @@ tauri = { version = "=2.12.5", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "=2.5.5"
 windows-sys = { version = "=0.61.2", features = [
     "Wdk_System_SystemServices",
+    "Win32_Globalization",
     "Win32_System_Console",
     "Win32_Security_Credentials",
     "Win32_Security_Cryptography",

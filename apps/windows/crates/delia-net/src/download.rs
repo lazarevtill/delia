@@ -68,9 +68,10 @@ impl fmt::Display for NetError {
     }
 }
 
-/// The one HTTP client. It follows no redirect by itself: `download_file` checks each hop (R2).
+/// The one HTTP client. It follows no redirect by itself: `download_file` checks each hop (R2), and so does a calendar
+/// link's read (calendar R14).
 pub struct Http {
-    agent: ureq::Agent,
+    pub(crate) agent: ureq::Agent,
 }
 
 impl Http {
@@ -86,9 +87,9 @@ impl Http {
         Http::with(false, None, None)
     }
 
-    /// Calendar R8: the Google client, https only and through the proxy the model downloads use, each request bounded
-    /// as a whole by `request_seconds`.
-    pub fn google(request_seconds: u64) -> Http {
+    /// Calendar R8, R14: a calendar's client, Google's or a link's, https only and through the proxy the model downloads
+    /// use, each request bounded as a whole by `request_seconds`.
+    pub fn calendar(request_seconds: u64) -> Http {
         Http::with(true, ureq::Proxy::try_from_env(), Some(request_seconds))
     }
 
@@ -169,8 +170,13 @@ impl Http {
     }
 }
 
+/// Calendar R14: how many redirects a request follows (`shared/config/net.json`).
+pub(crate) fn max_redirects() -> u32 {
+    CONFIG.max_redirects
+}
+
 /// An answer's status and body, at most `max_bytes` of it.
-fn capped(
+pub(crate) fn capped(
     mut response: Response<ureq::Body>,
     max_bytes: u64,
 ) -> Result<(u16, Vec<u8>), ureq::Error> {

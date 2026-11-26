@@ -1,20 +1,22 @@
 // Spec: docs/specs/calendar.md
-//! A connected Google Calendar (R7 to R9): the user's own OAuth client and the refresh token in Credential Manager,
-//! the sign-in in the browser, and, while a calendar is connected, a thread of its own that reads the next events
-//! every `refreshMinutes` and does nothing else.
+//! A connected calendar (R7 to R9, R13 to R15): a Google Calendar, with the user's own OAuth client and the refresh
+//! token in Credential Manager and the sign-in in the browser, or any calendar by its private link, kept in Credential
+//! Manager too; and, while a calendar is connected, a thread of its own that reads the next events every
+//! `refreshMinutes` and does nothing else.
 
 use crate::credentials;
 use crate::island::Offer;
 use crate::notes::NotesState;
 use crate::strings::s;
 use crate::system::open_uri;
-use delia_core::calendar::{Event, next_heads_up, spend_heads_up, taken};
+use delia_core::calendar::{Event, EventLimits, next_heads_up, spend_heads_up, taken};
+use delia_core::ics::{self, Civil};
 use delia_core::log::log;
 use delia_net::Http;
-use delia_net::calendar::EventLimits;
 use delia_net::google::{
     self, Client, Endpoints, Fetched, FlowError, Google, Limits, Pages, Token, TokenError, Window,
 };
+use delia_net::link::{self, LinkError, link_host, link_url};
 use delia_store::now_ms;
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -47,6 +49,17 @@ struct Config {
     max_pages: u32,
     window_hours: i64,
     expiry_skew_seconds: u64,
+    link: LinkConfig,
+}
+
+/// A calendar link's read (R14, R15).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LinkConfig {
+    request_timeout_seconds: u64,
+    max_response_bytes: u64,
+    redirect_hosts: Vec<String>,
+    max_repeat_steps: u64,
 }
 
 fn config() -> &'static Config {
@@ -85,6 +98,16 @@ fn client_target() -> String {
 /// R9: the credential that holds the refresh token, with the ID of the client Google gave it to as the user name.
 fn refresh_target() -> String {
     credentials::named("calendar-refresh")
+}
+
+/// R13: the credential that holds the calendar's private link, with its host as the user name.
+fn link_target() -> String {
+    credentials::named("calendar-link")
+}
+
+/// R13: the saved link and its host.
+fn saved_link() -> Result<Option<credentials::Saved>, String> {
+    credentials::read(&link_target()).map_err(|e| s::calendar_error_link_key(&e.to_string()))
 }
 
 /// The user's client as saved. It holds the secret, so it has no `Debug`.
@@ -155,11 +178,11 @@ struct Inner {
 }
 
 impl CalendarState {
-    /// R9: connected when a refresh token for the saved client is in Credential Manager.
+    /// R9, R13: connected when a refresh token for the saved client, or a link, is in Credential Manager.
     pub fn open() -> CalendarState {
-        let connected = match saved_connection() {
-            Ok(found) => found.is_some(),
-            Err(_) => {
+        let connected = match (saved_connection(), saved_link()) {
+            (Ok(google), Ok(link)) => google.is_some() || link.is_some(),
+            _ => {
                 log("the calendar's sign-in could not be read", &[]);
                 false
             }
@@ -192,11 +215,13 @@ pub struct EventView {
     agenda: String,
 }
 
-/// What Settings and the home show; the client's secret and the tokens never leave the shell.
+/// What Settings and the home show; the client's secret, the tokens and the link never leave the shell.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarView {
     client_id: Option<String>,
+    /// R13: the saved link's host, never the link.
+    link_host: Option<String>,
     connected: bool,
     signing_in: bool,
     /// A revoke is on its way to Google, and Connect waits for it.
@@ -207,9 +232,11 @@ pub struct CalendarView {
 
 fn view(state: &CalendarState) -> Result<CalendarView, String> {
     let client_id = saved_client()?.map(|client| client.id);
+    let link_host = saved_link()?.map(|link| link.host);
     let inner = state.lock();
     Ok(CalendarView {
         client_id,
+        link_host,
         connected: inner.connected,
         signing_in: inner.signing_in.is_some(),
         disconnecting: inner.revoking > 0,
@@ -252,6 +279,18 @@ fn words(error: FlowError) -> Option<String> {
         FlowError::TooLarge => s::calendar_error_too_large(),
         FlowError::Network => s::calendar_error_network(),
     })
+}
+
+/// R14: the words for a link's failure.
+fn link_words(error: LinkError) -> String {
+    match error {
+        LinkError::Status(status) => s::calendar_error_link_status(&status.to_string()),
+        LinkError::Redirect => s::calendar_error_link_redirect(),
+        LinkError::Invalid => s::calendar_error_link_invalid(),
+        LinkError::Timeout => s::calendar_error_link_timeout(),
+        LinkError::TooLarge => s::calendar_error_too_large(),
+        LinkError::Network => s::calendar_error_link_network(),
+    }
 }
 
 /// R7: `N` bytes from the system's preferred random number generator.
@@ -308,6 +347,51 @@ pub fn calendar_set_client(
     }
     changed(&app);
     view(&state)
+}
+
+/// R13: saves the calendar's private link in Credential Manager for its host, never anywhere else, and connects it; the
+/// first read follows at once. Not while a Google Calendar is connected or signing in: one calendar at a time.
+#[tauri::command]
+pub fn calendar_set_link(
+    app: AppHandle,
+    state: State<CalendarState>,
+    url: String,
+) -> Result<CalendarView, String> {
+    let url = link_url(&url).map_err(|e| s::calendar_error_link_url(e.code()))?;
+    let host = link_host(&url).ok_or_else(|| s::calendar_error_link_url("invalid"))?;
+    {
+        let mut inner = state.lock();
+        may_link(&inner)?;
+        credentials::save(&link_target(), &url, &host)
+            .map_err(|e| s::calendar_error_link_key(&e.to_string()))?;
+        linked(&mut inner);
+    }
+    log("a calendar link was saved", &[]);
+    start(&app);
+    changed(&app);
+    view(&state)
+}
+
+/// R13: a link is saved only while no calendar is connected and no Google sign-in is under way.
+fn may_link(inner: &Inner) -> Result<(), String> {
+    if inner.connected {
+        return Err(s::calendar_error_connected());
+    }
+    if inner.signing_in.is_some() {
+        return Err(s::calendar_error_running());
+    }
+    Ok(())
+}
+
+/// R13, R14: a link just saved connects the calendar, and the reading thread reads it at once; a read that began
+/// before is dropped.
+fn linked(inner: &mut Inner) {
+    inner.epoch += 1;
+    inner.connected = true;
+    inner.access = None;
+    inner.events.clear();
+    inner.error = None;
+    inner.woken = true;
 }
 
 /// R7: signs in in the browser with the saved client and keeps the refresh token; the first read follows at once.
@@ -488,7 +572,7 @@ fn open_on_main(app: &AppHandle, address: &str) -> io::Result<()> {
 /// R8: `act` with the Google client of `client`, and the endpoints and limits of the shipped config.
 fn with_google<T>(client: &SavedClient, act: impl FnOnce(&Google) -> T) -> T {
     let config = config();
-    let http = Http::google(config.request_timeout_seconds);
+    let http = Http::calendar(config.request_timeout_seconds);
     let limits = limits();
     act(&Google {
         http: &http,
@@ -506,8 +590,8 @@ pub fn calendar_cancel(state: State<CalendarState>) {
     }
 }
 
-/// R9: forgets the calendar on this computer at once, a sign-in under way with it, then revokes the refresh token at
-/// Google; a revoke that fails leaves the calendar forgotten here and says so.
+/// R9, R13: forgets the calendar on this computer at once, its link or a sign-in under way with it, then revokes the
+/// refresh token at Google; a revoke that fails leaves the calendar forgotten here and says so.
 #[tauri::command]
 pub async fn calendar_disconnect(
     app: AppHandle,
@@ -517,6 +601,8 @@ pub async fn calendar_disconnect(
         let mut inner = state.lock();
         // A sign-in that cannot be read is still removed; its revoke cannot be sent, and the page says so.
         let saved = saved_connection();
+        credentials::delete(&link_target())
+            .map_err(|e| s::calendar_error_link_key(&e.to_string()))?;
         credentials::delete(&refresh_target())
             .map_err(|e| s::calendar_error_key(&e.to_string()))?;
         forget(&mut inner, saved.as_ref().ok().map(Option::is_some));
@@ -668,12 +754,19 @@ pub(crate) fn record_event(app: &AppHandle, id: String) {
 /// Why a read gave no events.
 enum Failure {
     Flow(FlowError),
+    Link(LinkError),
     /// Credential Manager could not be read, worded.
     Key(String),
 }
 
-/// R8: one read of the next `windowHours`, with the saved refresh token when the access token is missing or refused.
+/// R8, R14: one read of the next `windowHours`: of the link while one is saved, else of Google with the saved refresh
+/// token when the access token is missing or refused.
 fn read(access: Option<String>) -> Result<Fetched, Failure> {
+    match saved_link() {
+        Ok(Some(saved)) => return read_link(&saved.key),
+        Ok(None) => {}
+        Err(words) => return Err(Failure::Key(words)),
+    }
     let (client, refresh) = match saved_connection() {
         Ok(Some(saved)) => saved,
         // The refresh token is gone, as the calendar no longer is connected.
@@ -703,6 +796,130 @@ fn read(access: Option<String>) -> Result<Fetched, Failure> {
     })
 }
 
+/// R14, R15: one read of the link: its meetings in the next `windowHours`, the first `maxEvents`.
+fn read_link(url: &str) -> Result<Fetched, Failure> {
+    let config = config();
+    let failed = |e: LinkError| {
+        log("a calendar link read failed", &[("code", &e.code())]);
+        Failure::Link(e)
+    };
+    let http = Http::calendar(config.link.request_timeout_seconds);
+    let body = link::fetch(
+        &http,
+        url,
+        &config.link.redirect_hosts,
+        config.link.max_response_bytes,
+    )
+    .map_err(failed)?;
+    let now = now_ms();
+    let limits = event_limits();
+    let read = ics::Read {
+        from_ms: now,
+        to_ms: now + config.window_hours * 3_600_000,
+        max: config.max_events as usize,
+        limits: &limits,
+        max_steps: config.link.max_repeat_steps,
+        zone: &zone_ms,
+    };
+    let events = ics::meetings(&body, &read).ok_or_else(|| failed(LinkError::Invalid))?;
+    Ok(Fetched {
+        events,
+        token: None,
+    })
+}
+
+/// R15: the UTC time in ms of the wall-clock time `at` in the zone `name`, an IANA or a Windows name, or with none in
+/// the computer's zone as Windows names it now, by the ICU Windows ships; none for a name it does not know.
+fn zone_ms(name: Option<&str>, at: Civil) -> Option<i64> {
+    use windows_sys::Win32::Globalization::{
+        U_ZERO_ERROR, UCAL_GREGORIAN, ucal_clear, ucal_close, ucal_getCanonicalTimeZoneID,
+        ucal_getMillis, ucal_getTimeZoneIDForWindowsID, ucal_open, ucal_setDateTime,
+    };
+    let name: Vec<u16> = match name {
+        Some(name) => name.encode_utf16().collect(),
+        None => current_zone()?,
+    };
+    let length = i32::try_from(name.len()).ok()?;
+    let mut id = [0u16; 128];
+    let capacity = id.len() as i32;
+    // SAFETY: `name` holds `length` UTF-16 units and `id` `capacity`; `status` and `system` are out parameters.
+    let id_length = unsafe {
+        let (mut status, mut system) = (U_ZERO_ERROR, 0);
+        let found = ucal_getCanonicalTimeZoneID(
+            name.as_ptr(),
+            length,
+            id.as_mut_ptr(),
+            capacity,
+            &mut system,
+            &mut status,
+        );
+        if status <= U_ZERO_ERROR && found > 0 {
+            found
+        } else {
+            // Not an IANA name: a Windows one, as Outlook writes, is mapped to its IANA zone.
+            status = U_ZERO_ERROR;
+            let found = ucal_getTimeZoneIDForWindowsID(
+                name.as_ptr(),
+                length,
+                std::ptr::null(),
+                id.as_mut_ptr(),
+                capacity,
+                &mut status,
+            );
+            if status > U_ZERO_ERROR || found <= 0 {
+                return None;
+            }
+            found
+        }
+    };
+    let field = |n: i64| i32::try_from(n).ok();
+    let (year, month, day) = (field(at.year)?, field(at.month - 1)?, field(at.day)?);
+    let (hour, minute, second) = (field(at.hour)?, field(at.minute)?, field(at.second)?);
+    // SAFETY: `id` holds `id_length` units of a zone ICU knows; the calendar ICU opens is closed before the block ends.
+    unsafe {
+        let mut status = U_ZERO_ERROR;
+        let calendar = ucal_open(
+            id.as_ptr(),
+            id_length,
+            std::ptr::null(),
+            UCAL_GREGORIAN,
+            &mut status,
+        );
+        if calendar.is_null() || status > U_ZERO_ERROR {
+            return None;
+        }
+        ucal_clear(calendar);
+        ucal_setDateTime(
+            calendar,
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+            &mut status,
+        );
+        let ms = ucal_getMillis(calendar.cast_const().cast(), &mut status);
+        ucal_close(calendar);
+        (status <= U_ZERO_ERROR).then_some(ms as i64)
+    }
+}
+
+/// The Windows name of the computer's zone now, as `W. Europe Standard Time`.
+fn current_zone() -> Option<Vec<u16>> {
+    use windows_sys::Win32::System::Time::{
+        DYNAMIC_TIME_ZONE_INFORMATION, GetDynamicTimeZoneInformation,
+    };
+    // SAFETY: `zone` is an out parameter the call fills.
+    let zone = unsafe {
+        let mut zone: DYNAMIC_TIME_ZONE_INFORMATION = std::mem::zeroed();
+        (GetDynamicTimeZoneInformation(&mut zone) != u32::MAX).then_some(zone)
+    }?;
+    let name = &zone.TimeZoneKeyName;
+    let length = name.iter().position(|c| *c == 0).unwrap_or(name.len());
+    (length > 0).then(|| name[..length].to_vec())
+}
+
 /// R9: takes a read's outcome when no connect or disconnect came since it began at `epoch`. A revoked refresh token
 /// disconnects the calendar, and the answer says so, for the caller to remove it; any other failure keeps it
 /// connected, with the last events, until the next read.
@@ -730,6 +947,7 @@ fn take(inner: &mut Inner, epoch: u64, outcome: Result<Fetched, Failure>) -> boo
         Err(failure) => {
             inner.error = match failure {
                 Failure::Key(words) => Some(words),
+                Failure::Link(e) => Some(link_words(e)),
                 Failure::Flow(e) => {
                     // A token Google refused is not used again.
                     if e == FlowError::Unauthorized {
@@ -769,13 +987,19 @@ mod tests {
         }
     }
 
-    // spec: calendar R9
+    // spec: calendar R9 R14
     #[test]
     fn the_shipped_config_reads() {
         let config = config();
         assert!(config.refresh_minutes > 0 && config.max_events > 0 && config.window_hours > 0);
         assert!(config.google.events_url.starts_with("https://"));
         assert!(limits().sign_in > limits().connection);
+        let link = &config.link;
+        assert!(
+            link.request_timeout_seconds > 0
+                && link.max_response_bytes > 0
+                && link.max_repeat_steps > 0
+        );
     }
 
     // spec: calendar R9
@@ -1036,6 +1260,85 @@ mod tests {
             next_heads_up(&inner.events, 1_900_000, ahead, &inner.warned),
             None
         );
+    }
+
+    // spec: calendar R13
+    #[test]
+    fn no_link_is_saved_while_google_is_connected_or_signing_in() {
+        assert_eq!(may_link(&Inner::default()), Ok(()));
+        assert_eq!(may_link(&connected()), Err(s::calendar_error_connected()));
+        let signing = Inner {
+            signing_in: Some(Arc::new(AtomicBool::new(false))),
+            ..Inner::default()
+        };
+        assert_eq!(may_link(&signing), Err(s::calendar_error_running()));
+    }
+
+    // spec: calendar R13 R14
+    #[test]
+    fn a_saved_link_connects_and_is_read_at_once() {
+        let mut inner = Inner {
+            error: Some("before".into()),
+            events: vec![event("old")],
+            ..Inner::default()
+        };
+        linked(&mut inner);
+        assert!(inner.connected && inner.woken);
+        assert!(inner.events.is_empty() && inner.access.is_none() && inner.error.is_none());
+        assert_eq!(inner.epoch, 1, "a read that began before is dropped");
+    }
+
+    // spec: calendar R14
+    #[test]
+    fn a_link_read_that_fails_keeps_the_calendar_connected_with_its_words() {
+        for e in [
+            LinkError::Status(404),
+            LinkError::Redirect,
+            LinkError::Invalid,
+            LinkError::Timeout,
+            LinkError::TooLarge,
+            LinkError::Network,
+        ] {
+            let mut inner = connected();
+            assert!(!take(&mut inner, 3, Err(Failure::Link(e))));
+            assert!(inner.connected);
+            assert_eq!(inner.events[0].id, "old", "the last events stay");
+            assert_eq!(inner.error, Some(link_words(e)));
+            assert!(!link_words(e).is_empty(), "{e:?}");
+        }
+        assert!(link_words(LinkError::Status(410)).contains("410"));
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn a_zone_the_file_does_not_define_is_windows_own_by_either_name() {
+        let at = |month, day, hour| Civil {
+            year: 2026,
+            month,
+            day,
+            hour,
+            minute: 0,
+            second: 0,
+        };
+        // 2026-07-01T08:00:00Z, and 2026-01-15T15:00:00Z.
+        for name in ["Europe/Berlin", "W. Europe Standard Time"] {
+            assert_eq!(
+                zone_ms(Some(name), at(7, 1, 10)),
+                Some(1_782_892_800_000),
+                "{name}"
+            );
+        }
+        for name in ["America/New_York", "Eastern Standard Time"] {
+            assert_eq!(
+                zone_ms(Some(name), at(1, 15, 10)),
+                Some(1_768_489_200_000),
+                "{name}"
+            );
+        }
+        assert_eq!(zone_ms(Some("Mars/Olympus"), at(1, 15, 10)), None);
+        // The computer's zone: a floating time reads back as the local time Windows gives for it.
+        let floating = zone_ms(None, at(11, 26, 9)).unwrap();
+        assert_eq!(crate::notes::local_stamp_at(floating), "2026-11-26 09:00");
     }
 
     // spec: calendar R7
