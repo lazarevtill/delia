@@ -1,4 +1,4 @@
-// Summary under My notes (docs/specs/summary.md R1, R14 to R18, R20 to R22, collections R4): the page in a window of the test
+// Summary under My notes (docs/specs/summary.md R1, R14 to R18, R20 to R23, collections R4): the page in a window of the test
 // process, placed off screen and driven through its own controls' accessibility, over a stand-in model; nothing is sent,
 // copied to the pasteboard or opened, and no input goes to the desktop.
 import AppKit
@@ -87,6 +87,39 @@ private final class HeldReads: Sendable {
         }
     }
     func release(_ index: Int) { held.withLock { $0[index] }.resume() }
+}
+
+/// A ready, recorded note whose lines are said in turn by Me, Person 2 and Person 3 as Delia names them, then by Person 2 and
+/// Person 3 again, the note's transcript shown on its page.
+@MainActor private func speakersNote(_ runtime: AppRuntime) async throws -> String {
+    let store = runtime.recording.store
+    var note = try await store.create(startMs: Int64.random(in: 1...1_000_000), title: "Release planning", startLocal: "2026-11-18 09:00", status: .ready)
+    note.header.recorded = [.microphone]
+    note.body.speakers = ["me", "p2", "p3"].enumerated().map { NoteSpeaker(id: $1, name: automaticSpeakerName($1), color: $0, isMe: $1 == "me") }
+    note.body.lines = ["me", "p2", "p3", "p2", "p3"].enumerated().map {
+        NoteLine(id: "l\($0)", speaker: $1, startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "Line \($0)")
+    }
+    let id = try await store.save(note).header.id
+    await runtime.library.select(id)
+    return id
+}
+/// A stand-in model whose speakers answer is `speakers`' text, and whose summary is one sentence.
+private func speakersWriter(_ speakers: Shared<String>) -> FakeTextModel {
+    FakeTextModel(reply: { system, _ in .success(system.contains("speaker label") ? speakers.value : "We ship on Friday.") })
+}
+/// The names of the VoiceOver actions of the transcript's line that starts at `clock`.
+@MainActor private func lineActions(_ window: NSWindow, _ clock: String) -> [String] {
+    var names: [String] = []
+    _ = accessibilityNodes(window, stop: { node, object in
+        guard node.label.hasPrefix(clock + ","), let found = object.value(forKey: "accessibilityCustomActions") as? [NSAccessibilityCustomAction] else { return false }
+        names = found.map(\.name); return true
+    })
+    return names
+}
+/// Speaker `speaker` of note `id` renamed by hand, as the transcript's own field saves it.
+@MainActor private func renameByHand(_ runtime: AppRuntime, _ id: String, _ speaker: String, _ name: String) async throws {
+    let model = runtime.transcription.transcript, stamp = try #require(model.stamp(id))
+    model.edited(try await runtime.recording.store.renameSpeaker(id, speaker: speaker, to: name), stamp: stamp)
 }
 
 /// In the focus tests' serialized suite, one window at a time: a window of the test process with controls can take SwiftUI's
@@ -791,6 +824,65 @@ extension FocusedPageTests {
         #expect(controls.allSatisfy { !$0.label.isEmpty }, "\(controls.filter { $0.label.isEmpty }.map(\.line))")
         let copies = nodes(window, role: "AXButton").map(\.label).filter { $0.hasPrefix(S.summaryCopy()) }
         #expect(copies.sorted() == [S.summaryCopyActionsMac(), S.summaryCopyEmailMac(), S.summaryCopySummaryMac()].sorted(), "each Copy says what it takes")
+    }
+
+    // spec: summary R23: Suggest speaker names is offered beside the follow-ups while a speaker other than Me still has the
+    // name Delia gave it; its answer is saved as `speakers` and never shown as one of the page's answers, and the line under
+    // the follow-ups says its names are beside the speakers, or that it suggested none; once every speaker is named, neither
+    // the button nor the line shows
+    @Test(.timeLimit(.minutes(1))) func suggestSpeakerNamesIsOfferedWhileASpeakerHasDeliasName() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let answer = Shared(automaticSpeakerName("p2") + ": Ana Ruiz")
+        let runtime = try summaryRuntime(dir, model: speakersWriter(answer)), id = try await speakersNote(runtime)
+        let window = try await page(runtime, id); defer { window.close() }
+        try await write(runtime, window, id)
+        try await waitUntil { shows(window, S.summarySpeakers()) }
+        #expect(!shows(window, S.summarySpeakersShown()) && !shows(window, S.summarySpeakersNone()))
+        #expect(pressAccessibilityElement(window, label: S.summarySpeakers()))
+        try await waitUntil { runtime.summaries.saved[id] == 2 && shows(window, S.summarySpeakersShown()) }
+        #expect(try await saved(runtime, id)?.followUps["speakers"]?.text == answer.value)
+        #expect(!shows(window, "Ana Ruiz"), "the speakers answer is not one of the page's answers")
+        answer.value = "None"
+        #expect(pressAccessibilityElement(window, label: S.summarySpeakers()))
+        try await waitUntil { runtime.summaries.saved[id] == 3 && shows(window, S.summarySpeakersNone()) && !shows(window, S.summarySpeakersShown()) }
+        try await renameByHand(runtime, id, "p2", "Ana")
+        #expect(shows(window, S.summarySpeakers()), "Person 3 is still to name")
+        try await renameByHand(runtime, id, "p3", "Bo")
+        try await waitUntil { !shows(window, S.summarySpeakers()) && !shows(window, S.summarySpeakersNone()) }
+    }
+
+    // spec: summary R23 note R19: a suggested name shows once, on its speaker's first line the transcript shows, as a button
+    // named for the speaker and the name, VoiceOver's action of that line; only a click gives it, as a rename that sets the
+    // note's edited, and a speaker renamed since, by that click or by hand, loses its suggestion
+    @Test(.timeLimit(.minutes(1))) func aSuggestedNameShowsOnItsSpeakersFirstLineAndOnlyAClickGivesIt() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let p2 = automaticSpeakerName("p2"), p3 = automaticSpeakerName("p3")
+        let answer = Shared(p2 + ": Ana Ruiz\n" + p3 + ": Tom Becker")
+        let runtime = try summaryRuntime(dir, model: speakersWriter(answer)), id = try await speakersNote(runtime), runner = runtime.summaries
+        runner.write(id, template: "general"); await runner.runs[id]?.value
+        runner.followUp(id, "speakers"); await runner.runs[id]?.value
+        runtime.noteSummary.open(id)
+        try await waitUntil { if case .file(let file)? = runtime.noteSummary.file(id) { file.followUps["speakers"] != nil } else { false } }
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: TranscriptView(runtime: runtime, noteID: id, editable: true))
+        window.setFrameOrigin(NSPoint(x: -4000, y: 0))
+        window.orderFrontRegardless() // a window of the test process, off screen; no input
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        let ana = S.noteSpeakerSuggest("Ana Ruiz", p2), tom = S.noteSpeakerSuggest("Tom Becker", p3)
+        try await waitUntil { lineActions(window, "0:01").contains(ana) && lineActions(window, "0:02").contains(tom) }
+        #expect(!lineActions(window, "0:03").contains(ana) && !lineActions(window, "0:04").contains(tom), "once, on the first line")
+        #expect(lineActions(window, "0:00").allSatisfy { $0 != ana && $0 != tom }, "never for Me")
+        let before = try await runtime.recording.store.load(id)
+        #expect(before.body.edited != true && before.body.speakers.map(\.name) == [automaticSpeakerName("me"), p2, p3], "nothing named by itself")
+        #expect(performAccessibilityAction(window, label: "0:01", action: ana))
+        try await waitUntil { !lineActions(window, "0:01").contains(ana) && lineActions(window, "0:02").contains(tom) }
+        let named = try await runtime.recording.store.load(id)
+        #expect(named.body.edited == true && named.body.speakers.first { $0.id == "p2" }?.name == "Ana Ruiz")
+        try await renameByHand(runtime, id, "p3", "Tomás")
+        try await waitUntil { !lineActions(window, "0:02").contains(tom) }
     }
 
     // spec: summary R21: the draft is addressed to the call's people who are addresses, as saved, and only to them

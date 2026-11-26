@@ -1,5 +1,6 @@
-// Replays `shared/fixtures/summary/` tick.json, times.json and mailto.json (docs/specs/summary.md, Fixtures) through what an
-// answer's text means to the note page, with the cases Windows' `markdown.test.ts` pins for the safe Markdown subset.
+// Replays `shared/fixtures/summary/` tick.json, times.json, mailto.json and speakers.json (docs/specs/summary.md, Fixtures)
+// through what an answer's text means to the note page, with the cases Windows' `markdown.test.ts` pins for the safe
+// Markdown subset.
 import DeliaCore
 import Foundation
 import Testing
@@ -88,6 +89,28 @@ private struct MailtoFixture: Decodable {
         let draft = mailDraft(c.text, people: c.people, subjectLabels: f.subjectLabels, maxChars: c.maxChars)
         #expect(draft.url == c.expected.url && draft.cut == c.expected.cut, "\(c.name)")
     }
+}
+
+private struct SpeakersFixture: Decodable {
+    struct Case: Decodable { let name: String; let speakers: [SpeakerLabel]; let answer: String; let expected: [String: String] }
+    let rules: String; let maxNameChars: Int; let cases: [Case]
+}
+
+// spec: summary R23
+@Test func speakerNamesReplayEveryFixtureCase() throws {
+    let f = try fixture(SpeakersFixture.self, "speakers.json", SummaryShapes.speakers)
+    #expect(f.cases.count == 14 && f.rules.hasPrefix("summary R23"))
+    for c in f.cases {
+        #expect(suggestedNames(c.answer, speakers: c.speakers, maxNameChars: f.maxNameChars) == c.expected, "\(c.name)")
+    }
+    // Labels and names are compared scalar by scalar, as Windows' page compares them: an `é` written as `e` and an accent is
+    // another label, and another name than the one a speaker has.
+    let accented = SpeakerLabel(id: "p2", name: "Pers\u{E9} 2", automatic: "Pers\u{E9} 2", isMe: false)
+    #expect(suggestedNames("Perse\u{301} 2: Ana", speakers: [accented], maxNameChars: 60).isEmpty)
+    let named = SpeakerLabel(id: "p3", name: "Jos\u{E9}", automatic: "Person 3", isMe: false)
+    #expect(suggestedNames("Pers\u{E9} 2: Jose\u{301}", speakers: [accented, named], maxNameChars: 60) == ["p2": "Jose\u{301}"])
+    #expect(SpeakerLabel(id: "p2", name: "Person 2", automatic: "Person 2", isMe: false).unnamed)
+    #expect(!SpeakerLabel(id: "me", name: "Me", automatic: "Me", isMe: true).unnamed && !named.unnamed)
 }
 
 // The cases of Windows' `markdown.test.ts`: headings, paragraphs, lists and task lists become blocks.

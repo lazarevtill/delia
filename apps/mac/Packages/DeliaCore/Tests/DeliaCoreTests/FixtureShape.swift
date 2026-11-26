@@ -109,6 +109,10 @@ enum SummaryShapes {
         "starts": .list(.object(["name": .string, "builtIn": .list(.string), "custom": .list(.string), "default": .null(.string),
                                  "saved": .null(.string), "start": .string], optional: ["collection": .null(.string)])),
     ])
+    static let speakers = Shape.object(["rules": .string, "maxNameChars": .number, "cases": .list(.object([
+        "name": .string, "answer": .string, "expected": .any,
+        "speakers": .list(.object(["id": .string, "name": .string, "automatic": .string, "isMe": .bool])),
+    ]))])
     static let export = Shape.object(["rules": rules, "note": .string, "summary": .string, "markdown": .string,
                                       "labels": .strings("transcript", "minutes", "myNotes", "summary")])
 }
