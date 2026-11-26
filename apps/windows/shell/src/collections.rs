@@ -103,6 +103,18 @@ fn rules_of(collections: &Collections) -> Vec<(String, Vec<SortRule>)> {
         .collect()
 }
 
+/// R4: the template the collection of the note `note` names, if it is in one that names one.
+pub(crate) fn template_of(data_dir: &DataDir, note: &str) -> Option<String> {
+    let Ok(Loaded::File(file)) = load_collections(data_dir, *LIMITS) else {
+        return None;
+    };
+    let collection = file.notes.get(note)?.as_deref()?;
+    file.collections
+        .into_iter()
+        .find(|c| c.id == collection)?
+        .template
+}
+
 /// R3: the notes saved ready while the launch still opens the notes, sorted once they are open; none after.
 static WAITING: Mutex<Option<Vec<String>>> = Mutex::new(Some(Vec::new()));
 

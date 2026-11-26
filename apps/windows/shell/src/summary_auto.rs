@@ -1,0 +1,1266 @@
+// Spec: docs/specs/summary.md
+//! A ready note's summary and title written without a click (R24 to R27): each note saved ready in this process waits in
+//! memory, one run at a time and none while a recording runs; the engine writes by itself as its host's switch says
+//! (R25); a failure that would fail again for every call pauses it (R26); and a saved summary names a note that still
+//! has the title Delia gave it (R27).
+
+use crate::credentials::Saved;
+use crate::notes::NotesState;
+use crate::strings::s;
+use crate::summary::{self, Engine};
+use crate::summary_run::{self, Ended, Host, Stop};
+use delia_core::log::log;
+use delia_core::note::Language;
+use delia_core::summary::{clean_title, own_title};
+use delia_net::summary::{auto_on, base_url};
+use delia_store::settings::Settings;
+use delia_store::summary_file::Loaded;
+use serde::Deserialize;
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{LazyLock, Mutex};
+use tauri::{AppHandle, Manager};
+
+/// `title` of `shared/config/summary.json` (R27).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TitleConfig {
+    system: String,
+    languages: BTreeMap<String, String>,
+    labels: Vec<String>,
+    max_chars: usize,
+    request_seconds: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Config {
+    title: TitleConfig,
+    /// R24: how often an automatic run dropped because the note changed runs again by itself.
+    auto_retries: usize,
+}
+
+static CONFIG: LazyLock<Config> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../shared/config/summary.json"))
+        .expect("shared/config/summary.json is valid; a test parses it")
+});
+
+/// R24: the notes waiting for their automatic run, in the order they were saved ready, the one whose run goes on, and
+/// how often each ran again since it was last saved ready because it changed during its run.
+#[derive(Default)]
+struct Queue {
+    waiting: VecDeque<String>,
+    running: Option<String>,
+    tries: BTreeMap<String, usize>,
+}
+
+impl Queue {
+    /// R24: a note saved ready waits, once, with all its tries again; whether it is the note whose run goes on, which is
+    /// then to stop.
+    fn ready(&mut self, id: &str) -> bool {
+        if !self.waiting.iter().any(|waiting| waiting == id) {
+            self.waiting.push_back(id.to_string());
+        }
+        self.tries.remove(id);
+        self.running.as_deref() == Some(id)
+    }
+
+    /// R24: the note's automatic run was dropped because the note changed meanwhile: it waits again, last, while it has
+    /// a try left of `retries`; whether it does.
+    fn again(&mut self, id: &str, retries: usize) -> bool {
+        let tries = self.tries.entry(id.to_string()).or_default();
+        if *tries >= retries {
+            return false;
+        }
+        *tries += 1;
+        if !self.waiting.iter().any(|waiting| waiting == id) {
+            self.waiting.push_back(id.to_string());
+        }
+        true
+    }
+
+    /// R24: the next note to try, while no run goes on and no recording runs.
+    fn next(&mut self, recording: bool) -> Option<String> {
+        if self.running.is_some() || recording {
+            return None;
+        }
+        self.waiting.pop_front()
+    }
+
+    /// R24: the run of `id` ended.
+    fn ended(&mut self, id: &str) {
+        if self.running.as_deref() == Some(id) {
+            self.running = None;
+        }
+    }
+}
+
+static QUEUE: Mutex<Queue> = Mutex::new(Queue {
+    waiting: VecDeque::new(),
+    running: None,
+    tries: BTreeMap::new(),
+});
+
+/// R24: an automatic run of the note was dropped because the note changed while it ran: whether the note runs again by
+/// itself, as it is then, which it does `autoRetries` times at most for each time it is saved ready.
+pub(crate) fn again(id: &str) -> bool {
+    QUEUE.lock().unwrap().again(id, CONFIG.auto_retries)
+}
+/// R24: the notes saved ready while the launch still opens the notes, queued once they are open; none after.
+static PARKED: Mutex<Option<Vec<String>>> = Mutex::new(Some(Vec::new()));
+/// R26: why automatic summaries are paused, in the words of the failure, until the engine, its address or its key
+/// changes or a check passes; memory only. Each of those moves the settings' generation on, so the failure of a run
+/// that started before pauses nothing.
+struct Pause {
+    why: Option<String>,
+    generation: u64,
+}
+
+static PAUSED: Mutex<Pause> = Mutex::new(Pause {
+    why: None,
+    generation: 0,
+});
+
+/// R25, R26: whether the engine writes a ready note's summary by itself now: as its switch says for its host, and only
+/// while nothing paused it.
+pub(crate) fn writes(settings: &Settings, engine: &Engine) -> bool {
+    let chosen = settings
+        .summary_auto
+        .get(engine.preset_id())
+        .map(|c| (c.host.as_str(), c.on));
+    auto_on(engine.base(), chosen) && PAUSED.lock().unwrap().why.is_none()
+}
+
+/// R26: why automatic summaries are paused, if they are.
+pub(crate) fn paused() -> Option<String> {
+    PAUSED.lock().unwrap().why.clone()
+}
+
+/// R26: the settings' generation now, which an automatic run takes as it starts.
+pub(crate) fn generation() -> u64 {
+    PAUSED.lock().unwrap().generation
+}
+
+/// R26: the engine, its address or key changed, or a check passed: automatic summaries go on, and the window hears it
+/// when they were paused.
+pub(crate) fn resume<H: Host>(host: &H) {
+    let ended = {
+        let mut pause = PAUSED.lock().unwrap();
+        pause.generation += 1;
+        pause.why.take().is_some()
+    };
+    if ended {
+        host.auto_changed();
+    }
+}
+
+/// R26: automatic summaries pause, for why, unless the settings changed since the failed run started; the window hears
+/// it.
+fn pause<H: Host>(host: &H, generation: u64, why: String) {
+    {
+        let mut pause = PAUSED.lock().unwrap();
+        if pause.generation != generation {
+            return;
+        }
+        pause.why = Some(why);
+    }
+    host.auto_changed();
+}
+
+/// R26: whether a failure of an engine whose base URL is `base` would fail again for every call: a key refused or
+/// missing or saved for another host, an address or AI the engine does not know, or an address R7 refuses.
+fn pauses(code: &str, base: &str) -> bool {
+    matches!(
+        code,
+        "unauthorized" | "notFound" | "keyHost" | "noKey" | "insecure"
+    ) || base_url(base).is_err()
+}
+
+/// R24: a note saved ready in this process; one saved before the notes are open waits for them, as collections R3's
+/// sorting does, which runs first.
+pub(crate) fn became_ready(app: &AppHandle, id: &str) {
+    {
+        let mut parked = PARKED.lock().unwrap();
+        if app.try_state::<NotesState>().is_none() {
+            if let Some(list) = parked.as_mut() {
+                list.push(id.to_string());
+            }
+            return;
+        }
+    }
+    queue(app, id);
+}
+
+/// R24: the notes are open: the notes saved ready meanwhile are queued now.
+pub(crate) fn notes_opened(app: &AppHandle) {
+    let parked = PARKED.lock().unwrap().take().unwrap_or_default();
+    for id in parked {
+        queue(app, &id);
+    }
+}
+
+/// R24: the recorder reported, or a recording's start failed.
+pub(crate) fn recorder_changed(app: &AppHandle, recording: bool) {
+    if app.try_state::<NotesState>().is_some() {
+        recorder(app, recording);
+    }
+}
+
+/// R24: a recording that runs stops the automatic run going on, so no engine on this computer competes with the live
+/// transcript, and its note waits again, first; one that stopped or failed to start lets the waiting notes run.
+fn recorder<H: Host>(host: &H, recording: bool) {
+    if !recording {
+        pump(host);
+        return;
+    }
+    // Only a run the recording itself stops waits again: one the user cancelled, or a change of Settings stopped,
+    // before the recording started stays stopped.
+    let running = QUEUE.lock().unwrap().running.clone();
+    if let Some(id) = running
+        && summary_run::cancel_auto(&id, Stop::Recording)
+    {
+        wait_again(&id);
+    }
+}
+
+/// R24: a recording started as the note's run was admitted: it waits again, first.
+pub(crate) fn wait_again(id: &str) {
+    let mut queue = QUEUE.lock().unwrap();
+    if !queue.waiting.iter().any(|waiting| waiting == id) {
+        queue.waiting.push_front(id.to_string());
+    }
+}
+
+/// R24: the note waits for its run; a Ready of the note whose automatic run goes on, as after Re-transcribe, stops that
+/// run, and the note runs again once it ended.
+fn queue<H: Host>(host: &H, id: &str) {
+    // R26: a note saved ready during a pause gets no summary later, also once the pause ends.
+    if PAUSED.lock().unwrap().why.is_some() {
+        return;
+    }
+    if QUEUE.lock().unwrap().ready(id) {
+        summary_run::cancel_auto(id, Stop::Ready);
+    }
+    pump(host);
+}
+
+/// R24: starts the next note's run while none goes on and no recording runs; a note that may not run now, as one with a
+/// summary or with the switch off, is dropped from the queue.
+fn pump<H: Host>(host: &H) {
+    loop {
+        let recording = host.recording();
+        // The note is taken as the one running before the queue is let go, so no other note starts meanwhile.
+        let id = {
+            let mut queue = QUEUE.lock().unwrap();
+            let Some(id) = queue.next(recording) else {
+                return;
+            };
+            queue.running = Some(id.clone());
+            id
+        };
+        if summary_run::start_auto(host, &id).is_ok() {
+            return;
+        }
+        QUEUE.lock().unwrap().ended(&id);
+    }
+}
+
+/// R26, R27: an automatic run's requests ended, its note's slot still held: a failure that would fail again pauses the
+/// next runs, unless the settings' generation moved on since the run started, and a saved summary names the note,
+/// unless `cancel` stops it first.
+pub(crate) fn ended<H: Host>(
+    host: &H,
+    id: &str,
+    engine: &Engine,
+    key: Option<&Saved>,
+    ended: Ended,
+    cancel: &AtomicBool,
+    generation: u64,
+) {
+    match ended {
+        Ended::Failed(code, words) if pauses(code, engine.base()) => {
+            log("automatic summaries are paused", &[("code", &code)]);
+            pause(host, generation, words);
+        }
+        Ended::Saved(summary) => {
+            summary_run::reopen(id);
+            title(host, id, engine, key, &summary, cancel);
+        }
+        Ended::Failed(..) | Ended::Cancelled | Ended::Again => {}
+    }
+}
+
+/// R24: an automatic run ended and its note's slot is free: the next note runs.
+pub(crate) fn done<H: Host>(host: &H, id: &str) {
+    QUEUE.lock().unwrap().ended(id);
+    pump(host);
+}
+
+/// R25, R27: whether the engine a run took still writes by itself as Settings has it now: the same engine, address
+/// and AI, its switch on and nothing paused.
+pub(crate) fn still_writes<H: Host>(host: &H, engine: &Engine) -> bool {
+    let settings = host.notes_state().settings.lock().unwrap().clone();
+    settings.summary_engine.as_deref() == Some(engine.preset_id())
+        && summary::engine(&settings, engine.preset_id()).is_ok_and(|now| {
+            now.base() == engine.base() && now.model() == engine.model() && writes(&settings, &now)
+        })
+}
+
+/// R27: whether `title` is one Delia gave a note of `start_local`: the catalog's default title or a meeting app's, in
+/// each language, with the apps detection knows.
+fn own(title: &str, start_local: &str) -> bool {
+    let defaults = s::each(|| s::notes_title_default("{0}"));
+    let app_defaults = s::each(|| s::notes_title_app("{0}", "{1}"));
+    own_title(
+        title,
+        start_local,
+        &defaults.each_ref().map(String::as_str),
+        &app_defaults.each_ref().map(String::as_str),
+        &crate::detection::app_names(),
+    )
+}
+
+/// R27: a short request with the saved summary only, whose cleaned answer becomes the note's title while the note still
+/// has the title Delia gave it and no calendar event; a failure changes nothing and pauses nothing. A Cancel, the switch
+/// turned off or the engine changed stops it, before the request or before the title is saved.
+fn title<H: Host>(
+    host: &H,
+    id: &str,
+    engine: &Engine,
+    key: Option<&Saved>,
+    summary: &str,
+    cancel: &AtomicBool,
+) {
+    let state = host.notes_state();
+    let Some(note) = state.notes.get(id) else {
+        return;
+    };
+    if !own(&note.title, &note.start_local) {
+        return;
+    }
+    match state.notes.store().load_meeting(id) {
+        Ok(Loaded::None) => {}
+        Ok(Loaded::File(meeting)) if meeting.event.is_none() => {}
+        _ => return,
+    }
+    let config = &CONFIG.title;
+    let language = match note.language {
+        Language::Russian => "ru".to_string(),
+        Language::Auto => s::app_language(),
+    };
+    let name = config
+        .languages
+        .get(&language)
+        .or_else(|| config.languages.get("en"))
+        .map_or("English", String::as_str);
+    let system = config.system.replace("{0}", name);
+    let labels: Vec<&str> = config.labels.iter().map(String::as_str).collect();
+    // Right before it is sent: a Cancel or a change of Settings meanwhile, or a recording that started, also while the
+    // summary was being saved, when no Cancel is taken, stops it.
+    if cancel.load(Ordering::SeqCst) || !still_writes(host, engine) || host.recording() {
+        return;
+    }
+    let titled = summary::ask_within(engine, key, &system, summary, config.request_seconds)
+        .map_err(|(code, _)| code)
+        .and_then(|answer| clean_title(&answer, &labels, config.max_chars).ok_or("noTitle"));
+    if titled.is_ok() && !summary_run::may_commit(id) {
+        return;
+    }
+    match titled.map(|title| state.notes.rename_if(id, &note.title, title)) {
+        Ok(Ok(_)) => {}
+        Ok(Err(_)) => log("an automatic title could not be saved", &[]),
+        Err(code) => log("an automatic title was not written", &[("code", &code)]),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    //! What the tests of the automatic runs share: the app with its notes and a fake engine on 127.0.0.1.
+
+    use crate::credentials::Saved;
+    use crate::notes::NotesState;
+    use crate::summary_run::Host;
+    use delia_core::note::{Language, Line, Note, NoteStatus, Speaker};
+    use delia_core::transcript::Turn;
+    use delia_notes::{Decoder, Engines, Labels, Notes, Power};
+    use delia_store::DataDir;
+    use delia_store::notes::NoteStore;
+    use delia_store::settings::Settings;
+    use delia_store::summary_file::Loaded;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
+    use std::time::{Duration, Instant};
+
+    /// The queue, the runs and the pause are the app's own, one each: the tests that run them take turns.
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    pub(crate) fn serial() -> MutexGuard<'static, ()> {
+        SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    struct NoSpeech;
+
+    impl Engines for NoSpeech {
+        fn installed(&self) -> bool {
+            false
+        }
+        fn decoder(&self) -> Result<Arc<dyn Decoder>, String> {
+            Err(String::new())
+        }
+        fn diarizer_installed(&self) -> bool {
+            false
+        }
+        fn diarize(&self, _: &[f32]) -> Result<Vec<Turn>, String> {
+            Err(String::new())
+        }
+        fn embedding_model(&self) -> String {
+            String::new()
+        }
+    }
+
+    struct Awake;
+
+    impl Power for Awake {
+        fn keep_awake(&self) -> Box<dyn Send> {
+            Box::new(())
+        }
+    }
+
+    /// The app in a test: its notes and settings, no key saved, whether a recording runs, and how often the window
+    /// heard that automatic summaries were paused or went on.
+    #[derive(Clone)]
+    pub(crate) struct TestHost(Arc<Inner>);
+
+    struct Inner {
+        state: NotesState,
+        recording: AtomicBool,
+        /// A recording starts from this read of `recording` on, counted since `record_from_read`.
+        recording_from: AtomicUsize,
+        reads: AtomicUsize,
+        auto_changes: AtomicUsize,
+    }
+
+    impl TestHost {
+        pub(crate) fn set_recording(&self, recording: bool) {
+            self.0.recording.store(recording, Ordering::SeqCst);
+        }
+
+        /// A recording that starts at the `read`-th look at the recorder from now, as one that starts while a run is
+        /// admitted; `usize::MAX` for none.
+        pub(crate) fn record_from_read(&self, read: usize) {
+            self.0.reads.store(0, Ordering::SeqCst);
+            self.0.recording_from.store(read, Ordering::SeqCst);
+        }
+
+        pub(crate) fn auto_changes(&self) -> usize {
+            self.0.auto_changes.load(Ordering::SeqCst)
+        }
+    }
+
+    impl Host for TestHost {
+        fn notes_state(&self) -> &NotesState {
+            &self.0.state
+        }
+        fn key(&self, _: &str) -> std::io::Result<Option<Saved>> {
+            Ok(None)
+        }
+        fn changed(&self, _: &str) {}
+        fn recording(&self) -> bool {
+            let read = self.0.reads.fetch_add(1, Ordering::SeqCst) + 1;
+            self.0.recording.load(Ordering::SeqCst)
+                || read >= self.0.recording_from.load(Ordering::SeqCst)
+        }
+        fn auto_changed(&self) {
+            self.0.auto_changes.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// A fake engine on 127.0.0.1: a title request, told by its system text, gets `title`, any other `summary`, with
+    /// the status `status` holds. A request of the kind `hold` names, `summary` or `title`, waits for `release` before
+    /// it answers. Each request's system and user text are sent back as it comes.
+    pub(crate) struct Fake {
+        pub(crate) url: String,
+        pub(crate) sent: mpsc::Receiver<(String, String)>,
+        pub(crate) status: Arc<Mutex<u16>>,
+        pub(crate) hold: Arc<Mutex<Option<&'static str>>>,
+        pub(crate) release: mpsc::Sender<()>,
+    }
+
+    pub(crate) const SUMMARY: &str = "## Summary\nShip on Friday (0:01).";
+
+    pub(crate) fn fake(title: &'static str) -> Fake {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (tx, sent) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let status = Arc::new(Mutex::new(200));
+        let hold = Arc::new(Mutex::new(None));
+        let (answering, holding) = (Arc::clone(&status), Arc::clone(&hold));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                let system = body["messages"][0]["content"].as_str().unwrap().to_string();
+                let user = body["messages"][1]["content"].as_str().unwrap().to_string();
+                let kind = if system.starts_with("You name meetings") {
+                    "title"
+                } else {
+                    "summary"
+                };
+                let _ = tx.send((system, user));
+                if *holding.lock().unwrap() == Some(kind) {
+                    let _ = released.recv();
+                }
+                let status = *answering.lock().unwrap();
+                let answer = if kind == "title" { title } else { SUMMARY };
+                let reply = match status {
+                    200 => serde_json::json!({"choices": [{"message": {"content": answer}, "finish_reason": "stop"}]}),
+                    _ => serde_json::json!({"error": {"message": "invalid key"}}),
+                }
+                .to_string();
+                let head = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    reply.len()
+                );
+                let _ = stream.write_all((head + &reply).as_bytes());
+            }
+        });
+        Fake {
+            url,
+            sent,
+            status,
+            hold,
+            release,
+        }
+    }
+
+    impl Fake {
+        /// The next request the engine took, within ten seconds.
+        pub(crate) fn next(&self) -> (String, String) {
+            self.sent.recv_timeout(Duration::from_secs(10)).unwrap()
+        }
+    }
+
+    /// A ready note of one speaker, with `lines` lines of transcript; many make a call read in parts (R3).
+    fn ready_note(id: &str, title: &str, start_local: &str, lines: usize) -> Note {
+        let text = if lines > 1 {
+            "word ".repeat(19)
+        } else {
+            "Let's ship on Friday.".into()
+        };
+        Note {
+            id: id.into(),
+            title: title.into(),
+            start_ms: 1_764_064_860_000,
+            end_ms: Some(1_764_064_920_000),
+            start_local: start_local.into(),
+            status: NoteStatus::Ready,
+            language: Language::Auto,
+            error: None,
+            my_notes: String::new(),
+            edited: false,
+            sources: Vec::new(),
+            speakers: vec![Speaker {
+                id: "me".into(),
+                name: "Me".into(),
+                color: 0,
+                is_me: true,
+                voice_print: None,
+            }],
+            lines: (0..lines)
+                .map(|i| Line {
+                    id: format!("l{i}"),
+                    speaker: "me".into(),
+                    start_ms: 1000 + i as u64 * 1000,
+                    end_ms: 1500 + i as u64 * 1000,
+                    text: text.clone(),
+                })
+                .collect(),
+        }
+    }
+
+    /// The app over a new data folder `name`, whose notes `notes`, each a title, a start and a number of lines, are
+    /// saved ready and opened as the app opens them, with the engine `custom` at `url`; their ids in that order.
+    pub(crate) fn app(
+        name: &str,
+        url: &str,
+        notes: &[(&str, &str, usize)],
+    ) -> (TestHost, Vec<String>, PathBuf) {
+        let root = std::env::temp_dir().join(format!("delia-auto-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        // A test that failed leaves nothing for the next one.
+        *super::QUEUE.lock().unwrap_or_else(PoisonError::into_inner) = super::Queue::default();
+        super::PAUSED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .why = None;
+        let store = NoteStore::at(root.join("notes")).unwrap();
+        let ids = notes
+            .iter()
+            .enumerate()
+            .map(|(i, (title, start, lines))| {
+                let id = store.create(1_764_064_860_000 + i as i64).unwrap();
+                store.save(&ready_note(&id, title, start, *lines)).unwrap();
+                id
+            })
+            .collect();
+        let (mut settings, _) = crate::summary::edited(
+            &Settings::default(),
+            "custom",
+            &format!("{url}/v1"),
+            "local",
+        )
+        .unwrap();
+        settings.summary_engine = Some("custom".into());
+        let state = NotesState {
+            notes: Arc::new(Notes::open(
+                store,
+                Arc::new(NoSpeech),
+                Arc::new(Awake),
+                Labels {
+                    me: "Me".into(),
+                    person: "Person {0}".into(),
+                    others: "Others".into(),
+                    call: "Call · {0}".into(),
+                },
+                u64::MAX,
+                Arc::new(|_| {}),
+            )),
+            settings: Mutex::new(settings),
+            data_dir: DataDir::at(root.clone()).unwrap(),
+        };
+        let inner = Inner {
+            state,
+            recording: AtomicBool::new(false),
+            recording_from: AtomicUsize::new(usize::MAX),
+            reads: AtomicUsize::new(0),
+            auto_changes: AtomicUsize::new(0),
+        };
+        (TestHost(Arc::new(inner)), ids, root)
+    }
+
+    /// The note `id` saved ready, as the runner reports it.
+    pub(crate) fn ready(host: &TestHost, id: &str) {
+        super::queue(host, id);
+    }
+
+    /// Waits until no note waits for an automatic run and none goes on.
+    pub(crate) fn idle() {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            {
+                let queue = super::QUEUE.lock().unwrap();
+                if queue.running.is_none() && queue.waiting.is_empty() {
+                    return;
+                }
+            }
+            assert!(Instant::now() < deadline, "the automatic runs never ended");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Waits until no automatic run goes on, whatever waits.
+    pub(crate) fn settled() {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while super::QUEUE.lock().unwrap().running.is_some() {
+            assert!(Instant::now() < deadline, "the automatic run never ended");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// The notes waiting for an automatic run, in their order.
+    pub(crate) fn waiting() -> Vec<String> {
+        super::QUEUE
+            .lock()
+            .unwrap()
+            .waiting
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    /// The note's saved summary and its template.
+    pub(crate) fn saved(host: &TestHost, id: &str) -> Option<(String, String)> {
+        match host.notes_state().notes.store().load_summary(id).unwrap() {
+            Loaded::File(file) => file.summary.map(|s| (s.text, s.template)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn title(host: &TestHost, id: &str) -> String {
+        host.notes_state().notes.get(id).unwrap().title
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::{SUMMARY, app, fake, idle, ready, saved, serial, settled, title, waiting};
+    use super::{Queue, own, paused, pauses, recorder, resume};
+    use crate::strings::s;
+    use crate::summary_run::Host;
+    use delia_store::summary_file::{Summary, SummaryFile};
+
+    // spec: summary R24
+    #[test]
+    fn a_ready_note_waits_once_one_run_goes_at_a_time_and_none_while_a_recording_runs() {
+        let mut queue = Queue::default();
+        assert!(!queue.ready("a"));
+        assert!(!queue.ready("b"));
+        assert!(!queue.ready("a"), "a note waits once");
+        assert_eq!(queue.next(true), None, "while a recording runs");
+        assert_eq!(queue.next(false).as_deref(), Some("a"));
+        queue.running = Some("a".into());
+        assert_eq!(queue.next(false), None, "one run at a time");
+        // A Ready of the note whose run goes on: it waits again, and that run is to stop.
+        assert!(queue.ready("a"));
+        queue.ended("b");
+        assert_eq!(queue.running.as_deref(), Some("a"), "another note's end");
+        queue.ended("a");
+        assert_eq!(queue.next(false).as_deref(), Some("b"));
+        assert_eq!(queue.next(false).as_deref(), Some("a"));
+        assert_eq!(queue.next(false), None);
+    }
+
+    // spec: summary R27
+    #[test]
+    fn delias_own_titles_are_the_catalogs_in_every_language_with_the_detected_apps() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../shared/fixtures/summary/title.json"
+        ))
+        .unwrap();
+        let list = |key: &str| -> Vec<String> {
+            fixture[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_string())
+                .collect()
+        };
+        let each = |made: [String; 3]| made.to_vec();
+        assert_eq!(
+            list("defaults"),
+            each(s::each(|| s::notes_title_default("{0}")))
+        );
+        assert_eq!(
+            list("appDefaults"),
+            each(s::each(|| s::notes_title_app("{0}", "{1}")))
+        );
+        let apps = crate::detection::app_names();
+        for app in list("apps") {
+            assert!(apps.contains(&app.as_str()), "{app}");
+        }
+        assert!(own("Zoom · 11-25 10:01", "2026-11-25 10:01"));
+        assert!(own("Звонок · 11-25 10:01", "2026-11-25 10:01"));
+        assert!(!own("Budget review", "2026-11-25 10:01"));
+    }
+
+    // spec: summary R26
+    #[test]
+    fn a_failure_that_would_fail_again_for_every_call_pauses_and_no_other_does() {
+        let base = "https://api.anthropic.com";
+        for code in ["unauthorized", "notFound", "keyHost", "noKey", "insecure"] {
+            assert!(pauses(code, base), "{code}");
+        }
+        for code in [
+            "rateLimited",
+            "server",
+            "timeout",
+            "network",
+            "redirect",
+            "refused",
+            "cut",
+            "empty",
+            "invalid",
+            "keyInAnswer",
+            "keyRead",
+            "changed",
+            "nothing",
+            "tooLong",
+        ] {
+            assert!(!pauses(code, base), "{code}");
+        }
+        // An address R7 refuses fails every call, whatever the failure says.
+        assert!(pauses("network", "http://api.anthropic.com"));
+        assert!(pauses("network", "ftp://llm.example.org"));
+    }
+
+    // spec: summary R24 R25 R26 R27
+    #[test]
+    fn a_note_saved_ready_gets_a_summary_then_a_title_with_no_click_and_a_typed_title_stays() {
+        let _serial = serial();
+        let engine = fake("Title: «Release planning».");
+        // Delia's own title, a title the user typed, one with a summary already, and three for the pause.
+        let (host, ids, root) = app(
+            "end-to-end",
+            &engine.url,
+            &[
+                ("Call · 11-25 10:01", "2026-11-25 10:01", 1),
+                ("Budget review", "2026-11-25 11:00", 1),
+                ("Call · 11-25 12:00", "2026-11-25 12:00", 1),
+                ("Call · 11-25 13:00", "2026-11-25 13:00", 1),
+                ("Call · 11-25 14:00", "2026-11-25 14:00", 1),
+                ("Llamada · 11-25 15:00", "2026-11-25 15:00", 1),
+            ],
+        );
+        let written = SummaryFile {
+            summary: Some(Summary {
+                text: "Written by hand.".into(),
+                template: "general".into(),
+                preset: "custom".into(),
+                model: "local".into(),
+                created_ms: 1,
+            }),
+            ..SummaryFile::default()
+        };
+        let store = host.notes_state().notes.store();
+        store.save_summary(&ids[2], &written).unwrap();
+
+        for id in &ids[..3] {
+            ready(&host, id);
+        }
+        idle();
+        let summary = Some((SUMMARY.to_string(), "general".to_string()));
+        assert_eq!(saved(&host, &ids[0]), summary);
+        assert_eq!(
+            title(&host, &ids[0]),
+            "Release planning",
+            "Delia's own title"
+        );
+        assert_eq!(saved(&host, &ids[1]), summary);
+        assert_eq!(
+            title(&host, &ids[1]),
+            "Budget review",
+            "a typed title stays"
+        );
+        assert_eq!(
+            saved(&host, &ids[2]),
+            Some(("Written by hand.".into(), "general".into())),
+            "a summary is never replaced"
+        );
+        assert_eq!(title(&host, &ids[2]), "Call · 11-25 12:00");
+        let requests: Vec<(String, String)> = engine.sent.try_iter().collect();
+        assert_eq!(
+            requests.len(),
+            3,
+            "two summaries and one title: {requests:?}"
+        );
+        assert!(requests[0].1.contains("Me (0:01): Let's ship on Friday."));
+        assert!(requests[1].0.starts_with("You name meetings"));
+        assert_eq!(
+            requests[1].1, SUMMARY,
+            "the title request carries the saved summary only"
+        );
+        assert!(requests[2].1.starts_with("Title: Budget review"));
+
+        // R26: a key the engine refuses pauses automatic summaries; a note saved ready meanwhile sends nothing.
+        *engine.status.lock().unwrap() = 401;
+        ready(&host, &ids[3]);
+        idle();
+        assert_eq!(engine.sent.try_iter().count(), 1);
+        assert!(paused().is_some());
+        assert_eq!(saved(&host, &ids[3]), None);
+        // A note saved ready during the pause gets no summary later, also when a recording made it wait.
+        host.set_recording(true);
+        ready(&host, &ids[4]);
+        assert!(waiting().is_empty(), "dropped at once");
+        // Until the key, the address or the engine changes, or a check passes.
+        *engine.status.lock().unwrap() = 200;
+        resume(&host);
+        assert_eq!(paused(), None);
+        host.set_recording(false);
+        recorder(&host, false);
+        idle();
+        assert_eq!(saved(&host, &ids[4]), None);
+        assert_eq!(engine.sent.try_iter().count(), 0, "paused");
+        ready(&host, &ids[5]);
+        idle();
+        assert_eq!(saved(&host, &ids[5]), summary);
+        assert_eq!(
+            title(&host, &ids[5]),
+            "Release planning",
+            "Spanish is Delia's own too"
+        );
+        assert_eq!(engine.sent.try_iter().count(), 2);
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24
+    #[test]
+    fn a_note_waits_while_a_recording_runs_or_starts_and_one_that_starts_stops_the_run_and_requeues_it()
+     {
+        let _serial = serial();
+        let engine = fake("Release planning");
+        let (host, ids, root) = app(
+            "recording",
+            &engine.url,
+            &[
+                ("Call · 11-25 10:01", "2026-11-25 10:01", 1),
+                ("Call · 11-25 11:00", "2026-11-25 11:00", 1),
+            ],
+        );
+        // A note saved ready while a recording runs, or starts, waits for it.
+        host.set_recording(true);
+        ready(&host, &ids[0]);
+        assert_eq!(waiting(), [ids[0].clone()]);
+        assert!(engine.sent.try_recv().is_err(), "nothing sent");
+        // The recording stopped, or its start failed: the note runs now.
+        host.set_recording(false);
+        recorder(&host, false);
+        idle();
+        assert_eq!(
+            saved(&host, &ids[0]),
+            Some((SUMMARY.into(), "general".into()))
+        );
+        assert_eq!(
+            engine.sent.try_iter().count(),
+            2,
+            "its summary and its title"
+        );
+
+        // A recording that starts during an automatic run stops it, and its note waits again.
+        *engine.hold.lock().unwrap() = Some("summary");
+        ready(&host, &ids[1]);
+        engine.next();
+        host.set_recording(true);
+        recorder(&host, true);
+        *engine.hold.lock().unwrap() = None;
+        engine.release.send(()).unwrap();
+        settled();
+        assert_eq!(saved(&host, &ids[1]), None, "nothing saved");
+        assert_eq!(waiting(), [ids[1].clone()]);
+        host.set_recording(false);
+        recorder(&host, false);
+        idle();
+        assert_eq!(
+            saved(&host, &ids[1]),
+            Some((SUMMARY.into(), "general".into()))
+        );
+        assert_eq!(title(&host, &ids[1]), "Release planning");
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R26
+    #[test]
+    fn a_late_failure_of_settings_changed_since_pauses_nothing_and_the_page_hears_each_pause() {
+        let _serial = serial();
+        let engine = fake("Release planning");
+        let (host, ids, root) = app(
+            "generation",
+            &engine.url,
+            &[
+                ("Call · 11-25 10:01", "2026-11-25 10:01", 1),
+                ("Call · 11-25 11:00", "2026-11-25 11:00", 1),
+            ],
+        );
+        *engine.status.lock().unwrap() = 401;
+        *engine.hold.lock().unwrap() = Some("summary");
+        ready(&host, &ids[0]);
+        engine.next();
+        // The key was saved again while the run waited: its failure belongs to settings gone since.
+        resume(&host);
+        *engine.hold.lock().unwrap() = None;
+        engine.release.send(()).unwrap();
+        idle();
+        assert_eq!(
+            paused(),
+            None,
+            "a failure of settings changed since pauses nothing"
+        );
+        assert_eq!(host.auto_changes(), 0);
+        ready(&host, &ids[1]);
+        idle();
+        assert!(paused().is_some());
+        assert_eq!(host.auto_changes(), 1, "the page hears the pause");
+        resume(&host);
+        assert_eq!(paused(), None);
+        assert_eq!(host.auto_changes(), 2, "and its end");
+        resume(&host);
+        assert_eq!(host.auto_changes(), 2, "nothing paused, nothing heard");
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24
+    #[test]
+    fn a_recording_that_starts_as_an_automatic_run_is_admitted_stops_it_before_anything_is_sent() {
+        let _serial = serial();
+        let engine = fake("Release planning");
+        let (host, ids, root) = app(
+            "admitted",
+            &engine.url,
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        // The queue's look at the recorder finds none; the run's own, once it holds the note, finds one.
+        host.record_from_read(2);
+        ready(&host, &ids[0]);
+        settled();
+        assert!(engine.sent.try_recv().is_err(), "nothing sent");
+        assert_eq!(waiting(), [ids[0].clone()], "it waits again");
+        host.record_from_read(usize::MAX);
+        recorder(&host, false);
+        idle();
+        assert_eq!(
+            saved(&host, &ids[0]),
+            Some((SUMMARY.into(), "general".into()))
+        );
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24
+    #[test]
+    fn a_run_the_user_cancelled_is_not_run_again_by_a_recording_that_starts_before_it_ends() {
+        let _serial = serial();
+        let engine = fake("Release planning");
+        let (host, ids, root) = app(
+            "cancelled",
+            &engine.url,
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        *engine.hold.lock().unwrap() = Some("summary");
+        ready(&host, &ids[0]);
+        engine.next();
+        crate::summary_run::notes_summary_cancel(ids[0].clone());
+        // A recording starts while the cancelled request still waits for its answer.
+        host.set_recording(true);
+        recorder(&host, true);
+        *engine.hold.lock().unwrap() = None;
+        engine.release.send(()).unwrap();
+        settled();
+        assert!(
+            waiting().is_empty(),
+            "a run the user cancelled waits for nothing"
+        );
+        host.set_recording(false);
+        recorder(&host, false);
+        idle();
+        assert_eq!(saved(&host, &ids[0]), None);
+        assert!(engine.sent.try_recv().is_err(), "nothing sent again");
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R27
+    #[test]
+    fn a_recording_that_starts_while_the_summary_is_saved_still_stops_the_title() {
+        let _serial = serial();
+        let engine = fake("Release planning");
+        let (host, ids, root) = app(
+            "commit",
+            &engine.url,
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        *engine.hold.lock().unwrap() = Some("summary");
+        ready(&host, &ids[0]);
+        engine.next();
+        // The recorder's report came while the summary was being saved, when no Cancel is taken.
+        host.set_recording(true);
+        *engine.hold.lock().unwrap() = None;
+        engine.release.send(()).unwrap();
+        settled();
+        assert_eq!(
+            saved(&host, &ids[0]),
+            Some((SUMMARY.into(), "general".into()))
+        );
+        assert_eq!(title(&host, &ids[0]), "Call · 11-25 10:01");
+        assert!(
+            engine.sent.try_recv().is_err(),
+            "no title request during the recording"
+        );
+        host.set_recording(false);
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R27
+    #[test]
+    fn an_automatic_run_dropped_as_the_note_changed_runs_again_by_itself_a_bounded_number_of_times()
+    {
+        let _serial = serial();
+        let engine = fake("Release planning");
+        let (host, ids, root) = app(
+            "retried",
+            &engine.url,
+            &[
+                ("Call · 11-25 10:01", "2026-11-25 10:01", 1),
+                ("Call · 11-25 11:00", "2026-11-25 11:00", 1),
+                ("Call · 11-25 12:00", "2026-11-25 12:00", 1),
+            ],
+        );
+        let notes = &host.notes_state().notes;
+        let summary = Some((SUMMARY.to_string(), "general".to_string()));
+        // A speaker named during the run: the answer is dropped, and the note runs again as it is now, with no error.
+        *engine.hold.lock().unwrap() = Some("summary");
+        ready(&host, &ids[0]);
+        engine.next();
+        notes.rename_speaker(&ids[0], "me", "Ana".into()).unwrap();
+        *engine.hold.lock().unwrap() = None;
+        engine.release.send(()).unwrap();
+        idle();
+        assert_eq!(saved(&host, &ids[0]), summary);
+        assert_eq!(crate::summary_run::failure(&ids[0]), None, "no error shown");
+        let requests: Vec<(String, String)> = engine.sent.try_iter().collect();
+        assert_eq!(requests.len(), 2, "the summary again, then the title");
+        assert!(requests[0].1.contains("Ana (0:01)"), "{}", requests[0].1);
+        assert_eq!(title(&host, &ids[0]), "Release planning");
+
+        // A title typed during the run: run again, and the typed title stays, with no title request.
+        *engine.hold.lock().unwrap() = Some("summary");
+        ready(&host, &ids[1]);
+        engine.next();
+        notes.rename(&ids[1], "Budget review".into()).unwrap();
+        *engine.hold.lock().unwrap() = None;
+        engine.release.send(()).unwrap();
+        idle();
+        assert_eq!(saved(&host, &ids[1]), summary);
+        assert_eq!(title(&host, &ids[1]), "Budget review");
+        assert_eq!(engine.sent.try_iter().count(), 1, "the summary again only");
+
+        // Changed during every run: run 1 + autoRetries times, then left as a click's run is, its error shown.
+        *engine.hold.lock().unwrap() = Some("summary");
+        ready(&host, &ids[2]);
+        for i in 0..=super::CONFIG.auto_retries {
+            engine.next();
+            notes
+                .edit_line(&ids[2], "l0", 1000, format!("Edited {i}."))
+                .unwrap();
+            engine.release.send(()).unwrap();
+        }
+        idle();
+        *engine.hold.lock().unwrap() = None;
+        assert_eq!(saved(&host, &ids[2]), None);
+        assert_eq!(
+            crate::summary_run::failure(&ids[2]),
+            Some(s::summary_error_changed())
+        );
+        assert!(engine.sent.try_recv().is_err(), "no other run");
+        assert!(super::CONFIG.auto_retries > 0);
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24
+    #[test]
+    fn a_note_saved_ready_again_during_its_run_stops_it_and_runs_once_more() {
+        let _serial = serial();
+        let engine = fake("Release planning");
+        let (host, ids, root) = app(
+            "ready-again",
+            &engine.url,
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        *engine.hold.lock().unwrap() = Some("summary");
+        ready(&host, &ids[0]);
+        engine.next();
+        // Re-transcribe saved it ready again meanwhile.
+        ready(&host, &ids[0]);
+        *engine.hold.lock().unwrap() = None;
+        engine.release.send(()).unwrap();
+        idle();
+        assert_eq!(
+            saved(&host, &ids[0]),
+            Some((SUMMARY.into(), "general".into()))
+        );
+        let requests: Vec<(String, String)> = engine.sent.try_iter().collect();
+        assert_eq!(requests.len(), 2, "the summary once more, then the title");
+        assert!(requests[1].0.starts_with("You name meetings"));
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R27
+    #[test]
+    fn a_note_of_a_calendar_event_keeps_its_title_and_no_title_is_asked_for() {
+        use delia_store::meeting_file::{EventRef, MeetingFile};
+        let _serial = serial();
+        let engine = fake("Release planning");
+        let (host, ids, root) = app(
+            "calendar",
+            &engine.url,
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        let event = MeetingFile {
+            attendees: Vec::new(),
+            agenda: None,
+            event: Some(EventRef {
+                id: "event-1".into(),
+                start_ms: 1,
+                end_ms: 2,
+            }),
+        };
+        host.notes_state()
+            .notes
+            .store()
+            .save_meeting(&ids[0], &event)
+            .unwrap();
+        ready(&host, &ids[0]);
+        idle();
+        assert_eq!(
+            saved(&host, &ids[0]),
+            Some((SUMMARY.into(), "general".into()))
+        );
+        assert_eq!(title(&host, &ids[0]), "Call · 11-25 10:01");
+        assert_eq!(engine.sent.try_iter().count(), 1, "the summary only");
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R25
+    #[test]
+    fn turning_the_switch_off_or_changing_the_engine_stops_the_automatic_run_and_its_requests() {
+        let _serial = serial();
+        let engine = fake("Release planning");
+        // Long calls, read in parts: the run is stopped between them.
+        let long = [
+            ("Call · 11-25 10:01", "2026-11-25 10:01", 300),
+            ("Call · 11-25 11:00", "2026-11-25 11:00", 300),
+            ("Call · 11-25 12:00", "2026-11-25 12:00", 300),
+        ];
+        let (host, ids, root) = app("stopped", &engine.url, &long);
+        let base = format!("{}/v1", engine.url);
+        let changes: [&dyn Fn() -> Result<(), String>; 3] = [
+            &|| crate::summary::set_auto(&host, "custom", false, None),
+            &|| crate::summary::edit_engine(&host, "custom", &base, "another"),
+            &|| crate::summary::choose_engine(&host, Some("custom".into())),
+        ];
+        for ((id, change), (given, _, _)) in ids.iter().zip(changes).zip(long) {
+            crate::summary::set_auto(&host, "custom", true, None).unwrap();
+            *engine.hold.lock().unwrap() = Some("summary");
+            ready(&host, id);
+            engine.next(); // its first part, which waits
+            change().unwrap();
+            *engine.hold.lock().unwrap() = None;
+            engine.release.send(()).unwrap();
+            idle();
+            assert_eq!(saved(&host, id), None, "{id}");
+            assert_eq!(title(&host, id), given, "no title either");
+            assert_eq!(
+                engine.sent.try_iter().count(),
+                0,
+                "no other part and no title"
+            );
+        }
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

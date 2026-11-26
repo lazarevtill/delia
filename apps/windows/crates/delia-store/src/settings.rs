@@ -37,6 +37,9 @@ pub struct Settings {
     pub summary_engines: BTreeMap<String, EngineChoice>,
     /// Summary R20: the default template, by its id; none until the user chooses one.
     pub summary_template: Option<String>,
+    /// Summary R25: whether each engine writes a ready note's summary by itself, as the user chose it, by the engine's
+    /// id, with the host it was chosen for; none until the user chooses.
+    pub summary_auto: BTreeMap<String, AutoChoice>,
     /// Mcp R1: the local MCP server may answer AI apps. `load_settings` turns it on at a first launch and in a file from
     /// before the switch, and saves it at once; it is off after a file that was not valid, and in the defaults.
     pub mcp_server: bool,
@@ -66,6 +69,7 @@ impl Default for Settings {
             summary_engine: None,
             summary_engines: BTreeMap::new(),
             summary_template: None,
+            summary_auto: BTreeMap::new(),
             mcp_server: false,
             webhook_format: None,
             hide_fillers: true,
@@ -83,6 +87,14 @@ impl Default for Settings {
 pub struct EngineChoice {
     pub base_url: String,
     pub model: String,
+}
+
+/// Summary R25: the user's choice of automatic summaries for an engine, made for the host of its address then.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoChoice {
+    pub host: String,
+    pub on: bool,
 }
 
 /// Shortcuts R2: the global combination of a file that names none, `recordStop.windows` in
@@ -156,6 +168,10 @@ struct File {
     /// shape leaves the rest of the file valid and means none.
     #[serde(default)]
     summary_template: Option<serde_json::Value>,
+    /// Missing in a file written before the field: no choice. Any JSON value is read, so a value of another shape
+    /// leaves the rest of the file valid and means none.
+    #[serde(default)]
+    summary_auto: Option<serde_json::Value>,
     /// Missing in a file written before the field: none, which `load_settings` turns on and saves (mcp R1). `null` or
     /// another shape makes the file not valid.
     #[serde(default, deserialize_with = "present")]
@@ -248,6 +264,10 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             summary_template: file
                 .summary_template
                 .and_then(|v| v.as_str().map(str::to_string)),
+            summary_auto: file
+                .summary_auto
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default(),
             mcp_server: file.mcp_server == Some(true),
             webhook_format: file
                 .webhook_format
@@ -318,6 +338,7 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         summary_engine: settings.summary_engine.clone(),
         summary_engines: settings.summary_engines.clone(),
         summary_template: settings.summary_template.clone().map(Into::into),
+        summary_auto: serde_json::to_value(&settings.summary_auto).ok(),
         mcp_server: Some(settings.mcp_server),
         webhook_format: settings.webhook_format.clone().map(Into::into),
         hide_fillers: settings.hide_fillers,
@@ -343,7 +364,9 @@ fn reads_on(bytes: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Settings, default_record_shortcut, load_settings, mcp_server_on, save_settings};
+    use super::{
+        AutoChoice, Settings, default_record_shortcut, load_settings, mcp_server_on, save_settings,
+    };
     use crate::DataDir;
     use delia_core::shortcut::Shortcut;
     use std::path::PathBuf;
@@ -377,7 +400,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"summaryAuto\": {},\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
@@ -604,6 +627,7 @@ mod tests {
                 summary_engine: None,
                 summary_engines: Default::default(),
                 summary_template: None,
+                summary_auto: Default::default(),
                 mcp_server: true,
                 webhook_format: None,
                 hide_fillers: true,
@@ -716,6 +740,7 @@ mod tests {
                     summary_engine: None,
                     summary_engines: Default::default(),
                     summary_template: None,
+                    summary_auto: Default::default(),
                     mcp_server: true,
                     webhook_format: None,
                     hide_fillers: true,
@@ -955,6 +980,44 @@ mod tests {
             "no key in the settings: {text}"
         );
         assert_eq!(load_settings(&dir), chosen);
+        let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+    }
+    // spec: summary R25
+    #[test]
+    fn the_automatic_summaries_choice_is_saved_with_its_host_and_an_earlier_file_has_none() {
+        let dir = dir("summary-auto");
+        let path = dir.root().join("settings.json");
+        // A file from before the switch, with a cloud engine chosen: no choice, so that engine's is off (R25).
+        std::fs::write(&path, "{\"version\": 1, \"summaryEngine\": \"anthropic\"}").unwrap();
+        let older = load_settings(&dir);
+        assert!(older.summary_auto.is_empty());
+        let mut chosen = older.clone();
+        chosen.summary_auto.insert(
+            "anthropic".into(),
+            AutoChoice {
+                host: "api.anthropic.com".into(),
+                on: true,
+            },
+        );
+        save_settings(&dir, &chosen).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("\"summaryAuto\": {\n    \"anthropic\": {\n      \"host\": \"api.anthropic.com\",\n      \"on\": true\n    }\n  }"),
+            "{text}"
+        );
+        assert_eq!(load_settings(&dir), chosen);
+        // A value of another shape is no choice, and the rest of the file is read.
+        for value in ["7", "\"on\"", "{\"anthropic\": true}", "null"] {
+            std::fs::write(
+                &path,
+                format!("{{\"version\": 1, \"showPill\": false, \"summaryAuto\": {value}}}"),
+            )
+            .unwrap();
+            let loaded = load_settings(&dir);
+            assert!(loaded.summary_auto.is_empty(), "{value}");
+            assert!(!loaded.show_pill, "{value}");
+            assert!(!dir.root().join("settings.json.bad").exists(), "{value}");
+        }
         let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
     }
 }

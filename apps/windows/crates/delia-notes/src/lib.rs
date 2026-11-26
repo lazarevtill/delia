@@ -1246,6 +1246,26 @@ impl Notes {
             .map_err(ActionError::SaveFailed)
     }
 
+    /// Note R18: `rename` made only while the note's title is still `expected`, compared and saved under the lock every
+    /// change of the note takes, so a title the user typed meanwhile stays. Whether it changed the title.
+    pub fn rename_if(&self, id: &str, expected: &str, title: String) -> Result<bool, ActionError> {
+        if self.inner.status(id).is_none() {
+            return Err(ActionError::NoNote);
+        }
+        let title = title.trim();
+        let mut renamed = false;
+        self.inner
+            .update_saved(id, |note| {
+                renamed = !title.is_empty() && note.title == expected && note.title != title;
+                if renamed {
+                    note.title = title.to_string();
+                }
+                renamed
+            })
+            .map_err(ActionError::SaveFailed)?;
+        Ok(renamed)
+    }
+
     /// Note R19: the name of one speaker of a ready note, in that note only, without its leading and trailing
     /// whitespace; an empty one is the name Delia gives by itself. No voice print and no other note changes.
     pub fn rename_speaker(&self, id: &str, speaker: &str, name: String) -> Result<(), ActionError> {
@@ -2189,6 +2209,39 @@ mod tests {
         assert_eq!(notes.rename("1", "x".into()), Err(ActionError::NoNote));
         notes.stop().unwrap();
         assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: note R18
+    #[test]
+    fn a_title_given_only_while_the_note_has_the_one_read_leaves_a_typed_one() {
+        let (root, notes) = notes_at("rename-if", Arc::new(Parakeet(AtomicBool::new(false))));
+        let id = notes
+            .draft("Call · 11-25 10:01".into(), "2026-11-25 10:01".into())
+            .unwrap();
+        assert_eq!(
+            notes.rename_if(&id, "Call · 11-25 10:01", " Budget review ".into()),
+            Ok(true)
+        );
+        assert_eq!(on_disk(&root, &id).title, "Budget review", "saved, trimmed");
+        // The user typed a title meanwhile: it stays.
+        notes.rename(&id, "Typed by hand".into()).unwrap();
+        assert_eq!(
+            notes.rename_if(&id, "Budget review", "Q3 plans".into()),
+            Ok(false)
+        );
+        assert_eq!(on_disk(&root, &id).title, "Typed by hand");
+        // A blank title changes nothing; a note gone takes none.
+        assert_eq!(
+            notes.rename_if(&id, "Typed by hand", " \t".into()),
+            Ok(false)
+        );
+        assert_eq!(notes.get(&id).unwrap().title, "Typed by hand");
+        assert_eq!(
+            notes.rename_if("1", "x", "y".into()),
+            Err(ActionError::NoNote)
+        );
         drop(notes);
         let _ = std::fs::remove_dir_all(root);
     }
