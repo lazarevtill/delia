@@ -162,14 +162,16 @@ private struct RequestFixture: Decodable {
 }
 
 // The shipped config reads whole, with the seven presets, the three templates and the two follow-ups R2 names, and R23's
-// speakers follow-up apart from them, with its name limit.
-// spec: summary R2 R12 R23
+// speakers follow-up apart from them, with its name limit, and the automatic run's retries and title request.
+// spec: summary R2 R12 R23 R24 R27
 @Test func theShippedConfigReadsWhole() throws {
     let config = try shippedConfig()
     #expect(config.presets.map(\.id) == ["anthropic", "openai", "litellm", "llamacpp", "ollama", "lmstudio", "custom"])
     #expect(config.prompt.templates.map(\.id) == ["general", "one-on-one", "standup"] && config.prompt.followUps.map(\.id) == ["actions", "email"])
     #expect(config.prompt.speakers?.id == "speakers" && config.prompt.speakers?.instructions.contains("None") == true && config.speakerNameMaxChars == 60)
     #expect(config.customTemplates == TemplateLimits(maxTemplates: 50, maxNameChars: 60, maxInstructionsChars: 8000))
+    #expect(config.autoRetries == 2 && config.title.system.contains("{0}") && config.title.languages["ru"] == "Russian")
+    #expect(config.title.labels.contains("título") && config.title.maxChars == 80 && config.title.requestSeconds == 120)
 }
 
 // spec: summary R1 R3 R6 R7: R1's, R3's, R6's and R7's trims take Unicode's White_Space only, as Windows' do: a zero-width space
