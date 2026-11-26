@@ -10,7 +10,7 @@
   import { clipRange, heardIn, player } from "../lib/player.ts";
   import { markOf, type MarksView } from "../lib/marks.ts";
   import { saveEdit } from "../lib/edits.ts";
-  import { currentIndex, matches, ranges, step, type Match } from "../lib/find.ts";
+  import { currentIndex, follow, matches, ranges, step, type Match } from "../lib/find.ts";
   import { WINDOW } from "../lib/shortcuts.ts";
   import { S } from "../lib/strings.ts";
   import Highlights from "./Highlights.svelte";
@@ -92,8 +92,8 @@
   let list = $state<HTMLElement | null>(null);
   // Where the focus was before the bar opened, for Esc to put it back.
   let before: Element | null = null;
-  // What the counter's live region says: the counter as the user's own open, typing, Next or Previous leave it, so a
-  // live line that changes only the total is not read out.
+  // What the counter's live region says: the counter as the user's own open, typing, Next or Previous leave it, or the
+  // first match to arrive, so a live line that changes only the total is not read out.
   let said = $state("");
   /** R26: the matches in the words as the lines show them, found again as lines arrive or change. */
   const found = $derived(
@@ -105,6 +105,18 @@
       : [],
   );
   const at = $derived(currentIndex(found, current));
+  // R26: the match found again is kept as current, so the first to arrive while there was none stays current as more
+  // arrive, and a match that took a gone one's place stays too. The first to arrive is read out.
+  $effect.pre(() => {
+    const next = follow(found, current);
+    if (next?.line !== current?.line || next?.start !== current?.start) {
+      const first = current === null;
+      current = next;
+      if (first) {
+        said = counter;
+      }
+    }
+  });
   const byLine = $derived(ranges(found, at));
   const counter = $derived(
     query.trim() === ""

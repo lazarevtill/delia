@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { type Match, currentIndex, findIn, matches, pieces, ranges, step } from "../src/lib/find.ts";
+import { type Match, currentIndex, findIn, follow, matches, pieces, ranges, step } from "../src/lib/find.ts";
 
 const fixture = JSON.parse(
   readFileSync(new URL("../../../../shared/fixtures/note/find.json", import.meta.url), { encoding: "utf-8" }),
@@ -63,6 +63,20 @@ test("the current match stays the one it was as lines arrive, else the first aft
   assert.equal(currentIndex(replaced, second), 1, "its line gone, the first match from its start on");
   const late: Match = { line: "gone", startMs: 60_000, start: 0, end: 4 };
   assert.equal(currentIndex(found, late), 2, "nothing after it: the last");
+});
+
+// spec: note R26 recording R34. A text typed while nothing matches it yet: the first match to arrive is current from
+// then on, so a line from the other source that starts before it does not take its place.
+test("the first match to arrive is kept as earlier ones arrive", () => {
+  let current: Match | null = follow(matches([], "plan"), null);
+  assert.equal(current, null, "nothing to follow yet");
+  const later = { id: "live-2", startMs: 5000, text: "the plan" };
+  current = follow(matches([later], "plan"), current);
+  assert.equal(current?.line, "live-2", "the first to arrive");
+  const earlier = { id: "live-3", startMs: 1000, text: "a plan" };
+  current = follow(matches([earlier, later], "plan"), current);
+  assert.equal(current?.line, "live-2", "kept as an earlier one arrives");
+  assert.equal(follow([], current), current, "kept while there is nothing to find, as with the bar closed");
 });
 
 // spec: note R26

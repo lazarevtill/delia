@@ -98,6 +98,12 @@ export function currentIndex(found: readonly Match[], current: Match | null): nu
   return after === -1 ? found.length - 1 : after;
 }
 
+/** R26: the match to keep as current once the matches are found again: the one `currentIndex` picks, so the first match
+ * to arrive while there was none stays current as more arrive; `current` as it is when there is no match. */
+export function follow(found: readonly Match[], current: Match | null): Match | null {
+  return found[currentIndex(found, current)] ?? current;
+}
+
 /** R26: the match Next (1) or Previous (-1) goes to from `at` of `count`, wrapping at the ends. */
 export function step(at: number, count: number, by: 1 | -1): number {
   return (at + by + count) % count;
