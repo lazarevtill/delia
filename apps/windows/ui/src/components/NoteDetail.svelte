@@ -1,10 +1,11 @@
 <script lang="ts" module>
-  // Ask R8: the moment a source of an answer on Home opens, shown once its note is.
-  let opening = $state<{ note: string; ms: number } | null>(null);
+  // A note opened from elsewhere, as from the sidebar's search or a source of an answer on Home: once the page shows
+  // it, its title takes the focus (search R3) and the moment it opens at, if any, shows (ask R8).
+  let opening = $state<{ note: string; ms: number | null } | null>(null);
 
-  /** Ask R8: shows the moment `ms` of the note `note` once the page shows it; with null, none. */
-  export function showOnOpen(note: string, ms: number | null) {
-    opening = ms === null ? null : { note, ms };
+  /** Shows `opened` as a note opened from elsewhere; null for one picked in the list, which keeps the focus there. */
+  export function showOnOpen(opened: { note: string; ms: number | null } | null) {
+    opening = opened;
   }
 </script>
 
@@ -189,12 +190,16 @@
       player.playFrom(line.startMs);
     }
   }
-  // Ask R8: a source's moment, once its note and its tabs show.
+  // A note opened from elsewhere, once it and its tabs show: its title, then its moment (ask R8).
+  let title = $state<NoteTitle | null>(null);
   $effect(() => {
     if (opening !== null && detail?.id === opening.note && tabs !== null) {
       const { ms } = opening;
       opening = null;
-      showTime(ms);
+      title?.focus();
+      if (ms !== null) {
+        showTime(ms);
+      }
     }
   });
   onMount(() =>
@@ -378,7 +383,7 @@
   <!-- Everything of one note, made again when another note is shown (note R12, R18 to R20, R23): its header, then the
        Notes and Transcript tabs. -->
   {#key detail.id}
-    <NoteTitle id={detail.id} title={detail.title} />
+    <NoteTitle bind:this={title} id={detail.id} title={detail.title} />
     <p class="meta">
       {detail.status === "draft"
         ? S.notesMetaDraft(startText(detail.startLocal, new Date()), statusLabel(detail.status))

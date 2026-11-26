@@ -65,6 +65,7 @@ Windows uses a Tauri window plus native tray and capture components. Start with 
   - A note's transcription progress is a progress bar named by its stage's words with the time done of the source's length, and a model download's percent one with its value in words (`aria-valuetext`); neither is announced by itself. A stage with nothing to count and a list row's bar are hidden from screen readers, as their words are in the text, and the sidebar's line of what is transcribed is not a live region ([Note file](../specs/note.md) R24). The Setup page's "3 of 6 done" and a note's wait for its engine are a `status`.
   - The note's tabs are a tablist: each tab says whether it is selected, and each panel is named by its tab ([Note file](../specs/note.md) R23). The hidden tab's panel is hidden from screen readers too, so the live lines are read only while Transcript shows.
   - The live lines are a polite live region while the note records ([Recording and transcription](../specs/recording.md) R34). Failures are `alert`s, and Ready and a finished export are a `status`.
+  - A note opened from elsewhere, from the sidebar's search, Home's Recent notes, a source of an answer, the pane's line of what is transcribed or Open last note, gives its title's heading the focus once it shows, as a Settings group's heading gets it, so a screen reader reads which note opened and Tab goes on from there.
 
 ## The tray icon and menu
 

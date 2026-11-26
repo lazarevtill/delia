@@ -155,16 +155,17 @@
 
   function selectNote(id: string) {
     selected = id;
-    showOnOpen(id, null);
+    showOnOpen(null);
     history.replaceState(null, "", withNote(new URL(location.href), id));
     void openDetail(id);
   }
 
-  // A note opened from elsewhere, as a click in the list and the sidebar: Open last note in the tray (recording R37),
-  // Home's Recent notes (note R22) and a source of an answer on Home, at its moment when it has one (ask R8).
+  // A note opened from elsewhere, as a click in the list and the sidebar's search (search R3): Open last note in the
+  // tray (recording R37), Home's Recent notes (note R22) and a source of an answer on Home, at its moment when it has
+  // one (ask R8). Its title takes the focus once it shows.
   function openNote(id: string, ms: number | null = null) {
     selectNote(id);
-    showOnOpen(id, ms);
+    showOnOpen({ note: id, ms });
     location.hash = "#notes";
     // From Home scrolled down to Recent notes: Notes opens at its top, the note's heading in view.
     void tick().then(() => document.querySelector("main")?.scrollTo({ top: 0 }));
