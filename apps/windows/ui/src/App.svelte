@@ -49,7 +49,7 @@
   let detail = $state<NoteFile | null>(null);
   // Recording R32: whether the shown note's audio is still in its folder, asked with the note.
   let audioKept = $state(false);
-  // Note R25: the line that says why the shown note's recording stopped by itself, asked with the note.
+  // Note R25: why the shown note's recording stopped by itself, asked with the note.
   let stopped = $state<string | null>(null);
   let progress = $state<ProgressView | null>(null);
   // Note R24: the sidebar's line of what is transcribed, from the list and the last report; its text holds no time.

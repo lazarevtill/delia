@@ -2,6 +2,7 @@
   "sustainSeconds": 5,
   "graceSeconds": 20,
   "stopMarginSeconds": 5,
+  "minKeptSeconds": 30,
   "callMinSeconds": 120,
   "promptSeconds": 30,
   "apps": [

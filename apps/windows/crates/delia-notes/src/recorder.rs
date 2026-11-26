@@ -18,7 +18,7 @@ pub(crate) struct Recorder {
     /// R16: Windows' device notifications for the tracks, from before they open until Stop.
     watch: Option<DeviceWatch>,
     /// R36: the user paused it at some moment (detection R5).
-    paused_once: bool,
+    pub(crate) paused_once: bool,
 }
 
 impl Recorder {
@@ -110,10 +110,6 @@ impl Recorder {
 
     pub(crate) fn paused(&self) -> bool {
         self.tracks.iter().all(Track::paused)
-    }
-
-    pub(crate) fn paused_once(&self) -> bool {
-        self.paused_once
     }
 
     /// R34: the newest stretch of a source (0 the microphone, 1 the computer's sound) for the live transcript.

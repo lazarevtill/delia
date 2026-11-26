@@ -2,7 +2,7 @@
 //! (docs/specs/detection.md, section Fixtures).
 // spec: detection R1 R2 R3 R4 R5
 
-use delia_core::detection::{Action, Detector, MeetingApp, Rules, Running, holding};
+use delia_core::detection::{Action, Detector, MeetingApp, Rules, Running, cut_at, holding};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
@@ -14,6 +14,9 @@ struct Fixture {
     config: Config,
     #[serde(default)]
     names: Vec<Names>,
+    /// R5: where a stop at a call's end cuts its recording.
+    #[serde(default)]
+    cuts: Vec<Cut>,
     cases: Vec<Case>,
 }
 
@@ -26,6 +29,8 @@ struct Config {
     /// leave out.
     #[serde(default)]
     stop_margin_seconds: u64,
+    #[serde(default)]
+    min_kept_seconds: u64,
     #[serde(default)]
     call_min_seconds: u64,
     apps: Vec<App>,
@@ -45,6 +50,16 @@ struct Names {
     name: String,
     processes: Vec<String>,
     holding: Vec<String>,
+}
+
+/// R5: a let-go and a stop, in ms from the recording's origin, and the instant the recording is cut back to, or none.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Cut {
+    name: String,
+    left: i64,
+    now: u64,
+    cut: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -70,9 +85,11 @@ enum Step {
         #[serde(default)]
         recording: Option<Recording>,
         action: Option<String>,
-        /// R5: where a stop cuts the note back to, when the case pins it.
+        /// R5: a stop's let-go, and whether no one started its recording this way.
         #[serde(default)]
-        cut: Option<u64>,
+        left: Option<u64>,
+        #[serde(default)]
+        inferred: Option<bool>,
         next: Option<u64>,
     },
 }
@@ -114,6 +131,7 @@ fn rules(config: &Config) -> Rules {
         sustain_ms: config.sustain_seconds * 1000,
         grace_ms: config.grace_seconds * 1000,
         margin_ms: config.stop_margin_seconds * 1000,
+        floor_ms: config.min_kept_seconds * 1000,
         call_min_ms: config.call_min_seconds * 1000,
         apps: config
             .apps
@@ -152,16 +170,33 @@ fn the_apps_holding_the_microphone_come_in_the_files_order() {
 
 #[test]
 fn the_detector_offers_starts_and_stops_as_each_case_says() {
-    replay(&fixture());
+    replay(&fixture(), false);
+}
+
+// spec: detection R3 R5
+#[test]
+fn a_call_ends_its_recording_cut_back_to_its_apps_let_go() {
+    replay(&auto_stop(), true);
 }
 
 // spec: detection R5
 #[test]
-fn a_call_ends_its_recording_cut_back_to_its_apps_let_go() {
-    replay(&auto_stop());
+fn a_cut_keeps_the_recording_whole_when_the_let_go_is_before_it_or_too_early_in_it() {
+    let fixture = auto_stop();
+    let rules = rules(&fixture.config);
+    assert!(!fixture.cuts.is_empty());
+    for case in &fixture.cuts {
+        assert_eq!(
+            cut_at(case.left, case.now, &rules),
+            case.cut,
+            "{}",
+            case.name
+        );
+    }
 }
 
-fn replay(fixture: &Fixture) {
+/// Each case's steps; with `pinned`, every stop names its let-go and whether it was inferred.
+fn replay(fixture: &Fixture, pinned: bool) {
     let rules = rules(&fixture.config);
     assert!(!fixture.cases.is_empty());
     for case in &fixture.cases {
@@ -174,7 +209,8 @@ fn replay(fixture: &Fixture) {
                     holding,
                     recording,
                     action,
-                    cut,
+                    left,
+                    inferred,
                     next,
                 } => {
                     let holding: Vec<&str> = holding.iter().map(String::as_str).collect();
@@ -185,25 +221,23 @@ fn replay(fixture: &Fixture) {
                         others_lines: recording.others_lines,
                     });
                     let found = detector.step(&rules, *at, &holding, recording, case.automatic);
-                    assert_eq!(
-                        spelled(&found),
-                        *action,
-                        "{}: step {index} at {at}: action",
-                        case.name
-                    );
-                    if cut.is_some() {
-                        let found = match found {
-                            Some(Action::Stop { at, .. }) => Some(at),
-                            _ => None,
-                        };
-                        assert_eq!(found, *cut, "{}: step {index} at {at}: cut", case.name);
+                    let place = format!("{}: step {index} at {at}", case.name);
+                    assert_eq!(spelled(&found), *action, "{place}: action");
+                    match &found {
+                        Some(Action::Stop {
+                            left: found_left,
+                            inferred: found_inferred,
+                            ..
+                        }) if pinned => {
+                            assert_eq!(Some(*found_left), *left, "{place}: let-go");
+                            assert_eq!(Some(*found_inferred), *inferred, "{place}: inferred");
+                        }
+                        _ => assert!(
+                            left.is_none() && inferred.is_none(),
+                            "{place}: a let-go for no stop"
+                        ),
                     }
-                    assert_eq!(
-                        detector.next(&rules),
-                        *next,
-                        "{}: step {index} at {at}: next",
-                        case.name
-                    );
+                    assert_eq!(detector.next(&rules), *next, "{place}: next");
                 }
             }
         }

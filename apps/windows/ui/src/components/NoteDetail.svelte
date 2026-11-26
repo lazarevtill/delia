@@ -20,6 +20,7 @@
     startText,
     startsInMyNotes,
     statusLabel,
+    stoppedLine,
     transcribeBar,
     warningsLabel,
   } from "../lib/notes.ts";
@@ -67,7 +68,7 @@
     status: StatusView;
     progress: ProgressView | null;
     audioKept: boolean;
-    /** Note R25: why the note's recording stopped by itself, as one line, or null. */
+    /** Note R25: why the note's recording stopped by itself, or null. */
     stopped: string | null;
     waiting: { step: string; label: string; action: Action | null } | null;
     listed: readonly { id: string }[];
@@ -384,8 +385,9 @@
       <p class="warning">{warningsLabel(code, kinds)}</p>
     {/each}
     <!-- Note R25: one quiet line when the recording stopped by itself at its call's end. -->
-    {#if stopped !== null}
-      <p class="meta">{stopped}</p>
+    {@const stopLine = stoppedLine(stopped, detail.endMs)}
+    {#if stopLine !== null}
+      <p class="meta">{stopLine}</p>
     {/if}
     {#if detail.error !== null}
       <p class="error" role="alert">
