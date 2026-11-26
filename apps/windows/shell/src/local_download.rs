@@ -239,16 +239,31 @@ fn memory() -> u64 {
 /// Windows' connection cost: a fixed or variable cost, roaming, or over its data limit is metered; none when Windows
 /// does not say, as with no connection, which waits as a metered one does, until the next launch.
 fn metered() -> Option<bool> {
-    use windows::Networking::Connectivity::{NetworkCostType, NetworkInformation};
+    use windows::Networking::Connectivity::NetworkInformation;
     let cost = NetworkInformation::GetInternetConnectionProfile()
         .and_then(|p| p.GetConnectionCost())
         .ok()?;
-    let kind = cost.NetworkCostType().ok()?;
-    Some(
-        matches!(kind, NetworkCostType::Fixed | NetworkCostType::Variable)
-            || cost.Roaming().ok()?
-            || cost.OverDataLimit().ok()?,
+    cost_metered(
+        cost.NetworkCostType().ok()?,
+        cost.Roaming().ok()?,
+        cost.OverDataLimit().ok()?,
     )
+}
+
+/// R30: a fixed or variable cost, roaming or over its data limit is metered, an unrestricted cost is not, and an
+/// unknown one is not known: no download for it either.
+fn cost_metered(
+    kind: windows::Networking::Connectivity::NetworkCostType,
+    roaming: bool,
+    over_limit: bool,
+) -> Option<bool> {
+    use windows::Networking::Connectivity::NetworkCostType;
+    match kind {
+        _ if roaming || over_limit => Some(true),
+        NetworkCostType::Fixed | NetworkCostType::Variable => Some(true),
+        NetworkCostType::Unrestricted => Some(false),
+        _ => None,
+    }
 }
 
 fn data(app: &AppHandle) -> Option<PathBuf> {
@@ -483,6 +498,35 @@ mod tests {
                 assert!(!words.contains(plain), "{words}");
             }
         }
+    }
+
+    // spec: summary R30
+    #[test]
+    fn a_cost_windows_does_not_know_is_no_unmetered_connection() {
+        use windows::Networking::Connectivity::NetworkCostType;
+        assert_eq!(
+            cost_metered(NetworkCostType::Unrestricted, false, false),
+            Some(false)
+        );
+        assert_eq!(
+            cost_metered(NetworkCostType::Fixed, false, false),
+            Some(true)
+        );
+        assert_eq!(
+            cost_metered(NetworkCostType::Variable, false, false),
+            Some(true)
+        );
+        assert_eq!(
+            cost_metered(NetworkCostType::Unrestricted, true, false),
+            Some(true),
+            "roaming"
+        );
+        assert_eq!(
+            cost_metered(NetworkCostType::Unrestricted, false, true),
+            Some(true),
+            "over its limit"
+        );
+        assert_eq!(cost_metered(NetworkCostType::Unknown, false, false), None);
     }
 
     // spec: summary R30

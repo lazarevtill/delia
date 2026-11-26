@@ -172,7 +172,11 @@
   }
 
   onMount(() => {
-    const localChanged = listen("summary-local-changed", () => void loadLocal());
+    // R30: the download's end may also have made the engine on this PC the engine.
+    const localChanged = listen("summary-local-changed", () => {
+      void loadLocal();
+      void load();
+    });
     void loadLocal();
     // The listener is up before the first read, so a run that ends meanwhile is never missed (R14).
     const stop = listen<string>("summary-changed", (event) => {

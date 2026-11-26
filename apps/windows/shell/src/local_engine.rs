@@ -167,6 +167,9 @@ struct Owner {
     starts: u64,
     /// A start on the graphics chip failed in this launch: every later one is on the processor.
     processor_only: bool,
+    /// The run whose request holds the slot, by its ticket; none for a request of no run, as Ask's or Check's. Kept
+    /// under this lock, which a Cancel's check and end and the slot's release and taking share.
+    holder: Option<u64>,
 }
 
 static OWNER: Mutex<Owner> = Mutex::new(Owner {
@@ -174,6 +177,7 @@ static OWNER: Mutex<Owner> = Mutex::new(Owner {
     running: None,
     starts: 0,
     processor_only: false,
+    holder: None,
 });
 
 fn owner() -> MutexGuard<'static, Owner> {
@@ -255,8 +259,6 @@ pub(crate) fn as_run<T>(mark: RunMark, act: impl FnOnce() -> T) -> T {
 /// R28: one request at a time, as the program has one slot (`-np 1`); a request waits here, before its time limit
 /// starts, so one queued behind another never times out inside the program.
 static SLOT: Mutex<()> = Mutex::new(());
-/// The run whose request holds the slot, by its ticket; none for a request of no run, as Ask's or Check's.
-static HOLDER: Mutex<Option<u64>> = Mutex::new(None);
 
 /// The slot, held for one request; a run's Cancel that came while it waited for it ends the request before it is sent.
 pub(crate) struct Slot {
@@ -273,24 +275,31 @@ impl Slot {
         {
             return Err(Failure::Stopped);
         }
-        *HOLDER.lock().unwrap_or_else(PoisonError::into_inner) = mark.map(|m| m.ticket);
+        owner().holder = mark.map(|m| m.ticket);
         Ok(Slot { _held: held })
     }
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        *HOLDER.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        owner().holder = None;
     }
 }
 
 /// R28: a Cancel of the run `ticket` ends the program only while that run's request holds the slot; a run waiting
 /// for it sees its own Cancel as it takes it.
 pub(crate) fn end_for(ticket: u64) {
-    let holds = *HOLDER.lock().unwrap_or_else(PoisonError::into_inner) == Some(ticket);
-    if holds {
-        kill();
-    }
+    // The check and the end under one lock, which the slot's release and taking share, so the program another
+    // request holds the slot for is never ended.
+    let ended = {
+        let mut owner = owner();
+        if owner.holder == Some(ticket) {
+            owner.running.take()
+        } else {
+            None
+        }
+    };
+    drop(ended);
 }
 
 /// The program as one request finds it: which start it is, its port and its key.
@@ -327,6 +336,14 @@ impl Lease {
                 .is_some_and(|r| matches!(r.child.try_wait(), Ok(None)));
             if !alive {
                 drop(owner.running.take());
+                // A Cancel or a recording since the slot was taken: no child starts for the stopped run.
+                if RUN.with(|run| {
+                    run.borrow()
+                        .as_ref()
+                        .is_some_and(|m| m.cancel.load(Ordering::SeqCst))
+                }) {
+                    return Err(Failure::Stopped);
+                }
                 owner.starts += 1;
                 let (start, processor) = (owner.starts, owner.processor_only);
                 owner.running = Some(spawn(program, start, processor)?);
@@ -923,6 +940,17 @@ pub(crate) mod tests {
             end_for(7);
             assert!(!running(), "its own Cancel ends the request it waits for");
         });
+        // A request of another run takes the slot after this one released it: this run's Cancel ends nothing.
+        let other = RunMark {
+            ticket: 10,
+            cancel: Arc::new(AtomicBool::new(false)),
+        };
+        held.ready(&fake(&SERVES)).unwrap();
+        as_run(other, || {
+            let _slot = Slot::take().unwrap();
+            end_for(7);
+            assert!(running(), "the slot is another run's now");
+        });
         mark.cancel.store(true, Ordering::SeqCst);
         let waited = as_run(mark, || Slot::take().err());
         assert_eq!(
@@ -930,6 +958,27 @@ pub(crate) mod tests {
             Some(Failure::Stopped),
             "a run cancelled while it waited sends nothing"
         );
+        drop(held);
+    }
+
+    // spec: summary R28
+    #[test]
+    fn a_cancel_after_the_slot_was_taken_starts_no_child() {
+        let _one = one();
+        kill();
+        let held = lease();
+        let mark = RunMark {
+            ticket: 9,
+            cancel: Arc::new(AtomicBool::new(false)),
+        };
+        let started = as_run(mark.clone(), || {
+            let _slot = Slot::take().unwrap();
+            // The Cancel, or a recording, comes now, with no child for it to end yet.
+            mark.cancel.store(true, Ordering::SeqCst);
+            held.ready(&fake(&SERVES))
+        });
+        assert_eq!(started, Err(Failure::Stopped));
+        assert!(!running(), "no child started for a stopped run");
         drop(held);
     }
 

@@ -270,6 +270,10 @@ fn choose<H: Host>(app: &H, engine: Option<String>, by_default: bool) -> Result<
     // R25: an automatic run of the engine it had stops.
     crate::summary_run::cancel_autos();
     crate::summary_auto::resume(app);
+    // R30: no click made this choice, so the open Settings and note hear it to show the engine.
+    if by_default {
+        app.auto_changed();
+    }
     Ok(true)
 }
 
@@ -741,9 +745,18 @@ mod tests {
         let state = host.notes_state();
         let engine_now = || state.settings.lock().unwrap().summary_engine.clone();
         // A first launch's settings: no engine, and the one default still pending.
-        *state.settings.lock().unwrap() = Settings::default();
+        *state.settings.lock().unwrap() = Settings {
+            summary_default_pending: true,
+            ..Settings::default()
+        };
+        let heard = host.auto_changes();
         assert!(super::choose_by_default(&host));
         assert_eq!(engine_now().as_deref(), Some("delia"));
+        assert_eq!(
+            host.auto_changes(),
+            heard + 1,
+            "Settings and the note hear the engine change"
+        );
         assert!(
             !state.settings.lock().unwrap().summary_default_pending,
             "used up"
@@ -753,7 +766,10 @@ mod tests {
         assert!(!super::choose_by_default(&host));
         assert_eq!(engine_now(), None);
         // A user who chose an engine before any default, also one set back to none, never gets one.
-        *state.settings.lock().unwrap() = Settings::default();
+        *state.settings.lock().unwrap() = Settings {
+            summary_default_pending: true,
+            ..Settings::default()
+        };
         super::choose_engine(&host, Some("anthropic".into())).unwrap();
         super::choose_engine(&host, None).unwrap();
         assert!(!super::choose_by_default(&host));
