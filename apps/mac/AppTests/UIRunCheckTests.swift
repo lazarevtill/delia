@@ -32,6 +32,22 @@ import Testing
     }
 }
 
+// spec: note R21: the UI check's sample notes start in the year of the clock, so the start the check reads has no year and
+// passes the plain-words rule in every language in any year; a Russian start of another year, whose year follows the
+// month's abbreviation, would read as two sentences
+@MainActor @Test func theSampleNotesStartInTheClocksYear() throws {
+    let plain = try JSONDecoder().decode(PlainWords.self, from: Data(contentsOf: URL(filePath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().appending(path: "shared/config/plain-language.json")))
+    var utc = Calendar(identifier: .gregorian); utc.timeZone = .gmt
+    let past = try #require(utc.date(from: DateComponents(year: 2024, month: 3, day: 1, hour: 12)))
+    let start = UIRunCheckRules.sampleStart(now: past, calendar: utc)
+    #expect(start == "2024-11-06 10:00")
+    for language in ["en_GB", "en_US", "ru_RU", "es_ES"] {
+        let shown = startText(start, thisYear: startYear(now: past, calendar: utc), locale: Locale(identifier: language))
+        #expect(!shown.contains("2024") && UIRunCheckRules.problems(shown, plain).isEmpty, "\(language): \(shown)")
+    }
+}
+
 // spec: summary R16: an address, an AI's name, an answer or an engine's message marked `external.` is not Delia's own text,
 // so the plain-words rule skips it
 @MainActor @Test func aTextMarkedExternalIsSkipped() throws {

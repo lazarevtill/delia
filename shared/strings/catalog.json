@@ -15,7 +15,8 @@
       "ru": "ru",
       "es": "es",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "page.home": {
