@@ -123,12 +123,13 @@ private struct SearchFilters: View {
     }
 }
 
-/// The day's section title in the user's locale; a prefix that is not a date is shown as it is. The day is read in the
-/// local time zone, as `startLocal` was written.
+/// The day filter's `YYYY-MM-DD`, read and written in the local time zone.
 private let dayParser = {
     let parser = DateFormatter(); parser.locale = Locale(identifier: "en_US_POSIX"); parser.dateFormat = "yyyy-MM-dd"; return parser
 }()
+/// The day's section title in Delia's language (note R21), read as written, never moved by a time zone; a prefix that is
+/// not a date is shown as it is.
 @MainActor private func dayTitle(_ day: String) -> String {
-    guard let date = dayParser.date(from: day) else { return day }
-    return date.formatted(date: .long, time: .omitted)
+    guard let date = startInstant(day + " 00:00") else { return day }
+    return date.formatted(Date.FormatStyle(date: .long, time: .omitted, locale: startShownLocale(), timeZone: .gmt))
 }

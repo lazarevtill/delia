@@ -28,6 +28,11 @@ enum UIRunCheckRules {
         guard let before, let after else { return false }
         return before.timeMs == after.timeMs && abs(before.offset - after.offset) < 1
     }
+    /// Note R21: the start of the check's sample notes, a day of the clock's year, so the start they show never has a year
+    /// and the plain-words rule reads it the same in every year.
+    static func sampleStart(now: Date, calendar: Calendar) -> String {
+        String(format: "%04d-11-06 10:00", startYear(now: now, calendar: calendar))
+    }
     /// `text` is on screen: a node's label or value holds it, alone or combined with its row's other texts.
     static func shows(_ nodes: [AccessibilityNode], _ text: String) -> Bool {
         nodes.contains { $0.label.contains(text) || $0.value.contains(text) }
