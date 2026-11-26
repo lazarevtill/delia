@@ -51,7 +51,7 @@ Anti-goals: Delia fails even if it works when any of these happens.
   - If the user turns on the local MCP server, a connected client such as Claude Code can send call content to its own provider. Delia says so when the server is turned on.
 - **Telemetry** or analytics of any kind.
 - **CPU use while idle** beyond two background tasks: the detection poll while detection is on, and the calendar refresh while a calendar is connected.
-- **Acting without a click:** Delia records or sends anything on the user's behalf without one. The exceptions are opt-in automatic recording for native meeting apps and, on Windows, writing a ready note's summary and title, on by default for an engine on this computer and, for any other, from the moment the user chooses that engine or saves its address, unless the user turned it off.
+- **Acting without a click:** Delia records or sends anything on the user's behalf without one. The exceptions are opt-in automatic recording for native meeting apps, stopping a recording by itself at its call's end ([Meeting detection](../docs/specs/detection.md) R5) and, on Windows, writing a ready note's summary and title, on by default for an engine on this computer and, for any other, from the moment the user chooses that engine or saves its address, unless the user turned it off.
 - An automatic speaker label is presented as a verified identity.
 
 ## 3. Owner decisions
@@ -424,7 +424,7 @@ Each phase becomes its own plan and ends with something the owner can run.
   - `windows.yml` runs on changes to `apps/windows/**` or `shared/**`.
   - There is no macOS CI (2026-11-04): every Mac check runs on the owner's MacBook, through one local command, before each pull request.
 - **Idle CPU:** zero beyond the two background tasks in §2.
-- **Clicks:** never act for the user without a click, except opt-in automatic recording and the automatic summary and title of §3. Never edit another program's files.
+- **Clicks:** never act for the user without a click, except opt-in automatic recording, stopping a recording by itself at its call's end, and the automatic summary and title of §3. Never edit another program's files.
 - **Commits:** small, with plain messages, no trailers.
 
 ## 11. Open questions for the owner
