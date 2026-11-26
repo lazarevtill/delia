@@ -626,6 +626,31 @@ import Testing
     for text in texts { #expect(!technical.contains { text.lowercased().contains($0) }, "\(text)") }
 }
 
+// spec: note R23: a recorded note's warnings are one line each, microphone first, and one both sources have is one sentence
+// naming both, in its place, the Mac's own key's in the language shown; in every language that sentence names both sources
+// (test_mac_plain_language.py holds each to plain words)
+@MainActor @Test func aWarningBothSourcesHaveIsOneLine() throws {
+    var microphone = SourceInfo(.microphone), system = SourceInfo(.system)
+    microphone.warnings = [.interrupted, .overrun]; system.warnings = [.disconnected, .interrupted]
+    #expect(noteWarnings([system, microphone]) == [bothWarningText(.interrupted), warningText(.overrun, source: .microphone),
+                                                   warningText(.disconnected, source: .system)])
+    system.warnings = []
+    #expect(noteWarnings([microphone, system]) == [warningText(.interrupted, source: .microphone), warningText(.overrun, source: .microphone)])
+    let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared/strings/catalog.json")
+    let strings = try #require((try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])?["strings"] as? [String: [String: Any]])
+    let names = [("en", ["microphone", "computer"]), ("ru", ["микрофон", "компьютер"]), ("es", ["micrófono", "computadora"])]
+    for warning in CaptureWarning.allCases {
+        microphone.warnings = [warning]; system.warnings = [warning]
+        let code = warning.rawValue, entry = try #require(strings["notes.warning.both.\(code)-mac"], "\(code)")
+        #expect(noteWarnings([microphone, system]) == [bothWarningText(warning)], "\(warning)")
+        #expect(names.contains { entry[$0.0] as? String == bothWarningText(warning) }, "\(warning) shows its own key")
+        for (language, words) in names {
+            let text = try #require(entry[language] as? String).lowercased()
+            #expect(words.allSatisfy { text.contains($0) }, "\(code) \(language): \(text)")
+        }
+    }
+}
+
 // spec: mcp R10: an AI app reads a call in the export's own words, as Export as Markdown writes them, with no highlights,
 // which are the window's own choice; check-mcp-helper.py reads them in Russian from the helper itself
 @MainActor @Test func readCallsWordsAreTheExportsWords() {

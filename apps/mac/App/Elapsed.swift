@@ -31,3 +31,20 @@ func warningText(_ warning: CaptureWarning, source: CaptureSource) -> String {
     case .writeFailed: S.captureWarningWriteFailed(name)
     }
 }
+/// Note R23: a recorded note's warnings, one line each, microphone first; one both sources have is one line naming both, in
+/// the microphone's place.
+func noteWarnings(_ sources: [SourceInfo]) -> [String] {
+    let microphone = sources.filter { $0.kind == .microphone }.flatMap(\.warnings), system = sources.filter { $0.kind == .system }.flatMap(\.warnings)
+    return microphone.map { system.contains($0) ? bothWarningText($0) : warningText($0, source: .microphone) }
+        + system.filter { !microphone.contains($0) }.map { warningText($0, source: .system) }
+}
+/// Note R23: a warning both sources have, as one sentence naming both.
+func bothWarningText(_ warning: CaptureWarning) -> String {
+    switch warning {
+    case .interrupted: S.notesWarningBothInterruptedMac()
+    case .disconnected: S.notesWarningBothDisconnectedMac()
+    case .unavailable: S.notesWarningBothUnavailableMac()
+    case .overrun: S.notesWarningBothOverrunMac()
+    case .writeFailed: S.notesWarningBothWriteFailedMac()
+    }
+}
