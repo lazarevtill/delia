@@ -38,7 +38,8 @@ struct TransferSettings:Decodable {
     var noteSaved:(StoredNote)->Void = {_ in}
     var availabilityChanged:(String,Bool)->Void = {_,_ in}
     // Per note, so a selection restores it; `progress` keeps each note's current run and its last progress.
-    private var pendingByNote:Set<String>=[]
+    /// The notes waiting for their engine; the list and the sidebar show no progress for them (note R24).
+    private(set) var pendingByNote:Set<String>=[]
     var atBottom=true
     var anchor:ViewportAnchor?
     init(store:NoteStore,models:URL,settings:TranscriptionSettings,speech:Data,manifestData:Data,

@@ -13,6 +13,8 @@ struct NotesPage: View {
     /// The recording in progress (`statusText`).
     let recording: String?
     let importer: Importer
+    /// The runner's last report, for the stage of the note transcribed (note R24).
+    let transcription: TranscriptionApp
     @State private var filterShown = false
     var body: some View {
         // One lookup per list change, so each row is found in constant time and each id gives exactly one row.
@@ -50,7 +52,7 @@ struct NotesPage: View {
                 Section(dayTitle(group.day)) {
                     ForEach(group.ids.compactMap { rows[$0] }) { row in
                         VStack(alignment: .leading, spacing: 2) {
-                            NoteRow(row: row, recording: recording)
+                            NoteRow(row: row, recording: recording, transcription: transcription)
                             if let snippet = search.snippets[row.id] {
                                 Text(snippet).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                             }

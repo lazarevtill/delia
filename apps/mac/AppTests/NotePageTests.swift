@@ -597,6 +597,65 @@ import Testing
     #expect(progressText(nil, recorded: [.system]) == S.notesStatusProcessing())
 }
 
+/// A note's header for the progress rules (note R24): `status`, recording the computer's sound alone.
+private func progressHeader(_ id: String, _ status: NoteStatus = .processing) -> NoteHeader {
+    var header = NoteHeader(id: id, title: "Call " + id, startMs: 1, startLocal: "2026-11-06 09:00")
+    header.status = status; header.recorded = [.system]; header.endMs = 60_000
+    return header
+}
+private func report(_ id: String, _ stage: PipelineStage, _ completed: Int = 0, _ total: Int = 0) -> RunProgress {
+    RunProgress(token: RunToken(id: id, generation: "g", languageRevision: 0), sequence: 1, stage: stage, completed: completed, total: total)
+}
+
+// spec: note R24: the runner's last report is a note's only while that note is transcribed and does not wait for its engine,
+// so another note's, or one kept from a run that ended, shows nowhere
+@MainActor @Test func theRunnersReportIsTheNotesOnlyWhileItIsTranscribed() {
+    let last = report("1", .saving)
+    #expect(runningProgress(progressHeader("1"), last, waiting: []) == last)
+    #expect(runningProgress(progressHeader("2"), last, waiting: []) == nil)
+    #expect(runningProgress(progressHeader("1", .ready), last, waiting: []) == nil)
+    #expect(runningProgress(progressHeader("1"), last, waiting: ["1"]) == nil)
+    #expect(runningProgress(progressHeader("1"), nil, waiting: []) == nil)
+}
+
+// spec: note R24: the bar is a source's transcribed parts of all its parts; a stage that counts nothing has a still, full bar
+@MainActor @Test func theBarCountsTheSourceAndStandsStillOtherwise() {
+    let counting = progressBar(report("1", .transcribing(0, 2), 3, 12))
+    #expect(counting.value == 3 && counting.total == 12 && !counting.still)
+    for stage in [PipelineStage.preparing, .diarizing, .saving] {
+        let still = progressBar(report("1", stage, 5, 10))
+        #expect(still.value == 1 && still.total == 1 && still.still, "\(stage)")
+    }
+    #expect(progressBar(report("1", .transcribing(0, 0), 0, 0)).still, "a source with no parts counts nothing")
+}
+
+// spec: note R24: a row says the stage with no count where it would say its status, and its status before the first stage,
+// while the note waits for its engine, and for every other note
+@MainActor @Test func aRowSaysTheStageWithNoCount() {
+    let header = progressHeader("1")
+    #expect(rowStatus(header, recording: nil, running: report("1", .transcribing(0, 0), 1, 2)) == S.notesStageSystemShort())
+    var both = header; both.recorded = [.microphone, .system]
+    #expect(rowStatus(both, recording: nil, running: report("1", .transcribing(0, 0), 1, 2)) == S.notesStageMicrophoneShort())
+    #expect(rowStatus(header, recording: nil, running: report("1", .diarizing, 1, 2)) == S.notesStageSpeakers())
+    #expect(rowStatus(header, recording: nil, running: report("1", .saving)) == S.notesStageSaving())
+    #expect(rowStatus(header, recording: nil, running: report("1", .preparing)) == S.notesStatusWriting())
+    #expect(rowStatus(header, recording: nil, running: nil) == S.notesStatusWriting())
+    #expect(rowStatus(progressHeader("2", .ready), recording: nil, running: nil) == S.notesStatusReady())
+}
+
+// spec: note R24: the sidebar's line names the note transcribed now, else the first processing note listed, by its stage or
+// status, and how many more wait; none while no note is processing
+@MainActor @Test func theSidebarLineNamesTheNoteTranscribedAndHowManyWait() {
+    let rows = [progressHeader("3", .ready), progressHeader("2"), progressHeader("1")].map { ListedNote(header: $0, audioKept: false) }
+    let now = activity(rows, last: report("1", .saving), waiting: [])
+    #expect(now?.note.id == "1" && now?.text == S.notesActivityQueued(S.notesStageSaving(), "1"))
+    let first = activity(rows, last: report("1", .saving), waiting: ["1"])
+    #expect(first?.note.id == "2" && first?.text == S.notesActivityQueued(S.notesStatusWriting(), "1"))
+    let alone = activity(Array(rows.prefix(2)), last: nil, waiting: [])
+    #expect(alone?.note.id == "2" && alone?.text == S.notesStatusWriting())
+    #expect(activity(Array(rows.prefix(1)), last: report("3", .saving), waiting: []) == nil)
+}
+
 // spec: recording R29 R32: a Retry, Transcribe Again or language change the note's state no longer allows, as a second
 // Transcribe Again for a note already queued or being transcribed again, says the note changed; any other failure says
 // Delia couldn't do it
