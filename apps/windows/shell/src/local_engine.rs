@@ -430,12 +430,17 @@ fn health(port: u16) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::BufRead;
 
-    /// The tests share the one owner, so they run one at a time.
-    static ONE: Mutex<()> = Mutex::new(());
+    /// The tests share the one owner, so they run one at a time, the summary's too.
+    pub(crate) static ONE: Mutex<()> = Mutex::new(());
+
+    /// The engine on this PC is the fake for this test run (`fake_server`).
+    pub(crate) fn use_the_fake() {
+        let _ = SHIPPED.set(fake(&SERVES));
+    }
 
     /// This test binary as the program: run with the filter of `fake_server` and a port, it answers as llama.cpp's
     /// server does.

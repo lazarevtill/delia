@@ -1393,6 +1393,22 @@
         "windows"
       ]
     },
+    "summary.error.on-this-pc": {
+      "en": "Summaries on this PC have no address, AI or key to change.",
+      "ru": "У резюме на этом компьютере нет адреса, ИИ или ключа, которые можно изменить.",
+      "es": "Los resúmenes en este PC no tienen dirección, IA ni clave que cambiar.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.on-this-pc": {
+      "en": "Delia writes summaries on this PC itself, and nothing about your calls is sent anywhere.",
+      "ru": "Delia пишет резюме прямо на этом компьютере, и ничего о ваших звонках никуда не отправляется.",
+      "es": "Delia escribe los resúmenes en este mismo PC y no se envía nada de tus llamadas a ningún sitio.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.error.no-engine": {
       "en": "Choose a summary engine in Settings first.",
       "ru": "Сначала выберите сервис для резюме в настройках.",
@@ -3174,6 +3190,14 @@
       "platforms": [
         "windows",
         "mac"
+      ]
+    },
+    "summary.engine.delia": {
+      "en": "On this PC",
+      "ru": "На этом компьютере",
+      "es": "En este PC",
+      "platforms": [
+        "windows"
       ]
     },
     "summary.engine.ollama": {

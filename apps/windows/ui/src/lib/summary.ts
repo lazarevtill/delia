@@ -13,6 +13,8 @@ export interface EngineView {
   keySaved: boolean;
   endpoint: string | null;
   auto: boolean;
+  /** R29: the engine on this PC, which has no address, AI or key to change. */
+  onThisPc: boolean;
 }
 
 /** The engines, the one chosen, and why automatic summaries are paused, if they are (R26). */
@@ -54,6 +56,8 @@ export const FOLLOW_UPS = ["actions", "email"] as const;
 
 export function engineName(id: string): string {
   switch (id) {
+    case "delia":
+      return S.summaryEngineDelia();
     case "anthropic":
       return S.summaryEngineAnthropic();
     case "openai":

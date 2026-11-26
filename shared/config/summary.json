@@ -8,6 +8,16 @@
     {"id": "lmstudio", "protocol": "openai", "baseUrl": "http://localhost:1234/v1", "model": "", "key": "optional", "maxRequestChars": 24000},
     {"id": "custom", "protocol": "openai", "baseUrl": "", "model": "", "key": "optional", "maxRequestChars": 24000}
   ],
+  "onThisPc": {
+    "id": "delia",
+    "protocol": "openai",
+    "baseUrl": "http://127.0.0.1",
+    "model": "",
+    "key": "none",
+    "maxRequestChars": 60000,
+    "requestSeconds": 1800,
+    "program": true
+  },
   "anthropic": {
     "path": "/v1/messages",
     "version": "2026-10-21",

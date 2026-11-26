@@ -22,6 +22,8 @@ use tauri::{AppHandle, State};
 #[serde(rename_all = "camelCase")]
 struct Config {
     presets: Vec<Preset>,
+    /// R29: the engine on this PC, Windows' own, first in the list.
+    on_this_pc: Preset,
     anthropic: AnthropicJson,
     openai: OpenAiJson,
     detail_chars: usize,
@@ -42,6 +44,9 @@ struct Preset {
     /// R28: the engine is the program Delia runs on this PC, answering on the port of its lease.
     #[serde(default)]
     program: bool,
+    /// R29: its own limit for one request, instead of `requestSeconds`.
+    #[serde(default)]
+    request_seconds: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -77,11 +82,14 @@ static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         .expect("shared/config/summary.json is valid; a test parses it")
 });
 
+/// Every engine, the one on this PC first (R29).
+fn presets() -> impl Iterator<Item = &'static Preset> {
+    std::iter::once(&CONFIG.on_this_pc).chain(&CONFIG.presets)
+}
+
 /// An engine the config names; any other text the window sends is refused.
 fn preset(id: &str) -> Result<&'static Preset, String> {
-    CONFIG
-        .presets
-        .iter()
+    presets()
         .find(|p| p.id == id)
         .ok_or_else(|| s::error_unexpected(id))
 }
@@ -129,6 +137,13 @@ impl Engine {
         self.preset.program
     }
 
+    /// R8, R29: how long one request may take.
+    pub(crate) fn request_seconds(&self) -> u64 {
+        self.preset
+            .request_seconds
+            .unwrap_or(CONFIG.request_seconds)
+    }
+
     /// R3: the longest user's text the engine takes.
     pub(crate) fn max_request_chars(&self) -> usize {
         self.preset.max_request_chars
@@ -137,7 +152,10 @@ impl Engine {
 
 pub(crate) fn engine(settings: &Settings, id: &str) -> Result<Engine, String> {
     let preset = preset(id)?;
-    let choice = settings.summary_engines.get(id);
+    // R29: the engine on this PC keeps its own address and AI; one saved for it, as by hand, is not taken.
+    let choice = (!preset.program)
+        .then(|| settings.summary_engines.get(id))
+        .flatten();
     Ok(Engine {
         preset,
         base: choice.map_or(preset.base_url.clone(), |c| c.base_url.clone()),
@@ -158,6 +176,8 @@ pub struct EngineView {
     key_saved: bool,
     endpoint: Option<String>,
     auto: bool,
+    /// R29: the engine on this PC, which has no address, AI or key to change.
+    on_this_pc: bool,
 }
 
 /// The engines, the one chosen, and why automatic summaries are paused, if they are (R26).
@@ -173,9 +193,7 @@ pub struct EnginesView {
 #[tauri::command(async)]
 pub fn summary_engines(state: State<NotesState>) -> Result<EnginesView, String> {
     let settings = state.settings.lock().unwrap().clone();
-    let engines = CONFIG
-        .presets
-        .iter()
+    let engines = presets()
         .map(|p| {
             let engine = engine(&settings, &p.id)?;
             // A key saved for another host is no key for this engine (R12).
@@ -197,6 +215,7 @@ pub fn summary_engines(state: State<NotesState>) -> Result<EnginesView, String> 
                 model: engine.model,
                 key_needed: p.key == "required",
                 key_saved,
+                on_this_pc: p.program,
             })
         })
         .collect::<Result<_, String>>()?;
@@ -320,6 +339,9 @@ pub(crate) fn edited(
     model: &str,
 ) -> Result<(Settings, bool), String> {
     let before = engine(settings, id)?;
+    if before.on_this_pc() {
+        return Err(s::summary_error_on_this_pc());
+    }
     let (base, drop_key) = edited_base(&before.base, base).map_err(url_words)?;
     let mut changed = settings.clone();
     changed.summary_engines.insert(
@@ -383,6 +405,10 @@ pub fn summary_key_set(
     key: String,
 ) -> Result<(), String> {
     let engine = engine(&state.settings.lock().unwrap(), &preset)?;
+    // R29: the engine on this PC takes no key; each start of its program has its own.
+    if engine.on_this_pc() {
+        return Err(s::summary_error_on_this_pc());
+    }
     let host = host(&engine.base).unwrap_or_default();
     credentials::save(&credentials::target(&engine.preset.id), &key, &host)
         .map_err(|e| s::summary_error_key(&e.to_string()))?;
@@ -411,7 +437,7 @@ pub(crate) fn ask(
     system: &str,
     user: &str,
 ) -> Result<String, (&'static str, String)> {
-    ask_within(engine, saved, system, user, CONFIG.request_seconds)
+    ask_within(engine, saved, system, user, engine.request_seconds())
 }
 
 /// `ask`, bounded by `request_seconds` instead of `requestSeconds` (the title request, R27).
@@ -581,7 +607,7 @@ fn failure_words(failure: &Failure) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, ask, consented, edited, engine, preset};
+    use super::{CONFIG, ask, auto_on, consented, edited, engine, preset, presets};
     use crate::credentials::Saved;
     use delia_store::settings::{EngineChoice, Settings};
     use std::io::{BufRead, BufReader, Read, Write};
@@ -607,6 +633,72 @@ mod tests {
         for other in ["", "Anthropic", "../anthropic", "anthropic.cloud"] {
             assert!(preset(other).is_err(), "{other}");
         }
+    }
+
+    // spec: summary R29
+    #[test]
+    fn the_engine_on_this_pc_comes_first_and_keeps_its_own_address_limits_and_no_key() {
+        let ids: Vec<&str> = presets().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids[0], "delia");
+        assert_eq!(
+            &ids[1..],
+            CONFIG
+                .presets
+                .iter()
+                .map(|p| p.id.as_str())
+                .collect::<Vec<_>>()
+        );
+        let mut settings = Settings::default();
+        settings.summary_engines.insert(
+            "delia".into(),
+            EngineChoice {
+                base_url: "https://elsewhere.example/v1".into(),
+                model: "other".into(),
+            },
+        );
+        let here = engine(&settings, "delia").unwrap();
+        assert!(here.on_this_pc());
+        assert_eq!(
+            (here.base(), here.model()),
+            ("http://127.0.0.1", ""),
+            "a saved address is ignored"
+        );
+        assert_eq!(here.max_request_chars(), 60_000);
+        assert_eq!(here.request_seconds(), 1_800);
+        assert_eq!(here.preset.key, "none");
+        assert_eq!(
+            engine(&settings, "ollama").unwrap().request_seconds(),
+            CONFIG.request_seconds
+        );
+        assert!(
+            edited(&settings, "delia", "http://127.0.0.1:9/v1", "m").is_err(),
+            "no address to edit"
+        );
+        assert!(
+            !engine(&Settings::default(), "anthropic")
+                .unwrap()
+                .on_this_pc()
+        );
+    }
+
+    // spec: summary R25 R29
+    #[test]
+    fn the_engine_on_this_pc_writes_by_itself_as_this_computer_until_turned_off() {
+        let here = engine(&Settings::default(), "delia").unwrap();
+        assert!(auto_on(here.base(), None));
+        assert!(!auto_on(here.base(), Some(("127.0.0.1", false))));
+    }
+
+    // spec: summary R28 R29
+    #[test]
+    fn the_check_reaches_the_program_on_this_pc_with_the_key_of_its_start() {
+        let _one = crate::local_engine::tests::ONE.lock().unwrap();
+        crate::local_engine::tests::use_the_fake();
+        let here = engine(&Settings::default(), "delia").unwrap();
+        // The fake answers only a request with its start's key, which no setting holds.
+        let reply = ask(&here, None, &CONFIG.check.system, &CONFIG.check.user);
+        assert_eq!(reply, Ok("Notes from this PC.".to_string()));
+        crate::local_engine::kill();
     }
 
     // spec: summary R12

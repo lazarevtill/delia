@@ -105,6 +105,7 @@ function engine(id: string, baseUrl: string, auto: boolean): EngineView {
     keySaved: false,
     endpoint: `${baseUrl}/chat/completions`,
     auto,
+    onThisPc: false,
   };
 }
 

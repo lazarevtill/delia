@@ -974,6 +974,18 @@ export const S = {
     const es = "Delia dejó de escribir en este PC. Inténtalo de nuevo.";
     return pick(en, ru, es);
   },
+  summaryErrorOnThisPc(): string {
+    const en = "Summaries on this PC have no address, AI or key to change.";
+    const ru = "У резюме на этом компьютере нет адреса, ИИ или ключа, которые можно изменить.";
+    const es = "Los resúmenes en este PC no tienen dirección, IA ni clave que cambiar.";
+    return pick(en, ru, es);
+  },
+  summaryOnThisPc(): string {
+    const en = "Delia writes summaries on this PC itself, and nothing about your calls is sent anywhere.";
+    const ru = "Delia пишет резюме прямо на этом компьютере, и ничего о ваших звонках никуда не отправляется.";
+    const es = "Delia escribe los resúmenes en este mismo PC y no se envía nada de tus llamadas a ningún sitio.";
+    return pick(en, ru, es);
+  },
   summaryErrorNoEngine(): string {
     const en = "Choose a summary engine in Settings first.";
     const ru = "Сначала выберите сервис для резюме в настройках.";
@@ -1512,6 +1524,12 @@ export const S = {
     const en = "llama.cpp server";
     const ru = "Сервер llama.cpp";
     const es = "Servidor llama.cpp";
+    return pick(en, ru, es);
+  },
+  summaryEngineDelia(): string {
+    const en = "On this PC";
+    const ru = "На этом компьютере";
+    const es = "En este PC";
     return pick(en, ru, es);
   },
   summaryEngineOllama(): string {

@@ -1183,6 +1183,20 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_error_on_this_pc() -> String {
+        let en = "Summaries on this PC have no address, AI or key to change.";
+        let ru = "У резюме на этом компьютере нет адреса, ИИ или ключа, которые можно изменить.";
+        let es = "Los resúmenes en este PC no tienen dirección, IA ni clave que cambiar.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_on_this_pc() -> String {
+        let en = "Delia writes summaries on this PC itself, and nothing about your calls is sent anywhere.";
+        let ru = "Delia пишет резюме прямо на этом компьютере, и ничего о ваших звонках никуда не отправляется.";
+        let es = "Delia escribe los resúmenes en este mismo PC y no se envía nada de tus llamadas a ningún sitio.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_error_no_engine() -> String {
         let en = "Choose a summary engine in Settings first.";
         let ru = "Сначала выберите сервис для резюме в настройках.";
@@ -1810,6 +1824,13 @@ pub mod s {
         let en = "llama.cpp server";
         let ru = "Сервер llama.cpp";
         let es = "Servidor llama.cpp";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_engine_delia() -> String {
+        let en = "On this PC";
+        let ru = "На этом компьютере";
+        let es = "En este PC";
         pick(en, ru, es).to_string()
     }
 
