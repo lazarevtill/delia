@@ -20,6 +20,14 @@ struct ElapsedText: View {
     }
 }
 
+/// Note R21: a note's start as the window shows it, in Delia's language and the system's regional format while that is in
+/// it, the year only when it is not this year's; with `day` false only the hour and the minute, under the list's day.
+func startShown(_ startLocal: String, day: Bool = true) -> String {
+    startText(startLocal, thisYear: Calendar.current.component(.year, from: .now), locale: startShownLocale(), day: day)
+}
+/// Note R21: the locale a start is written in.
+func startShownLocale() -> Locale { startLocale(language: S.appLanguage(), system: .current) }
+
 /// A source's warning, naming that source in plain words: the microphone, or the computer's sound.
 func warningText(_ warning: CaptureWarning, source: CaptureSource) -> String {
     let name = source == .microphone ? S.recordSourceMicrophone() : S.recordSourceSystem()

@@ -43,6 +43,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func appLanguage() -> String {
+        let en = "en"
+        let ru = "ru"
+        let es = "es"
+        return pick(en, ru, es)
+    }
+
     static func pageHome() -> String {
         let en = "Home"
         let ru = "Главная"
