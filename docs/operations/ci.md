@@ -24,7 +24,7 @@ Node comes from `apps/windows/.nvmrc` through `actions/setup-node`, and Rust, wi
 
 1. Restore this month's Rust build cache (below).
 2. Download the sherpa-onnx static archive of the version in the workflow's `env` into `$RUNNER_TEMP/sherpa`, check its sha256 and set `SHERPA_ONNX_ARCHIVE_DIR` to that folder, so the crate's build script never downloads it unchecked ([Build](build.md)).
-3. Download the llama.cpp zip that `archive` of `shared/config/llama-server.json` names into `$RUNNER_TEMP/llama`, check its sha256 and set `LLAMA_SERVER_ARCHIVE_DIR` to that folder. The shell's build script takes the VC++ runtime from the runner's Visual Studio, whose redist version must be the one the config pins ([Build](build.md#the-llamacpp-archive)).
+3. Download the llama.cpp zip that `archive` of `shared/config/llama-server.json` names into `$RUNNER_TEMP/LLAMA_SERVER_ARCHIVE_DIR`, and Microsoft's VC++ redistributable that `vcRuntime.redist` names into `$RUNNER_TEMP/VC_REDIST_DIR`, check each one's sha256 and set each variable to its folder ([Build](build.md#the-llamacpp-archive)).
 4. `node scripts/check-all.mjs`, the same command as a local run: `python tools/delia.py check` and the tool tests (`python -m unittest discover -s tools/tests`), `npm ci`, `npm test`, `npx svelte-check`, `cargo fmt --all --check`, clippy with warnings as errors, `cargo test --workspace --locked`, which must pass at least one test in every crate, and the debug build of `delia.exe`, stopping at the first that fails.
 
 The debug build makes a broken Tauri configuration or icon fail the run.

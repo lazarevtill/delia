@@ -434,7 +434,7 @@ Run these from `apps/windows/`. Node comes from `apps/windows/.nvmrc` and Rust f
 
 A plain `cargo build` makes a `delia.exe` that loads the dev server instead of its own front end; build with `npm run tauri build` to run it on its own.
 
-Building `delia-speech`, which `cargo test --workspace --locked` does, needs `SHERPA_ONNX_ARCHIVE_DIR` to name a folder with the checked sherpa-onnx static archive: [Build](../operations/build.md) says how to set it up once. Building the shell the first time needs `LLAMA_SERVER_ARCHIVE_DIR` to name a folder with the llama.cpp zip, from which its build script makes the `llama` folder the installer ships beside `delia.exe`: llama.cpp's `llama-server.exe`, its libraries and the VC++ runtime they import, which nothing starts yet ([Build](../operations/build.md#the-llamacpp-archive)).
+Building `delia-speech`, which `cargo test --workspace --locked` does, needs `SHERPA_ONNX_ARCHIVE_DIR` to name a folder with the checked sherpa-onnx static archive: [Build](../operations/build.md) says how to set it up once. Building the shell the first time needs `LLAMA_SERVER_ARCHIVE_DIR` to name a folder with the llama.cpp zip and `VC_REDIST_DIR` one with Microsoft's VC++ redistributable, from which its build script makes the `llama` folder the installer ships beside `delia.exe`: llama.cpp's `llama-server.exe`, its libraries and the VC++ runtime they import, which nothing starts yet ([Build](../operations/build.md#the-llamacpp-archive)).
 
 After a change to `shared/strings/catalog.json`, run `python tools/delia.py strings` from the repository root to regenerate the string accessors.
 

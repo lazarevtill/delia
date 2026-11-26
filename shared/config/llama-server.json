@@ -31,11 +31,20 @@
     "ggml-cpu-zen4.dll": {"size": 1681920, "sha256": "dae5d12772f0213b6d70a3c4db032146b504dea32b1b35bbcc9dff769edf57f7"}
   },
   "vcRuntime": {
-    "version": "14.44.35211.0",
+    "minVersion": "14.51",
+    "version": "14.52.37029.0",
+    "redist": {
+      "name": "VC_redist.x64.exe",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/78d061c5-9ef3-42ab-98ed-3309d1095dc4/9C02C9ED120F671B900E6B9471D890E3B2414117A7E53F4AE2E855466FA2B7C9/VC_redist.x64.exe",
+      "size": 18863624,
+      "sha256": "9c02c9ed120f671b900e6b9471d890e3b2414117a7e53f4ae2e855466fa2b7c9",
+      "cabinet": "a4",
+      "memberSuffix": "_amd64"
+    },
     "files": {
-      "msvcp140.dll": {"size": 557728, "sha256": "0f885b509a685d2bbfa652fed26b5fb31d88fbdab0a978c641d1c7b8aa460aa9"},
-      "vcruntime140.dll": {"size": 124544, "sha256": "d5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066"},
-      "vcruntime140_1.dll": {"size": 49792, "sha256": "1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f"}
+      "msvcp140.dll": {"size": 652136, "sha256": "59d325227321d52b9a523ea401ce6787a5d59f78229a0ff3a6f124e5d3445685"},
+      "vcruntime140.dll": {"size": 176488, "sha256": "eb1ee979bf02324712346e5bdbfc59c785388bc50d18cc2688aae4b0734915a0"},
+      "vcruntime140_1.dll": {"size": 50544, "sha256": "a14b4a42a2c6df04d6d53a8340816023d953406f7f3d94996c7cab30c414ff63"}
     }
   }
 }

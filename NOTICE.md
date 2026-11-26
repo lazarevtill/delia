@@ -64,11 +64,11 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 - License: Apache-2.0 WITH LLVM-exception
 - Shipped as `libomp.dll` in the Windows installer's `llama` folder, as the llama.cpp release brings it
 
-### Microsoft Visual C++ runtime 14.44.35211.0
+### Microsoft Visual C++ runtime 14.52.37029.0
 
-- URL: https://learn.microsoft.com/visualstudio/releases/2022/redistribution
+- URL: https://learn.microsoft.com/visualstudio/releases/2026/redistribution
 - License: Microsoft Visual Studio distributable code
-- Shipped as `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` in the Windows installer's `llama` folder, for llama.cpp's files
+- Shipped as `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` in the Windows installer's `llama` folder, for llama.cpp's files, as Microsoft's Visual C++ Redistributable (x64) brings them
 
 ## Models
 

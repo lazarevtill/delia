@@ -40,9 +40,9 @@
    - **Default:** when the download completes and no engine was ever chosen, `delia` is saved as the engine, once.
    - **Automatic runs:** S2's automatic summary treats it as on this computer.
 4. **The bundle** (done; [Build](../docs/operations/build.md#the-llamacpp-archive)):
-   - **Fetch:** the build takes the zip from the folder `LLAMA_SERVER_ARCHIVE_DIR` names and checks its sha256 itself.
+   - **Fetch:** the build takes the zip from the folder `LLAMA_SERVER_ARCHIVE_DIR` names, and Microsoft's VC++ redistributable from the one `VC_REDIST_DIR` names, and checks each one's sha256 itself.
    - **What ships:** an allowlist with each file's sha256 in config (the build fails on a missing or extra file): `llama-server.exe` (a stub), `llama-server-impl.dll`, `llama-common.dll`, `llama.dll`, `mtmd.dll`, `ggml.dll`, `ggml-base.dll`, `libomp.dll`, `ggml-vulkan.dll` and the `ggml-cpu-*.dll` set. Never `llama-connect.exe`, `ggml-rpc*` or the tools.
-   - **The VC++ runtime:** `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll` ship app-local, as the program imports them and Delia never needed them.
+   - **The VC++ runtime:** `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll` ship app-local, as the program imports them and Delia never needed them, out of Microsoft's redistributable and no older than the newest MSVC toolset among the zip's files (14.51).
    - **Where:** Tauri resources in a folder of their own, not a sidecar.
    - **Listings:** `libraries.json`, NOTICE (MIT; libomp's Apache-2.0 with LLVM exceptions; the VC++ runtime) and `dependencies.md`.
 5. **The download, Remove and the default:**

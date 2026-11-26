@@ -27,7 +27,7 @@ On the Mac, run the shared Python commands below as `python3`.
   - every check, before every pull request (CI runs only the Linux checks on its own): `node scripts/check-all.mjs`
   - front-end tests: `npm test`
   - type check: `npx svelte-check`
-  - Rust tests: `cargo test --workspace --locked`, with `SHERPA_ONNX_ARCHIVE_DIR` naming a folder with the checked sherpa-onnx static archive and `LLAMA_SERVER_ARCHIVE_DIR` one with the llama.cpp zip ([Build](docs/operations/build.md))
+  - Rust tests: `cargo test --workspace --locked`, with `SHERPA_ONNX_ARCHIVE_DIR` naming a folder with the checked sherpa-onnx static archive `LLAMA_SERVER_ARCHIVE_DIR` one with the llama.cpp zip and `VC_REDIST_DIR` one with Microsoft's VC++ redistributable ([Build](docs/operations/build.md))
   - debug build of `target\debug\delia.exe`: `npm run tauri build -- --debug --no-bundle`
   - release build and its installer, `target\release\bundle\nsis\Delia_<version>_x64-setup.exe`: `npm run tauri build` ([Build](docs/operations/build.md#the-installer))
   - UI run check, against a test launch with the WebView2 DevTools port: `node scripts/ui-check.mjs` ([Windows](docs/platforms/windows.md#the-ui-run-check))

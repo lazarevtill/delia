@@ -27,7 +27,7 @@ From `apps/windows`, every check of the repository and the app, in CI's order, s
 node scripts/check-all.mjs
 ```
 
-It first requires `SHERPA_ONNX_ARCHIVE_DIR` and `LLAMA_SERVER_ARCHIVE_DIR` to be set. It does not recheck the sherpa-onnx archive's hash itself; the shell's build script checks the llama.cpp archive's ([The llama.cpp archive](#the-llamacpp-archive)). It runs the shared check, then the tool tests, then:
+It first requires `SHERPA_ONNX_ARCHIVE_DIR`, `LLAMA_SERVER_ARCHIVE_DIR` and `VC_REDIST_DIR` to be set. It does not recheck the sherpa-onnx archive's hash itself; the shell's build script checks the llama.cpp archive's and the VC++ redistributable's ([The llama.cpp archive](#the-llamacpp-archive)). It runs the shared check, then the tool tests, then:
 
 ```
 npm ci
@@ -50,7 +50,7 @@ Every executable of the shell crate, its tests' too, carries the app manifest `a
 From `apps/windows`, `npm run tauri build` builds the release `target\release\delia.exe` and its installer, `target\release\bundle\nsis\Delia_<version>_x64-setup.exe`, with the version of `apps/windows/Cargo.toml`. The bundle settings in `shell/tauri.conf.json` make one NSIS installer (`bundle.targets`), in English and Russian, chosen by Windows' display language. The Tauri CLI fetches NSIS 3.13 and `nsis_tauri_utils` 0.5.3 into `%LOCALAPPDATA%\tauri\NSIS` the first time, checking each download's SHA-1, and reuses them after ([Dependencies](../architecture/dependencies.md)). Every other build and check passes `--no-bundle`.
 
 - **Install:** for the current user, with no administrator rights, into `%LOCALAPPDATA%\Delia\`, with a Start menu shortcut, which carries the identifier as its AppUserModelID, under which Windows shows Delia's notifications ([Windows](../platforms/windows.md#the-ready-notification)), and an entry in Settings, Apps, Installed apps. Installing again over it, also a newer version, replaces the program and keeps everything else, after asking to close a running Delia, and a running `delia-mcp.exe` the same way (`shell/installer-hooks.nsh`), which the AI app that started it starts again. WebView2 is part of Windows 11; the installer fetches Microsoft's bootstrapper only when it is missing.
-- **What it holds:** `delia.exe`, with the front end, sherpa-onnx, onnxruntime and the C runtime inside ([The sherpa-onnx archive](#the-sherpa-onnx-archive)); `delia-mcp.exe` beside it, the local MCP server, a second binary of `shell` (`src/bin`), which Tauri builds and installs with the main one (`default-run`) ([Local MCP server](../specs/mcp.md)); and the `llama` folder, llama.cpp's `llama-server.exe` with its libraries and the VC++ runtime they import, 26 files and 90,339,232 bytes, which nothing starts yet ([The llama.cpp archive](#the-llamacpp-archive)). The speech models are not in it: guided setup downloads them on the first run ([Guided setup](../specs/setup.md)).
+- **What it holds:** `delia.exe`, with the front end, sherpa-onnx, onnxruntime and the C runtime inside ([The sherpa-onnx archive](#the-sherpa-onnx-archive)); `delia-mcp.exe` beside it, the local MCP server, a second binary of `shell` (`src/bin`), which Tauri builds and installs with the main one (`default-run`) ([Local MCP server](../specs/mcp.md)); and the `llama` folder, llama.cpp's `llama-server.exe` with its libraries and the VC++ runtime they import, 26 files and 90,486,336 bytes, which nothing starts yet ([The llama.cpp archive](#the-llamacpp-archive)). The speech models are not in it: guided setup downloads them on the first run ([Guided setup](../specs/setup.md)).
 - **Uninstall:** closes a running `delia-mcp.exe` as it closes Delia, then removes the program, its shortcut and its entry. Delia's data folder, `%LOCALAPPDATA%\cloud.lazarev.delia\` with the notes, the recordings and the models, stays, unless "Delete the application data" is checked, which deletes it for good. Launch at login's `Run` value goes: Tauri's uninstaller removes only a value named after the product, so Delia's hook `shell/installer-hooks.nsh` (`bundle.windows.nsis.installerHooks`) removes the one named after the identifier, unless the uninstaller runs for an update. When the value was there and the data folder stays, the hook leaves `launch-at-login.removed` in it, so a Delia installed again, also by an upgrade whose installer uninstalls first, as its page suggests, registers again at its next launch ([Guided setup](../specs/setup.md) R18).
 - **Not signed:** no certificate signs the installer or `delia.exe`, so SmartScreen warns about an unknown publisher the first time it runs ("More info", then "Run anyway"), and a PC whose policy allows only signed programs refuses it. No workflow builds or publishes it.
 
@@ -77,22 +77,28 @@ The shell ships llama.cpp's server, from the release zip `shared/config/llama-se
 
 - **The zip:** from the folder `LLAMA_SERVER_ARCHIVE_DIR` names; a zip of another size or sha256 than `archive`'s fails the build. Without the variable the build fails and downloads nothing.
 - **Its files:** Windows' own `tar.exe` takes out exactly the files `files` lists, each with its size and sha256: `llama-server.exe`, a 9.7 KB stub that loads `llama-server-impl.dll`, then `llama-common.dll`, `llama.dll`, `mtmd.dll`, `ggml.dll`, `ggml-base.dll`, `ggml-vulkan.dll`, the thirteen `ggml-cpu-*.dll` and `libomp.dll`. The zip's other programs and `ggml-rpc.dll` never ship.
-- **The VC++ runtime:** `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll`, which those files import, from the Build Tools: `vswhere.exe` names the newest Visual Studio with the C++ tools, and its default redist version's `VC\Redist\MSVC\<version>\x64\Microsoft.VC*.CRT` folder holds them. `vcRuntime` pins each one's size and sha256, so Build Tools with another redist version fail the build until the pins change ([Dependencies](../architecture/dependencies.md)).
+- **The VC++ runtime:** `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll`, which those files import, out of Microsoft's Visual C++ Redistributable (x64), `vcRuntime.redist`, from the folder `VC_REDIST_DIR` names; one of another size or sha256 fails the build, and so does a missing variable. The redistributable is a WiX Burn bundle, and nothing runs or installs it: its `.wixburn` section says where its attached container starts, a cabinet, from which `tar.exe` takes the x64 runtime's cabinet (`cabinet`), and from that each file, named there with `memberSuffix` (`msvcp140.dll_amd64`). `vcRuntime.files` pins each one's size and sha256, and the build also reads each one's version resource and refuses one older than `vcRuntime.minVersion`, the newest MSVC toolset among the zip's files ([Dependencies](../architecture/dependencies.md)). The app-local copies win over a newer runtime in `System32` for `llama-server.exe` only; `delia.exe` links its C runtime statically.
 
-It makes the folder as `llama.partial\` and renames it once every file matches, so a stopped build leaves no folder that looks done. A later build reads neither the zip nor the Build Tools: it checks the folder holds exactly the pinned files, each of its size and sha256, and fails on an extra, missing or changed file until the folder is removed. After a pin change, remove `apps/windows/shell/llama/` and build again. Tauri's build step copies the folder beside the binary, into `target\<profile>\llama\`, and the installer puts it in `llama\` of the install folder.
+It makes the folder as `llama.partial\` and renames it once every file matches, so a stopped build leaves no folder that looks done. A later build reads neither the zip nor the redistributable: it checks the folder holds exactly the pinned files, each of its size and sha256, and a runtime no older than the floor, and fails on an extra, missing or changed file until the folder is removed. After a pin change, remove `apps/windows/shell/llama/` and build again. Tauri's build step copies the folder beside the binary, into `target\<profile>\llama\`, and the installer puts it in `llama\` of the install folder.
 
-Fetch the zip once into a folder outside the repository and set the variable for your user, from the repository root in PowerShell:
+Fetch the zip and the redistributable once, each into a folder outside the repository, and set the variables for your user, from the repository root in PowerShell. A hash mismatch, or a redistributable that Microsoft Corporation did not sign, stops it before its variable is set:
 
 ```
-$a = (Get-Content -Raw shared\config\llama-server.json | ConvertFrom-Json).archive
-$dir = "$HOME\llama-server"
-New-Item -ItemType Directory -Force $dir
-Invoke-WebRequest $a.url -OutFile "$dir\$($a.name)"
-if ((Get-FileHash "$dir\$($a.name)").Hash -ne $a.sha256) { throw "Archive checksum mismatch" }
-[Environment]::SetEnvironmentVariable("LLAMA_SERVER_ARCHIVE_DIR", $dir, "User")
+$c = Get-Content -Raw shared\config\llama-server.json | ConvertFrom-Json
+foreach ($f in @(@($c.archive, "llama-server", "LLAMA_SERVER_ARCHIVE_DIR"), @($c.vcRuntime.redist, "vc-redist", "VC_REDIST_DIR"))) {
+  $a, $dir, $variable = $f[0], "$HOME\$($f[1])", $f[2]
+  New-Item -ItemType Directory -Force $dir
+  Invoke-WebRequest $a.url -OutFile "$dir\$($a.name)"
+  if ((Get-FileHash "$dir\$($a.name)").Hash -ne $a.sha256) { throw "$($a.name): checksum mismatch" }
+  if ($variable -eq "VC_REDIST_DIR") {
+    $s = Get-AuthenticodeSignature "$dir\$($a.name)"
+    if ($s.Status -ne "Valid" -or $s.SignerCertificate.Subject -notlike "CN=Microsoft Corporation,*") { throw "$($a.name): not signed by Microsoft" }
+  }
+  [Environment]::SetEnvironmentVariable($variable, $dir, "User")
+}
 ```
 
-Open a new terminal so it sees the variable. A new llama.cpp release needs a new `archive` and new `files` pins in the config, and its files' imports checked again ([Dependencies](../architecture/dependencies.md)).
+Open a new terminal so it sees the variables. A new llama.cpp release needs a new `archive` and new `files` pins in the config, its files' imports checked again and `vcRuntime.minVersion` raised to the newest MSVC toolset among them; a new redistributable needs new `vcRuntime` pins, its `cabinet` read from the bundle's manifest, and its version at least that floor ([Dependencies](../architecture/dependencies.md)).
 
 ## Mac
 
