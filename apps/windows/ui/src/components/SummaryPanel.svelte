@@ -23,7 +23,7 @@
   import { peopleQueue } from "./People.svelte";
   import { editsSaved } from "../lib/edits.ts";
   import { type CollectionsView, collectionTemplate } from "../lib/collections.ts";
-  import { NAME_MAX_CHARS, SPEAKERS_FOLLOW_UP, type SpeakerLabel, suggestedNames } from "../lib/speakers.ts";
+  import { NAME_MAX_CHARS, SPEAKERS_FOLLOW_UP, type SpeakerLabel, suggestedNames, unnamed } from "../lib/speakers.ts";
   import { openSettingsAt } from "../pages/Settings.svelte";
 
   let {
@@ -42,7 +42,7 @@
 
   let view = $state<SummaryView | null>(null);
   // R23: a speaker other than the user's own still has the name Delia gave it.
-  const nameable = $derived(speakers.some((s) => !s.isMe && s.name === s.automatic));
+  const nameable = $derived(speakers.some((s) => !s.isMe && unnamed(s)));
   const suggested = $derived(suggestedNames(view?.followUps[SPEAKERS_FOLLOW_UP]?.text ?? "", speakers, NAME_MAX_CHARS));
   $effect(() => onsuggest?.(suggested));
   let host = $state<string | null>(null);

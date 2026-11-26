@@ -106,6 +106,15 @@ class Generated(StringsTree):
         self.assertLess(chosen, windows)
         self.assertIn("fn a_chosen_language_speaks_on_every_thread_until_windows_own_is_chosen_again() {", rust)
 
+    # spec: summary R23
+    def test_typescript_gives_a_text_in_each_language_on_request(self):
+        # The page knows the names Delia gave speakers in every language, as the window's language can change.
+        self.generate()
+        ts = self.read(TS).decode("utf-8")
+        self.assertIn("export function each<T>(text: () => T): T[] {", ts)
+        asked, shell = ts.index("if (asked !== null) {"), ts.index("const shell = ")
+        self.assertLess(asked, shell)
+
     def test_files_are_lf_utf8_with_the_header(self):
         self.generate()
         self.use_every_key()

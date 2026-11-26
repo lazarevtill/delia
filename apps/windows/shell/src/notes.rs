@@ -77,12 +77,7 @@ pub fn open(
         store,
         Arc::new(SpeechEngines { models_dir }),
         Arc::new(SystemRequired::new(&s::record_awake())),
-        Labels {
-            me: s::notes_speaker_me(),
-            person: s::notes_speaker_person("{0}"),
-            others: s::notes_speaker_others(),
-            call: s::notes_title_default("{0}"),
-        },
+        labels(),
         crate::retention::budget(&settings),
         // Vocabulary R3: in place before the launch's first run.
         crate::vocabulary::saved(&data_dir),
@@ -96,6 +91,16 @@ pub fn open(
         notes,
         settings: Mutex::new(settings),
         data_dir,
+    }
+}
+
+/// The names Delia gives speakers and an unnamed note, in the language it shows now (setup R24).
+pub(crate) fn labels() -> Labels {
+    Labels {
+        me: s::notes_speaker_me(),
+        person: s::notes_speaker_person("{0}"),
+        others: s::notes_speaker_others(),
+        call: s::notes_title_default("{0}"),
     }
 }
 

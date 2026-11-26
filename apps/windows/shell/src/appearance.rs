@@ -26,6 +26,22 @@ fn app_theme(name: Option<&str>) -> Option<Theme> {
     }
 }
 
+/// A Theme the list offers: its theme, none for Windows' own; any other name is refused.
+fn accepted_theme(name: Option<&str>) -> Result<Option<Theme>, ()> {
+    match (name, app_theme(name)) {
+        (Some(_), None) => Err(()),
+        (_, theme) => Ok(theme),
+    }
+}
+
+/// A Language the list offers: one of the catalog's, or none for Windows' own; any other is refused.
+fn accepted_language(name: Option<&str>) -> Result<(), ()> {
+    match name {
+        Some(name) if !s::LANGUAGES.contains(&name) => Err(()),
+        _ => Ok(()),
+    }
+}
+
 /// The saved choices as Delia takes them: a name it does not know shows as Windows' own, which it follows.
 fn shown(settings: &Settings) -> Appearance {
     Appearance {
@@ -58,10 +74,7 @@ pub fn theme_set(
     state: State<NotesState>,
     theme: Option<String>,
 ) -> Result<(), String> {
-    let chosen = app_theme(theme.as_deref());
-    if theme.is_some() && chosen.is_none() {
-        return Err(s::error_unexpected("theme"));
-    }
+    let chosen = accepted_theme(theme.as_deref()).map_err(|()| s::error_unexpected("theme"))?;
     let mut settings = state.settings.lock().unwrap();
     let mut changed = settings.clone();
     changed.theme = theme;
@@ -71,25 +84,21 @@ pub fn theme_set(
     Ok(())
 }
 
-/// Language, saved before it is taken: the shell speaks it at once, the tray's menu with it, and the window hears
-/// `language-changed` with the language the shell now speaks, which it is made again in.
+/// Language, saved before it is taken: the shell speaks it at once, the tray's menu and the names Delia gives with it,
+/// and the window hears `language-changed` with the language the shell now speaks, which it is made again in.
 #[tauri::command(async)]
 pub fn language_set(
     app: AppHandle,
     state: State<NotesState>,
     language: Option<String>,
 ) -> Result<(), String> {
-    if language
-        .as_deref()
-        .is_some_and(|name| !s::LANGUAGES.contains(&name))
-    {
-        return Err(s::error_unexpected("language"));
-    }
+    accepted_language(language.as_deref()).map_err(|()| s::error_unexpected("language"))?;
     let mut settings = state.settings.lock().unwrap();
     let mut changed = settings.clone();
     changed.language = language;
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     s::choose(changed.language.as_deref());
+    state.notes.set_labels(crate::notes::labels());
     *settings = changed;
     drop(settings);
     crate::tray::retell(&app);
@@ -99,7 +108,7 @@ pub fn language_set(
 
 #[cfg(test)]
 mod tests {
-    use super::{Appearance, app_theme, shown};
+    use super::{Appearance, accepted_language, accepted_theme, app_theme, shown};
     use delia_store::settings::Settings;
     use tauri::Theme;
 
@@ -111,6 +120,23 @@ mod tests {
         assert_eq!(app_theme(None), None);
         assert_eq!(app_theme(Some("sepia")), None, "a newer version's");
         assert_eq!(app_theme(Some("Dark")), None);
+    }
+
+    // spec: setup R24
+    #[test]
+    fn a_choice_the_list_does_not_offer_is_refused() {
+        assert_eq!(accepted_theme(None), Ok(None));
+        assert_eq!(accepted_theme(Some("light")), Ok(Some(Theme::Light)));
+        assert_eq!(accepted_theme(Some("dark")), Ok(Some(Theme::Dark)));
+        for refused in ["sepia", "Dark", ""] {
+            assert_eq!(accepted_theme(Some(refused)), Err(()), "{refused}");
+        }
+        for language in [None, Some("en"), Some("ru"), Some("es")] {
+            assert_eq!(accepted_language(language), Ok(()));
+        }
+        for refused in ["fr", "EN", ""] {
+            assert_eq!(accepted_language(Some(refused)), Err(()), "{refused}");
+        }
     }
 
     // spec: setup R24

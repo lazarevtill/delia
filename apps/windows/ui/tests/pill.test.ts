@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { pillSwitch } from "../src/lib/pill.ts";
+import { fromShell, toShell } from "../src/lib/appearance.ts";
 
 /** Calls the test answers when it wants, in any order. */
 function calls<A, T>() {
@@ -112,15 +113,16 @@ test("a Settings list saves its choices in the order picked, Windows' own among 
   const read = calls<void, string | null>();
   const save = calls<string | null, void>();
   const [reads, saves] = [read.asked, save.asked];
-  const shown: (string | null)[] = [];
-  const list = pillSwitch<string | null>(
-    () => read.call(),
-    (chosen) => save.call(chosen),
+  const shown: string[] = [];
+  // As Settings' lists: "" is Windows' own, which the shell saves and reads as none.
+  const list = pillSwitch<string>(
+    () => read.call().then(fromShell),
+    (chosen) => save.call(toShell(chosen)),
     (chosen) => shown.push(chosen),
     () => {},
   );
   const first = list.change("ru");
-  const second = list.change(null);
+  const second = list.change("");
   await settle();
   saves[0].resolve();
   await settle();
@@ -132,5 +134,5 @@ test("a Settings list saves its choices in the order picked, Windows' own among 
   await settle();
   reads[0].resolve(null);
   await Promise.all([first, second]);
-  assert.deepEqual(shown, ["ru", null, null]);
+  assert.deepEqual(shown, ["ru", "", ""]);
 });

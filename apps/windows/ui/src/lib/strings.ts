@@ -2,8 +2,14 @@
 
 type Lang = "en" | "ru" | "es";
 
+// The language `each` asks for while it calls the accessors; none otherwise.
+let asked: Lang | null = null;
+
 // The shell names its own language before the page runs, so the window and the shell always agree.
 function lang(): Lang {
+  if (asked !== null) {
+    return asked;
+  }
   const shell = (globalThis as { deliaLanguage?: string }).deliaLanguage;
   const name = (shell ?? navigator.language).toLowerCase();
   return name.startsWith("ru") ? "ru" : name.startsWith("es") ? "es" : "en";
@@ -17,6 +23,19 @@ function pick(en: string, ru: string, es: string): string {
 // One pass, so an argument that contains "{1}" is left as it is.
 function fill(text: string, args: string[]): string {
   return text.replace(/\{(\d+)\}/g, (_, n) => args[Number(n)]);
+}
+
+/** What `text`, a call of accessors, gives in each language of the catalog, English, Russian and Spanish, whatever the
+ * page's own: for a rule that must know a text in every language, as the names Delia gave speakers. */
+export function each<T>(text: () => T): T[] {
+  return (["en", "ru", "es"] as const).map((language) => {
+    asked = language;
+    try {
+      return text();
+    } finally {
+      asked = null;
+    }
+  });
 }
 
 export const S = {

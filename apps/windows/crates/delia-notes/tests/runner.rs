@@ -1213,6 +1213,33 @@ fn a_ready_notes_speaker_names_and_words_change_alone_and_mark_it_edited() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// spec: setup R24
+#[test]
+fn a_new_language_names_a_speaker_saved_empty_from_then_on() {
+    let (root, store) = temp_store("labels");
+    let id = store.create(1000).unwrap();
+    store.save(&ready_call(&id)).unwrap();
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    notes.rename_speaker(&id, "p2", "Ana".into()).unwrap();
+    notes.rename_speaker(&id, "me", "Tom".into()).unwrap();
+
+    notes.set_labels(Labels {
+        me: "Yo".into(),
+        person: "Persona {0}".into(),
+        others: "Otros".into(),
+        call: "Llamada · {0}".into(),
+    });
+    notes.rename_speaker(&id, "p2", String::new()).unwrap();
+    notes.rename_speaker(&id, "me", " ".into()).unwrap();
+    let now = notes.get(&id).unwrap();
+    assert_eq!(
+        (now.speakers[0].name.as_str(), now.speakers[1].name.as_str()),
+        ("Yo", "Persona 2")
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// Saves `ready_call` with another status in the store at `root`, as a new note.
 fn store_note(root: &Path, status: NoteStatus) -> String {
     let store = NoteStore::at(root.to_path_buf()).unwrap();

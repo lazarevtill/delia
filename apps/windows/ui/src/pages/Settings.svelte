@@ -1,5 +1,7 @@
 <script lang="ts" module>
   import { invoke as invokeShell } from "@tauri-apps/api/core";
+  import { fromShell, opensList, toShell } from "../lib/appearance.ts";
+  import { pillSwitch } from "../lib/pill.ts";
   import { captureCommands } from "../lib/shortcuts.ts";
 
   // Shortcuts R5, R6: one queue for every Settings page, so a page's late return never lands under the next page's
@@ -21,6 +23,25 @@
 
   // Setup R24: a new language makes the page again (main.ts); the focus comes back to the list it was chosen in.
   let speaking = false;
+  /** Setup R24: the shell speaks a new language; `remade`, the page is made again in it. The focus goes back to
+   * Language only when the page made again is Settings. */
+  export function languageChanged(remade: boolean) {
+    speaking &&= remade && location.hash === "#settings";
+  }
+
+  type Appearance = { theme: string | null; language: string | null };
+  // Setup R24: Language's saves, in the order picked, outlive the page each of them makes again; the page shown hears
+  // them, as a pick made on it may follow one still saving from the page before.
+  let languageShown: { show: (chosen: string) => void; fail: (error: string) => void } | null = null;
+  const languageSaved = pillSwitch<string>(
+    () => invokeShell<Appearance>("appearance_get").then((saved) => fromShell(saved.language)),
+    (chosen) => invokeShell("language_set", { language: toShell(chosen) }),
+    (chosen) => languageShown?.show(chosen),
+    (e) => {
+      speaking = false;
+      languageShown?.fail(e);
+    },
+  );
 </script>
 
 <script lang="ts">
@@ -37,7 +58,6 @@
   import VocabularySettings from "../components/VocabularySettings.svelte";
   import CollectionsSettings from "../components/CollectionsSettings.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
-  import { pillSwitch } from "../lib/pill.ts";
   import { failed, progress } from "../lib/setup.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { endsOnWindowBlur, recorded } from "../lib/shortcuts.ts";
@@ -156,22 +176,12 @@
     void recordSaved.change(on);
   }
 
-  // Setup R24: each list saves in the order picked, as the pill's switch does; "" is Windows' own, none in the shell.
-  const appearance = () => invoke<{ theme: string | null; language: string | null }>("appearance_get");
+  // Setup R24: each list saves in the order picked, as the pill's switch does; Language's queue is the module's.
   const themeSaved = pillSwitch<string>(
-    () => appearance().then((saved) => saved.theme ?? ""),
-    (chosen) => invoke("theme_set", { theme: chosen || null }),
+    () => invoke<Appearance>("appearance_get").then((saved) => fromShell(saved.theme)),
+    (chosen) => invoke("theme_set", { theme: toShell(chosen) }),
     (chosen) => (theme = chosen),
     (e) => (themeError = e),
-  );
-  const languageSaved = pillSwitch<string>(
-    () => appearance().then((saved) => saved.language ?? ""),
-    (chosen) => invoke("language_set", { language: chosen || null }),
-    (chosen) => (language = chosen),
-    (e) => {
-      speaking = false;
-      languageError = e;
-    },
   );
 
   function chooseTheme(chosen: string) {
@@ -183,6 +193,15 @@
     languageError = null;
     speaking = true;
     void languageSaved.change(chosen);
+  }
+
+  // Setup R24: a key that would pick at once on the closed list opens it, so arrowing past a language never makes the
+  // page again in it.
+  function languageKey(event: KeyboardEvent & { currentTarget: HTMLSelectElement }) {
+    if (opensList(event)) {
+      event.preventDefault();
+      event.currentTarget.showPicker();
+    }
   }
 
   let followed: FollowedLogin | null = null;
@@ -256,6 +275,8 @@
     void detectSaved.refresh();
     void recordSaved.refresh();
     void themeSaved.refresh();
+    const shown = { show: (chosen: string) => (language = chosen), fail: (e: string) => (languageError = e) };
+    languageShown = shown;
     // Setup R24: made again in a new language, the page gives the focus back to Language once it is read and enabled.
     void languageSaved.refresh().then(async () => {
       if (speaking) {
@@ -287,6 +308,9 @@
     window.addEventListener("focus", refresh);
     return () => {
       gone = true;
+      if (languageShown === shown) {
+        languageShown = null;
+      }
       window.removeEventListener("focus", refresh);
       followed?.stop();
       // Leaving Settings while Change records gives the old combination back, after its release.
@@ -431,6 +455,7 @@
         id="settings-language"
         value={language ?? ""}
         disabled={language === null}
+        onkeydown={languageKey}
         onchange={(event) => chooseLanguage(event.currentTarget.value)}
       >
         <option value="">{S.settingsLanguageWindows()}</option>
