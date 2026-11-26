@@ -1100,10 +1100,16 @@ export const S = {
     const es = "Envía tu pregunta y las notas de tus llamadas más recientes ({0}) a {1}.";
     return fill(pick(en, ru, es), [a0, a1]);
   },
+  askSendsChosen(a0: string, a1: string): string {
+    const en = "Sends your question and the notes on these calls ({0}) to {1}:";
+    const ru = "Отправит ваш вопрос и записи об этих звонках ({0}) на {1}:";
+    const es = "Envía tu pregunta y las notas de estas llamadas ({0}) a {1}:";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
   askLeft(a0: string): string {
-    const en = "Older calls that do not fit stay out ({0}).";
-    const ru = "Более старые звонки не поместятся и не отправятся ({0}).";
-    const es = "Las llamadas más antiguas que no caben quedan fuera ({0}).";
+    const en = "Other calls that do not fit stay out ({0}).";
+    const ru = "Остальные звонки не поместятся и не отправятся ({0}).";
+    const es = "Las demás llamadas que no caben quedan fuera ({0}).";
     return fill(pick(en, ru, es), [a0]);
   },
   askNone(): string {
@@ -1123,6 +1129,18 @@ export const S = {
     const ru = "По звонкам: {0}";
     const es = "Según las llamadas: {0}";
     return fill(pick(en, ru, es), [a0]);
+  },
+  askSource(a0: string, a1: string, a2: string): string {
+    const en = "{0}: open “{1}”, {2}";
+    const ru = "{0}: открыть «{1}», {2}";
+    const es = "{0}: abrir «{1}», {2}";
+    return fill(pick(en, ru, es), [a0, a1, a2]);
+  },
+  askSourceTime(a0: string, a1: string, a2: string, a3: string): string {
+    const en = "{0}: open “{1}”, {2}, at {3}";
+    const ru = "{0}: открыть «{1}», {2}, на {3}";
+    const es = "{0}: abrir «{1}», {2}, en {3}";
+    return fill(pick(en, ru, es), [a0, a1, a2, a3]);
   },
   askCopy(): string {
     const en = "Copy";

@@ -1,3 +1,13 @@
+<script lang="ts" module>
+  // Ask R8: the moment a source of an answer on Home opens, shown once its note is.
+  let opening = $state<{ note: string; ms: number } | null>(null);
+
+  /** Ask R8: shows the moment `ms` of the note `note` once the page shows it; with null, none. */
+  export function showOnOpen(note: string, ms: number | null) {
+    opening = ms === null ? null : { note, ms };
+  }
+</script>
+
 <script lang="ts">
   // The note shown on the Notes page (recording R22 to R25, R30, note R9). Its whole markup is made again for each
   // note, so no part of one note (My notes, its people, its collection, its summary, Ask, the edits) ever outlives it;
@@ -179,6 +189,14 @@
       player.playFrom(line.startMs);
     }
   }
+  // Ask R8: a source's moment, once its note and its tabs show.
+  $effect(() => {
+    if (opening !== null && detail?.id === opening.note && tabs !== null) {
+      const { ms } = opening;
+      opening = null;
+      showTime(ms);
+    }
+  });
   onMount(() =>
     player.listen((ms) => (heard = detail === null ? null : { note: detail.id, line: lineAt(detail.lines, ms) })),
   );
