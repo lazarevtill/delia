@@ -164,7 +164,7 @@ struct UICheckConfig: Decodable {
         step = "notes"
         let store = runtime.recording.store, me = [NoteSpeaker(id: "me", name: "Synthetic", color: 0, isMe: true)]
         func save(_ startMs: Int64, _ title: String, lines: Int, _ change: (inout StoredNote) -> Void = { _ in }) async throws {
-            var note = try await store.create(startMs: startMs, title: title, startLocal: "2026-11-06 10:00", status: .ready)
+            var note = try await store.create(startMs: startMs, title: title, startLocal: UIRunCheckRules.sampleStart(now: .now, calendar: .current), status: .ready)
             note.body.speakers = me; note.body.lines = self.lines(lines)
             note.header.endMs = startMs + ms(lines)
             change(&note)
