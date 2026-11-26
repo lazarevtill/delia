@@ -45,12 +45,15 @@ pub struct Labels {
 }
 
 /// What the recorder reports while it runs: the note, the elapsed time on its timeline, which counts a pause (R36),
-/// whether it is paused and each source's state.
+/// whether it is paused, whether the user ever paused it, how many live lines the computer's sound gave it (R34), and
+/// each source's state.
 #[derive(Clone, Debug, Default)]
 pub struct RecorderStatus {
     pub recording: Option<String>,
     pub elapsed_ms: u64,
     pub paused: bool,
+    pub paused_once: bool,
+    pub others_lines: u64,
     pub sources: Vec<TrackStatus>,
 }
 
@@ -118,6 +121,8 @@ struct Live {
     monitor: Option<JoinHandle<()>>,
     live_wake: SyncSender<()>,
     live: Option<JoinHandle<()>>,
+    /// How many live lines the computer's sound gave the recording, which the live thread counts (detection R5).
+    others: Arc<AtomicU64>,
     _awake: Box<dyn Send>,
 }
 
@@ -973,16 +978,18 @@ impl Notes {
         // recording and end; a Stop in between wakes the thread, which then ends at once.
         let (wake, wake_rx) = mpsc::sync_channel::<()>(1);
         let (live_wake, live_wake_rx) = mpsc::sync_channel::<()>(1);
+        let others = Arc::<AtomicU64>::default();
         *self.inner.recorder.lock().unwrap() = Some(Live {
             recorder,
             wake,
             monitor: None,
             live_wake,
             live: None,
+            others: Arc::clone(&others),
             _awake: awake,
         });
         let monitor = self.spawn_monitor(id.clone(), wake_rx);
-        let live_thread = self.spawn_live(id.clone(), live_wake_rx);
+        let live_thread = self.spawn_live(id.clone(), live_wake_rx, others);
         if let Some(live) = self
             .inner
             .recorder
@@ -1012,7 +1019,7 @@ impl Notes {
                             Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                             Err(mpsc::RecvTimeoutError::Timeout) => {}
                         }
-                        let (statuses, elapsed_ms, paused) = {
+                        let (statuses, elapsed_ms, paused, paused_once, others_lines) = {
                             let mut slot = inner.recorder.lock().unwrap();
                             let Some(live) = slot.as_mut() else {
                                 return;
@@ -1026,6 +1033,8 @@ impl Notes {
                                 live.recorder.statuses(),
                                 live.recorder.elapsed_ms(),
                                 live.recorder.paused(),
+                                live.recorder.paused_once(),
+                                live.others.load(Ordering::Relaxed),
                             )
                         };
                         // R23: new warnings land in the note and are saved with it.
@@ -1044,6 +1053,8 @@ impl Notes {
                             recording: Some(id.clone()),
                             elapsed_ms,
                             paused,
+                            paused_once,
+                            others_lines,
                             sources: statuses,
                         }));
                     }
@@ -1053,10 +1064,15 @@ impl Notes {
     }
 
     /// R34: every `live.intervalMs`, each source's newest stretch is decoded with the note's engine, and its words land
-    /// in the note as a live line: the microphone as Me, the computer's sound as Others. The decoder loads here, so
-    /// Record returns at once: at the start when the engine is installed, else once setup installs it (R30). A decoder
-    /// that fails to load leaves the recording with no live transcript.
-    fn spawn_live(&self, id: String, wake_rx: mpsc::Receiver<()>) -> JoinHandle<()> {
+    /// in the note as a live line: the microphone as Me, the computer's sound as Others, counted in `others`
+    /// (detection R5). The decoder loads here, so Record returns at once: at the start when the engine is installed,
+    /// else once setup installs it (R30). A decoder that fails to load leaves the recording with no live transcript.
+    fn spawn_live(
+        &self,
+        id: String,
+        wake_rx: mpsc::Receiver<()>,
+        others: Arc<AtomicU64>,
+    ) -> JoinHandle<()> {
         let inner = Arc::clone(&self.inner);
         let number = inner.monitors.fetch_add(1, Ordering::Relaxed);
         std::thread::Builder::new()
@@ -1121,6 +1137,9 @@ impl Notes {
                         };
                         next_line += 1;
                         inner.update(&id, |note| add_live_line(note, line, &inner.labels));
+                        if kind == SourceKind::System {
+                            others.fetch_add(1, Ordering::Relaxed);
+                        }
                     }
                 }
             })
@@ -1466,6 +1485,8 @@ impl Notes {
                 recording: Some(live.recorder.id.clone()),
                 elapsed_ms: live.recorder.elapsed_ms(),
                 paused: live.recorder.paused(),
+                paused_once: live.recorder.paused_once(),
+                others_lines: live.others.load(Ordering::Relaxed),
                 sources: live.recorder.statuses(),
             },
             None => RecorderStatus::default(),
@@ -1835,6 +1856,7 @@ mod tests {
             monitor: None,
             live_wake,
             live: None,
+            others: Arc::default(),
             _awake: inner.power.keep_awake(),
         });
         begun.id().to_string()
@@ -2016,6 +2038,43 @@ mod tests {
             wav >= 350,
             "the WAV runs {wav} ms: the recording is kept whole"
         );
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: detection R5
+    #[test]
+    fn the_recorder_reports_a_pause_once_made_and_the_computers_live_lines() {
+        let (root, notes, _) = counted_notes(
+            "reports",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        let id = recording_in_slot(&notes);
+        let status = notes.status();
+        assert!(!status.paused_once);
+        assert_eq!(status.others_lines, 0);
+        // Two live lines of the computer's sound, as the live thread counts them.
+        let others = Arc::clone(
+            &notes
+                .inner
+                .recorder
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .others,
+        );
+        others.fetch_add(2, Ordering::Relaxed);
+        notes.pause().unwrap();
+        // With no device the Resume fails and the recording stays paused; the pause was made all the same.
+        let _ = notes.resume();
+        let status = notes.status();
+        assert!(status.paused_once, "a pause made once stays told");
+        assert_eq!(status.others_lines, 2);
+        assert_eq!(status.recording.as_deref(), Some(id.as_str()));
+        notes.stop().unwrap();
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
         let _ = std::fs::remove_dir_all(root);

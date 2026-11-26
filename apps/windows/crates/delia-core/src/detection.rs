@@ -21,6 +21,8 @@ pub struct Rules {
     pub grace_ms: u64,
     /// R5: how long after its app let go of the microphone a recording that stops with its call still keeps.
     pub margin_ms: u64,
+    /// R5: how long an app's episode must overlap a recording detection did not start before the recording is its call's.
+    pub call_min_ms: u64,
     pub apps: Vec<MeetingApp>,
 }
 
@@ -57,15 +59,30 @@ pub enum Action {
 pub struct Running<'a> {
     pub note: &'a str,
     pub paused: bool,
+    /// The user paused it at some moment, and so may have resumed it (recording R36).
+    pub paused_once: bool,
+    /// How many live lines the computer's sound gave it so far (recording R34).
+    pub others_lines: u64,
 }
 
-/// An app's episode (R2): when it started, when the app let go of the microphone if it does not hold it now, and
-/// whether it was offered (R3).
-#[derive(Clone, Copy, Debug)]
+/// An app's episode (R2): when it started, when the app let go of the microphone if it does not hold it now, whether
+/// it was offered (R3), and the recording it overlapped (R5).
+#[derive(Clone, Debug)]
 struct Episode {
     since: u64,
     left: Option<u64>,
     offered: bool,
+    call: Option<Call>,
+}
+
+/// R5: the recording an episode overlapped: its note, the first moment a step saw both, and the computer's sound's
+/// live lines of the recording then and when the app last held the microphone.
+#[derive(Clone, Debug)]
+struct Call {
+    note: String,
+    from: u64,
+    lines_from: u64,
+    lines_held: u64,
 }
 
 /// The recording detection started: its app, its note, and whether a step saw it run, as the recorder may report
@@ -85,8 +102,8 @@ pub struct Detector {
 }
 
 impl Detector {
-    /// The detector at `now` in ms: the apps holding the microphone, the recording running (its note and whether it is
-    /// paused), and whether `recordMeetings` is on.
+    /// The detector at `now` in ms: the apps holding the microphone, the recording running, and whether
+    /// `recordMeetings` is on.
     pub fn step(
         &mut self,
         rules: &Rules,
@@ -95,7 +112,6 @@ impl Detector {
         recording: Option<Running<'_>>,
         automatic: bool,
     ) -> Option<Action> {
-        let recording = recording.map(|running| (running.note, running.paused));
         // R2: let go for `grace_ms`, the episode is over, also when the moment passed unseen and the app holds the
         // microphone again now, which is then a new episode.
         let (ended, open): (BTreeMap<String, Episode>, _) = std::mem::take(&mut self.episodes)
@@ -113,8 +129,26 @@ impl Detector {
                     since: now,
                     left: None,
                     offered: false,
+                    call: None,
                 })
                 .left = None;
+        }
+        // R5: what each episode saw of the recording running, the live lines until its app lets go included.
+        if let Some(running) = recording {
+            for episode in self.episodes.values_mut() {
+                let call = match &mut episode.call {
+                    Some(call) if call.note == running.note => call,
+                    other => other.insert(Call {
+                        note: running.note.to_string(),
+                        from: now,
+                        lines_from: running.others_lines,
+                        lines_held: running.others_lines,
+                    }),
+                };
+                if episode.left.is_none() {
+                    call.lines_held = running.others_lines;
+                }
+            }
         }
         for (app, episode) in &mut self.episodes {
             if episode.left.is_none() && !holding.contains(&app.as_str()) {
@@ -129,16 +163,19 @@ impl Detector {
         }
         // R5: the owned recording stops with its app's episode, unless paused, cut back to the app's let-go plus the
         // margin; one that ended, or another running, is no one's.
+        let cut = |left: u64| (left + rules.margin_ms).min(now);
         if let Some(owner) = &mut self.owner {
             match recording {
-                Some((running, paused)) if running == owner.note => {
+                Some(running) if running.note == owner.note => {
                     owner.seen = true;
                     if let Some(left) = ended.get(&owner.app).and_then(|episode| episode.left) {
                         let note = owner.note.clone();
                         self.owner = None;
-                        if !paused {
-                            let at = (left + rules.margin_ms).min(now);
-                            return Some(Action::Stop { note, at });
+                        if !running.paused {
+                            return Some(Action::Stop {
+                                note,
+                                at: cut(left),
+                            });
                         }
                     }
                 }
@@ -146,7 +183,34 @@ impl Detector {
                 _ => self.owner = None,
             }
         }
-        if recording.is_some() {
+        // R5: a recording no one owns, which the user never paused, is the call's of the first app in the file's order
+        // whose episode overlapped it for `call_min_ms` while the computer's sound gave it a live line; it stops when
+        // that episode ends.
+        if let Some(running) = recording {
+            if self.owner.is_none() && !running.paused && !running.paused_once {
+                let corroborated = |episode: &Episode| {
+                    episode.call.as_ref().is_some_and(|call| {
+                        call.note == running.note
+                            && episode.left.unwrap_or(now).saturating_sub(call.from)
+                                >= rules.call_min_ms
+                            && call.lines_held > call.lines_from
+                    })
+                };
+                // The call's episode: its let-go when it ended now, `None` while it is open.
+                let call = rules.apps.iter().find_map(|app| {
+                    match (ended.get(&app.name), self.episodes.get(&app.name)) {
+                        (Some(episode), _) if corroborated(episode) => Some(episode.left),
+                        (_, Some(episode)) if corroborated(episode) => Some(None),
+                        _ => None,
+                    }
+                });
+                if let Some(Some(left)) = call {
+                    return Some(Action::Stop {
+                        note: running.note.to_string(),
+                        at: cut(left),
+                    });
+                }
+            }
             return None;
         }
         let due = |episode: &Episode| {

@@ -17,6 +17,8 @@ pub(crate) struct Recorder {
     tracks: [Track; 2],
     /// R16: Windows' device notifications for the tracks, from before they open until Stop.
     watch: Option<DeviceWatch>,
+    /// R36: the user paused it at some moment (detection R5).
+    paused_once: bool,
 }
 
 impl Recorder {
@@ -61,6 +63,7 @@ impl Recorder {
             origin,
             tracks: [mic, system],
             watch: None,
+            paused_once: false,
         })
     }
 
@@ -91,6 +94,7 @@ impl Recorder {
     /// R36: closes both devices at one instant on the timeline, read before either closes, as Stop reads its own (R13).
     /// Pause while paused changes nothing.
     pub(crate) fn pause(&mut self) {
+        self.paused_once = true;
         let at = self.origin.elapsed();
         for track in &mut self.tracks {
             track.pause_at(at);
@@ -106,6 +110,10 @@ impl Recorder {
 
     pub(crate) fn paused(&self) -> bool {
         self.tracks.iter().all(Track::paused)
+    }
+
+    pub(crate) fn paused_once(&self) -> bool {
+        self.paused_once
     }
 
     /// R34: the newest stretch of a source (0 the microphone, 1 the computer's sound) for the live transcript.

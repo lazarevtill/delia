@@ -22,9 +22,12 @@ struct Fixture {
 struct Config {
     sustain_seconds: u64,
     grace_seconds: u64,
-    /// R5's cut, which `detection/detector.json` and the Mac's replay of it leave out.
+    /// R5's cut and a call that corroborates a recording, which `detection/detector.json` and the Mac's replay of it
+    /// leave out.
     #[serde(default)]
     stop_margin_seconds: u64,
+    #[serde(default)]
+    call_min_seconds: u64,
     apps: Vec<App>,
 }
 
@@ -82,10 +85,14 @@ struct Owner {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Recording {
     note: String,
     paused: bool,
+    #[serde(default)]
+    paused_once: bool,
+    #[serde(default)]
+    others_lines: u64,
 }
 
 fn fixture() -> Fixture {
@@ -107,6 +114,7 @@ fn rules(config: &Config) -> Rules {
         sustain_ms: config.sustain_seconds * 1000,
         grace_ms: config.grace_seconds * 1000,
         margin_ms: config.stop_margin_seconds * 1000,
+        call_min_ms: config.call_min_seconds * 1000,
         apps: config
             .apps
             .iter()
@@ -173,6 +181,8 @@ fn replay(fixture: &Fixture) {
                     let recording = recording.as_ref().map(|recording| Running {
                         note: &recording.note,
                         paused: recording.paused,
+                        paused_once: recording.paused_once,
+                        others_lines: recording.others_lines,
                     });
                     let found = detector.step(&rules, *at, &holding, recording, case.automatic);
                     assert_eq!(

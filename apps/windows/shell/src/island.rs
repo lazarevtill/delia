@@ -2067,6 +2067,8 @@ static LATEST: Mutex<RecorderStatus> = Mutex::new(RecorderStatus {
     recording: None,
     elapsed_ms: 0,
     paused: false,
+    paused_once: false,
+    others_lines: 0,
     sources: Vec::new(),
 });
 
@@ -4179,6 +4181,8 @@ mod tests {
             recording: status.recording.clone(),
             elapsed_ms: status.elapsed_ms,
             paused: status.paused,
+            paused_once: false,
+            others_lines: 0,
             sources: status
                 .sources
                 .iter()
@@ -4532,6 +4536,8 @@ mod tests {
                 recording: Some("n".into()),
                 elapsed_ms: 1000,
                 paused: case.paused,
+                paused_once: false,
+                others_lines: 0,
                 sources: case
                     .sources
                     .iter()

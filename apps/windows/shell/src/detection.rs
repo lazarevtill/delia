@@ -2,7 +2,8 @@
 //! Meeting detection (R1 to R7): while `detectMeetings` is on, a thread of its own waits on the capture sessions'
 //! watch, the recorder's changes and the detector's next moment, and nothing else. It offers a meeting in the pill,
 //! starts a recording with no question for a native app when `recordMeetings` is on, and stops the recordings it
-//! started when their app's episode ends, cut back to when the app let go of the microphone.
+//! started, or that a call corroborates, when their app's episode ends, cut back to when the app let go of the
+//! microphone.
 
 use crate::notes::{self, NotesState};
 use crate::strings::s;
@@ -25,6 +26,7 @@ struct Config {
     sustain_seconds: u64,
     grace_seconds: u64,
     stop_margin_seconds: u64,
+    call_min_seconds: u64,
     prompt_seconds: u32,
     apps: Vec<App>,
 }
@@ -56,6 +58,7 @@ fn rules() -> Rules {
         sustain_ms: config.sustain_seconds * 1000,
         grace_ms: config.grace_seconds * 1000,
         margin_ms: config.stop_margin_seconds * 1000,
+        call_min_ms: config.call_min_seconds * 1000,
         apps: config
             .apps
             .iter()
@@ -104,8 +107,16 @@ fn current(generation: u64) -> Option<std::sync::MutexGuard<'static, ()>> {
     (GENERATION.load(Ordering::SeqCst) == generation).then_some(effects)
 }
 
-/// The recorder's newest recording and whether it is paused, as its reports say.
-static RECORDING: Mutex<Option<(String, bool)>> = Mutex::new(None);
+/// The recorder's newest report: its recording, whether it is paused or was ever paused, and its live lines of the
+/// computer's sound (R5).
+static RECORDING: Mutex<RecorderStatus> = Mutex::new(RecorderStatus {
+    recording: None,
+    elapsed_ms: 0,
+    paused: false,
+    paused_once: false,
+    others_lines: 0,
+    sources: Vec::new(),
+});
 
 fn wake(wake: Wake) {
     if let Some(runner) = RUNNER.lock().unwrap().as_ref() {
@@ -151,16 +162,14 @@ pub(crate) fn follow(app: &AppHandle) {
     }
 }
 
-/// A recorder report: a recording that started, paused, resumed or ended wakes the runner.
+/// A recorder report: a recording that started, paused, resumed or ended wakes the runner; its other news waits for
+/// the runner's next step.
 pub(crate) fn recorder(status: &RecorderStatus) {
-    let now = status
-        .recording
-        .as_ref()
-        .map(|note| (note.clone(), status.paused));
     let mut recording = RECORDING.lock().unwrap();
-    if *recording != now {
-        *recording = now;
-        drop(recording);
+    let changed = (&recording.recording, recording.paused) != (&status.recording, status.paused);
+    *recording = status.clone();
+    drop(recording);
+    if changed {
         wake(Wake::Changed);
     }
 }
@@ -250,9 +259,11 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             &rules,
             now,
             &apps,
-            recording.as_ref().map(|(note, paused)| Running {
+            recording.recording.as_deref().map(|note| Running {
                 note,
-                paused: *paused,
+                paused: recording.paused,
+                paused_once: recording.paused_once,
+                others_lines: recording.others_lines,
             }),
             automatic,
         );
@@ -404,6 +415,7 @@ mod tests {
         assert!(config.sustain_seconds > 0 && config.sustain_seconds < config.grace_seconds);
         // R5: the cut lies before the stop, which comes `graceSeconds` after the let-go.
         assert!(config.stop_margin_seconds < config.grace_seconds);
+        assert!(config.call_min_seconds > config.sustain_seconds);
         assert!(prompt_ms() > 0);
         let rules = rules();
         // An app only the Mac has, as FaceTime and Safari, lists no executable.
