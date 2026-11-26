@@ -1,9 +1,10 @@
 // Spec: docs/specs/recording.md
 // Spec: docs/specs/shortcuts.md
 // Spec: docs/specs/detection.md
+// Spec: docs/specs/setup.md
 //! The user's settings in `settings.json` (R28): whether launch at login was registered once (setup R18), the global Record/Stop combination (shortcuts R2), whether the floating pill shows (R40), whether
-//! meetings are detected and recorded by themselves (detection R6), and whether a notification says a note is ready
-//! (R44). A bad
+//! meetings are detected and recorded by themselves (detection R6), whether a notification says a note is ready
+//! (R44), and the theme and the language (setup R24). A bad
 //! file is moved aside and the defaults apply; while another program holds the file at launch, the defaults apply and
 //! this launch saves nothing.
 
@@ -53,6 +54,12 @@ pub struct Settings {
     pub keep_audio_days: Option<u32>,
     /// R44: a Windows notification says when a note is ready; on until the user turns it off.
     pub ready_notification: bool,
+    /// Setup R24: the theme the user chose, `light` or `dark`; none until they do, which follows Windows. Any other
+    /// text, as a newer version may write, is kept as it is, and the shell follows Windows for it.
+    pub theme: Option<String>,
+    /// Setup R24: the language the user chose, one of the catalog's; none until they do, which follows Windows. Any
+    /// other text is kept as the theme's is.
+    pub language: Option<String>,
     /// R28: `settings.json` was there but still held by another program at launch, so these are the defaults, and
     /// this launch saves nothing that would replace what the file holds.
     pub unreadable: bool,
@@ -76,6 +83,8 @@ impl Default for Settings {
             audio_budget_gb: None,
             keep_audio_days: None,
             ready_notification: true,
+            theme: None,
+            language: None,
             unreadable: false,
         }
     }
@@ -191,6 +200,12 @@ struct File {
     /// Missing in a file written before the field: on.
     #[serde(default = "shown")]
     ready_notification: bool,
+    /// Missing in a file written before the field, or not text: Windows' own (setup R24).
+    #[serde(default)]
+    theme: Option<serde_json::Value>,
+    /// Missing in a file written before the field, or not text: Windows' own (setup R24).
+    #[serde(default)]
+    language: Option<serde_json::Value>,
 }
 
 fn shown() -> bool {
@@ -276,6 +291,8 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             audio_budget_gb: offered(file.audio_budget_gb, &RETENTION.budget_choices_gb),
             keep_audio_days: offered(file.keep_audio_days, &RETENTION.keep_days_choices),
             ready_notification: file.ready_notification,
+            theme: file.theme.and_then(|v| v.as_str().map(str::to_string)),
+            language: file.language.and_then(|v| v.as_str().map(str::to_string)),
             unreadable: false,
         };
         Some((settings, before_switch))
@@ -345,8 +362,22 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         audio_budget_gb: settings.audio_budget_gb.map(Into::into),
         keep_audio_days: settings.keep_audio_days.map(Into::into),
         ready_notification: settings.ready_notification,
+        theme: settings.theme.clone().map(Into::into),
+        language: settings.language.clone().map(Into::into),
     };
     write_json(&dir.root().join(FILE), &file)
+}
+
+/// Setup R24: the language saved in the settings of `data_root`, read as the local MCP server reads its switch, without
+/// changing anything or logging (mcp R2); none when the file is not there, cannot be read, is not version 1 or names no
+/// language as text.
+pub fn saved_language(data_root: &std::path::Path) -> Option<String> {
+    let bytes = std::fs::read(data_root.join(FILE)).ok()?;
+    let file: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    if file.get("version")? != 1 {
+        return None;
+    }
+    file.get("language")?.as_str().map(str::to_string)
 }
 
 /// Mcp R2: whether the local MCP server is on, read as `load_settings` reads the file but without changing anything or
@@ -366,6 +397,7 @@ fn reads_on(bytes: &[u8]) -> bool {
 mod tests {
     use super::{
         AutoChoice, Settings, default_record_shortcut, load_settings, mcp_server_on, save_settings,
+        saved_language,
     };
     use crate::DataDir;
     use delia_core::shortcut::Shortcut;
@@ -400,7 +432,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"summaryAuto\": {},\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"summaryAuto\": {},\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true,\n  \"theme\": null,\n  \"language\": null\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
@@ -634,6 +666,8 @@ mod tests {
                 audio_budget_gb: None,
                 keep_audio_days: None,
                 ready_notification: true,
+                theme: None,
+                language: None,
                 unreadable: false,
             }
         );
@@ -747,6 +781,8 @@ mod tests {
                     audio_budget_gb: None,
                     keep_audio_days: None,
                     ready_notification: true,
+                    theme: None,
+                    language: None,
                     unreadable: false,
                 },
                 "{value}"
@@ -831,6 +867,67 @@ mod tests {
                 ..older
             }
         );
+        let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+    }
+
+    // spec: setup R24 mcp R10
+    #[test]
+    fn the_theme_and_the_language_are_saved_and_a_file_without_them_follows_windows() {
+        let dir = dir("appearance");
+        let path = dir.root().join("settings.json");
+        assert_eq!(saved_language(dir.root()), None, "no file");
+        // The file of every launch before the choice.
+        std::fs::write(
+            &path,
+            "{\"version\": 1, \"launchAtLoginRegistered\": true, \"showPill\": false}",
+        )
+        .unwrap();
+        let older = load_settings(&dir);
+        assert_eq!(
+            (older.theme.as_deref(), older.language.as_deref()),
+            (None, None)
+        );
+        assert_eq!(saved_language(dir.root()), None);
+        let chosen = Settings {
+            theme: Some("dark".into()),
+            language: Some("es".into()),
+            ..older.clone()
+        };
+        save_settings(&dir, &chosen).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"theme\": \"dark\""), "{text}");
+        assert!(text.contains("\"language\": \"es\""), "{text}");
+        assert_eq!(load_settings(&dir), chosen);
+        // Read as the local MCP server reads it, changing nothing.
+        assert_eq!(saved_language(dir.root()).as_deref(), Some("es"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        // A value this version does not know is kept as it is; the shell follows Windows for it.
+        std::fs::write(
+            &path,
+            "{\"version\": 1, \"mcpServer\": false, \"theme\": \"sepia\", \"language\": \"fr\"}",
+        )
+        .unwrap();
+        let newer = load_settings(&dir);
+        assert_eq!(newer.theme.as_deref(), Some("sepia"));
+        assert_eq!(newer.language.as_deref(), Some("fr"));
+        // A value of another shape is none, and the rest of the file is read.
+        for value in ["7", "null", "{\"name\": \"dark\"}"] {
+            std::fs::write(
+                &path,
+                format!(
+                    "{{\"version\": 1, \"showPill\": false, \"mcpServer\": false, \"theme\": {value}, \"language\": {value}}}"
+                ),
+            )
+            .unwrap();
+            let loaded = load_settings(&dir);
+            assert_eq!((loaded.theme, loaded.language), (None, None), "{value}");
+            assert!(!loaded.show_pill, "{value}");
+            assert!(!dir.root().join("settings.json.bad").exists(), "{value}");
+            assert_eq!(saved_language(dir.root()), None, "{value}");
+        }
+        // A file of another version is set aside at launch, so it names no language.
+        std::fs::write(&path, "{\"version\": 2, \"language\": \"ru\"}").unwrap();
+        assert_eq!(saved_language(dir.root()), None);
         let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
     }
 

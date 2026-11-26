@@ -8,15 +8,21 @@ pub mod s {
     const RUSSIAN: u16 = 0x19;
     const SPANISH: u16 = 0x0a;
 
+    /// The catalog's languages, English first.
+    pub const LANGUAGES: [&str; 3] = ["en", "ru", "es"];
+
     thread_local! {
         /// The language `each` asks for while it calls its accessors on this thread; none otherwise.
         static EACH: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
     }
 
+    /// The language `choose` set, as its place in `LANGUAGES` plus one; 0 for Windows' own.
+    static CHOSEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
     /// What `text`, a call of accessors, gives in each language of the catalog, English, Russian and Spanish, whatever
     /// Windows' own: for a rule that must know a text in every language, as Delia's own titles.
     pub fn each<T>(text: impl Fn() -> T) -> [T; 3] {
-        ["en", "ru", "es"].map(|lang| {
+        LANGUAGES.map(|lang| {
             EACH.with(|each| each.set(Some(lang)));
             let made = text();
             EACH.with(|each| each.set(None));
@@ -24,9 +30,19 @@ pub mod s {
         })
     }
 
+    /// The language the user chose in Settings: from now on every accessor, on every thread, speaks `language` when it
+    /// is one of `LANGUAGES`, and Windows' own for none or any other.
+    pub fn choose(language: Option<&str>) {
+        let place = LANGUAGES.iter().position(|lang| Some(*lang) == language);
+        CHOSEN.store(place.map_or(0, |i| i + 1), std::sync::atomic::Ordering::Relaxed);
+    }
+
     fn lang() -> &'static str {
         if let Some(each) = EACH.with(std::cell::Cell::get) {
             return each;
+        }
+        if let Some(chosen) = CHOSEN.load(std::sync::atomic::Ordering::Relaxed).checked_sub(1) {
+            return LANGUAGES[chosen];
         }
         // SAFETY: the call takes no arguments and cannot fail.
         let id = unsafe { GetUserDefaultUILanguage() };
@@ -1684,6 +1700,76 @@ pub mod s {
         let en = "Storage";
         let ru = "Хранение";
         let es = "Almacenamiento";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_appearance() -> String {
+        let en = "Appearance";
+        let ru = "Оформление";
+        let es = "Apariencia";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_theme() -> String {
+        let en = "Theme";
+        let ru = "Тема";
+        let es = "Tema";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_theme_windows() -> String {
+        let en = "Use Windows' setting";
+        let ru = "Как в Windows";
+        let es = "Usar la configuración de Windows";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_theme_light() -> String {
+        let en = "Light";
+        let ru = "Светлая";
+        let es = "Claro";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_theme_dark() -> String {
+        let en = "Dark";
+        let ru = "Тёмная";
+        let es = "Oscuro";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_language() -> String {
+        let en = "Language";
+        let ru = "Язык";
+        let es = "Idioma";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_language_windows() -> String {
+        let en = "Use Windows' language";
+        let ru = "Язык Windows";
+        let es = "Usar el idioma de Windows";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_language_english() -> String {
+        let en = "English";
+        let ru = "English";
+        let es = "English";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_language_russian() -> String {
+        let en = "Русский";
+        let ru = "Русский";
+        let es = "Русский";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_language_spanish() -> String {
+        let en = "Español";
+        let ru = "Español";
+        let es = "Español";
         pick(en, ru, es).to_string()
     }
 
@@ -3533,5 +3619,19 @@ pub mod s {
     fn each_gives_a_text_in_every_language_then_windows_own_again() {
         assert_eq!(each(lang), ["en", "ru", "es"]);
         assert_eq!(EACH.with(std::cell::Cell::get), None);
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn a_chosen_language_speaks_on_every_thread_until_windows_own_is_chosen_again() {
+        choose(Some("es"));
+        assert_eq!(std::thread::spawn(lang).join().unwrap(), "es");
+        assert_eq!(each(lang), LANGUAGES, "each still gives every language");
+        choose(Some("fr"));
+        assert_eq!(CHOSEN.load(std::sync::atomic::Ordering::Relaxed), 0, "one not in the catalog: Windows' own");
+        choose(Some("ru"));
+        assert_eq!(lang(), "ru");
+        choose(None);
+        assert_eq!(CHOSEN.load(std::sync::atomic::Ordering::Relaxed), 0);
     }
 }

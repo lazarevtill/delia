@@ -1,6 +1,7 @@
 //! The Windows app shell (design 6.2, 7.9, 7.11): startup, the main window, the tray and the guided setup.
 //! Tauri commands only parse input, call a module and return.
 
+mod appearance;
 mod ask;
 mod calendar;
 mod collections;
@@ -158,6 +159,9 @@ pub fn run() {
             island::pill_set,
             toast::toast_get,
             toast::toast_set,
+            appearance::appearance_get,
+            appearance::theme_set,
+            appearance::language_set,
             detection::detection_get,
             detection::detection_set,
             detection::record_meetings_set,

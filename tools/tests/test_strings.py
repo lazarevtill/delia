@@ -85,9 +85,26 @@ class Generated(StringsTree):
         self.generate()
         rust = self.read(RUST).decode("utf-8")
         self.assertIn("pub fn each<T>(text: impl Fn() -> T) -> [T; 3] {", rust)
-        self.assertIn('["en", "ru", "es"].map(', rust)
+        self.assertIn('pub const LANGUAGES: [&str; 3] = ["en", "ru", "es"];', rust)
+        self.assertIn("LANGUAGES.map(", rust)
         self.assertIn("if let Some(each) = EACH.with(std::cell::Cell::get) {", rust)
         self.assertIn("assert_eq!(each(lang), [\"en\", \"ru\", \"es\"]);", rust)
+
+    # spec: setup R24
+    def test_rust_speaks_the_language_chosen_in_settings_on_every_thread(self):
+        # Settings' Language: every accessor speaks it from then on, until Windows' own is chosen again; each still
+        # asks for every language.
+        self.generate()
+        rust = self.read(RUST).decode("utf-8")
+        self.assertIn("pub fn choose(language: Option<&str>) {", rust)
+        self.assertIn("static CHOSEN: std::sync::atomic::AtomicUsize", rust)
+        each, chosen, windows = (rust.index(text) for text in (
+            "if let Some(each) = EACH.with(std::cell::Cell::get) {",
+            "if let Some(chosen) = CHOSEN.load(std::sync::atomic::Ordering::Relaxed).checked_sub(1) {",
+            "GetUserDefaultUILanguage() };"))
+        self.assertLess(each, chosen)
+        self.assertLess(chosen, windows)
+        self.assertIn("fn a_chosen_language_speaks_on_every_thread_until_windows_own_is_chosen_again() {", rust)
 
     def test_files_are_lf_utf8_with_the_header(self):
         self.generate()
@@ -212,8 +229,8 @@ class CatalogRules(StringsTree):
 
     def test_bad_keys_are_reported(self):
         entry = {"en": "x", "ru": "x", "es": "x"}
-        errors = self.errors({"Tray.Open": entry, "tray_open": entry, "a-b.c": entry, "a.b-c": entry, "lang": entry, "each": entry})
-        self.assertEqual(len(errors), 5, errors)  # two bad keys, one clash, two reserved helper names
+        errors = self.errors({"Tray.Open": entry, "tray_open": entry, "a-b.c": entry, "a.b-c": entry, "lang": entry, "each": entry, "choose": entry})
+        self.assertEqual(len(errors), 6, errors)  # two bad keys, one clash, three reserved helper names
 
     def test_duplicate_json_key_and_bad_json_are_reported(self):
         self.write(strings.CATALOG, '{"languages": ["en", "ru", "es"], "strings": {"a.b": {"en": "x", "ru": "x", "es": "x"}, "a.b": {"en": "y", "ru": "y", "es": "y"}}}\n')

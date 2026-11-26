@@ -462,6 +462,12 @@ pub fn shortcut(app: &AppHandle, shortcut: Option<String>) {
     let _ = app.run_on_main_thread(move || render(&handle));
 }
 
+/// Settings' Language changed (setup R24): the menu's texts in it.
+pub fn retell(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || render(&handle));
+}
+
 /// Brings the menu and the icon up to the recorder's last report, the theme and the scale. Main thread only.
 fn render(app: &AppHandle) {
     let Some(tray) = app.try_state::<Tray>() else {

@@ -106,3 +106,31 @@ test("a read that fails says why", async () => {
   await reading;
   assert.deepEqual(errors, ["The settings could not be read."]);
 });
+
+// spec: setup R24
+test("a Settings list saves its choices in the order picked, Windows' own among them, and ends on what is saved", async () => {
+  const read = calls<void, string | null>();
+  const save = calls<string | null, void>();
+  const [reads, saves] = [read.asked, save.asked];
+  const shown: (string | null)[] = [];
+  const list = pillSwitch<string | null>(
+    () => read.call(),
+    (chosen) => save.call(chosen),
+    (chosen) => shown.push(chosen),
+    () => {},
+  );
+  const first = list.change("ru");
+  const second = list.change(null);
+  await settle();
+  saves[0].resolve();
+  await settle();
+  assert.deepEqual(
+    saves.map((save) => save.arg),
+    ["ru", null],
+  );
+  saves[1].resolve();
+  await settle();
+  reads[0].resolve(null);
+  await Promise.all([first, second]);
+  assert.deepEqual(shown, ["ru", null, null]);
+});

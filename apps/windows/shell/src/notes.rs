@@ -70,6 +70,8 @@ pub fn open(
         NotesEvent::NeedsEngine => handle.state::<crate::setup::Setup>().prefer(),
     });
     let settings = load_settings(&data_dir);
+    // Setup R24: the language the speaker names below are in, and the theme of every window.
+    crate::appearance::start(app, &settings);
     let notes = Arc::new(Notes::open_with_vocabulary(
         store,
         Arc::new(SpeechEngines { models_dir }),

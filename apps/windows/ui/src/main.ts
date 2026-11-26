@@ -1,10 +1,12 @@
 import "../../../../shared/brand/tokens/delia-colours.css";
 import "./app.css";
-import { mount } from "svelte";
+import { listen } from "@tauri-apps/api/event";
+import { mount, unmount } from "svelte";
 import App from "./App.svelte";
 import { S } from "./lib/strings.ts";
 
-// The brand tokens switch on data-theme; it follows the system's light or dark mode.
+// The brand tokens switch on data-theme. It follows the window's light or dark mode: Windows' own, or the theme chosen
+// in Settings, which the shell gives WebView2 (setup R24).
 const dark = matchMedia("(prefers-color-scheme: dark)");
 const applyTheme = () => {
   document.documentElement.dataset.theme = dark.matches ? "dark" : "light";
@@ -12,6 +14,22 @@ const applyTheme = () => {
 applyTheme();
 dark.addEventListener("change", applyTheme);
 
-document.documentElement.lang = S.appLanguage();
+// Setup R24: the page speaks the shell's language, which the shell names before the page runs. A language chosen in
+// Settings since then outlives a reload of the page, which names the window's first one again.
+const shell = globalThis as { deliaLanguage?: string };
+shell.deliaLanguage = sessionStorage.getItem("deliaLanguage") ?? shell.deliaLanguage;
+
+function start() {
+  document.documentElement.lang = S.appLanguage();
+  return mount(App, { target: document.body });
+}
+
 document.title = S.appName();
-mount(App, { target: document.body });
+let app = start();
+// A new language: the page is made again in it, at its URL, so on Settings.
+void listen<string>("language-changed", (event) => {
+  shell.deliaLanguage = event.payload;
+  sessionStorage.setItem("deliaLanguage", event.payload);
+  void unmount(app);
+  app = start();
+});

@@ -1406,6 +1406,66 @@ export const S = {
     const es = "Almacenamiento";
     return pick(en, ru, es);
   },
+  settingsAppearance(): string {
+    const en = "Appearance";
+    const ru = "Оформление";
+    const es = "Apariencia";
+    return pick(en, ru, es);
+  },
+  settingsTheme(): string {
+    const en = "Theme";
+    const ru = "Тема";
+    const es = "Tema";
+    return pick(en, ru, es);
+  },
+  settingsThemeWindows(): string {
+    const en = "Use Windows' setting";
+    const ru = "Как в Windows";
+    const es = "Usar la configuración de Windows";
+    return pick(en, ru, es);
+  },
+  settingsThemeLight(): string {
+    const en = "Light";
+    const ru = "Светлая";
+    const es = "Claro";
+    return pick(en, ru, es);
+  },
+  settingsThemeDark(): string {
+    const en = "Dark";
+    const ru = "Тёмная";
+    const es = "Oscuro";
+    return pick(en, ru, es);
+  },
+  settingsLanguage(): string {
+    const en = "Language";
+    const ru = "Язык";
+    const es = "Idioma";
+    return pick(en, ru, es);
+  },
+  settingsLanguageWindows(): string {
+    const en = "Use Windows' language";
+    const ru = "Язык Windows";
+    const es = "Usar el idioma de Windows";
+    return pick(en, ru, es);
+  },
+  settingsLanguageEnglish(): string {
+    const en = "English";
+    const ru = "English";
+    const es = "English";
+    return pick(en, ru, es);
+  },
+  settingsLanguageRussian(): string {
+    const en = "Русский";
+    const ru = "Русский";
+    const es = "Русский";
+    return pick(en, ru, es);
+  },
+  settingsLanguageSpanish(): string {
+    const en = "Español";
+    const ru = "Español";
+    const es = "Español";
+    return pick(en, ru, es);
+  },
   summaryHeading(): string {
     const en = "Summary";
     const ru = "Резюме";
