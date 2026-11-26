@@ -101,11 +101,20 @@ struct Owner {
     seen: bool,
 }
 
-/// The episodes open now, and the recording detection started.
+/// The episodes open now, the recording detection started, and a stop under way.
 #[derive(Default)]
 pub struct Detector {
     episodes: BTreeMap<String, Episode>,
     owner: Option<Owner>,
+    stopping: Option<Stopping>,
+}
+
+/// R3, R5: a stop asked for and not yet reported done: its recording's note, and whether it was inferred, as a Pause
+/// refuses an inferred stop once made and an owned one only while it lasts.
+#[derive(Clone, Debug)]
+struct Stopping {
+    note: String,
+    inferred: bool,
 }
 
 impl Detector {
@@ -162,9 +171,29 @@ impl Detector {
                 episode.left = Some(now);
             }
         }
+        // R3, R5: a stop under way lasts until the recorder reports its recording ended; one a Pause overtook is over.
+        if let Some(stopping) = &self.stopping {
+            let under_way = recording.is_some_and(|running| {
+                running.note == stopping.note
+                    && !running.paused
+                    && !(stopping.inferred && running.paused_once)
+            });
+            if !under_way {
+                self.stopping = None;
+            }
+        }
+        if self.stopping.is_some() {
+            return None;
+        }
         let stop = self.stop(rules, now, holding, recording, &ended);
-        // R3: an episode that sees a recording counts as offered, but for one that starts in the step that stops it,
-        // as the next call's after the last one ended.
+        if let Some(Action::Stop { note, inferred, .. }) = &stop {
+            self.stopping = Some(Stopping {
+                note: note.clone(),
+                inferred: *inferred,
+            });
+        }
+        // R3: an episode that sees a recording counts as offered, but for one that starts while a stop at a call's end
+        // is under way, as the next call's after the last one ended.
         if recording.is_some() && stop.is_none() {
             for episode in self.episodes.values_mut() {
                 episode.offered = true;
@@ -263,13 +292,15 @@ impl Detector {
     }
 
     /// R7: the next moment at which a step may act with nothing else changed: an episode's offer, or its end. `None`
-    /// while no episode waits for either.
+    /// while no episode waits for either. While a stop is under way an offer waits for the recorder's report instead.
     pub fn next(&self, rules: &Rules) -> Option<u64> {
         self.episodes
             .values()
             .filter_map(|episode| match episode.left {
                 Some(left) => Some(left + rules.grace_ms),
-                None if !episode.offered => Some(episode.since + rules.sustain_ms),
+                None if !episode.offered && self.stopping.is_none() => {
+                    Some(episode.since + rules.sustain_ms)
+                }
                 None => None,
             })
             .min()

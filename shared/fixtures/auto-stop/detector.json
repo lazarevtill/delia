@@ -41,8 +41,26 @@
       {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
       {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
       {"at": 6000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 26000},
-      {"at": 3600000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": "stop n1", "left": 6000, "inferred": false, "next": 3605000},
+      {"at": 3600000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": "stop n1", "left": 6000, "inferred": false, "next": null},
+      {"at": 3602000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
+      {"at": 3604000, "holding": ["Teams"], "action": null, "next": 3605000},
       {"at": 3605000, "holding": ["Teams"], "action": "start Teams", "next": null}
+    ]},
+    {"name": "while a stop is under way, a step that still sees its recording, as at Delia's own microphone closing, neither offers the next call nor counts it offered; once the recorder reports the end, it is offered", "automatic": false, "steps": [
+      {"at": 0, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 10000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 200000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 12}, "action": null, "next": 220000},
+      {"at": 220000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 12}, "action": "stop m1", "left": 200000, "inferred": true, "next": null},
+      {"at": 226000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 12}, "action": null, "next": null},
+      {"at": 227000, "holding": ["Teams"], "action": "prompt Teams", "next": null}
+    ]},
+    {"name": "a stop a Pause overtook is not under way: the recording runs on and the next call counts as offered", "automatic": false, "steps": [
+      {"at": 0, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 10000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 200000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 12}, "action": null, "next": 220000},
+      {"at": 220000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 12}, "action": "stop m1", "left": 200000, "inferred": true, "next": null},
+      {"at": 221000, "holding": ["Teams"], "recording": {"note": "m1", "paused": true, "pausedOnce": true, "othersLines": 12}, "action": null, "next": null},
+      {"at": 300000, "holding": ["Teams"], "action": null, "next": null}
     ]},
     {"name": "the owner's episode ends while another app holds the microphone: nothing stops, and only a call that corroborates the recording stops it then", "automatic": true, "steps": [
       {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},

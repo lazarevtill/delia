@@ -2178,7 +2178,8 @@ fn notify(app: &AppHandle, offer: Offer) {
 }
 
 /// Queues `offer` for the main thread; a meeting app's end and a stop leave a heads-up still queued in place, as they
-/// leave a shown one (`keeps`). Gives back the offer it did not queue.
+/// leave a shown one (`keeps`). Gives back the stop it did not queue, or the queued one it displaced, so a notification
+/// tells it (note R25).
 fn queue(pending: &mut Pending, offer: Option<Offer>) -> Option<Offer> {
     if keeps(
         pending.prompt.as_ref().and_then(Option::as_ref),
@@ -2186,8 +2187,10 @@ fn queue(pending: &mut Pending, offer: Option<Offer>) -> Option<Offer> {
     ) {
         return offer;
     }
-    pending.prompt = Some(offer);
-    None
+    match pending.prompt.replace(offer) {
+        Some(Some(displaced @ Offer::Stopped { .. })) => Some(displaced),
+        _ => None,
+    }
 }
 
 /// The prompt's card: "Meeting detected · Zoom", or a calendar event's line, and Record; a stop's line and Open note.
@@ -5429,11 +5432,27 @@ mod tests {
         );
         assert!(!keeps(None, Some(&stop)));
 
-        // While they wait for the main thread: the stop is given back, for a notification.
+        // While they wait for the main thread, in either order: the heads-up stays queued and the stop is given back,
+        // for a notification.
         let mut pending = Pending::default();
         queue(&mut pending, Some(event.clone()));
         assert_eq!(queue(&mut pending, Some(stop.clone())), Some(stop.clone()));
         assert_eq!(pending.prompt, Some(Some(event.clone())));
+        let mut pending = Pending::default();
+        assert_eq!(queue(&mut pending, Some(stop.clone())), None);
+        assert_eq!(
+            queue(&mut pending, Some(event.clone())),
+            Some(stop.clone()),
+            "the heads-up displaces the queued stop, which a notification tells"
+        );
+        assert_eq!(pending.prompt, Some(Some(event.clone())));
+        // Any other offer, or a meeting app's end, that displaces a queued stop gives it back too.
+        for other in [Some(meeting.clone()), None] {
+            let mut pending = Pending::default();
+            queue(&mut pending, Some(stop.clone()));
+            assert_eq!(queue(&mut pending, other.clone()), Some(stop.clone()));
+            assert_eq!(pending.prompt, Some(other));
+        }
         let mut pending = Pending::default();
         queue(&mut pending, Some(meeting));
         assert_eq!(queue(&mut pending, Some(stop.clone())), None);
