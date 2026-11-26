@@ -8,7 +8,7 @@ use crate::credentials::Saved;
 use crate::notes::NotesState;
 use crate::strings::s;
 use crate::summary::{self, Engine};
-use crate::summary_run::{self, Ended, Host};
+use crate::summary_run::{self, Ended, Host, Stop};
 use delia_core::log::log;
 use delia_core::note::Language;
 use delia_core::summary::{clean_title, own_title};
@@ -213,18 +213,13 @@ fn recorder<H: Host>(host: &H, recording: bool) {
         pump(host);
         return;
     }
-    let running = {
-        let mut queue = QUEUE.lock().unwrap();
-        let running = queue.running.clone();
-        if let Some(id) = &running
-            && !queue.waiting.contains(id)
-        {
-            queue.waiting.push_front(id.clone());
-        }
-        running
-    };
-    if let Some(id) = running {
-        summary_run::cancel_auto(&id);
+    // Only a run the recording itself stops waits again: one the user cancelled, or a change of Settings stopped,
+    // before the recording started stays stopped.
+    let running = QUEUE.lock().unwrap().running.clone();
+    if let Some(id) = running
+        && summary_run::cancel_auto(&id, Stop::Recording)
+    {
+        wait_again(&id);
     }
 }
 
@@ -244,7 +239,7 @@ fn queue<H: Host>(host: &H, id: &str) {
         return;
     }
     if QUEUE.lock().unwrap().ready(id) {
-        summary_run::cancel_auto(id);
+        summary_run::cancel_auto(id, Stop::Ready);
     }
     pump(host);
 }
@@ -1028,6 +1023,39 @@ mod tests {
             saved(&host, &ids[0]),
             Some((SUMMARY.into(), "general".into()))
         );
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24
+    #[test]
+    fn a_run_the_user_cancelled_is_not_run_again_by_a_recording_that_starts_before_it_ends() {
+        let _serial = serial();
+        let engine = fake("Release planning");
+        let (host, ids, root) = app(
+            "cancelled",
+            &engine.url,
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        *engine.hold.lock().unwrap() = Some("summary");
+        ready(&host, &ids[0]);
+        engine.next();
+        crate::summary_run::notes_summary_cancel(ids[0].clone());
+        // A recording starts while the cancelled request still waits for its answer.
+        host.set_recording(true);
+        recorder(&host, true);
+        *engine.hold.lock().unwrap() = None;
+        engine.release.send(()).unwrap();
+        settled();
+        assert!(
+            waiting().is_empty(),
+            "a run the user cancelled waits for nothing"
+        );
+        host.set_recording(false);
+        recorder(&host, false);
+        idle();
+        assert_eq!(saved(&host, &ids[0]), None);
+        assert!(engine.sent.try_recv().is_err(), "nothing sent again");
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }

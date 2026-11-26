@@ -145,6 +145,18 @@ struct Run {
     cancel: Arc<AtomicBool>,
     committing: bool,
     auto: bool,
+    /// Why the run was stopped, first reason first, also while it was saving its answer, when no Cancel is taken.
+    stopped: Option<Stop>,
+}
+
+/// Why a run was stopped: the user's Cancel or the note's move away, a change of Settings or a key (R25), a recording
+/// that started (R24), or the note saved ready again (R24).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stop {
+    User,
+    Settings,
+    Recording,
+    Ready,
 }
 
 static RUNS: LazyLock<Mutex<HashMap<String, Run>>> = LazyLock::new(Mutex::default);
@@ -152,41 +164,56 @@ static RUNS: LazyLock<Mutex<HashMap<String, Run>>> = LazyLock::new(Mutex::defaul
 /// until the move is done; a run that starts after it finds no note (`start`). An automatic run not saving its answer
 /// yet is stopped by the move instead (R24). `None` when another run goes on.
 pub(crate) fn unless_running<T>(id: &str, act: impl FnOnce() -> T) -> Option<T> {
-    let runs = RUNS.lock().unwrap();
-    match runs.get(id) {
+    let mut runs = RUNS.lock().unwrap();
+    match runs.get_mut(id) {
         None => Some(act()),
         Some(run) if run.auto && !run.committing => {
-            run.cancel.store(true, Ordering::SeqCst);
+            stop(run, Stop::User);
             Some(act())
         }
         Some(_) => None,
     }
 }
 
-/// R25: the switch was turned off, or the engine changed: every automatic run stops, its remaining requests and its
-/// title's too, unless it is saving its answer.
+/// R24, R25: marks `run` stopped for `why` unless something stopped it before, and takes the Cancel at once; while
+/// the run saves its answer, which no Cancel stops, the stop waits for its title, after it (`reopen`). Whether `why`
+/// is the reason the run stopped.
+fn stop(run: &mut Run, why: Stop) -> bool {
+    let first = *run.stopped.get_or_insert(why) == why;
+    if !run.committing {
+        run.cancel.store(true, Ordering::SeqCst);
+    }
+    first
+}
+
+/// R25: the switch was turned off, the engine, its address or AI changed, or its key was saved or removed: every
+/// automatic run stops, its remaining requests and its title's too; one saving its summary keeps it, and its title is
+/// stopped.
 pub(crate) fn cancel_autos() {
-    for run in RUNS.lock().unwrap().values() {
-        if run.auto && !run.committing {
+    for run in RUNS.lock().unwrap().values_mut() {
+        if run.auto {
+            stop(run, Stop::Settings);
+        }
+    }
+}
+
+/// R27: the summary of the note's automatic run is saved and its title is still to come, which a Cancel stops again,
+/// as does a stop that came while the summary was saved.
+pub(crate) fn reopen(id: &str) {
+    if let Some(run) = RUNS.lock().unwrap().get_mut(id) {
+        run.committing = false;
+        if run.stopped.is_some() {
             run.cancel.store(true, Ordering::SeqCst);
         }
     }
 }
 
-/// R27: the summary of the note's automatic run is saved and its title is still to come, which a Cancel stops again.
-pub(crate) fn reopen(id: &str) {
-    if let Some(run) = RUNS.lock().unwrap().get_mut(id) {
-        run.committing = false;
-    }
-}
-
-/// R24: stops the note's automatic run, as Cancel does; a run the user started goes on.
-pub(crate) fn cancel_auto(id: &str) {
-    if let Some(run) = RUNS.lock().unwrap().get(id)
-        && run.auto
-        && !run.committing
-    {
-        run.cancel.store(true, Ordering::SeqCst);
+/// R24: stops the note's automatic run for `why`, a recording or the note saved ready again, as Cancel does; a run the
+/// user started goes on. Whether `why` stopped it, and nothing before, as the user's Cancel.
+pub(crate) fn cancel_auto(id: &str, why: Stop) -> bool {
+    match RUNS.lock().unwrap().get_mut(id) {
+        Some(run) if run.auto => stop(run, why),
+        _ => false,
     }
 }
 
@@ -301,10 +328,10 @@ pub(crate) fn start_auto<H: Host>(host: &H, id: &str) -> Result<(), String> {
 /// already saving its answer goes on.
 #[tauri::command(async)]
 pub fn notes_summary_cancel(id: String) {
-    if let Some(run) = RUNS.lock().unwrap().get(&id)
+    if let Some(run) = RUNS.lock().unwrap().get_mut(&id)
         && !run.committing
     {
-        run.cancel.store(true, Ordering::SeqCst);
+        stop(run, Stop::User);
     }
 }
 
@@ -379,6 +406,7 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), St
                 cancel: Arc::clone(&cancel),
                 committing: false,
                 auto,
+                stopped: None,
             },
         );
     }
@@ -922,6 +950,7 @@ mod tests {
                     cancel: Arc::clone(&cancel),
                     committing: false,
                     auto: false,
+                    stopped: None,
                 },
             );
             cancel
@@ -949,6 +978,7 @@ mod tests {
             cancel: Default::default(),
             committing,
             auto,
+            stopped: None,
         };
         RUNS.lock()
             .unwrap()
@@ -971,7 +1001,10 @@ mod tests {
         RUNS.lock()
             .unwrap()
             .insert("test-trash-running".into(), run(false, false));
-        super::cancel_auto("test-trash-running");
+        assert!(!super::cancel_auto(
+            "test-trash-running",
+            super::Stop::Ready
+        ));
         assert!(
             !RUNS.lock().unwrap()["test-trash-running"]
                 .cancel
@@ -1028,6 +1061,49 @@ mod tests {
         assert_eq!(Kind::Summary("standup".into()).name(), "summary");
         assert_eq!(Kind::FollowUp("actions".into()).name(), "actions");
         assert!(CONFIG.part_share > 0.0 && CONFIG.part_share < 1.0);
+    }
+
+    // spec: summary R25 R27
+    #[test]
+    fn a_settings_or_key_change_while_the_summary_is_saved_stops_the_title_after_it() {
+        use std::sync::Arc;
+        use std::sync::atomic::Ordering;
+        // `cancel_autos` stops every automatic run there is: the tests that run them wait their turn.
+        let _serial = crate::summary_auto::testing::serial();
+        let id = "test-pending-cancel";
+        let cancel = Arc::new(AtomicBool::new(false));
+        RUNS.lock().unwrap().insert(
+            id.into(),
+            Run {
+                kind: "summary".into(),
+                cancel: Arc::clone(&cancel),
+                committing: true,
+                auto: true,
+                stopped: None,
+            },
+        );
+        // A key saved, an address saved or the switch turned off while the summary is being saved: too late for it.
+        super::cancel_autos();
+        assert!(!cancel.load(Ordering::SeqCst), "the summary is still saved");
+        // Its title, after it, is stopped.
+        super::reopen(id);
+        assert!(cancel.load(Ordering::SeqCst), "the title is not asked for");
+        // A user's own Cancel while it saves is too late for the title as well, as R14 says of the run.
+        let quiet = Arc::new(AtomicBool::new(false));
+        RUNS.lock().unwrap().insert(
+            id.into(),
+            Run {
+                kind: "summary".into(),
+                cancel: Arc::clone(&quiet),
+                committing: true,
+                auto: true,
+                stopped: None,
+            },
+        );
+        super::notes_summary_cancel(id.into());
+        super::reopen(id);
+        assert!(!quiet.load(Ordering::SeqCst));
+        RUNS.lock().unwrap().remove(id);
     }
 
     // spec: summary R24 R27
