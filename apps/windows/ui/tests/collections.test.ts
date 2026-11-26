@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   collectionOf,
   collectionTemplate,
+  counts,
   inCollection,
   keptDraft,
   keptFilter,
@@ -34,6 +35,12 @@ test("the collection filter leaves that collection's notes, and a gone one shows
   assert.deepEqual(inCollection(notes, view, ""), notes);
   assert.equal(keptFilter(view, "collection-2"), "collection-2");
   assert.equal(keptFilter(view, "collection-9"), "");
+});
+
+// spec: collections R5
+test("the sidebar counts each collection's notes among the notes the window lists", () => {
+  assert.deepEqual(counts(notes, view), { "collection-1": 1, "collection-2": 0 });
+  assert.deepEqual(counts([], view), { "collection-1": 0, "collection-2": 0 });
 });
 
 // spec: collections R4
