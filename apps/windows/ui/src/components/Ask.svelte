@@ -174,6 +174,9 @@
         }
       }),
       listen("summary-changed", typed),
+      // Summary R30: the engine On this PC chosen by itself, or its file in place or removed, changes what can answer.
+      listen("summary-auto-changed", () => void refresh()),
+      listen("summary-local-changed", () => void refresh()),
     ];
     return () => {
       clearTimeout(timer);

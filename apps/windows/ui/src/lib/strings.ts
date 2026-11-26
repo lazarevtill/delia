@@ -950,6 +950,126 @@ export const S = {
     const es = "La clave guardada era para otra dirección. Vuelve a agregar la clave para esta.";
     return pick(en, ru, es);
   },
+  summaryErrorLocalProgram(): string {
+    const en = "Part of Delia is missing on this PC. Install Delia again.";
+    const ru = "На этом компьютере не хватает части Delia. Установите Delia заново.";
+    const es = "Falta una parte de Delia en este PC. Vuelve a instalar Delia.";
+    return pick(en, ru, es);
+  },
+  summaryErrorLocalFile(): string {
+    const en = "Delia has not downloaded what it needs to write summaries on this PC.";
+    const ru = "Delia ещё не скачала то, что нужно для резюме на этом компьютере.";
+    const es = "Delia aún no ha descargado lo que necesita para escribir resúmenes en este PC.";
+    return pick(en, ru, es);
+  },
+  summaryErrorLocalBlocked(): string {
+    const en = "Windows did not let Delia start writing summaries on this PC.";
+    const ru = "Windows не позволила Delia начать писать резюме на этом компьютере.";
+    const es = "Windows no dejó que Delia empezara a escribir resúmenes en este PC.";
+    return pick(en, ru, es);
+  },
+  summaryErrorLocalStart(): string {
+    const en = "Delia could not start writing summaries on this PC. It may need more free memory.";
+    const ru = "Delia не смогла начать писать резюме на этом компьютере. Возможно, не хватает свободной памяти.";
+    const es = "Delia no pudo empezar a escribir resúmenes en este PC. Puede que falte memoria libre.";
+    return pick(en, ru, es);
+  },
+  summaryErrorLocalStopped(): string {
+    const en = "Delia stopped writing on this PC. Try again.";
+    const ru = "Delia прервала работу над резюме на этом компьютере. Попробуйте ещё раз.";
+    const es = "Delia dejó de escribir en este PC. Inténtalo de nuevo.";
+    return pick(en, ru, es);
+  },
+  summaryErrorOnThisPc(): string {
+    const en = "Summaries on this PC have no address, AI or key to change.";
+    const ru = "У резюме на этом компьютере нет адреса, ИИ или ключа, которые можно изменить.";
+    const es = "Los resúmenes en este PC no tienen dirección, IA ni clave que cambiar.";
+    return pick(en, ru, es);
+  },
+  summaryOnThisPc(): string {
+    const en = "Delia writes summaries on this PC itself, and nothing about your calls is sent anywhere.";
+    const ru = "Delia пишет резюме прямо на этом компьютере, и ничего о ваших звонках никуда не отправляется.";
+    const es = "Delia escribe los resúmenes en este mismo PC y no se envía nada de tus llamadas a ningún sitio.";
+    return pick(en, ru, es);
+  },
+  summaryLocalTitle(): string {
+    const en = "Summaries on this PC";
+    const ru = "Резюме на этом компьютере";
+    const es = "Resúmenes en este PC";
+    return pick(en, ru, es);
+  },
+  summaryLocalReady(a0: string): string {
+    const en = "Delia can write summaries on this PC. What it needs takes {0}.";
+    const ru = "Delia может писать резюме на этом компьютере. Нужное для этого занимает {0}.";
+    const es = "Delia puede escribir resúmenes en este PC. Lo que necesita ocupa {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  summaryLocalDownloading(a0: string, a1: string): string {
+    const en = "Delia is downloading what it needs to write summaries on this PC: {0} of {1}.";
+    const ru = "Delia скачивает то, что нужно для резюме на этом компьютере: {0} из {1}.";
+    const es = "Delia está descargando lo que necesita para escribir resúmenes en este PC: {0} de {1}.";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  summaryLocalWaiting(a0: string): string {
+    const en = "Once setup is done, Delia downloads what it needs to write summaries on this PC, {0}.";
+    const ru = "Когда настройка закончится, Delia скачает то, что нужно для резюме на этом компьютере, {0}.";
+    const es = "Cuando termine la configuración, Delia descargará lo que necesita para escribir resúmenes en este PC, {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  summaryLocalIdle(a0: string): string {
+    const en = "Delia can download what it needs to write summaries on this PC, {0}.";
+    const ru = "Delia может скачать то, что нужно для резюме на этом компьютере, {0}.";
+    const es = "Delia puede descargar lo que necesita para escribir resúmenes en este PC, {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  summaryLocalMetered(a0: string): string {
+    const en = "Delia waits for a connection that is not metered to download what it needs to write summaries on this PC, {0}. It tries again at its next start.";
+    const ru = "Delia ждёт безлимитного подключения, чтобы скачать то, что нужно для резюме на этом компьютере, {0}. Она попробует снова при следующем запуске.";
+    const es = "Delia espera una conexión sin límite de datos para descargar lo que necesita para escribir resúmenes en este PC, {0}. Lo intentará de nuevo la próxima vez que se abra.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  summaryLocalRemoved(a0: string): string {
+    const en = "Removed. Delia writes no summaries on this PC until you download it again, {0}.";
+    const ru = "Удалено. Delia не пишет резюме на этом компьютере, пока вы не скачаете это снова, {0}.";
+    const es = "Eliminado. Delia no escribe resúmenes en este PC hasta que lo vuelvas a descargar, {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  summaryLocalArm(): string {
+    const en = "Summaries on this PC need an Intel or AMD processor.";
+    const ru = "Для резюме на этом компьютере нужен процессор Intel или AMD.";
+    const es = "Los resúmenes en este PC necesitan un procesador Intel o AMD.";
+    return pick(en, ru, es);
+  },
+  summaryLocalMemory(a0: string, a1: string): string {
+    const en = "Summaries on this PC need {0} of memory, and this PC has {1}.";
+    const ru = "Для резюме на этом компьютере нужно {0} памяти, а у этого компьютера {1}.";
+    const es = "Los resúmenes en este PC necesitan {0} de memoria, y este PC tiene {1}.";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  summaryLocalSpace(a0: string, a1: string): string {
+    const en = "Summaries on this PC need {0} of free space, and this PC has {1}. Free some space, then click Download.";
+    const ru = "Для резюме на этом компьютере нужно {0} свободного места, а свободно {1}. Освободите место и нажмите «Скачать».";
+    const es = "Los resúmenes en este PC necesitan {0} de espacio libre, y este PC tiene {1}. Libera espacio y luego haz clic en Descargar.";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  summaryLocalRemove(): string {
+    const en = "Remove";
+    const ru = "Удалить";
+    const es = "Eliminar";
+    return pick(en, ru, es);
+  },
+  summaryLocalDownload(): string {
+    const en = "Download";
+    const ru = "Скачать";
+    const es = "Descargar";
+    return pick(en, ru, es);
+  },
+  summaryLocalPreparing(a0: string): string {
+    const en = "Delia is getting ready to write summaries on this PC: {0} %.";
+    const ru = "Delia готовится писать резюме на этом компьютере: {0} %.";
+    const es = "Delia se está preparando para escribir resúmenes en este PC: {0} %.";
+    return fill(pick(en, ru, es), [a0]);
+  },
   summaryErrorNoEngine(): string {
     const en = "Choose a summary engine in Settings first.";
     const ru = "Сначала выберите сервис для резюме в настройках.";
@@ -1506,6 +1626,12 @@ export const S = {
     const en = "llama.cpp server";
     const ru = "Сервер llama.cpp";
     const es = "Servidor llama.cpp";
+    return pick(en, ru, es);
+  },
+  summaryEngineDelia(): string {
+    const en = "On this PC";
+    const ru = "На этом компьютере";
+    const es = "En este PC";
     return pick(en, ru, es);
   },
   summaryEngineOllama(): string {

@@ -29,6 +29,9 @@
     "targets": ["nsis"],
     "publisher": "Delia",
     "icon": ["../../../shared/brand/icons/windows/Delia.ico"],
+    "resources": {
+      "llama/": "llama/"
+    },
     "windows": {
       "nsis": {
         "languages": ["English", "Russian"],

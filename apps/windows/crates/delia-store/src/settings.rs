@@ -53,6 +53,11 @@ pub struct Settings {
     pub keep_audio_days: Option<u32>,
     /// R44: a Windows notification says when a note is ready; on until the user turns it off.
     pub ready_notification: bool,
+    /// Summary R30: Delia may make the engine on this PC the engine once its file is in place, only when no engine is
+    /// chosen then; true only at a genuine first launch, with neither the file nor one set aside, false in the
+    /// defaults after a rejected file and in a file from before it, and saved false once used or once the user
+    /// chooses an engine, so it never replaces a choice.
+    pub summary_default_pending: bool,
     /// R28: `settings.json` was there but still held by another program at launch, so these are the defaults, and
     /// this launch saves nothing that would replace what the file holds.
     pub unreadable: bool,
@@ -76,6 +81,7 @@ impl Default for Settings {
             audio_budget_gb: None,
             keep_audio_days: None,
             ready_notification: true,
+            summary_default_pending: false,
             unreadable: false,
         }
     }
@@ -191,6 +197,9 @@ struct File {
     /// Missing in a file written before the field: on.
     #[serde(default = "shown")]
     ready_notification: bool,
+    /// Missing in a file written before the field: false, as that file may hold a choice of no engine.
+    #[serde(default)]
+    summary_default_pending: bool,
 }
 
 fn shown() -> bool {
@@ -276,6 +285,7 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             audio_budget_gb: offered(file.audio_budget_gb, &RETENTION.budget_choices_gb),
             keep_audio_days: offered(file.keep_audio_days, &RETENTION.keep_days_choices),
             ready_notification: file.ready_notification,
+            summary_default_pending: file.summary_default_pending,
             unreadable: false,
         };
         Some((settings, before_switch))
@@ -291,9 +301,13 @@ pub fn load_settings(dir: &DataDir) -> Settings {
         }
         Ok(Some((settings, Some(Some(text))))) => (settings, Some(text)),
         // Mcp R1: a first launch finds neither the file nor one an earlier launch moved aside.
-        Ok(None) if !read && absent(&path) && absent(&dir.root().join(format!("{FILE}.bad"))) => {
-            (Settings::default(), None)
-        }
+        Ok(None) if !read && absent(&path) && absent(&dir.root().join(format!("{FILE}.bad"))) => (
+            Settings {
+                summary_default_pending: true,
+                ..Settings::default()
+            },
+            None,
+        ),
         Ok(None) => return Settings::default(),
         Err(e) => {
             delia_core::log::log(
@@ -345,6 +359,7 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         audio_budget_gb: settings.audio_budget_gb.map(Into::into),
         keep_audio_days: settings.keep_audio_days.map(Into::into),
         ready_notification: settings.ready_notification,
+        summary_default_pending: settings.summary_default_pending,
     };
     write_json(&dir.root().join(FILE), &file)
 }
@@ -383,11 +398,12 @@ mod tests {
     #[test]
     fn settings_default_save_reload_and_bad_file_moved_aside() {
         let dir = dir("roundtrip");
-        // A first launch has the AI apps switch on (mcp R1).
+        // A first launch has the AI apps switch on (mcp R1), and the one default engine still to come (summary R30).
         assert_eq!(
             load_settings(&dir),
             Settings {
                 mcp_server: true,
+                summary_default_pending: true,
                 ..Settings::default()
             }
         );
@@ -400,7 +416,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"summaryAuto\": {},\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"summaryAuto\": {},\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true,\n  \"summaryDefaultPending\": false\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
@@ -589,6 +605,7 @@ mod tests {
             older,
             Settings {
                 mcp_server: true,
+                summary_default_pending: false,
                 ..Settings::default()
             }
         );
@@ -634,6 +651,7 @@ mod tests {
                 audio_budget_gb: None,
                 keep_audio_days: None,
                 ready_notification: true,
+                summary_default_pending: false,
                 unreadable: false,
             }
         );
@@ -657,6 +675,7 @@ mod tests {
             load_settings(&dir),
             Settings {
                 mcp_server: true,
+                summary_default_pending: false,
                 ..Settings::default()
             }
         );
@@ -747,6 +766,7 @@ mod tests {
                     audio_budget_gb: None,
                     keep_audio_days: None,
                     ready_notification: true,
+                    summary_default_pending: false,
                     unreadable: false,
                 },
                 "{value}"
@@ -802,6 +822,49 @@ mod tests {
     }
 
     // spec: recording R44
+    // spec: summary R30
+    #[test]
+    fn the_one_default_engine_is_pending_only_at_a_genuine_first_launch_until_it_is_used() {
+        let dir = dir("default-pending");
+        // A first launch, with neither the file nor one set aside: Delia may make the engine on this PC the engine, once.
+        let first = load_settings(&dir);
+        assert!(first.summary_default_pending);
+        save_settings(&dir, &first).unwrap();
+        let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
+        assert!(text.contains("\"summaryDefaultPending\": true"), "{text}");
+        assert!(load_settings(&dir).summary_default_pending);
+        save_settings(
+            &dir,
+            &Settings {
+                summary_default_pending: false,
+                ..first
+            },
+        )
+        .unwrap();
+        assert!(!load_settings(&dir).summary_default_pending);
+        // A file from before the marker, which may hold a choice of none, never gets one.
+        std::fs::write(
+            dir.root().join("settings.json"),
+            "{\"version\": 1, \"summaryEngine\": null}",
+        )
+        .unwrap();
+        assert!(!load_settings(&dir).summary_default_pending);
+        // Nor do the defaults after a file this version rejects, nor those while only that file, set aside, is left.
+        std::fs::write(dir.root().join("settings.json"), "{").unwrap();
+        assert!(
+            !load_settings(&dir).summary_default_pending,
+            "a rejected file"
+        );
+        assert!(dir.root().join("settings.json.bad").exists());
+        let _ = std::fs::remove_file(dir.root().join("settings.json"));
+        assert!(
+            !load_settings(&dir).summary_default_pending,
+            "only the set-aside file"
+        );
+        assert!(!Settings::default().summary_default_pending);
+        let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+    }
+
     #[test]
     fn the_ready_notification_switch_is_saved_and_a_file_without_it_notifies() {
         let dir = dir("ready-notification");
