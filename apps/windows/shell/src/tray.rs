@@ -668,6 +668,8 @@ mod tests {
                 recording: status["recording"].as_str().map(String::from),
                 elapsed_ms: status["elapsedMs"].as_u64().unwrap(),
                 paused: status["paused"].as_bool().unwrap(),
+                paused_once: false,
+                others_lines: 0,
                 sources: status["sources"]
                     .as_array()
                     .unwrap()
@@ -724,6 +726,8 @@ mod tests {
             recording: Some("1762070400000".into()),
             elapsed_ms: 61000,
             paused,
+            paused_once: false,
+            others_lines: 0,
             sources: vec![TrackStatus {
                 kind: SourceKind::Microphone,
                 connected: true,
