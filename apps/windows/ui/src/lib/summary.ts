@@ -17,6 +17,15 @@ export interface EngineView {
   onThisPc: boolean;
 }
 
+/** R30: what the download for the engine on this PC is doing, as `summary_local` gives it: one sentence, the share
+ * downloaded while it runs, and whether Remove and Download are offered. */
+export interface LocalView {
+  sentence: string;
+  percent: number | null;
+  remove: boolean;
+  download: boolean;
+}
+
 /** The engines, the one chosen, and why automatic summaries are paused, if they are (R26). */
 export interface EnginesView {
   chosen: string | null;

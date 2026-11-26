@@ -79,6 +79,11 @@ pub(crate) fn init(data_dir: &Path) {
     });
 }
 
+/// The set of `shared/config/models.json` the program's file is in: the folder `run.model` names.
+pub(crate) fn model_set() -> &'static str {
+    CONFIG.model.split('/').next().unwrap_or_default()
+}
+
 /// Where the program's file to write with is kept in `data_dir`.
 pub(crate) fn model_path(data_dir: &Path) -> PathBuf {
     data_dir.join("models").join(&CONFIG.model)

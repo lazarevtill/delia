@@ -82,6 +82,11 @@ static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         .expect("shared/config/summary.json is valid; a test parses it")
 });
 
+/// R29, R30: the id of the engine on this PC.
+pub(crate) fn on_this_pc_id() -> &'static str {
+    &CONFIG.on_this_pc.id
+}
+
 /// Every engine, the one on this PC first (R29).
 fn presets() -> impl Iterator<Item = &'static Preset> {
     std::iter::once(&CONFIG.on_this_pc).chain(&CONFIG.presets)

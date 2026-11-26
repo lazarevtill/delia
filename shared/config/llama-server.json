@@ -54,5 +54,10 @@
     "arguments": ["--host", "127.0.0.1", "--port", "{port}", "--offline", "--no-slots", "--no-ui", "--cache-ram", "0", "-m", "{model}", "-c", "32768", "-np", "1", "-n", "4096", "--reasoning", "off", "-ngl", "99", "-t", "{threads}"],
     "startSeconds": 180,
     "pollMs": 250
+  },
+  "download": {
+    "minMemoryBytes": 16000000000,
+    "reserveBytes": 2000000000,
+    "costCheckSeconds": 10
   }
 }

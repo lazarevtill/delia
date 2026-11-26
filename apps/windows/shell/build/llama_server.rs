@@ -23,6 +23,9 @@ pub struct Config {
     /// How the app starts the program, which the build does not read (`src/local_engine.rs`).
     #[serde(rename = "run", default)]
     _run: serde::de::IgnoredAny,
+    /// When the app downloads the file the program writes with, which the build does not read either.
+    #[serde(rename = "download", default)]
+    _download: serde::de::IgnoredAny,
 }
 
 #[derive(Deserialize)]

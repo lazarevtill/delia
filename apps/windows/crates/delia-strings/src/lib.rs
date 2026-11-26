@@ -1197,6 +1197,97 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_local_title() -> String {
+        let en = "Summaries on this PC";
+        let ru = "Резюме на этом компьютере";
+        let es = "Resúmenes en este PC";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_local_ready(a0: &str) -> String {
+        let en = "Delia can write summaries on this PC. What it needs takes {0}.";
+        let ru = "Delia может писать резюме на этом компьютере. Нужное для этого занимает {0}.";
+        let es = "Delia puede escribir resúmenes en este PC. Lo que necesita ocupa {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn summary_local_downloading(a0: &str, a1: &str) -> String {
+        let en = "Delia is downloading what it needs to write summaries on this PC: {0} of {1}.";
+        let ru = "Delia скачивает то, что нужно для резюме на этом компьютере: {0} из {1}.";
+        let es = "Delia está descargando lo que necesita para escribir resúmenes en este PC: {0} de {1}.";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn summary_local_waiting(a0: &str) -> String {
+        let en = "Once setup is done, Delia downloads what it needs to write summaries on this PC, {0}.";
+        let ru = "Когда настройка закончится, Delia скачает то, что нужно для резюме на этом компьютере, {0}.";
+        let es = "Cuando termine la configuración, Delia descargará lo que necesita para escribir resúmenes en este PC, {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn summary_local_idle(a0: &str) -> String {
+        let en = "Delia can download what it needs to write summaries on this PC, {0}.";
+        let ru = "Delia может скачать то, что нужно для резюме на этом компьютере, {0}.";
+        let es = "Delia puede descargar lo que necesita para escribir resúmenes en este PC, {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn summary_local_metered(a0: &str) -> String {
+        let en = "Delia waits for a connection that is not metered to download what it needs to write summaries on this PC, {0}. It tries again at its next start.";
+        let ru = "Delia ждёт безлимитного подключения, чтобы скачать то, что нужно для резюме на этом компьютере, {0}. Она попробует снова при следующем запуске.";
+        let es = "Delia espera una conexión sin límite de datos para descargar lo que necesita para escribir resúmenes en este PC, {0}. Lo intentará de nuevo la próxima vez que se abra.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn summary_local_removed(a0: &str) -> String {
+        let en = "Removed. Delia writes no summaries on this PC until you download it again, {0}.";
+        let ru = "Удалено. Delia не пишет резюме на этом компьютере, пока вы не скачаете это снова, {0}.";
+        let es = "Eliminado. Delia no escribe resúmenes en este PC hasta que lo vuelvas a descargar, {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn summary_local_arm() -> String {
+        let en = "Summaries on this PC need an Intel or AMD processor.";
+        let ru = "Для резюме на этом компьютере нужен процессор Intel или AMD.";
+        let es = "Los resúmenes en este PC necesitan un procesador Intel o AMD.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_local_memory(a0: &str, a1: &str) -> String {
+        let en = "Summaries on this PC need {0} of memory, and this PC has {1}.";
+        let ru = "Для резюме на этом компьютере нужно {0} памяти, а у этого компьютера {1}.";
+        let es = "Los resúmenes en este PC necesitan {0} de memoria, y este PC tiene {1}.";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn summary_local_space(a0: &str, a1: &str) -> String {
+        let en = "Summaries on this PC need {0} of free space, and this PC has {1}. Free some space, then click Download.";
+        let ru = "Для резюме на этом компьютере нужно {0} свободного места, а свободно {1}. Освободите место и нажмите «Скачать».";
+        let es = "Los resúmenes en este PC necesitan {0} de espacio libre, y este PC tiene {1}. Libera espacio y luego haz clic en Descargar.";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn summary_local_remove() -> String {
+        let en = "Remove";
+        let ru = "Удалить";
+        let es = "Eliminar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_local_download() -> String {
+        let en = "Download";
+        let ru = "Скачать";
+        let es = "Descargar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_local_preparing(a0: &str) -> String {
+        let en = "Delia is getting ready to write summaries on this PC: {0} %.";
+        let ru = "Delia готовится писать резюме на этом компьютере: {0} %.";
+        let es = "Delia se está preparando para escribir resúmenes en este PC: {0} %.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn summary_error_no_engine() -> String {
         let en = "Choose a summary engine in Settings first.";
         let ru = "Сначала выберите сервис для резюме в настройках.";

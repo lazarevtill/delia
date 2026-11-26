@@ -126,6 +126,15 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 - Original model: CAM++ speech_campplus_sv_zh_en_16k-common_advanced by the 3D-Speaker project of Alibaba, https://www.modelscope.cn/models/iic/speech_campplus_sv_zh_en_16k-common_advanced, converted to ONNX for sherpa-onnx
 - Allowed redirect hosts: huggingface.co, *.hf.co
 
+### gemma-4-e4b-it/gemma-4-E4B_q4_0-it.gguf
+
+- URL: https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/4b4a2c1d584be7264f87aac328a1bc739ce81b6c/gemma-4-E4B_q4_0-it.gguf
+- SHA-256: 676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee
+- Size: 5154941280 bytes
+- License: Apache-2.0
+- Original model: Gemma 4 E4B instruction-tuned by Google, quantization-aware trained to q4_0 and published as GGUF by Google, https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
 ## Models (Mac)
 
 ### parakeet-ultra-coreml/Decoder.mlmodelc/analytics/coremldata.bin
