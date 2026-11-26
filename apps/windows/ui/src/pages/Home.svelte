@@ -1,7 +1,7 @@
 <script lang="ts">
   // Home: Record, today's meetings of a connected calendar, Recent notes (note R22) and Ask.
   import type { StepView } from "../lib/setup.ts";
-  import type { NoteListItem, StatusView } from "../lib/note-file.ts";
+  import type { NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
   import { recent, rowMeta } from "../lib/notes.ts";
   import { S } from "../lib/strings.ts";
   import Ask from "../components/Ask.svelte";
@@ -14,12 +14,14 @@
     status,
     micDenied,
     list,
+    progress,
     onopen,
   }: {
     steps: StepView[];
     status: StatusView;
     micDenied: boolean;
     list: { notes: NoteListItem[]; unreadable: number };
+    progress: ProgressView | null;
     onopen: (id: string) => void;
   } = $props();
 
@@ -40,7 +42,7 @@
         <li>
           <button type="button" onclick={() => onopen(note.id)}>
             <span class="title">{note.title}</span>
-            <span class="meta">{rowMeta(note, steps, new Date())}</span>
+            <span class="meta">{rowMeta(note, steps, new Date(), progress)}</span>
           </button>
         </li>
       {/each}
