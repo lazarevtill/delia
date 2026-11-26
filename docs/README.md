@@ -4,7 +4,7 @@ Every doc in this repository, one line each: its title and what it covers.
 
 ## specs
 
-- [Ask anything](specs/ask.md) — Ask about one call or recent saved calls, or prepare a brief before a meeting. Start in `apps/windows/crates/delia-core/src/ask.rs`.
+- [Ask anything](specs/ask.md) — Ask about one call or the saved calls, or prepare a brief before a meeting. Start in `apps/windows/crates/delia-core/src/ask.rs`.
 - [Calendar](specs/calendar.md) — Follow calendar connection, event selection, reminders, and the event attached to a note. Start in `shared/config/calendar.json` and `shared/config/calendar-mac.json`.
 - [Collections](specs/collections.md) — Organize notes automatically, move them manually, and assign summary templates. Start in `apps/windows/crates/delia-core/src/collections.rs`.
 - [Meeting detection](specs/detection.md) — Understand when Delia notices a meeting, offers to record, or stops recording. Start in `apps/windows/crates/delia-core/src/detection.rs`.

@@ -1,14 +1,16 @@
 // Spec: docs/specs/ask.md
 //! Ask anything (R1 to R4): a question across the saved calls, sent only on a click and only to the engine the user
-//! chose for summaries, with the newest calls that fit, named on the page before the click; and the brief before a
-//! calendar meeting (R5), a question about the earlier calls with its people.
+//! chose for summaries, with the calls that fit, those the question names first (R7), named on the page before the
+//! click and asked to be cited by their numbers (R8); and the brief before a calendar meeting (R5), a question about the
+//! earlier calls with its people.
 
 use crate::credentials;
 use crate::notes::NotesState;
 use crate::strings::s;
 use crate::summary::{self, Engine};
 use delia_core::ask::{
-    AskLabels, Asked, BriefLabels, Call, Offer, ask_one, begin, brief_question, shares_people,
+    AskLabels, Asked, BriefLabels, Call, Dates, Offer, Ranking, ask_one, begin, brief_question,
+    shares_people,
 };
 use delia_core::log::log;
 use delia_core::markdown::minutes;
@@ -26,9 +28,20 @@ use tauri::{AppHandle, State};
 #[serde(rename_all = "camelCase")]
 struct Config {
     system: String,
+    /// R8: the system text of a question across calls.
+    sources_system: String,
     share: f64,
     max_question_chars: usize,
     labels: LabelsJson,
+    dates: DatesJson,
+}
+
+#[derive(Deserialize)]
+struct DatesJson {
+    today: Vec<String>,
+    yesterday: Vec<String>,
+    months: Vec<Vec<String>>,
+    joiners: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -52,14 +65,14 @@ static CONFIG: LazyLock<Config> = LazyLock::new(|| {
 /// R3: one question at a time.
 static ASKING: AtomicBool = AtomicBool::new(false);
 
-/// R3: what the page names before the click: how many calls go and how many that had something to say stay out.
+/// R3: what the page names before the click: the calls that go and how many that had something to say stay out.
 #[derive(Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AskPlan {
     taken: usize,
     left: usize,
-    /// The calls the request would carry, by id, which a click sends back so nothing else goes (R3).
-    calls: Vec<String>,
+    /// The calls the request would carry, in its order, whose ids a click sends back so nothing else goes (R3).
+    calls: Vec<CallRef>,
 }
 
 /// One call an answer was asked with, for the page to name.
@@ -215,6 +228,42 @@ fn build(
     Ok((building.finish(left), refs))
 }
 
+/// R7: the ready calls `ids`, newest first, in the order `question` gives them, each read by `read` and let go once
+/// ranked, with its collection's name by `collection`; those that cannot be read now come last, newest first.
+fn ranked(
+    question: &str,
+    ids: Vec<String>,
+    read: impl Fn(&str) -> Option<Saved>,
+    collection: impl Fn(&str) -> Option<String>,
+    today: &str,
+) -> Vec<String> {
+    let d = &CONFIG.dates;
+    let dates = Dates {
+        today: &d.today,
+        yesterday: &d.yesterday,
+        months: &d.months,
+        joiners: &d.joiners,
+    };
+    let mut ranking = Ranking::new(question, &dates, today);
+    let (mut read_ids, mut unread) = (Vec::new(), Vec::new());
+    for id in ids {
+        match read(&id) {
+            Some(c) => {
+                ranking.add(&call_of(&c), collection(&id).as_deref());
+                read_ids.push(id);
+            }
+            None => unread.push(id),
+        }
+    }
+    let mut order: Vec<String> = ranking
+        .order()
+        .into_iter()
+        .map(|i| read_ids[i].clone())
+        .collect();
+    order.extend(unread);
+    order
+}
+
 /// R3: the request for `question`, only when it carries exactly the calls the page `named` before the click, and at
 /// least one; otherwise nothing is sent, so a call that finished meanwhile never goes unnamed.
 fn bound(
@@ -247,12 +296,25 @@ fn chosen(state: &NotesState) -> Result<(Engine, usize), String> {
     Ok((engine, max))
 }
 
-/// R3, R6: the calls a question may carry: the ready calls, or, with `only`, that call while it is ready.
-fn asked_ids(state: &NotesState, only: Option<&str>) -> Vec<String> {
+/// R3, R6, R7: the calls a question may carry: the ready calls in the order `question` gives them, or, with `only`,
+/// that call while it is ready.
+fn asked_ids(state: &NotesState, question: &str, only: Option<&str>) -> Vec<String> {
     let ready = ready_ids(state);
     match only {
         Some(id) => ready.into_iter().filter(|r| r == id).collect(),
-        None => ready,
+        // R3: `build` refuses a question this long; it is not ranked first, so a huge paste costs no read of the calls.
+        None if question.chars().count() > CONFIG.max_question_chars => ready,
+        None => {
+            let names = crate::collections::names_by_note(&state.data_dir);
+            let today = crate::notes::local_stamp();
+            ranked(
+                question,
+                ready,
+                |id| read_call(state, id),
+                |id| names.get(id).cloned(),
+                today.get(..10).unwrap_or(&today),
+            )
+        }
     }
 }
 
@@ -264,13 +326,13 @@ pub fn ask_plan(
     only: Option<String>,
 ) -> Result<AskPlan, String> {
     let (_, max) = chosen(&state)?;
-    let ids = asked_ids(&state, only.as_deref());
     // A question still to type plans as one that holds a character, so the page names the calls before it is typed.
     let question = if question.trim().is_empty() {
         "?".to_string()
     } else {
         question
     };
+    let ids = asked_ids(&state, &question, only.as_deref());
     let (asked, calls) = build(
         &question,
         CONFIG.max_question_chars,
@@ -282,7 +344,7 @@ pub fn ask_plan(
     Ok(AskPlan {
         taken: asked.taken,
         left: asked.left,
-        calls: calls.into_iter().map(|c| c.id).collect(),
+        calls,
     })
 }
 
@@ -298,9 +360,15 @@ pub async fn ask_send(
     if ASKING.swap(true, Ordering::SeqCst) {
         return Err(s::ask_error_running());
     }
-    let ids = asked_ids(&state, only.as_deref());
+    let ids = asked_ids(&state, &question, only.as_deref());
+    // R8: a question across calls asks for its sources; one about one call has no other call to tell apart.
+    let system = match only {
+        Some(_) => &CONFIG.system,
+        None => &CONFIG.sources_system,
+    };
     let answer = send(
         &state,
+        system,
         &question,
         CONFIG.max_question_chars,
         &ids,
@@ -366,7 +434,7 @@ pub fn brief_plan(
     Ok(AskPlan {
         taken: asked.taken,
         left: asked.left,
-        calls: calls.into_iter().map(|c| c.id).collect(),
+        calls,
     })
 }
 
@@ -382,7 +450,18 @@ pub async fn brief_send(
         return Err(s::ask_error_running());
     }
     let answer = match brief_of(&app, &state, &event) {
-        Ok((question, ids)) => send(&state, &question, usize::MAX, &ids, &calls, false).await,
+        Ok((question, ids)) => {
+            send(
+                &state,
+                &CONFIG.system,
+                &question,
+                usize::MAX,
+                &ids,
+                &calls,
+                false,
+            )
+            .await
+        }
         Err(words) => Err(words),
     };
     ASKING.store(false, Ordering::SeqCst);
@@ -391,6 +470,7 @@ pub async fn brief_send(
 
 async fn send(
     state: &NotesState,
+    system: &'static str,
     question: &str,
     max_question: usize,
     ids: &[String],
@@ -411,7 +491,7 @@ async fn send(
         let began = Instant::now();
         let key = credentials::read(&credentials::target(engine.preset_id()))
             .map_err(|e| s::summary_error_key(&e.to_string()))?;
-        match summary::ask(&engine, key.as_ref(), &CONFIG.system, &asked.user) {
+        match summary::ask(&engine, key.as_ref(), system, &asked.user) {
             Ok(text) => {
                 log("a question was answered", &[("duration", &began.elapsed())]);
                 Ok(text)
@@ -429,7 +509,7 @@ async fn send(
 
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, Saved, bound, build};
+    use super::{CONFIG, Saved, bound, build, ranked};
     use delia_core::note::Note;
     use delia_store::meeting_file::MeetingFile;
     use delia_store::note_file::parse_note;
@@ -572,6 +652,48 @@ mod tests {
             build("When?", 2000, &ids, fresh(), 5, false).is_err(),
             "longer than the engine takes"
         );
+    }
+
+    // spec: ask R7 R8
+    #[test]
+    fn a_question_across_calls_offers_first_the_calls_its_words_are_in() {
+        assert_eq!(CONFIG.dates.months.len(), 12);
+        assert!(CONFIG.sources_system.contains("[2]"));
+        // The older call is named by the question; each read is a fresh one, as a read of the files is.
+        let read = |id: &str| -> Option<Saved> {
+            let (_, mut call) = calls().into_iter().find(|(i, _)| i == id)?;
+            if let Some(c) = call.as_mut().filter(|c| c.note.id == "older") {
+                c.note.title = "Budget review".into();
+            }
+            call
+        };
+        let ids: Vec<String> = calls().into_iter().map(|(id, _)| id).collect();
+        let order = ranked("What about the budget?", ids, read, |_| None, "2026-11-26");
+        assert_eq!(
+            order,
+            ["older", "1762070400000", "empty", "unreadable"],
+            "the call the question names first, one that cannot be read now last"
+        );
+        let (asked, named) =
+            build("What about the budget?", 2000, &order, read, 10_000, false).unwrap();
+        assert_eq!(
+            named.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+            ["older", "1762070400000"]
+        );
+        assert!(
+            asked.user.contains("\n\nCall 1: Budget review ("),
+            "{}",
+            asked.user
+        );
+        // A collection's name is read as the title is.
+        let order = ranked(
+            "budget",
+            vec!["1762070400000".into(), "empty".into()],
+            read,
+            |id| (id == "empty").then(|| "Budget".to_string()),
+            "2026-11-26",
+        );
+        assert_eq!(order, ["empty", "1762070400000"]);
     }
 
     // spec: ask R6
