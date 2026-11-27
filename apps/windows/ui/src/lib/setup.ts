@@ -9,7 +9,8 @@ export interface StepView {
   state: StepState;
   reason: string | null;
   needsUser: boolean;
-  /** The share done, from 0 to 1, of a running step that reports it. */
+  /** The share done, from 0 to 1, of a running step that reports it, and of the engine's done step while its set
+   * downloads in the background (speech R12). */
   progress: number | null;
 }
 
@@ -61,10 +62,15 @@ export function summary(
   return completeAtLaunch ? null : { kind: "ready" };
 }
 
+/** Speech R12: the engine's done step shows the background download of its set as running; it still counts done. */
+export function shownState(step: StepView): StepState {
+  return step.state === "done" && step.progress !== null ? "running" : step.state;
+}
+
 /** R14; R20: a microphone test failed while access is off offers the settings instead of Retry, as it runs again by
  * itself once access is back on. */
 export function actions(step: StepView, micDenied = false): Action[] {
-  switch (step.state) {
+  switch (shownState(step)) {
     case "failed":
       return step.id === "mic-test" && micDenied ? ["openMicSettings", "skip"] : ["retry", "skip"];
     case "waitingForUser":

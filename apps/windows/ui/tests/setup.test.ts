@@ -1,7 +1,7 @@
 // spec: setup R8
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actions, failed, newest, progress, summary } from "../src/lib/setup.ts";
+import { actions, failed, newest, progress, shownState, summary } from "../src/lib/setup.ts";
 import type { StepState, StepView } from "../src/lib/setup.ts";
 
 const ALL: StepState[] = ["pending", "running", "waitingForUser", "done", "failed", "skipped"];
@@ -69,4 +69,17 @@ test("the step list with the higher number wins, and setup_view() only fills in 
   assert.equal(newest(running, done), done);
   assert.equal(newest(done, running), done, "an older event that arrives late is ignored");
   assert.equal(newest(running, view), running, "setup_view() never replaces an event");
+});
+
+// spec: speech R12, setup R14
+test("the engine's done step shows the download of the set that replaces its earlier one, and setup stays complete", () => {
+  const updating = { ...step("model-parakeet", "done"), progress: 0.42 };
+  assert.equal(shownState(updating), "running");
+  assert.deepEqual(actions(updating), [], "no Run again while its set downloads");
+  assert.deepEqual(progress([step("a", "done"), updating]), { done: 2, total: 2, complete: true });
+  assert.equal(summary([step("a", "done"), updating], true), null, "Home says nothing of it");
+  assert.equal(shownState(step("model-parakeet", "done")), "done");
+  for (const state of ALL) {
+    assert.equal(shownState(step("a", state)), state, state);
+  }
 });
