@@ -164,7 +164,9 @@
     aria-controls="{uid}-results"
     aria-autocomplete="list"
     aria-activedescendant={shown && current >= 0 ? optionId(current) : undefined}
-    oninput={() => {
+    oninput={(event) => {
+      // The box's own value: this handler may run before the binding updates `text`.
+      text = event.currentTarget.value;
       active = 0;
       entered = null;
       open = text.trim() !== "";
