@@ -3796,6 +3796,7 @@ pub mod s {
         assert_eq!(EACH.with(std::cell::Cell::get), None);
     }
 
+    // spec: setup R24
     #[cfg(test)]
     #[test]
     fn a_chosen_language_speaks_on_every_thread_until_windows_own_is_chosen_again() {

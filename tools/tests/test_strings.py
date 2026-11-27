@@ -104,7 +104,11 @@ class Generated(StringsTree):
             "GetUserDefaultUILanguage() };"))
         self.assertLess(each, chosen)
         self.assertLess(chosen, windows)
-        self.assertIn("fn a_chosen_language_speaks_on_every_thread_until_windows_own_is_chosen_again() {", rust)
+        self.assertIn(
+            "    // spec: setup R24\n    #[cfg(test)]\n    #[test]\n"
+            "    fn a_chosen_language_speaks_on_every_thread_until_windows_own_is_chosen_again() {",
+            rust,
+        )
 
     # spec: summary R23
     def test_typescript_gives_a_text_in_each_language_on_request(self):
@@ -259,6 +263,8 @@ class Cli(StringsTree):
         self.catalog()
         self.use_every_key()
         self.write("docs/architecture/modules.md", "# Modules\n\nThe modules `apps/windows/crates/delia-strings` and `apps/mac/App`.\n")
+        # The rule the generated Rust test names.
+        self.write("docs/specs/setup.md", "# Guided setup\n\nThe language of `apps/windows/crates/delia-strings`.\n\n## Rules\n\n- **R24** Settings' Language.\n")
         self.write("docs/README.md", docs.index(self.root))
         code, out, err = self.run_cli("strings")
         self.assertEqual((code, out, err), (0, "", ""))
