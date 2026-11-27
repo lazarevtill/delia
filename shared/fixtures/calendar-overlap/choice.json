@@ -1,0 +1,621 @@
+{
+  "rules": [
+    "R2",
+    "R10"
+  ],
+  "leadMinutes": 10,
+  "overrunMinutes": 60,
+  "events": {
+    "double": [
+      {
+        "id": "design",
+        "title": "Design review",
+        "startMs": 0,
+        "endMs": 3600000,
+        "conference": true,
+        "links": [
+          "https://meet.google.com/abc-defg-hij"
+        ]
+      },
+      {
+        "id": "client",
+        "title": "Client call",
+        "startMs": 60000,
+        "endMs": 3600000,
+        "conference": true,
+        "links": [
+          "https://us02web.zoom.us/j/123"
+        ]
+      },
+      {
+        "id": "standup",
+        "title": "Team standup",
+        "startMs": 120000,
+        "endMs": 1800000,
+        "conference": true,
+        "links": [
+          "https://teams.microsoft.com/l/meetup-join/1"
+        ]
+      },
+      {
+        "id": "huddle",
+        "title": "Huddle",
+        "startMs": 240000,
+        "endMs": 1800000,
+        "conference": true,
+        "links": [
+          "https://app.slack.com/huddle/T1/C1"
+        ]
+      }
+    ],
+    "hosts": [
+      {
+        "id": "fake",
+        "title": "Fake",
+        "startMs": 0,
+        "endMs": 3600000,
+        "conference": false,
+        "links": [
+          "https://notzoom.us/j/1"
+        ]
+      },
+      {
+        "id": "sync",
+        "title": "Sync",
+        "startMs": 120000,
+        "endMs": 3600000,
+        "conference": false,
+        "links": []
+      }
+    ],
+    "location": [
+      {
+        "id": "fake",
+        "title": "Fake",
+        "startMs": 0,
+        "endMs": 3600000,
+        "conference": false,
+        "links": [
+          "https://notzoom.us/j/1"
+        ]
+      },
+      {
+        "id": "sync",
+        "title": "Sync",
+        "startMs": 120000,
+        "endMs": 3600000,
+        "conference": false,
+        "links": []
+      },
+      {
+        "id": "room",
+        "title": "Room call",
+        "startMs": 0,
+        "endMs": 3600000,
+        "conference": false,
+        "links": [
+          "Room 4, https://us02web.zoom.us/j/9"
+        ]
+      }
+    ],
+    "lead": [
+      {
+        "id": "now",
+        "title": "Now",
+        "startMs": 0,
+        "endMs": 3600000,
+        "conference": false,
+        "links": []
+      },
+      {
+        "id": "later",
+        "title": "Later",
+        "startMs": 1200000,
+        "endMs": 4800000,
+        "conference": true,
+        "links": [
+          "https://us02web.zoom.us/j/123"
+        ]
+      }
+    ],
+    "meet": [
+      {
+        "id": "plan",
+        "title": "Planning",
+        "startMs": 0,
+        "endMs": 3600000,
+        "conference": true,
+        "links": [
+          "https://meet.google.com/abc-defg-hij"
+        ]
+      },
+      {
+        "id": "hire",
+        "title": "Hiring sync",
+        "startMs": 120000,
+        "endMs": 3600000,
+        "conference": true,
+        "links": [
+          "https://meet.google.com/pqr-stuv-wxy"
+        ]
+      }
+    ],
+    "teams": [
+      {
+        "id": "budget",
+        "title": "Budget",
+        "startMs": 0,
+        "endMs": 3600000,
+        "conference": true,
+        "links": [
+          "https://teams.microsoft.com/l/meetup-join/1"
+        ]
+      },
+      {
+        "id": "road",
+        "title": "Roadmap review",
+        "startMs": 120000,
+        "endMs": 3600000,
+        "conference": true,
+        "links": [
+          "https://teams.microsoft.com/l/meetup-join/2"
+        ]
+      }
+    ],
+    "overrun": [
+      {
+        "id": "a",
+        "title": "Planning",
+        "startMs": 0,
+        "endMs": 3600000,
+        "conference": true,
+        "links": [
+          "https://meet.google.com/abc-defg-hij"
+        ]
+      },
+      {
+        "id": "b",
+        "title": "Retro",
+        "startMs": 3600000,
+        "endMs": 10800000,
+        "conference": true,
+        "links": [
+          "https://meet.google.com/pqr-stuv-wxy"
+        ]
+      }
+    ],
+    "teams-overrun": [
+      {
+        "id": "ta",
+        "title": "Budget",
+        "startMs": 0,
+        "endMs": 3600000,
+        "conference": true,
+        "links": [
+          "https://teams.microsoft.com/l/meetup-join/1"
+        ]
+      },
+      {
+        "id": "tb",
+        "title": "Roadmap review",
+        "startMs": 3600000,
+        "endMs": 7200000,
+        "conference": true,
+        "links": [
+          "https://teams.microsoft.com/l/meetup-join/2"
+        ]
+      }
+    ],
+    "browser": [
+      {
+        "id": "meetev",
+        "title": "Design review",
+        "startMs": 0,
+        "endMs": 3600000,
+        "conference": true,
+        "links": [
+          "https://meet.google.com/abc-defg-hij"
+        ]
+      },
+      {
+        "id": "teamsev",
+        "title": "Team standup",
+        "startMs": 120000,
+        "endMs": 3600000,
+        "conference": true,
+        "links": [
+          "https://teams.microsoft.com/l/meetup-join/1"
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "a double booking with no call known: the existing order, here the start closest to now",
+      "nowMs": 300000,
+      "events": "double",
+      "hosts": [],
+      "titles": [],
+      "named": null,
+      "taken": "huddle"
+    },
+    {
+      "name": "Zoom's call takes the event with a link on its host, or under it, over one closer to now",
+      "nowMs": 300000,
+      "events": "double",
+      "hosts": [
+        "zoom.us"
+      ],
+      "titles": [],
+      "named": null,
+      "taken": "client"
+    },
+    {
+      "name": "an app with Meet's host takes the Meet event",
+      "nowMs": 300000,
+      "events": "double",
+      "hosts": [
+        "meet.google.com"
+      ],
+      "titles": [],
+      "named": null,
+      "taken": "design"
+    },
+    {
+      "name": "Teams' call takes the Teams event",
+      "nowMs": 300000,
+      "events": "double",
+      "hosts": [
+        "teams.microsoft.com",
+        "teams.live.com"
+      ],
+      "titles": [],
+      "named": null,
+      "taken": "standup"
+    },
+    {
+      "name": "a browser's call, Meet and Teams in the browser double-booked: the host prefers neither, so the start closest to now",
+      "nowMs": 300000,
+      "events": "browser",
+      "hosts": [
+        "meet.google.com",
+        "teams.microsoft.com",
+        "teams.live.com",
+        "zoom.us",
+        "webex.com"
+      ],
+      "titles": [],
+      "named": null,
+      "taken": "teamsev"
+    },
+    {
+      "name": "the same, the browser's window on the Meet code: Meet",
+      "nowMs": 300000,
+      "events": "browser",
+      "hosts": [
+        "meet.google.com",
+        "teams.microsoft.com",
+        "teams.live.com",
+        "zoom.us",
+        "webex.com"
+      ],
+      "titles": [
+        "Meet - abc-defg-hij - Google Chrome"
+      ],
+      "named": null,
+      "taken": "meetev"
+    },
+    {
+      "name": "the same, the browser's window on the Teams meeting's title: Teams",
+      "nowMs": 300000,
+      "events": "browser",
+      "hosts": [
+        "meet.google.com",
+        "teams.microsoft.com",
+        "teams.live.com",
+        "zoom.us",
+        "webex.com"
+      ],
+      "titles": [
+        "Team standup | Microsoft Teams - Google Chrome"
+      ],
+      "named": null,
+      "taken": "teamsev"
+    },
+    {
+      "name": "Slack's call takes the Slack event",
+      "nowMs": 300000,
+      "events": "double",
+      "hosts": [
+        "slack.com"
+      ],
+      "titles": [],
+      "named": null,
+      "taken": "huddle"
+    },
+    {
+      "name": "an app with no event of its own: the existing order",
+      "nowMs": 300000,
+      "events": "double",
+      "hosts": [
+        "discord.com"
+      ],
+      "titles": [],
+      "named": null,
+      "taken": "huddle"
+    },
+    {
+      "name": "a host is matched whole: notzoom.us is not under zoom.us",
+      "nowMs": 300000,
+      "events": "hosts",
+      "hosts": [
+        "zoom.us"
+      ],
+      "titles": [],
+      "named": null,
+      "taken": "sync"
+    },
+    {
+      "name": "a link in a location among other words",
+      "nowMs": 300000,
+      "events": "location",
+      "hosts": [
+        "zoom.us"
+      ],
+      "titles": [],
+      "named": null,
+      "taken": "room"
+    },
+    {
+      "name": "the app's event further ahead than the lead is not taken",
+      "nowMs": 300000,
+      "events": "lead",
+      "hosts": [
+        "zoom.us"
+      ],
+      "titles": [],
+      "named": null,
+      "taken": "now"
+    },
+    {
+      "name": "a Record of an event takes that one, whatever the call",
+      "nowMs": 300000,
+      "events": "double",
+      "hosts": [
+        "zoom.us"
+      ],
+      "titles": [],
+      "named": "design",
+      "taken": "design"
+    },
+    {
+      "name": "a Record of an event no longer read takes none",
+      "nowMs": 300000,
+      "events": "double",
+      "hosts": [
+        "zoom.us"
+      ],
+      "titles": [],
+      "named": "gone",
+      "taken": null
+    },
+    {
+      "name": "all in Meet: the Meet code in the call's window picks its event",
+      "nowMs": 300000,
+      "events": "meet",
+      "hosts": [
+        "meet.google.com"
+      ],
+      "titles": [
+        "Meet - abc-defg-hij - Google Chrome"
+      ],
+      "named": null,
+      "taken": "plan"
+    },
+    {
+      "name": "the Meet code in any of the app's windows",
+      "nowMs": 300000,
+      "events": "meet",
+      "hosts": [
+        "meet.google.com"
+      ],
+      "titles": [
+        "Inbox - Google Chrome",
+        "Meet - abc-defg-hij - Google Chrome"
+      ],
+      "named": null,
+      "taken": "plan"
+    },
+    {
+      "name": "a Meet code in no event's link: the existing order",
+      "nowMs": 300000,
+      "events": "meet",
+      "hosts": [
+        "meet.google.com"
+      ],
+      "titles": [
+        "Meet - zzz-zzzz-zzz - Google Chrome"
+      ],
+      "named": null,
+      "taken": "hire"
+    },
+    {
+      "name": "a Meet code is a whole word: one inside a longer word is none",
+      "nowMs": 300000,
+      "events": "meet",
+      "hosts": [
+        "meet.google.com"
+      ],
+      "titles": [
+        "xabc-defg-hij",
+        "abc-defg-hijk"
+      ],
+      "named": null,
+      "taken": "hire"
+    },
+    {
+      "name": "all in Teams: the event whose title the call's window shows",
+      "nowMs": 300000,
+      "events": "teams",
+      "hosts": [
+        "teams.microsoft.com",
+        "teams.live.com"
+      ],
+      "titles": [
+        "Budget | Microsoft Teams"
+      ],
+      "named": null,
+      "taken": "budget"
+    },
+    {
+      "name": "the title in any case",
+      "nowMs": 300000,
+      "events": "teams",
+      "hosts": [
+        "teams.microsoft.com"
+      ],
+      "titles": [
+        "budget | Microsoft Teams"
+      ],
+      "named": null,
+      "taken": "budget"
+    },
+    {
+      "name": "the title in whole words: a longer word is not it",
+      "nowMs": 300000,
+      "events": "teams",
+      "hosts": [
+        "teams.microsoft.com"
+      ],
+      "titles": [
+        "Budgeting | Microsoft Teams"
+      ],
+      "named": null,
+      "taken": "road"
+    },
+    {
+      "name": "a Meet code before a title",
+      "nowMs": 300000,
+      "events": "meet",
+      "hosts": [
+        "meet.google.com"
+      ],
+      "titles": [
+        "Hiring sync - Google Chrome",
+        "Meet - abc-defg-hij"
+      ],
+      "named": null,
+      "taken": "plan"
+    },
+    {
+      "name": "A's end has passed and B is under way: a recording that starts now takes B",
+      "nowMs": 3900000,
+      "events": "overrun",
+      "hosts": [],
+      "titles": [],
+      "named": null,
+      "taken": "b"
+    },
+    {
+      "name": "A's end has passed, B under way, A's app on the microphone but no window naming A: B",
+      "nowMs": 3900000,
+      "events": "overrun",
+      "hosts": [
+        "meet.google.com"
+      ],
+      "titles": [],
+      "named": null,
+      "taken": "b"
+    },
+    {
+      "name": "A overrunning, its window still on A's code: a recording that starts now takes A, the user being in that call",
+      "nowMs": 3900000,
+      "events": "overrun",
+      "hosts": [
+        "meet.google.com"
+      ],
+      "titles": [
+        "Meet - abc-defg-hij - Google Chrome"
+      ],
+      "named": null,
+      "taken": "a"
+    },
+    {
+      "name": "A overrunning in Teams, its window still on A's title: A",
+      "nowMs": 3900000,
+      "events": "teams-overrun",
+      "hosts": [
+        "teams.microsoft.com",
+        "teams.live.com"
+      ],
+      "titles": [
+        "Budget | Microsoft Teams"
+      ],
+      "named": null,
+      "taken": "ta"
+    },
+    {
+      "name": "A's window still on its code overrunMinutes after A's end: A no longer counts, so B",
+      "nowMs": 7200000,
+      "events": "overrun",
+      "hosts": [
+        "meet.google.com"
+      ],
+      "titles": [
+        "Meet - abc-defg-hij - Google Chrome"
+      ],
+      "named": null,
+      "taken": "b"
+    },
+    {
+      "name": "A's window still on its code just before overrunMinutes after A's end: A",
+      "nowMs": 7199999,
+      "events": "overrun",
+      "hosts": [
+        "meet.google.com"
+      ],
+      "titles": [
+        "Meet - abc-defg-hij - Google Chrome"
+      ],
+      "named": null,
+      "taken": "a"
+    },
+    {
+      "name": "a recording that started during A took A: the event is taken once, at the start, so it keeps A while A overruns",
+      "nowMs": 1800000,
+      "events": "overrun",
+      "hosts": [
+        "meet.google.com"
+      ],
+      "titles": [
+        "Meet - abc-defg-hij - Google Chrome"
+      ],
+      "named": null,
+      "taken": "a"
+    },
+    {
+      "name": "A under way and B within the lead: the closest start is B",
+      "nowMs": 3300000,
+      "events": "overrun",
+      "hosts": [
+        "meet.google.com"
+      ],
+      "titles": [],
+      "named": null,
+      "taken": "b"
+    },
+    {
+      "name": "A under way and B within the lead, the call's window on A's code: A",
+      "nowMs": 3300000,
+      "events": "overrun",
+      "hosts": [
+        "meet.google.com"
+      ],
+      "titles": [
+        "Meet - abc-defg-hij - Google Chrome"
+      ],
+      "named": null,
+      "taken": "a"
+    }
+  ]
+}

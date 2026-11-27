@@ -1900,9 +1900,9 @@ trait Surface {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Offer {
     Meeting(String),
-    /// The event's id and the line the pill shows.
+    /// The ids of the events starting soon, by start, and the line that names them.
     Event {
-        id: String,
+        ids: Vec<String>,
         line: String,
     },
     /// The note and the line that says why its recording stopped.
@@ -2194,6 +2194,8 @@ fn queue(pending: &mut Pending, offer: Option<Offer>) -> Option<Offer> {
 }
 
 /// The prompt's card: "Meeting detected · Zoom", or a calendar event's line, and Record; a stop's line and Open note.
+/// A heads-up naming several events, which the card's one button cannot tell apart, opens Delia on Home, where each
+/// has its Record (calendar R11, R12).
 fn prompt_card(offer: &Offer) -> Card {
     Card {
         line: Some(offer.line()),
@@ -2201,6 +2203,7 @@ fn prompt_card(offer: &Offer) -> Card {
         warnings: Vec::new(),
         button: match offer {
             Offer::Stopped { .. } => Command::LastNote,
+            Offer::Event { ids, .. } if ids.len() > 1 => Command::Open,
             Offer::Meeting(_) | Offer::Event { .. } => Command::RecordMeeting,
         },
     }
@@ -3520,9 +3523,15 @@ unsafe extern "system" fn window_proc(
                 .and_then(|cell| cell.try_borrow().ok())
                 .map(|state| state.app.clone());
             if let (Some(app), Some(&command)) = (app, Command::ALL.get(wparam.0)) {
-                // The prompt's own buttons: Record records its meeting or event, Not now takes it away (detection R4,
-                // R5, calendar R12).
-                if matches!(command, Command::RecordMeeting | Command::NotNow) {
+                // The prompt's own buttons: Record records its meeting or event, a heads-up's Open Delia shows its
+                // events on Home, Not now takes it away (detection R4, R5, calendar R12).
+                let heads_up = command == Command::Open
+                    && state_of(hwnd)
+                        .and_then(|cell| cell.try_borrow().ok())
+                        .is_some_and(|state| {
+                            matches!(state.prompt, Some((Offer::Event { .. }, _)))
+                        });
+                if heads_up || matches!(command, Command::RecordMeeting | Command::NotNow) {
                     let offer = state_of(hwnd)
                         .and_then(|cell| cell.try_borrow_mut().ok())
                         .and_then(|mut state| state.prompt.take());
@@ -3534,9 +3543,12 @@ unsafe extern "system" fn window_proc(
                         (Command::RecordMeeting, Some((Offer::Meeting(meeting), _))) => {
                             crate::detection::record_prompted(&app, meeting);
                         }
-                        (Command::RecordMeeting, Some((Offer::Event { id, .. }, _))) => {
-                            crate::calendar::record_event(&app, id);
+                        (Command::RecordMeeting, Some((Offer::Event { ids, .. }, _))) => {
+                            if let Some(id) = ids.into_iter().next() {
+                                crate::calendar::record_event(&app, id);
+                            }
                         }
+                        (Command::Open, Some((Offer::Event { .. }, _))) => crate::show_home(&app),
                         _ => {}
                     }
                     redraw(hwnd);
@@ -4879,7 +4891,7 @@ mod tests {
         fn prompt(&mut self, offer: Option<&Offer>) {
             let name = match offer {
                 Some(Offer::Meeting(app)) => app.clone(),
-                Some(Offer::Event { id, .. }) => id.clone(),
+                Some(Offer::Event { ids, .. }) => ids.join(","),
                 Some(Offer::Stopped { note, .. }) => note.clone(),
                 None => "none".into(),
             };
@@ -5392,7 +5404,7 @@ mod tests {
     fn a_meeting_apps_end_takes_its_own_prompt_away_and_leaves_a_heads_up() {
         let meeting = Offer::Meeting("Zoom".into());
         let event = Offer::Event {
-            id: "e1".into(),
+            ids: vec!["e1".into()],
             line: "Starting soon · Sync".into(),
         };
         assert!(keeps(Some(&event), None));
@@ -5418,7 +5430,7 @@ mod tests {
     fn a_stop_shows_on_the_pill_but_never_over_a_heads_up_which_a_notification_tells_instead() {
         let meeting = Offer::Meeting("Zoom".into());
         let event = Offer::Event {
-            id: "e1".into(),
+            ids: vec!["e1".into()],
             line: "Starting soon · Sync".into(),
         };
         let stop = Offer::Stopped {
@@ -5463,6 +5475,22 @@ mod tests {
             "its card opens the note"
         );
         assert_eq!(prompt_card(&event).button, Command::RecordMeeting);
+    }
+
+    // spec: calendar R12
+    #[test]
+    fn a_heads_up_of_meetings_starting_together_opens_delia_on_their_list() {
+        let together = Offer::Event {
+            ids: vec!["e1".into(), "e2".into()],
+            line: "Starting soon · Sync, Review".into(),
+        };
+        let card = prompt_card(&together);
+        assert_eq!(card.line.as_deref(), Some("Starting soon · Sync, Review"));
+        assert_eq!(
+            card.button,
+            Command::Open,
+            "Home has Record for each of them"
+        );
     }
 
     // spec: note R25

@@ -1,0 +1,122 @@
+{
+  "rules": [
+    "R12"
+  ],
+  "headsUpMinutes": 2,
+  "events": [
+    {
+      "id": "a",
+      "title": "Design review",
+      "startMs": 1000000,
+      "endMs": 2800000,
+      "conference": false,
+      "links": []
+    },
+    {
+      "id": "b",
+      "title": "Client call",
+      "startMs": 1000000,
+      "endMs": 2800000,
+      "conference": false,
+      "links": []
+    },
+    {
+      "id": "c",
+      "title": "Standup",
+      "startMs": 1060000,
+      "endMs": 1900000,
+      "conference": false,
+      "links": []
+    },
+    {
+      "id": "d",
+      "title": "Later",
+      "startMs": 2000000,
+      "endMs": 3800000,
+      "conference": false,
+      "links": []
+    }
+  ],
+  "cases": [
+    {
+      "name": "two meetings starting together: one heads-up names both, and both are spent",
+      "nowMs": 880000,
+      "warned": [],
+      "named": [
+        "a",
+        "b"
+      ],
+      "warnedAfter": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "name": "a third starting within the same window: its heads-up names the two still to start as well",
+      "nowMs": 940000,
+      "warned": [
+        "a",
+        "b"
+      ],
+      "named": [
+        "a",
+        "b",
+        "c"
+      ],
+      "warnedAfter": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    {
+      "name": "nothing new due: no heads-up",
+      "nowMs": 950000,
+      "warned": [
+        "a",
+        "b",
+        "c"
+      ],
+      "named": [],
+      "warnedAfter": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    {
+      "name": "meetings under way are not named",
+      "nowMs": 1000000,
+      "warned": [
+        "a",
+        "b"
+      ],
+      "named": [
+        "c"
+      ],
+      "warnedAfter": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    {
+      "name": "one alone, as before",
+      "nowMs": 1880000,
+      "warned": [
+        "a",
+        "b",
+        "c"
+      ],
+      "named": [
+        "d"
+      ],
+      "warnedAfter": [
+        "a",
+        "b",
+        "c",
+        "d"
+      ]
+    }
+  ]
+}

@@ -545,6 +545,15 @@ fn show_main(app: &AppHandle) {
     show_window(app, None);
 }
 
+/// Calendar R12: the window on Home, where a heads-up's meetings each have their Record. An open window goes there as a
+/// click in the sidebar does; a closed one is made again on it.
+pub(crate) fn show_home(app: &AppHandle) {
+    if app.get_webview_window("main").is_some() {
+        let _ = app.emit("open-home", ());
+    }
+    show_window(app, Some("index.html#home".into()));
+}
+
 /// Open last note (recording R37): the window on that note in Notes. An open window goes there as a click in its list
 /// does, so the My notes it leaves are saved (note R12); a closed one is made again on it.
 pub(crate) fn show_note(app: &AppHandle, id: &str) {
