@@ -525,14 +525,14 @@ pub fn summary_local_download(app: AppHandle, anyway: bool) -> Result<(), String
     Ok(())
 }
 
-/// R30: On this PC chosen in the list, or Download and use: refused with the reason on a PC that cannot run it; while its
-/// file is not in place, the removal is forgotten and the download starts as Download's does.
+/// R30: On this PC chosen in the list, or Download and use: refused with the reason on a PC that cannot run it while its
+/// file is not in place; else the removal is forgotten and a start goes as Download's does, which, once the file is in
+/// place, also when it landed just now, applies a Download and use waiting for it.
 pub(crate) fn fetch(app: &AppHandle) -> Result<(), String> {
     let data = data(app).ok_or_else(|| s::error_unexpected("no notes"))?;
-    if set_installed(&data.join("models"), set()) {
-        return Ok(());
-    }
-    if let Some(why) = unfit_now(&data) {
+    if !set_installed(&data.join("models"), set())
+        && let Some(why) = unfit_now(&data)
+    {
         return Err(unfit_words(&why));
     }
     forget_removal(&data).map_err(|e| s::error_unexpected(&e.to_string()))?;

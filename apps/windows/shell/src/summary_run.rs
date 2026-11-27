@@ -400,8 +400,7 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), St
         return Err(s::summary_error_no_engine());
     }
     // R30: an automatic run on this PC never starts without its file, so it neither fails nor pauses: it waits for it.
-    if auto && engine.on_this_pc() && !host.local_file() {
-        crate::summary_auto::hold(&id);
+    if auto && engine.on_this_pc() && crate::summary_auto::hold(host, &id) {
         return Err(s::summary_error_local_downloading());
     }
     let instructions = kind.instructions(|own| templates::instructions(&state.data_dir, own))?;

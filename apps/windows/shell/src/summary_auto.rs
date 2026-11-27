@@ -110,12 +110,17 @@ pub(crate) fn again(id: &str) -> bool {
 /// order, once; they run when it is, while that engine is the engine then. Memory only, as the queue is.
 static HELD: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// R30: the note waits for the file of the engine on this PC, once.
-pub(crate) fn hold(id: &str) {
+/// R30: the note waits for the file of the engine on this PC, once, unless the file is in place now; whether it waits.
+/// The file is looked at under the lock `release` takes once it is in place, so no note is held after its release.
+pub(crate) fn hold<H: Host>(host: &H, id: &str) -> bool {
     let mut held = HELD.lock().unwrap();
+    if host.local_file() {
+        return false;
+    }
     if !held.iter().any(|h| h == id) {
         held.push(id.to_string());
     }
+    true
 }
 
 /// R30: the file is in place: the notes held for it wait for their run, in their order, while the engine on this PC is
@@ -305,8 +310,7 @@ fn queue<H: Host>(host: &H, id: &str) {
         return;
     }
     // R30: one the engine on this PC is to write waits for its file.
-    if waits_for_file(host) {
-        hold(id);
+    if waits_for_file(host) && hold(host, id) {
         return;
     }
     if QUEUE.lock().unwrap().ready(id) {
@@ -512,13 +516,22 @@ pub(crate) mod testing {
         recording_from: AtomicUsize,
         reads: AtomicUsize,
         auto_changes: AtomicUsize,
-        /// R30: the file of the engine on this PC is in place.
+        /// R30: the file of the engine on this PC is in place, or lands from this look at it on, counted since
+        /// `local_file_from_read`.
         local_file: AtomicBool,
+        local_file_from: AtomicUsize,
+        local_reads: AtomicUsize,
     }
 
     impl TestHost {
         pub(crate) fn set_local_file(&self, there: bool) {
             self.0.local_file.store(there, Ordering::SeqCst);
+        }
+
+        /// R30: the file lands at the `read`-th look at it from now, as when its download ends meanwhile.
+        pub(crate) fn local_file_from_read(&self, read: usize) {
+            self.0.local_reads.store(0, Ordering::SeqCst);
+            self.0.local_file_from.store(read, Ordering::SeqCst);
         }
 
         pub(crate) fn set_recording(&self, recording: bool) {
@@ -554,7 +567,9 @@ pub(crate) mod testing {
             self.0.auto_changes.fetch_add(1, Ordering::SeqCst);
         }
         fn local_file(&self) -> bool {
+            let read = self.0.local_reads.fetch_add(1, Ordering::SeqCst) + 1;
             self.0.local_file.load(Ordering::SeqCst)
+                || read >= self.0.local_file_from.load(Ordering::SeqCst)
         }
     }
 
@@ -738,6 +753,8 @@ pub(crate) mod testing {
             reads: AtomicUsize::new(0),
             auto_changes: AtomicUsize::new(0),
             local_file: AtomicBool::new(true),
+            local_file_from: AtomicUsize::new(usize::MAX),
+            local_reads: AtomicUsize::new(0),
         };
         (TestHost(Arc::new(inner)), ids, root)
     }
@@ -1482,6 +1499,16 @@ mod tests {
         release(&host);
         assert_eq!(waiting(), Vec::<String>::new());
         assert_eq!(held(), Vec::<String>::new());
+        // The file lands between the look that sends a note to wait and its holding, as its download ends: the
+        // note is not held, where no release would ever come for it, and waits for its run at once.
+        state.settings.lock().unwrap().summary_engine = Some("delia".into());
+        host.set_local_file(false);
+        host.local_file_from_read(2);
+        ready(&host, &ids[1]);
+        assert_eq!(held(), Vec::<String>::new());
+        assert_eq!(waiting(), [ids[1].clone()]);
+        *super::QUEUE.lock().unwrap() = Queue::default();
+        host.local_file_from_read(usize::MAX);
         // No engine and no default: nothing waits for the file, as nothing would write the note.
         state.settings.lock().unwrap().summary_engine = None;
         state.settings.lock().unwrap().summary_default_pending = false;
