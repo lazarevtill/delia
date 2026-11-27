@@ -190,8 +190,9 @@ pub struct Setup {
 }
 
 impl Setup {
-    /// The runner over the saved state (R7), with each done model step whose files are gone run again (R15);
-    /// it fails only on an invalid step list (R10).
+    /// The runner over the saved state (R7), with each done model step whose files are gone run again (R15) and the
+    /// sets the engine's set replaces deleted once it is installed (speech R12); it fails only on an invalid step list
+    /// (R10).
     pub fn new(dir: DataDir) -> Result<Setup, String> {
         let (saved, writable) = match load_setup_state(&dir) {
             Ok(saved) => (saved, true),
@@ -208,6 +209,7 @@ impl Setup {
         for id in steps_to_rerun(&saved, |set| set_installed(&models, set)) {
             runner.handle(SetupEvent::Rerun(id));
         }
+        remove_replaced(&models);
         Ok(Setup {
             runner: Mutex::new(runner),
             sent: AtomicU64::new(0),
@@ -425,7 +427,12 @@ fn run_caught(id: String, body: impl FnOnce(&str) -> Result<(), String>) -> Setu
 /// done, from 0 to 1.
 fn run_step(id: &str, data_dir: &Path, progress: &mut dyn FnMut(f64)) -> Result<(), String> {
     if let Some(set) = model_set(id) {
-        return install_model(&models_dir(data_dir), set, progress);
+        let models = models_dir(data_dir);
+        install_model(&models, set, progress)?;
+        if set == delia_speech::model_set() {
+            remove_replaced(&models);
+        }
+        return Ok(());
     }
     match id {
         "os-version" => check_os(&windows_version()?, &CONFIG.min_versions.windows),
@@ -483,6 +490,17 @@ fn open_cause(error: &OpenError) -> String {
         OpenError::NoAnswer(ms) => s::audio_cause_no_answer(&ms.to_string()),
         OpenError::Format(format) => s::audio_cause_format(format),
         OpenError::Device(text) => text.clone(),
+    }
+}
+
+/// Speech R12: the sets the engine's set replaces go once it is installed, which its step verified; a deletion that
+/// fails is logged and tried again at the next launch.
+fn remove_replaced(models: &Path) {
+    if let Err(e) = delia_speech::remove_replaced_sets(models) {
+        log(
+            "could not delete the speech model set the engine's replaces",
+            &[("error", &e)],
+        );
     }
 }
 
@@ -931,7 +949,7 @@ mod tests {
                 ("model-parakeet".to_string(), model),
             ])
         };
-        let parakeet = |set: &str| set == "parakeet-tdt-0.6b-v3-int8";
+        let parakeet = |set: &str| set == delia_speech::model_set();
         assert_eq!(
             steps_to_rerun(&saved(StepState::Done), |set| !parakeet(set)),
             ["model-parakeet"]
@@ -939,5 +957,20 @@ mod tests {
         assert!(steps_to_rerun(&saved(StepState::Done), parakeet).is_empty());
         assert!(steps_to_rerun(&saved(StepState::Skipped), |_| false).is_empty());
         assert!(steps_to_rerun(&BTreeMap::new(), |_| false).is_empty());
+    }
+
+    // spec: setup R15, speech R12
+    #[test]
+    fn an_update_that_changes_the_engines_set_downloads_it_at_launch() {
+        // The state an earlier version saved, with its set, the one the engine's set replaces, still installed.
+        let saved: BTreeMap<String, StepState> = STEPS
+            .iter()
+            .map(|&(id, ..)| (id.to_string(), StepState::Done))
+            .collect();
+        let earlier = |set: &str| {
+            set == delia_speech::diarizer_set()
+                || delia_speech::replaced_sets().iter().any(|r| r == set)
+        };
+        assert_eq!(steps_to_rerun(&saved, earlier), ["model-parakeet"]);
     }
 }

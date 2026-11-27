@@ -36,12 +36,14 @@ pub struct SpeechEngines {
 }
 
 impl Engines for SpeechEngines {
+    /// Speech R12: the engine's set, or until it is installed one it replaces.
     fn installed(&self) -> bool {
-        delia_net::set_installed(&self.models_dir, delia_speech::model_set())
+        delia_speech::engine_set(&self.models_dir).is_some()
     }
 
     fn decoder(&self) -> Result<Arc<dyn Decoder>, String> {
-        let recognizer = Recognizer::load(&self.models_dir)
+        let set = delia_speech::engine_set(&self.models_dir).unwrap_or(delia_speech::model_set());
+        let recognizer = Recognizer::load_set(&self.models_dir, set)
             .and_then(|r| {
                 delia_speech::warm_up(|chunk, offset| r.decode(chunk, offset)).map(|()| r)
             })
