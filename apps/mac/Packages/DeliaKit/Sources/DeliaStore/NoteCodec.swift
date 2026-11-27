@@ -65,16 +65,18 @@ public enum NoteCodec {
         }
     }
     /// The newest envelope version this reader takes; a higher one is a newer Delia's.
-    public static let newest = 3
+    public static let newest = 4
     /// The version a note is written in: the oldest that holds it, so a note with no change of the user's to its
-    /// transcript stays readable by a Delia that reads only version 2.
-    public static func version(_ n: StoredNote) -> Int { n.body.edited == nil ? 2 : 3 }
+    /// transcript stays readable by a Delia that reads only version 2, and one without the mark of a title Delia gave by a
+    /// Delia that reads only version 3 (summary R27).
+    public static func version(_ n: StoredNote) -> Int { n.header.titleOwn == true ? 4 : n.body.edited == nil ? 2 : 3 }
     public static func validate(_ n: StoredNote) throws {
         let h = n.header
         if h.schemaVersion > newest { throw NoteFileError.newer }
         let runFieldsAbsent = h.languageRevision == nil && h.runGeneration == nil && h.runSequence == nil
             && h.liveSequence == nil && h.detectedLanguage == nil
-        guard (1...newest).contains(h.schemaVersion), h.schemaVersion >= 2 || runFieldsAbsent, h.schemaVersion == 3 || n.body.edited == nil,
+        guard (1...newest).contains(h.schemaVersion), h.schemaVersion >= 2 || runFieldsAbsent, h.schemaVersion >= 3 || n.body.edited == nil,
+              h.titleOwn == nil || (h.titleOwn == true && h.schemaVersion >= 4),
               [h.languageRevision, h.runSequence, h.liveSequence].allSatisfy({ $0.map { $0 >= 0 } ?? true }),
               h.runGeneration.map(validGeneration) ?? true, validID(h.id), h.startMs >= 0,
               h.endMs.map({ $0 >= h.startMs }) ?? true,

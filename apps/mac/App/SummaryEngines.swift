@@ -20,8 +20,9 @@ struct EngineView: Equatable {
     let needsKey, keySaved, onDevice: Bool
     /// An AI server the user runs: not Apple's model, and not a service a person signs up to, which needs a key.
     var ownServer: Bool { !onDevice && !needsKey }
-    /// One the user runs on this Mac, at `localhost` or a loopback address, which the pages name as such, never by its host.
-    var onThisMac: Bool { ownServer && host.map(isLoopbackHost) == true }
+    /// A server on this Mac, reached directly at `localhost` or a loopback address (`writesOnThisMac`), which the pages name as
+    /// such, never by its host; whether it needs a key plays no part (summary R25).
+    var onThisMac: Bool { !onDevice && host.map { writesOnThisMac(host: $0) } == true }
 }
 
 /// The engine a run takes at the click (ruling 11): Apple's model, or a server with its base taken again by R7.
@@ -42,11 +43,19 @@ enum EngineSnapshot: Sendable {
         case .server(_, _, _, _, _, _, let chars): chars
         }
     }
+    /// R25 on the Mac: whether it writes on this Mac itself, Apple's model or a server reached directly at `localhost` or a
+    /// loopback address (`writesOnThisMac`).
+    var onThisMac: Bool {
+        switch self {
+        case .apple: true
+        case .server(_, _, _, _, let host, _, _): writesOnThisMac(host: host)
+        }
+    }
     /// Who a run with it asks, as its problem names them.
     var writer: RunWriter {
         switch self {
         case .apple: RunWriter(engine: SummaryEngines.apple, onThisMac: false)
-        case .server(let id, _, _, _, let host, let needsKey, _): RunWriter(engine: id, onThisMac: !needsKey && isLoopbackHost(host))
+        case .server(let id, _, _, _, let host, _, _): RunWriter(engine: id, onThisMac: writesOnThisMac(host: host))
         }
     }
 }
@@ -71,6 +80,14 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     private(set) var busy = false
     /// Counts each switch of engine asked for, taken or not, so the page empties a key typed and not saved (R16).
     private(set) var switches = 0
+    /// R26: the pause's generation: every change of Settings that took effect and every Test that got an answer.
+    private(set) var moves = 0
+    /// R24: the runs' generation: a choice, an address or AI saved, a key saved or removed, the switch.
+    private(set) var stops = 0
+    /// R25: the consent's generation: a choice, an address or AI saved, the switch; never a key, a Test's answer or a template.
+    private(set) var consents = 0
+    /// Told once for each change that moved `moves`, with whether it moved `stops` too, after the counts moved.
+    @ObservationIgnored var moved: ((_ stops: Bool) -> Void)?
     @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
     /// The host each engine's key was saved for, as last read; the key itself is never kept here.
     private var keyHosts: [String: String] = [:]
@@ -121,14 +138,73 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     /// Reads which host the chosen engine's key is for, off the main actor.
     func load() async { await readKeyHost(chosenID) }
 
+    /// R25 on the Mac: whether the saved engine `view` names writes a ready note's summary by itself, by its entry and its
+    /// saved address, never one typed: Apple's model unless turned off; a server with no usable saved address never.
+    func auto(_ view: EngineView) -> Bool {
+        let saved = self.view(view.id), choice = settings.value.autoChoice(saved.id)
+        if saved.onDevice { return autoOn(onThisMac: true, host: nil, chosen: choice) }
+        guard let host = saved.host else { return false }
+        return autoOn(onThisMac: writesOnThisMac(host: host), host: host, chosen: choice)
+    }
+    /// R25: engine `id`'s switch, its entry alone, for its saved address's host, saved before it is taken; false when it is
+    /// not saved, and for a server with no usable saved address, whose switch is off.
+    func setAuto(_ id: String, on: Bool) async -> Bool {
+        let saved = view(id)
+        guard saved.onDevice || saved.host != nil else { return false }
+        await turn(); defer { done() }
+        clear()
+        return await saveEntry(id, AutoChoice(host: saved.host, on: on))
+    }
+    /// R26: a change of Settings outside the engines that took effect, a template or the default: the pause ends.
+    func pauseMoved() { changes(stops: false, consent: false) }
+    /// Saves engine `id`'s entry; a change counts as the switch.
+    private func saveEntry(_ id: String, _ choice: AutoChoice) async -> Bool {
+        var changed = false
+        do { try await settings.update { let before = $0; $0.setAuto(id, choice); changed = $0 != before } }
+        catch { appLog.error("settings-save-failed"); message = S.captureChoiceNotSaved(); return false }
+        if changed { changes(stops: true, consent: true) }
+        return true
+    }
+    /// R25: the entry choosing engine `id` writes, its consent for the host of its saved address: none while its entry is off,
+    /// or one this version cannot read, which counts as off, and none for a server with no usable saved address.
+    private func consentEntry(_ id: String) -> AutoChoice? {
+        if settings.value.autoChoice(id)?.on == false { return nil }
+        let saved = view(id)
+        guard saved.onDevice || saved.host != nil else { return nil }
+        return AutoChoice(host: saved.host, on: true)
+    }
+    /// R25 on the Mac: who an engine elsewhere is sent calls to by itself, as Settings names it: its name while its saved
+    /// address is at the config's own host for it, else that host.
+    func autoTarget(_ id: String) -> String {
+        let own = preset(id).flatMap { engineHost($0.baseUrl) }
+        guard let host = view(id).host else { return engineName(id) }
+        return own?.unicodeScalars.elementsEqual(host.unicodeScalars) == true ? engineName(id) : host
+    }
+    /// A change that took effect, counted and told at once, before the action awaits anything more, so a run it stops goes no
+    /// further while a Keychain step, a save or Test's request is still out.
+    private func changes(stops: Bool, consent: Bool) {
+        moves += 1; if stops { self.stops += 1 }; if consent { consents += 1 }
+        moved?(stops)
+    }
+
     /// R12: the engine, saved before it is taken; one that cannot be saved changes nothing and says so. True once taken.
     @discardableResult func choose(_ id: String) async -> Bool {
         guard id == Self.apple || preset(id) != nil else { return false }
         switches += 1
         await turn(); defer { done() }
         clear()
-        do { try await settings.update { $0.summaryEngine = id == Self.apple ? nil : id } }
+        var changed = false
+        let consent = consentEntry(id)
+        do {
+            try await settings.update {
+                let before = $0
+                $0.summaryEngine = id == Self.apple ? nil : id
+                if let consent { $0.setAuto(id, consent) } // R25: choosing an engine is consent, in the same save
+                changed = $0 != before
+            }
+        }
         catch { appLog.error("settings-save-failed"); message = S.captureChoiceNotSaved(); return false }
+        if changed { changes(stops: true, consent: true) }
         await readKeyHost(id)
         return true
     }
@@ -146,10 +222,12 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         guard let host = view(id).host else { failed(.url(.invalid), id); return false }
         do { try await keychain(id) { try saveSummaryKey($0, typed, host: host) } }
         catch {
-            if case WebhookKeys.Failure.lost = error { keyHosts[id] = nil } // the delete went through
+            // The delete went through: the old key is gone, as Remove key would have it.
+            if case WebhookKeys.Failure.lost = error { keyHosts[id] = nil; changes(stops: true, consent: false) }
             failed(.keychain, id); return false
         }
         keyHosts[id] = whiteSpaceTrimmed(typed).isEmpty ? nil : host
+        changes(stops: true, consent: false)
         return true
     }
     /// R9: engine `id`'s key goes; one that is not there is no error.
@@ -158,6 +236,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         clear()
         do { try await keychain(id) { try $0.delete() } } catch { failed(.keychain, id); return }
         keyHosts[id] = nil
+        changes(stops: true, consent: false)
     }
     /// R13: `check.system` and `check.user` to engine `id`, its address and AI shown saved first, a settings change Quit waits
     /// for; its one word, or why not. Quit does not wait for the request.
@@ -181,7 +260,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         let key: String?
         switch await self.key(for: snapshot) { case .success(let found): key = found; case .failure(let problem): failed(problem, id); return }
         switch await ask(EngineRequest(system: config.check.system, user: config.check.user), snapshot, key: key, config: config, limits: limits, send: send) {
-        case .success(let word): answer = word; noted(nil, by: id)
+        case .success(let word): answer = word; noted(nil, by: id); changes(stops: false, consent: false)
         case .failure(let problem): failed(problem, id)
         }
     }
@@ -227,9 +306,21 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         if edited.dropKey {
             do { try await keychain(id) { try $0.delete() } } catch { failed(.keychain, id); return false }
             keyHosts[id] = nil
+            changes(stops: true, consent: false) // the key went, whatever the save does
         }
-        do { try await settings.update { $0.summaryEngines[id] = EngineSetting(baseUrl: edited.base, model: whiteSpaceTrimmed(model)) } }
+        var changed = false
+        let host = engineHost(edited.base), off = settings.value.autoChoice(id).map { !$0.on } ?? false
+        do {
+            try await settings.update {
+                let before = $0
+                $0.summaryEngines[id] = EngineSetting(baseUrl: edited.base, model: whiteSpaceTrimmed(model))
+                // R25: saving an address or AI that changed is consent for its host, unless the user turned it off.
+                if $0.summaryEngines[id] != before.summaryEngines[id], !off, host != nil { $0.setAuto(id, AutoChoice(host: host, on: true)) }
+                changed = $0 != before
+            }
+        }
         catch { appLog.error("settings-save-failed"); message = S.captureChoiceNotSaved(); return false }
+        if changed { changes(stops: true, consent: true) }
         return true
     }
     private func readKeyHost(_ id: String) async {
@@ -258,7 +349,9 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         if !busy { busy = true; return }
         await withCheckedContinuation { waiting.append($0) }
     }
-    private func done() { if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() } }
+    private func done() {
+        if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() }
+    }
     /// Engine `id`'s Keychain service, opened once.
     func keys(_ id: String) -> WebhookKeys {
         if let keys = keychains[id] { return keys }

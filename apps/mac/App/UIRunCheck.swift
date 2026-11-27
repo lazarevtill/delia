@@ -25,7 +25,7 @@ struct UICheckConfig: Decodable {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
                     settings: @escaping @MainActor (OpenSettingsAction) -> Void) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor progress settings summaries ai-apps rename trash highlight people summary ask ask-call search calendar heads-up brief\n" }) {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI " + UIRunCheckRules.steps.joined(separator: " ") + "\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
             catch {
@@ -111,6 +111,7 @@ struct UICheckConfig: Decodable {
         try await headsUp()
         try await brief()
         try menu()
+        try await auto() // last, so no step before it sees an automatic run
         if !unplain.isEmpty {
             UIRunCheckRules.writeDiagnostic(Data((unplain.sorted().joined(separator: "\n") + "\n").utf8), to: report.appending(path: "plain.txt"))
         }
@@ -444,7 +445,7 @@ struct UICheckConfig: Decodable {
         runtime.settingsWork.run { await engines.choose("anthropic") }
         let claude = engineName("anthropic")
         try await until("summaries-anthropic") {
-            shows([claude, S.summarySettingsDetailNamedMac(claude), S.summaryAdvancedMac(), S.summaryKey(), S.summaryKeyHintMac(claude), S.summaryKeyGetMac(), S.summarySave()])
+            shows([claude, S.summaryAutoSendsMac(claude), S.summaryAdvancedMac(), S.summaryKey(), S.summaryKeyHintMac(claude), S.summaryKeyGetMac(), S.summarySave()])
                 && !shows([S.summaryKeySavedMac()])
         }
         try require(!all().contains { $0.label == S.summaryBaseUrlMac() }, "summaries-advanced-closed")
@@ -1170,6 +1171,75 @@ struct UICheckConfig: Decodable {
         try windowImage(w).write(to: report.appending(path: "home-brief.png"))
         try require(pressAccessibilityElement(w, label: S.briefClose()), "brief-close")
         try await until("brief-closed") { ask.answers[scope] == nil && ask.plans[scope] == nil && !shows(S.briefSend()) }
+    }
+
+    // MARK: The automatic summary and title
+
+    /// R24 to R27, last, so no step before it sees an automatic run: the queue begun, and a synthetic run's completion done as
+    /// a run does it, the transcription's own hook right before the ready save, then the note's publication. A note published
+    /// ready with no hook call is never summarised; one with it is summarised and named "Friday release" with no click; with
+    /// the switch turned off through its own control in Settings nothing is, also when Apple Intelligence turns off and ready
+    /// again; turned on again, a note made while the model is off waits and is written once it is ready. Settings with the
+    /// switch and its sentence, and with a pause's lines, are drawn and read for plain words. Then the queue stops.
+    private func auto() async throws {
+        step = "auto"
+        let auto = runtime.auto, engines = runtime.engines, store = runtime.recording.store, work = runtime.settingsWork
+        guard let model = engines.model as? FakeTextModel else { throw UICheckFailure.step("auto-fake-model") }
+        model.set(.ready)
+        work.run { await engines.choose("apple") }
+        await work.settle()
+        auto.begin()
+        defer { auto.stop() }
+        var made = 0
+        /// A note as Stop leaves it, then a run's end: the hook when `hook`, the ready save, the publication.
+        func completed(hook: Bool) async throws -> String {
+            made += 1
+            let startMs = nowMs()
+            var note = try await store.create(startMs: startMs, title: "Synthetic call \(made)",
+                                              startLocal: UIRunCheckRules.sampleStart(now: .now, calendar: .current), status: .processing, ownTitle: true)
+            note.header.recorded = [.microphone]; note.header.endMs = startMs + ms(3)
+            note.body.speakers = [NoteSpeaker(id: "me", name: "Synthetic", color: 0, isMe: true)]; note.body.lines = lines(3)
+            note = try await store.save(note)
+            runtime.transcription.noteSaved(note)
+            if hook { await runtime.transcription.coordinator.beforeReady(note.header.id) }
+            runtime.transcription.noteSaved(try await store.update(note.header.id) { $0.header.status = .ready })
+            return note.header.id
+        }
+        func title(_ id: String) -> String? { runtime.library.rows.first { $0.id == id }?.header.title }
+        let unasked = try await completed(hook: false), named = try await completed(hook: true)
+        try require(!auto.waiting.contains(unasked) && auto.current != unasked, "auto-no-ticket")
+        try await until("auto-named") { runtime.summaries.saved[named] == 1 && title(named) == "Friday release" && auto.current == nil }
+        try require(runtime.summaries.saved[unasked] == nil && title(unasked) == "Synthetic call 1", "auto-no-ticket-nothing")
+        showSettings(try await settingsAction())
+        let settings = try await settingsOpened()
+        func all() -> [AccessibilityNode] { read(accessibilityNodes(settings)) }
+        func switched(_ on: Bool) -> Bool { all().contains { $0.role == "AXCheckBox" && $0.label == S.summaryAutoMac() && $0.value == (on ? "1" : "0") } }
+        try await until("auto-settings") { switched(true) && UIRunCheckRules.shows(all(), S.summaryAutoChoiceMac()) && UIRunCheckRules.shows(all(), S.summaryAppleStays()) }
+        try windowImage(settings).write(to: report.appending(path: "settings-auto.png"))
+        try accessibilityTree(settings).write(to: report.appending(path: "settings-auto-tree.txt"), atomically: true, encoding: .utf8)
+        try require(pressAccessibilityElement(settings, label: S.summaryAutoMac()), "auto-switch-off")
+        try await until("auto-off") { !engines.auto(engines.chosen) && work.isEmpty && switched(false) }
+        let off = try await completed(hook: true)
+        try require(auto.waiting.isEmpty && auto.current == nil, "auto-off-dropped")
+        model.set(.off); model.set(.ready)
+        try require(auto.waiting.isEmpty && auto.current == nil && runtime.summaries.saved[off] == nil, "auto-off-stays-off")
+        try require(pressAccessibilityElement(settings, label: S.summaryAutoMac()), "auto-switch-on")
+        try await until("auto-on") { engines.auto(engines.chosen) && work.isEmpty && switched(true) }
+        model.set(.off)
+        let waits = try await completed(hook: true)
+        try await until("auto-waits") { auto.waiting == [waits] && auto.current == nil }
+        model.set(.ready)
+        try await until("auto-written") { runtime.summaries.saved[waits] == 1 && title(waits) == "Friday release" && auto.current == nil }
+        try require(runtime.summaries.saved[off] == nil && title(off) == "Synthetic call 3", "auto-off-never")
+        // A pause, said under the switch: a Mac that cannot run Apple Intelligence.
+        model.set(.unsupportedMac)
+        _ = try await completed(hook: true)
+        try await until("auto-paused") { auto.paused != nil && UIRunCheckRules.shows(all(), S.summaryAutoPausedMac()) && UIRunCheckRules.shows(all(), S.summaryAppleUnsupportedMac()) }
+        try windowImage(settings).write(to: report.appending(path: "settings-auto-paused.png"))
+        try accessibilityTree(settings).write(to: report.appending(path: "settings-auto-paused-tree.txt"), atomically: true, encoding: .utf8)
+        model.set(.ready)
+        settings.performClose(nil)
+        try await until("auto-settings-close") { settingsWindow() == nil }
     }
 
     // MARK: The app's menu

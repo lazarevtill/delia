@@ -318,3 +318,30 @@ func aDenseHourInA4096TokenContext() async throws { try await anHourLongCall(den
     #expect(plain > 1, "the call is long enough to be read in parts")
     #expect(invited <= plain + 1)
 }
+
+// spec: summary R2: with the closing line after an English template, Apple's model writes a Spanish call's summary in Spanish.
+// It plays and records nothing; it sends the model one short synthetic call and prints the answer.
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["DELIA_MODEL_TESTS"] == "1", "runs Apple's on-device model; DELIA_MODEL_TESTS=1"),
+                 .timeLimit(.minutes(5)))
+func aSpanishCallWithAnEnglishTemplateIsSummarisedInSpanish() async throws {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let config = try JSONDecoder().decode(SummaryConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary.json")))
+    let mac = try JSONDecoder().decode(SummaryMacConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary-mac.json")))
+    let model = AppleTextModel(limits: mac.apple)
+    guard model.state == .ready else { print("apple-closing: Apple's model is not ready here, so nothing was asked"); return }
+    let lines = ["Buenos días a todos. Hoy vamos a decidir la fecha de lanzamiento del producto.",
+                 "Yo propongo el viernes quince, porque el equipo de ventas ya tiene preparada la presentación.",
+                 "De acuerdo, pero necesitamos que Marta termine las pruebas antes del jueves.",
+                 "Marta dice que sí llega a tiempo. Entonces lanzamos el viernes y Pedro avisa a los clientes."]
+    let note = SummaryNote(title: "Lanzamiento", myNotes: "", lines: lines.enumerated().map { SummaryLine(speaker: "Persona \($0 % 2 + 1)", startMs: Int64($0 * 6000), text: $1) })
+    let instructions = try #require(config.prompt.templates.first { $0.id == "general" }).instructions
+    guard case .single(let request) = try summaryPlan(note, instructions: instructions, prompt: config.prompt, maxRequestChars: model.maxRequestChars, partShare: config.partShare)
+    else { Issue.record("one request was expected"); return }
+    #expect(request.system.hasSuffix(try #require(config.prompt.closing)))
+    let answer = try await model.answer(system: request.system, user: request.user).get()
+    print("apple-closing answer: \(answer)")
+    let words = Set(answer.lowercased().split { !$0.isLetter }.map(String.init))
+    let spanish = words.intersection(["el", "la", "los", "de", "que", "y", "para", "con", "viernes", "lanzamiento"]).count
+    let english = words.intersection(["the", "and", "of", "to", "with", "will", "decisions", "launch"]).count
+    #expect(spanish > english, "spanish \(spanish) english \(english)")
+}

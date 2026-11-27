@@ -235,7 +235,7 @@ private func appleConfig() throws -> SummaryMacConfig.Apple {
     let requests = model.requests, parts = requests.dropLast(), apple = try appleConfig()
     #expect(parts.count > 1 && parts.allSatisfy { $0.system == apple.partSystem } && asked.value == Array(repeating: apple.notePoints, count: parts.count))
     for (i, part) in parts.enumerated() { #expect(part.user.contains("Transcript, part \(i + 1) of \(parts.count):")) }
-    #expect(requests.last?.system == prompt.system + "\n\n" + runtime.templates.instructions("general")!, "the last request is R2's")
+    #expect(requests.last?.system == prompt.systemText(runtime.templates.instructions("general")!), "the last request is R2's")
     #expect(requests.last?.user.contains("Part \(parts.count) of \(parts.count):\n- Ship on Friday. (0:05)\n- Anna owns the beta. (0:09)") == true)
     let summary = try await file(runtime, id)?.summary?.text
     #expect(runner.saved[id] == 1 && runner.problems[id] == nil && summary == "Summary.")
@@ -344,7 +344,7 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     }
     let rounds = sent.filter { $0.user.contains("Notes on the transcript, part 1 of") }
     #expect(sent.count > 3 && rounds.count == 1 && sent.dropLast().allSatisfy { $0.system == prompt.partSystem })
-    #expect(sent.last?.system == prompt.system + "\n\n" + runtime.templates.instructions("general")!)
+    #expect(sent.last?.system == prompt.systemText(runtime.templates.instructions("general")!))
     #expect(runner.saved[id] == 1 && runner.problems[id] == nil)
 }
 
@@ -383,7 +383,7 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     #expect(runner.followUp(id, speakers.id) == nil)
     await finished(runtime, id)
     let actions = model.requests[1], asked = try #require(model.requests.last)
-    #expect(model.requests.count == 3 && asked.system == prompt.system + "\n\n" + speakers.instructions && asked.user == actions.user)
+    #expect(model.requests.count == 3 && asked.system == prompt.systemText(speakers.instructions) && asked.user == actions.user)
     let saved = try #require(try await file(runtime, id))
     #expect(saved.followUps[speakers.id]?.text == "Person 2: Ana Ruiz" && saved.followUps["actions"]?.text == "- [ ] Ship")
     #expect(saved.summary?.text == "The summary." && runner.problems[id] == nil && runner.saved[id] == 3)
@@ -667,4 +667,416 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     #expect(runner.problems[id] == .model(.cut) && writes.value == 1)
     #expect(problemCard(.model(.cut), writer: S.summaryEngineApple()).text == S.summaryErrorCutMac(S.summaryEngineApple()))
     #expect(problemCard(.model(.cut), writer: S.summaryEngineApple()).text != S.askAppleTooMuchMac())
+}
+
+// MARK: The automatic summary and title (R24, R27)
+
+private let autoLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAgendaChars: 2000)
+/// A ready note Record named, `own` for the mark of the title it gave, with `lines` each said by Me a second apart.
+@MainActor func autoNote(_ runtime: AppRuntime, own: Bool = true, lines: [String] = ["We ship on Friday."],
+                         language: MeetingLanguage = .auto, detected: DetectedLanguage? = nil) async throws -> StoredNote {
+    let store = runtime.recording.store
+    var note = try await store.create(startMs: Int64.random(in: 1...1_000_000), title: "Call · 11-25 10:01", startLocal: "2026-11-25 10:01",
+                                      status: .ready, ownTitle: own)
+    note.header.language = language; note.header.detectedLanguage = detected
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    note.body.lines = lines.enumerated().map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: $1) }
+    return try await store.save(note)
+}
+/// A stand-in model that writes "Summary." and, asked for a title, `title`.
+func titling(_ title: @escaping @Sendable () -> Result<String, TextModelFailure> = { .success("Release planning") },
+             summary: @escaping @Sendable () -> Result<String, TextModelFailure> = { .success("Summary.") }, state: TextModelState = .ready,
+             maxRequestChars: Int = 5000) -> FakeTextModel {
+    FakeTextModel(state: state, maxRequestChars: maxRequestChars) { system, _ in system.hasPrefix("You name meetings") ? title() : summary() }
+}
+@MainActor func chosenSnapshot(_ runtime: AppRuntime) throws -> EngineSnapshot { try runtime.engines.snapshot().get() }
+@MainActor private func autoFile(_ runtime: AppRuntime, _ id: String) async throws -> SummaryFile? {
+    guard case .file(let file) = try await runtime.recording.store.summary(id) else { return nil }
+    return file
+}
+
+/// The automatic run of a note's summary and title, over a stand-in model and a recorded `send`; one at a time, as each
+/// builds a whole runtime.
+@Suite(.serialized) @MainActor struct AutomaticRunTests {
+    // spec: summary R24 R27: a ready note's summary is written with no click, then its title from it, and the page reads the
+    // file again
+    @Test(.timeLimit(.minutes(1))) func anAutomaticRunWritesTheSummaryThenTheTitle() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+        let note = try await autoNote(runtime), id = note.header.id
+        let task = try #require(runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate()))
+        #expect(runner.running[id]?.job == .summary(template: "general") && runner.taken[id] != nil)
+        #expect(await task.value == .written(titled: true))
+        #expect(try await autoFile(runtime, id)?.summary?.text == "Summary." && runner.saved[id] == 1 && runner.problems[id] == nil)
+        let named = try await runtime.recording.store.load(id)
+        #expect(named.header.title == "Release planning" && named.header.titleOwn == nil && model.requests.count == 2)
+        #expect(runner.running[id] == nil && runner.taken[id] == nil)
+    }
+
+    // spec: summary R24: a note that has a summary is skipped before anything is sent
+    @Test(.timeLimit(.minutes(1))) func aNoteWithASummaryIsSkippedAndNothingIsSent() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+        let id = try await autoNote(runtime).header.id
+        runner.write(id, template: "general"); await runner.runs[id]?.value
+        let asked = model.requests.count
+        #expect(await runner.writeAuto(id, template: "standup", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value == .skipped)
+        let got0 = try await autoFile(runtime, id)
+        #expect(model.requests.count == asked && got0?.summary?.template == "general")
+    }
+
+    // spec: summary R24: a summary saved by a click while the automatic one was being written stays, and nothing replaces it
+    @Test(.timeLimit(.minutes(1))) func aSummaryWrittenByAClickMeanwhileStays() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries, store = runtime.recording.store
+        let note = try await autoNote(runtime), id = note.header.id
+        model.hold()
+        let task = try #require(runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate()))
+        try await waitUntil { model.requests.count == 1 }
+        let clicked = SummaryAnswer(text: "Clicked.", template: "standup", preset: "apple", model: "", createdMs: 1)
+        _ = try await store.saveAnswer(id, slot: .summary, answer: clicked, readWith: note, people: [], agenda: nil, limits: autoLimits, edits: 0,
+                                       gate: runtime.saver.gate)
+        model.release()
+        #expect(await task.value == .skipped)
+        #expect(try await autoFile(runtime, id)?.summary == clicked && model.requests.count == 1)
+    }
+
+    // spec: summary R24 R26: Apple's model turned off, before or while the run writes, ends it with no word; nothing is saved
+    @Test(.timeLimit(.minutes(1))) func aModelTurnedOffMidRunEndsItQuietly() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let off = Shared(false), model = titling(summary: { off.value ? .failure(.off) : .success("Summary.") })
+        let runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+        let id = try await autoNote(runtime).header.id
+        model.hold()
+        let task = try #require(runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate()))
+        try await waitUntil { model.requests.count == 1 }
+        off.value = true; model.set(.off); model.release()
+        #expect(await task.value == .again(.model(.off)))
+        let got0 = try await autoFile(runtime, id)
+        #expect(runner.problems[id] == nil && got0?.summary == nil)
+        // Off before it starts: nothing is asked.
+        #expect(await runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value == .again(.model(.off)))
+        model.set(.downloading)
+        #expect(await runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value == .again(.model(.downloading)))
+        #expect(model.requests.count == 1 && runner.problems[id] == nil)
+    }
+
+    // spec: summary R24 R26: a Mac that cannot run Apple's model fails at once, asks nothing and says so on the page
+    @Test(.timeLimit(.minutes(1))) func aMacThatCannotRunTheModelFailsAtOnce() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(state: .unsupportedMac), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+        let id = try await autoNote(runtime).header.id
+        #expect(await runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value
+            == .failed(.model(.unsupportedMac)))
+        #expect(model.requests.isEmpty && runner.problems[id] == .model(.unsupportedMac))
+    }
+
+    // spec: summary R24: typing during a long call ends the run at its next request, not after all of them
+    @Test(.timeLimit(.minutes(1))) func typingDuringALongCallEndsTheRunAtItsNextRequest() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(maxRequestChars: 400), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+        let lines = (0..<40).map { "Line \($0) of a long call about the release and its many dates." }
+        let id = try await autoNote(runtime, lines: lines).header.id
+        model.hold()
+        let task = try #require(runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate()))
+        try await waitUntil { model.requests.count == 1 }
+        runtime.saver.typed(id: id, text: "typed meanwhile")
+        model.release()
+        #expect(await task.value == .again(.changed))
+        let got0 = try await autoFile(runtime, id)
+        #expect(model.requests.count == 1 && runner.problems[id] == nil && got0?.summary == nil)
+    }
+
+    // spec: summary R24 R26: a busy model is asked again later and nothing shows
+    @Test(.timeLimit(.minutes(1))) func aBusyModelAsksAgainAndShowsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(summary: { .failure(.busy) }), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+        let id = try await autoNote(runtime).header.id
+        #expect(await runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value == .again(.model(.busy)))
+        #expect(runner.problems[id] == nil && runner.running[id] == nil)
+    }
+
+    // spec: summary R24 R26: a failure of the note's own shows on its page as a click's does, naming who was asked
+    @Test(.timeLimit(.minutes(1))) func aFailureOfTheNoteShowsAsAClicksDoes() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(summary: { .failure(.unsupportedLanguage) }), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+        let id = try await autoNote(runtime).header.id
+        #expect(await runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value
+            == .failed(.model(.unsupportedLanguage)))
+        #expect(runner.problems[id] == .model(.unsupportedLanguage) && runner.writers[id] == RunWriter(engine: "apple", onThisMac: false))
+    }
+
+    // spec: summary R24 R27: Cancel closes the gate: during a request, during a summary save held behind another write, and with
+    // the title's rename queued behind a held change; nothing of it lands
+    @Test(.timeLimit(.minutes(1))) func cancelClosesTheGateDuringARequestAHeldSummarySaveAndAQueuedRename() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let holding = Shared(false), held = Shared(false), release = DispatchSemaphore(value: 0)
+        let model = titling()
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
+            if holding.value, url.lastPathComponent == "note.json" { held.value = true; release.wait() }
+            try writeAtomic(data, to: url)
+        }, textModel: model)
+        let runner = runtime.summaries, store = runtime.recording.store
+        var writing: [(id: String, title: Bool)] = []
+        runner.willWrite = { writing.append(($0, $1)) }
+        // During a request.
+        let asked = try await autoNote(runtime)
+        model.hold()
+        let first = try #require(runner.writeAuto(asked.header.id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate()))
+        try await waitUntil { model.requests.count == 1 }
+        runner.cancel(asked.header.id)
+        #expect(runner.running[asked.header.id] == nil)
+        let firstEnd = await first.value
+        let firstFile = try await autoFile(runtime, asked.header.id)
+        #expect(firstEnd == .stopped && firstFile?.summary == nil)
+        model.release()
+        // A summary save waiting for the store, which another note's held write keeps busy.
+        let saving = try await autoNote(runtime), other = try await autoNote(runtime, own: false)
+        model.hold()
+        let second = try #require(runner.writeAuto(saving.header.id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate()))
+        try await waitUntil { model.requests.count == 2 }
+        holding.value = true
+        let busy = Task { try await store.update(other.header.id) { $0.body.myNotes = "held" } }
+        try await waitUntil { held.value }
+        model.release()
+        try await waitUntil { writing.contains { $0.id == saving.header.id && !$0.title } } // its save is queued behind the held write
+        runner.cancel(saving.header.id)
+        holding.value = false; release.signal()
+        _ = try await busy.value
+        let secondEnd = await second.value
+        let secondFile = try await autoFile(runtime, saving.header.id)
+        #expect(secondEnd == .stopped && secondFile?.summary == nil)
+        // The title's rename queued behind a change still saving.
+        let naming = try await autoNote(runtime), hold = AsyncGate()
+        model.hold()
+        let third = try #require(runner.writeAuto(naming.header.id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate()))
+        try await waitUntil { model.requests.count == 3 }
+        let change = runtime.saver.change { await hold.wait(); return try await store.load(other.header.id) }
+        model.release()
+        try await waitUntil { writing.contains { $0.id == naming.header.id && $0.title } } // its rename is queued behind the change
+        runner.cancel(naming.header.id)
+        await hold.open(); _ = await change.value
+        #expect(await third.value == .written(titled: false))
+        #expect(try await store.load(naming.header.id).header.title == naming.header.title && runner.saved[naming.header.id] == 1)
+    }
+
+    // spec: summary R24: a stop ends a model request being held at once, without waiting for its answer
+    @Test(.timeLimit(.minutes(1))) func aStopEndsAHeldModelRequestAtOnce() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+        let id = try await autoNote(runtime).header.id
+        model.hold()
+        let task = try #require(runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate()))
+        try await waitUntil { model.requests.count == 1 }
+        runner.stopAuto(id, .settings)
+        #expect(await task.value == .stopped && runner.running[id] == nil) // the model is still held
+        model.release()
+    }
+
+    // spec: summary R24: a stop ends a request to a server being held at once
+    @Test(.timeLimit(.minutes(1))) func aStopEndsAHeldNetworkRequestAtOnce() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), runner = runtime.summaries
+        await runtime.engines.choose("ollama")
+        let id = try await autoNote(runtime).header.id
+        engine.hold()
+        let task = try #require(runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate()))
+        try await waitUntil { engine.sent.count == 1 }
+        runner.stopAuto(id, .recording)
+        let got1 = await task.value
+        let got0 = try await autoFile(runtime, id)
+        #expect(got1 == .stopped && got0?.summary == nil) // the engine is still held
+        engine.release()
+    }
+
+    // spec: summary R24: a summary whose save committed as a stop arrived is kept, counted so the page reads it, and no title is
+    // asked
+    @Test(.timeLimit(.minutes(1))) func aSummaryCommittedAsAStopArrivesIsCountedAndShown() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let holding = Shared(true), held = Shared(false), release = DispatchSemaphore(value: 0), model = titling()
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
+            if holding.value, url.lastPathComponent == "summary.json" { held.value = true; release.wait() }
+            try writeAtomic(data, to: url)
+        }, textModel: model)
+        let runner = runtime.summaries, id = try await autoNote(runtime).header.id
+        let task = try #require(runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate()))
+        try await waitUntil { held.value }
+        runner.stopAuto(id, .user)
+        holding.value = false; release.signal()
+        #expect(await task.value == .written(titled: false))
+        let got0 = try await autoFile(runtime, id)
+        #expect(runner.saved[id] == 1 && got0?.summary?.text == "Summary." && model.requests.count == 1)
+    }
+
+    // spec: summary R24 R25: a snapshot that is no longer the engine chosen sends nothing
+    @Test(.timeLimit(.minutes(1))) func aSnapshotThatIsNoLongerTheChosenEngineSendsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), engine = FakeEngine(), runtime = try summaryRuntime(dir, model: model, engine: engine), runner = runtime.summaries
+        let id = try await autoNote(runtime).header.id
+        let apple = try chosenSnapshot(runtime)
+        await runtime.engines.choose("ollama")
+        #expect(await runner.writeAuto(id, template: "general", snapshot: apple, gate: RunGate())?.value == .skipped)
+        let ollama = try chosenSnapshot(runtime)
+        #expect(await runtime.engines.save("ollama", base: "http://127.0.0.1:11434/v1", model: ""))
+        #expect(await runner.writeAuto(id, template: "general", snapshot: ollama, gate: RunGate())?.value == .skipped)
+        #expect(model.requests.isEmpty && engine.sent.isEmpty && runner.problems[id] == nil)
+    }
+
+    // spec: summary R24: an automatic run never brings its answer into view
+    @Test(.timeLimit(.minutes(1))) func anAutomaticRunNeverBringsItsAnswerIntoView() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir, model: titling()), runner = runtime.summaries
+        let id = try await autoNote(runtime).header.id
+        #expect(await runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value == .written(titled: true))
+        #expect(runner.written[id] == nil && runner.saved[id] == 1)
+    }
+
+    // spec: summary R27: the title request holds the saved summary alone, and names Russian only for a note known to be Russian
+    @Test(.timeLimit(.minutes(1))) func theTitleRequestHoldsTheSummaryAloneAndNamesRussianOnlyForARussianNote() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries, title = runner.config.title
+        let ui = try #require(title.languages[S.appLanguage()]), russian = try #require(title.languages["ru"])
+        for (language, detected, named) in [(MeetingLanguage.auto, DetectedLanguage?.none, ui), (.auto, .und, ui), (.ru, nil, russian), (.auto, .ru, russian)] {
+            let id = try await autoNote(runtime, language: language, detected: detected).header.id
+            #expect(await runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value == .written(titled: true))
+            let asked = try #require(model.requests.last)
+            #expect(asked.system == title.system.replacingOccurrences(of: "{0}", with: named) && asked.user == "Summary.", "\(language) \(String(describing: detected))")
+        }
+    }
+
+    // spec: summary R27: a summary longer than the engine takes is cut to its size, scalar by scalar
+    @Test(.timeLimit(.minutes(1))) func aLongSummaryIsCutToTheEnginesSize() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let long = String(repeating: "e\u{301}", count: 15_000)
+        let engine = FakeEngine { user in user.hasPrefix("Title:") ? (200, long) : (200, "Release planning") }
+        let runtime = try summaryRuntime(dir, engine: engine), runner = runtime.summaries
+        await runtime.engines.choose("ollama")
+        let id = try await autoNote(runtime).header.id
+        #expect(await runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value == .written(titled: true))
+        let last = try #require(engine.sent.last)
+        let body = try #require(try JSONSerialization.jsonObject(with: last.body) as? [String: Any])
+        let user = try #require((body["messages"] as? [[String: String]])?.last?["content"])
+        #expect(user.unicodeScalars.count == 24_000 && long.unicodeScalars.starts(with: user.unicodeScalars))
+    }
+
+    // spec: summary R27: a title is asked only for a name Delia gave
+    @Test(.timeLimit(.minutes(1))) func aTitleIsAskedOnlyForANameDeliaGave() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+        let note = try await autoNote(runtime, own: false)
+        #expect(await runner.writeAuto(note.header.id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value == .written(titled: false))
+        let got0 = try await runtime.recording.store.load(note.header.id)
+        #expect(model.requests.count == 1 && got0.header.title == note.header.title)
+    }
+
+    // spec: summary R27: a meeting file that cannot be read vetoes the title, though the summary's own read set it aside
+    @Test(.timeLimit(.minutes(1))) func aBrokenMeetingFileVetoesTheTitleThoughTheSummaryReadSetItAside() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries, store = runtime.recording.store
+        let note = try await autoNote(runtime), file = try store.folder(note.header.id).appending(path: "meeting.json")
+        try Data("{\"version\": 1, \"attendees\": [".utf8).write(to: file)
+        #expect(await runner.writeAuto(note.header.id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value == .written(titled: false))
+        #expect(!FileManager.default.fileExists(atPath: file.path) && FileManager.default.fileExists(atPath: file.path + ".bad"))
+        let got0 = try await store.load(note.header.id)
+        #expect(model.requests.count == 1 && got0.header.titleOwn == true)
+    }
+
+    // spec: summary R27: a title the user typed while Delia's was asked for stays
+    @Test(.timeLimit(.minutes(1))) func aTitleTypedWhileItWasAskedStays() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries, store = runtime.recording.store
+        let id = try await autoNote(runtime).header.id
+        model.hold()
+        let task = try #require(runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate()))
+        try await waitUntil { model.requests.count == 1 }
+        model.release(); model.hold() // the summary goes; the title request is held
+        try await waitUntil { model.requests.count == 2 }
+        _ = await runtime.saver.change { try await store.rename(id, to: "Budget") }.value
+        model.release()
+        let got1 = await task.value
+        let got0 = try await store.load(id)
+        #expect(got1 == .written(titled: false) && got0.header.title == "Budget")
+    }
+
+    // spec: summary R27: an answer that cleans to nothing changes nothing
+    @Test(.timeLimit(.minutes(1))) func anAnswerThatCleansToNothingChangesNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir, model: titling { .success("**\"...\"**") }), runner = runtime.summaries
+        let note = try await autoNote(runtime)
+        #expect(await runner.writeAuto(note.header.id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value == .written(titled: false))
+        let kept = try await runtime.recording.store.load(note.header.id)
+        #expect(kept.header.title == note.header.title && kept.header.titleOwn == true && runner.problems[note.header.id] == nil)
+    }
+
+    // spec: summary R26 R27: a title request that fails leaves the summary, says nothing and pauses nothing
+    @Test(.timeLimit(.minutes(1))) func aTitleRequestThatFailsLeavesTheSummaryAndPausesNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir, model: titling { .failure(.refused) }), runner = runtime.summaries
+        let id = try await autoNote(runtime).header.id
+        #expect(await runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value == .written(titled: false))
+        #expect(try await autoFile(runtime, id)?.summary?.text == "Summary." && runner.problems[id] == nil)
+    }
+
+    // spec: summary R27: a title Apple's model has not written by its bound is dropped, and the run ends
+    @Test(.timeLimit(.minutes(1))) func aSlowTitleFromTheModelIsDroppedAtItsBound() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries, bound = AsyncGate()
+        let bounds = Shared<[Double]>([])
+        runner.titleBound = { seconds in bounds.value.append(seconds); await bound.wait() }
+        let note = try await autoNote(runtime)
+        model.hold()
+        let task = try #require(runner.writeAuto(note.header.id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate()))
+        try await waitUntil { model.requests.count == 1 }
+        model.release(); model.hold()
+        try await waitUntil { model.requests.count == 2 && !bounds.value.isEmpty }
+        await bound.open()
+        #expect(await task.value == .written(titled: false) && bounds.value == [runner.config.title.requestSeconds])
+        #expect(try await runtime.recording.store.load(note.header.id).header.title == note.header.title)
+        model.release()
+    }
+
+    // spec: summary R27: the log gets durations and codes, never a title or a host
+    @Test(.timeLimit(.minutes(1))) func theTitleNeverReachesTheLog() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let answers = Shared(["Release planning", "Budget review"])
+        let engine = FakeEngine { user in
+            guard !user.hasPrefix("Title:") else { return (200, "Summary.") }
+            let next = answers.value.first ?? "x"; answers.value = Array(answers.value.dropFirst()); return next == "Budget review" ? (500, next) : (200, next)
+        }
+        let runtime = try summaryRuntime(dir, engine: engine), runner = runtime.summaries
+        var logged: [String] = []
+        runner.autoLog = { logged.append($0) }
+        await runtime.engines.choose("ollama")
+        for _ in 0..<2 {
+            let id = try await autoNote(runtime).header.id
+            _ = await runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value
+        }
+        #expect(logged.count == 5 && logged.contains("summary-title-failed engine-server"))
+        #expect(logged.allSatisfy { !$0.contains("Release") && !$0.contains("Budget") && !$0.contains("localhost") && !$0.contains("Summary") })
+        #expect(logged.filter { $0.wholeMatch(of: /summary-(auto|title)-ms \d+/) != nil }.count == 4)
+    }
+
+    // spec: summary R24: one activity spans each automatic run, its title included, and ends on every path
+    @Test(.timeLimit(.minutes(1))) func theActivityEndsOnEveryPath() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let busy = Shared(false), model = titling(summary: { busy.value ? .failure(.busy) : .success("Summary.") })
+        let runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+        var begun: [String] = [], ended = 0
+        runner.beginActivity = { reason in begun.append(reason); return { ended += 1 } }
+        let written = try await autoNote(runtime).header.id
+        #expect(await runner.writeAuto(written, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value == .written(titled: true))
+        #expect(begun.count == 1 && ended == 1)
+        #expect(await runner.writeAuto(written, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value == .skipped)
+        busy.value = true
+        let again = try await autoNote(runtime).header.id
+        #expect(await runner.writeAuto(again, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value == .again(.model(.busy)))
+        #expect(await runner.writeAuto(again, template: "nothing", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value == .failed(.template))
+        model.hold()
+        let stopped = try #require(runner.writeAuto(again, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate()))
+        try await waitUntil { model.requests.count == 4 }
+        runner.stopAuto(again, .quit)
+        #expect(await stopped.value == .stopped)
+        model.release()
+        #expect(begun.count == 5 && ended == 5 && Set(begun) == [runner.mac.auto.activityReason])
+    }
 }
