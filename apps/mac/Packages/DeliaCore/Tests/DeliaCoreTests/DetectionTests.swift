@@ -238,7 +238,8 @@ private func sharedRules() throws -> MeetingRules {
 @Test func theSharedConfigNamesEachAppsMacProcesses() throws {
     let rules = try sharedRules()
     #expect(rules.apps.contains { $0.browser } && rules.apps.contains { !$0.browser })
-    #expect(rules.apps.allSatisfy { app in app.processes.allSatisfy { !$0.isEmpty && !$0.hasSuffix(".app") } })
+    // A bundle id, never an app's file name as "Zoom.app"; an id may end in ".app" itself, as Element's "im.riot.app".
+    #expect(rules.apps.allSatisfy { app in app.processes.allSatisfy { !$0.isEmpty && !($0.hasSuffix(".app") && $0.split(separator: ".").count < 3) } })
     let invalid = Data(#"{"sustainSeconds": 20, "graceSeconds": 5, "promptSeconds": 30, "apps": []}"#.utf8)
     #expect(throws: CaptureRuleError.self) { try JSONDecoder().decode(DetectionConfig.self, from: invalid).macRules() }
 }

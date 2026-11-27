@@ -6,8 +6,11 @@ import SwiftUI
 /// (Mac design 6); a click opens the note. The toolbar's search field
 /// and its person and day filter narrow it to the notes that match, each with the first line a word was found in (search R1, R2), and its
 /// Collection filter, while the user has collections, to the notes of one (collections R5). Its Import Audio or Video… adds a
-/// file to the imports, whose progress and last failure head the list (import R1, R5).
+/// file to the imports, whose progress and last failure head the list (import R1, R5). With no note at all, once listed, it shows
+/// the mascot, Record and New note (note R7).
 struct NotesPage: View {
+    /// The mascot and Record of an empty library's page (note R7).
+    let runtime: AppRuntime
     @Bindable var library: NotesLibrary
     @Bindable var search: NoteSearch
     let collections: NoteCollections
@@ -47,7 +50,7 @@ struct NotesPage: View {
                 Text(S.notesErrorList()).foregroundStyle(.secondary)
                 Button(S.notesActionRetry()) { Task { await library.reload() } }.accessibilityHint(S.notesErrorList())
             } else if library.rows.isEmpty {
-                Text(S.homeNoNotes()).foregroundStyle(.secondary)
+                // No note at all: the page over the list says so once it is listed (note R7), never a search's No notes match.
             } else if search.tooLong {
                 Text(S.notesSearchLong(String(search.limits.queryMaxChars))).foregroundStyle(.secondary)
             } else if days.isEmpty, matches != nil || filter != nil {
@@ -72,6 +75,7 @@ struct NotesPage: View {
             if library.unreadable > 0 { Text(S.noteUnreadable(String(library.unreadable))).foregroundStyle(.secondary) }
         }
         .listStyle(.inset)
+        .overlay { if library.listed && !library.listFailed && library.rows.isEmpty { EmptyNotes(runtime: runtime, library: library) } }
         .task {
             now = clock()
             for await _ in notices(.NSCalendarDayChanged) { now = clock() }
@@ -102,6 +106,33 @@ struct NotesPage: View {
     }
     /// What the list shows: a new one is a new list.
     private struct Shown: Hashable { let matches: Set<String>?; let filter: String? }
+}
+
+/// Notes with no note at all (note R7): the mascot at rest, which VoiceOver skips, the line, Home's Record and New note.
+private struct EmptyNotes: View {
+    let runtime: AppRuntime
+    let library: NotesLibrary
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let mode = runtime.mascot.colours.mode(scheme), recording = runtime.recording
+        VStack(spacing: 0) {
+            MascotView(art: runtime.mascot.art, colours: runtime.mascot.colours, presence: runtime.mascot.presence, state: .idle,
+                       visible: runtime.ui.windowOnScreen, label: S.appName())
+                .frame(width: 92, height: 92).accessibilityHidden(true)
+            Text(S.notesEmpty()).font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.top, 20)
+            HStack(spacing: 12) {
+                // Home's Record, whose start that fails shows Home, which says why; a recording under way is a row of the list.
+                Button { recordFromIsland(recording, library: library) {} } label: { Label(S.recordStart(), systemImage: "circle.fill") }
+                    .buttonStyle(PillButtonStyle(fill: hexColor(mode.accent), ink: hexColor(scheme == .dark ? mode.bg : mode.surface)))
+                    .disabled(recording.state != .idle)
+                Button(S.noteNew(), systemImage: "square.and.pencil") { Task { await library.newNote() } }
+                    .controlSize(.large).buttonBorderShape(.capsule)
+            }
+            .fixedSize() // each button at its own width: offered less, Record's word broke in two
+            .padding(.top, 28)
+        }
+        .padding(32)
+    }
 }
 
 /// The filter's person, Anyone or one of the calls' people, whose list is read while the filter is open, its first and last

@@ -213,7 +213,7 @@ import Testing
     await runtime.library.reload()
     #expect(runtime.library.listFailed && runtime.library.rows.isEmpty)
     failing = false
-    let window = show(NotesPage(library: runtime.library, search: runtime.search, collections: runtime.collections, recording: nil,
+    let window = show(NotesPage(runtime: runtime, library: runtime.library, search: runtime.search, collections: runtime.collections, recording: nil,
                                 importer: runtime.importer, transcription: runtime.transcription), width: 320, height: 480)
     defer { window.close() }
     NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
@@ -233,6 +233,43 @@ import Testing
     #expect(retries().isEmpty)
 }
 
+// spec: note R7: Notes with no note at all, once listed, shows the mascot, which VoiceOver skips, the line, Record and New note;
+// not before the first listing, not for a failed listing, and not for a search that matches nothing. New note is pressed through
+// its own accessibility action in a window of the test process; Record is never pressed, and no desktop input is sent.
+@MainActor @Test(.timeLimit(.minutes(1))) func anEmptyLibraryShowsTheMascotTheLineRecordAndNewNote() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    var failing = true
+    let runtime = try AppRuntime(dir: dir, list: { store in if failing { throw CocoaError(.fileReadNoPermission) }; return try await store.list() })
+    let window = show(NotesPage(runtime: runtime, library: runtime.library, search: runtime.search, collections: runtime.collections, recording: nil,
+                                importer: runtime.importer, transcription: runtime.transcription), width: 480, height: 480)
+    defer { window.close() }
+    NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
+    askOwnAccessibility()
+    func shows(_ text: String) -> Bool { UIRunCheckRules.shows(accessibilityNodes(window), text) }
+    func buttons(_ label: String) -> Int { accessibilityNodes(window).filter { $0.role == "AXButton" && $0.label == label }.count }
+    // The toolbar's New note is read too; the empty page adds one of its own.
+    func emptyPage() -> Bool { shows(S.notesEmpty()) || buttons(S.recordStart()) > 0 }
+    try await settle() // a bounded wait for a page that must not come before the first listing
+    #expect(!emptyPage(), "before the first listing")
+    await runtime.library.reload()
+    try await until { buttons(S.notesActionRetry()) == 1 }
+    let toolbar = buttons(S.noteNew())
+    #expect(buttons(S.notesActionRetry()) == 1 && !emptyPage(), "a failed listing is not an empty library")
+    failing = false
+    await runtime.library.reload()
+    try await until { shows(S.notesEmpty()) }
+    #expect(shows(S.notesEmpty()) && buttons(S.recordStart()) == 1 && buttons(S.noteNew()) == toolbar + 1)
+    #expect(!accessibilityNodes(window).contains { $0.role == "AXImage" }, "the mascot is decorative")
+    #expect(runtime.recording.state == .idle)
+    #expect(pressAccessibilityElement(window, label: S.noteNew(), after: S.notesEmpty()), "the page's own New note")
+    try await until { runtime.library.rows.count == 1 && !emptyPage() }
+    #expect(runtime.library.rows.first?.header.isDraft == true && !emptyPage() && buttons(S.noteNew()) == toolbar,
+            "New note makes a draft, which ends the empty page")
+    runtime.search.query = "zebra"; await runtime.search.run()
+    try await until { shows(S.notesSearchNone()) }
+    #expect(shows(S.notesSearchNone()) && !emptyPage(), "a search that matches nothing keeps No notes match")
+}
+
 /// Noon of a day of November 2026 on the Gregorian calendar the starts are written in, in the Mac's time zone, whatever calendar the
 /// Mac shows.
 private func noon(_ day: Int) -> Date {
@@ -250,7 +287,7 @@ private func noon(_ day: Int) -> Date {
     _ = try await store.create(startMs: 1, title: "Kickoff", startLocal: "2026-11-07 09:00", status: .ready)
     await runtime.library.reload()
     var now = noon(8), reads = 0
-    let window = show(NotesPage(library: runtime.library, search: runtime.search, collections: runtime.collections, recording: nil,
+    let window = show(NotesPage(runtime: runtime, library: runtime.library, search: runtime.search, collections: runtime.collections, recording: nil,
                                 importer: runtime.importer, transcription: runtime.transcription, clock: { reads += 1; return now }),
                       width: 320, height: 480)
     defer { window.close() }
@@ -284,7 +321,7 @@ private func noon(_ day: Int) -> Date {
     }
     await runtime.library.reload()
     let now = noon(20), day = dayShown("2026-11-07", now: noon(20))
-    let window = show(NotesPage(library: runtime.library, search: runtime.search, collections: runtime.collections, recording: nil,
+    let window = show(NotesPage(runtime: runtime, library: runtime.library, search: runtime.search, collections: runtime.collections, recording: nil,
                                 importer: runtime.importer, transcription: runtime.transcription, clock: { now }), width: 320, height: 480)
     defer { window.close() }
     NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
