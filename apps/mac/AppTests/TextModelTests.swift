@@ -478,3 +478,17 @@ private final class Flag: Sendable {
     }
     #expect(read > 100)
 }
+
+// A request the stand-in model counts is already held or let go, so a test that sees it, releases and holds again never
+// leaves it held: the stand-in the summary tests and a check launch use (spec: summary R14).
+@MainActor @Test(.timeLimit(.minutes(1))) func aRequestTheStandInCountsIsAlreadyWaitingOrGone() async throws {
+    for _ in 0..<20 {
+        let model = FakeTextModel(), done = Mutex(false)
+        model.hold()
+        let task = Task { _ = await model.answer(system: "s", user: "u"); done.withLock { $0 = true } }
+        try await waitUntil { model.requests.count == 1 }
+        model.release(); model.hold()
+        try await waitUntil { done.withLock { $0 } }
+        await task.value
+    }
+}

@@ -38,6 +38,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let timings: AppTimings
     /// The notch island: the recording while it runs, then notes-ready, then at rest (Mac design 6, recording R42).
     let island: IslandController
+    /// The ready notification: macOS's notifications, or a check launch's stand-in, which asks and shows nothing (recording R44).
+    let ready: ReadyNotification
     /// `settings.json`, the Record/Stop shortcut's default and registration, and launch at login, which records its
     /// registration there (setup R18, R19).
     let appSettings: AppSettings
@@ -89,7 +91,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     private var observations: [Observed] = []
     private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
                  mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, search: NoteSearch, webhook: WebhookController, feed: RecordingFeed,
-                 saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController,
+                 saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController, ready: ReadyNotification,
                  appSettings: AppSettings, shortcuts: ShortcutsConfig, retention: RetentionChoices, microphones: MicrophoneList, login: LaunchAtLogin,
                  detection: MeetingDetection, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, markLimits: MarkLimits,
                  settingsWork: SettingsWork, collections: NoteCollections, vocabulary: VocabularySettings, importer: Importer,
@@ -97,7 +99,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                  ask: AskRunner, aiApps: AiApps, people: NotePeople, calendar: CalendarWatch, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.search = search; self.webhook = webhook; self.feed = feed
-        self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
+        self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island; self.ready = ready
         self.appSettings = appSettings; self.shortcuts = shortcuts; self.retention = retention; self.microphones = microphones; self.login = login
         self.detection = detection; self.fillerWords = fillerWords; self.insightLimits = insightLimits; self.player = player
         self.markLimits = markLimits; self.settingsWork = settingsWork; self.collections = collections
@@ -136,13 +138,14 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let calendarConfig: CalendarConfig, calendarMac: CalendarMacConfig
             do {
                 calendarConfig = try bundled("calendar"); calendarMac = try bundled("calendar-mac")
-                guard calendarConfig.leadMinutes >= 0, calendarConfig.headsUpMinutes > 0, calendarConfig.windowHours > 0, calendarConfig.maxEvents > 0,
-                      calendarConfig.maxAttendees > 0, calendarMac.agendaChars > 0, calendarMac.titleChars > 0 else { throw CocoaError(.fileReadCorruptFile) }
+                guard calendarConfig.leadMinutes >= 0, calendarConfig.overrunMinutes >= 0, calendarConfig.headsUpMinutes > 0, calendarConfig.windowHours > 0, calendarConfig.maxEvents > 0,
+                      calendarConfig.maxAttendees > 0, calendarConfig.link.maxValueChars > 0, calendarMac.agendaChars > 0, calendarMac.titleChars > 0 else { throw CocoaError(.fileReadCorruptFile) }
                 aiAppsConfig = try bundled("mcp-mac")
                 summaryConfig = try bundled("summary"); summaryMac = try bundled("summary-mac"); net = try bundled("net")
                 guard summaryMac.apple.contextTokens > 0, summaryConfig.partShare > 0, summaryConfig.partShare <= 1 else { throw CocoaError(.fileReadCorruptFile) }
                 askConfig = try bundled("ask")
-                guard askConfig.share > 0, askConfig.share <= 1, askConfig.maxQuestionChars > 0, askConfig.planDelayMs >= 0 else { throw CocoaError(.fileReadCorruptFile) }
+                guard askConfig.share > 0, askConfig.share <= 1, askConfig.maxQuestionChars > 0, askConfig.planDelayMs >= 0,
+                      askConfig.rankCacheBytes >= 0 else { throw CocoaError(.fileReadCorruptFile) }
                 fillers = try bundled("fillers"); insightLimits = try bundled("insights"); playback = try bundled("playback"); try playback.validate()
                 markLimits = try bundled("marks"); collectionLimits = try bundled("collections")
                 vocabularyLimits = try bundled("vocabulary"); importConfig = try bundled("import"); peopleLimits = try bundled("people")
@@ -213,10 +216,12 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let prompt = summaryConfig.prompt
             let followUps = (prompt.followUps + [prompt.speakers].compactMap { $0 }).map { ($0.id, prompt.systemText($0.instructions)) }
             let checkSystem = summaryConfig.check.system
-            let askSystem = askConfig.system, titleSystem = summaryConfig.title.system.components(separatedBy: "{0}")[0]
+            let askSystem = askConfig.system, sourcesSystem = askConfig.sourcesSystem
+            let titleSystem = summaryConfig.title.system.components(separatedBy: "{0}")[0]
             let textModel: any TextModel = checkLaunch
                 ? FakeTextModel(reply: { system, _ in
-                    .success(checkLaunchAnswer(system == checkSystem ? "check" : system == askSystem ? "ask" : system.hasPrefix(titleSystem) ? "title"
+                    .success(checkLaunchAnswer(system == checkSystem ? "check" : system == askSystem ? "ask" : system == sourcesSystem ? "ask-sources"
+                                               : system.hasPrefix(titleSystem) ? "title"
                                                : followUps.first { system.hasSuffix($0.1) }?.0 ?? "summary"))
                 })
                 : AppleTextModel(limits: summaryMac.apple)
@@ -238,14 +243,20 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             engines.moved = { [weak auto] in auto?.settingsMoved(stops: $0) }
             templates.changed = { [weak engines] in engines?.pauseMoved() }
             transcription.beforeReady = { [weak auto] in auto?.ticket($0) }
-            let ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, config: askConfig, limits: peopleLimits)
+            let ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, collections: collections,
+                                summaries: summaries, config: askConfig, limits: peopleLimits)
             let root = dir.root
             let aiApps = AiApps(settings: appSettings, config: aiAppsConfig, work: settingsWork, launch: ProcessInfo.processInfo.arguments,
                                 helperReads: { mcpServerOn(root: root) })
             search.follow { summaries.saved }
             search.followPeople { people.saved }
+            search.followCollections { collections.membership }
+            // A check data folder, the UI check and any check launch hold the stand-in, so no check asks macOS or posts.
+            let notifier = readyNotifier(checkData: candidate != nil, synthetic: synthetic, launch: ProcessInfo.processInfo.arguments) { SystemNotifier() }
+            let ready = ReadyNotification(notifier: notifier, settings: appSettings, recording: recording, library: library,
+                                          settingsURL: URL(string: config.mac.notificationSettings + app.identifier))
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                         island: island, collections: collections, summaries: summaries, people: people, auto: auto)
+                         island: island, collections: collections, summaries: summaries, people: people, auto: auto, ready: ready)
             // A check launch opens no real audio device unless it opts in (docs/development/hardware-tests.md).
             let realAudio = launchUsesRealAudio(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment,
                                                 hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
@@ -253,7 +264,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             connectRetention(settings: appSettings, recording: recording, choices: retention)
             let detection = MeetingDetection(rules: meetings, watch: { told in
                 let watch = MicrophoneWatch(changed: told)
-                return { watch.stop() }
+                return (stop: { watch.stop() }, recheck: { watch.recheck($0) })
             })
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)
@@ -267,7 +278,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             ask.meetings = { calendar.events }
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, search: search, webhook: webhook, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
-                              island: island, appSettings: appSettings, shortcuts: shortcuts, retention: retention,
+                              island: island, ready: ready, appSettings: appSettings, shortcuts: shortcuts, retention: retention,
                               microphones: microphones, login: login, detection: detection, fillerWords: fillers.words,
                               insightLimits: insightLimits, player: NotePlayer(config: playback, lines: { transcription.transcript.lines }),
                               markLimits: markLimits, settingsWork: settingsWork, collections: collections, vocabulary: vocabulary,
@@ -365,14 +376,14 @@ private struct TrayLabel: View {
         runtime.install(Observed { runtime.calendar.windowOnScreen = runtime.ui.windowOnScreen })
         // The island follows the recording feed; showing the same summary again changes nothing.
         runtime.island.actions.open = { [weak self] in self?.openNote($0) }
+        connectReadyClicks(runtime.ready) { [weak self] in self?.showWindow() } // a click on the ready notification (recording R44)
         // Home's own Record; a failed start shows the window, where Home says why (recording R42).
         runtime.island.actions.record = { [weak self] in
             recordFromIsland(runtime.recording, library: runtime.library) { self?.showWindow() }
         }
         // A recording takes its calendar meeting, and Home's Record of a meeting records it (calendar R10, people R4).
-        connectCalendar(runtime.calendar, recording: runtime.recording, library: runtime.library, people: runtime.people) { [weak self] in
-            self?.showWindow()
-        }
+        connectCalendar(runtime.calendar, recording: runtime.recording, library: runtime.library, people: runtime.people,
+                        linkHosts: { runtime.detection.linkHosts(of: $0) }) { [weak self] in self?.showWindow() }
         if !synthetic {
             runtime.install(Observed {
                 if let summary = runtime.feed.summary { runtime.island.showRecording(summary) }
@@ -383,6 +394,7 @@ private struct TrayLabel: View {
             runtime.install(Observed { runtime.island.keepAtRest(!checkLaunch && runtime.appSettings.value.welcomed) })
             // Detection follows its saved switches; a check launch never watches the microphone (detection R6).
             connectDetection(runtime.detection, recording: runtime.recording, library: runtime.library) { [weak self] in self?.showWindow() }
+            connectStopByItself(runtime.detection, recording: runtime.recording, island: runtime.island) // detection R5, note R25
             followSettings(runtime.detection, settings: runtime.appSettings, allowed: !checkLaunch)
         }
         #if DEBUG
@@ -417,7 +429,8 @@ private struct TrayLabel: View {
             }
             // One listing, after recovery saved its notes; the automatic summary goes once it and the templates' and the
             // collections' reads have ended (summary R24).
-            await openAfterLaunchReads(runtime.auto, listing: { await runtime.library.reload() }, reads: runtime.launchReads)
+            // A click on a ready notification that launched Delia opens its note once the notes are listed (recording R44).
+            await openAfterLaunchReads(runtime.auto, listing: { await runtime.library.reload(); runtime.ready.notesListed() }, reads: runtime.launchReads)
             #if DEBUG || DELIA_UI_CHECK
             if synthetic, let file = UserDefaults.standard.string(forKey: "DeliaUICheck") {
                 let outcome = await UIRunCheck.run(runtime: runtime, report: URL(filePath: file), scale: UserDefaults.standard.bool(forKey: "DeliaUIScale"),
@@ -543,6 +556,7 @@ private func checkLaunchAnswer(_ kind: String) -> String {
     case "actions": "Two tasks came up. Both are due this week.\n\n- [ ] Book the venue (0:01)\n- [ ] Send the draft (0:02)"
     case "email": "Subject: Next steps\n\nThanks for today. We ship on Friday."
     case "ask": "The calls say we ship on Friday (0:01)."
+    case "ask-sources": "The calls say we ship on Friday (0:01) [1]."
     case "title": "Friday release"
     case "speakers": automaticSpeakerName("p2") + ": Ana Ruiz"
     default: "We ship on Friday. Anna books the venue.\n\n## Action items\n\n- [ ] Book the venue (0:01)\n- [x] Send the draft (0:00)"

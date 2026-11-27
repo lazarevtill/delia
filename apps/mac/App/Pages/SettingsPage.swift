@@ -7,7 +7,7 @@ import SwiftUI
 /// (recording R43); Webhook, its address, format, Test and Remove (webhook R1, R3); Summaries, who writes them, and Templates
 /// (summary R12, R13, R19, R20); AI apps, its switch and each app's Connect and Copy (mcp R1); Hide filler words (fillers R2); Vocabulary
 /// (vocabulary R1); Collections (collections R1, R2, R6); Shortcut, Record and Stop's (recording R28); General, launch at login
-/// (setup R19); and
+/// (setup R19) and the ready notification (recording R44); and
 /// Troubleshooting, the setup steps (setup R14), closed unless a step failed.
 struct SettingsPage: View {
     let runtime: AppRuntime
@@ -53,7 +53,7 @@ struct SettingsPage: View {
                 Text(S.settingsShortcutHint()).font(.caption).foregroundStyle(.secondary)
                 if let problem { Text(problem).font(.caption) }
             }
-            LaunchAtLoginSection(login: runtime.login, work: runtime.settingsWork)
+            LaunchAtLoginSection(login: runtime.login, work: runtime.settingsWork, ready: ReadyNotificationRows(runtime: runtime))
             // Opened by itself for a failed step, it is scrolled into view, as Settings is taller than a laptop's screen.
             Troubleshooting(setup: runtime.setup) { Task { await Task.yield(); scroller.scrollTo(Troubleshooting.id, anchor: .top) } }
         }
@@ -150,6 +150,8 @@ struct LaunchAtLoginSection: View {
     let login: LaunchAtLogin
     /// Where the switch's change runs, so Quit waits for it.
     let work: SettingsWork
+    /// The rest of General in Settings: the ready notification's switch (recording R44); none in a test of this switch alone.
+    var ready: ReadyNotificationRows?
     var body: some View {
         Section(S.settingsGeneral()) {
             // The change is saved before it is taken, on the settings worker; the switch shows the status it leaves.
@@ -161,6 +163,7 @@ struct LaunchAtLoginSection: View {
                 Button(S.settingsLaunchAtLoginOpenLoginItems()) { login.openLoginItems() }
             }
             if login.registrationFailed { Text(S.settingsLaunchAtLoginFailed()).font(.caption) }
+            if let ready { ready }
         }
         .onAppear { login.refresh() }
     }

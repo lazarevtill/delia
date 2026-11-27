@@ -16,6 +16,8 @@ import SwiftUI
     var transcriptHeight = 0.0
     /// What the last note action said (an export, a failed Retry); cleared when another note shows.
     var noteMessage = ""
+    /// The find bar of the note page's transcript (note R26).
+    let find = TranscriptFind()
     /// The line a time last showed in its note's transcript, marked there while no line is heard (summary R22).
     var shownLine: (note: String, line: String)?
     /// The summary template the user chose on each note's page, kept while the window lives (summary R16).
@@ -42,6 +44,15 @@ import SwiftUI
     var welcomeStep = WelcomeStep.intro
     /// Home's "Ready" has shown and faded during this launch.
     var readyFaded = false
+    /// Search R3: the sidebar's field while the window shows it, and ⌘K asked for its cursor before it was there (shortcuts R7).
+    @ObservationIgnored weak var sidebarField: NSSearchField?
+    @ObservationIgnored var sidebarSearchAsked = false
+    /// Search R3: the words Ask about this takes to Home's Ask, until its field takes them.
+    var askFill: String?
+    /// What VoiceOver hears without moving, as an answer comes or Up and Down reach an option (search R3); the UI tests hold it.
+    @ObservationIgnored var announce: @MainActor (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
+    /// The split view's columns: the sidebar shown or hidden, by its toggle or by ⌘K (shortcuts R7).
+    var sidebarColumns = NavigationSplitViewVisibility.automatic
 }
 
 enum WelcomeStep: Equatable { case intro, microphone, callSound }

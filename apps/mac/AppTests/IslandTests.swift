@@ -747,14 +747,15 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
 /// announced and answered recorded; with `view`, the island's own view.
 @MainActor private final class HeadsUpRig {
     var clock: Int64 = 9 * 3_600_000
-    var answers: [String] = [], announced: [String] = []
+    var answers: [String] = [], announced: [String] = [], opened: [String] = []
     let sleeper = TestSleeper()
     let island: IslandController
     init(view: Bool = false) throws {
         let (art, colours) = try brand()
         island = IslandController(presence: presence, actions: IslandActions(),
                                   makeView: { view ? AnyView(IslandView(island: $0, art: art, colours: colours)) : AnyView(Color.clear) })
-        island.actions = IslandActions(recordMeeting: { [weak self] in self?.answers.append("record " + $0.text) },
+        island.actions = IslandActions(open: { [weak self] in self?.opened.append($0 ?? "-") },
+                                       recordMeeting: { [weak self] in self?.answers.append("record " + $0.text) },
                                        dismissMeeting: { [weak self] in self?.answers.append("dismiss " + $0.text) })
         island.screens = { [notched, plain] }; island.pointer = { CGPoint(x: 2000, y: 100) }
         island.promptMs = 30_000
@@ -766,7 +767,7 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
     func asleep(_ ms: [Int]) async throws { try await waitUntil { sleeper.asleep == ms } }
     /// A meeting starting `ms` from now, offered as number `id`.
     func heads(_ id: Int, _ title: String = "Sync", in ms: Int64) -> MeetingHeadsUp {
-        MeetingHeadsUp(event: "e\(id):\(clock + ms)", title: title, startMs: clock + ms, id: id)
+        MeetingHeadsUp(events: ["e\(id):\(clock + ms)"], title: title, startMs: clock + ms, id: id)
     }
 }
 
@@ -798,6 +799,41 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
         island.showPrompt(.meeting(rig.heads(2, in: 60_000)))
         island.answerPrompt(record: false)
         #expect(rig.answers == ["record " + text, "dismiss " + S.calendarHeadsUp("Sync")] && island.prompt == nil && !island.scheduled)
+    }
+
+    // spec: calendar R12: a heads-up whose start moved later, as when the first of its meetings went, is timed again to the new
+    // start, with no new appearance or announcement
+    @Test(.timeLimit(.minutes(1))) func aHeadsUpUpdatedToALaterStartIsTimedAgain() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        let both = MeetingHeadsUp(events: ["a", "b"], title: "Design review, Client call", startMs: rig.clock + 60_000, id: 1)
+        island.showPrompt(.meeting(both))
+        try await rig.asleep([60_000])
+        island.updatePrompt(.meeting(MeetingHeadsUp(events: ["b"], title: "Client call", startMs: rig.clock + 120_000, id: 1)))
+        try await rig.asleep([120_000])
+        #expect(rig.announced == [S.calendarHeadsUp("Design review, Client call")] && island.prompt?.kind == .meeting)
+    }
+
+    // spec: calendar R12: a heads-up naming several meetings, which Record cannot tell apart, offers Open Delia in place of Record,
+    // with Not now; its answer is the calendar's, as Record's
+    @Test(.timeLimit(.minutes(1))) func aHeadsUpOfSeveralOffersOpenDeliaInPlaceOfRecord() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(view: true), island = rig.island
+        defer { island.hide() }
+        let start = rig.clock + 120_000, text = S.calendarHeadsUp("Design review, Client call")
+        island.showPrompt(.meeting(MeetingHeadsUp(events: ["a:\(start)", "b:\(start)"], title: "Design review, Client call", startMs: start, id: 1)))
+        let panel = try #require(NSApp.windows.first { $0 is IslandPanel && $0.isVisible && $0.contentView != nil && $0.title == text })
+        NSApp.finishLaunching(); askOwnAccessibility()
+        func shown() -> Bool {
+            let all = accessibilityNodes(panel), buttons = all.filter { $0.role == "AXButton" }.map(\.label)
+            return all.contains { $0.identifier == "external.heads-up" && $0.value == text }
+                && buttons.contains(S.trayOpen()) && buttons.contains(S.detectionDismiss()) && !buttons.contains(S.recordStart())
+        }
+        try await until(shown)
+        #expect(shown())
+        island.answerPrompt(record: true)
+        #expect(rig.answers == ["record " + text] && island.prompt == nil)
     }
 
     // spec: calendar R12: with the window closed and nothing read or told, the island's own time ends the heads-up at its
@@ -903,12 +939,12 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
         island.showPrompt(.meeting(sync))
         try await rig.asleep([120_000])
         let closings = island.closings, screen = island.screen
-        let renamed = MeetingHeadsUp(event: sync.event, title: "Sync in room 4", startMs: sync.startMs, id: sync.id)
+        let renamed = MeetingHeadsUp(events: sync.events, title: "Sync in room 4", startMs: sync.startMs, id: sync.id)
         island.updatePrompt(.meeting(renamed))
         #expect(island.prompt == .meeting(renamed) && island.closings == closings && island.screen == screen)
         #expect(rig.announced == [S.calendarHeadsUp("Sync")] && rig.sleeper.started == 1 && rig.sleeper.asleep == [120_000])
         #expect(NSApp.windows.contains { $0 is IslandPanel && $0.isVisible && $0.title == S.calendarHeadsUp("Sync in room 4") })
-        island.updatePrompt(.meeting(MeetingHeadsUp(event: "other", title: "Other", startMs: sync.startMs, id: 9)))
+        island.updatePrompt(.meeting(MeetingHeadsUp(events: ["other"], title: "Other", startMs: sync.startMs, id: 9)))
         island.updatePrompt(.app(MeetingOffer(app: "Zoom", id: 1)))
         #expect(island.prompt == .meeting(renamed))
     }
@@ -949,5 +985,208 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
         rig.clock += 60_000; rig.sleeper.wakeAll()
         try await waitUntil { island.prompt == nil }
         #expect(rig.answers == ["dismiss " + S.calendarHeadsUp("Sync")])
+    }
+}
+
+/// The line of a recording that stopped by itself (note R25), on the island's one prompt: one at a time, each test showing a panel,
+/// over the heads-up's rig, which records what it opened and answered.
+@MainActor @Suite(.serialized) struct StoppedIslandTests {
+    private let call = StoppedCall(noteID: "n1", endMs: 1_763_380_000_000)
+    private var line: String { stopLine(.callEnded, endMs: call.endMs) ?? "" }
+
+    // spec: note R25, spec: detection R4: the stop's line shows open on its own, without the pointer, on the screen under the
+    // pointer, its panel named after the line, announced once, for `promptMs`, held while the pointer is over it, with Open note
+    // and Not now buttons
+    @Test(.timeLimit(.minutes(1))) func theStopLineShowsOnItsOwnNamedAndAnnounced() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(view: true), island = rig.island
+        defer { island.hide() }
+        island.showStopped(call)
+        #expect(island.prompt == .stopped(call) && island.form == .openPrompt && !island.hoverCardVisible && island.screen?.id == 2)
+        #expect(rig.announced == [line] && !line.isEmpty)
+        try await rig.asleep([30_000])
+        let panel = try #require(NSApp.windows.first { $0 is IslandPanel && $0.isVisible && $0.contentView != nil && $0.title == line })
+        NSApp.finishLaunching(); askOwnAccessibility()
+        func shown() -> Bool {
+            let all = accessibilityNodes(panel)
+            return UIRunCheckRules.shows(all, line)
+                && [S.islandOpen(), S.detectionDismiss()].allSatisfy { label in all.contains { $0.role == "AXButton" && $0.label == label } }
+        }
+        try await until(shown)
+        #expect(shown())
+        // Held while the pointer is over it when its time is up; it goes once the pointer leaves.
+        island.pointerInside(true)
+        rig.sleeper.wakeAll(); try await until { !island.scheduled }
+        #expect(island.prompt == .stopped(call))
+        island.pointerInside(false)
+        #expect(island.prompt == nil && rig.answers.isEmpty)
+    }
+
+    // spec: note R25, spec: detection R4: a heads-up showing keeps its place, and the line is dropped
+    @Test(.timeLimit(.minutes(1))) func aHeadsUpShowingKeepsItsPlaceAndTheLineIsDropped() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        let sync = rig.heads(1, in: 120_000)
+        island.showPrompt(.meeting(sync))
+        island.showStopped(call)
+        #expect(island.prompt == .meeting(sync) && rig.announced == [S.calendarHeadsUp("Sync")])
+        island.answerPrompt(record: false)
+        #expect(island.prompt == nil, "the line was dropped, not kept behind the heads-up")
+    }
+
+    // spec: note R25, spec: detection R4: a newer offer or heads-up replaces the line, answering nothing for it; a recording starting
+    // ends it, and no line shows over another recording
+    @Test(.timeLimit(.minutes(1))) func aNewerOfferOrHeadsUpReplacesTheLineAndARecordingEndsIt() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        island.showStopped(call)
+        island.showPrompt(.app(MeetingOffer(app: "Zoom", id: 1)))
+        #expect(island.prompt?.app == "Zoom")
+        island.showStopped(call)
+        island.showPrompt(.meeting(rig.heads(1, in: 120_000)))
+        #expect(island.prompt?.kind == .meeting)
+        island.answerPrompt(record: false)
+        island.showStopped(call)
+        island.endPrompt() // a recording starting (`willStart`)
+        island.showRecording(RecordingSummary(noteID: "r", startMs: 0))
+        #expect(island.prompt == nil && island.recording?.noteID == "r")
+        island.showStopped(call)
+        #expect(island.recording?.noteID == "r", "no line over another recording")
+        #expect(rig.answers == ["dismiss " + S.calendarHeadsUp("Sync")] && rig.opened.isEmpty)
+    }
+
+    // spec: note R25, spec: detection R4: Open note opens that note and ends the line; Not now and its time end it, opening nothing
+    @Test(.timeLimit(.minutes(1))) func openNoteOpensThatNoteAndNotNowOrItsTimeEndsIt() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        island.showStopped(call)
+        island.openStopped(.stopped(call))
+        #expect(rig.opened == ["n1"] && island.prompt == nil)
+        island.showStopped(call)
+        island.answerPrompt(record: false)
+        #expect(island.prompt == nil)
+        island.showStopped(call)
+        try await rig.asleep([30_000])
+        rig.sleeper.wakeAll(); try await until { island.prompt == nil }
+        #expect(island.prompt == nil && rig.opened == ["n1"] && !island.scheduled)
+        // A button drawn for a line since replaced does nothing.
+        island.showStopped(call)
+        island.showPrompt(.app(MeetingOffer(app: "Zoom", id: 1)))
+        island.openStopped(.stopped(call))
+        #expect(rig.opened == ["n1"] && island.prompt?.app == "Zoom")
+    }
+
+    // spec: note R25, spec: detection R4: neither answer nor the line's time reaches detection or the calendar
+    @Test(.timeLimit(.minutes(1))) func itsAnswersReachNoDetectionOrCalendarAction() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        island.showStopped(call); island.answerPrompt(record: true)
+        island.showStopped(call); island.answerPrompt(record: false)
+        island.showStopped(call); island.openStopped(.stopped(call))
+        island.showStopped(call); try await rig.asleep([30_000]); rig.sleeper.wakeAll(); try await until { island.prompt == nil }
+        #expect(rig.answers.isEmpty && rig.opened == ["n1"] && island.prompt == nil)
+    }
+
+    // spec: note R25, spec: detection R4: the island still showing the stopped note's recording gives way to the line, and that
+    // recording's level reads end
+    @Test(.timeLimit(.minutes(1))) func theStoppedNotesRecordingGivesWayToItAndItsLevelReadsEnd() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        var reads = 0
+        island.levels = { reads += 1; return [] }
+        island.showRecording(RecordingSummary(noteID: "n1", startMs: 0))
+        island.visibilityChanged(true)
+        try await until { reads > 0 }
+        #expect(island.scheduled)
+        island.showStopped(call)
+        #expect(island.prompt == .stopped(call) && island.recording == nil)
+        try await rig.asleep([30_000])
+        let after = reads
+        try await Task.sleep(for: .milliseconds(40)) // ten of the recording's read intervals, none of which may come
+        #expect(reads == after)
+        island.answerPrompt(record: false)
+        #expect(island.prompt == nil && !island.scheduled)
+    }
+
+    // spec: note R25: notes-ready due while the line shows waits in one slot, the newest replacing it, and appears once the line
+    // is dismissed
+    @Test(.timeLimit(.minutes(1))) func notesReadyDueWhileTheLineShowsAppearsOnceItIsDismissed() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        island.showStopped(call)
+        island.showReady(noteID: "old"); island.showReady(noteID: "n2")
+        #expect(island.prompt == .stopped(call))
+        island.answerPrompt(record: false)
+        #expect(island.phase == .ready(noteID: "n2"))
+        // Its time up, and the end of the line any other way, show it too.
+        island.showStopped(call); island.showReady(noteID: "n3")
+        try await rig.asleep([30_000]); rig.sleeper.wakeAll(); try await until { island.phase == .ready(noteID: "n3") }
+        #expect(island.phase == .ready(noteID: "n3"))
+        island.showStopped(call); island.showReady(noteID: "n4")
+        island.endPrompt()
+        #expect(island.phase == .ready(noteID: "n4"))
+    }
+
+    // spec: note R25: Open note drops the pending notes-ready of the note it opens, and shows another note's
+    @Test(.timeLimit(.minutes(1))) func openNoteDropsThePendingNotesReadyOfThatNote() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        island.showStopped(call); island.showReady(noteID: "n1")
+        island.openStopped(.stopped(call))
+        #expect(rig.opened == ["n1"] && island.phase != .ready(noteID: "n1") && island.prompt == nil)
+        island.showStopped(call); island.showReady(noteID: "n2")
+        island.openStopped(.stopped(call))
+        #expect(island.phase == .ready(noteID: "n2"))
+    }
+
+    // spec: note R25: a recording starting discards the notes-ready waiting behind the stop's line: Record's own turn ends the line,
+    // through the app's wiring, and no notes-ready shows while the start is held before the feed shows the recording
+    @Test(.timeLimit(.minutes(1))) func aRecordingStartingDiscardsTheWaitingNotesReady() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), island = runtime.island, hold = StartHold()
+        island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -7344, y: 950, width: 200, height: 32),
+                                       builtin: true)] }
+        island.pointer = { nil }; island.announce = { _ in } // off screen, and nothing is announced
+        defer { island.hide() }
+        island.showStopped(call); island.showReady(noteID: "n2")
+        #expect(island.prompt == .stopped(call))
+        soundingRecording(runtime)
+        runtime.recording.noteChanged = { _ in } // the feed stays empty
+        runtime.recording.startSession = { session in let opened = await session.start(); await hold.hold(); return opened }
+        runtime.recording.record()
+        #expect(island.prompt == nil && island.phase != .ready(noteID: "n2"), "gone in Record's own turn, and the waiting notes-ready with it")
+        try await waitUntil { hold.entered }
+        #expect(island.phase != .ready(noteID: "n2"))
+        hold.release()
+        try await waitUntil { runtime.recording.state == .recording }
+        runtime.recording.stop()
+        try await waitUntil { runtime.recording.state == .idle }
+    }
+
+    // spec: note R25: a newer stop's line, a recording, or a newer offer or heads-up replacing the line clears the pending notes-ready
+    @Test(.timeLimit(.minutes(1))) func aNewerStopOrARecordingClearsThePendingNotesReady() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        island.showStopped(call); island.showReady(noteID: "n2")
+        island.showStopped(StoppedCall(noteID: "n3", endMs: call.endMs))
+        island.answerPrompt(record: false)
+        #expect(island.phase != .ready(noteID: "n2"))
+        island.showStopped(call); island.showReady(noteID: "n2")
+        island.showRecording(RecordingSummary(noteID: "n1", startMs: 0))
+        island.hide()
+        #expect(island.phase != .ready(noteID: "n2"))
+        island.showStopped(call); island.showReady(noteID: "n2")
+        island.showPrompt(.app(MeetingOffer(app: "Zoom", id: 1)))
+        island.answerPrompt(record: false)
+        #expect(island.phase != .ready(noteID: "n2"))
     }
 }
