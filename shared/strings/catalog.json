@@ -2737,7 +2737,7 @@
     },
     "note.find.previous-mac": {
       "en": "Find Previous",
-      "ru": "Найти ранее",
+      "ru": "Найти предыдущее",
       "es": "Buscar anterior",
       "platforms": [
         "mac"

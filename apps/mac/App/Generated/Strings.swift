@@ -1585,7 +1585,7 @@ enum S {
 
     static func noteFindPreviousMac() -> String {
         let en = "Find Previous"
-        let ru = "Найти ранее"
+        let ru = "Найти предыдущее"
         let es = "Buscar anterior"
         return pick(en, ru, es)
     }
