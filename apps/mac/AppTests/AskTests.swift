@@ -800,7 +800,8 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
     }
 
     // spec: ask R7: a plan across 300 ready calls, each with a 200-line transcript, a summary and its people, read and ranked,
-    // its time printed for docs/platforms/mac.md; it runs in check-all's timing pass, after the rest
+    // then a second plan, which reads none of them to rank; their times printed for docs/platforms/mac.md; it runs in check-all's
+    // timing pass, after the rest
     @MainActor @Test(.timeLimit(.minutes(3))) func aPlanAcrossThreeHundredCallsIsTimed() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir), ask = runner(runtime)
@@ -808,11 +809,14 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
             try await call(runtime, "Call \(i)", at: Int64(i) * 1000, lines: longLines(200), summary: "We talked about the launch in week \(i).",
                            people: ["Ana Ruiz", "Person \(i)"])
         }
+        func ms(_ took: Duration) -> Int64 { took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000 }
+        let question = "What did we decide about the budget and the launch?"
         let began = ContinuousClock.now
-        let plan = await ask.plan(.calls, question: "What did we decide about the budget and the launch?")
-        let took = ContinuousClock.now - began
-        print("ask-plan-ms \(took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000) over 300 calls")
-        #expect(plan.blocked == nil && !plan.ids.isEmpty)
+        let plan = await ask.plan(.calls, question: question)
+        let took = ContinuousClock.now - began, again = ContinuousClock.now
+        let second = await ask.plan(.calls, question: question)
+        print("ask-plan-ms \(ms(took)) second \(ms(ContinuousClock.now - again)) over 300 calls")
+        #expect(plan.blocked == nil && !plan.ids.isEmpty && second == plan)
     }
 
     // spec: ask R8: a question across calls goes with `sourcesSystem`, asking for its sources; a question about one call and a
