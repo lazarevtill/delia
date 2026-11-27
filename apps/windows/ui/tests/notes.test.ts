@@ -353,6 +353,7 @@ test("Ctrl adds a row to the choice or takes it out, starting from the note show
   assert.deepEqual(toggleRow(list, [], "2", null), ["2"], "none shown");
   assert.deepEqual(toggleRow(list, [], "2", "9"), ["2"], "the note shown is not listed");
   assert.deepEqual(toggleRow(list, [], "4", "4"), [], "the note shown alone, taken out");
+  assert.deepEqual(toggleRow(list, [], "3", "4", true), ["3"], "a choice emptied by Ctrl does not take the note shown back");
   assert.deepEqual(toggleRow(list, ["4", "2"], "3", "4"), ["4", "2", "3"]);
   assert.deepEqual(toggleRow(list, ["4", "2"], "4", "4"), ["2"]);
 });

@@ -100,6 +100,11 @@
   // the list's order, and a note the list no longer shows, as a search or a filter hides it, leaves the choice.
   let chosen = $state<string[]>([]);
   let anchor: string | null = null;
+  // Whether a choice is under way, so one emptied by Ctrl never takes the note shown back.
+  let choosing = false;
+  // The first of `from` the list shows: where a Shift range starts, kept as the anchor so it holds while it grows.
+  const start = (from: (string | null | undefined)[]) =>
+    from.find((id) => id != null && listed.some((n) => n.id === id)) ?? null;
   $effect(() => {
     const shown = new Set(listed.map((n) => n.id));
     chosen = untrack(() => chosen.filter((id) => shown.has(id)));
@@ -118,17 +123,21 @@
   }
 
   function toggle(id: string) {
-    chosen = toggleRow(listed, chosen, id, selected ?? null);
+    chosen = toggleRow(listed, chosen, id, selected ?? null, choosing);
     anchor = id;
+    choosing = true;
   }
 
   function clicked(event: MouseEvent, id: string) {
     if (event.ctrlKey) {
       toggle(id);
     } else if (event.shiftKey) {
-      chosen = rowsBetween(listed, [anchor, selected], id);
+      anchor = start([anchor, selected]) ?? id;
+      chosen = rowsBetween(listed, [anchor], id);
+      choosing = true;
     } else {
       chosen = [];
+      choosing = false;
       anchor = id;
       onpick(id);
     }
@@ -139,6 +148,7 @@
     const ids = notes.map((n) => n.id);
     const next = afterTrash(listed, ids, from);
     chosen = chosen.filter((id) => !ids.includes(id));
+    choosing &&= chosen.length > 0;
     ondelete(ids);
     if (next !== null) {
       focusRow(next);
@@ -168,7 +178,9 @@
       event.preventDefault();
       const to = listed[listed.findIndex((n) => n.id === note.id) + (key === "ArrowUp" ? -1 : 1)];
       if (to !== undefined) {
-        chosen = rowsBetween(listed, [anchor, selected, note.id], to.id);
+        anchor = start([anchor, selected, note.id]);
+        chosen = rowsBetween(listed, [anchor], to.id);
+        choosing = true;
         focusRow(to.id);
       }
     }
@@ -180,6 +192,7 @@
       event.preventDefault();
       const back = selectionBar?.contains(document.activeElement) ? (anchor ?? picked[0].id) : null;
       chosen = [];
+      choosing = false;
       if (back !== null) {
         focusRow(back);
       }

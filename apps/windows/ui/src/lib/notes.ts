@@ -233,10 +233,16 @@ export function deletesRow(keys: Pick<KeyboardEvent, "key" | "ctrlKey" | "shiftK
   return key === "Delete" && !ctrlKey && !shiftKey && !altKey && !metaKey && !repeat;
 }
 
-/** Note R7: the notes chosen after Ctrl on `id`, added or taken out; with none chosen yet, the choice starts from the
- * note shown (`shown`) when it is listed. */
-export function toggleRow(notes: readonly { id: string }[], chosen: readonly string[], id: string, shown: string | null): string[] {
-  const from = chosen.length === 0 && notes.some((n) => n.id === shown) ? [shown as string] : chosen;
+/** Note R7: the notes chosen after Ctrl on `id`, added or taken out; with none chosen yet and no choice under way
+ * (`choosing`), the choice starts from the note shown (`shown`) when it is listed. */
+export function toggleRow(
+  notes: readonly { id: string }[],
+  chosen: readonly string[],
+  id: string,
+  shown: string | null,
+  choosing = false,
+): string[] {
+  const from = chosen.length === 0 && !choosing && notes.some((n) => n.id === shown) ? [shown as string] : chosen;
   return from.includes(id) ? from.filter((c) => c !== id) : [...from, id];
 }
 
