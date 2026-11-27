@@ -1,5 +1,6 @@
 // Replays `shared/fixtures/ask/` (docs/specs/ask.md, Fixtures) through the request a question makes and the brief's
-// question and people, as `apps/windows/crates/delia-core/tests/ask_fixtures.rs` replays them, and pins the Mac's own fit.
+// question and people, as `apps/windows/crates/delia-core/tests/ask_fixtures.rs` replays them, and pins the Mac's own fit;
+// and `shared/fixtures/ask-sources/` through the order a question across calls offers them in and an answer's sources.
 import DeliaCore
 import Foundation
 import Testing
@@ -124,4 +125,72 @@ private struct BriefFixture: Decodable {
     // A summarised call is measured by its summary either way.
     let summarised = call(people: ["Ana"], agenda: " Ship ", myNotes: "Hi", summary: "S", lines: lines)
     #expect(building.fitsAlone(summarised) == building.fitsAlone(summarised, withoutTranscript: true))
+}
+
+// MARK: Sources (R7, R8): `shared/fixtures/ask-sources/`, as `ask_sources_fixtures.rs` and `sources.test.ts` replay it.
+
+private func sourcesFixture<T: Decodable>(_ name: String) throws -> T {
+    try JSONDecoder().decode(T.self, from: Data(contentsOf: shared.appending(path: "fixtures/ask-sources").appending(path: name)))
+}
+
+private struct ChooseFixture: Decodable {
+    struct Line: Decodable { let speaker, text: String }
+    struct Call: Decodable {
+        let start, title: String; let people: [String]; let collection: String?; let myNotes: String; let summary: String?; let lines: [Line]
+        var call: AskCall {
+            AskCall(title: title, start: start, minutes: 1, people: people, agenda: nil, myNotes: myNotes, summary: summary,
+                    lines: lines.map { SummaryLine(speaker: $0.speaker, startMs: 0, text: $0.text) })
+        }
+    }
+    struct Case: Decodable { let name, question, today: String; let calls: [Call]; let order: [Int] }
+    let rules: [String]; let dates: AskDates; let cases: [Case]
+}
+
+// spec: ask R7
+@Test func everyQuestionOffersTheCallsInTheOrderTheFixtureExpects() throws {
+    let f: ChooseFixture = try sourcesFixture("choose.json")
+    #expect(f.rules == ["R7"] && f.cases.count >= 17)
+    for c in f.cases {
+        var ranking = AskRanking(question: c.question, dates: f.dates, today: c.today)
+        for call in c.calls { ranking.add(call.call, collection: call.collection) }
+        #expect(ranking.order() == c.order, "\(c.name)")
+    }
+}
+
+private struct MarksFixture: Decodable {
+    struct Part: Decodable {
+        let text: String?; let call: Int?; let time: String?; let ms: Int64?
+        var part: AskSourcePart { call.map { .source(AskSource(call: $0, time: time, ms: ms)) } ?? .text(text ?? "") }
+    }
+    struct Case: Decodable { let name, text: String; let calls: Int; let parts: [Part] }
+    struct Cite: Decodable { let name, text: String; let calls: Int; let cites: Bool }
+    let rules: [String]; let cases: [Case]; let cites: [Cite]
+}
+
+// spec: ask R8
+@Test func aMarkOfTheCallsCarriedIsASourceWithTheFirstTimeOfTheSentenceItEnds() throws {
+    let f: MarksFixture = try sourcesFixture("marks.json")
+    #expect(f.rules == ["R8"] && f.cases.count >= 17)
+    for c in f.cases { #expect(askSources(c.text, calls: c.calls) == c.parts.map(\.part), "\(c.name)") }
+}
+
+// spec: ask R8
+@Test func anAnswerWithNoMarkShownAsASourceFallsBackToTheListOfCalls() throws {
+    let f: MarksFixture = try sourcesFixture("marks.json")
+    #expect(f.cites.count >= 4)
+    for c in f.cites { #expect(askCites(c.text, calls: c.calls) == c.cites, "\(c.name)") }
+}
+
+// spec: ask R8: an answer across calls shows each mark as a source run with its call's number, the time its sentence gives
+// read from the run's whole text, as Windows reads a run; the same text with no sources, as a summary is read, keeps the
+// mark as text, and a source never joins the text of a link beside it
+@Test func anAnswersBlocksCarryItsSourcesOnlyWhenAskedFor() {
+    let source = AskSource(call: 2, time: "12:05", ms: 725000)
+    #expect(summaryBlocks("Ana agreed (12:05) [2].", sources: 3) == [.paragraph([
+        SummaryRun("Ana agreed "), SummaryRun("12:05", ms: 725000), SummaryRun(" "), SummaryRun("2", source: source), SummaryRun(".")])])
+    #expect(summaryBlocks("Ana agreed (12:05) [2].") == [.paragraph([SummaryRun("Ana agreed "), SummaryRun("12:05", ms: 725000), SummaryRun(" [2].")])])
+    #expect(summaryBlocks("- **Prices rise [1]**", sources: 1)
+        == [.list(ordered: false, items: [SummaryItem(runs: [SummaryRun("Prices rise ", style: .bold), SummaryRun("1", style: .bold, source: AskSource(call: 1))])])])
+    #expect(summaryBlocks("See [notes](https://x.test) [1]", sources: 1)
+        == [.paragraph([SummaryRun("See [notes](https://x.test) "), SummaryRun("1", source: AskSource(call: 1))])])
 }
