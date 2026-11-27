@@ -122,8 +122,9 @@ private final class QuietModel: TextModel {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = runtime.auto
         let id = try await autoNote(runtime).header.id
+        auto.begin()
         await runtime.library.reload()
-        auto.begin(); auto.open()
+        auto.open()
         runtime.saver.typed(id: id, text: "typed after the launch") // a ready note published again, by its My notes' save
         await runtime.saver.flush()
         auto.recordingEnded()
