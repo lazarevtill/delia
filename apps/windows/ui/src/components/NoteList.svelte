@@ -1,13 +1,25 @@
 <script lang="ts">
   // The Notes list (recording R22, note R7, R21): the notes as the toolbar's search and filters leave them, in the
-  // list's order under a header for each day, each row with its people and collection; a click picks one, and a
-  // right-click, Shift+F10 or the menu key opens its menu, Move to collection and Delete.
+  // list's order under a header for each day, each row with its people and collection; a click picks one, Ctrl and
+  // Shift choose several for the selection bar, the Delete key deletes (R17), and a right-click, Shift+F10 or the menu
+  // key opens a row's menu, Move to collection and Delete.
   import { invoke } from "@tauri-apps/api/core";
   import { TauriEvent, listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick } from "svelte";
   import type { NoteListItem, ProgressView } from "../lib/note-file.ts";
-  import { byDay, canTrash, rowMeta, rowPeople, runningProgress, tabAfterKey, transcribeBar } from "../lib/notes.ts";
+  import {
+    afterTrash,
+    byDay,
+    canTrash,
+    rowMeta,
+    rowPeople,
+    rowsBetween,
+    runningProgress,
+    tabAfterKey,
+    toggleRow,
+    transcribeBar,
+  } from "../lib/notes.ts";
   import { NO_COLLECTIONS, collectionOf, type CollectionsView } from "../lib/collections.ts";
   import { latestRead } from "../lib/summary.ts";
   import type { StepView } from "../lib/setup.ts";
@@ -31,7 +43,8 @@
     steps: StepView[];
     progress: ProgressView | null;
     onpick: (id: string) => void;
-    ondelete: (id: string) => void;
+    /** Note R17: the notes deleted, which leave the list with one Undo notice. */
+    ondelete: (ids: string[]) => void;
     error: string | null;
   } = $props();
 
@@ -81,19 +94,117 @@
     };
   });
 
-  // R7: a row's menu, where the pointer was or, from the keyboard, at the row's middle, as Chromium places it.
-  let menu = $state<{ note: NoteListItem; x: number; y: number } | null>(null);
+  // R7: the notes chosen with Ctrl or Shift, and the row a Shift range starts from: the one last clicked or chosen with
+  // Ctrl, else the note shown. Only the listed ones count, in the list's order.
+  let chosen = $state<string[]>([]);
+  let anchor: string | null = null;
+  const picked = $derived(listed.filter((n) => chosen.includes(n.id)));
+  const pickedIds = $derived(new Set(picked.map((n) => n.id)));
+  const count = $derived(S.notesSelectionCount(String(picked.length)));
+  let listBox = $state<HTMLElement | null>(null);
+  let selectionBar = $state<HTMLElement | null>(null);
+
+  /** R7: what a row's menu and the Delete key act on: the chosen notes when the row is one of them, else its note. */
+  const targets = (note: NoteListItem) => (pickedIds.has(note.id) ? picked : [note]);
+
+  function focusRow(id: string) {
+    void tick().then(() => listBox?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(id)}"]`)?.focus());
+  }
+
+  function toggle(id: string) {
+    chosen = toggleRow(listed, chosen, id, selected ?? null);
+    anchor = id;
+  }
+
+  function clicked(event: MouseEvent, id: string) {
+    if (event.ctrlKey) {
+      toggle(id);
+    } else if (event.shiftKey) {
+      chosen = rowsBetween(listed, anchor ?? selected ?? id, id);
+    } else {
+      chosen = [];
+      anchor = id;
+      onpick(id);
+    }
+  }
+
+  // R17: the notes go with one Undo notice, and the focus to the row now in the place of `from`'s.
+  function remove(notes: readonly NoteListItem[], from: string) {
+    const ids = notes.map((n) => n.id);
+    const next = afterTrash(listed, ids, from);
+    chosen = chosen.filter((id) => !ids.includes(id));
+    ondelete(ids);
+    if (next !== null) {
+      focusRow(next);
+    }
+  }
+
+  // R7: Delete deletes, Ctrl+Space chooses the row or takes it out, Shift+Up and Shift+Down choose up to the row above
+  // or below and move there.
+  function rowKey(event: KeyboardEvent, note: NoteListItem) {
+    const { key, ctrlKey, shiftKey, altKey, metaKey } = event;
+    if (altKey || metaKey) {
+      return;
+    }
+    if (key === "Escape") {
+      clearKey(event);
+    } else if (key === "Delete" && !ctrlKey && !shiftKey) {
+      const notes = targets(note);
+      if (notes.every(canTrash)) {
+        event.preventDefault();
+        remove(notes, note.id);
+      }
+    } else if (key === " " && ctrlKey && !shiftKey) {
+      // Before the button's own Space, which would open the note.
+      event.preventDefault();
+      toggle(note.id);
+    } else if ((key === "ArrowUp" || key === "ArrowDown") && shiftKey && !ctrlKey) {
+      event.preventDefault();
+      const to = listed[listed.findIndex((n) => n.id === note.id) + (key === "ArrowUp" ? -1 : 1)];
+      if (to !== undefined) {
+        chosen = rowsBetween(listed, anchor ?? selected ?? note.id, to.id);
+        focusRow(to.id);
+      }
+    }
+  }
+
+  // R7: Esc on a row or in the selection bar clears the choice.
+  function clearKey(event: KeyboardEvent) {
+    if (event.key === "Escape" && picked.length > 0) {
+      event.preventDefault();
+      const back = selectionBar?.contains(document.activeElement) ? (anchor ?? picked[0].id) : null;
+      chosen = [];
+      if (back !== null) {
+        focusRow(back);
+      }
+    }
+  }
+
+  // R7: a row's menu, where the pointer was or, from the keyboard, at the row's middle, as Chromium places it, for the
+  // notes the row stands for (`from`); or the selection bar's Move to collection, under its button. A row's menu has
+  // Delete while each of its notes can go.
+  let menu = $state<{ notes: readonly NoteListItem[]; from: string | null; x: number; y: number } | null>(null);
   let menuBox = $state<HTMLElement | null>(null);
   let opener: HTMLElement | null = null;
   const moves = $derived(collections.collections.length > 0 && !collections.newer);
 
   function openMenu(event: MouseEvent, note: NoteListItem) {
     event.preventDefault();
-    if (!moves && !canTrash(note)) {
+    const notes = targets(note);
+    if (!moves && !notes.every(canTrash)) {
       return;
     }
-    opener = event.currentTarget as HTMLElement;
-    menu = { note, x: event.clientX, y: event.clientY };
+    show(event.currentTarget as HTMLElement, { notes, from: note.id, x: event.clientX, y: event.clientY });
+  }
+
+  function openMoves(button: HTMLElement) {
+    const box = button.getBoundingClientRect();
+    show(button, { notes: picked, from: null, x: box.left, y: box.bottom + 4 });
+  }
+
+  function show(from: HTMLElement, opened: NonNullable<typeof menu>) {
+    opener = from;
+    menu = opened;
     void tick().then(() => {
       if (menu === null || menuBox === null) {
         return;
@@ -125,13 +236,15 @@
     }
   }
 
-  // Collections R5: the move is saved at once, the one checked too, as None for a note no collection holds yet keeps
+  // Collections R5: each move is saved at once, the one checked too, as None for a note no collection holds yet keeps
   // the rules from sorting it after; the rows show it once `collections-changed` comes.
-  async function move(note: string, collection: string | null) {
+  async function move(notes: readonly NoteListItem[], collection: string | null) {
     closeMenu(true);
     error = null;
     try {
-      await invoke("collections_change", { change: { kind: "move", note, collection } });
+      for (const note of notes) {
+        await invoke("collections_change", { change: { kind: "move", note: note.id, collection } });
+      }
     } catch (e) {
       error = String(e);
     }
@@ -141,7 +254,34 @@
 <!-- The rows scroll on their own beside the note; a turn of the wheel over them closes a row's menu, which would stay
      where it was. A scroll the focus makes, as a row focused at the list's edge, or the wheel over the menu, which
      scrolls a menu taller than the window, leaves it open. -->
-<section class="list" onwheel={(event) => menu !== null && !menuBox?.contains(event.target as Node) && closeMenu(false)}>
+<section
+  class="list"
+  bind:this={listBox}
+  onwheel={(event) => menu !== null && !menuBox?.contains(event.target as Node) && closeMenu(false)}
+>
+  <!-- R7: how many are chosen, read out politely from a region in the page before the bar shows. -->
+  <span class="said" role="status">{picked.length > 0 ? count : ""}</span>
+  {#if picked.length > 0}
+    <div class="selection" role="group" aria-label={count} bind:this={selectionBar}>
+      <span class="count" aria-hidden="true">{count}</span>
+      {#if moves}
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={menu !== null && menu.from === null}
+          onclick={(event) => openMoves(event.currentTarget)}
+          onkeydown={clearKey}
+        >
+          {S.notesMenuMove()}
+        </button>
+      {/if}
+      {#if picked.every(canTrash)}
+        <button type="button" title={S.noteRecycle()} onclick={() => remove(picked, picked[0].id)} onkeydown={clearKey}>
+          {S.noteDelete()}
+        </button>
+      {/if}
+    </div>
+  {/if}
   {#if list.notes.length === 0}
     <p class="empty">{S.notesEmpty()}</p>
     <!-- Import R1: a file can be dropped on the window, said where there is nothing yet. -->
@@ -157,15 +297,21 @@
         {@const running = runningProgress(note, progress)}
         {@const names = rowPeople(people[note.id] ?? [])}
         {@const collection = collectionOf(collections, note.id)}
+        {@const isChosen = pickedIds.has(note.id)}
         <button
           type="button"
           class="note"
+          class:chosen={isChosen}
           data-note-id={note.id}
           aria-current={selected === note.id ? "true" : undefined}
-          onclick={() => onpick(note.id)}
+          onclick={(event) => clicked(event, note.id)}
+          onkeydown={(event) => rowKey(event, note)}
           oncontextmenu={(event) => openMenu(event, note)}
         >
-          <span class="title">{note.title}</span>
+          <span class="title">
+            {#if isChosen}<span class="check" aria-hidden="true">&#xE73E;</span>{/if}{note.title}
+          </span>
+          {#if isChosen}<span class="said">{S.notesRowSelected()}</span>{/if}
           <span class="meta">{rowMeta(note, steps, now, progress)}</span>
           <!-- Note R24: the stage is in the line above, as a button's content is not read as parts; the bar only shows it. -->
           {#if running !== null}
@@ -189,13 +335,15 @@
     <p class="unreadable">{S.notesUnreadable(String(list.unreadable))}</p>
   {/if}
   {#if menu !== null}
-    {@const { note } = menu}
-    {@const current = collectionOf(collections, note.id)?.id ?? null}
+    {@const { notes, from } = menu}
+    {@const held = notes.map((n) => collectionOf(collections, n.id)?.id ?? null)}
+    <!-- The collection all of them are in is checked; none when they differ. -->
+    {@const current = held.every((c) => c === held[0]) ? held[0] : undefined}
     <div
       class="menu"
       role="menu"
       tabindex="-1"
-      aria-label={note.title}
+      aria-label={notes.length === 1 ? notes[0].title : S.notesSelectionCount(String(notes.length))}
       bind:this={menuBox}
       style:left="{menu.x}px"
       style:top="{menu.y}px"
@@ -210,17 +358,17 @@
         <div role="group" aria-labelledby="{uid}-move">
           <!-- A menu owns only items, groups and separators: the label names the group and is no item of its own. -->
           <p class="label" id="{uid}-move" aria-hidden="true">{S.notesMenuMove()}</p>
-          <button type="button" role="menuitemradio" tabindex="-1" aria-checked={current === null} onclick={() => move(note.id, null)}>
+          <button type="button" role="menuitemradio" tabindex="-1" aria-checked={current === null} onclick={() => move(notes, null)}>
             {S.notesCollectionNone()}
           </button>
           {#each collections.collections as c (c.id)}
-            <button type="button" role="menuitemradio" tabindex="-1" aria-checked={current === c.id} onclick={() => move(note.id, c.id)}>
+            <button type="button" role="menuitemradio" tabindex="-1" aria-checked={current === c.id} onclick={() => move(notes, c.id)}>
               {c.name}
             </button>
           {/each}
         </div>
       {/if}
-      {#if canTrash(note)}
+      {#if from !== null && notes.every(canTrash)}
         {#if moves}<div class="separator" role="separator"></div>{/if}
         <button
           type="button"
@@ -228,10 +376,8 @@
           tabindex="-1"
           title={S.noteRecycle()}
           onclick={() => {
-            // Read before the menu, and the note it holds, goes.
-            const id = note.id;
             closeMenu(false);
-            ondelete(id);
+            remove(notes, from);
           }}
         >
           {S.noteDelete()}
@@ -290,7 +436,8 @@
       max-height: 55vh;
     }
   }
-  /* A list item: the subtle fill on hover and when selected, with the selection indicator at its start. */
+  /* A list item: the subtle fill on hover, when shown and when chosen, with the selection indicator at the start of
+     the note shown and a check before a chosen one's title. Ctrl and Shift on a row choose, never select its text. */
   .note {
     position: relative;
     display: flex;
@@ -301,10 +448,44 @@
     background: transparent;
     color: inherit;
     text-align: left;
+    user-select: none;
   }
   .note:hover,
-  .note[aria-current="true"] {
+  .note[aria-current="true"],
+  .note.chosen {
     background: var(--fill-subtle-hover);
+  }
+  .check {
+    margin-right: 6px;
+    font: 12px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    vertical-align: top;
+  }
+  /* R7: the selection bar, held at the list's top while its rows scroll: how many in Body Strong on a line of its own,
+     where a row's text starts, then its buttons, on the page's own colour, its layer over the window's base, so the
+     rows pass under it. */
+  .selection {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 0 8px;
+    background: linear-gradient(var(--fill-layer) 0 0), var(--delia-bg);
+  }
+  .selection .count {
+    flex-basis: 100%;
+    padding-left: 16px;
+    font-weight: 600;
+  }
+  .said {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .note:active {
     background: var(--fill-subtle-pressed);
@@ -426,16 +607,20 @@
   /* In a Windows contrast theme the selected note takes its selection colours. Without forced-color-adjust, its text
      would sit on a backplate of the window colour, as dark as HighlightText. */
   @media (forced-colors: active) {
-    .note[aria-current="true"] {
+    .note[aria-current="true"],
+    .note.chosen {
       forced-color-adjust: none;
       background: Highlight;
       color: HighlightText;
     }
     .note[aria-current="true"] .meta,
-    .note[aria-current="true"] .people {
+    .note[aria-current="true"] .people,
+    .note.chosen .meta,
+    .note.chosen .people {
       color: inherit;
     }
-    .note[aria-current="true"] .collection {
+    .note[aria-current="true"] .collection,
+    .note.chosen .collection {
       border-color: currentColor;
       background: transparent;
     }

@@ -23,6 +23,7 @@
   import Settings from "./pages/Settings.svelte";
   import Setup from "./pages/Setup.svelte";
   import SidebarSearch from "./components/SidebarSearch.svelte";
+  import DeleteNotice, { deleting } from "./components/DeleteNotice.svelte";
 
   const COMMAND: Record<Action, string> = {
     retry: "setup_retry",
@@ -54,6 +55,9 @@
   });
   let list = $state<{ notes: NoteListItem[]; unreadable: number }>({ notes: [], unreadable: 0 });
   let detail = $state<NoteFile | null>(null);
+  // Note R17: the list and the note as the pages show them, without the notes deleted, also while their notice shows.
+  const shownList = $derived({ notes: list.notes.filter((n) => !deleting.hidden.has(n.id)), unreadable: list.unreadable });
+  const shownDetail = $derived(detail !== null && deleting.hidden.has(detail.id) ? null : detail);
   // Recording R32: whether the shown note's audio is still in its folder, asked with the note.
   let audioKept = $state(false);
   // Note R25: why the shown note's recording stopped by itself, asked with the note.
@@ -69,7 +73,7 @@
   // filters do. Their counts come from the note list the window already has.
   let collections = $state<CollectionsView>(NO_COLLECTIONS);
   let collection = $state("");
-  const counted = $derived(counts(list.notes, collections));
+  const counted = $derived(counts(shownList.notes, collections));
   const askCollections = latestRead(() => invoke<CollectionsView>("collections_get"));
   async function readCollections() {
     try {
@@ -286,7 +290,7 @@
 
 <nav aria-label={S.navLabel()}>
   <p class="app">{S.appName()}</p>
-  <SidebarSearch {list} onopen={openNote} onask={askAbout} />
+  <SidebarSearch list={shownList} onopen={openNote} onask={askAbout} />
   {#each sidebar(steps, COMPLETE_AT_LAUNCH) as item (item)}
     <!-- Notes is every note: a collection chosen below is its own item (collections R5). -->
     <a
@@ -376,12 +380,12 @@
 
 <main>
   {#if page === "home"}
-    <Home {steps} {status} {micDenied} {list} {progress} {question} onopen={openNote} />
+    <Home {steps} {status} {micDenied} list={shownList} {progress} {question} onopen={openNote} />
   {:else if page === "notes"}
     <Notes
       {status}
-      {list}
-      bind:detail
+      list={shownList}
+      detail={shownDetail}
       {audioKept}
       {stopped}
       {progress}
@@ -398,6 +402,7 @@
     <Setup {steps} {micDenied} {onAction} />
   {/if}
 </main>
+<DeleteNotice titleOf={(id) => list.notes.find((n) => n.id === id)?.title ?? ""} />
 
 <style>
   :global(body) {

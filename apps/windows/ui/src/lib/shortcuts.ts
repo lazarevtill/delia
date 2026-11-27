@@ -38,6 +38,17 @@ export function windowKey(keys: Keys): WindowCommand | null {
   return windowCommand({ ...pick(keys), repeat: false });
 }
 
+/** R7, R8: Ctrl+Z, the Undo of a delete's notice (docs/specs/note.md R17), apart from `WINDOW`: WebView2 keeps it as
+ * a text field's own undo. */
+export const UNDO = { keyCode: 90, text: "Ctrl+Z", aria: "Control+Z" } as const;
+
+/** R7: whether a key press is the notice's Undo: Ctrl+Z with no other modifier, never in a text field (`typing`), for
+ * auto-repeat or while an input method composes. */
+export function undoKey(keys: Keys, typing: boolean): boolean {
+  const { keyCode, ctrlKey, altKey, shiftKey, metaKey, repeat, isComposing } = keys;
+  return keyCode === UNDO.keyCode && ctrlKey && !altKey && !shiftKey && !metaKey && !repeat && !isComposing && !typing;
+}
+
 function pick(keys: Keys): Keys {
   const { keyCode, ctrlKey, altKey, shiftKey, metaKey, repeat, isComposing } = keys;
   return { keyCode, ctrlKey, altKey, shiftKey, metaKey, repeat, isComposing };

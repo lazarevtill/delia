@@ -179,6 +179,13 @@ pub fn run() {
             // tray, and Open makes the window again where this one was. The page's close listener holds the close
             // until My notes are saved, then destroys the window itself (note R12).
             WindowEvent::CloseRequested { .. } => {
+                // Note R17: from here a move its page asks for is refused, so a delete's notice that ends during the
+                // close moves nothing.
+                if let Some(state) = window.try_state::<MainWindow>() {
+                    state
+                        .closing
+                        .fetch_max(state.number.load(Ordering::SeqCst), Ordering::SeqCst);
+                }
                 keep_closed(window);
                 destroy_after(window, close_save_wait());
             }
@@ -265,6 +272,7 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
         building: AtomicBool::new(false),
         quitting: AtomicBool::new(false),
         number: AtomicU64::new(0),
+        closing: AtomicU64::new(0),
         setup_complete_at_launch: complete,
     });
     // The notes open after the setup state: their runner then finds the models setup reports installed.
@@ -346,9 +354,24 @@ struct MainWindow {
     quitting: AtomicBool,
     /// The number of the window made last, which its page sends with its shortcut commands (shortcuts R5).
     number: AtomicU64,
+    /// The number of the last window whose close began, by its close button or by Quit (note R17).
+    closing: AtomicU64,
     /// Whether setup was complete at launch: the page then leaves Setup out of its sidebar and never says Ready
     /// (setup R13).
     setup_complete_at_launch: bool,
+}
+
+/// Note R17: whether the page of window `window` may still move a note to the Recycle Bin: not once that window's close
+/// began (`closing`, the number of the last window whose close began), so a delete's notice that ends during a close or
+/// a Quit moves nothing; nor a page with no number (0).
+fn open_for_trash(window: u64, closing: u64) -> bool {
+    window > closing
+}
+
+/// Note R17: `open_for_trash` for the page of window `window`.
+pub(crate) fn trash_allowed(app: &AppHandle, window: u64) -> bool {
+    app.try_state::<MainWindow>()
+        .is_some_and(|state| open_for_trash(window, state.closing.load(Ordering::SeqCst)))
 }
 
 /// How long a close waits for the page to save My notes before the window is destroyed anyway (note R12).
@@ -616,8 +639,8 @@ fn error_dialog(text: &str) {
 #[cfg(test)]
 mod tests {
     use super::{
-        LOG_FILE, PREVIOUS_LOG_FILE, close_save_wait, new_log, open_store, opens_at_launch,
-        page_globals, shown_maximized, window_path,
+        LOG_FILE, PREVIOUS_LOG_FILE, close_save_wait, new_log, open_for_trash, open_store,
+        opens_at_launch, page_globals, shown_maximized, window_path,
     };
     use crate::strings::s;
     use delia_store::DataDir;
@@ -626,6 +649,19 @@ mod tests {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
     };
+
+    // spec: note R17. A delete's notice that ends while its window closes, by the close button or by Quit, moves nothing;
+    // the window made again moves notes as before.
+    #[test]
+    fn a_close_or_quit_during_a_delete_notice_moves_nothing() {
+        assert!(open_for_trash(1, 0), "the first window, open");
+        assert!(
+            !open_for_trash(1, 1),
+            "its close began: the notice ending then moves nothing"
+        );
+        assert!(open_for_trash(2, 1), "the window made again");
+        assert!(!open_for_trash(0, 0), "a page with no number");
+    }
 
     // A window closed maximized, or minimized from maximized, comes back maximized; Restore then takes it to the
     // placement's restored place, kept whatever the window's state at the close.

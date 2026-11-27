@@ -6,9 +6,10 @@
   import { onMount } from "svelte";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
   import type { CollectionsView } from "../lib/collections.ts";
-  import { canExport, recordInto, waiting } from "../lib/notes.ts";
+  import { afterTrash, canExport, recordInto, waiting } from "../lib/notes.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { windowCommand } from "../lib/shortcuts.ts";
+  import { noteOf } from "../lib/view.ts";
   import { S } from "../lib/strings.ts";
   import RecordControl from "../components/RecordControl.svelte";
   import Import from "../components/Import.svelte";
@@ -17,13 +18,14 @@
   import NoteList from "../components/NoteList.svelte";
   import NoteSearch from "../components/NoteSearch.svelte";
   import NoteDetail from "../components/NoteDetail.svelte";
+  import { noteDeletes } from "../components/DeleteNotice.svelte";
   import { markQueue } from "../lib/marks.ts";
   import { editQueue, editsSaved } from "../lib/edits.ts";
 
   let {
     status,
     list,
-    detail = $bindable(),
+    detail,
     audioKept,
     stopped,
     progress,
@@ -141,11 +143,20 @@
 
   const detailWaiting = $derived(waiting(list.notes.find((n) => n.id === detail?.id), steps));
 
-  // Note R7, R17: Delete in a row's menu opens the note with its question, as the note's own Delete asks it.
-  let noteDetail = $state<ReturnType<typeof NoteDetail>>();
-  function askDelete(id: string) {
-    pick(id);
-    noteDetail?.askTrash(id);
+  // Note R7, R17: Delete, on the note's page, in a row's menu, by the Delete key or for the notes chosen, asks nothing:
+  // the notes leave the list with an Undo notice, the page shows the next note in the list as the user sees it when the
+  // shown one goes, and Undo shows that one again while the page still shows the next.
+  function remove(ids: string[]) {
+    const shown = noteOf(new URL(location.href));
+    const next = afterTrash(listed, ids, shown);
+    noteDeletes.remove(ids, () => {
+      if (shown !== null && next !== null && noteOf(new URL(location.href)) === next) {
+        onSelect(shown);
+      }
+    });
+    if (next !== null) {
+      pick(next);
+    }
   }
 </script>
 
@@ -165,24 +176,23 @@
 {/if}
 
 <div class="columns">
-  <NoteList {list} {listed} {searched} selected={detail?.id} {steps} {progress} onpick={pick} ondelete={askDelete} bind:error />
+  <NoteList {list} {listed} {searched} selected={detail?.id} {steps} {progress} onpick={pick} ondelete={remove} bind:error />
 
   <section class="detail" bind:this={detailSection}>
     <NoteDetail
-      bind:this={noteDetail}
       {detail}
       {status}
       {progress}
       {audioKept}
       {stopped}
       waiting={detailWaiting}
-      {listed}
       {editError}
       {exported}
       {pending}
       bind:error
       {act}
       onexport={exportNote}
+      ondelete={(id) => remove([id])}
       {onAction}
       {onSelect}
     />

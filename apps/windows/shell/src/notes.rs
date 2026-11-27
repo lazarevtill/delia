@@ -633,14 +633,20 @@ pub fn notes_insights(state: State<NotesState>, id: String) -> Result<Vec<Insigh
         .collect())
 }
 
-/// Note R17: moves the note's folder to the Recycle Bin; refused while it records, is being transcribed or has a summary
-/// run going that the user started, while an automatic one is stopped (summary R24). A move that fails deletes nothing.
+/// Note R17: moves the note's folder to the Recycle Bin when a delete's notice ends; refused while it records, is being
+/// transcribed or has a summary run going that the user started, while an automatic one is stopped (summary R24), and
+/// once the close of the page's window (`window`, its number) began, so a close or a Quit during the notice moves
+/// nothing. A move that fails deletes nothing.
 #[tauri::command]
 pub async fn notes_trash(
     app: AppHandle,
     state: State<'_, NotesState>,
     id: String,
+    window: u64,
 ) -> Result<(), String> {
+    if !crate::trash_allowed(&app, window) {
+        return Err(s::note_recycle_failed());
+    }
     let notes = Arc::clone(&state.notes);
     let moved = tauri::async_runtime::spawn_blocking(move || {
         let Some(moved) =
