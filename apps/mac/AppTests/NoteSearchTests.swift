@@ -19,7 +19,7 @@ import Testing
     await library.reload()
     return (store, library)
 }
-private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20)
+private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20, flyoutResults: 8, questionWords: ["what"])
 
 // spec: search R1 R2
 @MainActor @Test(.timeLimit(.minutes(1))) func theListShowsTheNotesThatMatchWithTheirFirstLineAndTheDays() async throws {
@@ -102,7 +102,7 @@ private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars:
         .deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared/config/notes.json")))
     #expect(shared.search.valid)
     let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 600_000, snippetChars: shared.search.snippetChars,
-                                                                   queryMaxChars: shared.search.queryMaxChars, cacheBytes: shared.search.cacheBytes),
+                                                                   queryMaxChars: shared.search.queryMaxChars, cacheBytes: shared.search.cacheBytes, flyoutResults: 8, questionWords: ["what"]),
                             read: { try store.read($0) })
     let ticker = Task { @MainActor in
         var last = ContinuousClock.now, worst = Duration.zero
@@ -180,7 +180,7 @@ private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars:
     let (store, library) = try await library(dir, [("Ship one", "2026-11-16 09:00", ""), ("Ship two", "2026-11-16 10:00", ""),
                                                    ("Ship three", "2026-11-16 11:00", "")])
     let one = Search.Text(Search.fields(try store.read("1"), summary: nil)).bytes
-    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 600_000, snippetChars: 160, queryMaxChars: 200, cacheBytes: one * 2),
+    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 600_000, snippetChars: 160, queryMaxChars: 200, cacheBytes: one * 2, flyoutResults: 8, questionWords: ["what"]),
                             read: { try store.read($0) })
     search.query = "ship"; await search.run()
     // The scan itself keeps no more than the budget: a text that does not fit goes once it is matched.
@@ -202,7 +202,7 @@ private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars:
 @MainActor @Test(.timeLimit(.minutes(1))) func nothingSearchesWhileTheWindowIsClosedAndItsReturnSearchesAgain() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let (store, library) = try await library(dir, [("Kickoff one", "2026-11-16 09:00", ""), ("Plan", "2026-11-16 10:00", "")])
-    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 30, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20),
+    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 30, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20, flyoutResults: 8, questionWords: ["what"]),
                             read: { try store.read($0) })
     // Typed, then the window closes within the delay.
     search.query = "kickoff"; search.suspend()
@@ -252,7 +252,7 @@ private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars:
 
 private let meetingLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAgendaChars: 2000)
 /// Limits whose delay never ends within a test, so only the searches a test runs itself run, never one a change scheduled.
-private let manual = SearchLimits(delayMs: 600_000, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20)
+private let manual = SearchLimits(delayMs: 600_000, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20, flyoutResults: 8, questionWords: ["what"])
 /// Gives note `id` these people, as a page's change saves them.
 private func give(_ store: NoteStore, _ id: String, _ people: [String]) async throws {
     _ = try await store.changePeople(id, limits: meetingLimits) { _ in MeetingFile(attendees: people) }
@@ -337,7 +337,7 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let (store, library) = try await library(dir, [("A", "2026-11-16 09:00", ""), ("B", "2026-11-16 10:00", "")])
     let notes = Shared(0), reads = Shared(0)
-    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 5, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20),
+    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 5, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20, flyoutResults: 8, questionWords: ["what"]),
                             read: { notes.value += 1; return try store.read($0) }, meeting: meetings(store, count: reads))
     let people = NotePeople(store: store, limits: meetingLimits, work: SettingsWork())
     search.followPeople { people.saved }
@@ -420,7 +420,7 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     let (store, library) = try await library(dir, [("A", "2026-11-16 09:00", ""), ("B", "2026-11-16 10:00", ""), ("C", "2026-11-16 11:00", "")])
     try await give(store, "1", ["Ren\u{E9}"]); try await give(store, "2", ["Rene\u{301}"]); try await give(store, "3", ["\u{200B}Ana"])
     // Only the searches the changes schedule run: the test runs none itself.
-    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20),
+    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20, flyoutResults: 8, questionWords: ["what"]),
                             read: { try store.read($0) }, meeting: meetings(store))
     let scalars = { (names: [String]) in names.map { Array($0.unicodeScalars) } }
     search.person = "Ren\u{E9}"; search.filterShown = true
@@ -470,3 +470,68 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     try await waitUntil { runtime.search.matches == ["1"] }
 }
 
+
+/// The sidebar's options as `id:line` keys, `ask` for Ask about this, `-` for no line (search R3).
+@MainActor private func keys(_ search: NoteSearch, collection: (String) -> String? = { _ in nil }) -> [String] {
+    search.sidebarOptions(collection: collection).map { switch $0 { case .ask: "ask"; case .note(let row, let line): row.id + ":" + (line ?? "-") } }
+}
+
+// spec: search R3: the sidebar lists the notes R1 finds among every listed note, with no filter of the Notes page: a word in the
+// title first, then in a person's or the collection's name, then the rest, each newest first, at most `flyoutResults`, each with
+// its first line with a word, none when that line is its title; Ask about this where the words put it; and only the answer for
+// the words shown
+@MainActor @Test(.timeLimit(.minutes(1))) func theSidebarListsTheMatchesTitleFirstThenPeopleAndTheCollectionThenTheRest() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, [("Budget review", "2026-11-16 09:00", ""), ("Weekly", "2026-11-17 10:00", "budget later"),
+                                                   ("Kickoff", "2026-11-18 11:00", "budget numbers")])
+    try await give(store, "2", ["Ana Budget"])
+    let search = NoteSearch(library: library, limits: manual, read: { try store.read($0) }, meeting: meetings(store))
+    search.from = "2026-11-18" // the Notes page's filter narrows nothing here
+    search.sidebarFocused = true; search.sidebarQuery = "BUDGET"
+    #expect(keys(search).isEmpty, "nothing listed before the answer")
+    await search.runSidebar()
+    #expect(keys(search) == ["1:-", "2:budget later", "3:budget numbers"])
+    #expect(keys(search) { $0 == "3" ? "Budgets" : nil } == ["1:-", "3:budget numbers", "2:budget later"], "the collection's name is as a person's")
+    let two = NoteSearch(library: library, limits: SearchLimits(delayMs: 600_000, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20,
+                                                                flyoutResults: 2, questionWords: []), read: { try store.read($0) }, meeting: meetings(store))
+    two.sidebarFocused = true; two.sidebarQuery = "budget"; await two.runSidebar()
+    #expect(keys(two) == ["1:-", "2:budget later"])
+    // Words changed: their answer is on its way, so no note shows, Ask about this already does.
+    search.sidebarQuery = "budget?"
+    #expect(keys(search) == ["ask"])
+    await search.runSidebar()
+    #expect(keys(search) == ["ask"], "no note holds `budget?`")
+    search.sidebarQuery = "what budget"; await search.runSidebar()
+    #expect(keys(search) == ["ask"])
+}
+
+// spec: search R3: the sidebar searches `delayMs` after its words change only while its field has the cursor and holds a word,
+// again while open when a note is renamed, never for words over `queryMaxChars`; closed, it lets its kept text go, and the
+// window's close empties it
+@MainActor @Test(.timeLimit(.minutes(1))) func theSidebarSearchesOnlyWhileItsFieldHasTheCursorAndHoldsAWord() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, [("Budget review", "2026-11-16 09:00", ""), ("Weekly", "2026-11-17 10:00", "")])
+    let reads = Shared(0)
+    let search = NoteSearch(library: library, limits: limits, read: { reads.value += 1; return try store.read($0) })
+    search.sidebarQuery = "budget" // no cursor: nothing runs
+    try await Task.sleep(for: .milliseconds(limits.delayMs * 5))
+    #expect(reads.value == 0 && !search.sidebarOpen && keys(search).isEmpty)
+    search.sidebarFocused = true
+    try await eventually { keys(search) == ["1:-"] }
+    #expect(keys(search) == ["1:-"] && search.cachedBytes > 0)
+    let renamed = try await store.update("2") { $0.header.title = "Budget weekly" }
+    library.noteChanged(renamed)
+    try await eventually { keys(search) == ["2:-", "1:-"] }
+    #expect(keys(search) == ["2:-", "1:-"])
+    search.sidebarFocused = false
+    #expect(!search.sidebarOpen && keys(search).isEmpty && search.cachedBytes == 0)
+    let before = reads.value
+    search.sidebarFocused = true; search.sidebarQuery = String(repeating: "x", count: limits.queryMaxChars + 1)
+    try await Task.sleep(for: .milliseconds(limits.delayMs * 5))
+    #expect(search.sidebarTooLong && reads.value == before && keys(search).isEmpty)
+    search.sidebarQuery = "   " // white space only holds no word
+    #expect(!search.sidebarOpen)
+    search.sidebarQuery = "budget"
+    search.suspend()
+    #expect(search.sidebarQuery.isEmpty && !search.sidebarFocused)
+}

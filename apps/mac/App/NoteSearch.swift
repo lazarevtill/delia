@@ -4,7 +4,9 @@
 // copy and up to `cacheBytes`, until the note, its summary or its people change, the search is cleared or the window closes;
 // with a person and no words only the meeting files are read, and nothing is kept. The person list is read when the filter
 // opens and again as the calls' people change while it is open or a person is picked. Nothing is read in the background or
-// on a timer, nothing is kept or runs while no search is set, and nothing runs while the window is closed.
+// on a timer, nothing is kept or runs while no search is set, and nothing runs while the window is closed. The sidebar's
+// search (R3) reads every listed note through the same scan and kept text, with no filter, only while its field has the
+// cursor and holds a word.
 
 import DeliaCore
 import DeliaStore
@@ -18,7 +20,16 @@ struct SearchLimits: Decodable {
     let delayMs: Int, snippetChars: Int, queryMaxChars: Int
     /// The most text, in UTF-8 bytes, kept between searches; a note past it is read again at each search.
     let cacheBytes: Int
-    var valid: Bool { delayMs >= 0 && snippetChars > 0 && queryMaxChars > 0 && cacheBytes >= 0 }
+    /// The most notes the sidebar's list shows, and the first words that make its words a question (R3).
+    let flyoutResults: Int, questionWords: [String]
+    var valid: Bool { delayMs >= 0 && snippetChars > 0 && queryMaxChars > 0 && cacheBytes >= 0 && flyoutResults > 0 }
+}
+
+/// R3: one option of the sidebar's list: Ask about this, or a note with its first line with a word, none when that line is its
+/// title.
+enum SidebarOption {
+    case ask, note(ListedNote, line: String?)
+    var id: String { if case .note(let row, _) = self { row.id } else { "ask" } }
 }
 
 @MainActor @Observable final class NoteSearch {
@@ -44,6 +55,17 @@ struct SearchLimits: Decodable {
     /// The Collection filter's collection, nil for Any: it narrows the list the search leaves, so it searches nothing
     /// (collections R5).
     var collection: String?
+    /// R3: the sidebar field's words, and whether the field has the cursor; while it has it and they hold a word, each change
+    /// searches every listed note `delayMs` later, with no filter.
+    var sidebarQuery = "" { didSet { if scalars(sidebarQuery) != scalars(oldValue) { scheduleSidebar() } } }
+    var sidebarFocused = false { didSet { if sidebarFocused != oldValue { scheduleSidebar() } } }
+    /// R3: the sidebar's list shows: its field has the cursor and holds a word.
+    var sidebarOpen: Bool { sidebarFocused && !Search.words(sidebarQuery).isEmpty }
+    /// R3: the sidebar's words are longer than `queryMaxChars` Unicode scalars, so they are not run, and its list says so.
+    var sidebarTooLong: Bool { sidebarQuery.unicodeScalars.count > limits.queryMaxChars }
+    /// R3: the newest answer of the sidebar's search and the words it answered: each note found with its people and its first
+    /// line with a word.
+    private(set) var sidebarFound: (query: String, hits: [String: (people: [String], line: SearchLine?)])?
     /// The ids of the notes that match, nil while no word and no day is set, so the list shows every note.
     private(set) var matches: Set<String>?
     /// Each match's first snippet (R1, R2).
@@ -66,6 +88,9 @@ struct SearchLimits: Decodable {
     /// Counts each release of the kept text, so a search that read before it keeps nothing.
     @ObservationIgnored private var epoch = 0
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// The sidebar's own: only its newest search shows (R3).
+    @ObservationIgnored private var sidebarGeneration = 0
+    @ObservationIgnored private var sidebarTask: Task<Void, Never>?
     /// The counts of each note's summary saves last seen, and what follows them.
     @ObservationIgnored private var savedCounts: [String: Int] = [:]
     @ObservationIgnored private var summaries: Observed?
@@ -115,10 +140,11 @@ struct SearchLimits: Decodable {
     /// Clear: the words, the person, both days and the collection (R2, collections R5).
     func clear() { query = ""; person = nil; from = nil; to = nil; collection = nil }
     /// The window closed: nothing searches, a search waiting or under way is dropped and the kept text and the person list
-    /// go; the search and what it shows stay for the window's return.
+    /// go; the search and what it shows stay for the window's return, and the sidebar's field is emptied (R3).
     func suspend() {
         suspended = true; task?.cancel(); generation += 1; release()
         peopleTask?.cancel(); peopleRead += 1; people = []
+        sidebarQuery = ""; sidebarFocused = false
     }
     /// The window opened: a search that is set runs again, and a person picked is read again with the list.
     func resume() { suspended = false; if isSet { schedule() }; if person != nil { readPeople() } }
@@ -131,6 +157,7 @@ struct SearchLimits: Decodable {
         if let id, let text = texts.removeValue(forKey: id) { cachedBytes -= text.bytes }
         if let id { versions[id, default: 0] += 1 }
         if listed, isSet { schedule() }
+        if listed, sidebarOpen { scheduleSidebar() }
         if listed, filterShown || person != nil { readPeople() }
     }
     /// R2: the person list, read off the main actor from the listed notes' meeting files; only the newest read is kept, and
@@ -163,7 +190,7 @@ struct SearchLimits: Decodable {
         guard !suspended else { return }
         generation += 1
         let mine = generation, words = Search.words(query), filter = SearchFilter(from: from, to: to), person = person
-        if words.isEmpty { release() } // no words: nothing reads the kept text, so none is held
+        if words.isEmpty, !sidebarOpen { release() } // no words: nothing reads the kept text, so none is held
         tooLong = query.unicodeScalars.count > limits.queryMaxChars
         guard !tooLong else { matches = []; snippets = [:]; return }
         guard !words.isEmpty || from != nil || to != nil || person != nil else { matches = nil; snippets = [:]; return }
@@ -174,17 +201,72 @@ struct SearchLimits: Decodable {
             guard mine == generation else { return }
             matches = found; snippets = [:]; return
         }
+        let found = await scan(ids, words: words, person: person)
+        guard mine == generation else { return }
+        matches = found.matches; snippets = found.snippets.mapValues(\.text)
+    }
+
+    /// R3: the sidebar's search, `delayMs` after a change while its list shows; closed, its answer goes, and with no word in
+    /// the Notes page's search the kept text too.
+    private func scheduleSidebar() {
+        sidebarTask?.cancel(); sidebarGeneration += 1
+        guard !suspended, sidebarOpen, !sidebarTooLong else {
+            sidebarFound = nil
+            if !sidebarOpen, Search.words(query).isEmpty { release() }
+            return
+        }
+        let delay = limits.delayMs
+        sidebarTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(delay))
+            guard !Task.isCancelled else { return }
+            await self?.runSidebar()
+        }
+    }
+    /// R3: one search of the sidebar's words over every listed note, with no filter; a newer one means it never shows.
+    func runSidebar() async {
+        guard !suspended, sidebarOpen, !sidebarTooLong else { return }
+        sidebarGeneration += 1
+        let mine = sidebarGeneration, text = sidebarQuery
+        let found = await scan(library.rows.map(\.id), words: Search.words(text), person: nil)
+        guard mine == sidebarGeneration else { return }
+        sidebarFound = (text, Dictionary(uniqueKeysWithValues: found.matches.map { ($0, (found.people[$0] ?? [], found.snippets[$0])) }))
+    }
+    /// R3: the newest answer is for the words the field holds.
+    var sidebarAnswered: Bool { sidebarFound.map { scalars($0.query) == scalars(sidebarQuery) } ?? false }
+    /// R3: Return before the answer for the words came: the search runs now, in place of the one waiting.
+    func runSidebarNow() async { sidebarTask?.cancel(); await runSidebar() }
+    /// R3: the sidebar's options for its words: Ask about this where `Search.askPlace` puts it, and the notes of the answer for
+    /// these very words that the list still has, a word in the title first, then in a person's or the collection's name, then
+    /// the rest, each group newest first as the list has them, at most `flyoutResults`. `collection` names a note's collection.
+    func sidebarOptions(collection: (String) -> String?) -> [SidebarOption] {
+        let text = sidebarQuery, words = Search.words(text)
+        var notes: [SidebarOption] = []
+        if let found = sidebarFound, sidebarAnswered {
+            let hits = library.rows.compactMap { row in found.hits[row.id].map { (row: row, hit: $0) } }
+            let ranks = hits.map { Search.rank(title: $0.row.header.title, people: $0.hit.people, collection: collection($0.row.id), words: words) }
+            notes = hits.indices.sorted { (ranks[$0], $0) < (ranks[$1], $1) }.prefix(limits.flyoutResults).map {
+                .note(hits[$0].row, line: hits[$0].hit.line.flatMap { $0.field == "title" ? nil : $0.text })
+            }
+        }
+        return switch Search.askPlace(text, questionWords: limits.questionWords) {
+        case .first?: [.ask] + notes
+        case .last?: notes + [.ask]
+        case nil: notes
+        }
+    }
+
+    /// One scan over `ids` with the kept text: what it read stays, within `cacheBytes`, unless its note changed or the text was
+    /// let go meanwhile.
+    private func scan(_ ids: [String], words: [String], person: String?) async -> Found {
         let seen = versions, kept = epoch
         let found = await Self.find(ids, words: words, person: person, kept: texts, read: read, summary: summary, meeting: meeting,
                                     maxChars: limits.snippetChars, room: Room(max(0, limits.cacheBytes - cachedBytes)))
         lastScanBytes = found.read.values.reduce(0) { $0 + $1.bytes }
-        // What the scan kept stays, unless its note changed or the text was let go meanwhile.
         for (id, text) in found.read where kept == epoch && versions[id] == seen[id] && texts[id] == nil
             && cachedBytes + text.bytes <= limits.cacheBytes {
             texts[id] = text; cachedBytes += text.bytes
         }
-        guard mine == generation else { return }
-        matches = found.matches; snippets = found.snippets
+        return found
     }
 
     /// A note's text and people as kept, and their UTF-8 bytes.
@@ -192,7 +274,10 @@ struct SearchLimits: Decodable {
         let text: Search.Text, people: [String]
         var bytes: Int { text.bytes + people.reduce(0) { $0 + $1.utf8.count } }
     }
-    private struct Found: Sendable { var matches: Set<String> = []; var snippets: [String: String] = [:]; var read: [String: Kept] = [:] }
+    /// The notes that matched, each with its first snippet and its people (R3's order reads them), and the texts read to keep.
+    private struct Found: Sendable {
+        var matches: Set<String> = []; var snippets: [String: SearchLine] = [:]; var people: [String: [String]] = [:]; var read: [String: Kept] = [:]
+    }
     /// What is left of `cacheBytes` for one scan, shared by its parts: a part keeps a text it read only while it fits, so a
     /// scan never holds more than the budget, and a text that does not fit goes once it is matched.
     private final class Room: Sendable {
@@ -225,13 +310,14 @@ struct SearchLimits: Decodable {
                         }
                         if let person, !Search.passes(startLocal: "", people: note.people, filter: SearchFilter(person: person)) { continue }
                         guard let hit = Search.found(note.text, words: words, maxChars: maxChars, perCall: 1) else { continue }
-                        found.matches.insert(id); found.snippets[id] = hit.first?.text
+                        found.matches.insert(id); found.snippets[id] = hit.first; found.people[id] = note.people
                     }
                     return found
                 }
             }
             return await group.reduce(into: Found()) { all, part in
-                all.matches.formUnion(part.matches); all.snippets.merge(part.snippets) { a, _ in a }; all.read.merge(part.read) { a, _ in a }
+                all.matches.formUnion(part.matches); all.snippets.merge(part.snippets) { a, _ in a }
+                all.people.merge(part.people) { a, _ in a }; all.read.merge(part.read) { a, _ in a }
             }
         }
     }

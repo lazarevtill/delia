@@ -3,7 +3,8 @@ import DeliaStore
 import SwiftUI
 
 /// The app's commands (Mac design 6): ⌘N New note, Import Audio or Video… (import R1), ⌘R Record or Stop, ⌘E Export, ⌘⌫ Move to Trash for the open note,
-/// ⌥⌘T the transcript, and About with the wordmark; ⌘, Settings is the system's own item for the Settings window.
+/// ⌥⌘T the transcript, ⌘K the sidebar's search (search R3), and About with the wordmark; ⌘, Settings is the system's own item for
+/// the Settings window.
 struct AppCommands: Commands {
     let runtime: AppRuntime
     let show: @MainActor () -> Void
@@ -30,6 +31,10 @@ struct AppCommands: Commands {
         CommandGroup(after: .toolbar) {
             Toggle(S.noteTranscriptShow(), isOn: Binding(get: { runtime.ui.showTranscript }, set: { runtime.ui.showTranscript = $0 }))
                 .keyboardShortcut("t", modifiers: [.command, .option])
+        }
+        CommandGroup(after: .textEditing) {
+            Button(S.searchSidebar()) { show(); focusSidebarSearch(runtime.ui) }
+                .keyboardShortcut("k").disabled(!runtime.appSettings.value.welcomed)
         }
         CommandGroup(replacing: .appInfo) {
             Button(S.appAbout()) {

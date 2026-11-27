@@ -116,6 +116,8 @@ struct AskView: View {
             for await state in runtime.engines.model.states { model = state }
         }
         .onDisappear { runtime.ask.leave(scope) }
+        // Search R3: Ask about this in the sidebar fills Home's question; nothing is sent until Ask is clicked.
+        .onChange(of: runtime.ui.askFill, initial: true) { if scope == .calls, let words = $1 { question = words; runtime.ui.askFill = nil } }
     }
 
     /// Before any click, where the question goes and how many calls go with it, and how many stay out; or why nothing can go,

@@ -42,6 +42,11 @@ import SwiftUI
     var welcomeStep = WelcomeStep.intro
     /// Home's "Ready" has shown and faded during this launch.
     var readyFaded = false
+    /// Search R3: the sidebar's field while the window shows it, and ⌘K asked for its cursor before it was there (shortcuts R7).
+    @ObservationIgnored weak var sidebarField: NSSearchField?
+    @ObservationIgnored var sidebarSearchAsked = false
+    /// Search R3: the words Ask about this takes to Home's Ask, until its field takes them.
+    var askFill: String?
 }
 
 enum WelcomeStep: Equatable { case intro, microphone, callSound }

@@ -2927,6 +2927,20 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func searchSidebar() -> String {
+        let en = "Search or ask"
+        let ru = "Поиск или вопрос"
+        let es = "Buscar o preguntar"
+        return pick(en, ru, es)
+    }
+
+    static func searchAsk() -> String {
+        let en = "Ask about this"
+        let ru = "Спросить об этом"
+        let es = "Preguntar sobre esto"
+        return pick(en, ru, es)
+    }
+
     static func notesSearchFilterMac() -> String {
         let en = "Filter by person or day"
         let ru = "Отбор по участнику или дню"

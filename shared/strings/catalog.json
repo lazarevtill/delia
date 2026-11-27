@@ -5193,7 +5193,8 @@
       "ru": "Поиск или вопрос",
       "es": "Buscar o preguntar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "search.ask": {
@@ -5201,7 +5202,8 @@
       "ru": "Спросить об этом",
       "es": "Preguntar sobre esto",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.filters": {

@@ -16,7 +16,7 @@ struct MainWindow: View {
         Group {
             if welcomed {
                 NavigationSplitView {
-                    Sidebar(library: library, transcription: runtime.transcription)
+                    Sidebar(library: library, transcription: runtime.transcription, search: runtime.search, collections: runtime.collections, ui: runtime.ui)
                 } detail: {
                     Group {
                         switch library.selection ?? .page(.home) {
