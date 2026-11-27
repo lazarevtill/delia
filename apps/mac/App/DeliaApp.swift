@@ -263,7 +263,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             connectRetention(settings: appSettings, recording: recording, choices: retention)
             let detection = MeetingDetection(rules: meetings, watch: { told in
                 let watch = MicrophoneWatch(changed: told)
-                return { watch.stop() }
+                return (stop: { watch.stop() }, recheck: nil)
             })
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)

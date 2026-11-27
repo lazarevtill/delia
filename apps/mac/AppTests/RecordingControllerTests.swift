@@ -1380,7 +1380,7 @@ func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async
     @Test(.timeLimit(.minutes(1))) func aDetectedMeetingDuringAnEventIsNamedAfterTheEvent() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let rig = try MeetingRig(dir, events: MeetingRig.meetings())
-        let detection = MeetingDetection(rules: MeetingRules(sustainMs: 5000, graceMs: 20000, apps: []), watch: { _ in {} })
+        let detection = MeetingDetection(rules: MeetingRules(sustainMs: 5000, graceMs: 20000, apps: []), watch: { _ in ({}, nil) })
         let library = NotesLibrary(store: rig.store, load: { [store = rig.store] in try await store.load($0) })
         connectDetection(detection, recording: rig.controller, library: library, failed: {})
         #expect(detection.start("Zoom") != nil)

@@ -1,12 +1,14 @@
 // Meeting detection on the Mac (docs/specs/detection.md R1 to R7): while "Detect meetings" is on, the microphone's
 // watch, the recording's changes and the detector's next moment wake it, and nothing else. It offers a meeting on the
 // island, starts a recording with no question for a native app when "Record meetings automatically" is on, and stops
-// the recordings it started when their app's episode ends. Everything here runs on the main actor, so what it decides
-// it does at once, or not at all once detection is off (R6).
+// the recordings it started when their app's episode ends, once a fresh read of the microphone finds no listed app on it.
+// Everything here runs on the main actor, so what it decides it does at once, or not at all once detection is off (R6).
 
+import DeliaAudio
 import DeliaCore
 import Foundation
 import Observation
+import os
 
 /// One offer of a meeting (R4): its app, and its own number, so the same app's next offer is a new one and an answer to an
 /// offer another replaced does nothing.
@@ -15,9 +17,14 @@ struct MeetingOffer: Equatable, Sendable { let app: String; let id: Int }
 /// The recording running now, as detection sees it: one id per Record, and whether it is paused.
 struct RunningRecording: Equatable { let id: String; let paused: Bool }
 
-/// Starts the microphone's watch with what to tell; the returned closure stops it. A watch tells the bundle ids of the
-/// processes running input, at its start and at each change, or nil once the audio server refused it.
-typealias StartMicrophoneWatch = @MainActor (@escaping @Sendable ([String]?) -> Void) -> @MainActor () -> Void
+/// Asks the watch for a fresh read of which processes run input (R5), answered once, on any thread.
+typealias FreshReadAsk = @MainActor (@escaping @Sendable (FreshRead) -> Void) -> Void
+/// Starts the microphone's watch with what to tell; it returns what stops it and, from a watch that can make one, the ask for
+/// a fresh read. A watch tells the bundle ids of the processes running input, at its start and at each change, or nil once
+/// the audio server refused it.
+typealias StartMicrophoneWatch = @MainActor (@escaping @Sendable ([String]?) -> Void) -> (stop: @MainActor () -> Void, recheck: FreshReadAsk?)
+
+private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "detection")
 
 @MainActor @Observable final class MeetingDetection {
     /// The offer the prompt shows (R4), nil while none, with `record(_:)` and `dismiss(_:)`.
@@ -32,6 +39,8 @@ typealias StartMicrophoneWatch = @MainActor (@escaping @Sendable ([String]?) -> 
     @ObservationIgnored var stop: @MainActor () -> Void = {}
     /// Whether `recordMeetings` is on.
     @ObservationIgnored var automatic: @MainActor () -> Bool = { false }
+    /// A stop the fresh read cancelled (R5), by its fixed code and no name: the log, unless a test holds it.
+    @ObservationIgnored var vetoed: @MainActor (String) -> Void = { detectionLog.error("\($0, privacy: .public)") }
     @ObservationIgnored private let watch: StartMicrophoneWatch
     @ObservationIgnored private let now: @MainActor () -> Int
     @ObservationIgnored private let sleep: @Sendable (Int) async throws -> Void
@@ -39,6 +48,11 @@ typealias StartMicrophoneWatch = @MainActor (@escaping @Sendable ([String]?) -> 
     /// The meeting apps holding the microphone, as the watch last told.
     @ObservationIgnored private var holding: [String] = []
     @ObservationIgnored private var stopWatch: (@MainActor () -> Void)?
+    /// The watch's fresh read, while this start of detection lasts; nil from a watch that cannot make one.
+    @ObservationIgnored private var recheck: FreshReadAsk?
+    /// The stop waiting for the fresh read (R5): its recording, and whether a list the watch told since the ask, or the one
+    /// it had told at the ask, names a listed app.
+    @ObservationIgnored private var asked: (id: String, held: Bool)?
     @ObservationIgnored private var timer: Task<Void, Never>?
     /// Each start and each end takes the next number, so what an older watch, timer or observation brings is dropped.
     @ObservationIgnored private var generation = 0
@@ -62,7 +76,8 @@ typealias StartMicrophoneWatch = @MainActor (@escaping @Sendable ([String]?) -> 
         on = detect
         guard detect else { return }
         let token = generation
-        stopWatch = watch { told in Task { @MainActor [weak self] in self?.watched(told, token) } }
+        let started = watch { told in Task { @MainActor [weak self] in self?.watched(told, token) } }
+        stopWatch = started.stop; recheck = started.recheck
         followRecording(token)
     }
     /// The prompt's Record (R5): the shown app's recording, which then belongs to it. A click is the user's choice, so it
@@ -90,8 +105,14 @@ typealias StartMicrophoneWatch = @MainActor (@escaping @Sendable ([String]?) -> 
         switch action {
         case .prompt(let app)?: offers += 1; offer = MeetingOffer(app: app, id: offers)
         case .start(let app)?: if let id = start(app) { detector.own(app, recording: id) }
-        // R5: still that recording, and not paused, as it is stopped.
-        case .stop(let id)?: if running() == RunningRecording(id: id, paused: false) { stop() }
+        // R5: still that recording, and not paused, as it is stopped; with a fresh read, only once it finds no listed app on
+        // the microphone.
+        case .stop(let id)?:
+            guard running() == RunningRecording(id: id, paused: false) else { break }
+            guard let recheck else { stop(); break }
+            asked = (id, !holding.isEmpty)
+            let token = generation
+            recheck { answer in Task { @MainActor [weak self] in self?.answered(answer, id: id, token) } }
         case nil: break
         }
         wait(from: at)
@@ -102,7 +123,22 @@ typealias StartMicrophoneWatch = @MainActor (@escaping @Sendable ([String]?) -> 
         // A watch the audio server refused rests until detection is turned on again or the next launch.
         guard let told else { return end() }
         holding = meetingAppsHolding(rules, processes: told)
+        if !holding.isEmpty { asked?.held = true }
         step()
+    }
+    /// R5: the fresh read's answer decides only the stop it was asked for, while this start of detection lasts and that
+    /// recording still runs, not paused; it is never a report, so it gives no app a let-go and opens no episode. A listed app
+    /// on the microphone, in the read or in a list the watch told since the ask, the recording's own app included, or a read
+    /// that failed cancels the stop, logged by its code; the recording, no longer the app's, runs on until the user stops it.
+    private func answered(_ answer: FreshRead, id: String, _ token: Int) {
+        guard on, token == generation, let ask = asked, ask.id == id else { return }
+        asked = nil
+        guard running() == RunningRecording(id: id, paused: false) else { return }
+        switch answer {
+        case .failed: vetoed("stop-vetoed-read-failed")
+        case .holding(let processes):
+            if ask.held || !meetingAppsHolding(rules, processes: processes).isEmpty { vetoed("stop-vetoed-held") } else { stop() }
+        }
     }
     /// Steps at each change of the recording, while this start of detection lasts.
     private func followRecording(_ token: Int) {
@@ -127,7 +163,7 @@ typealias StartMicrophoneWatch = @MainActor (@escaping @Sendable ([String]?) -> 
     }
     private func end() {
         generation += 1
-        stopWatch?(); stopWatch = nil
+        stopWatch?(); stopWatch = nil; recheck = nil; asked = nil
         timer?.cancel(); timer = nil; wakeAt = nil
         detector = MeetingDetector(); holding = []; offer = nil
     }

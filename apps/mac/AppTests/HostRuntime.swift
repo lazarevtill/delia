@@ -9,6 +9,7 @@ import DeliaStore
 import Foundation
 import ServiceManagement
 import SwiftUI
+import Synchronization
 
 @MainActor final class AppRuntime {
     let setup: SetupController
@@ -166,7 +167,7 @@ import SwiftUI
         // on the microphone (calendar R2), as the app wires it.
         let watch = HostMicrophoneWatch()
         let detection = MeetingDetection(rules: try (json("config/detection.json") as DetectionConfig).macRules(),
-                                         watch: { told in watch.tell = told; return {} })
+                                         watch: { told in watch.start(told) })
         self.detection = detection; microphoneWatch = watch
         connectCalendar(calendar, recording: recording, library: library, people: people, linkHosts: { detection.linkHosts(of: $0) }, showWindow: {})
         ask.meetings = { [calendar] in calendar.events }
@@ -187,7 +188,22 @@ import SwiftUI
     }
 }
 
-/// The test runtime's microphone watch: it tells detection what the test says, as the audio server would.
+/// The test runtime's microphone watch: it tells detection what the test says, as the audio server would, and a fresh read
+/// (detection R5) answers at once with what it last told, unless a test holds the answers (`holds`) to give them itself.
 @MainActor final class HostMicrophoneWatch {
     var tell: (@Sendable ([String]?) -> Void)?
+    var holds = false
+    /// The fresh reads a held watch still owes, oldest first.
+    private(set) var asked: [@Sendable (FreshRead) -> Void] = []
+    private nonisolated let last = Mutex<[String]>([])
+    func start(_ told: @escaping @Sendable ([String]?) -> Void) -> (stop: @MainActor () -> Void, recheck: FreshReadAsk?) {
+        tell = { [weak self] ids in self?.last.withLock { $0 = ids ?? [] }; told(ids) }
+        let recheck: FreshReadAsk = { [weak self] answer in
+            guard let self else { return }
+            if holds { asked.append(answer) } else { answer(.holding(last.withLock { $0 })) }
+        }
+        return (stop: {}, recheck: recheck)
+    }
+    /// The oldest fresh read still owed answers.
+    func answer(_ read: FreshRead) { if !asked.isEmpty { asked.removeFirst()(read) } }
 }
