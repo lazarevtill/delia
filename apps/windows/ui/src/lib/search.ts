@@ -38,12 +38,24 @@ export function tooLong(query: string): boolean {
 }
 
 /** R2: the notes of the list that matched, in the order of the hits, newest first, each with its snippet; a hit the
- * list no longer has is left out. */
-export function shown<T extends { id: string }>(notes: readonly T[], hits: readonly Hit[]): (T & { snippet: string | null })[] {
-  return hits.flatMap((hit) => {
-    const note = notes.find((n) => n.id === hit.id);
-    return note === undefined ? [] : [{ ...note, snippet: hit.snippet?.text ?? null }];
-  });
+ * list no longer has is left out; at most `limit`. Each note of the list is read once, however many hits there are. */
+export function shown<T extends { id: string }>(
+  notes: readonly T[],
+  hits: readonly Hit[],
+  limit = Infinity,
+): (T & { snippet: string | null })[] {
+  const byId = new Map(notes.map((note) => [note.id, note]));
+  const listed: (T & { snippet: string | null })[] = [];
+  for (const hit of hits) {
+    if (listed.length === limit) {
+      break;
+    }
+    const note = byId.get(hit.id);
+    if (note !== undefined) {
+      listed.push({ ...note, snippet: hit.snippet?.text ?? null });
+    }
+  }
+  return listed;
 }
 
 /** R2: a name as the search compares it, as the shell's `fold`: trimmed, in lower case, with ё read as е. */
@@ -64,8 +76,9 @@ export function reconcilePerson(person: string, people: readonly string[]): stri
  * the rest, each group newest first as the hits come, at most `search.flyoutResults`; a title's snippet is left out. */
 export function ranked<T extends { id: string }>(notes: readonly T[], hits: readonly Hit[]): (T & { snippet: string | null })[] {
   const byRank = [...hits].sort((a, b) => a.rank - b.rank); // stable: each rank keeps the newest first
-  return shown(notes, byRank.map((hit) => (hit.snippet?.in === "title" ? { ...hit, snippet: null } : hit))).slice(
-    0,
+  return shown(
+    notes,
+    byRank.map((hit) => (hit.snippet?.in === "title" ? { ...hit, snippet: null } : hit)),
     SEARCH.flyoutResults,
   );
 }

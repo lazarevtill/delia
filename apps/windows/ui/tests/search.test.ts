@@ -112,3 +112,22 @@ test("the sidebar's results put title matches first, then people and the collect
   const many = Array.from({ length: SEARCH.flyoutResults + 3 }, (_, i) => ({ id: String(i), title: "x" }));
   assert.equal(ranked(many, many.map((n) => ({ id: n.id, rank: 2, snippet: null }))).length, SEARCH.flyoutResults);
 });
+
+// spec: search R2, R3
+test("a search's hits read each of the list's notes once, however many there are", () => {
+  // The list behind a proxy that counts the notes read, as Svelte's state reads each through one.
+  let reads = 0;
+  const all = Array.from({ length: 500 }, (_, i) => ({ id: String(i), title: "x" }));
+  const notes = new Proxy(all, {
+    get: (target, key, receiver) => {
+      reads += typeof key === "string" && /^\d+$/.test(key) ? 1 : 0;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const hits = all.map((n) => ({ id: n.id, rank: 2, snippet: null })).reverse();
+  assert.equal(shown(notes, hits).length, all.length);
+  assert.ok(reads <= all.length, `the Notes page: ${reads} reads`);
+  reads = 0;
+  assert.equal(ranked(notes, hits).length, SEARCH.flyoutResults);
+  assert.ok(reads <= all.length, `the sidebar: ${reads} reads`);
+});
