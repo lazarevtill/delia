@@ -1,14 +1,14 @@
-# Bluedot's paid features on Windows
+# Paid notetaker features on Windows
 
-**Goal:** everything Bluedot's paid plans offer that a local, single-user notetaker can do, on Windows: the owner's ask of 2026-11-17, "all from paid should be in our delia app". Bluedot's plans and help center were read on 2026-11-17 (Basic, Pro, Business; help.bluedothq.com).
+**Goal:** everything the paid plans of call notetakers offer that a local, single-user notetaker can do, on Windows: the owner's ask of 2026-11-17, "all from paid should be in our delia app".
 
-**The Mac:** these tasks build Windows; `plans/2026-11-17-mac-bluedot-parity.md` is the Mac session's list of the same features.
+**The Mac:** these tasks build Windows; `plans/2026-11-17-mac-parity.md` is the Mac session's list of the same features.
 
 **Specs:** each task extends the spec named in it, or adds one, in the same pull request as its code; new fixtures are listed in `shared/fixtures/pending.json` for the Mac until a Mac session builds them. The design is `plans/delia-design.md`; its §2 and §3 change with the first task that sends data somewhere new (Task 10).
 
-## What Bluedot's paid plans hold, and where it lands
+## What those paid plans hold, and where it lands
 
-| Bluedot | Delia |
+| Paid plans | Delia |
 |---|---|
 | Unlimited meetings, unlimited storage, unlimited duration | Already: no cap on count, length or storage beyond the disk. |
 | MCP integration | Already: the local MCP server ([Local MCP server](../docs/specs/mcp.md)). |
@@ -29,9 +29,9 @@
 | Video recording, screen recording | Task 16: its own plan, last. |
 
 Not built, each for the owner to decide (the report of 2026-11-17 asks):
-- **Sending without a click:** Bluedot sends notes to a webhook, Slack, Notion and CRMs when a meeting is processed, and shares a recap with the participants. Delia acts only on a click, with one exception (AGENTS.md anti-goals).
+- **Sending without a click:** Paid notetakers send notes to a webhook, Slack, Notion and CRMs when a meeting is processed, and shares a recap with the participants. Delia acts only on a click, with one exception (AGENTS.md anti-goals).
 - **Direct clients** for Notion, HubSpot, Salesforce, Pipedrive, Greenhouse and Workday, and the Zoom and Google Drive imports: each is an OAuth client of its own; the webhook (Task 10) reaches them through Zapier or Make.
-- **A consent message in the meeting's chat:** Bluedot posts it into Teams, Zoom or Meet; Delia would have to type into another program.
+- **A consent message in the meeting's chat:** Paid notetakers post it into Teams, Zoom or Meet; Delia would have to type into another program.
 
 Not applicable to a local app with no account: the meeting bot (a design non-goal), SSO and SCIM, roles, workspaces, admin controls, org-wide MCP and webhooks, share links, password links, embeds, mobile and watch apps, the browser extension and phone calls.
 
