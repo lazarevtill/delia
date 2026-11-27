@@ -676,6 +676,8 @@ mod tests {
                 paused: status["paused"].as_bool().unwrap(),
                 paused_once: false,
                 others_lines: 0,
+                heard: None,
+                others_heard: None,
                 sources: status["sources"]
                     .as_array()
                     .unwrap()
@@ -734,6 +736,8 @@ mod tests {
             paused,
             paused_once: false,
             others_lines: 0,
+            heard: None,
+            others_heard: None,
             sources: vec![TrackStatus {
                 kind: SourceKind::Microphone,
                 connected: true,
