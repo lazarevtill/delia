@@ -1436,6 +1436,42 @@ export const S = {
     const es = "Transcripción";
     return pick(en, ru, es);
   },
+  noteFind(): string {
+    const en = "Find in transcript";
+    const ru = "Найти в расшифровке";
+    const es = "Buscar en la transcripción";
+    return pick(en, ru, es);
+  },
+  noteFindCount(a0: string, a1: string): string {
+    const en = "{0} of {1}";
+    const ru = "{0} из {1}";
+    const es = "{0} de {1}";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  noteFindNone(): string {
+    const en = "No results";
+    const ru = "Нет совпадений";
+    const es = "Sin resultados";
+    return pick(en, ru, es);
+  },
+  noteFindPrevious(): string {
+    const en = "Previous match";
+    const ru = "Предыдущее совпадение";
+    const es = "Coincidencia anterior";
+    return pick(en, ru, es);
+  },
+  noteFindNext(): string {
+    const en = "Next match";
+    const ru = "Следующее совпадение";
+    const es = "Siguiente coincidencia";
+    return pick(en, ru, es);
+  },
+  noteFindClose(): string {
+    const en = "Close find";
+    const ru = "Закрыть поиск";
+    const es = "Cerrar búsqueda";
+    return pick(en, ru, es);
+  },
   noteRename(): string {
     const en = "Rename";
     const ru = "Переименовать";
