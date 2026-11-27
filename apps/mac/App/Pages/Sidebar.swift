@@ -3,10 +3,10 @@ import DeliaNotes
 import DeliaStore
 import SwiftUI
 
-/// Home and Notes (setup R13), then Settings at the bottom, which opens the Settings window: Setup and Settings are
-/// not pages (setup R23). A note shows under Notes. While notes are transcribed, a line above Settings names the one
-/// transcribed now (note R24). The search field at the top lists, while it has the cursor and holds a word, the notes it
-/// finds in place of the pages (search R3).
+/// Home and Notes (setup R13), the user's collections (collections R5), then Settings at the bottom, which opens the Settings
+/// window: Setup and Settings are not pages (setup R23). A note shows under Notes. While notes are transcribed, a line above
+/// Settings names the one transcribed now (note R24). The search field at the top lists, while it has the cursor and holds a
+/// word, the notes it finds in place of the pages (search R3).
 struct Sidebar: View {
     @Bindable var library: NotesLibrary
     let transcription: TranscriptionApp
@@ -19,6 +19,8 @@ struct Sidebar: View {
     /// R3: Return pressed before the answer for its words came: it opens the active option once it comes.
     @State private var entered: Task<Void, Never>?
     var body: some View {
+        // A filter whose collection was deleted is no collection's.
+        let filter = search.collection.flatMap { id in collections.list.contains { $0.id == id } ? id : nil }
         // One container, so the field on top stays the same view as the list under it changes.
         VStack(spacing: 0) {
             if search.sidebarOpen {
@@ -27,8 +29,21 @@ struct Sidebar: View {
                                message: search.sidebarTooLong ? S.notesSearchLong(String(search.limits.queryMaxChars))
                                    : search.sidebarAnswered && !options.contains { $0.id != "ask" } ? S.notesSearchNone() : nil)
             } else {
-                List(selection: Binding<Page?>(get: { library.selection?.sidebarPage ?? .home }, set: { library.selection = .page($0 ?? .home) })) {
-                    ForEach(Page.allCases) { page in Label(page.title, systemImage: page.symbol).tag(page) }
+                List(selection: Binding(get: { sidebarItem(library.selection, filter: filter) },
+                                        set: { chooseInSidebar($0, library: library, search: search) })) {
+                    ForEach(Page.allCases) { page in Label(page.title, systemImage: page.symbol).tag(SidebarItem.page(page)) }
+                    if !collections.list.isEmpty {
+                        let counts = collectionCounts(library.rows, collections)
+                        Section(S.settingsCollections()) {
+                            ForEach(collections.list) { collection in
+                                let count = counts[collection.id] ?? 0
+                                Label(collection.name, systemImage: "folder").lineLimit(1).badge(count).help(collection.name)
+                                    .accessibilityLabel(S.settingsCollectionsItem(collection.name, String(count)))
+                                    .tag(SidebarItem.collection(collection.id))
+                            }
+                            AddCollection(collections: collections)
+                        }
+                    }
                 }
                 .accessibilityLabel(S.navLabel())
             }
@@ -94,6 +109,65 @@ struct Sidebar: View {
         search.sidebarFocused = false
         if let field = ui.sidebarField, field.currentEditor() != nil { field.window?.makeFirstResponder(nil) }
     }
+}
+
+/// What the sidebar's list selects: a page, or a collection, which is Notes filtered by it (collections R5).
+enum SidebarItem: Hashable { case page(Page), collection(String) }
+/// Collections R5: the item shown as current: the collection Notes is filtered by while Notes or a note shows, else the page.
+func sidebarItem(_ selection: Selection?, filter: String?) -> SidebarItem {
+    let page = selection?.sidebarPage ?? .home
+    return page == .notes ? filter.map(SidebarItem.collection) ?? .page(.notes) : .page(page)
+}
+/// Collections R5: a click in the sidebar: a collection opens Notes filtered by it; Notes is every note, so it sets the filter
+/// back to Any.
+@MainActor func chooseInSidebar(_ item: SidebarItem?, library: NotesLibrary, search: NoteSearch) {
+    switch item ?? .page(.home) {
+    case .page(let page): if page == .notes { search.collection = nil }; library.selection = .page(page)
+    case .collection(let id): search.collection = id; library.selection = .page(.notes)
+    }
+}
+/// Collections R5: how many of the notes the window lists each collection holds, counted from that list and the newest read
+/// of the collections, with no read of its own.
+@MainActor func collectionCounts(_ rows: [ListedNote], _ collections: NoteCollections) -> [String: Int] {
+    rows.reduce(into: [:]) { counts, row in if let id = collections.of(row.id)?.id { counts[id, default: 0] += 1 } }
+}
+
+/// Collections R5: Add collection, which names a new collection in its place: Return makes it as Settings' Add does (R1), a
+/// refusal says why under the name, and Escape, or the cursor leaving an empty name, closes it with nothing made.
+private struct AddCollection: View {
+    let collections: NoteCollections
+    /// The name typed, nil while closed.
+    @State private var name: String?
+    @State private var refusal: String?
+    @FocusState private var focused: Bool
+    var body: some View {
+        if name != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                TextField(S.settingsCollectionsName(), text: Binding(get: { name ?? "" }, set: { name = $0; refusal = nil }),
+                          prompt: Text(S.settingsCollectionsName()))
+                    .textFieldStyle(.roundedBorder).focused($focused).onSubmit(add).onExitCommand(perform: close)
+                    .onAppear { focused = true }
+                    .onChange(of: focused) { if !$1, name?.isEmpty ?? true { close() } }
+                if let refusal { Text(refusal).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            }
+        } else {
+            Button { name = "" } label: {
+                Label(S.settingsCollectionsAdd(), systemImage: "plus").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(.secondary).help(S.settingsCollectionsAdd()) // whole, where a narrow sidebar cuts it
+        }
+    }
+    /// A refusal of a name no longer in the field, or of a field closed meanwhile, is not shown.
+    private func add() {
+        guard let typed = name else { return }
+        let adding = collections.change(.add(name: typed))
+        Task {
+            let added = await adding.value
+            guard let now = name, now.unicodeScalars.elementsEqual(typed.unicodeScalars) else { return }
+            if added { close() } else { refusal = collections.message }
+        }
+    }
+    private func close() { name = nil; refusal = nil }
 }
 
 /// R3: a key the sidebar's field takes from its editor.

@@ -995,13 +995,14 @@ struct UICheckConfig: Decodable {
         try await until("search-person-clear") { runtime.search.matches == nil && UIRunCheckRules.shows(nodes(), other) }
     }
 
-    // MARK: The sidebar's search
+    // MARK: The sidebar's search and collections
 
-    /// The sidebar's field (search R3, shortcuts R7), with no event posted: the window opens
+    /// The sidebar's field and collections (search R3, collections R5, shortcuts R7), with no event posted: the window opens
     /// with the cursor out of the field and ⌘K's own menu item puts it there; words typed through the field's own editor list
     /// the notes they find, the title's first though a newer note holds them in its My notes, and with a question word first,
     /// Ask about this after them; the editor's own Down, Up and Return reach it and open Home's Ask with the words, nothing sent;
-    /// a note pressed through its own action opens; and Escape empties the field and leaves it.
+    /// a note pressed through its own action opens; Escape empties the field and leaves it; and a collection shows how many
+    /// notes it holds, with Add collection.
     private func sidebarSearch() async throws {
         let store = runtime.recording.store, search = runtime.search, ui = runtime.ui, ask = runtime.ask
         let title = "Synthetic warnings", other = "Synthetic failed", question = "how warnings"
@@ -1051,6 +1052,18 @@ struct UICheckConfig: Decodable {
         try await until("sidebar-search-again") { rows() == [title, other] }
         try editor().doCommand(by: #selector(NSResponder.cancelOperation(_:)))
         try await until("sidebar-search-escape") { search.sidebarQuery.isEmpty && !search.sidebarFocused && ui.sidebarField?.currentEditor() == nil }
+        // A collection with the warnings note: its row says how many of the listed notes it holds.
+        let collections = runtime.collections, name = "Synthetic team"
+        try require(await collections.change(.add(name: name)).value, "sidebar-collection-add")
+        guard let id = collections.list.first(where: { $0.name == name })?.id else { throw UICheckFailure.step("sidebar-collection") }
+        try require(await collections.change(.move(note: "1", collection: id)).value, "sidebar-collection-move")
+        runtime.library.selection = .page(.home)
+        try await until("sidebar-collection-count") {
+            let all = read(accessibilityNodes(w))
+            return all.contains { $0.label == S.settingsCollectionsItem(name, "1") } && UIRunCheckRules.shows(all, S.settingsCollectionsAdd())
+        }
+        try windowImage(w).write(to: report.appending(path: "sidebar-collections.png"))
+        try require(await collections.change(.delete(id: id)).value, "sidebar-collection-delete")
     }
 
     // MARK: The calendar

@@ -3487,6 +3487,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func settingsCollectionsItem(_ a0: String, _ a1: String) -> String {
+        let en = "{0}, notes: {1}"
+        let ru = "{0}, заметок: {1}"
+        let es = "{0}, notas: {1}"
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
     static func settingsCollectionsNone() -> String {
         let en = "No collections yet."
         let ru = "Коллекций пока нет."

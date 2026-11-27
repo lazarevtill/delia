@@ -6076,7 +6076,8 @@
       "ru": "{0}, заметок: {1}",
       "es": "{0}, notas: {1}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.collections-none": {
