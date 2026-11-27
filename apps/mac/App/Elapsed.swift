@@ -28,6 +28,10 @@ func startShown(_ startLocal: String, day: Bool = true) -> String {
 }
 /// Note R21: the locale a start is written in.
 func startShownLocale() -> Locale { startLocale(language: S.appLanguage(), system: .current) }
+/// Note R7, R21: a day's header in the Notes list, in the locale its rows' times are written in, today by `now` on the Mac's clock.
+func dayShown(_ day: String, now: Date) -> String {
+    dayHeader(day, now: now, calendar: .current, locale: startShownLocale(), today: S.notesDayToday(), yesterday: S.notesDayYesterday())
+}
 
 /// A source's warning, naming that source in plain words: the microphone, or the computer's sound.
 func warningText(_ warning: CaptureWarning, source: CaptureSource) -> String {

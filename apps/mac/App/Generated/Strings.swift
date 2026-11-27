@@ -4340,4 +4340,18 @@ enum S {
         let es = "Llamar {0} a {1}"
         return fill(pick(en, ru, es), [a0, a1])
     }
+
+    static func notesDayToday() -> String {
+        let en = "Today"
+        let ru = "Сегодня"
+        let es = "Hoy"
+        return pick(en, ru, es)
+    }
+
+    static func notesDayYesterday() -> String {
+        let en = "Yesterday"
+        let ru = "Вчера"
+        let es = "Ayer"
+        return pick(en, ru, es)
+    }
 }

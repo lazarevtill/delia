@@ -323,15 +323,15 @@
     scroller?.scrollTo({ top: scroller.scrollHeight });
   }
 
-  // R34, note R23: while the note records, Transcript keeps its own follow and place while Notes shows, whatever the
-  // Notes panel scrolls: shown again, it follows the live lines if it did, else comes back where it was.
+  // R34, note R23: while the note records, Transcript keeps its own follow and place while another tab shows, whatever
+  // that panel scrolls: shown again, it follows the live lines if it did, else comes back where it was.
   let transcriptPlace: { note: string; follow: boolean; top: number } | null = null;
   function tabShown(tab: NoteTab) {
     if (detail?.status !== "recording") {
       transcriptPlace = null;
       return;
     }
-    if (tab === "notes") {
+    if (tab !== "transcript") {
       transcriptPlace = { note: detail.id, follow: following, top: scroller?.scrollTop ?? 0 };
       return;
     }
@@ -369,7 +369,7 @@
   <p class="empty">{S.notesSelect()}</p>
 {:else}
   <!-- Everything of one note, made again when another note is shown (note R12, R18 to R20, R23): its header, then the
-       Notes and Transcript tabs. -->
+       Summary, My notes and Transcript tabs. -->
   {#key detail.id}
     <NoteTitle bind:this={title} id={detail.id} title={detail.title} />
     <p class="meta">
@@ -489,21 +489,19 @@
       <p class="exported" role="status">{exported.text}</p>
     {/if}
     <NoteTabs bind:this={tabs} id={detail.id} status={detail.status} transcriptControl={playable} onselect={tabShown}>
+      {#snippet summary()}
+        <!-- A ready note's summary first, what it is opened for, then Ask about this call and Send to webhook. -->
+        <SummaryPanel
+          id={detail.id}
+          ontime={showTime}
+          speakers={speakerLabels(detail.speakers)}
+          onsuggest={(names) => (suggestions = { note: detail?.id ?? "", names })}
+        />
+        <Ask only={detail.id} ontime={showTime} />
+        <WebhookSend id={detail.id} />
+      {/snippet}
       {#snippet notes()}
-        <!-- A ready note's summary first, what it is opened for, then My notes. -->
-        {#if detail.status === "ready"}
-          <SummaryPanel
-            id={detail.id}
-            ontime={showTime}
-            speakers={speakerLabels(detail.speakers)}
-            onsuggest={(names) => (suggestions = { note: detail?.id ?? "", names })}
-          />
-        {/if}
         <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
-        {#if detail.status === "ready"}
-          <Ask only={detail.id} ontime={showTime} />
-          <WebhookSend id={detail.id} />
-        {/if}
       {/snippet}
       {#snippet transcript()}
         {#if playable}
