@@ -5,6 +5,9 @@
   "auto-stop": [
     "mac"
   ],
+  "calendar-link": [
+    "mac"
+  ],
   "mac-capture": [
     "windows"
   ],

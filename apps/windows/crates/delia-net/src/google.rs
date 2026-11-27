@@ -3,8 +3,8 @@
 //! token answer means; the sign-in on a loopback address, the token's refresh and revoke, and the read of the events.
 
 use crate::Http;
-use crate::calendar::{EventLimits, FIELDS, events};
-use delia_core::calendar::{Event, utc_time};
+use crate::calendar::{FIELDS, events};
+use delia_core::calendar::{Event, EventLimits, utc_time};
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
