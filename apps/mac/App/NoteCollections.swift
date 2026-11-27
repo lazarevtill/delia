@@ -46,10 +46,11 @@ import Observation
     }
     /// R3: a note that became ready goes, once, to the first collection with a rule its title and people match, its people
     /// read off the main actor by `people`, nil for a meeting file that cannot be read, which leaves the note unsorted. A
-    /// failure shows as a change's does; the note stays ready, and its sorting is not tried again.
-    func sort(_ note: StoredNote, people read: @escaping @Sendable () -> [String]?) {
+    /// failure shows as a change's does; the note stays ready, and its sorting is not tried again. The task ends once it is
+    /// sorted, which the automatic summary waits for (summary R24).
+    @discardableResult func sort(_ note: StoredNote, people read: @escaping @Sendable () -> [String]?) -> Task<Bool, Never> {
         let id = note.header.id, title = note.header.title
-        queue { [store] in
+        return queue { [store] in
             guard let people = await Task.detached(operation: read).value else { return true }
             do { if let saved = try await store.sort(note: id, title: title, people: people) { self.read = .collections(saved) } }
             catch { self.failed(error) }

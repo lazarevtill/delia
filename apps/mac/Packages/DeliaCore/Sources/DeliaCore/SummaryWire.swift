@@ -21,11 +21,19 @@ public struct SummaryConfig: Sendable, Decodable {
     public struct OpenAI: Sendable, Decodable { public var path: String }
     public struct Mailto: Sendable, Decodable { public var maxChars: Int, subjectLabels: [String] }
     public struct Check: Sendable, Decodable { public var system: String, user: String }
+    /// R27: the title request: its system text, `{0}` a language of `languages` by its code, the labels and the limit of
+    /// `cleanTitle`, and its own deadline.
+    public struct Title: Sendable, Decodable {
+        public var system: String, languages: [String: String], labels: [String], maxChars: Int, requestSeconds: Double
+    }
     public var presets: [Preset], anthropic: Anthropic, openai: OpenAI, partShare: Double, detailChars: Int
     public var requestSeconds: Double, maxAnswerBytes: Int, mailto: Mailto, customTemplates: TemplateLimits, check: Check
     public var prompt: SummaryPrompt
     /// R23: the longest name a speaker name suggestion may give.
     public var speakerNameMaxChars: Int
+    /// R24: how many times an automatic run of a note changed meanwhile runs again, each time the note becomes ready.
+    public var autoRetries: Int
+    public var title: Title
 }
 
 /// R7: why a base URL is refused.

@@ -23,6 +23,8 @@ import Observation
     private let settings: AppSettings
     private let work: SettingsWork
     @ObservationIgnored private var saving: Task<Void, Never>?
+    /// Told once a template or the default was saved changed (summary R26: the pause ends).
+    @ObservationIgnored var changed: (() -> Void)?
 
     init(store: TemplatesStore, limits: TemplateLimits, prompt: SummaryPrompt, settings: AppSettings, work: SettingsWork) {
         self.store = store; self.limits = limits; self.prompt = prompt; self.settings = settings; self.work = work
@@ -39,7 +41,11 @@ import Observation
     /// R19: one change, queued after every change before it, saved, then shown. True when it was saved.
     @discardableResult func change(_ change: TemplateChange) -> Task<Bool, Never> {
         queue { [store] in
-            do { self.read = .templates(try await store.change(change)); self.unreadable = false; self.message = nil; return true }
+            do {
+                self.read = .templates(try await store.change(change)); self.unreadable = false; self.message = nil
+                self.changed?()
+                return true
+            }
             catch { self.failed(error); return false }
         }
     }
@@ -62,7 +68,8 @@ import Observation
     /// R20: the default template, saved before it is taken; a template that is not there is refused.
     func chooseDefault(_ id: String) async {
         guard instructions(id) != nil else { message = S.summaryErrorTemplate(); return }
-        do { try await settings.update { $0.summaryTemplate = id }; message = nil }
+        let before = settings.value.summaryTemplate
+        do { try await settings.update { $0.summaryTemplate = id }; message = nil; if before != id { changed?() } }
         catch { appLog.error("settings-save-failed"); message = S.captureChoiceNotSaved() }
     }
 

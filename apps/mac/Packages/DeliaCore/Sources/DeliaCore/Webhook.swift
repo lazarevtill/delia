@@ -43,6 +43,10 @@ public func isLoopbackHost(_ host: String) -> Bool {
     return inet_pton(AF_INET6, bare, &v6) == 1 && withUnsafeBytes(of: v6) { Array($0) } == Array(repeating: 0, count: 15) + [1]
 }
 
+/// This Mac, reached directly (summary R25's Mac line): `localhost` or a loopback address, never `localhost.` with its root's
+/// dot, which the network layer may send through a proxy. What the automatic summary and its switch take as on this Mac.
+public func writesOnThisMac(host: String) -> Bool { isLoopbackHost(host) && isLocalHost(host) }
+
 /// This computer or the user's own network (summary R7): `localhost`, a loopback, private or link-local address.
 public func isLocalHost(_ host: String) -> Bool {
     if host.lowercased() == "localhost" { return true }

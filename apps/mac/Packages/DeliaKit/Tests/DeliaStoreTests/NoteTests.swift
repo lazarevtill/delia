@@ -238,17 +238,19 @@ private func expectRecoveryOverflow(startMs: Int64, stopSamples: Int) async thro
     #expect(try await !store.audioKept(note.header))
 }
 
-// spec: note R1 R2 R3 R10
+// spec: note R1 R2 R3 R10 summary R27
 @Test func macNoteFixturesAreStrictAndCanonical() throws {
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
     let folder = root.appending(path: "shared/fixtures/mac-note")
     let rejected: [String: NoteFileError] = ["duplicate.json": .invalid, "newer.json": .newer, "v1-run-fields.json": .invalid,
-                                             "negative-sequence.json": .invalid, "bad-generation.json": .invalid, "v2-edited.json": .invalid]
-    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == (["valid.json", "valid-v2.json", "draft.json", "edited.json"] + rejected.keys).sorted())
+                                             "negative-sequence.json": .invalid, "bad-generation.json": .invalid, "v2-edited.json": .invalid,
+                                             "v3-own-title.json": .invalid, "own-title-false.json": .invalid]
+    let valid = ["valid.json", "valid-v2.json", "draft.json", "edited.json", "own-title.json", "own-title-edited.json"]
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == (valid + rejected.keys).sorted())
     // Schema 1 is replayed as schema 1: reading never upgrades it.
-    for (name, version) in [("valid.json", 1), ("valid-v2.json", 2), ("draft.json", 2), ("edited.json", 3)] {
+    for (name, version) in [("valid.json", 1), ("valid-v2.json", 2), ("draft.json", 2), ("edited.json", 3), ("own-title.json", 4), ("own-title-edited.json", 4)] {
         let data = try Data(contentsOf: folder.appending(path: name))
         let note = try NoteCodec.decode(data)
         #expect(note.header.schemaVersion == version)
@@ -260,6 +262,9 @@ private func expectRecoveryOverflow(startMs: Int64, stopSamples: Int) async thro
     let edited = try NoteCodec.decode(Data(contentsOf: folder.appending(path: "edited.json"))).body
     #expect(edited.edited == true && edited.speakers.map(\.name) == ["Анна", "Борис"] && edited.lines[0].text == "Привет всем")
     #expect(v2.languageRevision == 3 && v2.runGeneration == "0F2B-run" && v2.runSequence == 5 && v2.liveSequence == 4 && v2.detectedLanguage == .ru)
+    // spec: summary R27: the mark of a title Delia gave, in version 4, beside the user's mark of their changes.
+    let own = try NoteCodec.decode(Data(contentsOf: folder.appending(path: "own-title-edited.json")))
+    #expect(own.header.titleOwn == true && own.body.edited == true && v2.titleOwn == nil)
     for (name, error) in rejected {
         let data = try Data(contentsOf: folder.appending(path: name))
         #expect(throws: error, "\(name)") { try NoteCodec.decode(data) }
@@ -322,7 +327,7 @@ private func expectRecoveryOverflow(startMs: Int64, stopSamples: Int) async thro
     let store = try NoteStore(dir: dir, headerLimit: 262144)
     let note = try await store.create(startMs: 8, title: "test", startLocal: "test")
     let url = try store.folder(note.header.id).appending(path: "note.json")
-    let bytes = Data(#"{"header":{"schemaVersion":4,"newField":0.5},"body":[1.25,null]}"#.utf8)
+    let bytes = Data(#"{"header":{"schemaVersion":5,"newField":0.5},"body":[1.25,null]}"#.utf8)
     try bytes.write(to: url)
     do { _ = try await store.load(note.header.id); Issue.record("newer must throw") }
     catch NoteFileError.newer {} catch { Issue.record("wrong error: \(error)") }
@@ -559,7 +564,7 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     try Data(String(decoding: v1, as: UTF8.self).replacingOccurrences(of: #""recorded""#, with: #""runSequence":1,"recorded""#).utf8).write(to: file)
     do { _ = try await store.load("1"); Issue.record("v1 with a run field accepted") } catch NoteFileError.invalid {}
     #expect(FileManager.default.fileExists(atPath: file.path + ".bad"))
-    let newer = Data(String(decoding: v1, as: UTF8.self).replacingOccurrences(of: #""schemaVersion":1"#, with: #""schemaVersion":4"#).utf8)
+    let newer = Data(String(decoding: v1, as: UTF8.self).replacingOccurrences(of: #""schemaVersion":1"#, with: #""schemaVersion":5"#).utf8)
     try newer.write(to: file)
     do { _ = try await store.load("1"); Issue.record("newer accepted") } catch NoteFileError.newer {}
     #expect(try await store.list().unreadable == 1)
@@ -596,7 +601,7 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     #expect(draft.header.status == .ready && draft.header.recorded.isEmpty && draft.body.lines.isEmpty)
     #expect(try await store.list().notes.map(\.id) == [draft.header.id])
     #expect(try await store.audioKept(draft.header) == false)
-    let attached = try await store.attachCapture(draft.header.id, startMs: 20, startLocal: "2026-11-06 09:01", title: "Meeting", untitled: "draft", generation: "g1")
+    let attached = try await store.attachCapture(draft.header.id, startMs: 20, startLocal: "2026-11-06 09:01", title: "Meeting", untitled: "draft", generation: "g1", ownTitle: false)
     #expect(attached.header.status == .recording && attached.header.startMs == 20 && attached.header.captureGeneration == "g1" && attached.header.title == "Meeting")
     // The unstarted capture's WAVs go with a revert, so the next Record can create them again; a refused revert keeps them.
     let wavs = try CaptureSource.allCases.map { try store.folder(draft.header.id).appending(path: $0.file) }
@@ -612,11 +617,11 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     #expect(!wavs.contains { FileManager.default.fileExists(atPath: $0.path) } && reverted.header.recorded.isEmpty)
     #expect(reverted.header.status == .ready && reverted.header.captureGeneration == nil && reverted.header.endMs == nil)
     #expect(reverted.header.title == "draft" && reverted.header.startMs == 10 && reverted.header.startLocal == "2026-11-06 09:00")
-    _ = try await store.attachCapture(draft.header.id, startMs: 30, startLocal: "2026-11-06 09:02", title: "Again", untitled: "draft", generation: "g2")
+    _ = try await store.attachCapture(draft.header.id, startMs: 30, startLocal: "2026-11-06 09:02", title: "Again", untitled: "draft", generation: "g2", ownTitle: false)
     _ = try await store.revertUnstarted(draft.header.id, to: draft.header, recordingTitle: "Again")
     await #expect(throws: NoteFileError.self) {
         _ = try await store.update(draft.header.id) { $0.header.recorded = [.system] }
-        _ = try await store.attachCapture(draft.header.id, startMs: 40, startLocal: "x", title: "y", untitled: "draft", generation: "g3")
+        _ = try await store.attachCapture(draft.header.id, startMs: 40, startLocal: "x", title: "y", untitled: "draft", generation: "g3", ownTitle: false)
     }
     // The Mac envelope's draft fixture attaches as it is, keeping its id and My notes.
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -624,7 +629,7 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
         .deletingLastPathComponent().deletingLastPathComponent()
     try FileManager.default.createDirectory(at: store.folder("3"), withIntermediateDirectories: true)
     try FileManager.default.copyItem(at: root.appending(path: "shared/fixtures/mac-note/draft.json"), to: store.folder("3").appending(path: "note.json"))
-    let typed = try await store.attachCapture("3", startMs: 50, startLocal: "2026-11-06 09:03", title: "Meeting", untitled: "Новая заметка", generation: "g4")
+    let typed = try await store.attachCapture("3", startMs: 50, startLocal: "2026-11-06 09:03", title: "Meeting", untitled: "Новая заметка", generation: "g4", ownTitle: false)
     #expect(typed.header.id == "3" && typed.header.status == .recording && typed.body.myNotes == "Мои заметки до записи")
 }
 
@@ -833,7 +838,7 @@ private func trashingStore(_ dir: DataDir, fail: Bool = false) throws -> (NoteSt
     let read = try await store.load(draft.header.id).header
     _ = try await store.rename(draft.header.id, to: "Budget")
     let attached = try await store.attachCapture(draft.header.id, startMs: 2, startLocal: "2026-11-11 09:01", title: "Call 09:01",
-                                                 untitled: "New note", generation: "g1")
+                                                 untitled: "New note", generation: "g1", ownTitle: true)
     #expect(attached.header.title == "Budget")
     // Undone, from the draft as Record read it: the name stays, as it is not the one Record gives.
     let reverted = try await store.revertUnstarted(draft.header.id, to: read, recordingTitle: "Call 09:01")
@@ -841,7 +846,7 @@ private func trashingStore(_ dir: DataDir, fail: Bool = false) throws -> (NoteSt
     // Untitled, it takes the recording's title, and an undone start gives the draft's own back.
     let other = try await store.create(startMs: 3, title: "New note", startLocal: "2026-11-11 09:02", status: .ready)
     let named = try await store.attachCapture(other.header.id, startMs: 4, startLocal: "2026-11-11 09:03", title: "Call 09:03",
-                                              untitled: "New note", generation: "g2")
+                                              untitled: "New note", generation: "g2", ownTitle: true)
     #expect(named.header.title == "Call 09:03")
     #expect(try await store.revertUnstarted(other.header.id, to: other.header, recordingTitle: "Call 09:03").header.title == "New note")
     // A note Record made: renamed while it opened, it becomes a draft with that name; untouched, "New note".
@@ -897,4 +902,294 @@ private func trashingStore(_ dir: DataDir, fail: Bool = false) throws -> (NoteSt
         if version == 1 { marked.header.languageRevision = nil; marked.header.runGeneration = nil; marked.header.runSequence = nil; marked.header.liveSequence = nil; marked.header.detectedLanguage = nil }
         #expect(throws: NoteFileError.invalid) { try NoteCodec.validate(marked) }
     }
+}
+
+// MARK: The mark of a title Delia gave (summary R27) and the automatic summary's guarded save (R24)
+
+private let ownLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAgendaChars: 2000)
+/// A store over a fresh folder, and its cleanup.
+private func ownStore() throws -> (NoteStore, () -> Void) {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    return (try NoteStore(dir: dir, headerLimit: 262144), { try? FileManager.default.removeItem(at: dir.root) })
+}
+/// A ready note Record named, with one line said by Me.
+private func ownReady(_ store: NoteStore, title: String = "Call · 11-25 10:01", startMs: Int64 = 1) async throws -> StoredNote {
+    var note = try await store.create(startMs: startMs, title: title, startLocal: "2026-11-25 10:01", ownTitle: true)
+    note.header.status = .ready; note.header.recorded = [.microphone]; note.header.endMs = startMs + 2000; note.header.stopSamples = 32000
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    note.body.lines = [NoteLine(id: "l1", speaker: "me", startMs: 0, endMs: 900, text: "We ship on Friday.")]
+    return try await store.save(note)
+}
+/// The schema version `note.json` of note `id` holds on disk.
+private func versionOnDisk(_ store: NoteStore, _ id: String) throws -> Int? {
+    let data = try Data(contentsOf: store.folder(id).appending(path: "note.json"))
+    return ((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["header"] as? [String: Any])?["schemaVersion"] as? Int
+}
+
+// spec: summary R27: the mark is set only where Record names the note itself, in the same write: a note it makes and a draft
+// that takes its title; never for a calendar meeting's title, an import or a draft
+@Test func theMarkIsSetExactlyWhenRecordNamesTheNote() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let recorded = try await store.create(startMs: 1, title: "Call · 11-25 10:01", startLocal: "2026-11-25 10:01", ownTitle: true)
+    #expect(try recorded.header.titleOwn == true && recorded.header.schemaVersion == 4 && versionOnDisk(store, "1") == 4)
+    #expect(try await store.load("1").header.titleOwn == true)
+    let calendar = try await store.create(startMs: 2, title: "Weekly sync", startLocal: "2026-11-25 10:02")
+    #expect(calendar.header.titleOwn == nil && calendar.header.schemaVersion == 2)
+    let draft = try await store.create(startMs: 3, title: "New note", startLocal: "2026-11-25 10:03", status: .ready)
+    #expect(draft.header.titleOwn == nil)
+    let attached = try await store.attachCapture(draft.header.id, startMs: 4, startLocal: "2026-11-25 10:04", title: "Zoom · 11-25 10:04",
+                                                 untitled: "New note", generation: "g1", ownTitle: true)
+    #expect(attached.header.title == "Zoom · 11-25 10:04" && attached.header.titleOwn == true && attached.header.schemaVersion == 4)
+    let other = try await store.create(startMs: 5, title: "New note", startLocal: "2026-11-25 10:05", status: .ready)
+    let met = try await store.attachCapture(other.header.id, startMs: 6, startLocal: "2026-11-25 10:06", title: "Weekly sync",
+                                            untitled: "New note", generation: "g2", ownTitle: false)
+    #expect(met.header.title == "Weekly sync" && met.header.titleOwn == nil)
+    let audio = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".wav")
+    try Data(repeating: 0, count: 46).write(to: audio)
+    let imported = try await store.importNote(title: "Call · 11-25 10:01", startMs: 7, startLocal: "2026-11-25 10:07", audio: audio, samples: 1)
+    let reread = try await store.load(imported.header.id)
+    #expect(imported.header.titleOwn == nil && reread.header.titleOwn == nil)
+}
+
+// spec: summary R27: every rename clears the mark: the user's, Delia's own, a calendar meeting's title taken and a start undone
+@Test func everyPathThatRenamesClearsTheMark() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let user = try await ownReady(store, startMs: 1)
+    #expect(try await store.rename(user.header.id, to: "Budget").header.titleOwn == nil)
+    let delia = try await ownReady(store, startMs: 2)
+    let named = try await store.renameIf(delia.header.id, from: delia.header.title, to: "Release planning", limits: ownLimits, gate: RunGate())
+    #expect(named?.header.title == "Release planning" && named?.header.titleOwn == nil && named?.header.schemaVersion == 2)
+    // A marked draft, as no path makes one, takes a calendar meeting's title and loses the mark in the same write.
+    var draft = try await store.create(startMs: 3, title: "New note", startLocal: "2026-11-25 10:03", status: .ready)
+    draft.header.titleOwn = true; draft = try await store.save(draft)
+    let met = try await store.attachCapture(draft.header.id, startMs: 4, startLocal: "2026-11-25 10:04", title: "Weekly sync",
+                                            untitled: "New note", generation: "g1", ownTitle: false)
+    #expect(met.header.title == "Weekly sync" && met.header.titleOwn == nil)
+    let started = try await store.create(startMs: 5, title: "Call · 11-25 10:05", startLocal: "2026-11-25 10:05", ownTitle: true)
+    _ = try await store.beginCapture(started.header.id, generation: "g2")
+    let undone = try await store.draftUnstarted(started.header.id, title: "New note", recordingTitle: "Call · 11-25 10:05")
+    #expect(undone.header.title == "New note" && undone.header.titleOwn == nil)
+    let back = try await store.create(startMs: 7, title: "New note", startLocal: "2026-11-25 10:07", status: .ready)
+    let into = try await store.attachCapture(back.header.id, startMs: 8, startLocal: "2026-11-25 10:08", title: "Call · 11-25 10:08",
+                                             untitled: "New note", generation: "g3", ownTitle: true)
+    #expect(into.header.titleOwn == true)
+    let reverted = try await store.revertUnstarted(back.header.id, to: back.header, recordingTitle: "Call · 11-25 10:08")
+    #expect(reverted.header.title == "New note" && reverted.header.titleOwn == nil)
+}
+
+// spec: summary R27: a draft whose title the user typed keeps it when Record goes into it, and gets no mark
+@Test func aDraftWithATypedTitleRecordedIntoIsNotMarkedAndKeepsItsTitle() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let draft = try await store.create(startMs: 1, title: "New note", startLocal: "2026-11-25 10:01", status: .ready)
+    _ = try await store.rename(draft.header.id, to: "Budget")
+    let attached = try await store.attachCapture(draft.header.id, startMs: 2, startLocal: "2026-11-25 10:02", title: "Call · 11-25 10:02",
+                                                 untitled: "New note", generation: "g1", ownTitle: true)
+    #expect(attached.header.title == "Budget" && attached.header.titleOwn == nil && attached.header.schemaVersion == 2)
+}
+
+// spec: summary R27: a title typed while Record goes into the draft ends typed and unmarked, whichever lands first
+@Test func aRenameRacingTheAttachmentLeavesTheTypedTitleUnmarked() async throws {
+    for renameFirst in [true, false] {
+        let (store, done) = try ownStore(); defer { done() }
+        let draft = try await store.create(startMs: 1, title: "New note", startLocal: "2026-11-25 10:01", status: .ready)
+        let id = draft.header.id
+        let attach = { try await store.attachCapture(id, startMs: 2, startLocal: "2026-11-25 10:02", title: "Call · 11-25 10:02",
+                                                     untitled: "New note", generation: "g1", ownTitle: true) }
+        if renameFirst { _ = try await store.rename(id, to: "Budget"); _ = try await attach() }
+        else { _ = try await attach(); _ = try await store.rename(id, to: "Budget") }
+        let note = try await store.load(id)
+        #expect(note.header.title == "Budget" && note.header.titleOwn == nil, "rename first: \(renameFirst)")
+    }
+    // Both asked at once: the store's turns order them, and either order ends the same.
+    let (store, done) = try ownStore(); defer { done() }
+    let draft = try await store.create(startMs: 1, title: "New note", startLocal: "2026-11-25 10:01", status: .ready)
+    async let renamed = store.rename(draft.header.id, to: "Budget")
+    async let attached = store.attachCapture(draft.header.id, startMs: 2, startLocal: "2026-11-25 10:02", title: "Call · 11-25 10:02",
+                                             untitled: "New note", generation: "g1", ownTitle: true)
+    _ = try await (renamed, attached)
+    let note = try await store.load(draft.header.id)
+    #expect(note.header.title == "Budget" && note.header.titleOwn == nil)
+}
+
+/// Note `id` transcribed again over one second of the microphone, to `lines`.
+private func transcribedAgain(_ store: NoteStore, _ id: String) async throws -> StoredNote {
+    try Data(repeating: 0, count: 46).write(to: store.folder(id).appending(path: "mic.wav"))
+    let (token, _) = try await store.beginRun(id, generation: "again-1", purpose: .retranscribe(.auto), length: { _ in 32000 })
+    return try await store.finishRun(token, transcript: BuiltTranscript(speakers: [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)],
+        lines: [NoteLine(id: "n1", speaker: "me", startMs: 0, endMs: 900, text: "We ship next week.")]), detected: .und)
+}
+
+// spec: summary R27: Transcribe Again leaves the header as it is: a mark a rename cleared stays cleared, and one still there
+// stays
+@Test func aMarkClearedByARenameStaysClearedThroughTranscribeAgain() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let renamed = try await ownReady(store, startMs: 1)
+    _ = try await store.rename(renamed.header.id, to: "Call · 11-25 10:01")
+    #expect(try await transcribedAgain(store, renamed.header.id).header.titleOwn == nil)
+    let kept = try await ownReady(store, startMs: 2)
+    let again = try await transcribedAgain(store, kept.header.id)
+    #expect(again.header.titleOwn == true && again.header.title == "Call · 11-25 10:01")
+}
+
+// spec: summary R27 note R19 R20: a marked note takes a changed line and a speaker's name and stays version 4
+@Test func aMarkedNoteTakesAnEditedLineAndStaysVersionFour() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let note = try await ownReady(store)
+    let edited = try await store.editLine(note.header.id, line: "l1", text: "We ship on Monday.")
+    #expect(edited.body.edited == true && edited.header.titleOwn == true && edited.header.schemaVersion == 4)
+    let named = try await store.renameSpeaker(note.header.id, speaker: "me", to: "Anna")
+    #expect(try named.header.schemaVersion == 4 && versionOnDisk(store, note.header.id) == 4)
+    #expect(try await store.load(note.header.id) == named)
+}
+
+// spec: summary R27: once its mark goes, a note is written as version 3 with the user's changes and as version 2 without
+@Test func aNoteFallsBackToVersionThreeOrTwoOnceItsMarkIsCleared() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let edited = try await ownReady(store, startMs: 1)
+    _ = try await store.editLine(edited.header.id, line: "l1", text: "We ship on Monday.")
+    #expect(try await store.rename(edited.header.id, to: "Budget").header.schemaVersion == 3 && (try versionOnDisk(store, edited.header.id)) == 3)
+    let plain = try await ownReady(store, startMs: 2)
+    let named = try await store.renameIf(plain.header.id, from: plain.header.title, to: "Release planning", limits: ownLimits, gate: RunGate())
+    #expect(try named?.header.schemaVersion == 2 && versionOnDisk(store, plain.header.id) == 2)
+}
+
+// spec: summary R27: a title the user gives is theirs even when it reads as a default
+@Test func aRenameByTheUserClearsTheMarkEvenToAnotherDefault() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let note = try await ownReady(store)
+    let renamed = try await store.rename(note.header.id, to: "Звонок · 11-25 10:01")
+    #expect(renamed.header.titleOwn == nil)
+    #expect(try await store.renameIf(note.header.id, from: "Звонок · 11-25 10:01", to: "Release planning", limits: ownLimits, gate: RunGate()) == nil)
+    #expect(try await store.load(note.header.id).header.title == "Звонок · 11-25 10:01")
+}
+
+// spec: summary R27: an imported file named like a default has no mark and keeps its name
+@Test func anImportedFileNamedLikeADefaultIsNeverRenamed() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let audio = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".wav")
+    try Data(repeating: 0, count: 46).write(to: audio)
+    let imported = try await store.importNote(title: "Call · 11-25 10:01", startMs: 1, startLocal: "2026-11-25 10:01", audio: audio, samples: 1)
+    _ = try await store.update(imported.header.id) { $0.header.status = .ready }
+    #expect(try await store.renameIf(imported.header.id, from: "Call · 11-25 10:01", to: "Release planning", limits: ownLimits, gate: RunGate()) == nil)
+    #expect(try await store.load(imported.header.id).header.title == "Call · 11-25 10:01")
+}
+
+// spec: summary R27: a note written before the mark existed is never Delia's to rename
+@Test func aNoteFromBeforeTheMarkIsNeverRenamed() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let root = (0..<7).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+    try FileManager.default.createDirectory(at: store.folder("2"), withIntermediateDirectories: true)
+    try FileManager.default.copyItem(at: root.appending(path: "shared/fixtures/mac-note/edited.json"), to: store.folder("2").appending(path: "note.json"))
+    let before = try Data(contentsOf: store.folder("2").appending(path: "note.json"))
+    #expect(try await store.renameIf("2", from: "Пример", to: "Release planning", limits: ownLimits, gate: RunGate()) == nil)
+    #expect(try Data(contentsOf: store.folder("2").appending(path: "note.json")) == before)
+}
+
+// spec: summary R27: Delia names the note only while it still has the title read, compared scalar by scalar
+@Test func aNameIsGivenOnlyWhileTheTitleIsStillDelias() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let note = try await ownReady(store, title: "Reuni\u{F3}n · 11-25 10:01")
+    #expect(try await store.renameIf(note.header.id, from: "Call · 11-25 10:01", to: "Release planning", limits: ownLimits, gate: RunGate()) == nil)
+    // The same title to Swift's `==`, another one scalar by scalar.
+    #expect("Reunio\u{301}n · 11-25 10:01" == note.header.title)
+    #expect(try await store.renameIf(note.header.id, from: "Reunio\u{301}n · 11-25 10:01", to: "Release planning", limits: ownLimits, gate: RunGate()) == nil)
+    #expect(try await store.renameIf(note.header.id, from: note.header.title, to: "   ", limits: ownLimits, gate: RunGate()) == nil)
+    let named = try await store.renameIf(note.header.id, from: note.header.title, to: "Release planning", limits: ownLimits, gate: RunGate())
+    let saved = try await store.load(note.header.id)
+    #expect(named?.header.title == "Release planning" && saved == named)
+}
+
+// spec: summary R27: a title the user typed after the summary was asked for stays
+@Test func aTitleTypedMeanwhileStays() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let note = try await ownReady(store)
+    _ = try await store.rename(note.header.id, to: "Budget")
+    #expect(try await store.renameIf(note.header.id, from: note.header.title, to: "Release planning", limits: ownLimits, gate: RunGate()) == nil)
+    #expect(try await store.load(note.header.id).header.title == "Budget")
+}
+
+// spec: summary R27: a note whose meeting file names a calendar meeting keeps its title, marked or not
+@Test func aNoteOfACalendarMeetingKeepsItsTitle() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let note = try await ownReady(store)
+    _ = try await store.takeEvent(note.header.id, event: EventPeople(id: "event-1", startMs: 1, endMs: 3_600_001, attendees: ["Anna"], agenda: ""),
+                                  limits: ownLimits)
+    #expect(try await store.renameIf(note.header.id, from: note.header.title, to: "Release planning", limits: ownLimits, gate: RunGate()) == nil)
+    #expect(try await store.load(note.header.id).header.title == note.header.title)
+}
+
+// spec: summary R27: a meeting file that cannot be read keeps the title, and is left as it is
+@Test func anUnreadableMeetingFileKeepsTheTitle() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let note = try await ownReady(store), file = try store.folder(note.header.id).appending(path: "meeting.json")
+    for broken in [Data("{\"version\": 1, \"attendees\": [".utf8), Data("{\"version\": 9}".utf8)] {
+        try broken.write(to: file)
+        #expect(try await store.renameIf(note.header.id, from: note.header.title, to: "Release planning", limits: ownLimits, gate: RunGate()) == nil)
+        let kept = try await store.load(note.header.id)
+        #expect(try Data(contentsOf: file) == broken && kept.header.titleOwn == true)
+    }
+}
+
+// spec: summary R27: no meeting file, or one with people and no calendar meeting, is no calendar meeting
+@Test func aNoteWithNoMeetingFileCountsAsNoCalendarMeeting() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let alone = try await ownReady(store, startMs: 1)
+    #expect(try await store.renameIf(alone.header.id, from: alone.header.title, to: "Release planning", limits: ownLimits, gate: RunGate()) != nil)
+    let people = try await ownReady(store, startMs: 2)
+    _ = try await store.changePeople(people.header.id, limits: ownLimits) { _ in MeetingFile(attendees: ["Anna"], agenda: "Plan") }
+    #expect(try await store.renameIf(people.header.id, from: people.header.title, to: "Release planning", limits: ownLimits, gate: RunGate()) != nil)
+}
+
+// spec: summary R27: Delia's name clears the mark and leaves the user's mark of their changes as it was
+@Test func deliasRenameClearsTheMarkAndDoesNotSetEdited() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let plain = try await ownReady(store, startMs: 1)
+    let named = try await store.renameIf(plain.header.id, from: plain.header.title, to: "Release planning", limits: ownLimits, gate: RunGate())
+    #expect(named?.header.titleOwn == nil && named?.body.edited == nil && named?.body == plain.body)
+    let edited = try await ownReady(store, startMs: 2)
+    _ = try await store.editLine(edited.header.id, line: "l1", text: "We ship on Monday.")
+    let renamed = try await store.renameIf(edited.header.id, from: edited.header.title, to: "Release planning", limits: ownLimits, gate: RunGate())
+    #expect(renamed?.header.titleOwn == nil && renamed?.body.edited == true && renamed?.header.schemaVersion == 3)
+}
+
+// spec: summary R27: a closed gate writes no title
+@Test func aClosedGateWritesNoTitle() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let note = try await ownReady(store), gate = RunGate()
+    gate.close(); gate.close()
+    #expect(!gate.isOpen)
+    #expect(try await store.renameIf(note.header.id, from: note.header.title, to: "Release planning", limits: ownLimits, gate: gate) == nil)
+    #expect(try await store.load(note.header.id) == note)
+}
+
+private let autoAnswer = SummaryAnswer(text: "Ship Friday.", template: "general", preset: "apple", model: "", createdMs: 1763380800000)
+
+// spec: summary R24: an automatic summary is saved only while the note has none, in the same turn as the write; a follow-up
+// is no summary
+@Test func anAutomaticSummaryIsSavedOnlyWhileThereIsNone() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let note = try await ownReady(store), gate = EditGate(), id = note.header.id
+    let follow = SummaryAnswer(text: "- [ ] Send it", template: nil, preset: "apple", model: "", createdMs: 1763380700000)
+    _ = try await store.saveAnswer(id, slot: .followUp("actions"), answer: follow, readWith: note, people: [], agenda: nil, limits: ownLimits, edits: 0, gate: gate)
+    let saved = try await store.saveAnswer(id, slot: .summary, answer: autoAnswer, readWith: note, people: [], agenda: nil, limits: ownLimits, edits: 0,
+                                           gate: gate, onlyIfNone: true, gate: RunGate())
+    #expect(saved.summary == autoAnswer && saved.followUps["actions"] == follow)
+    let clicked = SummaryAnswer(text: "Clicked.", template: "general", preset: "apple", model: "", createdMs: 1763380900000)
+    await #expect(throws: SummaryStoreError.present) {
+        try await store.saveAnswer(id, slot: .summary, answer: clicked, readWith: note, people: [], agenda: nil, limits: ownLimits, edits: 0,
+                                   gate: gate, onlyIfNone: true, gate: RunGate())
+    }
+    #expect(try await store.summary(id) == .file(saved))
+}
+
+// spec: summary R24: a closed gate saves no summary, and the file stays as it was
+@Test func aClosedGateSavesNoSummary() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let note = try await ownReady(store), run = RunGate()
+    run.close()
+    await #expect(throws: SummaryStoreError.stopped) {
+        try await store.saveAnswer(note.header.id, slot: .summary, answer: autoAnswer, readWith: note, people: [], agenda: nil, limits: ownLimits,
+                                   edits: 0, gate: EditGate(), onlyIfNone: true, gate: run)
+    }
+    #expect(!FileManager.default.fileExists(atPath: try store.folder(note.header.id).appending(path: "summary.json").path))
 }

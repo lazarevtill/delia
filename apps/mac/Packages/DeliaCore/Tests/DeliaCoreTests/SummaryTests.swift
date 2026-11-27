@@ -17,7 +17,7 @@ private func shippedConfig() throws -> SummaryConfig {
 }
 
 private struct RequestFixture: Decodable {
-    struct Prompt: Decodable { let system: String; let partSystem: String; let labels: SummaryPrompt.Labels }
+    struct Prompt: Decodable { let system: String; let partSystem: String; let closing: String?; let labels: SummaryPrompt.Labels }
     struct Note: Decodable { let title: String; let attendees: [String]?; let agenda: String?; let myNotes: String; let lines: [SummaryLine]; let summary: String? }
     struct Request: Decodable, Equatable { let system: String; let user: String }
     struct Final: Decodable { let system: String?; let user: String?; let error: String? }
@@ -32,8 +32,21 @@ private struct RequestFixture: Decodable {
 // spec: summary R1 R2 R3
 @Test func requestsReplayEveryFixtureCase() throws {
     let f = try JSONDecoder().decode(RequestFixture.self, from: fixture("request.json", SummaryShapes.requests))
-    #expect(!f.cases.isEmpty && f.rules == ["R1", "R2", "R3"])
-    let prompt = SummaryPrompt(system: f.prompt.system, partSystem: f.prompt.partSystem, labels: f.prompt.labels)
+    #expect(f.rules == ["R1", "R2", "R3"] && f.prompt.closing == nil)
+    try replay(f)
+}
+
+// spec: summary R2 R3: a summary's and a follow-up's system text ends with the closing line after the instructions, a part's request has none
+@Test func requestsEndWithTheClosingLine() throws {
+    let f = try JSONDecoder().decode(RequestFixture.self, from: shaped(Data(contentsOf: shared.appending(path: "fixtures/summary-closing/request.json")), SummaryShapes.requests, "request.json"))
+    #expect(f.rules == ["R2", "R3"] && f.prompt.closing != nil)
+    try replay(f)
+}
+
+/// Replays each case of a request fixture, a prompt's `closing` read as the shipped config reads it.
+private func replay(_ f: RequestFixture) throws {
+    #expect(!f.cases.isEmpty)
+    let prompt = SummaryPrompt(system: f.prompt.system, partSystem: f.prompt.partSystem, labels: f.prompt.labels, closing: f.prompt.closing)
     for c in f.cases {
         let note = SummaryNote(title: c.note.title, people: c.note.attendees ?? [], agenda: c.note.agenda, myNotes: c.note.myNotes,
                                lines: c.note.lines, summary: c.note.summary)
@@ -162,14 +175,16 @@ private struct RequestFixture: Decodable {
 }
 
 // The shipped config reads whole, with the seven presets, the three templates and the two follow-ups R2 names, and R23's
-// speakers follow-up apart from them, with its name limit.
-// spec: summary R2 R12 R23
+// speakers follow-up apart from them, with its name limit, and the automatic run's retries and title request.
+// spec: summary R2 R12 R23 R24 R27
 @Test func theShippedConfigReadsWhole() throws {
     let config = try shippedConfig()
     #expect(config.presets.map(\.id) == ["anthropic", "openai", "litellm", "llamacpp", "ollama", "lmstudio", "custom"])
     #expect(config.prompt.templates.map(\.id) == ["general", "one-on-one", "standup"] && config.prompt.followUps.map(\.id) == ["actions", "email"])
     #expect(config.prompt.speakers?.id == "speakers" && config.prompt.speakers?.instructions.contains("None") == true && config.speakerNameMaxChars == 60)
     #expect(config.customTemplates == TemplateLimits(maxTemplates: 50, maxNameChars: 60, maxInstructionsChars: 8000))
+    #expect(config.autoRetries == 2 && config.title.system.contains("{0}") && config.title.languages["ru"] == "Russian")
+    #expect(config.title.labels.contains("título") && config.title.maxChars == 80 && config.title.requestSeconds == 120)
 }
 
 // spec: summary R1 R3 R6 R7: R1's, R3's, R6's and R7's trims take Unicode's White_Space only, as Windows' do: a zero-width space

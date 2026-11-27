@@ -31,6 +31,9 @@ public struct NoteHeader: Codable, Sendable, Equatable, Identifiable {
     public var detectedLanguage: DetectedLanguage?
     public var id: String
     public var title: String
+    /// Summary R27: true while the note has the title Record gave it itself, its default or a meeting app's name; absent
+    /// otherwise, so every note without it is version 2 or 3 as before (`NoteCodec.version`).
+    public var titleOwn: Bool?
     public var startMs: Int64
     public var endMs: Int64?
     public var stopSamples: Int?
