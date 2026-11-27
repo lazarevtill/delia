@@ -249,16 +249,19 @@ private struct TitleField: View {
     /// The note being edited and its title when editing began, until the edit ends.
     @State private var editingID: String?
     @State private var before = ""
+    /// The user changed the field's text while it was open: committed, that text is theirs even when it reads as it did, so the
+    /// mark of a title Delia gave goes (summary R27).
+    @State private var typed = false
     @FocusState private var focused: Bool
     var body: some View {
-        TextField(S.noteTitle(), text: $draft)
+        TextField(S.noteTitle(), text: Binding(get: { draft }, set: { if $0 != draft, editingID != nil { typed = true }; draft = $0 }))
             .textFieldStyle(.plain).font(.title2.bold())
             .focused($focused)
             .onSubmit { focused = false }
-            .onExitCommand { draft = before; focused = false }
+            .onExitCommand { draft = before; typed = false; focused = false }
             .onChange(of: focused) {
                 // While it is open, Quit can end it as Return would.
-                if focused { editingID = header.id; before = header.title; runtime.ui.openEdits["title"] = { commit() } } else { commit() }
+                if focused { editingID = header.id; before = header.title; typed = false; runtime.ui.openEdits["title"] = { commit() } } else { commit() }
             }
             .onChange(of: header.title) { if editingID == nil { draft = header.title } }
             .onChange(of: header.id, initial: true) { _, id in
@@ -273,8 +276,9 @@ private struct TitleField: View {
     private func commit() {
         guard let id = editingID else { return }
         editingID = nil; runtime.ui.openEdits["title"] = nil
-        let title = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, title != before else { if id == header.id { draft = header.title }; return }
+        let title = draft.trimmingCharacters(in: .whitespacesAndNewlines), edited = typed
+        typed = false
+        guard !title.isEmpty, title != before || edited else { if id == header.id { draft = header.title }; return }
         if id == header.id { draft = title }
         let store = runtime.recording.store, ui = runtime.ui
         let saving = runtime.saver.change { try await store.rename(id, to: title) }

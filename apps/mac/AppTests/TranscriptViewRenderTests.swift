@@ -868,3 +868,62 @@ extension FocusedPageTests {
         #expect(try await store.load(note.header.id).header.title == "Budget")
     }
 }
+
+extension FocusedPageTests {
+    /// A marked note's page with its title being edited, and the field's own editor.
+    private func editingOwnTitle(_ runtime: AppRuntime, _ title: String) async throws -> (StoredNote, NSWindow, NSTextView) {
+        let note = try await runtime.recording.store.create(startMs: 2000, title: title, startLocal: "2026-11-06 10:00", status: .ready, ownTitle: true)
+        await runtime.library.reload()
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1000, height: 600)
+        runtime.library.rename(note.header.id)
+        try await until { window.firstResponder is NSTextView }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        return (note, window, editor)
+    }
+
+    // spec: note R18 summary R27: the same title typed back and committed with Return is the user's: the mark goes, and Delia's
+    // title never replaces it
+    @Test(.timeLimit(.minutes(1))) func theSameTitleTypedBackIsTheUsersAndKeepsItsName() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), title = "Call · 11-06 10:00"
+        let (note, window, editor) = try await editingOwnTitle(runtime, title); defer { window.close() }
+        editor.selectAll(nil); editor.deleteBackward(nil) // typed again, as a person does
+        editor.insertText(title, replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.insertNewline(nil) // Return
+        try await until { runtime.library.rows.first { $0.id == note.header.id }?.header.titleOwn == nil }
+        let limits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAgendaChars: 2000)
+        let named = await runtime.saver.name(note.header.id, from: title, to: "Release planning", limits: limits, gate: RunGate()).value
+        let saved = try await runtime.recording.store.load(note.header.id)
+        #expect(!named && saved.header.title == title && saved.header.titleOwn == nil)
+    }
+
+    // spec: note R18 summary R27: Delia's title published while the same title is being typed back stays out of the field, and
+    // Return gives the note the title typed
+    @Test(.timeLimit(.minutes(1))) func deliasTitlePublishedWhileTheSameTitleIsTypedBackLosesToIt() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), title = "Call · 11-06 10:00"
+        let (note, window, editor) = try await editingOwnTitle(runtime, title); defer { window.close() }
+        editor.selectAll(nil); editor.deleteBackward(nil) // typed again, as a person does
+        editor.insertText(title, replacementRange: NSRange(location: NSNotFound, length: 0))
+        let limits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAgendaChars: 2000)
+        #expect(await runtime.saver.name(note.header.id, from: title, to: "Release planning", limits: limits, gate: RunGate()).value)
+        try await until { runtime.library.selected?.header.title == "Release planning" }
+        #expect(editor.string == title)
+        editor.insertNewline(nil) // Return
+        try await until { runtime.library.rows.first { $0.id == note.header.id }?.header.title == title }
+        let saved = try await runtime.recording.store.load(note.header.id)
+        #expect(saved.header.title == title && saved.header.titleOwn == nil)
+    }
+
+    // spec: note R18 summary R27: opening the title and leaving it with no edit changes nothing, the mark included
+    @Test(.timeLimit(.minutes(1))) func aTitleOpenedAndLeftWithNoEditKeepsItsMark() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), title = "Call · 11-06 10:00"
+        let (note, window, _) = try await editingOwnTitle(runtime, title); defer { window.close() }
+        window.makeFirstResponder(nil) // clicking away
+        try await until { !runtime.saver.hasPending && runtime.ui.openEdits["title"] == nil }
+        for _ in 0..<50 { await Task.yield() }
+        let saved = try await runtime.recording.store.load(note.header.id)
+        #expect(saved.header.title == title && saved.header.titleOwn == true)
+    }
+}
