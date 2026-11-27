@@ -1,5 +1,5 @@
 {
-  "rules": "docs/specs/calendar.md R15: the meetings of an iCalendar file in a read's window. Each expected meeting is its wall-clock time and the offset its zone has then, worked out by hand and turned into ms with Python's own datetime; an id is the event's UID, ':' and its start in ms. localMinutes is the computer's zone and zoneMinutes the zones the file does not define, each a fixed offset for the test. error is the code of a file that gives no meetings: invalid for one that is no calendar, tooComplex for one whose repeats need more than maxRepeatSteps.",
+  "rules": "docs/specs/calendar.md R15: the meetings of an iCalendar file in a read's window. Each expected meeting is its wall-clock time and the offset its zone has then, worked out by hand and turned into ms with Python's own datetime; an id is the event's UID, ':' and its start in ms, a moved occurrence's the start it was moved from. localMinutes is the computer's zone and zoneMinutes the zones the file does not define, each a fixed offset for the test. error is the code of a file that gives no meetings: invalid for one that is no calendar, tooComplex for one whose repeats need more than maxRepeatSteps.",
   "conferenceHosts": [
     "meet.google.com",
     "zoom.us",
@@ -96,7 +96,7 @@
       "max": 50,
       "events": [
         {
-          "id": "standup-7f3a@google.com:1795773600000",
+          "id": "standup-7f3a@google.com:1795768200000",
           "title": "Standup (moved)",
           "startMs": 1795773600000,
           "endMs": 1795774500000,

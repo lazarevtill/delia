@@ -899,11 +899,13 @@ fn keep(inner: &mut Inner, epoch: u64, kept: Option<Arc<Kept>>) {
 }
 
 /// R15: the UTC time in ms of the wall-clock time `at` in the zone `name`, an IANA or a Windows name, or with none in
-/// the computer's zone as Windows names it now, by the ICU Windows ships; none for a name it does not know.
+/// the computer's zone as Windows names it now, by the ICU Windows ships, an hour that comes twice read the first time;
+/// none for a name it does not know.
 fn zone_ms(name: Option<&str>, at: Civil) -> Option<i64> {
     use windows_sys::Win32::Globalization::{
-        U_ZERO_ERROR, UCAL_GREGORIAN, ucal_clear, ucal_close, ucal_getCanonicalTimeZoneID,
-        ucal_getMillis, ucal_getTimeZoneIDForWindowsID, ucal_open, ucal_setDateTime,
+        U_ZERO_ERROR, UCAL_GREGORIAN, UCAL_REPEATED_WALL_TIME, UCAL_WALLTIME_FIRST, ucal_clear,
+        ucal_close, ucal_getCanonicalTimeZoneID, ucal_getMillis, ucal_getTimeZoneIDForWindowsID,
+        ucal_open, ucal_setAttribute, ucal_setDateTime,
     };
     let name: Vec<u16> = match name {
         Some(name) => name.encode_utf16().collect(),
@@ -959,6 +961,8 @@ fn zone_ms(name: Option<&str>, at: Civil) -> Option<i64> {
             return None;
         }
         ucal_clear(calendar);
+        // An hour that comes twice is read the first time, as a zone of the file reads it.
+        ucal_setAttribute(calendar, UCAL_REPEATED_WALL_TIME, UCAL_WALLTIME_FIRST);
         ucal_setDateTime(
             calendar,
             year,
@@ -1488,6 +1492,16 @@ mod tests {
         assert_eq!(
             zone_ms(Some("Europe/Berlin"), minute(1, 30)),
             Some(1_774_744_200_000)
+        );
+        // Back from summer time on 2026-10-25 at 03:00: 02:30 comes twice, and the first is taken, 00:30Z.
+        let back = Civil {
+            month: 10,
+            day: 25,
+            ..minute(2, 30)
+        };
+        assert_eq!(
+            zone_ms(Some("Europe/Berlin"), back),
+            Some(1_792_888_200_000)
         );
         assert_eq!(
             zone_ms(Some("Europe/Berlin"), minute(3, 30)),

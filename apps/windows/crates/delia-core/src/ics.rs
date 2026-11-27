@@ -5,7 +5,7 @@
 
 use crate::calendar::{Event, EventLimits, civil_from_days, days_from_civil, days_in_month};
 use std::cell::Cell;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
 const DAY: i64 = 86_400;
 
@@ -13,6 +13,8 @@ const DAY: i64 = 86_400;
 thread_local! {
     /// The meetings this thread's reads built, each a copy of an event's words.
     static BUILT: Cell<usize> = const { Cell::new(0) };
+    /// The times this thread's reads looked for an occurrence among its event's exceptions.
+    static LOOKED: Cell<usize> = const { Cell::new(0) };
 }
 
 /// A wall-clock date and time as a calendar file writes it, in no zone yet.
@@ -109,7 +111,7 @@ pub fn meetings(file: &[u8], read: &Read) -> Result<Vec<Event>, Unread> {
         .filter(|c| c.name == "VEVENT")
         .collect();
     // The occurrences an event with a RECURRENCE-ID replaces, by UID, as UTC seconds.
-    let mut moved: HashMap<&str, Vec<i64>> = HashMap::new();
+    let mut moved: HashMap<&str, HashSet<i64>> = HashMap::new();
     for e in &events {
         if let (Some(uid), Some(at)) = (uid(e), e.first("RECURRENCE-ID").and_then(when)) {
             moved
@@ -131,64 +133,83 @@ pub fn meetings(file: &[u8], read: &Read) -> Result<Vec<Event>, Unread> {
         let Some((start, first, length)) = times(e, &zones) else {
             continue;
         };
-        let repeat = e.first("RRULE").and_then(|l| rule(&l.value));
-        let starts = match (e.first("RECURRENCE-ID"), repeat, start) {
-            (None, Some(rule), When::Utc(wall) | When::Wall(wall, _)) => {
-                let zone = match start {
-                    When::Wall(_, zone) => Some(zone),
-                    _ => None,
-                };
-                let utc = |wall: i64| match zone {
-                    Some(zone) => zones.utc(wall, zone),
-                    None => Some(wall),
-                };
-                let excluded: Vec<When> = e
-                    .all("EXDATE")
-                    .flat_map(|l| {
-                        l.value
-                            .split(',')
-                            .filter_map(|v| parse_when(v.trim(), l.param("TZID")))
-                    })
-                    .collect();
-                let gone = moved.get(uid).map(Vec::as_slice).unwrap_or_default();
-                // Wide by the meeting's length and a day each side, so any offset is inside.
-                expand(
-                    &rule,
-                    wall,
-                    from.saturating_sub(length).saturating_sub(DAY),
-                    to + DAY,
-                    &utc,
-                    &zones.budget,
-                )
-                .into_iter()
-                .filter_map(|wall| Some((wall, utc(wall)?)))
-                .filter(|(wall, at)| {
-                    !gone.contains(at)
-                        && !excluded.iter().any(|x| match x {
-                            When::Date(day) => wall.div_euclid(DAY) == *day,
-                            x => zones.instant(*x, zone) == Some(*at),
-                        })
-                })
-                .map(|(_, at)| at)
-                .collect()
+        let (When::Utc(wall) | When::Wall(wall, _)) = start else {
+            continue;
+        };
+        let zone = match start {
+            When::Wall(_, zone) => Some(zone),
+            _ => None,
+        };
+        let utc = |wall: i64| match zone {
+            Some(zone) => zones.utc(wall, zone),
+            None => Some(wall),
+        };
+        // Each occurrence's start, and the start it is known by: a moved one by the start it was moved from.
+        let starts: Vec<(i64, i64)> = match e.first("RECURRENCE-ID") {
+            Some(moved_from) => {
+                let known = when(moved_from).and_then(|at| zones.instant(at, None));
+                vec![(first, known.unwrap_or(first))]
             }
-            _ => vec![first],
+            None => {
+                let occurrences: Vec<(i64, i64)> =
+                    match e.first("RRULE").and_then(|l| rule(&l.value)) {
+                        // Wide by the meeting's length and a day each side, so any offset is inside.
+                        Some(rule) => expand(
+                            &rule,
+                            wall,
+                            from.saturating_sub(length).saturating_sub(DAY),
+                            to + DAY,
+                            &utc,
+                            &zones.budget,
+                        )
+                        .into_iter()
+                        .filter_map(|wall| Some((wall, utc(wall)?)))
+                        .collect(),
+                        None => vec![(wall, first)],
+                    };
+                // The excluded days and times, and the moved ones, each looked up once for each occurrence.
+                let (mut days, mut times) = (HashSet::new(), HashSet::new());
+                for line in e.all("EXDATE") {
+                    for value in line.value.split(',') {
+                        match parse_when(value.trim(), line.param("TZID")) {
+                            Some(When::Date(day)) => {
+                                days.insert(day);
+                            }
+                            Some(at) => times.extend(zones.instant(at, zone)),
+                            None => {}
+                        }
+                    }
+                }
+                let gone = moved.get(uid);
+                occurrences
+                    .into_iter()
+                    .filter(|(wall, at)| {
+                        #[cfg(test)]
+                        LOOKED.with(|n| n.set(n.get() + 1));
+                        !days.contains(&wall.div_euclid(DAY))
+                            && !times.contains(at)
+                            && gone.is_none_or(|gone| !gone.contains(at))
+                    })
+                    .map(|(_, at)| (at, at))
+                    .collect()
+            }
         };
         let index = shown.len();
         let mut any = false;
-        for at in starts {
+        for (at, known) in starts {
             let times = at.checked_mul(1_000).zip(
                 at.checked_add(length)
                     .and_then(|end| end.checked_mul(1_000)),
             );
-            let Some((start_ms, end_ms)) = times else {
+            let (Some((start_ms, end_ms)), Some(known_ms)) = (times, known.checked_mul(1_000))
+            else {
                 continue;
             };
             let later = kept.len() >= read.max && kept.peek().is_none_or(|last| start_ms > last.0);
             if end_ms <= read.from_ms || start_ms >= read.to_ms || later {
                 continue;
             }
-            kept.push((start_ms, format!("{uid}:{start_ms}"), end_ms, index));
+            kept.push((start_ms, format!("{uid}:{known_ms}"), end_ms, index));
             if kept.len() > read.max {
                 kept.pop();
             }
@@ -202,9 +223,12 @@ pub fn meetings(file: &[u8], read: &Read) -> Result<Vec<Event>, Unread> {
     if zones.budget.over.get() {
         return Err(Unread::TooComplex);
     }
+    // A file that names one occurrence twice, as two events with one UID, shows it once.
+    let mut ids = HashSet::new();
     let found = kept
         .into_sorted_vec()
         .into_iter()
+        .filter(|(_, id, _, _)| ids.insert(id.clone()))
         .map(|(start_ms, id, end_ms, index)| {
             let meeting = &shown[index];
             #[cfg(test)]
@@ -1120,6 +1144,78 @@ mod tests {
         assert_eq!(
             titles(&file, 1_000),
             Ok(vec![("Planificación".to_string(), NOON)])
+        );
+    }
+
+    /// The ids of a file's meetings on 2026-11-26.
+    fn ids(file: &str) -> Vec<String> {
+        let hosts = Vec::new();
+        let limits = EventLimits {
+            conference_hosts: &hosts,
+            max_attendees: 30,
+            max_agenda_chars: 2_000,
+        };
+        let read = Read {
+            from_ms: 1_795_651_200_000,
+            to_ms: 1_795_737_600_000,
+            max: 50,
+            limits: &limits,
+            max_value_chars: 8_192,
+            max_steps: 1_000_000,
+            zone: &utc_zone,
+        };
+        meetings(file.as_bytes(), &read)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.id)
+            .collect()
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn a_moved_occurrence_keeps_the_id_of_the_start_it_was_moved_from() {
+        // Yesterday's noon meeting moved onto today's noon: two meetings at noon, each its own.
+        let file = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nDTSTART:20261120T120000Z\nDTEND:20261120T130000Z\nRRULE:FREQ=DAILY\nSUMMARY:Daily\nEND:VEVENT\nBEGIN:VEVENT\nUID:a\nRECURRENCE-ID:20261125T120000Z\nDTSTART:20261126T120000Z\nDTEND:20261126T130000Z\nSUMMARY:Moved\nEND:VEVENT\nEND:VCALENDAR\n";
+        let mut found = ids(file);
+        found.sort();
+        assert_eq!(
+            found,
+            [format!("a:{}", NOON - 86_400_000), format!("a:{NOON}")]
+        );
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn excluded_dates_are_looked_up_once_for_each_occurrence() {
+        // A daily meeting since 2000 that lasts a century, and 10,000 excluded times none of its occurrences have.
+        let excluded: String = (0..10_000)
+            .map(|day| {
+                let (y, m, d) = civil_from_days(days_from_civil(2000, 1, 1) + day);
+                format!("EXDATE:{y:04}{m:02}{d:02}T130000Z\n")
+            })
+            .collect();
+        let file = format!(
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nDTSTART:20000101T120000Z\nDTEND:21000101T120000Z\nRRULE:FREQ=DAILY;UNTIL=21000101T000000Z\n{excluded}SUMMARY:Century\nEND:VEVENT\nEND:VCALENDAR\n"
+        );
+        LOOKED.with(|n| n.set(0));
+        assert_eq!(
+            titles(file.as_bytes(), 1_000_000).map(|found| found.len()),
+            Ok(50)
+        );
+        let looked = LOOKED.with(Cell::get);
+        assert!(
+            looked < 100_000,
+            "{looked} lookups: one for each occurrence, not one for each pair"
+        );
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn a_rule_that_gives_only_its_start_still_takes_its_exceptions() {
+        let file = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nDTSTART:20261126T120000Z\nDTEND:20261126T130000Z\nRRULE:FREQ=HOURLY\nEXDATE:20261126T120000Z\nSUMMARY:Excluded\nEND:VEVENT\nBEGIN:VEVENT\nUID:b\nDTSTART:20261126T120000Z\nDTEND:20261126T130000Z\nRRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1\nSUMMARY:Cancelled\nEND:VEVENT\nBEGIN:VEVENT\nUID:b\nRECURRENCE-ID:20261126T120000Z\nDTSTART:20261126T120000Z\nDTEND:20261126T130000Z\nSTATUS:CANCELLED\nSUMMARY:Cancelled\nEND:VEVENT\nBEGIN:VEVENT\nUID:c\nDTSTART:20261126T120000Z\nDTEND:20261126T130000Z\nRRULE:FREQ=HOURLY\nSUMMARY:Kept\nEND:VEVENT\nEND:VCALENDAR\n";
+        assert_eq!(
+            titles(file.as_bytes(), 1_000),
+            Ok(vec![("Kept".to_string(), NOON)])
         );
     }
 
