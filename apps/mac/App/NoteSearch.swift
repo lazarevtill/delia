@@ -246,14 +246,14 @@ enum SidebarOption {
             await self?.runSidebar()
         }
     }
-    /// R3: one search of the sidebar's words over every listed note, with no filter; a newer one means it never shows. Its answer is
-    /// ranked once, and a Return waiting for it is told.
+    /// R3: one search of the sidebar's words over every listed note, with no filter; a newer one, or its task cancelled before it
+    /// began or while it read, means it never shows. Its answer is ranked once, and a Return waiting for it is told.
     func runSidebar() async {
-        guard !suspended, sidebarOpen, !sidebarTooLong else { return }
+        guard !Task.isCancelled, !suspended, sidebarOpen, !sidebarTooLong else { return }
         sidebarGeneration += 1; sidebarSearches += 1
         let mine = sidebarGeneration, text = sidebarQuery
         let found = await scan(library.rows.map(\.id), words: Search.words(text), person: nil)
-        guard mine == sidebarGeneration else { return }
+        guard !Task.isCancelled, mine == sidebarGeneration else { return }
         sidebarFound = (text, mine, Dictionary(uniqueKeysWithValues: found.matches.map { ($0, (found.people[$0] ?? [], found.snippets[$0])) }))
         rankSidebar(); refreshSidebar(); answered(mine)
     }

@@ -620,6 +620,24 @@ private final class Gate: Sendable {
     #expect(await opened.value == nil, "its words changed after the answer came, before it went on")
 }
 
+// spec: search R3: the search a Return starts at once, cancelled by a change of the words before it began, begins and publishes
+// nothing, so a Return after the change waits for the answer to the new words
+@MainActor @Test(.timeLimit(.minutes(1))) func aReturnsSearchCancelledBeforeItBeganPublishesNothing() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, listed) = try await library(dir, [("Budget review", "2026-11-16 09:00", "")])
+    let search = NoteSearch(library: listed, limits: manual, read: { try store.read($0) })
+    search.sidebarFocused = true; search.sidebarQuery = "budget"
+    let before = search.sidebarSearches
+    // Queued ahead of the search the Return starts, so the words change after the Return started it and before it began.
+    let change = Task { @MainActor in search.sidebarQuery = "budget review" }
+    let first = await search.sidebarReturn(active: { 0 })
+    await change.value
+    #expect(first == nil, "its words changed")
+    // The Return's search and the field's, scheduled by the change; the cancelled one never began.
+    #expect(search.sidebarSearches == before + 2 && search.sidebarFound == nil, "the cancelled search began and published nothing")
+    #expect(await search.sidebarReturn(active: { 0 })?.id == "1", "the next Return waits for the answer to the new words")
+}
+
 // spec: search R3: Return opens the row shown as chosen, also once the list shrank under the place chosen
 @MainActor @Test func returnOpensTheRowShownAsChosen() {
     let row = ListedNote(header: NoteHeader(id: "1", title: "Budget review", startMs: 1, startLocal: "2026-11-16 09:00"), audioKept: false)
