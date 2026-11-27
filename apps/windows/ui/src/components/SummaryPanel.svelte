@@ -231,7 +231,7 @@
     {#if view.summary}
       {@const { text, createdMs } = view.summary}
       <div class="answer">
-        <Markdown {text} {ontime} ontick={(index, checked) => tickTask("summary", createdMs, index, checked)} />
+        <Markdown {text} {ontime} under={2} ontick={(index, checked) => tickTask("summary", createdMs, index, checked)} />
         <button type="button" onclick={() => copy("summary", text)}>
           {copied === "summary" ? S.summaryCopied() : S.summaryCopy()}
         </button>
@@ -325,7 +325,7 @@
         {@const { text, createdMs } = view.followUps[kind]}
         <div class="answer">
           <h3 class="title">{followUpName(kind)}</h3>
-          <Markdown {text} {ontime} under={4} ontick={(index, checked) => tickTask(kind, createdMs, index, checked)} />
+          <Markdown {text} {ontime} under={3} ontick={(index, checked) => tickTask(kind, createdMs, index, checked)} />
           <button type="button" onclick={() => copy(kind, text)}>
             {copied === kind ? S.summaryCopied() : S.summaryCopy()}
           </button>

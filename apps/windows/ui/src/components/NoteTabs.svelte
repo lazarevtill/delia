@@ -39,6 +39,11 @@
   // The tabs the note's status shows; a tab it no longer shows, as Summary of a note transcribed again or any of a
   // note made a draft again, gives way to the one it would open on (R23).
   const tabs = $derived(noteTabs(status));
+  $effect.pre(() => {
+    if (!tabs.includes(tab)) {
+      tab = openTab(status, undefined);
+    }
+  });
   const shown = $derived(tabs.includes(tab) ? tab : openTab(status, undefined));
   const names = { summary: S.noteTabSummary(), notes: S.noteTabNotes(), transcript: S.noteTabTranscript() };
 
@@ -90,6 +95,7 @@
 <div role="tabpanel" id="{uid}-notes-panel" aria-labelledby="{uid}-notes" hidden={shown !== "notes"}>
   {@render notes()}
 </div>
+{#if tabs.includes("transcript")}
 <div
   role="tabpanel"
   id="{uid}-transcript-panel"
@@ -99,6 +105,7 @@
 >
   {@render transcript()}
 </div>
+{/if}
 
 <style>
   /* Windows' selector bar: the tabs as text, the selected one in the text colour with a 16 by 3 px coral indicator

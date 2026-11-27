@@ -369,7 +369,7 @@
   <p class="empty">{S.notesSelect()}</p>
 {:else}
   <!-- Everything of one note, made again when another note is shown (note R12, R18 to R20, R23): its header, then the
-       Notes and Transcript tabs. -->
+       Summary, My notes and Transcript tabs. -->
   {#key detail.id}
     <NoteTitle bind:this={title} id={detail.id} title={detail.title} />
     <p class="meta">
