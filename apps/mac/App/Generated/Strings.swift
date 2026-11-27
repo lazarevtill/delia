@@ -435,6 +435,27 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func notesStageMicrophoneShort() -> String {
+        let en = "Transcribing your microphone"
+        let ru = "Расшифровка микрофона"
+        let es = "Transcribiendo tu micrófono"
+        return pick(en, ru, es)
+    }
+
+    static func notesStageSystemShort() -> String {
+        let en = "Transcribing the computer's sound"
+        let ru = "Расшифровка звука компьютера"
+        let es = "Transcribiendo el sonido de la computadora"
+        return pick(en, ru, es)
+    }
+
+    static func notesActivityQueued(_ a0: String, _ a1: String) -> String {
+        let en = "{0} · {1} more waiting"
+        let ru = "{0} · ещё {1} в очереди"
+        let es = "{0} · {1} más en espera"
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
     static func notesActionRetry() -> String {
         let en = "Retry"
         let ru = "Повторить"

@@ -16,13 +16,14 @@ struct MainWindow: View {
         Group {
             if welcomed {
                 NavigationSplitView {
-                    Sidebar(library: library)
+                    Sidebar(library: library, transcription: runtime.transcription)
                 } detail: {
                     Group {
                         switch library.selection ?? .page(.home) {
                         case .page(.home): HomePage(runtime: runtime, library: library)
                         case .page(.notes): NotesPage(library: library, search: runtime.search, collections: runtime.collections,
-                                                       recording: runtime.feed.summary?.noteID, importer: runtime.importer)
+                                                       recording: runtime.feed.summary?.noteID, importer: runtime.importer,
+                                                       transcription: runtime.transcription)
                         case .note: NotePage(runtime: runtime, library: library)
                         }
                     }

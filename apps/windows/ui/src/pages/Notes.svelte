@@ -5,6 +5,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
+  import type { CollectionsView } from "../lib/collections.ts";
   import { canExport, recordInto, waiting } from "../lib/notes.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { windowCommand } from "../lib/shortcuts.ts";
@@ -28,6 +29,8 @@
     progress,
     steps,
     micDenied,
+    collections,
+    collection = $bindable(),
     onAction,
     onSelect,
   }: {
@@ -39,6 +42,8 @@
     progress: ProgressView | null;
     steps: StepView[];
     micDenied: boolean;
+    collections: CollectionsView;
+    collection: string;
     onAction: (action: Action, id: string) => void;
     onSelect: (id: string) => void;
   } = $props();
@@ -153,7 +158,7 @@
 <div class="toolbar">
   <RecordControl {status} {micDenied} into={recordInto(detail)} compact bind:pending bind:error />
   <Import />
-  <NoteSearch {list} {saved} bind:listed bind:searched bind:error />
+  <NoteSearch {list} {saved} {collections} bind:collection bind:listed bind:searched bind:error />
 </div>
 {#if error}
   <p class="error" role="alert">{error}</p>

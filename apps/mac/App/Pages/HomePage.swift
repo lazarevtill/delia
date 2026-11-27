@@ -15,7 +15,7 @@ struct HomePage: View {
                 ProblemCard(runtime: runtime).padding(.bottom, 8)
                 Recorder(runtime: runtime, library: library).padding(.top, 16)
                 MeetingsView(runtime: runtime)
-                RecentNotes(library: library, recording: runtime.feed.summary?.noteID).padding(.top, 40)
+                RecentNotes(library: library, recording: runtime.feed.summary?.noteID, transcription: runtime.transcription).padding(.top, 40)
                 // Ask R3, Ruling 11: only once the library holds a ready call, so a new user's Home stays as it is.
                 if !library.callIDs.isEmpty { AskView(runtime: runtime, scope: .calls).padding(.top, 32) }
             }
@@ -199,11 +199,12 @@ private struct ReadyLineView: View {
     }
 }
 
-/// The five newest notes as plain rows, and All notes.
+/// The five newest notes as plain rows, each with its status or the stage it is transcribed at (note R24), and All notes.
 private struct RecentNotes: View {
     let library: NotesLibrary
     /// The recording in progress (`statusText`).
     let recording: String?
+    let transcription: TranscriptionApp
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -221,7 +222,10 @@ private struct RecentNotes: View {
                     HStack(spacing: 12) {
                         Text(row.header.title).lineLimit(1)
                         Spacer(minLength: 12)
-                        Text(startShown(row.header.startLocal) + " · " + statusText(row.header, recording: recording)).font(.callout).foregroundStyle(.secondary)
+                        let running = runningProgress(row.header, transcription.progress.last, waiting: transcription.pendingByNote,
+                                                      recording: transcription.heldByRecording)
+                        Text(startShown(row.header.startLocal) + " · " + rowStatus(row.header, recording: recording, running: running))
+                            .font(.callout).foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 8).contentShape(Rectangle())
                 }

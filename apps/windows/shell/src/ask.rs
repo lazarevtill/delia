@@ -390,7 +390,7 @@ fn brief_of(
     let Some(event) = crate::calendar::event_for(app, Some(event)) else {
         return Err(s::brief_error_gone());
     };
-    // The brief's own words in the language of Windows' display, so the engine answers in it (`system`).
+    // The brief's own words in the language Delia shows (setup R24), so the engine answers in it (`system`).
     let (words, meeting, l) = (s::brief_question(), s::brief_meeting(), &CONFIG.labels);
     let labels = BriefLabels {
         brief: &words,

@@ -36,6 +36,19 @@ private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWith
     // A new run drops the earlier run's progress.
     model.runStarted(new,selected:false);model.select("2",snapshot:nil);model.select("1",snapshot:nil);#expect(model.value==nil)
 }
+// spec: note R24: the runner's last report, of whichever note, while another is selected; never an older or unstarted run's;
+// a run that starts drops it until it reports
+@Test(.timeLimit(.minutes(1))) @MainActor func theLastReportIsTheRunnersWhicheverNoteIsSelected() {
+    let model=ProgressModel(),a=RunToken(id:"1",generation:"g",languageRevision:0),b=RunToken(id:"2",generation:"g",languageRevision:0)
+    model.runStarted(a,selected:false);model.select("2",snapshot:nil)
+    model.receive(RunProgress(token:a,sequence:2,stage:.transcribing(0,1),completed:1,total:4))
+    #expect(model.last?.token==a && model.last?.sequence==2 && model.value==nil)
+    model.receive(RunProgress(token:a,sequence:1,stage:.preparing,completed:0,total:0));#expect(model.last?.sequence==2)
+    model.receive(RunProgress(token:RunToken(id:"1",generation:"old",languageRevision:0),sequence:9,stage:.saving,completed:0,total:0))
+    #expect(model.last?.sequence==2)
+    model.runStarted(b,selected:true);#expect(model.last==nil)
+    model.receive(RunProgress(token:b,sequence:1,stage:.saving,completed:0,total:0));#expect(model.last?.token==b)
+}
 // spec: recording R12 R29 R35
 @Test(.timeLimit(.minutes(1))) @MainActor func progressRejectsStaleGenerationAndSequence() {
     let model=ProgressModel(),a=RunToken(id:"1",generation:"old",languageRevision:0),b=RunToken(id:"1",generation:"new",languageRevision:1)

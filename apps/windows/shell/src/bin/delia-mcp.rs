@@ -11,7 +11,11 @@ fn main() {
     // Without an absolute LOCALAPPDATA there is no data folder, and the switch reads as off (R2): never the folder
     // the app started this program in.
     let library = match delia_store::DataDir::system_path() {
-        Ok(root) if root.is_absolute() => Library::new(root),
+        Ok(root) if root.is_absolute() => {
+            // R10: the export's words in the language Delia shows (setup R24), as Export as Markdown writes them.
+            s::choose(delia_store::settings::saved_language(&root).as_deref());
+            Library::new(root)
+        }
         _ => Library::none(),
     };
     let labels = Labels {

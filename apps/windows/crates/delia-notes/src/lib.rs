@@ -36,14 +36,15 @@ pub use runner::Progress;
 pub use runner::ProgressStage;
 
 /// The speaker names of a note: `person` holds `{0}` for the number; `others` names the computer's sound in the live
-/// transcript (R34). `call` is the title of a note no one named, `{0}` for its local start's `MM-DD HH:MM`, which a
-/// draft records into with its own name only once the user typed one (note R14).
+/// transcript (R34). `call` is the title of a note no one named, `{0}` for its local start's `MM-DD HH:MM`, in each
+/// language Delia may have given it in (setup R24), which a draft records into with its own name only once the user
+/// typed one (note R14).
 #[derive(Clone, Debug)]
 pub struct Labels {
     pub me: String,
     pub person: String,
     pub others: String,
-    pub call: String,
+    pub call: Vec<String>,
 }
 
 /// What the recorder reports while it runs: the note, the elapsed time on its timeline, which counts a pause (R36),
@@ -171,7 +172,8 @@ struct Inner {
     engines: Arc<dyn Engines>,
     power: Arc<dyn Power>,
     open: Open,
-    labels: Labels,
+    /// The names Delia gives speakers and an unnamed note, in the language it shows (setup R24).
+    labels: Mutex<Labels>,
     /// R31: the most kept audio of finished notes, in bytes.
     /// R31: the audio budget and the days a ready note's audio is kept, if the user set them.
     retention: Mutex<(u64, Option<u32>)>,
@@ -201,6 +203,11 @@ struct Inner {
 }
 
 impl Inner {
+    /// The names as they are now; a copy, so no other lock is ever taken under this one.
+    fn labels(&self) -> Labels {
+        self.labels.lock().unwrap().clone()
+    }
+
     /// R30: whether the engine is installed; when it is not, the note waits for it, still processing and with its
     /// audio. The check and the wait share the lock `Notes::engines_changed` takes, so an engine that lands between
     /// the two still runs the note.
@@ -387,7 +394,7 @@ impl Inner {
                     return false;
                 }
                 let draft = note.clone();
-                attach(note, &recording, &self.labels);
+                attach(note, &recording, &self.labels());
                 begun = Some(Begun::Draft(draft, note.title.clone()));
                 true
             });
@@ -549,12 +556,14 @@ fn pin_stop(note: &mut Note, end_ms: i64, sources: Vec<SourceInfo>) -> bool {
 /// Note R14: Record on a draft records into it: the draft takes the recording's start, and its title unless the user
 /// named the draft, and keeps its id and My notes.
 fn attach(note: &mut Note, recording: &Note, labels: &Labels) -> bool {
-    // Calendar R4: the recording's title only while the draft still has the title it was made with.
-    let given = labels.call.replace(
-        "{0}",
-        note.start_local.get(5..).unwrap_or(&note.start_local),
-    );
-    if let Some(title) = titled(&note.title, &given, &recording.title) {
+    // Calendar R4: the recording's title only while the draft still has the title it was made with, in any language
+    // Delia may have made it in (setup R24).
+    let start = note.start_local.get(5..).unwrap_or(&note.start_local);
+    if let Some(title) = labels
+        .call
+        .iter()
+        .find_map(|call| titled(&note.title, &call.replace("{0}", start), &recording.title))
+    {
         note.title = title.to_string();
     }
     note.start_ms = recording.start_ms;
@@ -752,7 +761,7 @@ impl Notes {
             engines,
             power,
             open,
-            labels,
+            labels: Mutex::new(labels),
             retention: Mutex::new((retention_bytes, None)),
             vocabulary: Mutex::new(vocabulary),
             emit,
@@ -1138,7 +1147,8 @@ impl Notes {
                                 .join(" "),
                         };
                         next_line += 1;
-                        inner.update(&id, |note| add_live_line(note, line, &inner.labels));
+                        let labels = inner.labels();
+                        inner.update(&id, |note| add_live_line(note, line, &labels));
                         if kind == SourceKind::System {
                             others.fetch_add(1, Ordering::Relaxed);
                         }
@@ -1328,11 +1338,11 @@ impl Notes {
     /// Note R19: the name of one speaker of a ready note, in that note only, without its leading and trailing
     /// whitespace; an empty one is the name Delia gives by itself. No voice print and no other note changes.
     pub fn rename_speaker(&self, id: &str, speaker: &str, name: String) -> Result<(), ActionError> {
-        let labels = &self.inner.labels;
+        let labels = self.inner.labels();
         self.edit_transcript(id, |note| {
             let speaker = note.speakers.iter_mut().find(|s| s.id == speaker)?;
             let name = match name.trim() {
-                "" => automatic_name(speaker, labels),
+                "" => automatic_name(speaker, &labels),
                 typed => typed.to_string(),
             };
             let changed = speaker.name != name;
@@ -1446,6 +1456,12 @@ impl Notes {
     pub fn set_retention(&self, budget: u64, keep_days: Option<u32>) {
         *self.inner.retention.lock().unwrap() = (budget, keep_days);
         self.inner.queue(runner::Job::Sweep);
+    }
+
+    /// Setup R24: the names Delia gives in the language it shows from now on, to a speaker saved empty, a recording's
+    /// live lines, a run's speakers and a draft's title; the names notes have are kept.
+    pub fn set_labels(&self, labels: Labels) {
+        *self.inner.labels.lock().unwrap() = labels;
     }
 
     /// Vocabulary R3: the user's vocabulary, which every run saving a note ready from now on writes its lines by.
@@ -1701,7 +1717,7 @@ mod tests {
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
-            call: "Call · {0}".into(),
+            call: vec!["Call · {0}".into()],
         };
         let line = |id: &str, speaker: &str, start_ms: u64| Line {
             id: id.into(),
@@ -1764,7 +1780,7 @@ mod tests {
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
-            call: "Call · {0}".into(),
+            call: vec!["Call · {0}".into()],
         };
         let notes = Notes::open(
             NoteStore::at(root.join("notes")).unwrap(),
@@ -1877,7 +1893,7 @@ mod tests {
                 me: "Me".into(),
                 person: "Person {0}".into(),
                 others: "Others".into(),
-                call: "Call · {0}".into(),
+                call: vec!["Call · {0}".into(), "Llamada · {0}".into()],
             },
             Opening {
                 retention_bytes: u64::MAX,
@@ -1960,7 +1976,7 @@ mod tests {
         assert_eq!(power.counts(), (1, 0), "Record while recording takes none");
 
         // A live line whose last word ends a moment past Stop's instant, as its rounding can give.
-        let labels = notes.inner.labels.clone();
+        let labels = notes.inner.labels();
         let late = Line {
             id: "live-1".into(),
             speaker: "me".into(),
@@ -2065,7 +2081,7 @@ mod tests {
             end_ms: start_ms + 100,
             text: "hello".into(),
         };
-        let labels = notes.inner.labels.clone();
+        let labels = notes.inner.labels();
         notes
             .inner
             .update(&id, |note| add_live_line(note, line(1, 100), &labels));
@@ -2573,6 +2589,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    // spec: note R14 calendar R4 setup R24
+    #[test]
+    fn a_draft_with_the_title_it_was_made_with_in_another_language_takes_the_recordings() {
+        let (root, notes) = notes_at(
+            "attach-language",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+        );
+        let draft = notes
+            .draft("Llamada · 11-06 09:00".into(), "2026-11-06 09:00".into())
+            .unwrap();
+        notes.inner.begin(recording(9_000), Some(&draft)).unwrap();
+        assert_eq!(on_disk(&root, &draft).title, "Call · 11-06 10:30");
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     // spec: note R11 R18
     #[test]
     fn a_title_changes_in_every_status_and_only_the_title_changes() {
@@ -2590,7 +2622,7 @@ mod tests {
         };
         notes
             .inner
-            .update(&id, |note| add_live_line(note, line, &notes.inner.labels));
+            .update(&id, |note| add_live_line(note, line, &notes.inner.labels()));
         notes
             .inner
             .update(&id, |note| pin_stop(note, 5_000, Vec::new()));

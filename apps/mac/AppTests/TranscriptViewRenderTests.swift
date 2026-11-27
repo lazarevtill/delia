@@ -214,7 +214,7 @@ import Testing
     #expect(runtime.library.listFailed && runtime.library.rows.isEmpty)
     failing = false
     let window = show(NotesPage(library: runtime.library, search: runtime.search, collections: runtime.collections, recording: nil,
-                                importer: runtime.importer), width: 320, height: 480)
+                                importer: runtime.importer, transcription: runtime.transcription), width: 320, height: 480)
     defer { window.close() }
     NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
     askOwnAccessibility()
