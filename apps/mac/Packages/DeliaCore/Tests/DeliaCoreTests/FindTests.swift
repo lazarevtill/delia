@@ -2,8 +2,8 @@ import DeliaCore
 import Foundation
 import Testing
 
-// Replays `shared/fixtures/note/find.json` (docs/specs/note.md R26) through the match rule, as Windows' `find.test.ts` does,
-// then pins the current match, Next and Previous and the pieces a line is shown in.
+// Replays `shared/fixtures/note/find.json` (docs/specs/note.md R26) through the path a row takes, the lines' matches, their
+// marks and the pieces a line is shown in, as Windows' `find.test.ts` does, then pins the current match and Next and Previous.
 private let shared = (0..<7).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }.appending(path: "shared")
 
 private struct Fixture: Decodable {
@@ -11,16 +11,24 @@ private struct Fixture: Decodable {
     let rules: [String]; let cases: [Case]
 }
 
-/// The line's words with each match in brackets, as the fixture writes them.
+/// The line's words as the transcript shows them, through the production path a row takes (`matches`, `marks`, `pieces`):
+/// each match in brackets, as the fixture writes them, and the current one, the first, in braces.
 private func marked(_ text: String, _ query: String) -> String {
-    let scalars = Array(text.unicodeScalars)
-    var out = "", at = 0
-    for range in Find.ranges(text, query) {
-        out += String(String.UnicodeScalarView(scalars[at..<range.lowerBound])) + "["
-        out += String(String.UnicodeScalarView(scalars[range])) + "]"
-        at = range.upperBound
-    }
-    return out + String(String.UnicodeScalarView(scalars[at...]))
+    let found = Find.matches([NoteLine(id: "l", speaker: "me", startMs: 0, endMs: 1, text: text)], query)
+    return Find.pieces(text, Find.marks(found, current: found.isEmpty ? nil : 0)["l"] ?? []).map { piece in
+        switch piece.mark {
+        case .current?: "{" + piece.text + "}"
+        case .match?: "[" + piece.text + "]"
+        case nil: piece.text
+        }
+    }.joined()
+}
+/// The fixture's brackets, the first one in braces, as `marked` writes the current match.
+private func current(_ marked: String) -> String {
+    guard let open = marked.unicodeScalars.firstIndex(of: "["), let close = marked.unicodeScalars[open...].firstIndex(of: "]") else { return marked }
+    var scalars = marked.unicodeScalars
+    scalars.replaceSubrange(close...close, with: ["}"]); scalars.replaceSubrange(open...open, with: ["{"])
+    return String(scalars)
 }
 
 // spec: note R26
@@ -29,13 +37,16 @@ private func marked(_ text: String, _ query: String) -> String {
     #expect(fixture.rules == ["R26"] && fixture.cases.count >= 16)
     for c in fixture.cases {
         // Compared by Unicode scalars, never by Swift's string equality, which takes a decomposed accent for a composed one.
-        #expect(Array(marked(c.text, c.query).unicodeScalars) == Array(c.marked.unicodeScalars), "\(c.name)")
+        #expect(Array(marked(c.text, c.query).unicodeScalars) == Array(current(c.marked).unicodeScalars), "\(c.name)")
     }
+    // Beside the fixture's: a decomposed accent in the words with a composed one typed, and a joined emoji.
+    #expect(Array(marked("Jose\u{301} y jose", "josé").unicodeScalars) == Array("{Jose\u{301}} y [jose]".unicodeScalars))
+    #expect(Array(marked("👩‍💻 ok 👩‍💻", "👩").unicodeScalars) == Array("{👩‍💻} ok [👩‍💻]".unicodeScalars))
 }
 
 // spec: note R26: the Mac takes a whole character, also a symbol's skin tone, which is no combining mark
 @Test func aMatchTakesTheWholeCharacterItEndsInside() {
-    #expect(marked("👍🏽 ok 👍", "👍") == "[👍🏽] ok [👍]")
+    #expect(marked("👍🏽 ok 👍", "👍") == "{👍🏽} ok [👍]")
 }
 
 private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { NoteLine(id: id, speaker: "me", startMs: startMs, endMs: startMs + 1, text: text) }
@@ -75,4 +86,21 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
     #expect(Find.pieces("a é a", marks["a"]!) == [Find.Piece(text: "a", mark: .match), Find.Piece(text: " é ", mark: nil), Find.Piece(text: "a", mark: .current)])
     #expect(Find.pieces("noël", [Find.Mark(range: 2..<4, current: false)]) == [Find.Piece(text: "no", mark: nil), Find.Piece(text: "ël", mark: .match)])
     #expect(Find.pieces("", []) == [Find.Piece(text: "", mark: nil)])
+}
+
+// spec: note R26: marks that no longer fit the words, as after an edit, are left out, never sliced
+@Test func marksPastTheWordsAreLeftOut() {
+    #expect(Find.pieces("ab", [Find.Mark(range: 5..<9, current: true)]) == [Find.Piece(text: "ab", mark: nil)])
+    #expect(Find.pieces("abc", [Find.Mark(range: 0..<2, current: false), Find.Mark(range: 1..<3, current: true), Find.Mark(range: 2..<4, current: false)])
+            == [Find.Piece(text: "ab", mark: .match), Find.Piece(text: "c", mark: nil)])
+}
+
+// spec: note R26: a line of 50,000 letters, each a match, is found within a bound a slow Mac meets: widening matches to whole
+// characters walks the boundaries once
+@Test func aLineOfFiftyThousandMatchesIsFoundAtOnce() {
+    let text = String(repeating: "a", count: 50_000), clock = ContinuousClock(), start = clock.now
+    let found = Find.ranges(text, "a")
+    let took = start.duration(to: clock.now)
+    #expect(found.count == 50_000 && found.last == 49_999..<50_000)
+    #expect(took < .seconds(1), "\(took)")
 }

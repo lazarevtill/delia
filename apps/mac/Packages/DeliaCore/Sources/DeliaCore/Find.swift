@@ -49,12 +49,13 @@ public enum Find {
         return byLine
     }
 
-    /// R26: a line's words cut at its marks: the text between them as it is, each match marked, the current one apart.
+    /// R26: a line's words cut at its marks: the text between them as it is, each match marked, the current one apart. A mark
+    /// that no longer fits the words, past their end or over the mark before it, is left out.
     public static func pieces(_ text: String, _ marks: [Mark]) -> [Piece] {
         let scalars = Array(text.unicodeScalars)
         func slice(_ range: Range<Int>) -> String { String(String.UnicodeScalarView(scalars[range])) }
         var out: [Piece] = [], at = 0
-        for mark in marks {
+        for mark in marks where mark.range.lowerBound >= at && mark.range.upperBound <= scalars.count {
             if mark.range.lowerBound > at { out.append(Piece(text: slice(at..<mark.range.lowerBound), mark: nil)) }
             out.append(Piece(text: slice(mark.range), mark: mark.current ? .current : .match))
             at = mark.range.upperBound
@@ -74,17 +75,18 @@ public enum Find {
     static func ranges(_ text: String, wanted: [Unicode.Scalar], _ folds: inout [Unicode.Scalar: [Unicode.Scalar]]) -> [Range<Int>] {
         guard !wanted.isEmpty else { return [] }
         let (folded, from) = fold(text, &folds)
-        var found: [Range<Int>] = [], bounds: [Int]?, at = 0
+        var found: [Range<Int>] = [], edges: [Int] = [], start = 0, end = 0, at = 0
         while at + wanted.count <= folded.count {
             guard folded[at..<at + wanted.count].elementsEqual(wanted) else { at += 1; continue }
             // Up to the next character that folds to something, so the marks after a letter stay with it.
-            let last = from[at + wanted.count - 1]
-            var range = from[at]..<max(from[at + wanted.count], last + 1)
-            // A whole character: the grapheme boundaries in scalars, worked out only for a line with a match.
-            let edges = bounds ?? text.reduce(into: [0]) { $0.append($0.last! + $1.unicodeScalars.count) }
-            bounds = edges
-            range = edges.last { $0 <= range.lowerBound }!..<edges.first { $0 >= range.upperBound }!
-            if range.lowerBound >= (found.last?.upperBound ?? 0) { found.append(range) }
+            let last = from[at + wanted.count - 1], lower = from[at], upper = max(from[at + wanted.count], last + 1)
+            // A whole character: the grapheme boundaries in scalars, worked out only for a line with a match, and walked
+            // forward once, as matches only move right.
+            if edges.isEmpty { edges = text.reduce(into: [0]) { $0.append($0.last! + $1.unicodeScalars.count) } }
+            while start + 1 < edges.count, edges[start + 1] <= lower { start += 1 }
+            end = max(end, start)
+            while edges[end] < upper { end += 1 }
+            if edges[start] >= (found.last?.upperBound ?? 0) { found.append(edges[start]..<edges[end]) }
             at += wanted.count
         }
         return found
