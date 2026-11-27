@@ -2,6 +2,7 @@
 import CoreAudio
 import Darwin
 import Foundation
+import Synchronization
 import Testing
 
 /// The audio server's process objects, held by the test: which exist, who they are and which run input. A notification
@@ -17,11 +18,14 @@ private final class FakeProcesses: ProcessAudio, @unchecked Sendable {
     /// Each object's failure for reads, registrations and removals: `kAudioHardwareBadObjectError` for one that vanished.
     private var failing: [AudioObjectID: OSStatus] = [:]
     private var failingRemoval: [AudioObjectID: OSStatus] = [:]
+    private var failingIdentity: [AudioObjectID: OSStatus] = [:]
     func set(_ list: [AudioObjectID], names: [AudioObjectID: (String, pid_t)] = [:], input: Set<AudioObjectID>) {
         lock.withLock { self.list = list; self.names.merge(names) { $1 }; self.input = input }
     }
     /// From now on, `object`'s reads and registrations fail with `status`.
     func fail(_ object: AudioObjectID, _ status: OSStatus) { lock.withLock { failing[object] = status } }
+    /// From now on, reading `object`'s identity fails with `status`, or with nil reads it again.
+    func failIdentity(_ object: AudioObjectID, _ status: OSStatus?) { lock.withLock { failingIdentity[object] = status } }
     /// From now on, removing a listener from `object` fails with `status`; the listener stays registered.
     func failRemoval(_ object: AudioObjectID, _ status: OSStatus) { lock.withLock { failingRemoval[object] = status } }
     /// The server restarts: those processes are gone, it forgets every listener on them, or with `everyListener` every
@@ -49,7 +53,12 @@ private final class FakeProcesses: ProcessAudio, @unchecked Sendable {
             return list
         }
     }
-    func identity(_ process: AudioObjectID) -> (bundleID: String, pid: pid_t)? { lock.withLock { names[process].map { ($0.0, $0.1) } } }
+    func identity(_ process: AudioObjectID) throws -> (bundleID: String, pid: pid_t)? {
+        try lock.withLock {
+            if let status = failingIdentity[process] { throw HALFailure(status: status) }
+            return names[process].map { ($0.0, $0.1) }
+        }
+    }
     func runsInput(_ process: AudioObjectID) throws -> Bool {
         try lock.withLock {
             if let status = failing[process] { throw HALFailure(status: status) }
@@ -233,4 +242,110 @@ private let restarted = kAudioHardwarePropertyServiceRestarted
     #expect(fake.listened == [system, system], "the server's own listeners stay as they were, never doubled, and no process is listened to")
     fake.restart(); settle(watch)
     #expect(told.all.count == 2 && fake.listened == [system, system])
+}
+
+/// The answer of a fresh read, kept for the test.
+private final class Answer: Sendable {
+    private let value = Mutex<FreshRead?>(nil)
+    func set(_ read: FreshRead) { value.withLock { $0 = read } }
+    var read: FreshRead? { value.withLock { $0 } }
+}
+/// The watch's fresh read, once its queue has answered it.
+private func freshRead(_ watch: MicrophoneWatch) -> FreshRead? {
+    let answer = Answer()
+    watch.recheck { answer.set($0) }
+    settle(watch)
+    return answer.read
+}
+
+// The fresh read asks the server afresh: a process whose list notification the watch never had is read all the same, and the
+// watch itself still knows nothing of it.
+// spec: detection R5
+@Test func aRecheckFindsANewProcessThatHadNoListNotification() {
+    let fake = FakeProcesses(), told = Told()
+    fake.set([10], names: [10: ("us.zoom.xos", 100)], input: [])
+    let watch = MicrophoneWatch(audio: fake, own: 1) { told.append($0) }
+    settle(watch)
+    fake.set([10, 11], names: [11: ("com.google.Chrome.helper", 110)], input: [10, 11]) // no notification fires
+    #expect(freshRead(watch) == .holding(["com.google.Chrome.helper", "us.zoom.xos"]))
+    #expect(told.all == [[]] && fake.listened == [system, system, 10], "the watch told nothing and listens to nothing new")
+    watch.stop(); settle(watch)
+}
+
+// An identity the server would not give when the watch met the process is read again by the fresh read, which names it; the
+// watch still leaves it out.
+// spec: detection R5
+@Test func aRecheckReadsAnIdentityTheWatchCouldNot() {
+    let fake = FakeProcesses(), told = Told()
+    fake.set([10, 11], names: [10: ("us.zoom.xos", 100), 11: ("com.google.Chrome.helper", 110)], input: [11])
+    fake.failIdentity(11, kAudioHardwareUnspecifiedError)
+    let watch = MicrophoneWatch(audio: fake, own: 1) { told.append($0) }
+    settle(watch)
+    #expect(told.all == [[]] && fake.listened == [system, system, 10])
+    fake.failIdentity(11, nil)
+    #expect(freshRead(watch) == .holding(["com.google.Chrome.helper"]))
+    #expect(told.all == [[]] && fake.listened == [system, system, 10])
+    watch.stop(); settle(watch)
+}
+
+// A process that vanishes while the fresh read runs, at its identity or its input, is left out, as the watch leaves it out.
+// spec: detection R5
+@Test func aProcessThatVanishesDuringTheReadIsLeftOut() {
+    let fake = FakeProcesses()
+    fake.set([10, 11, 12], names: [10: ("us.zoom.xos", 100), 11: ("com.google.Chrome.helper", 110), 12: ("com.tinyspeck.slackmacgap", 120)],
+             input: [10, 11, 12])
+    let watch = MicrophoneWatch(audio: fake, own: 1) { _ in }
+    settle(watch)
+    fake.fail(10, kAudioHardwareBadObjectError); fake.failIdentity(11, kAudioHardwareBadObjectError)
+    #expect(freshRead(watch) == .holding(["com.tinyspeck.slackmacgap"]))
+    watch.stop(); settle(watch)
+}
+
+// Delia's own process and one with no bundle id are left out, as the watch leaves them out; any other failed read, of the list,
+// an identity or an input, fails the whole read.
+// spec: detection R5
+@Test func aProcessWithNoBundleIdIsLeftOutAndAFailedIdentityFailsTheRead() {
+    let fake = FakeProcesses()
+    fake.set([10, 11, 12, 13], names: [10: ("us.zoom.xos", 100), 11: ("cloud.lazarev.delia", 200), 12: ("", 300)], input: [10, 11, 12, 13])
+    let watch = MicrophoneWatch(audio: fake, own: 200) { _ in }
+    settle(watch)
+    #expect(freshRead(watch) == .holding(["us.zoom.xos"]))
+    fake.failIdentity(13, kAudioHardwareUnspecifiedError)
+    #expect(freshRead(watch) == .failed)
+    fake.failIdentity(13, nil); fake.fail(10, kAudioHardwareIllegalOperationError)
+    #expect(freshRead(watch) == .failed)
+    fake.fail(system, kAudioHardwareNotRunningError)
+    #expect(freshRead(watch) == .failed)
+    watch.stop(); settle(watch)
+}
+
+// The fresh read changes nothing of the watch: the same server, read with and without fresh reads between its notifications,
+// gives the same reports, byte for byte, and the same listeners; an identity that recovers and that only a fresh read saw
+// brings no report.
+// spec: detection R5
+@Test func aRecheckChangesNothingOfTheWatch() {
+    func run(rechecks: Bool) -> (told: [[String]?], listened: [AudioObjectID], reads: [FreshRead?]) {
+        let fake = FakeProcesses(), told = Told()
+        var reads: [FreshRead?] = []
+        fake.set([10, 11], names: [10: ("us.zoom.xos", 100), 11: ("com.google.Chrome.helper", 110)], input: [10])
+        fake.failIdentity(11, kAudioHardwareUnspecifiedError)
+        let watch = MicrophoneWatch(audio: fake, own: 1) { told.append($0) }
+        settle(watch)
+        func between() { if rechecks { reads.append(freshRead(watch)) } }
+        between()
+        fake.failIdentity(11, nil); fake.set([10, 11], input: [10, 11]); between()
+        fake.fire(10, input); settle(watch); between()
+        fake.set([10, 11, 12], names: [12: ("com.tinyspeck.slackmacgap", 120)], input: [11, 12]); between()
+        fake.fire(system, list); settle(watch); between()
+        fake.set([12], input: []); fake.fire(system, list); settle(watch); between()
+        let listened = fake.listened
+        watch.stop(); settle(watch)
+        return (told.all, listened, reads)
+    }
+    let plain = run(rechecks: false), checked = run(rechecks: true)
+    #expect(checked.told == plain.told && checked.listened == plain.listened)
+    #expect(plain.told == [["us.zoom.xos"], ["com.tinyspeck.slackmacgap"], []] && plain.listened == [system, system, 12])
+    #expect(checked.reads == [.failed, .holding(["com.google.Chrome.helper", "us.zoom.xos"]),
+                              .holding(["com.google.Chrome.helper", "us.zoom.xos"]), .holding(["com.google.Chrome.helper", "com.tinyspeck.slackmacgap"]),
+                              .holding(["com.google.Chrome.helper", "com.tinyspeck.slackmacgap"]), .holding([])])
 }

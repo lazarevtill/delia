@@ -866,3 +866,52 @@ private let nameLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAg
     let named = try await store.load(note.header.id)
     #expect(named.header.titleOwn == nil && named.body.edited == nil)
 }
+
+// spec: note R25: the note's line says its end, the stop's own time, in local `HH:mm`
+@MainActor @Test func theStopLineIsTheNotesEndInLocalTime() throws {
+    var local = Calendar(identifier: .gregorian); local.timeZone = .current
+    let end = try #require(local.date(from: DateComponents(year: 2026, month: 11, day: 27, hour: 11, minute: 42, second: 30)))
+    let endMs = Int64(end.timeIntervalSince1970 * 1000)
+    #expect(stopLine(.callEnded, endMs: endMs) == S.notesStoppedCallEnded("11:42"))
+    let evening = try #require(local.date(from: DateComponents(year: 2026, month: 11, day: 27, hour: 21, minute: 5)))
+    #expect(stopLine(.callEnded, endMs: Int64(evening.timeIntervalSince1970 * 1000)) == S.notesStoppedCallEnded("21:05"))
+}
+
+// spec: note R25: no line for no file, a file this version cannot read, as one with another reason, a newer file, or a note
+// with no end; read from the store as the page reads it
+@MainActor @Test func noLineForNoFileAnotherReasonOrANewerFile() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let note = try await store.create(startMs: 1, title: "t", startLocal: "2026-11-27 11:00"), id = note.header.id
+    let file = try store.folder(id).appending(path: "stop.json")
+    #expect(stopLine(store.readStop(id), endMs: 60_000) == nil)
+    try Data(#"{"version": 1, "reason": "quiet"}"#.utf8).write(to: file)
+    #expect(stopLine(store.readStop(id), endMs: 60_000) == nil)
+    try Data(#"{"version": 2, "reason": "call-ended"}"#.utf8).write(to: file)
+    #expect(stopLine(store.readStop(id), endMs: 60_000) == nil)
+    try FileManager.default.removeItem(at: file)
+    try await store.saveStop(id)
+    #expect(stopLine(store.readStop(id), endMs: 60_000) != nil && stopLine(store.readStop(id), endMs: nil) == nil)
+}
+
+/// The page's stop reads, held until the test answers each, by its note.
+@MainActor private final class HeldStopReads {
+    private var waiting: [String: CheckedContinuation<StopRead, Never>] = [:]
+    var asked: Set<String> { Set(waiting.keys) }
+    func read(_ id: String) async -> StopRead { await withCheckedContinuation { waiting[id] = $0 } }
+    func answer(_ id: String, _ read: StopRead) { waiting.removeValue(forKey: id)?.resume(returning: read) }
+}
+
+// spec: note R25: a read the page moved on from changes nothing: note A's read, its task cancelled as B shows, ends after B's, and
+// B's line stays
+@MainActor @Test(.timeLimit(.minutes(1))) func aReadThePageMovedOnFromLeavesTheShownNotesLine() async throws {
+    let stops = StopLines(), held = HeldStopReads()
+    let a = Task { await stops.load("A") { await held.read($0) } }
+    try await waitUntil { held.asked == ["A"] }
+    a.cancel() // the page shows note B now
+    let b = Task { await stops.load("B") { await held.read($0) } }
+    try await waitUntil { held.asked == ["A", "B"] }
+    held.answer("B", .callEnded); await b.value
+    held.answer("A", .none); await a.value
+    #expect(stops.last?.id == "B" && stops.last?.read == .callEnded)
+}

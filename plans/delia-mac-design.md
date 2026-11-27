@@ -125,6 +125,7 @@ The rules come with the detection spec, written when that phase starts (§10), f
 On the Mac it is event-driven, with no polling, and it follows each app on its own:
 - At start Delia takes a snapshot of `kAudioHardwarePropertyProcessObjectList` and listens for changes to it, and to each process's `kAudioProcessPropertyIsRunningInput`; each process is named by `kAudioProcessPropertyBundleID` and matched against a list in `shared/config/`. Delia's own process is left out.
 - So a meeting app is seen starting and stopping its microphone whichever input device it uses, whether another app already holds the microphone, and while Delia itself records; the end of a detection-started recording follows the meeting app's own process.
+- A recording detection started stops by itself at its call's end uncut, as before, and only when a fresh read of the microphone's apps, made just before the stop, finds no listed app holding it; the fresh read can only cancel that stop. A recording started by hand never stops by itself: without decoding the computer's sound, which a hidden recording does not do (§7), nothing the Mac has proves a call.
 - Nothing runs between those notifications.
 
 ## 6. Look and presence

@@ -263,7 +263,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             connectRetention(settings: appSettings, recording: recording, choices: retention)
             let detection = MeetingDetection(rules: meetings, watch: { told in
                 let watch = MicrophoneWatch(changed: told)
-                return { watch.stop() }
+                return (stop: { watch.stop() }, recheck: { watch.recheck($0) })
             })
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)
@@ -393,6 +393,7 @@ private struct TrayLabel: View {
             runtime.install(Observed { runtime.island.keepAtRest(!checkLaunch && runtime.appSettings.value.welcomed) })
             // Detection follows its saved switches; a check launch never watches the microphone (detection R6).
             connectDetection(runtime.detection, recording: runtime.recording, library: runtime.library) { [weak self] in self?.showWindow() }
+            connectStopByItself(runtime.detection, recording: runtime.recording, island: runtime.island) // detection R5, note R25
             followSettings(runtime.detection, settings: runtime.appSettings, allowed: !checkLaunch)
         }
         #if DEBUG

@@ -186,6 +186,10 @@ struct UICheckConfig: Decodable {
             $0.header.status = .failed; $0.header.recorded = [.microphone]; $0.body.error = NoteFailure(code: "audio-missing")
         }
         try await save(4, "Synthetic draft", lines: 0) { $0.body.speakers = []; $0.header.endMs = nil }
+        // Why a recording stopped by itself (note R25): the warnings' note stopped at its call's end, and the gone one has a file a
+        // newer Delia wrote, which shows no line.
+        try await store.saveStop("1")
+        try UIRunCheckRules.newerStop.write(to: store.folder("3").appending(path: "stop.json"))
         for index in 1...count {
             try await save(Int64(index) * 1000, "Synthetic \(index)", lines: index == count && scale ? config.scaleLines : config.uiLines)
         }
@@ -309,9 +313,11 @@ struct UICheckConfig: Decodable {
     // MARK: What the pages say
 
     private func warnings() async throws {
-        let microphone = S.recordSourceMicrophone()
-        // One line for the warning both sources have (note R23), then the computer sound's own.
-        try await page("1", "warnings", [bothWarningText(.interrupted), warningText(.disconnected, source: .system)])
+        let microphone = S.recordSourceMicrophone(), store = runtime.recording.store
+        // One line for the warning both sources have (note R23), then the computer sound's own, then why it stopped (note R25).
+        guard let stopped = stopLine(.callEnded, endMs: try await store.load("1").header.endMs),
+              let newer = stopLine(.callEnded, endMs: try await store.load("3").header.endMs) else { throw UICheckFailure.step("stop-line") }
+        try await page("1", "warnings", [bothWarningText(.interrupted), warningText(.disconnected, source: .system), stopped])
         try require(!UIRunCheckRules.shows(nodes(), warningText(.interrupted, source: .microphone)), "warnings-both")
         // The live transcript stopped on a failure while this note records: one sentence, never the code.
         guard var recording = runtime.library.selected else { throw UICheckFailure.step("live-note") }
@@ -323,6 +329,8 @@ struct UICheckConfig: Decodable {
         try await page("2", "failed", [S.noteFailedRetry(), S.notesActionRetry()])
         try require(!UIRunCheckRules.shows(nodes(), "decode-failed"), "failed-code")
         try await page("3", "gone", [S.notesErrorAudioMissing()])
+        // Read at once, before the page's own read may have landed: `noLineForNoFileAnotherReasonOrANewerFile` covers the rule.
+        try require(!UIRunCheckRules.shows(nodes(), newer), "stop-line-newer")
         try await page("4", "draft", [S.recordStart(), S.captureSourceState(microphone, ""), S.notesMyNotes()])
     }
     /// Note R24, from a stand-in report, so nothing is transcribed: “Synthetic failed” is transcribed for a while, its stage on
@@ -684,6 +692,25 @@ struct UICheckConfig: Decodable {
         try windowImage(prompt).write(to: report.appending(path: "island-prompt.png"))
         island.endPrompt()
         try require(island.phase == .rest && !island.scheduled, "island-prompt-gone")
+        // The line of a recording that stopped by itself (note R25): open on its own, its panel named after it, Open note and Not now
+        // buttons. Neither is pressed; the line is taken away, and the island rests with nothing running.
+        let call = StoppedCall(noteID: last, endMs: nowMs())
+        guard let line = stopLine(.callEnded, endMs: call.endMs) else { throw UICheckFailure.step("island-stopped-line") }
+        island.showStopped(call)
+        try await until("island-stopped") { island.visibilityChanged(true); return island.prompt == .stopped(call) }
+        guard let stopped = islandPanel() else { throw UICheckFailure.step("island-stopped-panel") }
+        try await sprung(stopped)
+        try await until("island-stopped-texts") {
+            let all = read(accessibilityNodes(stopped))
+            return UIRunCheckRules.shows(all, line) && [S.islandOpen(), S.detectionDismiss()].allSatisfy { label in
+                all.contains { $0.role == "AXButton" && $0.label == label }
+            }
+        }
+        try require(stopped.title == line && island.form == .openPrompt, "island-stopped-named")
+        try accessibilityTree(stopped).write(to: report.appending(path: "island-stopped-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(stopped).write(to: report.appending(path: "island-stopped.png"))
+        island.endPrompt()
+        try require(island.phase == .rest && !island.scheduled, "island-stopped-gone")
     }
 
     /// The island's panel on screen; a dismissed one stays in the app's windows, empty, until it is released.

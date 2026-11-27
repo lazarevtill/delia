@@ -765,7 +765,8 @@
       "ru": "Запись остановилась сама: звонок закончился в {0}.",
       "es": "La grabación se detuvo sola: la llamada terminó a las {0}.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.warning.both.interrupted": {

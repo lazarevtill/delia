@@ -2,6 +2,7 @@ import AppKit
 import DeliaCore
 import DeliaNotes
 import DeliaStore
+import Observation
 import SwiftUI
 
 /// The note as a document (Mac design 6, Phase 1): title, date, the capture and transcription status
@@ -12,6 +13,8 @@ struct NotePage: View {
     let library: NotesLibrary
     @State private var text = ""
     @State private var hydratedID: String?
+    /// The shown note's stop file as last read (note R25).
+    @State private var stops = StopLines()
     /// This page, as the player's owner: a page going away lets go only of the recording it loaded.
     @State private var playerOwner = UUID()
     @FocusState private var editing: Bool
@@ -99,6 +102,11 @@ struct NotePage: View {
             .task(id: note.header.id) { await runtime.marks.open(note.header.id) }
             // The note's people, read again for each note the page shows; Add person waits for them (people R3).
             .task(id: note.header.id) { await runtime.people.open(note.header.id) }
+            // Why its recording stopped by itself, read again for each note and status the page shows, off the main actor (note R25).
+            .task(id: [note.header.id, "\(note.header.status)"]) {
+                let store = runtime.recording.store
+                await stops.load(note.header.id) { id in await Task.detached { store.readStop(id) }.value }
+            }
             // The player over the note's kept recording, loaded while the page shows a ready note whose audio is kept, and let go,
             // paused first, when another note shows, the audio goes or the page does (playback R2).
             .task(id: playerKey(note)) {
@@ -158,6 +166,9 @@ struct NotePage: View {
             CaptureControls(runtime: runtime, library: library, visible: runtime.ui.windowOnScreen)
         } else {
             ForEach(noteWarnings(note.header.sources), id: \.self) { Text($0).font(.caption) }
+            if let stopped = stops.last, stopped.id == note.header.id, let line = stopLine(stopped.read, endMs: note.header.endMs) {
+                Text(line).font(.caption).foregroundStyle(.secondary)
+            }
         }
         if let summary = runtime.feed.summary, summary.noteID == note.header.id, summary.liveWarning != nil {
             Text(S.noteLiveStopped()).font(.caption).foregroundStyle(.secondary)
@@ -428,6 +439,17 @@ func actionFailureText(_ error: any Error) -> String {
 
 /// Export is offered for a ready note that was recorded: a draft has nothing but My notes yet.
 func canExport(_ header: NoteHeader) -> Bool { header.status == .ready && !header.isDraft }
+
+/// Note R25: the shown note's stop file as last read, by the note it was read for; a read the page moved on from, its task
+/// cancelled as another note or status showed, changes nothing.
+@MainActor @Observable final class StopLines {
+    private(set) var last: (id: String, read: StopRead)?
+    func load(_ id: String, _ read: @escaping @Sendable (String) async -> StopRead) async {
+        let value = await read(id)
+        guard !Task.isCancelled else { return }
+        last = (id, value)
+    }
+}
 
 /// The run's progress in words over its bar (note R24); none while a recording holds the queue, as its run stopped.
 struct ProgressLine: View {
