@@ -176,7 +176,7 @@ fn view(
             anyway: Some(size(total)),
             ..shown(s::summary_local_metered(&size(total)), true, false)
         },
-        (Phase::Call(_), _) => shown(s::summary_local_call(&size(total)), true, false),
+        (Phase::Call(_), None) => shown(s::summary_local_call(&size(total)), true, false),
         (_, Some(why)) => {
             let space = matches!(why, Unfit::Space { .. });
             LocalView {
@@ -269,6 +269,18 @@ fn begin(
         Begin::Metered
     } else {
         Begin::Download
+    }
+}
+
+/// Recording R45: the wait for a call a start leaves: a start during the call waits, keeping a Download anyway clicked
+/// before (`anyway` is this start's); a start that downloads nothing, as once the call ended this PC lacks the room,
+/// ends the wait, so its reason shows instead.
+fn waits(before: &Phase, begun: &Begin, anyway: bool) -> Option<Phase> {
+    let waiting = resumes(before);
+    match begun {
+        Begin::Call => Some(Phase::Call(anyway || waiting == Some(true))),
+        Begin::Default | Begin::Nothing if waiting.is_some() => Some(Phase::Idle),
+        _ => None,
     }
 }
 
@@ -404,7 +416,7 @@ fn begin_download(app: &AppHandle, anyway: bool) {
         // Under the driver's lock, which Remove takes to leave its mark: a start never begins after it.
         let mut driver = DRIVER.lock().unwrap();
         let call = crate::call::on();
-        match begin(
+        let begun = begin(
             installed,
             removed(&data),
             unfit,
@@ -412,13 +424,16 @@ fn begin_download(app: &AppHandle, anyway: bool) {
             anyway,
             call,
             metered,
-        ) {
+        );
+        if let Some(phase) = waits(&driver.phase, &begun, anyway) {
+            driver.phase = phase;
+        }
+        match begun {
             Begin::Default => {
                 drop(driver);
                 arrived(app);
             }
-            Begin::Nothing => {}
-            Begin::Call => driver.phase = Phase::Call(anyway),
+            Begin::Nothing | Begin::Call => {}
             Begin::Metered => driver.phase = Phase::Metered,
             Begin::Download => {
                 STOP.store(false, Ordering::SeqCst);
@@ -864,6 +879,46 @@ pub(crate) mod tests {
             (true, false, None, None)
         );
         assert!(!shown.ready && !shown.unfit);
+    }
+
+    // spec: summary R30 recording R45
+    #[test]
+    fn a_wait_for_the_call_keeps_download_anyway_and_ends_when_a_start_downloads_nothing() {
+        assert_eq!(
+            waits(&Phase::Call(true), &Begin::Call, false),
+            Some(Phase::Call(true)),
+            "a later start during the call keeps Download anyway"
+        );
+        assert_eq!(
+            waits(&Phase::Call(false), &Begin::Call, true),
+            Some(Phase::Call(true))
+        );
+        assert_eq!(
+            waits(&Phase::Idle, &Begin::Call, false),
+            Some(Phase::Call(false))
+        );
+        assert_eq!(
+            waits(&Phase::Call(true), &Begin::Nothing, true),
+            Some(Phase::Idle),
+            "no room once the call ended: its reason shows"
+        );
+        assert_eq!(
+            waits(&Phase::Call(false), &Begin::Default, false),
+            Some(Phase::Idle)
+        );
+        assert_eq!(waits(&Phase::Metered, &Begin::Nothing, false), None);
+        assert_eq!(
+            waits(&Phase::Call(true), &Begin::Download, true),
+            None,
+            "the download sets its own"
+        );
+        // Settings says why this PC cannot, also while the download waits for a call.
+        let space = Unfit::Space {
+            needs: 6 * GB,
+            has: GB,
+        };
+        let shown = view(false, false, true, &Phase::Call(false), Some(space), 5 * GB);
+        assert!(shown.unfit && shown.download, "{}", shown.sentence);
     }
 
     // spec: summary R30 recording R45
