@@ -45,6 +45,8 @@ import Observation
     var trashFailed = false
     /// Notes moved to the Trash in this launch: a save of one that lands after its move never brings its row back.
     private var trashed: Set<String> = []
+    /// Note `id` was moved to the Trash in this launch: a change of it still being typed is dropped, never saved.
+    func isTrashed(_ id: String) -> Bool { trashed.contains(id) }
     /// Set by the app: what was not saved yet of a note moved to the Trash is dropped.
     var didTrash: (String) -> Void = { _ in }
     /// Set by the app: a failed Stop still holds this note's capture files (`RecordingController.retainsCapture`).

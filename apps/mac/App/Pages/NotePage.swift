@@ -307,6 +307,7 @@ private struct TitleField: View {
         editingID = nil; runtime.ui.openEdits["title"] = nil
         let title = draft.trimmingCharacters(in: .whitespacesAndNewlines), edited = typed
         typed = false
+        guard !library.isTrashed(id) else { return } // note R17: what was not saved of a note in the Trash is dropped
         guard !title.isEmpty, title != before || edited else { if id == header.id { draft = header.title }; return }
         if id == header.id { draft = title }
         let store = runtime.recording.store, ui = runtime.ui
