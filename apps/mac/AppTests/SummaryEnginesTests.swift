@@ -235,7 +235,7 @@ private final class Keychains: Sendable {
     @Test(.timeLimit(.minutes(1))) func aServerOnThisMacWritesByItselfWithNoEntry() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try engines(dir), engines = runtime.engines
-        await engines.choose("ollama")
+        try await runtime.appSettings.update { $0.summaryEngine = "ollama" } // chosen before this version: no entry
         #expect(engines.auto(engines.chosen) && entry(runtime, "ollama") == nil)
         #expect(await engines.save("ollama", base: "http://127.0.0.1:11434/v1", model: "llama3") && engines.auto(engines.chosen))
         #expect(await engines.save("ollama", base: "http://[::1]:11434/v1", model: "llama3") && engines.auto(engines.chosen))
@@ -244,11 +244,11 @@ private final class Keychains: Sendable {
     // spec: summary R25: an engine elsewhere with no entry writes nothing by itself: a service, and a server on the user's network
     @Test(.timeLimit(.minutes(1))) func anEngineElsewhereWithNoEntryWritesNothingByItself() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-        let engines = try engines(dir).engines
-        await engines.choose("anthropic")
+        let runtime = try engines(dir), engines = runtime.engines
+        try await runtime.appSettings.update { $0.summaryEngine = "anthropic" } // chosen before this version: no entry
         #expect(!engines.auto(engines.chosen))
-        await engines.choose("ollama")
-        #expect(await engines.save("ollama", base: "http://192.168.1.5:11434/v1", model: "") && !engines.auto(engines.chosen))
+        try await runtime.appSettings.update { $0.summaryEngine = "ollama"; $0.summaryEngines["ollama"] = EngineSetting(baseUrl: "http://192.168.1.5:11434/v1", model: "") }
+        #expect(!engines.auto(engines.chosen) && entry(runtime, "ollama") == nil)
     }
 
     // spec: summary R25: a server with no saved address writes nothing, even with an entry turned on, and its switch saves nothing
@@ -323,7 +323,7 @@ private final class Keychains: Sendable {
         var changes = 0, moved: [Bool] = []
         templates.changed = { changes += 1; engines.pauseMoved() } // as the app wires it
         engines.moved = { moved.append($0) }
-        await templates.load().value
+        _ = await templates.load().value
         let before = counts(engines)
         #expect(await templates.change(.add(name: "Deals", instructions: "List the deal's next steps.")).value)
         #expect(await !templates.change(.add(name: "", instructions: "x")).value)
@@ -364,12 +364,12 @@ private final class Keychains: Sendable {
         var moved: [Bool] = []
         engines.moved = { moved.append($0) }
         let start = counts(engines)
-        #expect(await engines.choose("apple"))
         #expect(await engines.save("ollama", base: "http://localhost:11434/v1", model: ""))
         #expect(await !engines.save("ollama", base: "ftp://localhost", model: ""))
         #expect(counts(engines) == start && moved.isEmpty)
-        #expect(await engines.setAuto("apple", on: true))
+        #expect(await engines.choose("apple")) // its consent written once
         #expect(counts(engines) == plus(start, [1, 1, 1]))
+        #expect(await engines.choose("apple"))
         #expect(await engines.setAuto("apple", on: true))
         #expect(counts(engines) == plus(start, [1, 1, 1]))
         failing.value = true
@@ -381,22 +381,106 @@ private final class Keychains: Sendable {
         #expect(counts(engines) == plus(start, [2, 2, 2]) && moved == [true, true])
     }
 
-    // spec: summary R25: until the switch is on, the words and failures that say "on this Mac" keep their meaning: a server that
-    // needs no key at a loopback host, `localhost.` included; the automatic run's own reading is `writesOnThisMac`
-    @Test(.timeLimit(.minutes(1))) func todaysWordsForAServerOnThisMacAreUnchanged() async throws {
+    // spec: summary R25: "on this Mac" is one rule for the words, the failures and the automatic runs: a server reached
+    // directly at `localhost` or a loopback address, whether it needs a key or not, and never `localhost.` with its root's dot
+    @Test(.timeLimit(.minutes(1))) func aKeyNeedingEngineAtLocalhostReadsAsOnThisMacAndLocalhostWithADotDoesNot() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let engines = try engines(dir).engines
         await engines.choose("ollama")
         #expect(engines.chosen.onThisMac)
         #expect(await engines.save("ollama", base: "https://localhost.:11434/v1", model: ""))
-        #expect(engines.chosen.onThisMac && !engines.auto(engines.chosen))
+        #expect(!engines.chosen.onThisMac && !engines.auto(engines.chosen))
         guard case .success(let dotted) = engines.snapshot() else { Issue.record("no snapshot"); return }
-        #expect(dotted.writer.onThisMac && !dotted.onThisMac)
+        #expect(!dotted.writer.onThisMac && !dotted.onThisMac)
         await engines.choose("anthropic")
         #expect(await engines.save("anthropic", base: "http://localhost:4000", model: "claude-opus-5-5"))
-        #expect(!engines.chosen.onThisMac)
+        #expect(engines.chosen.onThisMac)
         guard case .success(let proxy) = engines.snapshot() else { Issue.record("no snapshot"); return }
-        #expect(!proxy.writer.onThisMac && proxy.onThisMac)
-        #expect(EngineSnapshot.apple(FakeTextModel()).onThisMac && !EngineSnapshot.apple(FakeTextModel()).writer.onThisMac)
+        #expect(proxy.writer.onThisMac && proxy.onThisMac)
+        #expect(EngineSnapshot.apple(FakeTextModel()).onThisMac)
+    }
+
+    // spec: summary R25: choosing an engine turns it on for its saved address's host, in the same save
+    @Test(.timeLimit(.minutes(1))) func choosingAnEngineTurnsItOnForItsHostInTheSameSave() async throws {
+        let dir = try launchedBefore(tempDir()); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let writes = Shared(0)
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, settingsWrite: { data, url in writes.value += 1; try writeAtomic(data, to: url) })
+        let engines = runtime.engines
+        await runtime.settingsWork.settle()
+        let before = writes.value
+        #expect(await engines.choose("anthropic"))
+        #expect(writes.value == before + 1 && runtime.appSettings.value.summaryEngine == "anthropic")
+        #expect(entry(runtime, "anthropic") == AutoChoice(host: "api.anthropic.com", on: true) && engines.auto(engines.chosen))
+        #expect(await engines.choose("apple") && entry(runtime, "apple") == AutoChoice(host: nil, on: true))
+        await engines.choose("custom") // no address saved: nothing to turn on
+        #expect(entry(runtime, "custom") == nil && !engines.auto(engines.chosen))
+    }
+
+    // spec: summary R25: saving an address or AI that changed turns the engine on for that host; one unchanged writes nothing
+    @Test(.timeLimit(.minutes(1))) func savingAChangedAddressTurnsItOnForThatHost() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try engines(dir), engines = runtime.engines
+        #expect(await engines.save("custom", base: "https://gpu.example.net/v1", model: "local"))
+        #expect(entry(runtime, "custom") == AutoChoice(host: "gpu.example.net", on: true) && runtime.appSettings.value.summaryEngine == nil)
+        try await runtime.appSettings.update { $0.setAuto("custom", AutoChoice(host: "other.example.net", on: true)) }
+        #expect(await engines.save("custom", base: "https://gpu.example.net/v1", model: "local"))
+        #expect(entry(runtime, "custom") == AutoChoice(host: "other.example.net", on: true), "nothing changed, nothing written")
+        #expect(await engines.save("custom", base: "https://gpu.example.net/v1", model: "bigger"))
+        #expect(entry(runtime, "custom") == AutoChoice(host: "gpu.example.net", on: true))
+    }
+
+    // spec: summary R25: a key saved for an engine chosen before this version writes nothing by itself: a key is no consent
+    @Test(.timeLimit(.minutes(1))) func aKeySavedForAnEngineChosenBeforeThisVersionWritesNothingByItself() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        try Data(#"{"version": 1, "launchAtLoginRegistered": false, "mcpServer": true, "summaryEngine": "openai", "summaryEngines": {"openai": {"baseUrl": "https://api.openai.com/v1", "model": "gpt-5"}}}"#.utf8)
+            .write(to: dir.root.appending(path: "settings.json"))
+        let runtime = try engines(dir), engines = runtime.engines
+        #expect(engines.chosen.id == "openai" && !engines.auto(engines.chosen))
+        #expect(await engines.saveKey("openai", "sk-1", base: "https://api.openai.com/v1", model: "gpt-5"))
+        #expect(entry(runtime, "openai") == nil && !engines.auto(engines.chosen))
+    }
+
+    // spec: summary R25: an engine turned off stays off when it is chosen again; another with no entry gets its default
+    @Test(.timeLimit(.minutes(1))) func offForOneEngineStaysOffWhenItIsChosenAgainAndAnotherWithNoEntryGetsItsDefault() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try engines(dir), engines = runtime.engines
+        await engines.choose("anthropic")
+        #expect(await engines.setAuto("anthropic", on: false))
+        await engines.choose("ollama")
+        #expect(engines.auto(engines.chosen) && entry(runtime, "ollama") == AutoChoice(host: "localhost", on: true))
+        await engines.choose("anthropic")
+        #expect(!engines.auto(engines.chosen) && entry(runtime, "anthropic") == AutoChoice(host: "api.anthropic.com", on: false))
+        await engines.choose("openai")
+        #expect(engines.auto(engines.chosen) && entry(runtime, "openai") == AutoChoice(host: "api.openai.com", on: true))
+    }
+
+    // spec: summary R25: a change of host replaces an entry turned on and keeps one turned off
+    @Test(.timeLimit(.minutes(1))) func aChangeOfHostReplacesAnEntryTurnedOnAndKeepsOneTurnedOff() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try engines(dir), engines = runtime.engines
+        await engines.choose("ollama")
+        #expect(await engines.save("ollama", base: "http://192.168.1.5:11434/v1", model: ""))
+        #expect(entry(runtime, "ollama") == AutoChoice(host: "192.168.1.5", on: true) && engines.auto(engines.chosen))
+        #expect(await engines.setAuto("ollama", on: false))
+        #expect(await engines.save("ollama", base: "http://192.168.1.6:11434/v1", model: ""))
+        #expect(entry(runtime, "ollama") == AutoChoice(host: "192.168.1.5", on: false) && !engines.auto(engines.chosen))
+    }
+
+    // spec: summary R25: a Test of a typed, changed address saves it, which turns it on for that host
+    @Test(.timeLimit(.minutes(1))) func aTestOfATypedChangedAddressIsASaveAndTurnsItOnForThatHost() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try engines(dir, FakeEngine { _ in (200, "OK") }), engines = runtime.engines
+        await engines.choose("ollama")
+        await engines.check("ollama", base: "http://192.168.1.7:11434/v1", model: "").value
+        #expect(engines.answer == "OK" && entry(runtime, "ollama") == AutoChoice(host: "192.168.1.7", on: true) && engines.auto(engines.chosen))
+    }
+
+    // spec: summary R25: a Test of the address already saved writes no entry
+    @Test(.timeLimit(.minutes(1))) func aTestOfTheSavedAddressWritesNoEntry() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try engines(dir, FakeEngine { _ in (200, "OK") }), engines = runtime.engines
+        try await runtime.appSettings.update { $0.summaryEngine = "ollama" } // chosen before this version
+        await engines.check("ollama", base: engines.chosen.base, model: engines.chosen.model).value
+        #expect(engines.answer == "OK" && entry(runtime, "ollama") == nil)
     }
 }

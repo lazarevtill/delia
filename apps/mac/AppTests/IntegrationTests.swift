@@ -133,3 +133,46 @@ import DeliaStore
     setup.rerun("model-parakeet")
     #expect(started==["model-parakeet"]);#expect(setup.states.first{$0.0=="model-parakeet"}?.1 == .running)
 }
+
+// spec: summary R24: Quit that terminates at once closes admission first: the request going on ends, with the model still
+// held, and a later note is admitted no more
+@Test(.timeLimit(.minutes(1))) @MainActor func quitThatTerminatesAtOnceClosesAdmissionWithARequestGoingOn() async throws {
+    let dir=try tempDir();defer{try? FileManager.default.removeItem(at:dir.root)}
+    let model=titling(),runtime=try AppRuntime(dir:dir,reconcileModels:false,textModel:model)
+    runtime.auto.begin()
+    let note=try await autoNote(runtime),later=try await autoNote(runtime)
+    model.hold()
+    madeReady(runtime.auto,note)
+    try await waitUntil{model.requests.count==1}
+    #expect(!closeThenMustWait(runtime),"nothing else to wait for")
+    try await waitUntil{runtime.auto.current==nil && runtime.summaries.running[note.header.id]==nil}
+    madeReady(runtime.auto,later)
+    #expect(runtime.auto.current==nil && runtime.auto.waiting.isEmpty)
+    model.release()
+    for _ in 0..<200 {await Task.yield()}
+    #expect(model.requests.count==1)
+}
+
+// spec: summary R25: a run through the host's transcription takes its ticket by the hook every run awaits before its ready
+// save, and its ready publication is queued, summarised and named; a ready publication with no hook call is not
+@Test(.timeLimit(.minutes(1))) @MainActor func aRunThroughTheHostsTranscriptionLeavesATicketAndIsQueued() async throws {
+    let dir=try tempDir();defer{try? FileManager.default.removeItem(at:dir.root)}
+    let model=titling(),runtime=try AppRuntime(dir:dir,reconcileModels:false,textModel:model),store=runtime.recording.store
+    runtime.auto.begin()
+    func completed(hook:Bool) async throws->String {
+        var note=try await store.create(startMs:Int64.random(in:1...1_000_000),title:"Call · 11-25 10:01",startLocal:"2026-11-25 10:01",status:.processing,ownTitle:true)
+        note.body.speakers=[NoteSpeaker(id:"me",name:"Me",color:0,isMe:true)]
+        note.body.lines=[NoteLine(id:"l0",speaker:"me",startMs:0,endMs:900,text:"We ship on Friday.")]
+        note=try await store.save(note)
+        runtime.transcription.noteSaved(note) // as a run's start publishes it
+        if hook {await runtime.transcription.coordinator.beforeReady(note.header.id)}
+        runtime.transcription.noteSaved(try await store.update(note.header.id){$0.header.status = .ready})
+        return note.header.id
+    }
+    let unhooked=try await completed(hook:false)
+    #expect(runtime.auto.waiting.isEmpty && runtime.auto.current==nil)
+    let hooked=try await completed(hook:true)
+    try await waitUntil{runtime.summaries.saved[hooked]==1 && runtime.auto.current==nil}
+    let named=try await store.load(hooked).header.title,kept=try await store.load(unhooked).header.title
+    #expect(named=="Release planning" && kept=="Call · 11-25 10:01" && runtime.summaries.saved[unhooked]==nil)
+}
