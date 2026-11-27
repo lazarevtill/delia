@@ -175,9 +175,14 @@
   const line = $derived(localLine(local, engine));
   // R30: On this PC chosen while its file is not there and no download runs: why, and nothing to send.
   const missing = $derived(whereLine(engine, local) === "missing");
+  // Only the latest read is applied, so an older one that answers late never puts back a download that ended.
+  const readLocal = latestRead(() => invoke<LocalView>("summary_local"));
   async function loadLocal() {
     try {
-      local = await invoke<LocalView>("summary_local");
+      const got = await readLocal();
+      if (got !== null) {
+        local = got;
+      }
     } catch {
       local = null;
     }

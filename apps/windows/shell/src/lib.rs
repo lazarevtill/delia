@@ -273,7 +273,9 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
     // Collections R3: notes saved ready while the notes opened are sorted now, then summarized (summary R24).
     collections::notes_opened(app.handle());
     summary_auto::notes_opened(app.handle());
-    // Summary R30: once the notes are open, the download goes on, or starts, at each launch.
+    // Summary R30: once the notes are open, the download goes on, or starts, at each launch, after a Download and use
+    // of an earlier build is taken into the settings.
+    local_download::adopt_use_mark(app.handle());
     local_download::start(app.handle());
     app.manage(import::Importer::default());
     // The tray after the notes: its menu reads the last note (recording R37).

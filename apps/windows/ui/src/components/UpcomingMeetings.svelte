@@ -89,23 +89,36 @@
 
   // Reads what Send would carry for the open brief; a failure is said. Only the newest read shows: one for a brief
   // closed or switched meanwhile, or overtaken by a later read, is dropped.
+  // Summary R29, R30: the engine and On this PC's download, read by `planBrief` and on each of the download's changes;
+  // only the latest read is applied, so an older one that answers late never puts back a download that ended.
+  const readEngine = latestRead(() =>
+    Promise.all([invoke<EnginesView>("summary_engines"), invoke<LocalView>("summary_local").catch(() => null)]),
+  );
+
+  /** Applies the latest read of the engine and the download; false when a newer read overtook this one. */
+  async function readEngineAndDownload(): Promise<boolean> {
+    const got = await readEngine();
+    if (got === null) {
+      return false;
+    }
+    const [engines, download] = got;
+    engine = engines.engines.find((e) => e.id === engines.chosen);
+    host = hostOf(engine?.endpoint ?? null);
+    local = download;
+    return true;
+  }
+
   let reads = 0;
   async function planBrief(id: string) {
     const read = ++reads;
     try {
       // The engine and On this PC's download first: while it downloads or its file is not there, that shows instead,
       // and the plan, which needs an engine, is not read.
-      const [engines, download] = await Promise.all([
-        invoke<EnginesView>("summary_engines"),
-        invoke<LocalView>("summary_local").catch(() => null),
-      ]);
+      await readEngineAndDownload();
       if (briefing !== id || read !== reads) {
         return;
       }
-      engine = engines.engines.find((e) => e.id === engines.chosen);
-      host = hostOf(engine?.endpoint ?? null);
-      local = download;
-      const where = whereLine(engine, download);
+      const where = whereLine(engine, local);
       if (where === "progress" || where === "missing") {
         plan = null;
         briefError = null;
@@ -147,19 +160,13 @@
     }
     const id = briefing;
     try {
-      const [engines, download] = await Promise.all([
-        invoke<EnginesView>("summary_engines"),
-        invoke<LocalView>("summary_local").catch(() => null),
-      ]);
-      if (briefing === id) {
-        engine = engines.engines.find((e) => e.id === engines.chosen);
-        host = hostOf(engine?.endpoint ?? null);
-        local = download;
-        // The download ended or the file came: the plan, not read meanwhile, is read now.
-        const where = whereLine(engine, download);
-        if (plan === null && answer === null && where !== "progress" && where !== "missing") {
-          void planBrief(id);
-        }
+      if (!(await readEngineAndDownload()) || briefing !== id) {
+        return;
+      }
+      // The download ended or the file came: the plan, not read meanwhile, is read now.
+      const where = whereLine(engine, local);
+      if (plan === null && answer === null && where !== "progress" && where !== "missing") {
+        void planBrief(id);
       }
     } catch {
       // The line stays as it was; Send still sends only the calls the plan named.

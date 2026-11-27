@@ -264,16 +264,37 @@ pub(crate) fn choices() -> u64 {
     CHOICES.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// R30: a Download and use clicked when `choices` gave `since` leaves its mark, under the settings' lock, unless an
-/// engine was chosen since, which wins. Whether it left it.
+/// R30: a Download and use clicked when `choices` gave `since` is saved, `summaryUsePending`, under the settings'
+/// lock, unless an engine was chosen since, which wins. Whether it is saved.
 pub(crate) fn wait_to_use<H: Host>(app: &H, since: u64) -> Result<bool, String> {
+    set_use(app, |_| choices() == since, true)
+}
+
+/// R30: Remove ends a Download and use.
+pub(crate) fn forget_use<H: Host>(app: &H) -> Result<(), String> {
+    set_use(app, |_| true, false).map(|_| ())
+}
+
+/// R30: saves `summaryUsePending` as `on` while `when` holds under the settings' lock; whether it did.
+fn set_use<H: Host>(
+    app: &H,
+    when: impl FnOnce(&Settings) -> bool,
+    on: bool,
+) -> Result<bool, String> {
     let state = app.notes_state();
-    let _settings = state.settings.lock().unwrap();
-    if choices() != since {
+    let mut settings = state.settings.lock().unwrap();
+    if !when(&settings) {
         return Ok(false);
     }
-    std::fs::write(state.data_dir.root().join(crate::local_download::USE), b"")
-        .map_err(|e| s::error_unexpected(&e.to_string()))?;
+    if settings.summary_use_pending != on {
+        let changed = Settings {
+            summary_use_pending: on,
+            ..settings.clone()
+        };
+        save_settings(&state.data_dir, &changed)
+            .map_err(|e| s::settings_error_save(&e.to_string()))?;
+        *settings = changed;
+    }
     Ok(true)
 }
 
@@ -284,9 +305,8 @@ fn choose<H: Host>(app: &H, engine: Option<String>, by_default: bool) -> Result<
     let engine = engine
         .map(|id| preset(&id).map(|p| p.id.clone()))
         .transpose()?;
-    let data = state.data_dir.root();
     let mut settings = state.settings.lock().unwrap();
-    let waits = crate::local_download::use_waits(data)
+    let waits = settings.summary_use_pending
         || settings.summary_default_pending && settings.summary_engine.is_none();
     if by_default && !waits {
         return Ok(false);
@@ -294,20 +314,15 @@ fn choose<H: Host>(app: &H, engine: Option<String>, by_default: bool) -> Result<
     let mut changed = settings.clone();
     changed.summary_engine = engine.clone();
     changed.summary_default_pending = false;
+    // R30: any choice ends a Download and use in the same save, so a later choice always wins and a save that fails
+    // leaves both as they were.
+    changed.summary_use_pending = false;
     if let Some(id) = &engine {
         changed = consented(changed, id);
     }
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;
     CHOICES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    // R30: once the choice is saved, and still under the settings' lock, so a Download and use never chooses after a
-    // choice made since, and waits on when the save failed.
-    if let Err(e) = crate::local_download::forget_use(data) {
-        log(
-            "a Download and use mark could not be deleted",
-            &[("error", &e)],
-        );
-    }
     drop(settings);
     // R30: the notes saved ready for the engine on this PC get nothing once the user chose another.
     if !by_default && engine.as_deref() != Some(on_this_pc_id()) {
@@ -839,14 +854,24 @@ mod tests {
             crate::summary_auto::testing::app("download-and-use", "http://127.0.0.1:9", &[]);
         let state = host.notes_state();
         let engine_now = || state.settings.lock().unwrap().summary_engine.clone();
-        let mark = root.join(crate::local_download::USE);
+        let waits = || state.settings.lock().unwrap().summary_use_pending;
+        let saved = || delia_store::settings::load_settings(&state.data_dir);
         // Another engine writes while it downloads; the one default was used up long ago.
         super::choose_engine(&host, Some("anthropic".into())).unwrap();
-        std::fs::write(&mark, b"").unwrap();
+        assert_eq!(super::wait_to_use(&host, super::choices()), Ok(true));
+        assert!(waits() && saved().summary_use_pending, "saved");
         let heard = host.auto_changes();
         assert!(super::choose_by_default(&host), "the file landed");
         assert_eq!(engine_now().as_deref(), Some("delia"));
-        assert!(!mark.exists(), "used up");
+        assert!(!waits(), "used up");
+        assert_eq!(
+            (
+                saved().summary_engine.as_deref(),
+                saved().summary_use_pending
+            ),
+            (Some("delia"), false),
+            "in one save"
+        );
         assert_eq!(host.auto_changes(), heard + 1, "Settings hears it");
         let settings = state.settings.lock().unwrap().clone();
         assert_eq!(
@@ -856,11 +881,23 @@ mod tests {
         );
         assert!(!super::choose_by_default(&host), "once");
         // A choice the user makes after the click wins: the file landing later changes nothing.
-        std::fs::write(&mark, b"").unwrap();
+        assert_eq!(super::wait_to_use(&host, super::choices()), Ok(true));
         super::choose_engine(&host, Some("anthropic".into())).unwrap();
-        assert!(!mark.exists());
+        assert!(!waits());
+        assert_eq!(
+            (
+                saved().summary_engine.as_deref(),
+                saved().summary_use_pending
+            ),
+            (Some("anthropic"), false),
+            "the choice and the end of the Download and use in one save"
+        );
         assert!(!super::choose_by_default(&host));
         assert_eq!(engine_now().as_deref(), Some("anthropic"));
+        // Remove ends a Download and use too.
+        assert_eq!(super::wait_to_use(&host, super::choices()), Ok(true));
+        super::forget_use(&host).unwrap();
+        assert!(!waits() && !saved().summary_use_pending);
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -874,23 +911,49 @@ mod tests {
             crate::summary_auto::testing::app("use-ordered", "http://127.0.0.1:9", &[]);
         let state = host.notes_state();
         let engine_now = || state.settings.lock().unwrap().summary_engine.clone();
-        let mark = root.join(crate::local_download::USE);
-        // An engine chosen after the click and before its mark: the later choice wins, and no mark is left.
+        let waits = || state.settings.lock().unwrap().summary_use_pending;
+        // An engine chosen after the click and before the Download and use is saved: the later choice wins.
         let since = super::choices();
         super::choose_engine(&host, Some("anthropic".into())).unwrap();
         assert_eq!(super::wait_to_use(&host, since), Ok(false));
-        assert!(!mark.exists());
+        assert!(!waits());
         assert_eq!(super::wait_to_use(&host, super::choices()), Ok(true));
-        assert!(mark.exists());
-        // The file lands while the settings cannot be saved: the mark stays, so a later landing or launch uses it.
+        // The file lands while the settings cannot be saved: both stay as they were, so a later landing or launch
+        // uses it.
         state.settings.lock().unwrap().unreadable = true;
         assert!(!super::choose_by_default(&host));
-        assert!(mark.exists(), "kept until a save succeeds");
+        assert!(waits(), "kept until a save succeeds");
+        assert_eq!(engine_now().as_deref(), Some("anthropic"));
+        // Nor does a choice that cannot be saved end it.
+        assert!(super::choose_engine(&host, Some("openai".into())).is_err());
+        assert!(waits());
         assert_eq!(engine_now().as_deref(), Some("anthropic"));
         state.settings.lock().unwrap().unreadable = false;
         assert!(super::choose_by_default(&host));
-        assert!(!mark.exists());
+        assert!(!waits());
         assert_eq!(engine_now().as_deref(), Some("delia"));
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R30
+    #[test]
+    fn a_download_and_use_left_as_a_file_becomes_the_settings_field_and_the_file_goes() {
+        use crate::summary_run::Host;
+        let _one = crate::local_engine::tests::one();
+        let (host, _, root) =
+            crate::summary_auto::testing::app("use-adopted", "http://127.0.0.1:9", &[]);
+        let state = host.notes_state();
+        let mark = root.join(crate::local_download::USE);
+        std::fs::write(&mark, b"").unwrap();
+        crate::local_download::adopt_use_mark(&host);
+        assert!(state.settings.lock().unwrap().summary_use_pending);
+        assert!(delia_store::settings::load_settings(&state.data_dir).summary_use_pending);
+        assert!(!mark.exists());
+        // Nothing to adopt: nothing changes.
+        super::forget_use(&host).unwrap();
+        crate::local_download::adopt_use_mark(&host);
+        assert!(!state.settings.lock().unwrap().summary_use_pending);
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }

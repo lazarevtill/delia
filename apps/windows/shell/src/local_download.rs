@@ -43,8 +43,7 @@ static CONFIG: LazyLock<DownloadConfig> = LazyLock::new(|| {
 
 /// In the data folder while the user removed the file, until Download.
 const REMOVED: &str = "on-this-pc.removed";
-/// In the data folder while a Download and use waits for the file: the engine on this PC becomes the engine once it is
-/// in place, unless the user chooses an engine first.
+/// In the data folder, a Download and use of an earlier build, which a launch takes into `summaryUsePending`.
 pub(crate) const USE: &str = "on-this-pc.use";
 
 static HTTP: LazyLock<Http> = LazyLock::new(Http::new);
@@ -219,25 +218,21 @@ fn on_use(installed: bool, why: Option<&Unfit>) -> Result<Offer, String> {
     })
 }
 
-/// R30: whether a Download and use waits for the file.
-pub(crate) fn use_waits(data: &Path) -> bool {
-    data.join(USE).exists()
-}
-
-/// R30: any choice of an engine ends a Download and use that waits; one already gone is no failure.
-pub(crate) fn forget_use(data: &Path) -> io::Result<()> {
-    match fs::remove_file(data.join(USE)) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
+/// R30: a Download and use left as `on-this-pc.use` becomes `summaryUsePending`, then the file goes, as far as Windows
+/// lets it; at launch, before the download starts.
+pub(crate) fn adopt_use_mark<H: Host>(host: &H) {
+    let mark = host.notes_state().data_dir.root().join(USE);
+    if mark.exists() && crate::summary::wait_to_use(host, crate::summary::choices()) == Ok(true) {
+        let _ = fs::remove_file(&mark);
     }
 }
 
 /// R30: whether the engine on this PC writes the next note saved ready once its file is in place: it is the engine, or
 /// none is and the one default or a Download and use waits for the file.
-pub(crate) fn writes_next(settings: &Settings, data: &Path) -> bool {
+pub(crate) fn writes_next(settings: &Settings) -> bool {
     match settings.summary_engine.as_deref() {
         Some(id) => id == crate::summary::on_this_pc_id(),
-        None => settings.summary_default_pending || use_waits(data),
+        None => settings.summary_default_pending || settings.summary_use_pending,
     }
 }
 
@@ -488,7 +483,7 @@ pub fn summary_local(app: AppHandle) -> LocalView {
     let phase = DRIVER.lock().unwrap().phase.clone();
     let mut shown = view(installed, removed(&data), setup_done, &phase, why, total());
     let settings = app.notes_state().settings.lock().unwrap().clone();
-    let coming = writes_next(&settings, &data) || use_waits(&data);
+    let coming = writes_next(&settings) || settings.summary_use_pending;
     shown.offer = offer(installed, unfit, coming);
     shown
 }
@@ -498,6 +493,8 @@ pub fn summary_local(app: AppHandle) -> LocalView {
 #[tauri::command(async)]
 pub fn summary_local_remove(app: AppHandle) -> Result<(), String> {
     let data = data(&app).ok_or_else(|| s::error_unexpected("no notes"))?;
+    // A Download and use waiting for the file waits no more.
+    crate::summary::forget_use(&app)?;
     let removed = remove_now(&data);
     emit(&app);
     removed.map_err(|e| s::error_unexpected(&e.to_string()))
@@ -510,8 +507,6 @@ fn remove_now(data: &Path) -> io::Result<()> {
     let running = {
         let mut driver = DRIVER.lock().unwrap();
         fs::write(data.join(REMOVED), b"")?;
-        // A Download and use waiting for the file waits no more.
-        forget_use(data)?;
         STOP.store(true, Ordering::SeqCst);
         driver.phase = Phase::Idle;
         driver.thread.take()
@@ -745,12 +740,10 @@ pub(crate) mod tests {
         let set_dir = data.join("models").join(set());
         fs::create_dir_all(&set_dir).unwrap();
         fs::write(set_dir.join("part.bin"), b"x").unwrap();
-        fs::write(data.join(USE), b"").unwrap();
         STOP.store(false, Ordering::SeqCst);
         remove_now(&data).unwrap();
         assert!(STOP.load(Ordering::SeqCst), "the download was told to stop");
         assert!(data.join(REMOVED).exists(), "the removal is remembered");
-        assert!(!use_waits(&data), "a Download and use waits no more");
         assert!(!set_dir.exists(), "the file and its part are gone");
         assert_eq!(
             begin(false, removed(&data), false, false, false, || Some(false)),
@@ -857,28 +850,20 @@ pub(crate) mod tests {
     // spec: summary R30
     #[test]
     fn on_this_pc_writes_next_when_chosen_or_when_none_is_and_a_default_or_a_use_waits() {
-        let data = std::env::temp_dir().join(format!("delia-use-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&data);
-        fs::create_dir_all(&data).unwrap();
         let mut settings = delia_store::settings::Settings::default();
-        assert!(!writes_next(&settings, &data), "no engine, nothing pending");
+        assert!(!writes_next(&settings), "no engine, nothing pending");
         settings.summary_default_pending = true;
-        assert!(writes_next(&settings, &data), "the one default");
+        assert!(writes_next(&settings), "the one default");
         settings.summary_default_pending = false;
-        fs::write(data.join(USE), b"").unwrap();
-        assert!(use_waits(&data));
-        assert!(writes_next(&settings, &data), "a Download and use");
+        settings.summary_use_pending = true;
+        assert!(writes_next(&settings), "a Download and use");
         settings.summary_engine = Some("anthropic".into());
         assert!(
-            !writes_next(&settings, &data),
+            !writes_next(&settings),
             "another engine writes until the file is in place"
         );
         settings.summary_engine = Some(crate::summary::on_this_pc_id().into());
-        assert!(writes_next(&settings, &data));
-        forget_use(&data).unwrap();
-        assert!(!use_waits(&data));
-        forget_use(&data).unwrap();
-        let _ = fs::remove_dir_all(&data);
+        assert!(writes_next(&settings));
     }
 
     // spec: summary R30

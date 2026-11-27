@@ -150,9 +150,13 @@ pub(crate) fn release<H: Host>(host: &H) {
     }
 }
 
-/// R30: the user chose another engine: the notes held for the engine on this PC get nothing.
+/// R30: the user chose another engine: the notes held for the engine on this PC get nothing, those released for it and
+/// still waiting for their run included, so choosing it again does not bring them back.
 pub(crate) fn drop_held() {
     HELD.lock().unwrap().clear();
+    let mut queue = QUEUE.lock().unwrap();
+    let released = std::mem::take(&mut queue.here);
+    queue.waiting.retain(|id| !released.contains(id));
 }
 
 /// R30: whether a note saved ready now waits for the file of the engine on this PC: it is not in place, and that engine
@@ -163,7 +167,7 @@ fn waits_for_file<H: Host>(host: &H) -> bool {
     }
     let state = host.notes_state();
     let settings = state.settings.lock().unwrap().clone();
-    crate::local_download::writes_next(&settings, state.data_dir.root())
+    crate::local_download::writes_next(&settings)
         && summary::engine(&settings, summary::on_this_pc_id())
             .is_ok_and(|here| writes(&settings, &here))
 }
@@ -1606,6 +1610,32 @@ mod tests {
         assert_eq!(crate::summary_run::failure(&ids[0]), None);
         assert_eq!(paused(), None);
         assert_eq!(saved(&host, &ids[0]), None);
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R30
+    #[test]
+    fn notes_released_during_a_recording_get_nothing_after_a_switch_away_and_back() {
+        let _one = crate::local_engine::tests::one();
+        let (host, ids, root) = app(
+            "released-switched",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        host.notes_state().settings.lock().unwrap().summary_engine = Some("delia".into());
+        host.set_local_file(false);
+        ready(&host, &ids[0]);
+        host.set_local_file(true);
+        host.set_recording(true);
+        release(&host);
+        assert_eq!(waiting(), [ids[0].clone()]);
+        // Another engine, then On this PC again, while the recording runs: the released note is gone.
+        crate::summary::choose_engine(&host, Some("anthropic".into())).unwrap();
+        crate::summary::choose_engine(&host, Some("delia".into())).unwrap();
+        assert_eq!(waiting(), Vec::<String>::new());
+        assert!(super::QUEUE.lock().unwrap().here.is_empty());
+        *super::QUEUE.lock().unwrap() = Queue::default();
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }

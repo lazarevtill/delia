@@ -56,12 +56,19 @@
   // The plan follows the question as typed; only the latest read shows.
   const readPlan = latestRead(() => invoke<AskPlan>("ask_plan", { question, only }));
 
+  // The engine and On this PC's download: only the latest read is applied, so an older one that answers late never
+  // puts back a download that ended.
+  const readEngine = latestRead(() =>
+    Promise.all([invoke<EnginesView>("summary_engines"), invoke<LocalView>("summary_local").catch(() => null)]),
+  );
+
   async function refresh() {
     try {
-      const [engines, download] = await Promise.all([
-        invoke<EnginesView>("summary_engines"),
-        invoke<LocalView>("summary_local").catch(() => null),
-      ]);
+      const got = await readEngine();
+      if (got === null) {
+        return;
+      }
+      const [engines, download] = got;
       const engine = engines.engines.find((e) => e.id === engines.chosen);
       host = hostOf(engine?.endpoint ?? null);
       local = download;
