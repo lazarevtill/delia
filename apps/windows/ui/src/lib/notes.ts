@@ -93,8 +93,8 @@ function dayLabel(day: Date, now: Date, lang: string): string {
  * Note R7, R21: the list's notes under day headers, in the list's order: a header starts wherever a note's day is not
  * the day of the note before it, so a day can head two groups and no note ever moves. A note's day is the one its
  * local start names, never moved by a time zone, and today is `now`'s day on the computer's clock. A start not of
- * R21's form heads its notes as it is. Each group's key is its day, counted when the day comes again, so a note added
- * to a day keeps the group it joins.
+ * R21's form heads its notes as it is. Each group's key is its day and how many times the day has come, as JSON, so a
+ * note added to a day keeps the group it joins and no start, however written, takes another group's key.
  */
 export function byDay<T extends { startLocal: string }>(
   notes: readonly T[],
@@ -115,7 +115,7 @@ export function byDay<T extends { startLocal: string }>(
     seen.set(day, times);
     const midnight = start && new Date(Date.UTC(start.year, start.at.getUTCMonth(), start.at.getUTCDate()));
     const label = midnight === null ? note.startLocal : dayLabel(midnight, now, lang);
-    groups.push({ day, key: times === 1 ? day : `${day} ${times}`, label, notes: [note] });
+    groups.push({ day, key: JSON.stringify([day, times]), label, notes: [note] });
   }
   return groups.map(({ key, label, notes }) => ({ key, label, notes }));
 }

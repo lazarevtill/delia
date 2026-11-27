@@ -393,13 +393,16 @@ test("the list's notes go under day headers in the list's order: Today, Yesterda
   // A group's key is its day, so a note added to it keeps the group, and a day that comes again is counted.
   assert.deepEqual(
     byDay([at("a", "2025-11-04 10:00"), at("b", "2025-11-05 09:00"), at("c", "2025-11-04 09:00")], now, "en").map((d) => d.key),
-    ["2025-11-04", "2025-11-05", "2025-11-04 2"],
+    ['["2025-11-04",1]', '["2025-11-05",1]', '["2025-11-04",2]'],
   );
   assert.deepEqual(
     byDay([at("x", "2025-11-04"), at("y", "2025-11-04 10:00")], now, "en").map((d) => d.key),
-    ["?2025-11-04", "2025-11-04"],
+    ['["?2025-11-04",1]', '["2025-11-04",1]'],
     "a start not of R21's form never shares a day's key",
   );
+  // No start, however written, takes the key of another day counted again: the list's keys stay unique.
+  const keys = byDay([at("p", "soon"), at("q", "soon 2"), at("r", "soon")], now, "en").map((d) => d.key);
+  assert.equal(new Set(keys).size, 3, keys.join(" | "));
 });
 
 // spec: note R7 R21
