@@ -65,6 +65,10 @@ pub struct Settings {
     /// defaults after a rejected file and in a file from before it, and saved false once used or once the user
     /// chooses an engine, so it never replaces a choice.
     pub summary_default_pending: bool,
+    /// Summary R30: a Download and use waits for the file of the engine on this PC, which then becomes the engine: saved
+    /// true by it, and false in the same save as any choice of an engine and by Remove, so a later choice always wins
+    /// and a save that fails leaves both as they were; false in a file without it.
+    pub summary_use_pending: bool,
     /// R28: `settings.json` was there but still held by another program at launch, so these are the defaults, and
     /// this launch saves nothing that would replace what the file holds.
     pub unreadable: bool,
@@ -91,6 +95,7 @@ impl Default for Settings {
             theme: None,
             language: None,
             summary_default_pending: false,
+            summary_use_pending: false,
             unreadable: false,
         }
     }
@@ -215,6 +220,9 @@ struct File {
     /// Missing in a file written before the field: false, as that file may hold a choice of no engine.
     #[serde(default)]
     summary_default_pending: bool,
+    /// Missing in a file written before the field: no Download and use waits.
+    #[serde(default)]
+    summary_use_pending: bool,
 }
 
 fn shown() -> bool {
@@ -303,6 +311,7 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             theme: file.theme.and_then(|v| v.as_str().map(str::to_string)),
             language: file.language.and_then(|v| v.as_str().map(str::to_string)),
             summary_default_pending: file.summary_default_pending,
+            summary_use_pending: file.summary_use_pending,
             unreadable: false,
         };
         Some((settings, before_switch))
@@ -379,6 +388,7 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         theme: settings.theme.clone().map(Into::into),
         language: settings.language.clone().map(Into::into),
         summary_default_pending: settings.summary_default_pending,
+        summary_use_pending: settings.summary_use_pending,
     };
     write_json(&dir.root().join(FILE), &file)
 }
@@ -448,7 +458,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"summaryAuto\": {},\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true,\n  \"theme\": null,\n  \"language\": null,\n  \"summaryDefaultPending\": false\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"summaryAuto\": {},\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true,\n  \"theme\": null,\n  \"language\": null,\n  \"summaryDefaultPending\": false,\n  \"summaryUsePending\": false\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
@@ -686,6 +696,7 @@ mod tests {
                 theme: None,
                 language: None,
                 summary_default_pending: false,
+                summary_use_pending: false,
                 unreadable: false,
             }
         );
@@ -803,6 +814,7 @@ mod tests {
                     theme: None,
                     language: None,
                     summary_default_pending: false,
+                    summary_use_pending: false,
                     unreadable: false,
                 },
                 "{value}"
@@ -898,6 +910,7 @@ mod tests {
             "only the set-aside file"
         );
         assert!(!Settings::default().summary_default_pending);
+        assert!(!Settings::default().summary_use_pending);
         let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
     }
 
@@ -1178,6 +1191,24 @@ mod tests {
             assert!(!loaded.show_pill, "{value}");
             assert!(!dir.root().join("settings.json.bad").exists(), "{value}");
         }
+        let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+    }
+
+    // spec: summary R30
+    #[test]
+    fn a_download_and_use_is_saved_with_the_settings_and_a_file_without_it_has_none() {
+        let dir = dir("use-pending");
+        std::fs::write(dir.root().join("settings.json"), "{\"version\": 1}").unwrap();
+        let older = load_settings(&dir);
+        assert!(!older.summary_use_pending, "a file from before it");
+        let waiting = Settings {
+            summary_use_pending: true,
+            ..older
+        };
+        save_settings(&dir, &waiting).unwrap();
+        let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
+        assert!(text.contains("\"summaryUsePending\": true"), "{text}");
+        assert_eq!(load_settings(&dir), waiting);
         let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
     }
 }

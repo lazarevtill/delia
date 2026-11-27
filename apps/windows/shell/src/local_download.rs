@@ -1,13 +1,16 @@
 // Spec: docs/specs/summary.md
 //! R30: the file the program on this PC writes with, downloaded by itself once setup is complete, with no decision
-//! asked: through the model download path (models R1 to R6), only while the connection is not metered, and not on a PC
-//! that cannot run it. When it is in place and no engine was ever chosen, the engine on this PC becomes the engine,
-//! once. Remove ends the program, deletes the file and its `.part`, and is remembered until Download.
+//! asked: through the model download path (models R1 to R6), only while the connection is not metered unless the user
+//! clicks Download anyway, and not on a PC that cannot run it. When it is in place and no engine was ever chosen, or a
+//! Download and use waits for it, the engine on this PC becomes the engine, once, and the notes saved ready meanwhile
+//! for it run. Remove ends the program, deletes the file and its `.part`, and is remembered until Download.
 
 use crate::notes::NotesState;
 use crate::setup::Setup;
 use crate::strings::s;
+use crate::summary_run::Host;
 use delia_net::{Http, NetError, install_set_until, set_files, set_installed};
+use delia_store::settings::Settings;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -87,8 +90,32 @@ fn unfit(arm: bool, memory: u64, free: u64, missing: u64) -> Option<Unfit> {
     }
 }
 
-/// What Settings › Summaries and the note's summary area show: one sentence, the share downloaded while it runs, and
-/// whether Remove and Download are offered.
+/// Why this PC cannot run it, in one sentence.
+fn unfit_words(why: &Unfit) -> String {
+    let gb = crate::setup::gb;
+    match why {
+        Unfit::Arm => s::summary_local_arm(),
+        Unfit::Memory { has } => s::summary_local_memory(&gb(CONFIG.min_memory_bytes), &gb(*has)),
+        Unfit::Space { needs, has } => s::summary_local_space(&gb(*needs), &gb(*has)),
+    }
+}
+
+/// The download's size, rounded up to a tenth, so what a metered connection pays never reads as less than it is.
+fn size(bytes: u64) -> String {
+    crate::setup::gb(bytes.div_ceil(100_000_000) * 100_000_000)
+}
+
+/// What the card offers while another engine or none writes: Use On this PC, or Download and use it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Offer {
+    Use,
+    DownloadAndUse,
+}
+
+/// What Settings › Summaries and the note's summary area show: one sentence, the share downloaded while it runs,
+/// whether Remove and Download are offered, Download anyway with the download's size while the connection's cost holds
+/// it back, the offer to use it, whether the sentence is why this PC cannot run it, and whether the file is in place.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalView {
@@ -96,6 +123,10 @@ pub struct LocalView {
     percent: Option<u8>,
     remove: bool,
     download: bool,
+    anyway: Option<String>,
+    offer: Option<Offer>,
+    unfit: bool,
+    ready: bool,
 }
 
 fn view(
@@ -106,46 +137,102 @@ fn view(
     why: Option<Unfit>,
     total: u64,
 ) -> LocalView {
-    let gb = crate::setup::gb;
     let shown = |sentence: String, remove: bool, download: bool| LocalView {
         sentence,
         percent: None,
         remove,
         download,
+        anyway: None,
+        offer: None,
+        unfit: false,
+        ready: false,
     };
     if installed {
-        return shown(s::summary_local_ready(&gb(total)), true, false);
+        return LocalView {
+            ready: true,
+            ..shown(s::summary_local_ready(&size(total)), true, false)
+        };
     }
     if removed {
-        return shown(s::summary_local_removed(&gb(total)), false, true);
+        return shown(s::summary_local_removed(&size(total)), false, true);
     }
     match (phase, why) {
         (Phase::Running { done, total }, _) => LocalView {
-            sentence: s::summary_local_downloading(&gb(*done), &gb(*total)),
             percent: Some(u8::try_from(done.saturating_mul(100) / (*total).max(1)).unwrap_or(100)),
-            remove: true,
-            download: false,
+            ..shown(
+                s::summary_local_downloading(&crate::setup::gb(*done), &size(*total)),
+                true,
+                false,
+            )
         },
-        (Phase::Metered, _) => shown(s::summary_local_metered(&gb(total)), true, false),
-        (_, Some(Unfit::Arm)) => shown(s::summary_local_arm(), false, false),
-        (_, Some(Unfit::Memory { has })) => shown(
-            s::summary_local_memory(&gb(CONFIG.min_memory_bytes), &gb(has)),
-            false,
-            false,
-        ),
-        (_, Some(Unfit::Space { needs, has })) => {
-            shown(s::summary_local_space(&gb(needs), &gb(has)), true, true)
+        (Phase::Metered, _) => LocalView {
+            anyway: Some(size(total)),
+            ..shown(s::summary_local_metered(&size(total)), true, false)
+        },
+        (_, Some(why)) => {
+            let space = matches!(why, Unfit::Space { .. });
+            LocalView {
+                unfit: true,
+                ..shown(unfit_words(&why), space, space)
+            }
         }
         (Phase::Failed(words), None) => shown(words.clone(), true, true),
         (Phase::Idle, None) if !setup_done => {
-            shown(s::summary_local_waiting(&gb(total)), false, false)
+            shown(s::summary_local_waiting(&size(total)), false, false)
         }
-        (Phase::Idle, None) => shown(s::summary_local_idle(&gb(total)), false, true),
+        (Phase::Idle, None) => shown(s::summary_local_idle(&size(total)), false, true),
     }
 }
 
+/// R30: the card's offer: none while the engine on this PC is the engine or about to be (`coming`), Use On this PC
+/// once its file is in place, else Download and use it, unless this PC cannot run it.
+fn offer(installed: bool, unfit: bool, coming: bool) -> Option<Offer> {
+    if coming || (!installed && unfit) {
+        None
+    } else if installed {
+        Some(Offer::Use)
+    } else {
+        Some(Offer::DownloadAndUse)
+    }
+}
+
+/// R30: a choice of On this PC, or Use On this PC, is refused with the reason while this PC cannot run it (`why`) and
+/// its file is not in place.
+fn refusal(installed: bool, why: Option<&Unfit>) -> Result<(), String> {
+    match why {
+        Some(why) if !installed => Err(unfit_words(why)),
+        _ => Ok(()),
+    }
+}
+
+/// R30: what Use On this PC does: with its file in place it is chosen at once, else Download and use it, refused as
+/// the choice is.
+fn on_use(installed: bool, why: Option<&Unfit>) -> Result<Offer, String> {
+    refusal(installed, why)?;
+    Ok(if installed {
+        Offer::Use
+    } else {
+        Offer::DownloadAndUse
+    })
+}
+
+/// R30: whether the engine on this PC writes the next note saved ready once its file is in place: it is the engine, or
+/// none is and the one default or a Download and use waits for the file.
+pub(crate) fn writes_next(settings: &Settings) -> bool {
+    match settings.summary_engine.as_deref() {
+        Some(id) => id == crate::summary::on_this_pc_id(),
+        None => settings.summary_default_pending || settings.summary_use_pending,
+    }
+}
+
+/// R28: whether the download runs now, so a request that finds no file says it writes once it ends.
+pub(crate) fn downloading() -> bool {
+    matches!(DRIVER.lock().unwrap().phase, Phase::Running { .. })
+}
+
 /// What a start does: the file is in place, so the default (R30); nothing, as it was removed, this PC cannot run it or
-/// a download runs; wait for a connection that is not metered, also when Windows does not say; or download.
+/// a download runs; wait for a connection that is not metered, also when Windows does not say, unless the user clicked
+/// Download anyway (`anyway`); or download.
 #[derive(Debug, PartialEq, Eq)]
 enum Begin {
     Default,
@@ -159,17 +246,24 @@ fn begin(
     removed: bool,
     unfit: bool,
     running: bool,
+    anyway: bool,
     metered: impl FnOnce() -> Option<bool>,
 ) -> Begin {
     if installed {
         Begin::Default
     } else if removed || unfit || running {
         Begin::Nothing
-    } else if metered().unwrap_or(true) {
+    } else if stops_for_cost(anyway, metered) {
         Begin::Metered
     } else {
         Begin::Download
     }
+}
+
+/// R30: whether the connection's cost holds the download back: metered, or not told, unless the user clicked Download
+/// anyway, whose download no cost stops.
+fn stops_for_cost(anyway: bool, metered: impl FnOnce() -> Option<bool>) -> bool {
+    !anyway && metered().unwrap_or(true)
 }
 
 /// Whether the user removed the file, until Download.
@@ -272,13 +366,19 @@ fn data(app: &AppHandle) -> Option<PathBuf> {
         .map(|notes| notes.data_dir.root().to_path_buf())
 }
 
-fn emit(app: &AppHandle) {
+/// The window hears that what the card shows changed: the download, or the engine its offer follows.
+pub(crate) fn emit(app: &AppHandle) {
     let _ = app.emit("summary-local-changed", ());
 }
 
 /// At launch once the notes are open, and when setup completes: the download starts unless the file is in place,
 /// the user removed it, this PC cannot run it, the connection is metered, or it runs already.
 pub(crate) fn start(app: &AppHandle) {
+    begin_download(app, false);
+}
+
+/// `start`, also on a metered or unknown-cost connection when `anyway`, the user's click.
+fn begin_download(app: &AppHandle, anyway: bool) {
     let (Some(data), Some(setup)) = (data(app), app.try_state::<Setup>()) else {
         return;
     };
@@ -292,10 +392,10 @@ pub(crate) fn start(app: &AppHandle) {
         // Under the driver's lock, which Remove takes to leave its mark: a start never begins after it.
         let mut driver = DRIVER.lock().unwrap();
         let running = driver.thread.as_ref().is_some_and(|t| !t.is_finished());
-        match begin(installed, removed(&data), unfit, running, metered) {
+        match begin(installed, removed(&data), unfit, running, anyway, metered) {
             Begin::Default => {
                 drop(driver);
-                crate::summary::choose_by_default(app);
+                arrived(app);
             }
             Begin::Nothing => {}
             Begin::Metered => driver.phase = Phase::Metered,
@@ -309,7 +409,7 @@ pub(crate) fn start(app: &AppHandle) {
                 let worker = app.clone();
                 driver.thread = std::thread::Builder::new()
                     .name("delia-on-this-pc".into())
-                    .spawn(move || run(&worker, &models))
+                    .spawn(move || run(&worker, &models, anyway))
                     .ok();
                 if driver.thread.is_none() {
                     driver.phase = Phase::Idle;
@@ -318,6 +418,13 @@ pub(crate) fn start(app: &AppHandle) {
         }
     }
     emit(app);
+}
+
+/// R30: the file is in place: a Download and use waiting for it, else the one default, makes the engine on this PC
+/// the engine, and the notes saved ready meanwhile for it run.
+fn arrived(app: &AppHandle) {
+    crate::summary::choose_by_default(app);
+    crate::summary_auto::release(app);
 }
 
 /// A look at the connection's cost every `costCheckSeconds` of a download, as its progress comes in: here and for the
@@ -340,12 +447,12 @@ impl CostWatch {
 }
 
 /// The download, its progress at most every `progressIntervalMs`, and a look at the connection's cost every
-/// `costCheckSeconds`, which stops it when it turned metered.
-fn run(app: &AppHandle, models: &Path) {
+/// `costCheckSeconds`, which stops it when it turned metered, unless it is a Download anyway (`anyway`).
+fn run(app: &AppHandle, models: &Path, anyway: bool) {
     let every = crate::setup::progress_interval();
     let (mut shown, mut watch) = (Instant::now(), CostWatch::new());
     let mut report = |done: u64, total: u64| {
-        if watch.turned_metered() {
+        if !anyway && watch.turned_metered() {
             METERED.store(true, Ordering::SeqCst);
             STOP.store(true, Ordering::SeqCst);
         }
@@ -363,7 +470,7 @@ fn run(app: &AppHandle, models: &Path) {
         Err(e) => Phase::Failed(crate::setup::download_failed(e)),
     };
     if result.is_ok() {
-        crate::summary::choose_by_default(app);
+        arrived(app);
     }
     emit(app);
 }
@@ -375,16 +482,15 @@ pub fn summary_local(app: AppHandle) -> LocalView {
         return view(false, false, false, &Phase::Idle, None, total());
     };
     let setup_done = app.try_state::<Setup>().is_some_and(|s| s.is_complete());
-    let models = data.join("models");
+    let installed = set_installed(&data.join("models"), set());
+    let why = unfit_now(&data);
+    let unfit = why.is_some();
     let phase = DRIVER.lock().unwrap().phase.clone();
-    view(
-        set_installed(&models, set()),
-        removed(&data),
-        setup_done,
-        &phase,
-        unfit_now(&data),
-        total(),
-    )
+    let mut shown = view(installed, removed(&data), setup_done, &phase, why, total());
+    let settings = app.notes_state().settings.lock().unwrap().clone();
+    let coming = writes_next(&settings) || settings.summary_use_pending;
+    shown.offer = offer(installed, unfit, coming);
+    shown
 }
 
 /// R30: Remove: the download stops, the program ends, the file and its `.part` are deleted, and the removal is kept,
@@ -392,6 +498,8 @@ pub fn summary_local(app: AppHandle) -> LocalView {
 #[tauri::command(async)]
 pub fn summary_local_remove(app: AppHandle) -> Result<(), String> {
     let data = data(&app).ok_or_else(|| s::error_unexpected("no notes"))?;
+    // A Download and use waiting for the file waits no more.
+    crate::summary::forget_use(&app)?;
     let removed = remove_now(&data);
     emit(&app);
     removed.map_err(|e| s::error_unexpected(&e.to_string()))
@@ -431,21 +539,78 @@ fn remove_files(models: &Path) -> io::Result<()> {
     }
 }
 
-/// R30: Download: the removal is forgotten and the download starts as at launch.
+/// R30: Download, or Download anyway (`anyway`) on a metered or unknown-cost connection: the removal is forgotten and
+/// the download starts as at launch; Download anyway's whatever the connection costs.
 #[tauri::command(async)]
-pub fn summary_local_download(app: AppHandle) -> Result<(), String> {
+pub fn summary_local_download(app: AppHandle, anyway: bool) -> Result<(), String> {
     let data = data(&app).ok_or_else(|| s::error_unexpected("no notes"))?;
     forget_removal(&data).map_err(|e| s::error_unexpected(&e.to_string()))?;
     DRIVER.lock().unwrap().phase = Phase::Idle;
-    start(&app);
+    begin_download(&app, anyway);
+    Ok(())
+}
+
+/// R30: On this PC chosen in the list, or Download and use: refused with the reason on a PC that cannot run it while its
+/// file is not in place; else the removal is forgotten and a start goes as Download's does, which, once the file is in
+/// place, also when it landed just now, applies a Download and use waiting for it.
+pub(crate) fn fetch(app: &AppHandle) -> Result<(), String> {
+    fit(app)?;
+    let data = data(app).ok_or_else(|| s::error_unexpected("no notes"))?;
+    forget_removal(&data).map_err(|e| s::error_unexpected(&e.to_string()))?;
+    start(app);
+    Ok(())
+}
+
+/// R30: refused with the reason on a PC that cannot run it, while the file is not in place.
+pub(crate) fn fit(app: &AppHandle) -> Result<(), String> {
+    let data = data(app).ok_or_else(|| s::error_unexpected("no notes"))?;
+    let installed = set_installed(&data.join("models"), set());
+    refusal(installed, unfit_unless(installed, &data).as_ref())
+}
+
+/// Why this PC cannot run it, looked at only while the file is not in place.
+fn unfit_unless(installed: bool, data: &Path) -> Option<Unfit> {
+    if installed { None } else { unfit_now(data) }
+}
+
+/// R30: Use On this PC: with its file in place, it becomes the engine as choosing it in the list does; without, Download
+/// and use it: the download starts, and it becomes the engine once the file is in place, unless the user chooses an
+/// engine first. Refused with the reason on a PC that cannot run it.
+#[tauri::command(async)]
+pub fn summary_local_use(app: AppHandle) -> Result<(), String> {
+    // The choices so far as the click comes: one saved after it wins over its Download and use.
+    let since = crate::summary::choices();
+    let data = data(&app).ok_or_else(|| s::error_unexpected("no notes"))?;
+    let installed = set_installed(&data.join("models"), set());
+    match on_use(installed, unfit_unless(installed, &data).as_ref())? {
+        Offer::Use => {
+            crate::summary::choose_engine(&app, Some(crate::summary::on_this_pc_id().into()))?;
+            // No list made this choice: an open Settings hears it to show the engine.
+            app.auto_changed();
+        }
+        Offer::DownloadAndUse => {
+            crate::summary::wait_to_use(&app, since)?;
+            fetch(&app)?;
+        }
+    }
+    emit(&app);
     Ok(())
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     const GB: u64 = 1_000_000_000;
+
+    /// The download runs, or not, as far as a request to the program on this PC can tell.
+    pub(crate) fn set_downloading(running: bool) {
+        DRIVER.lock().unwrap().phase = if running {
+            Phase::Running { done: 1, total: 2 }
+        } else {
+            Phase::Idle
+        };
+    }
 
     // spec: summary R30, speech R12: the speech set's own download does not hold this one back.
     #[test]
@@ -563,7 +728,7 @@ mod tests {
     #[test]
     fn a_start_downloads_only_when_nothing_holds_it_back() {
         let go = |installed, removed, unfit, running, metered| {
-            begin(installed, removed, unfit, running, || metered)
+            begin(installed, removed, unfit, running, false, || metered)
         };
         assert_eq!(go(false, false, false, false, Some(false)), Begin::Download);
         assert_eq!(go(true, false, false, false, Some(false)), Begin::Default);
@@ -606,7 +771,7 @@ mod tests {
         assert!(data.join(REMOVED).exists(), "the removal is remembered");
         assert!(!set_dir.exists(), "the file and its part are gone");
         assert_eq!(
-            begin(false, removed(&data), false, false, || Some(false)),
+            begin(false, removed(&data), false, false, false, || Some(false)),
             Begin::Nothing
         );
         forget_removal(&data).unwrap();
@@ -632,5 +797,201 @@ mod tests {
         assert!(!models.join(set()).exists());
         remove_files(&models).unwrap();
         let _ = fs::remove_dir_all(&models);
+    }
+
+    // spec: summary R30
+    #[test]
+    fn download_anyway_starts_on_a_metered_or_unknown_cost_connection_and_no_cost_stops_it() {
+        let anyway = |metered| begin(false, false, false, false, true, || metered);
+        assert_eq!(anyway(Some(true)), Begin::Download);
+        assert_eq!(anyway(None), Begin::Download, "an unknown cost, or offline");
+        // Never past the file in place, a removal, a PC that cannot run it or a download that runs.
+        assert_eq!(
+            begin(true, false, false, false, true, || Some(true)),
+            Begin::Default
+        );
+        assert_eq!(
+            begin(false, true, false, false, true, || Some(true)),
+            Begin::Nothing
+        );
+        assert_eq!(
+            begin(false, false, true, false, true, || Some(true)),
+            Begin::Nothing
+        );
+        assert_eq!(
+            begin(false, false, false, true, true, || Some(true)),
+            Begin::Nothing
+        );
+        // The look at the cost while it runs: the automatic one stops on a metered or unknown cost, Download anyway never.
+        assert!(stops_for_cost(false, || Some(true)));
+        assert!(stops_for_cost(false, || None));
+        assert!(!stops_for_cost(false, || Some(false)));
+        assert!(!stops_for_cost(true, || Some(true)));
+        assert!(!stops_for_cost(true, || None));
+        // Settings offers it, with the download's size rounded up, only while the cost holds the download back.
+        let total = 5_154_941_280;
+        let metered = view(false, false, true, &Phase::Metered, None, total);
+        assert_eq!(metered.anyway, Some(s::unit_gigabytes("5", "2")));
+        assert_eq!(
+            metered.sentence,
+            s::summary_local_metered(&s::unit_gigabytes("5", "2"))
+        );
+        for other in [
+            view(false, false, true, &Phase::Idle, None, total),
+            view(false, true, true, &Phase::Idle, None, total),
+            view(true, false, true, &Phase::Idle, None, total),
+            view(false, false, true, &Phase::Failed("no".into()), None, total),
+        ] {
+            assert_eq!(other.anyway, None, "{}", other.sentence);
+        }
+    }
+
+    // spec: summary R30
+    #[test]
+    fn the_card_offers_use_on_this_pc_or_download_and_use_while_another_engine_or_none_writes() {
+        assert_eq!(offer(true, false, false), Some(Offer::Use));
+        assert_eq!(offer(false, false, false), Some(Offer::DownloadAndUse));
+        assert_eq!(offer(false, true, false), None, "this PC cannot run it");
+        assert_eq!(
+            offer(true, true, false),
+            Some(Offer::Use),
+            "in place all the same"
+        );
+        assert_eq!(offer(true, false, true), None, "chosen, or about to be");
+        assert_eq!(offer(false, false, true), None);
+        let words = [
+            s::summary_local_use(),
+            s::summary_local_download_and_use(),
+            s::summary_local_anyway("5.2"),
+            s::summary_error_local_downloading(),
+        ];
+        for words in words {
+            for plain in ["model", "disk", "device"] {
+                assert!(!words.to_lowercase().contains(plain), "{words}");
+            }
+        }
+    }
+
+    // spec: summary R30
+    #[test]
+    fn on_this_pc_writes_next_when_chosen_or_when_none_is_and_a_default_or_a_use_waits() {
+        let mut settings = delia_store::settings::Settings::default();
+        assert!(!writes_next(&settings), "no engine, nothing pending");
+        settings.summary_default_pending = true;
+        assert!(writes_next(&settings), "the one default");
+        settings.summary_default_pending = false;
+        settings.summary_use_pending = true;
+        assert!(writes_next(&settings), "a Download and use");
+        settings.summary_engine = Some("anthropic".into());
+        assert!(
+            !writes_next(&settings),
+            "another engine writes until the file is in place"
+        );
+        settings.summary_engine = Some(crate::summary::on_this_pc_id().into());
+        assert!(writes_next(&settings));
+    }
+
+    // spec: summary R30
+    #[test]
+    fn a_pc_that_cannot_run_it_says_why_in_the_card_and_the_note_and_offers_no_download_and_use() {
+        let total = 5 * GB;
+        let has = CONFIG.min_memory_bytes - 1;
+        for why in [
+            Unfit::Arm,
+            Unfit::Memory { has },
+            Unfit::Space {
+                needs: 6 * GB,
+                has: GB,
+            },
+        ] {
+            let words = unfit_words(&why);
+            let shown = view(false, false, true, &Phase::Idle, Some(why), total);
+            assert!(shown.unfit);
+            assert_eq!(shown.sentence, words);
+        }
+        for shown in [
+            view(false, false, true, &Phase::Idle, None, total),
+            view(true, false, true, &Phase::Idle, Some(Unfit::Arm), total),
+            view(false, true, true, &Phase::Idle, Some(Unfit::Arm), total),
+            view(
+                false,
+                false,
+                true,
+                &Phase::Running { done: GB, total },
+                Some(Unfit::Arm),
+                total,
+            ),
+        ] {
+            assert!(!shown.unfit, "{}", shown.sentence);
+        }
+    }
+
+    // spec: summary R28 R30
+    #[test]
+    fn a_click_while_the_file_downloads_says_it_writes_once_the_download_ends_and_pauses_nothing() {
+        assert_eq!(
+            crate::local_engine::Failure::Downloading.words(),
+            s::summary_error_local_downloading()
+        );
+        assert_eq!(
+            crate::local_engine::Failure::Downloading.code(),
+            "localDownloading"
+        );
+        let _one = crate::local_engine::tests::one();
+        DRIVER.lock().unwrap().phase = Phase::Running { done: 1, total: 2 };
+        assert!(downloading());
+        DRIVER.lock().unwrap().phase = Phase::Metered;
+        assert!(!downloading());
+        DRIVER.lock().unwrap().phase = Phase::Idle;
+    }
+
+    // spec: summary R30
+    #[test]
+    fn choosing_or_using_on_this_pc_is_refused_with_why_while_it_cannot_run_and_has_no_file() {
+        let space = Unfit::Space {
+            needs: 6 * GB,
+            has: GB,
+        };
+        // The engine list's choice.
+        assert_eq!(
+            refusal(false, Some(&Unfit::Arm)),
+            Err(unfit_words(&Unfit::Arm))
+        );
+        assert_eq!(refusal(false, Some(&space)), Err(unfit_words(&space)));
+        assert_eq!(refusal(false, None), Ok(()));
+        assert_eq!(
+            refusal(true, Some(&Unfit::Arm)),
+            Ok(()),
+            "in place all the same"
+        );
+        // Use On this PC: chosen at once with its file in place, else Download and use it, refused as the choice is.
+        assert_eq!(on_use(true, Some(&Unfit::Arm)), Ok(Offer::Use));
+        assert_eq!(on_use(true, None), Ok(Offer::Use));
+        assert_eq!(on_use(false, None), Ok(Offer::DownloadAndUse));
+        assert_eq!(on_use(false, Some(&space)), Err(unfit_words(&space)));
+    }
+
+    // spec: summary R30
+    #[test]
+    fn the_view_says_whether_the_file_is_in_place() {
+        let total = 5 * GB;
+        assert!(view(true, false, true, &Phase::Idle, None, total).ready);
+        for shown in [
+            view(false, false, true, &Phase::Idle, None, total),
+            view(false, true, true, &Phase::Idle, None, total),
+            view(false, false, true, &Phase::Metered, None, total),
+            view(
+                false,
+                false,
+                true,
+                &Phase::Running { done: GB, total },
+                None,
+                total,
+            ),
+            view(false, false, true, &Phase::Failed("no".into()), None, total),
+            view(false, false, true, &Phase::Idle, Some(Unfit::Arm), total),
+        ] {
+            assert!(!shown.ready, "{}", shown.sentence);
+        }
     }
 }

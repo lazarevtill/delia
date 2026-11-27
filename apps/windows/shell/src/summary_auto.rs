@@ -16,7 +16,7 @@ use delia_net::summary::{auto_on, base_url};
 use delia_store::settings::Settings;
 use delia_store::summary_file::Loaded;
 use serde::Deserialize;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 use tauri::{AppHandle, Manager};
@@ -52,6 +52,8 @@ struct Queue {
     waiting: VecDeque<String>,
     running: Option<String>,
     tries: BTreeMap<String, usize>,
+    /// R30: the notes released for the file of the engine on this PC, which run only on it.
+    here: BTreeSet<String>,
 }
 
 impl Queue {
@@ -87,10 +89,27 @@ impl Queue {
         self.waiting.pop_front()
     }
 
-    /// R24: the run of `id` ended.
+    /// R30: another engine was chosen: the notes released for the file of the engine on this PC and still waiting get
+    /// nothing; the one whose run goes on, too far on for a Cancel, stays bound to this PC, so a retry after it, as when
+    /// the note changed during it, never goes to that engine.
+    fn drop_released(&mut self) {
+        let released = std::mem::take(&mut self.here);
+        self.waiting.retain(|id| !released.contains(id));
+        if let Some(running) = &self.running
+            && released.contains(running)
+        {
+            self.here.insert(running.clone());
+        }
+    }
+
+    /// R24: the run of `id` ended. R30: a note released for the file of the engine on this PC stays so while it waits
+    /// again, as after a recording stopped its run or the note changed during it.
     fn ended(&mut self, id: &str) {
         if self.running.as_deref() == Some(id) {
             self.running = None;
+        }
+        if !self.waiting.iter().any(|waiting| waiting == id) {
+            self.here.remove(id);
         }
     }
 }
@@ -99,6 +118,7 @@ static QUEUE: Mutex<Queue> = Mutex::new(Queue {
     waiting: VecDeque::new(),
     running: None,
     tries: BTreeMap::new(),
+    here: BTreeSet::new(),
 });
 
 /// R24: an automatic run of the note was dropped because the note changed while it ran: whether the note runs again by
@@ -106,6 +126,67 @@ static QUEUE: Mutex<Queue> = Mutex::new(Queue {
 pub(crate) fn again(id: &str) -> bool {
     QUEUE.lock().unwrap().again(id, CONFIG.auto_retries)
 }
+/// R30: the notes saved ready while the engine on this PC is to write them and its file is not in place yet, in their
+/// order, once; they run when it is, while that engine is the engine then. Memory only, as the queue is.
+static HELD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// R30: the note waits for the engine on this PC, once, unless that engine is the engine and its file is in place now;
+/// whether it waits. Both are looked at under the lock `release` takes once the file is in place and the engine chosen,
+/// so no note is held after its release, also while a first launch's default is still to be chosen.
+pub(crate) fn hold<H: Host>(host: &H, id: &str) -> bool {
+    let mut held = HELD.lock().unwrap();
+    let chosen = host
+        .notes_state()
+        .settings
+        .lock()
+        .unwrap()
+        .summary_engine
+        .as_deref()
+        == Some(summary::on_this_pc_id());
+    if chosen && host.local_file() {
+        return false;
+    }
+    if !held.iter().any(|h| h == id) {
+        held.push(id.to_string());
+    }
+    true
+}
+
+/// R30: the file is in place: the notes held for it wait for their run, in their order, while the engine on this PC is
+/// the engine; else they get nothing. Each runs only on it: another engine chosen before its run starts gives it
+/// nothing, as the run's start reads the engine once (`summary_run::start_auto`).
+pub(crate) fn release<H: Host>(host: &H) {
+    let settings = host.notes_state().settings.lock().unwrap().clone();
+    let here = settings.summary_engine.as_deref() == Some(summary::on_this_pc_id());
+    // Still about to be chosen, as when the default could not be saved: they keep waiting for that choice.
+    if !here && crate::local_download::writes_next(&settings) {
+        return;
+    }
+    let held = std::mem::take(&mut *HELD.lock().unwrap());
+    if here {
+        for id in held {
+            enqueue(host, &id, true);
+        }
+    }
+}
+
+/// R30: the user chose another engine: the notes held for the engine on this PC get nothing, those released for it and
+/// still waiting for their run included, so choosing it again does not bring them back.
+pub(crate) fn drop_held() {
+    HELD.lock().unwrap().clear();
+    QUEUE.lock().unwrap().drop_released();
+}
+
+/// R30: whether a note saved ready now is for the engine on this PC: it writes the note by itself, as the engine or the
+/// one about to be; `hold` then tells whether it can run now.
+fn for_this_pc<H: Host>(host: &H) -> bool {
+    let state = host.notes_state();
+    let settings = state.settings.lock().unwrap().clone();
+    crate::local_download::writes_next(&settings)
+        && summary::engine(&settings, summary::on_this_pc_id())
+            .is_ok_and(|here| writes(&settings, &here))
+}
+
 /// R24: the notes saved ready while the launch still opens the notes, queued once they are open; none after.
 static PARKED: Mutex<Option<Vec<String>>> = Mutex::new(Some(Vec::new()));
 /// R26: why automatic summaries are paused, in the words of the failure, until the engine, its address or its key
@@ -168,7 +249,8 @@ fn pause<H: Host>(host: &H, generation: u64, why: String) {
 }
 
 /// R26: whether a failure of an engine whose base URL is `base` would fail again for every call: a key refused or
-/// missing or saved for another host, an address or AI the engine does not know, or an address R7 refuses.
+/// missing or saved for another host, an address or AI the engine does not know, an address R7 refuses, or the program
+/// on this PC missing or not starting. Its missing file pauses nothing: the notes wait for it (R30).
 fn pauses(code: &str, base: &str) -> bool {
     matches!(
         code,
@@ -178,7 +260,6 @@ fn pauses(code: &str, base: &str) -> bool {
             | "noKey"
             | "insecure"
             | "localProgram"
-            | "localFile"
             | "localBlocked"
             | "localStart"
     ) || base_url(base).is_err()
@@ -251,11 +332,29 @@ pub(crate) fn wait_again(id: &str) {
 /// R24: the note waits for its run; a Ready of the note whose automatic run goes on, as after Re-transcribe, stops that
 /// run, and the note runs again once it ended.
 fn queue<H: Host>(host: &H, id: &str) {
+    enqueue(host, id, false);
+}
+
+/// `queue`, for a note released for the file of the engine on this PC (`here`), which then runs only on it (R30).
+fn enqueue<H: Host>(host: &H, id: &str, here: bool) {
     // R26: a note saved ready during a pause gets no summary later, also once the pause ends.
     if PAUSED.lock().unwrap().why.is_some() {
         return;
     }
-    if QUEUE.lock().unwrap().ready(id) {
+    // R30: one the engine on this PC is to write waits for its file.
+    if for_this_pc(host) && hold(host, id) {
+        return;
+    }
+    let running = {
+        let mut queue = QUEUE.lock().unwrap();
+        if here {
+            queue.here.insert(id.to_string());
+        } else {
+            queue.here.remove(id);
+        }
+        queue.ready(id)
+    };
+    if running {
         summary_run::cancel_auto(id, Stop::Ready);
     }
     pump(host);
@@ -267,15 +366,16 @@ fn pump<H: Host>(host: &H) {
     loop {
         let recording = host.recording();
         // The note is taken as the one running before the queue is let go, so no other note starts meanwhile.
-        let id = {
+        let (id, here) = {
             let mut queue = QUEUE.lock().unwrap();
             let Some(id) = queue.next(recording) else {
                 return;
             };
             queue.running = Some(id.clone());
-            id
+            let here = queue.here.contains(&id);
+            (id, here)
         };
-        if summary_run::start_auto(host, &id).is_ok() {
+        if summary_run::start_auto(host, &id, here).is_ok() {
             return;
         }
         QUEUE.lock().unwrap().ended(&id);
@@ -458,9 +558,24 @@ pub(crate) mod testing {
         recording_from: AtomicUsize,
         reads: AtomicUsize,
         auto_changes: AtomicUsize,
+        /// R30: the file of the engine on this PC is in place, or lands from this look at it on, counted since
+        /// `local_file_from_read`.
+        local_file: AtomicBool,
+        local_file_from: AtomicUsize,
+        local_reads: AtomicUsize,
     }
 
     impl TestHost {
+        pub(crate) fn set_local_file(&self, there: bool) {
+            self.0.local_file.store(there, Ordering::SeqCst);
+        }
+
+        /// R30: the file lands at the `read`-th look at it from now, as when its download ends meanwhile.
+        pub(crate) fn local_file_from_read(&self, read: usize) {
+            self.0.local_reads.store(0, Ordering::SeqCst);
+            self.0.local_file_from.store(read, Ordering::SeqCst);
+        }
+
         pub(crate) fn set_recording(&self, recording: bool) {
             self.0.recording.store(recording, Ordering::SeqCst);
         }
@@ -492,6 +607,11 @@ pub(crate) mod testing {
         }
         fn auto_changed(&self) {
             self.0.auto_changes.fetch_add(1, Ordering::SeqCst);
+        }
+        fn local_file(&self) -> bool {
+            let read = self.0.local_reads.fetch_add(1, Ordering::SeqCst) + 1;
+            self.0.local_file.load(Ordering::SeqCst)
+                || read >= self.0.local_file_from.load(Ordering::SeqCst)
         }
     }
 
@@ -625,6 +745,10 @@ pub(crate) mod testing {
         std::fs::create_dir_all(&root).unwrap();
         // A test that failed leaves nothing for the next one.
         *super::QUEUE.lock().unwrap_or_else(PoisonError::into_inner) = super::Queue::default();
+        super::HELD
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
         super::PAUSED
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -670,6 +794,9 @@ pub(crate) mod testing {
             recording_from: AtomicUsize::new(usize::MAX),
             reads: AtomicUsize::new(0),
             auto_changes: AtomicUsize::new(0),
+            local_file: AtomicBool::new(true),
+            local_file_from: AtomicUsize::new(usize::MAX),
+            local_reads: AtomicUsize::new(0),
         };
         (TestHost(Arc::new(inner)), ids, root)
     }
@@ -714,6 +841,11 @@ pub(crate) mod testing {
             .collect()
     }
 
+    /// The notes waiting for the file of the engine on this PC, in their order.
+    pub(crate) fn held() -> Vec<String> {
+        super::HELD.lock().unwrap().clone()
+    }
+
     /// The note's saved summary and its template.
     pub(crate) fn saved(host: &TestHost, id: &str) -> Option<(String, String)> {
         match host.notes_state().notes.store().load_summary(id).unwrap() {
@@ -729,8 +861,10 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
-    use super::testing::{SUMMARY, app, fake, idle, ready, saved, serial, settled, title, waiting};
-    use super::{Queue, own, paused, pauses, recorder, resume};
+    use super::testing::{
+        SUMMARY, app, fake, held, idle, ready, saved, serial, settled, title, waiting,
+    };
+    use super::{Queue, own, paused, pauses, recorder, release, resume};
     use crate::strings::s;
     use crate::summary_run::Host;
     use delia_store::summary_file::{Summary, SummaryFile};
@@ -1315,6 +1449,323 @@ mod tests {
                 "no other part and no title"
             );
         }
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R26 R30
+    #[test]
+    fn a_note_saved_ready_while_the_file_downloads_waits_for_it_then_runs_once_in_order() {
+        let _one = crate::local_engine::tests::one();
+        let (host, ids, root) = app(
+            "held",
+            "http://127.0.0.1:9",
+            &[
+                ("Call · 11-25 10:01", "2026-11-25 10:01", 1),
+                ("Call · 11-25 11:00", "2026-11-25 11:00", 1),
+            ],
+        );
+        host.notes_state().settings.lock().unwrap().summary_engine = Some("delia".into());
+        host.set_local_file(false);
+        ready(&host, &ids[0]);
+        ready(&host, &ids[1]);
+        ready(&host, &ids[0]);
+        assert_eq!(held(), ids, "once, in order");
+        assert_eq!(waiting(), Vec::<String>::new(), "no run starts");
+        assert_eq!(paused(), None, "nothing pauses");
+        assert_eq!(crate::summary_run::failure(&ids[0]), None, "nothing fails");
+        // A run the queue starts all the same, as after Remove, waits too, and fails nothing.
+        assert!(crate::summary_run::start_auto(&host, &ids[1], false).is_err());
+        assert_eq!(held(), ids);
+        assert_eq!(crate::summary_run::failure(&ids[1]), None);
+        assert!(!pauses("localFile", "http://127.0.0.1/v1"));
+        assert!(!pauses("localDownloading", "http://127.0.0.1/v1"));
+        // The file lands while a recording runs: the notes wait in the queue in their order, as R24 says.
+        host.set_local_file(true);
+        host.set_recording(true);
+        release(&host);
+        assert_eq!(held(), Vec::<String>::new());
+        assert_eq!(waiting(), ids);
+        *super::QUEUE.lock().unwrap() = Queue::default();
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R30
+    #[test]
+    fn a_first_launch_holds_its_notes_for_the_default_and_another_engine_chosen_meanwhile_gets_none()
+     {
+        let _one = crate::local_engine::tests::one();
+        let (host, ids, root) = app(
+            "held-default",
+            "http://127.0.0.1:9",
+            &[
+                ("Call · 11-25 10:01", "2026-11-25 10:01", 1),
+                ("Call · 11-25 11:00", "2026-11-25 11:00", 1),
+            ],
+        );
+        let state = host.notes_state();
+        *state.settings.lock().unwrap() = delia_store::settings::Settings {
+            summary_default_pending: true,
+            ..delia_store::settings::Settings::default()
+        };
+        host.set_local_file(false);
+        ready(&host, &ids[0]);
+        assert_eq!(
+            held(),
+            [ids[0].clone()],
+            "no engine yet, but the default is on this PC"
+        );
+        host.set_local_file(true);
+        host.set_recording(true);
+        assert!(crate::summary::choose_by_default(&host));
+        release(&host);
+        assert_eq!(waiting(), [ids[0].clone()]);
+        *super::QUEUE.lock().unwrap() = Queue::default();
+        // Another engine chosen while the file downloads: the notes held for it get nothing, even once it is chosen
+        // again.
+        host.set_local_file(false);
+        ready(&host, &ids[1]);
+        assert_eq!(held(), [ids[1].clone()]);
+        crate::summary::choose_engine(&host, Some("anthropic".into())).unwrap();
+        assert_eq!(held(), Vec::<String>::new());
+        crate::summary::choose_engine(&host, Some("delia".into())).unwrap();
+        host.set_local_file(true);
+        release(&host);
+        assert_eq!(waiting(), Vec::<String>::new());
+        // A note held while the engine on this PC writes next, released once another one is the engine: nothing.
+        host.set_local_file(false);
+        ready(&host, &ids[1]);
+        state.settings.lock().unwrap().summary_engine = Some("anthropic".into());
+        host.set_local_file(true);
+        release(&host);
+        assert_eq!(waiting(), Vec::<String>::new());
+        assert_eq!(held(), Vec::<String>::new());
+        // The file is looked at once, under the lock its release takes: there at that look, the note is not held,
+        // where no release would ever come for it, and waits for its run at once.
+        state.settings.lock().unwrap().summary_engine = Some("delia".into());
+        host.set_local_file(false);
+        host.local_file_from_read(1);
+        ready(&host, &ids[1]);
+        assert_eq!(held(), Vec::<String>::new());
+        assert_eq!(waiting(), [ids[1].clone()]);
+        *super::QUEUE.lock().unwrap() = Queue::default();
+        host.local_file_from_read(usize::MAX);
+        // No engine and no default: nothing waits for the file, as nothing would write the note.
+        state.settings.lock().unwrap().summary_engine = None;
+        state.settings.lock().unwrap().summary_default_pending = false;
+        host.set_local_file(false);
+        ready(&host, &ids[1]);
+        assert_eq!(held(), Vec::<String>::new());
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R30
+    #[test]
+    fn notes_released_for_the_file_get_nothing_from_an_engine_chosen_before_their_run_starts() {
+        let _one = crate::local_engine::tests::one();
+        let (host, ids, root) = app(
+            "released",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        host.notes_state().settings.lock().unwrap().summary_engine = Some("delia".into());
+        host.set_local_file(false);
+        ready(&host, &ids[0]);
+        // The file lands while a recording runs: the note waits for its run, released.
+        host.set_local_file(true);
+        host.set_recording(true);
+        release(&host);
+        assert_eq!(waiting(), [ids[0].clone()]);
+        // Another engine is chosen before its run starts: it gets nothing, and nothing fails or pauses.
+        crate::summary::choose_engine(&host, Some("anthropic".into())).unwrap();
+        host.set_recording(false);
+        recorder(&host, false);
+        settled();
+        assert_eq!(waiting(), Vec::<String>::new());
+        assert_eq!(crate::summary_run::failure(&ids[0]), None);
+        assert_eq!(paused(), None);
+        assert_eq!(saved(&host, &ids[0]), None);
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R30
+    #[test]
+    fn a_released_note_a_recording_stopped_still_runs_only_on_this_pc() {
+        let _one = crate::local_engine::tests::one();
+        crate::local_engine::tests::use_the_fake();
+        let (host, ids, root) = app(
+            "released-recording",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        host.notes_state().settings.lock().unwrap().summary_engine = Some("delia".into());
+        recorder(&host, false);
+        host.set_local_file(false);
+        ready(&host, &ids[0]);
+        host.set_local_file(true);
+        release(&host);
+        crate::local_engine::tests::wait_until_sending();
+        host.set_recording(true);
+        recorder(&host, true);
+        settled();
+        assert_eq!(
+            waiting(),
+            [ids[0].clone()],
+            "it waits again, stopped by the recording"
+        );
+        // Another engine is chosen during the recording: once it stops, the note gets nothing from it.
+        crate::summary::choose_engine(&host, Some("anthropic".into())).unwrap();
+        host.set_recording(false);
+        recorder(&host, false);
+        settled();
+        assert_eq!(waiting(), Vec::<String>::new());
+        assert_eq!(crate::summary_run::failure(&ids[0]), None);
+        assert_eq!(paused(), None);
+        assert_eq!(saved(&host, &ids[0]), None);
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R30
+    #[test]
+    fn notes_released_during_a_recording_get_nothing_after_a_switch_away_and_back() {
+        let _one = crate::local_engine::tests::one();
+        let (host, ids, root) = app(
+            "released-switched",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        host.notes_state().settings.lock().unwrap().summary_engine = Some("delia".into());
+        host.set_local_file(false);
+        ready(&host, &ids[0]);
+        host.set_local_file(true);
+        host.set_recording(true);
+        release(&host);
+        assert_eq!(waiting(), [ids[0].clone()]);
+        // Another engine, then On this PC again, while the recording runs: the released note is gone.
+        crate::summary::choose_engine(&host, Some("anthropic".into())).unwrap();
+        crate::summary::choose_engine(&host, Some("delia".into())).unwrap();
+        assert_eq!(waiting(), Vec::<String>::new());
+        assert!(super::QUEUE.lock().unwrap().here.is_empty());
+        *super::QUEUE.lock().unwrap() = Queue::default();
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R30
+    #[test]
+    fn a_first_launch_holds_a_note_until_the_default_is_chosen_even_once_the_file_is_there() {
+        let _one = crate::local_engine::tests::one();
+        let (host, ids, root) = app(
+            "held-until-chosen",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        *host.notes_state().settings.lock().unwrap() = delia_store::settings::Settings {
+            summary_default_pending: true,
+            ..delia_store::settings::Settings::default()
+        };
+        // The file landed, and the default is not chosen yet: the note waits for it instead of finding no engine.
+        host.set_local_file(true);
+        host.set_recording(true);
+        ready(&host, &ids[0]);
+        assert_eq!(held(), [ids[0].clone()]);
+        assert_eq!(waiting(), Vec::<String>::new());
+        assert!(crate::summary::choose_by_default(&host));
+        release(&host);
+        assert_eq!(waiting(), [ids[0].clone()]);
+        *super::QUEUE.lock().unwrap() = Queue::default();
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R30
+    #[test]
+    fn another_engine_drops_the_released_notes_waiting_and_keeps_the_running_one_on_this_pc() {
+        let mut queue = Queue::default();
+        queue.here.extend(["a".to_string(), "b".to_string()]);
+        queue.waiting.push_back("b".into());
+        queue.running = Some("a".into());
+        queue.drop_released();
+        assert!(queue.waiting.is_empty(), "the waiting one is gone");
+        // The running one, too far on for a Cancel, stays bound to this PC: a retry after it, as when the note changed
+        // during it, never goes to the engine chosen meanwhile.
+        assert!(queue.here.contains("a"));
+        assert!(queue.again("a", 2));
+        queue.ended("a");
+        assert!(queue.here.contains("a"), "it waits again, still bound");
+        assert_eq!(queue.next(false).as_deref(), Some("a"));
+        assert!(queue.here.contains("a"));
+    }
+
+    // spec: summary R24 R30
+    #[test]
+    fn notes_held_for_a_default_that_could_not_be_saved_wait_until_on_this_pc_is_chosen() {
+        let _one = crate::local_engine::tests::one();
+        let (host, ids, root) = app(
+            "held-unsaved",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        let state = host.notes_state();
+        *state.settings.lock().unwrap() = delia_store::settings::Settings {
+            summary_default_pending: true,
+            ..delia_store::settings::Settings::default()
+        };
+        host.set_local_file(false);
+        ready(&host, &ids[0]);
+        assert_eq!(held(), [ids[0].clone()]);
+        // The file lands, and the default cannot be saved: the note keeps waiting.
+        host.set_local_file(true);
+        host.set_recording(true);
+        state.settings.lock().unwrap().unreadable = true;
+        assert!(!crate::summary::choose_by_default(&host));
+        release(&host);
+        assert_eq!(held(), [ids[0].clone()]);
+        assert_eq!(waiting(), Vec::<String>::new());
+        // On this PC chosen once the settings can be saved: it runs.
+        state.settings.lock().unwrap().unreadable = false;
+        crate::summary::choose_engine(&host, Some("delia".into())).unwrap();
+        assert_eq!(held(), Vec::<String>::new());
+        assert_eq!(waiting(), [ids[0].clone()]);
+        *super::QUEUE.lock().unwrap() = Queue::default();
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R30
+    #[test]
+    fn a_first_launchs_held_note_runs_to_its_summary_once_the_default_is_chosen_with_no_recording()
+    {
+        let _one = crate::local_engine::tests::one();
+        crate::local_engine::tests::use_the_fake();
+        let (host, ids, root) = app(
+            "held-runs",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        *host.notes_state().settings.lock().unwrap() = delia_store::settings::Settings {
+            summary_default_pending: true,
+            ..delia_store::settings::Settings::default()
+        };
+        recorder(&host, false);
+        host.set_local_file(false);
+        ready(&host, &ids[0]);
+        assert_eq!(held(), [ids[0].clone()]);
+        // The file lands and the default is chosen: the note's run starts and is not stopped by that same choice.
+        host.set_local_file(true);
+        assert!(crate::summary::choose_by_default(&host));
+        release(&host);
+        idle();
+        assert_eq!(crate::summary_run::failure(&ids[0]), None);
+        assert_eq!(
+            saved(&host, &ids[0]).map(|(text, _)| text),
+            Some("Notes from this PC.".to_string())
+        );
+        crate::local_engine::kill();
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }
