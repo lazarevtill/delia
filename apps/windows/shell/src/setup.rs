@@ -6,13 +6,13 @@ use delia_audio::{OpenError, Probe, Source, probe};
 use delia_core::log::log;
 use delia_core::setup::{SetupEffect, SetupEvent, SetupRunner, StepDef, StepState, enough_disk};
 use delia_core::version::version_at_least;
-use delia_net::{Http, NetError, install_set, set_installed};
+use delia_net::{Http, NetError, install_set_until, set_installed};
 use delia_store::{DataDir, free_bytes, load_setup_state, save_setup_state};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -60,7 +60,8 @@ struct DownloadQueue {
 
 #[derive(Default)]
 struct Downloads {
-    /// The sets whose step waits for its turn.
+    /// The sets whose worker waits for its turn, one entry per worker: the engine's set can have two, its step's and
+    /// the background download's (speech R12).
     queued: Vec<&'static str>,
     /// Whether a set is downloading.
     busy: bool,
@@ -88,14 +89,14 @@ impl DownloadQueue {
                 .wait(downloads)
                 .unwrap_or_else(PoisonError::into_inner);
         }
-        downloads.queued.retain(|queued| *queued != set);
+        leave(&mut downloads.queued, set);
         downloads.busy = true;
         Turn(self)
     }
 
     /// R17: `set`'s worker never started, so its step failed: the set leaves the queue and the next one takes the turn.
     fn dequeue(&self, set: &'static str) {
-        self.lock().queued.retain(|queued| *queued != set);
+        leave(&mut self.lock().queued, set);
         self.turn.notify_all();
     }
 
@@ -117,6 +118,13 @@ impl Drop for Turn<'_> {
     fn drop(&mut self) {
         self.0.lock().busy = false;
         self.0.turn.notify_all();
+    }
+}
+
+/// One worker's entry for `set` leaves the queue; another worker's for the same set stays.
+fn leave(queued: &mut Vec<&'static str>, set: &'static str) {
+    if let Some(i) = queued.iter().position(|queued| *queued == set) {
+        queued.remove(i);
     }
 }
 
@@ -182,6 +190,9 @@ pub struct Setup {
     sent: AtomicU64,
     /// The last progress of each running step that reports it. Locked only while `runner` is.
     progress: Mutex<BTreeMap<String, f64>>,
+    /// Speech R12: the share of the engine's set downloaded in the background, while it downloads. Locked only while
+    /// `runner` is.
+    update: Mutex<Option<f64>>,
     dir: DataDir,
     /// False when the saved state could not be read at launch: saving would lose its done and skipped steps, so this
     /// launch leaves the file as it is (R7).
@@ -190,8 +201,8 @@ pub struct Setup {
 }
 
 impl Setup {
-    /// The runner over the saved state (R7), with each done model step whose files are gone run again (R15);
-    /// it fails only on an invalid step list (R10).
+    /// The runner of `launch_runner` over the saved state (R7, R15), with the sets the engine's set replaces deleted
+    /// once it is installed (speech R12); it fails only on an invalid step list (R10).
     pub fn new(dir: DataDir) -> Result<Setup, String> {
         let (saved, writable) = match load_setup_state(&dir) {
             Ok(saved) => (saved, true),
@@ -203,15 +214,14 @@ impl Setup {
                 (BTreeMap::new(), false)
             }
         };
-        let mut runner = SetupRunner::new(defs(), CONFIG.max_parallel, &saved)?;
         let models = models_dir(dir.root());
-        for id in steps_to_rerun(&saved, |set| set_installed(&models, set)) {
-            runner.handle(SetupEvent::Rerun(id));
-        }
+        let runner = launch_runner(&saved, |set| set_installed(&models, set))?;
+        remove_replaced(&models);
         Ok(Setup {
             runner: Mutex::new(runner),
             sent: AtomicU64::new(0),
             progress: Mutex::new(BTreeMap::new()),
+            update: Mutex::new(None),
             dir,
             writable,
             downloads: DownloadQueue::default(),
@@ -242,7 +252,15 @@ impl Setup {
 
     fn view(&self) -> Vec<StepView> {
         let runner = self.lock();
-        view(&runner.states(), &self.progress())
+        view(&runner.states(), &self.progress(), *self.update())
+    }
+
+    /// Speech R12: the engine's set downloading in the background, its share or none once it ended, sent with
+    /// `setup-changed`.
+    fn report_update(&self, app: &AppHandle, share: Option<f64>) {
+        let runner = self.lock();
+        *self.update() = share;
+        self.send(app, &runner.states());
     }
 
     /// Applies one event, saves the state, sends `setup-changed`, and starts each step the runner asks for on its own
@@ -266,6 +284,8 @@ impl Setup {
             crate::login::setup_complete(app);
             // Summary R30: the file the engine on this PC writes with downloads by itself, after the speech sets.
             crate::local_download::start(app);
+            // Speech R12: so does the speech set that replaces an installed one.
+            self.update_engine(app);
         }
         view
     }
@@ -327,7 +347,7 @@ impl Setup {
 
     /// Sends `setup-changed` with the next number; the caller holds the runner lock.
     fn send(&self, app: &AppHandle, states: &[(String, StepState)]) -> Vec<StepView> {
-        let view = view(states, &self.progress());
+        let view = view(states, &self.progress(), *self.update());
         let seq = self.sent.fetch_add(1, Ordering::Relaxed) + 1;
         if app
             .emit("setup-changed", SetupChanged { seq, steps: &view })
@@ -348,6 +368,103 @@ impl Setup {
     fn progress(&self) -> MutexGuard<'_, BTreeMap<String, f64>> {
         self.progress.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    fn update(&self) -> MutexGuard<'_, Option<f64>> {
+        self.update.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Setup {
+    /// Speech R12: after an update that changed the engine's set, once setup is complete, at launch or when it
+    /// completes, as the file of the engine on this PC (summary R30), the new set downloads in the background, one set
+    /// at a time with setup's (R17), only while the connection is not metered, by summary R30's look at its cost,
+    /// while notes use the one it replaces. Its share shows on the engine's done step; once it is in place, the
+    /// replaced set goes. It is looked at again when its turn comes. One that fails, or stops as the connection turns
+    /// metered, goes on at the next launch, from its `.part` (models R5).
+    fn update_engine(&self, app: &AppHandle) {
+        let models = models_dir(self.dir.root());
+        {
+            let runner = self.lock();
+            if self.update().is_some() || !self.may_update(&runner, &models) {
+                return;
+            }
+            // In flight from here, so a second start finds it, and the step shows it while it waits for its turn.
+            *self.update() = Some(0.0);
+            self.send(app, &runner.states());
+        }
+        let set = delia_speech::model_set();
+        self.downloads.enqueue(set);
+        let worker = app.clone();
+        let started = std::thread::Builder::new()
+            .name("delia-speech-update".into())
+            .spawn(move || {
+                let setup = worker.state::<Setup>();
+                let (stop, mut watch) = (
+                    AtomicBool::new(false),
+                    crate::local_download::CostWatch::new(),
+                );
+                let installed = {
+                    let _turn = setup.downloads.take_turn(set);
+                    // The connection or setup may have changed while it waited.
+                    let allowed = setup.may_update(&setup.lock(), &models);
+                    allowed.then(|| {
+                        install_model(&models, set, &stop, &mut |share| {
+                            if watch.turned_metered() {
+                                stop.store(true, Ordering::SeqCst);
+                            }
+                            setup.report_update(&worker, Some(share))
+                        })
+                    })
+                };
+                match installed {
+                    Some(Ok(())) => remove_replaced(&models),
+                    _ => log(
+                        "the speech model set did not download; it goes on at the next launch",
+                        &[],
+                    ),
+                }
+                setup.report_update(&worker, None);
+            });
+        if started.is_err() {
+            self.downloads.dequeue(set);
+            self.report_update(app, None);
+            log("could not start the speech model set's download", &[]);
+        }
+    }
+
+    /// Speech R12: `updates_engine` now, with the runner its caller holds.
+    fn may_update(&self, runner: &SetupRunner, models: &Path) -> bool {
+        let step = runner
+            .states()
+            .into_iter()
+            .find(|(id, _)| id == engine_step())
+            .map(|(_, state)| state);
+        updates_engine(
+            runner.is_complete(),
+            step.as_ref(),
+            |set| set_installed(models, set),
+            free_bytes(self.dir.root()).ok(),
+            crate::local_download::metered,
+        )
+    }
+}
+
+/// Speech R12: the engine's set downloads by itself when setup is complete with its step done, the set is not
+/// installed but one it replaces is, the data folder's volume has the free space setup's `disk-space` step asks (R12),
+/// and Windows says the connection is not metered (summary R30).
+fn updates_engine(
+    complete: bool,
+    engine_step: Option<&StepState>,
+    installed: impl Fn(&str) -> bool,
+    free: Option<u64>,
+    metered: impl FnOnce() -> Option<bool>,
+) -> bool {
+    complete
+        && engine_step == Some(&StepState::Done)
+        && !installed(delia_speech::model_set())
+        && delia_speech::engine_installed(&installed)
+        && free.is_some_and(|free| enough_disk(free, CONFIG.min_free_disk_bytes))
+        && metered() == Some(false)
 }
 
 fn defs() -> Vec<StepDef> {
@@ -362,7 +479,12 @@ fn defs() -> Vec<StepDef> {
 }
 
 /// `states` comes from the runner, in definition order, so it lines up with `STEPS`.
-fn view(states: &[(String, StepState)], progress: &BTreeMap<String, f64>) -> Vec<StepView> {
+/// The engine's done step carries the share of its set downloading in the background, `update` (speech R12).
+fn view(
+    states: &[(String, StepState)],
+    progress: &BTreeMap<String, f64>,
+    update: Option<f64>,
+) -> Vec<StepView> {
     states
         .iter()
         .zip(STEPS)
@@ -384,26 +506,46 @@ fn view(states: &[(String, StepState)], progress: &BTreeMap<String, f64>) -> Vec
             needs_user,
             progress: match state {
                 StepState::Running => progress.get(id).copied(),
+                StepState::Done if id == engine_step() => update,
                 _ => None,
             },
         })
         .collect()
 }
 
-/// R15: the model steps saved as done whose set is not installed.
+/// R15: the model steps saved as done whose set is not installed; for the engine, with no set notes can use, neither
+/// its own nor one it replaces, which notes use while its own downloads in the background (speech R12).
 fn steps_to_rerun(
     saved: &BTreeMap<String, StepState>,
     installed: impl Fn(&str) -> bool,
 ) -> Vec<String> {
+    let usable = |set: &str| {
+        if set == delia_speech::model_set() {
+            delia_speech::engine_installed(&installed)
+        } else {
+            installed(set)
+        }
+    };
     STEPS
         .iter()
         .map(|&(id, ..)| id)
         .filter(|&id| {
-            saved.get(id) == Some(&StepState::Done)
-                && model_set(id).is_some_and(|set| !installed(set))
+            saved.get(id) == Some(&StepState::Done) && model_set(id).is_some_and(|set| !usable(set))
         })
         .map(str::to_string)
         .collect()
+}
+
+/// The runner at launch: over the saved state (R7), with each model step of `steps_to_rerun` run again (R15).
+pub(crate) fn launch_runner(
+    saved: &BTreeMap<String, StepState>,
+    installed: impl Fn(&str) -> bool,
+) -> Result<SetupRunner, String> {
+    let mut runner = SetupRunner::new(defs(), CONFIG.max_parallel, saved)?;
+    for id in steps_to_rerun(saved, installed) {
+        runner.handle(SetupEvent::Rerun(id));
+    }
+    Ok(runner)
 }
 
 fn models_dir(data_dir: &Path) -> PathBuf {
@@ -425,7 +567,12 @@ fn run_caught(id: String, body: impl FnOnce(&str) -> Result<(), String>) -> Setu
 /// done, from 0 to 1.
 fn run_step(id: &str, data_dir: &Path, progress: &mut dyn FnMut(f64)) -> Result<(), String> {
     if let Some(set) = model_set(id) {
-        return install_model(&models_dir(data_dir), set, progress);
+        let models = models_dir(data_dir);
+        install_model(&models, set, &AtomicBool::new(false), progress)?;
+        if set == delia_speech::model_set() {
+            remove_replaced(&models);
+        }
+        return Ok(());
     }
     match id {
         "os-version" => check_os(&windows_version()?, &CONFIG.min_versions.windows),
@@ -486,8 +633,25 @@ fn open_cause(error: &OpenError) -> String {
     }
 }
 
-/// Downloads a model set through `delia-net`, reporting progress at most every `progressIntervalMs`.
-fn install_model(models: &Path, set: &str, progress: &mut dyn FnMut(f64)) -> Result<(), String> {
+/// Speech R12: the sets the engine's set replaces go once it is installed, which its step verified; a deletion that
+/// fails is logged and tried again at the next launch.
+fn remove_replaced(models: &Path) {
+    if let Err(e) = delia_speech::remove_replaced_sets(models) {
+        log(
+            "could not delete the speech model set the engine's replaces",
+            &[("error", &e)],
+        );
+    }
+}
+
+/// Downloads a model set through `delia-net`, reporting progress at most every `progressIntervalMs`, until `stop` is
+/// set, which keeps the bytes so far (models R5).
+fn install_model(
+    models: &Path,
+    set: &str,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(f64),
+) -> Result<(), String> {
     let every = Duration::from_millis(CONFIG.progress_interval_ms);
     let mut last: Option<Instant> = None;
     let mut report = |done: u64, total: u64| {
@@ -496,7 +660,7 @@ fn install_model(models: &Path, set: &str, progress: &mut dyn FnMut(f64)) -> Res
             progress(done as f64 / total as f64);
         }
     };
-    install_set(&HTTP, models, set, &mut report).map_err(|e| download_failed(&e))
+    install_set_until(&HTTP, models, set, &mut report, stop).map_err(|e| download_failed(&e))
 }
 
 /// Why a model download failed, in the user's words; the download of the engine on this PC says it the same way.
@@ -598,11 +762,11 @@ pub fn setup_card_done(app: AppHandle, id: String) -> Vec<StepView> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{
-        CONFIG, DownloadQueue, STEPS, SetupChanged, check_disk, check_os, defs, gb, model_set,
-        next_download, probe_reason, run_caught, run_step, steps_to_rerun, test_microphone, view,
-        windows_version,
+        CONFIG, DownloadQueue, STEPS, SetupChanged, check_disk, check_os, defs, gb, launch_runner,
+        model_set, next_download, probe_reason, run_caught, run_step, steps_to_rerun,
+        test_microphone, updates_engine, view, windows_version,
     };
     use crate::strings::s;
     use delia_audio::{OpenError, Probe, Source};
@@ -703,7 +867,7 @@ mod tests {
             ("os-version".to_string(), 0.5),
             ("model-parakeet".to_string(), 0.25),
         ]);
-        let steps = view(&states, &progress);
+        let steps = view(&states, &progress, Some(0.9));
         assert_eq!(
             serde_json::to_value(SetupChanged {
                 seq: 3,
@@ -716,6 +880,16 @@ mod tests {
                 {"id": "model-parakeet", "state": "running", "reason": null, "needsUser": false, "progress": 0.25},
             ]})
         );
+        // Speech R12: the engine's done step carries the share of its set downloading in the background, and only it.
+        let done = [
+            ("os-version".to_string(), StepState::Done),
+            ("model-parakeet".to_string(), StepState::Done),
+        ];
+        let shown: Vec<Option<f64>> = view(&done, &progress, Some(0.4))
+            .iter()
+            .map(|step| step.progress)
+            .collect();
+        assert_eq!(shown, [None, Some(0.4)]);
     }
 
     // spec: setup R16
@@ -921,6 +1095,32 @@ mod tests {
         );
     }
 
+    // spec: setup R17, speech R12
+    #[test]
+    fn two_workers_for_one_set_each_get_a_turn() {
+        // The engine's set downloading in the background, and its step run again while it waits for its turn.
+        let set = delia_speech::model_set();
+        let queue = Arc::new(DownloadQueue::default());
+        queue.enqueue(set);
+        queue.enqueue(set);
+        let (done, finished) = std::sync::mpsc::channel();
+        for _ in 0..2 {
+            let (queue, done) = (Arc::clone(&queue), done.clone());
+            std::thread::spawn(move || {
+                let _turn = queue.take_turn(set);
+                done.send(()).unwrap();
+            });
+        }
+        for _ in 0..2 {
+            assert!(
+                finished
+                    .recv_timeout(std::time::Duration::from_secs(5))
+                    .is_ok(),
+                "a worker waits for a turn that never comes"
+            );
+        }
+    }
+
     // spec: setup R15
     #[test]
     fn steps_to_rerun_lists_done_model_steps_whose_set_is_missing() {
@@ -931,13 +1131,95 @@ mod tests {
                 ("model-parakeet".to_string(), model),
             ])
         };
-        let parakeet = |set: &str| set == "parakeet-tdt-0.6b-v3-int8";
+        let parakeet = |set: &str| set == delia_speech::model_set();
+        // Neither the engine's set nor one it replaces (speech R12).
+        let engine =
+            |set: &str| parakeet(set) || (earlier_sets(set) && set != delia_speech::diarizer_set());
         assert_eq!(
-            steps_to_rerun(&saved(StepState::Done), |set| !parakeet(set)),
+            steps_to_rerun(&saved(StepState::Done), |set| !engine(set)),
             ["model-parakeet"]
         );
         assert!(steps_to_rerun(&saved(StepState::Done), parakeet).is_empty());
         assert!(steps_to_rerun(&saved(StepState::Skipped), |_| false).is_empty());
         assert!(steps_to_rerun(&BTreeMap::new(), |_| false).is_empty());
+    }
+
+    /// The state an earlier version saved: every step done.
+    pub(crate) fn saved_complete() -> BTreeMap<String, StepState> {
+        STEPS
+            .iter()
+            .map(|&(id, ..)| (id.to_string(), StepState::Done))
+            .collect()
+    }
+
+    /// What that version left installed: the diarizer and the set the engine's set replaces.
+    pub(crate) fn earlier_sets(set: &str) -> bool {
+        set == delia_speech::diarizer_set()
+            || delia_speech::replaced_sets().iter().any(|r| r == set)
+    }
+
+    // spec: setup R15, speech R12
+    #[test]
+    fn an_update_that_changes_the_engines_set_keeps_setup_complete() {
+        let saved = saved_complete();
+        assert!(steps_to_rerun(&saved, earlier_sets).is_empty());
+        assert!(launch_runner(&saved, earlier_sets).unwrap().is_complete());
+        // With no set of the engine's at all, its step downloads in setup, as on a fresh install.
+        let diarizer_only = |set: &str| set == delia_speech::diarizer_set();
+        assert_eq!(steps_to_rerun(&saved, diarizer_only), ["model-parakeet"]);
+        assert!(!launch_runner(&saved, diarizer_only).unwrap().is_complete());
+    }
+
+    // spec: speech R12
+    #[test]
+    fn the_engines_set_downloads_by_itself_only_once_setup_is_complete_with_room_unmetered() {
+        // spec: summary R30's connection rule: only a connection Windows says is not metered.
+        let done = Some(&StepState::Done);
+        let room = Some(CONFIG.min_free_disk_bytes);
+        let free = || Some(false);
+        assert!(updates_engine(true, done, earlier_sets, room, free));
+        let all = |set: &str| earlier_sets(set) || set == delia_speech::model_set();
+        assert!(
+            !updates_engine(true, done, all, room, free),
+            "it is in place already"
+        );
+        assert!(
+            !updates_engine(true, Some(&StepState::Running), earlier_sets, room, free),
+            "setup downloads it"
+        );
+        assert!(!updates_engine(
+            true,
+            Some(&StepState::Skipped),
+            earlier_sets,
+            room,
+            free
+        ));
+        assert!(!updates_engine(true, None, earlier_sets, room, free));
+        assert!(
+            !updates_engine(
+                true,
+                done,
+                earlier_sets,
+                Some(CONFIG.min_free_disk_bytes - 1),
+                free
+            ),
+            "less free space than setup's disk-space step asks"
+        );
+        assert!(
+            !updates_engine(true, done, earlier_sets, None, free),
+            "free space Windows does not tell"
+        );
+        assert!(
+            !updates_engine(true, done, earlier_sets, room, || Some(true)),
+            "a metered connection"
+        );
+        assert!(
+            !updates_engine(true, done, earlier_sets, room, || None),
+            "a cost Windows does not tell, or no connection"
+        );
+        assert!(
+            !updates_engine(false, done, earlier_sets, room, free),
+            "setup is not complete, as with a check that failed"
+        );
     }
 }
