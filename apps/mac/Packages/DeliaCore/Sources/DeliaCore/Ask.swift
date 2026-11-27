@@ -176,13 +176,26 @@ public struct AskRanking: Sendable {
     /// to be read to rank it.
     public var ranks: Bool { !words.isEmpty || !days.isEmpty }
 
+    /// R7: what ranking reads of a call, which a caller may keep between rankings: its title, its people and its start as read,
+    /// and its body, My notes, its summary and its transcript lines as `<speaker's name>: <text>`, folded.
+    public struct Text: Sendable {
+        let title: String, people: [String], start: String, body: String
+        public init(_ call: AskCall) {
+            title = call.title; people = call.people; start = call.start
+            body = Search.fold(([call.myNotes] + [call.summary].compactMap { $0 } + call.lines.map { $0.speaker + ": " + $0.text })
+                .joined(separator: "\n"))
+        }
+        /// Its size in UTF-8 bytes, for a cache's budget.
+        public var bytes: Int { title.utf8.count + start.utf8.count + body.utf8.count + people.reduce(0) { $0 + $1.utf8.count } }
+    }
+
     /// R7: the next call, newest first: its head is its title, its people and its collection's name; its body My notes, its
     /// summary and its transcript lines as `<speaker's name>: <text>`.
-    public mutating func add(_ call: AskCall, collection: String?) {
+    public mutating func add(_ call: AskCall, collection: String?) { add(Text(call), collection: collection) }
+    /// R7: the next call, newest first, by what ranking read of it.
+    public mutating func add(_ call: Text, collection: String?) {
         let head = Search.fold(([call.title] + call.people + [collection].compactMap { $0 }).joined(separator: "\n"))
-        let body = Search.fold(([call.myNotes] + [call.summary].compactMap { $0 } + call.lines.map { $0.speaker + ": " + $0.text })
-            .joined(separator: "\n"))
-        let hits = words.map { Search.offset(of: $0, in: head) != nil ? 2 : Search.offset(of: $0, in: body) != nil ? 1 : 0 }
+        let hits = words.map { Search.offset(of: $0, in: head) != nil ? 2 : Search.offset(of: $0, in: call.body) != nil ? 1 : 0 }
         let start = Array(call.start.utf8)
         let named = days.contains { day in
             switch day {
