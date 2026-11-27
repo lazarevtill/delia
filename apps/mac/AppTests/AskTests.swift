@@ -682,6 +682,44 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(model.requests.count == 1 && model.requests.first?.user == shown.user && ask.answers[.calls] != nil)
     }
 
+    // spec: ask R3 R7: the plan of a question across calls is read again when a ready call's collection is renamed or deleted,
+    // as the ranking reads its name
+    @MainActor @Test(.timeLimit(.minutes(1))) func aCollectionRenamedOrDeletedReadsThePlanAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), id = try await call(runtime, "Retro", at: 1000, summary: "Went well.")
+        #expect(await runtime.collections.change(.add(name: "Budget")).value)
+        #expect(await runtime.collections.change(.move(note: id, collection: "collection-1")).value)
+        runtime.ui.windowOpen = true
+        func key() -> AskPlanKey? { askPlanKey(runtime, .calls, question: "budget", model: .ready) }
+        let moved = try #require(key())
+        #expect(await runtime.collections.change(.rename(id: "collection-1", name: "Demos")).value)
+        let renamed = try #require(key())
+        #expect(renamed != moved)
+        #expect(await runtime.collections.change(.delete(id: "collection-1")).value)
+        #expect(key() != renamed && key() != nil)
+    }
+
+    // spec: ask R3 R7: a click after a ready call's collection was renamed or deleted ranks the calls again, as its name ranked
+    // them, and sends nothing when the order changed
+    @MainActor @Test(.timeLimit(.minutes(1)), arguments: [false, true]) func theClickRanksAgainAfterACollectionChanges(deleted: Bool) async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime), reads = Shared(0)
+        let budget = try await call(runtime, "Budget review", at: 1000, summary: "Prices go up in March.")
+        let standup = try await call(runtime, "Standup", at: 2000, summary: "Shipped the build.")
+        let retro = try await call(runtime, "Retro", at: 3000, summary: "Keep the demos short.")
+        #expect(await runtime.collections.change(.add(name: "Budget")).value)
+        #expect(await runtime.collections.change(.move(note: retro, collection: "collection-1")).value)
+        let read = ask.readCall
+        ask.readCall = { reads.value += 1; return await read($0) }
+        let named = await ask.plan(.calls, question: "budget?")
+        #expect(named.ids == [retro, budget, standup])
+        let change: CollectionChange = deleted ? .delete(id: "collection-1") : .rename(id: "collection-1", name: "Demos")
+        #expect(await runtime.collections.change(change).value)
+        reads.value = 0
+        await ask.send(.calls, question: "budget?", named: named)
+        #expect(reads.value == 6 && model.requests.isEmpty && ask.problems[.calls] == .changed && ask.plans[.calls]?.ids == [budget, retro, standup])
+    }
+
     // spec: ask R7: the local day a question's today and yesterday name is written as a note's start is, in the Mac's zone
     @MainActor @Test func theLocalDayIsWrittenAsANotesStartIs() throws {
         let instant = Date(timeIntervalSince1970: 1_772_323_200) // 2026-03-01 00:00 UTC

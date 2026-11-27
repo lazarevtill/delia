@@ -67,9 +67,16 @@ struct AskPlan: Equatable {
     var order: AskOrder? = nil
 }
 
-/// R7: the ready calls in the order `question` gave them, ranked from `from`, the ready calls then.
+/// R7: the ready calls in the order `question` gave them, ranked from `from`, the ready calls then, with `names`, their
+/// collections' names then, on the local day `today`.
 struct AskOrder: Equatable {
-    let question: String, from: [String], order: [String]
+    let question: String, from: [String], names: [String?], today: String, order: [String]
+    /// Whether this order still holds for `question` over `ready` with `names` on `today`: the texts scalar by scalar.
+    func holds(_ question: String, _ ready: [String], _ names: [String?], _ today: String) -> Bool {
+        func same(_ a: String?, _ b: String?) -> Bool { a.map { a in b.map { a.unicodeScalars.elementsEqual($0.unicodeScalars) } ?? false } ?? (b == nil) }
+        return from == ready && today == self.today && self.question.unicodeScalars.elementsEqual(question.unicodeScalars)
+            && self.names.count == names.count && zip(self.names, names).allSatisfy { same($0.0, $0.1) }
+    }
 }
 
 /// An answer, with its rows read once off the main actor, and the titles of the calls it was asked with; R8: their ids and
@@ -273,11 +280,13 @@ extension AskProblem {
         let ready = library.callIDs
         var order: AskOrder?
         if scope == .calls {
-            // R7: a click keeps the order its line was ranked in while the ready calls, the question and the engine are the same.
-            if let kept = reuse?.order, reuse?.engine == engine, kept.from == ready, kept.question.unicodeScalars.elementsEqual(typed.unicodeScalars) {
+            // R7: a click keeps the order its line was ranked in while the ready calls, their collections, the day, the question and
+            // the engine are the same.
+            let names = ready.map { collections.of($0)?.name }, today = localDay(.now)
+            if let kept = reuse?.order, reuse?.engine == engine, kept.holds(typed, ready, names, today) {
                 order = kept
             } else {
-                order = AskOrder(question: typed, from: ready, order: await ranked(typed, ready))
+                order = AskOrder(question: typed, from: ready, names: names, today: today, order: await ranked(typed, ready, names: names, today: today))
             }
         }
         let ids = order?.order ?? ready
@@ -312,10 +321,10 @@ extension AskProblem {
 
     /// R7: the ready calls `ids`, newest first, in the order `question` gives them, with each call's collection as last read; a
     /// question with no word and no day keeps them newest first and reads none, as their order could not change.
-    private func ranked(_ question: String, _ ids: [String]) async -> [String] {
-        let ranking = AskRanking(question: question, dates: config.dates, today: localDay(.now))
+    private func ranked(_ question: String, _ ids: [String], names: [String?], today: String) async -> [String] {
+        let ranking = AskRanking(question: question, dates: config.dates, today: today)
         guard ranking.ranks else { return ids }
-        return await Self.rank(ids, names: ids.map { collections.of($0)?.name }, ranking: ranking, read: readCall)
+        return await Self.rank(ids, names: names, ranking: ranking, read: readCall)
     }
     /// R7: each call read off the main actor to be ranked and let go, so no more calls are held than R2 holds; one that cannot
     /// be read now goes last, newest first. A cancelled read stops between calls, and its partial order is dropped with its plan
