@@ -311,12 +311,20 @@
     void act(() => invoke("notes_retry", { id }));
   }
 
-  // Note R17: asks once on the page, with the focus on its answer.
-  function askTrash(id: string) {
+  // Note R17: asks once on the page, with the focus on its answer once it shows; from a row's menu (R7) that is when
+  // the note it opens is read.
+  let focusAsk = $state(false);
+  export function askTrash(id: string) {
     trashing = id;
     error = null;
-    void tick().then(() => trashButton?.focus());
+    focusAsk = true;
   }
+  $effect(() => {
+    if (focusAsk && trashButton !== null) {
+      focusAsk = false;
+      trashButton.focus();
+    }
+  });
 
   // Note R17: the note goes to the Recycle Bin; the page then shows the next note in the list, else the one before.
   function trash(id: string) {

@@ -62,6 +62,16 @@ class Fixtures(FixturesTree):
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("windows", errors[0])
 
+    def test_a_windows_front_end_test_reads_an_area(self):
+        self.write(SWIFT, READS)
+        self.write("apps/windows/ui/tests/note.test.ts", 'const path = new URL("../../../../shared/fixtures/note/valid.json", import.meta.url);\n')
+        self.assertEqual(fixtures.check(self.root), [])
+        self.write("apps/windows/ui/src/lib/note.ts", READS)  # not a test file
+        Path(self.root, "apps/windows/ui/tests/note.test.ts").unlink()
+        errors = fixtures.check(self.root)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("windows", errors[0])
+
     def test_an_area_name_is_not_matched_inside_a_longer_name(self):
         self.write(RUST, 'let a = "fixtures/note-v2";\nlet b = "fixtures/notes";\n')
         self.write(SWIFT, 'let a = "fixtures/note";\n')

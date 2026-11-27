@@ -9,7 +9,9 @@ FIXTURES = "shared/fixtures"
 PENDING = FIXTURES + "/pending.json"
 NOTE_VALID = FIXTURES + "/note/valid"
 # platform -> (apps folder, test-file suffix, suite name)
-PLATFORMS = {"windows": ("apps/windows/", ".rs", "Rust"), "mac": ("apps/mac/", ".swift", "Swift")}
+# Windows reads a fixture from its Rust tests or from its front-end tests (apps/windows/ui/tests/*.test.ts), as the
+# front end holds pure rules of its own; their strings are scanned the same way.
+PLATFORMS = {"windows": ("apps/windows/", (".rs", ".ts"), "Rust or front-end"), "mac": ("apps/mac/", ".swift", "Swift")}
 # A Rust raw string r#"…"#, a string "…" with its escapes, a char literal such as '"', or a comment. Scanning from the left
 # keeps a // inside a string from starting a comment, and a quote inside a comment from opening a string.
 # shortcut: nested block comments and Swift raw or multi-line strings are scanned in their plain form; upgrade if a test trips on one.
@@ -17,7 +19,7 @@ TOKEN = re.compile(r"""r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\.|[^\\'\n]
 
 
 def _literals(text):
-    """The string literals of a Rust or Swift file, one per line, without its comments."""
+    """The string literals of a Rust, Swift or TypeScript file, one per line, without its comments; a TypeScript string in single quotes or a template is not scanned (shortcut: use double quotes for a fixture path)."""
     return "\n".join(m.group(0) for m in TOKEN.finditer(text) if not m.group(0).startswith("/"))
 
 

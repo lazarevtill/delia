@@ -45,7 +45,7 @@ Every doc in this repository, one line each: its title and what it covers.
 
 - [Build](operations/build.md) — Build and package the Windows or Mac app on its supported host. Start in `apps/windows/`.
 - [CI](operations/ci.md) — Understand which checks GitHub runs, which are local, and how to read a result. Start in `.github/workflows/shared.yml`.
-- [Calendar access](operations/google-calendar-access.md) — Connect Google Calendar on Windows and identify access that needs an administrator. Start in `apps/windows/shell/src/calendar.rs`.
+- [Calendar access](operations/google-calendar-access.md) — Connect a calendar on Windows, by Google sign-in or by private link, and identify access that needs an administrator. Start in `apps/windows/shell/src/calendar.rs`.
 - [Troubleshooting](operations/troubleshooting.md) — Find the first failing stage in setup, recording, transcription, note storage, or integrations in `apps/windows/` and `apps/mac/`.
 
 ## development
