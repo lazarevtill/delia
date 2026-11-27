@@ -52,6 +52,10 @@ import SwiftUI
     /// The calendar over the stand-in source and notifications the test posts, on the real clock; a test starts it.
     let calendar: CalendarWatch
     let calendarNotices = FakeNotices()
+    /// The ready notification over the stand-in notifier, which asks macOS nothing and shows nothing (recording R44).
+    let ready: ReadyNotification
+    /// How often a click on a ready notification showed the window, which the host has none of.
+    private(set) var windowShows = 0
     var calendarSource: FakeCalendarSource { calendar.source as! FakeCalendarSource }
     /// The note page's summary file, which reads through the store unless a test holds `reader`; it opens no link and leaves
     /// the pasteboard alone, keeping what it was given for a test to read.
@@ -161,10 +165,13 @@ import SwiftUI
         island = IslandController(presence: mascot.presence, actions: IslandActions(),
                                   makeView: { AnyView(IslandView(island: $0, art: art, colours: colours,
                                                                  microphone: MicrophoneLine(list: microphones, settings: settings))) })
+        ready = ReadyNotification(notifier: HeldNotifier(), settings: appSettings, recording: recording, library: library,
+                                  settingsURL: URL(string: config.mac.notificationSettings + "test"))
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                     island: island, collections: collections, summaries: summaries, people: people, auto: auto)
+                     island: island, collections: collections, summaries: summaries, people: people, auto: auto, ready: ready)
         connectHeadsUp(island, calendar: calendar, recording: recording)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)
+        connectReadyClicks(ready) { [weak self] in self?.windowShows += 1 }
     }
 }

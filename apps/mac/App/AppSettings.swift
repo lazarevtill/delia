@@ -23,6 +23,8 @@ struct MacSettings: Codable, Equatable, Sendable {
     /// "Detect meetings" and "Record meetings automatically" (detection R6).
     var detectMeetings = true
     var recordMeetings = false
+    /// "Show a notification when notes are ready" (recording R44).
+    var readyNotification = true
     /// "Hide filler words in transcripts" (fillers R2).
     var hideFillers = true
     /// The most audio kept in gigabytes and the days a ready note's audio is kept, nil for `audioRetentionBytes` and for
@@ -60,7 +62,7 @@ struct MacSettings: Codable, Equatable, Sendable {
     mutating func setAuto(_ id: String, _ choice: AutoChoice) { summaryAuto[id] = choice; summaryAutoHeld[id] = nil }
     private enum CodingKeys: String, CodingKey {
         case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
-        case detectMeetings, recordMeetings, hideFillers, audioBudgetGb, keepAudioDays, retentionUnknown, webhookFormat
+        case detectMeetings, recordMeetings, readyNotification, hideFillers, audioBudgetGb, keepAudioDays, retentionUnknown, webhookFormat
         case summaryEngine, summaryEngines, summaryTemplate, mcpServer, summaryAuto
     }
     // A file from before a key existed keeps its other values and takes that key's default.
@@ -76,6 +78,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         welcomed = try c.decodeIfPresent(Bool.self, forKey: .welcomed) ?? false
         detectMeetings = try c.decodeIfPresent(Bool.self, forKey: .detectMeetings) ?? true
         recordMeetings = try c.decodeIfPresent(Bool.self, forKey: .recordMeetings) ?? false
+        readyNotification = try c.decodeIfPresent(Bool.self, forKey: .readyNotification) ?? true
         hideFillers = try c.decodeIfPresent(Bool.self, forKey: .hideFillers) ?? true
         // Not a whole number this version reads: the default, as on Windows, never a file set aside.
         audioBudgetGb = (try? c.decodeIfPresent(Int.self, forKey: .audioBudgetGb)) ?? nil
@@ -107,6 +110,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encode(welcomed, forKey: .welcomed)
         try c.encode(detectMeetings, forKey: .detectMeetings)
         try c.encode(recordMeetings, forKey: .recordMeetings)
+        try c.encode(readyNotification, forKey: .readyNotification)
         try c.encode(hideFillers, forKey: .hideFillers)
         try c.encode(audioBudgetGb, forKey: .audioBudgetGb)
         try c.encode(keepAudioDays, forKey: .keepAudioDays)

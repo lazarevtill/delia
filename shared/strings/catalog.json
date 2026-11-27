@@ -950,7 +950,16 @@
       "ru": "Показывать уведомление, когда заметки готовы",
       "es": "Mostrar una notificación cuando las notas estén listas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "settings.ready-notification-off-mac": {
+      "en": "macOS keeps Delia's notifications off; to see them, allow notifications for Delia in System Settings › Notifications.",
+      "ru": "macOS не показывает уведомления Delia; чтобы видеть их, разрешите уведомления для Delia в Системных настройках › Уведомления.",
+      "es": "macOS no muestra las notificaciones de Delia; para verlas, permite las notificaciones de Delia en Configuración del Sistema › Notificaciones.",
+      "platforms": [
+        "mac"
       ]
     },
     "settings.detect-meetings": {
