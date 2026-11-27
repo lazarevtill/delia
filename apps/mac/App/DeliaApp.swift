@@ -211,7 +211,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             // A check launch writes with a stand-in model, keeps keys in memory and sends nothing: the UI check answers its
             // sends itself.
             let checkLaunch = candidate != nil || synthetic
-            let followUps = (summaryConfig.prompt.followUps + [summaryConfig.prompt.speakers].compactMap { $0 }).map { ($0.id, $0.instructions) }
+            // Each follow-up by its whole system text, which ends with the closing line (summary R2).
+            let prompt = summaryConfig.prompt
+            let followUps = (prompt.followUps + [prompt.speakers].compactMap { $0 }).map { ($0.id, prompt.systemText($0.instructions)) }
             let checkSystem = summaryConfig.check.system
             let askSystem = askConfig.system, titleSystem = summaryConfig.title.system.components(separatedBy: "{0}")[0]
             let textModel: any TextModel = checkLaunch
