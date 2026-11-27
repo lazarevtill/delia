@@ -50,7 +50,8 @@ fn words(error: ChangeError) -> String {
     }
 }
 
-/// Ask R7: each sorted note's collection by its name; none when the file cannot be read or a newer Delia wrote it.
+/// Ask R7, search R3: each sorted note's collection by its name; none when the file cannot be read or a newer Delia
+/// wrote it.
 pub fn names_by_note(data_dir: &DataDir) -> BTreeMap<String, String> {
     let Ok(Loaded::File(file)) = read(data_dir) else {
         return BTreeMap::new();

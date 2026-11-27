@@ -1,11 +1,13 @@
 // Spec: docs/specs/search.md
-//! The Notes page's search and filters (R1, R2): the notes that match, newest first, each with its first snippet, and
-//! everyone in the calls' people for the person filter.
+//! The Notes page's search and filters (R1, R2): the notes that match, newest first, each with its first snippet and
+//! its place among the sidebar's results (R3), and everyone in the calls' people for the person filter.
 
+use crate::collections;
 use crate::notes::NotesState;
 use delia_core::search::{self, Filter};
 use delia_store::summary_file::SummaryFile;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 use tauri::State;
 
@@ -28,11 +30,12 @@ static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         .expect("shared/config/notes.json is valid; a test parses it")
 });
 
-/// One note that matches, with the first line a word was found in, if any.
+/// One note that matches, with the first line a word was found in, if any, and its rank in the sidebar (R3).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Hit {
     id: String,
+    rank: u8,
     snippet: Option<Snippet>,
 }
 
@@ -59,8 +62,15 @@ pub async fn notes_search(
     }
     let notes = Arc::clone(&state.notes);
     let filter = Filter { person, from, to };
+    let data_dir = state.data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let words = search::words(&query);
+        // R3's rank, the only reader of the collections' names, is given to a hit a word found.
+        let collections = if words.is_empty() {
+            BTreeMap::new()
+        } else {
+            collections::names_by_note(&data_dir)
+        };
         let store = notes.store();
         let mut hits = Vec::new();
         for header in notes.list().0 {
@@ -74,6 +84,7 @@ pub async fn notes_search(
             if words.is_empty() {
                 hits.push(Hit {
                     id: header.id,
+                    rank: 2,
                     snippet: None,
                 });
                 continue;
@@ -90,7 +101,9 @@ pub async fn notes_search(
             };
             let fields = search::fields(&note, summary.as_deref());
             if let Some(found) = search::found(&fields, &words, CONFIG.search.snippet_chars, 1) {
+                let collection = collections.get(&header.id).map(String::as_str);
                 hits.push(Hit {
+                    rank: search::rank(&note.title, &people, collection, &words),
                     id: header.id,
                     snippet: found
                         .into_iter()

@@ -71,16 +71,13 @@ pub fn open(
         NotesEvent::NeedsEngine => handle.state::<crate::setup::Setup>().prefer(),
     });
     let settings = load_settings(&data_dir);
+    // Setup R24: the language the speaker names below are in, and the theme of every window.
+    crate::appearance::start(app, &settings);
     let notes = Arc::new(Notes::open_with_vocabulary(
         store,
         Arc::new(SpeechEngines { models_dir }),
         Arc::new(SystemRequired::new(&s::record_awake())),
-        Labels {
-            me: s::notes_speaker_me(),
-            person: s::notes_speaker_person("{0}"),
-            others: s::notes_speaker_others(),
-            call: s::notes_title_default("{0}"),
-        },
+        labels(),
         crate::retention::budget(&settings),
         // Vocabulary R3: in place before the launch's first run.
         crate::vocabulary::saved(&data_dir),
@@ -94,6 +91,16 @@ pub fn open(
         notes,
         settings: Mutex::new(settings),
         data_dir,
+    }
+}
+
+/// The names Delia gives speakers, in the language it shows now, and an unnamed note, in each language (setup R24).
+pub(crate) fn labels() -> Labels {
+    Labels {
+        me: s::notes_speaker_me(),
+        person: s::notes_speaker_person("{0}"),
+        others: s::notes_speaker_others(),
+        call: s::each(|| s::notes_title_default("{0}")).into(),
     }
 }
 

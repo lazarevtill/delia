@@ -19,6 +19,18 @@ export function inCollection<T extends { id: string }>(notes: readonly T[], view
   return filter === "" ? [...notes] : notes.filter((n) => collectionOf(view, n.id)?.id === filter);
 }
 
+/** R5: how many of `notes`, the notes the window lists, each collection holds, for the sidebar; each note read once. */
+export function counts(notes: readonly { id: string }[], view: CollectionsView): Record<string, number> {
+  const counted = new Map(view.collections.map((c) => [c.id, 0]));
+  for (const note of notes) {
+    const at = view.notes[note.id];
+    if (at != null && counted.has(at)) {
+      counted.set(at, counted.get(at)! + 1);
+    }
+  }
+  return Object.fromEntries(counted);
+}
+
 /** R4: the template the summary of note `id` starts at before one is saved: its collection's, if it names one. */
 export function collectionTemplate(view: CollectionsView | null, id: string): string | null {
   return view === null ? null : (collectionOf(view, id)?.template ?? null);

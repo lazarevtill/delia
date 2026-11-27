@@ -1,6 +1,6 @@
 // Spec: docs/specs/search.md
 //! Finding calls by their words and narrowing them by person and day (R1, R2): what a search reads, which call
-//! matches, the snippets it shows, and the filters of the Notes page.
+//! matches, the snippets it shows, the filters of the Notes page, and the order of the sidebar's results (R3).
 
 use crate::note::Note;
 
@@ -94,6 +94,22 @@ fn snippet(line: &str, words: &[String], max: usize) -> Option<String> {
         out.push('…');
     }
     Some(out)
+}
+
+/// R3: the place of a call that matches among the sidebar's results: 0 when its title holds one of the words, 1 when
+/// one of its people or its collection's name does, else 2; compared as `fold` gives them.
+pub fn rank(title: &str, people: &[String], collection: Option<&str>, words: &[String]) -> u8 {
+    let holds = |text: &str| {
+        let text = fold(text);
+        words.iter().any(|word| text.contains(word.as_str()))
+    };
+    if holds(title) {
+        0
+    } else if people.iter().any(|person| holds(person)) || collection.is_some_and(holds) {
+        1
+    } else {
+        2
+    }
 }
 
 /// R2: the Notes page's filters: a person and the first and last day, each optional.

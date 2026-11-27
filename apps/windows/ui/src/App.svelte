@@ -1,10 +1,13 @@
 <script lang="ts">
-  // The main window (design 7.9): a sidebar with every page, Setup only until setup completes, all
-  // usable during setup (setup R13), the recorder status and the note list shared by the Home and Notes pages.
+  // The main window (design 7.9): a sidebar with the search (search R3), every page, Setup only until setup completes,
+  // all usable during setup (setup R13), and the collections (collections R5); the recorder status, the note list and
+  // the collections shared by the pages.
   import { invoke } from "@tauri-apps/api/core";
   import { listen, TauriEvent } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick } from "svelte";
+  import { NO_COLLECTIONS, counts, keptFilter, type CollectionsView } from "./lib/collections.ts";
+  import { latestRead } from "./lib/summary.ts";
   import { COMPLETE_AT_LAUNCH, newest } from "./lib/setup.ts";
   import type { Action, SetupChanged, StepView } from "./lib/setup.ts";
   import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "./lib/note-file.ts";
@@ -19,6 +22,7 @@
   import Notes from "./pages/Notes.svelte";
   import Settings from "./pages/Settings.svelte";
   import Setup from "./pages/Setup.svelte";
+  import SidebarSearch from "./components/SidebarSearch.svelte";
 
   const COMMAND: Record<Action, string> = {
     retry: "setup_retry",
@@ -32,6 +36,8 @@
     settings: S.pageSettings,
     setup: S.pageSetup,
   };
+  // Each page's glyph in Segoe Fluent Icons: Home, QuickNote, Setting and CheckList.
+  const ICON: Record<Page, string> = { home: "\uE80F", notes: "\uE70B", settings: "\uE713", setup: "\uE9D5" };
 
   // The page and the selected note live in the URL: a window made again after a close opens at the closed one's URL.
   let page = $state(pageOf(new URL(location.href)));
@@ -57,6 +63,71 @@
   const busy = $derived(activity(list.notes, progress, steps));
   // Setup R20: microphone access is off in Windows' privacy settings, as the last check found it.
   let micDenied = $state(false);
+
+  // Collections R5: the user's collections, for the sidebar and the Notes list, and the Notes list's collection filter
+  // ("" for every note), which the sidebar's collections set; it goes when the window leaves Notes, as the other
+  // filters do. Their counts come from the note list the window already has.
+  let collections = $state<CollectionsView>(NO_COLLECTIONS);
+  let collection = $state("");
+  const counted = $derived(counts(list.notes, collections));
+  const askCollections = latestRead(() => invoke<CollectionsView>("collections_get"));
+  async function readCollections() {
+    try {
+      const answer = await askCollections();
+      if (answer !== null) {
+        collections = answer;
+        collection = keptFilter(answer, collection);
+      }
+    } catch {
+      // The sidebar and the list show no collection; Settings says why they cannot be read.
+    }
+  }
+
+  // Collections R5: Add collection in the sidebar, with the name typed while it is open (null while closed).
+  let adding = $state<string | null>(null);
+  let addError = $state<string | null>(null);
+  let addBusy = false;
+  // Each opening of the form: an answer that comes after its form was closed changes nothing.
+  let addOpened = 0;
+  let addBox = $state<HTMLInputElement>();
+  let addButton = $state<HTMLButtonElement>();
+  function openAdd() {
+    addOpened++;
+    adding = "";
+    addError = null;
+    void tick().then(() => addBox?.focus());
+  }
+  function closeAdd() {
+    adding = null;
+    addError = null;
+    void tick().then(() => addButton?.focus());
+  }
+  async function addCollection() {
+    if (addBusy || adding === null) {
+      return;
+    }
+    const mine = addOpened;
+    addBusy = true;
+    try {
+      await invoke("collections_change", { change: { kind: "add", name: adding } });
+      if (mine === addOpened && adding !== null) {
+        closeAdd();
+      }
+    } catch (e) {
+      if (mine === addOpened && adding !== null) {
+        addError = String(e);
+      }
+    } finally {
+      addBusy = false;
+    }
+  }
+
+  // Search R3: the question the sidebar's Ask about this puts in Home's Ask; nothing is sent until Ask is clicked.
+  let question = $state<{ text: string } | null>(null);
+  function askAbout(text: string) {
+    question = { text };
+    location.hash = "#home";
+  }
 
   // Commands answer in any order: two changes in a row ask twice, and only the newer answer is shown.
   const askList = latest<{ notes: NoteListItem[]; unreadable: number }>();
@@ -97,16 +168,17 @@
 
   function selectNote(id: string) {
     selected = id;
-    showOnOpen(id, null);
+    showOnOpen(null);
     history.replaceState(null, "", withNote(new URL(location.href), id));
     void openDetail(id);
   }
 
-  // A note opened from elsewhere, as a click in the list and the sidebar: Open last note in the tray (recording R37),
-  // Home's Recent notes (note R22) and a source of an answer on Home, at its moment when it has one (ask R8).
+  // A note opened from elsewhere, as a click in the list and the sidebar's search (search R3): Open last note in the
+  // tray (recording R37), Home's Recent notes (note R22) and a source of an answer on Home, at its moment when it has
+  // one (ask R8). Its title takes the focus once it shows.
   function openNote(id: string, ms: number | null = null) {
     selectNote(id);
-    showOnOpen(id, ms);
+    showOnOpen({ note: id, ms });
     location.hash = "#notes";
     // From Home scrolled down to Recent notes: Notes opens at its top, the note's heading in view.
     void tick().then(() => document.querySelector("main")?.scrollTo({ top: 0 }));
@@ -116,6 +188,12 @@
     const onHistory = () => {
       const url = new URL(location.href);
       page = pageOf(url);
+      if (page !== "notes") {
+        collection = "";
+      }
+      if (page !== "home") {
+        question = null;
+      }
       const next = followingShown(url, selected);
       if (next !== null) {
         history.replaceState(null, "", next);
@@ -161,6 +239,7 @@
       listen<NotesChanged>("open-note", (event) => openNote(event.payload.id)),
       // Calendar R12: a heads-up of meetings starting together opens Home, where each has its Record.
       listen("open-home", () => (location.hash = "#home")),
+      listen("collections-changed", () => void readCollections()),
     ];
     void Promise.all(unlistens).then(() => {
       void invoke<StepView[]>("setup_view").then((view) => {
@@ -169,6 +248,7 @@
         }
       });
       void reloadList();
+      void readCollections();
       refreshStatus();
       if (selected !== null) {
         void openDetail(selected);
@@ -185,7 +265,7 @@
   });
 
   // Shortcuts R7: Ctrl+, opens Settings from any page. A window shortcut never does what WebView2 would with its keys:
-  // Ctrl+R reloads the page there. Ctrl+R and Ctrl+E act in the Record control and Notes.
+  // Ctrl+R reloads the page there. Ctrl+R and Ctrl+E act in the Record control and Notes, Ctrl+K in the sidebar's search.
   function onKey(event: KeyboardEvent) {
     // Repeats too: a held Ctrl+R runs once and never reaches WebView2's reload.
     if (windowKey(event) !== null) {
@@ -206,17 +286,87 @@
 
 <nav aria-label={S.navLabel()}>
   <p class="app">{S.appName()}</p>
+  <SidebarSearch {list} onopen={openNote} onask={askAbout} />
   {#each sidebar(steps, COMPLETE_AT_LAUNCH) as item (item)}
+    <!-- Notes is every note: a collection chosen below is its own item (collections R5). -->
     <a
       href="#{item}"
       data-page={item}
-      aria-current={page === item ? "page" : undefined}
+      aria-current={page === item && (item !== "notes" || collection === "") ? "page" : undefined}
       title={item === "settings" ? WINDOW.settings.text : undefined}
       aria-keyshortcuts={item === "settings" ? WINDOW.settings.aria : undefined}
+      onclick={() => {
+        if (item === "notes") {
+          collection = "";
+        }
+      }}
     >
+      <span class="icon" aria-hidden="true">{ICON[item]}</span>
       {TITLE[item]()}
     </a>
   {/each}
+  <!-- Collections R5: each collection with how many of the listed notes it holds, opening Notes filtered to it, and
+       Add collection, which names a new one in place. -->
+  <section class="collections" aria-labelledby="sidebar-collections">
+    <h2 id="sidebar-collections">{S.settingsCollections()}</h2>
+    <ul>
+      {#each collections.collections as item (item.id)}
+        <li>
+          <a
+            href="#notes"
+            data-collection={item.id}
+            title={item.name}
+            aria-label={S.settingsCollectionsItem(item.name, String(counted[item.id]))}
+            aria-current={page === "notes" && collection === item.id ? "page" : undefined}
+            onclick={() => (collection = item.id)}
+          >
+            <span class="icon" aria-hidden="true">&#xE8B7;</span>
+            <span class="name">{item.name}</span>
+            <span class="count">{counted[item.id]}</span>
+          </a>
+        </li>
+      {/each}
+    </ul>
+    {#if adding === null}
+      <button
+        type="button"
+        class="add"
+        bind:this={addButton}
+        onclick={openAdd}
+      >
+        <span class="icon" aria-hidden="true">&#xE710;</span>
+        {S.settingsCollectionsAdd()}
+      </button>
+    {:else}
+      <form
+        class="adding"
+        onsubmit={(event) => {
+          event.preventDefault();
+          void addCollection();
+        }}
+      >
+        <input
+          bind:this={addBox}
+          bind:value={adding}
+          aria-label={S.settingsCollectionsName()}
+          placeholder={S.settingsCollectionsName()}
+          onkeydown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              closeAdd();
+            }
+          }}
+        />
+        <div class="row">
+          <button type="submit" class="primary">{S.settingsCollectionsAdd()}</button>
+          <button type="button" onclick={closeAdd}>{S.noteCancel()}</button>
+        </div>
+        {#if addError !== null}
+          <p class="error" role="alert">{addError}</p>
+        {/if}
+      </form>
+    {/if}
+  </section>
   <!-- Note R24: at the pane's foot, opening the note it names; not a live region, so no stage is read out by itself. -->
   {#if busy !== null}
     {@const { note, text } = busy}
@@ -226,9 +376,22 @@
 
 <main>
   {#if page === "home"}
-    <Home {steps} {status} {micDenied} {list} {progress} onopen={openNote} />
+    <Home {steps} {status} {micDenied} {list} {progress} {question} onopen={openNote} />
   {:else if page === "notes"}
-    <Notes {status} {list} bind:detail {audioKept} {stopped} {progress} {steps} {micDenied} {onAction} onSelect={selectNote} />
+    <Notes
+      {status}
+      {list}
+      bind:detail
+      {audioKept}
+      {stopped}
+      {progress}
+      {steps}
+      {micDenied}
+      {collections}
+      bind:collection
+      {onAction}
+      onSelect={selectNote}
+    />
   {:else if page === "settings"}
     <Settings {steps} {micDenied} {onAction} />
   {:else}
@@ -246,17 +409,21 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+    box-sizing: border-box;
     width: 220px;
+    min-height: 0;
     padding: 12px 4px;
   }
   .app {
     margin: 4px 16px 12px;
     font: 600 14px/20px var(--font-text);
   }
+  /* NavigationViewItem: a 16 px glyph and the name, 12 px apart. */
   nav a {
     position: relative;
     display: flex;
     align-items: center;
+    gap: 12px;
     min-height: 36px;
     padding: 0 12px 0 16px;
     border-radius: var(--radius-control);
@@ -268,6 +435,72 @@
   nav a:active {
     background: var(--fill-subtle-pressed);
     color: var(--delia-muted);
+  }
+  /* The collections: a header in Caption type, then the items, the list scrolling past what fits, so neither the pane
+     nor the search's flyout above it scrolls. */
+  .collections {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 0;
+    margin-top: 12px;
+  }
+  .collections h2 {
+    margin: 0 16px 4px;
+    color: var(--delia-muted);
+    font: 12px/16px var(--font-text);
+  }
+  /* 3 px around the items, so the scrolling list never clips their focus ring. */
+  .collections ul {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 0;
+    margin: -3px;
+    padding: 3px;
+    overflow-y: auto;
+    list-style: none;
+  }
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .count {
+    color: var(--delia-muted);
+    font: 12px/16px var(--font-text);
+    font-variant-numeric: tabular-nums;
+  }
+  /* Add collection: a quiet item of the pane, its glyph where the items have theirs. */
+  .add {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 36px;
+    padding: 0 12px 0 16px;
+    border: none;
+    background: transparent;
+    color: var(--delia-muted);
+    text-align: left;
+  }
+  .add:hover {
+    background: var(--fill-subtle-hover);
+    color: var(--delia-text);
+  }
+  .adding {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .adding .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .adding p {
+    margin: 0;
   }
   nav a[aria-current="page"] {
     background: var(--fill-subtle-hover);

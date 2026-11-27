@@ -22,22 +22,30 @@ export function windowDateLocale(): string {
 // each notes-changed.
 const startFormats = new Map<string, Intl.DateTimeFormat>();
 
+/** Note R21: a local start, `YYYY-MM-DD HH:MM` as the shell writes it, as its year and its time written as UTC, so
+ * no time zone moves it; null for a start not of that form, or with no such day or time. */
+function localStart(startLocal: string): { year: number; at: Date } | null {
+  const parts = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(startLocal);
+  if (parts === null) {
+    return null;
+  }
+  const [year, month, day, hour, minute] = parts.slice(1).map(Number);
+  const at = new Date(Date.UTC(year, month - 1, day, hour, minute));
+  const real = at.getUTCFullYear() === year && at.getUTCMonth() === month - 1 && at.getUTCDate() === day;
+  return real && hour <= 23 && minute <= 59 ? { year, at } : null;
+}
+
 /**
  * Note R21: a note's local start, `YYYY-MM-DD HH:MM` as the shell writes it, in the UI language: the month's short
  * name, the day, the hour and the minute, and the year only when it is not `now`'s. Read as written, never moved by
  * a time zone; a start not of that form, or with no such day or time, shows as it is.
  */
 export function startText(startLocal: string, now: Date, lang: string = windowDateLocale()): string {
-  const parts = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(startLocal);
-  if (parts === null) {
+  const start = localStart(startLocal);
+  if (start === null) {
     return startLocal;
   }
-  const [year, month, day, hour, minute] = parts.slice(1).map(Number);
-  const at = new Date(Date.UTC(year, month - 1, day, hour, minute));
-  const real = at.getUTCFullYear() === year && at.getUTCMonth() === month - 1 && at.getUTCDate() === day;
-  if (!real || hour > 23 || minute > 59) {
-    return startLocal;
-  }
+  const { year, at } = start;
   const withYear = year !== now.getFullYear();
   const key = `${lang} ${withYear}`;
   let format = startFormats.get(key);
@@ -53,6 +61,74 @@ export function startText(startLocal: string, now: Date, lang: string = windowDa
     startFormats.set(key, format);
   }
   return format.format(at);
+}
+
+// Note R7: one formatter per language and kind of day header, made once, as the start's are.
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** Note R7: the header of a day, from its midnight written as UTC: Today, Yesterday, its weekday for the five days
+ * before them, else its date in the UI language, with the year only when it is not `now`'s; a capital first. */
+function dayLabel(day: Date, now: Date, lang: string): string {
+  const ago = (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - day.getTime()) / 86_400_000;
+  if (ago === 0) {
+    return S.notesDayToday();
+  }
+  if (ago === 1) {
+    return S.notesDayYesterday();
+  }
+  const kind = ago > 1 && ago < 7 ? "weekday" : day.getUTCFullYear() === now.getFullYear() ? "date" : "year";
+  const key = `${lang} ${kind}`;
+  let format = dayFormats.get(key);
+  if (format === undefined) {
+    const shape: Intl.DateTimeFormatOptions =
+      kind === "weekday" ? { weekday: "long" } : { month: "long", day: "numeric", ...(kind === "year" ? { year: "numeric" } : {}) };
+    format = new Intl.DateTimeFormat(lang, { ...shape, timeZone: "UTC" });
+    dayFormats.set(key, format);
+  }
+  const text = format.format(day);
+  return text.charAt(0).toLocaleUpperCase(lang) + text.slice(1);
+}
+
+/**
+ * Note R7, R21: the list's notes under day headers, in the list's order: a header starts wherever a note's day is not
+ * the day of the note before it, so a day can head two groups and no note ever moves. A note's day is the one its
+ * local start names, never moved by a time zone, and today is `now`'s day on the computer's clock. A start not of
+ * R21's form heads its notes as it is. Each group's key is its day and how many times the day has come, as JSON, so a
+ * note added to a day keeps the group it joins and no start, however written, takes another group's key.
+ */
+export function byDay<T extends { startLocal: string }>(
+  notes: readonly T[],
+  now: Date,
+  lang: string = windowDateLocale(),
+): { key: string; label: string; notes: T[] }[] {
+  const groups: { day: string; key: string; label: string; notes: T[] }[] = [];
+  const seen = new Map<string, number>();
+  for (const note of notes) {
+    const start = localStart(note.startLocal);
+    const day = start === null ? `?${note.startLocal}` : note.startLocal.slice(0, 10);
+    const last = groups.at(-1);
+    if (last?.day === day) {
+      last.notes.push(note);
+      continue;
+    }
+    const times = (seen.get(day) ?? 0) + 1;
+    seen.set(day, times);
+    const midnight = start && new Date(Date.UTC(start.year, start.at.getUTCMonth(), start.at.getUTCDate()));
+    const label = midnight === null ? note.startLocal : dayLabel(midnight, now, lang);
+    groups.push({ day, key: JSON.stringify([day, times]), label, notes: [note] });
+  }
+  return groups.map(({ key, label, notes }) => ({ key, label, notes }));
+}
+
+/** Note R7: a row's people: the first two names and how many more, as "+N"; empty with none. */
+export function rowPeople(people: readonly string[]): string {
+  if (people.length < 2) {
+    return people[0] ?? "";
+  }
+  const [first, second] = people;
+  return people.length === 2
+    ? S.notesRowPeopleTwo(first, second)
+    : S.notesRowPeopleMore(first, second, String(people.length - 2));
 }
 
 /** 75 → "1:15", 3725 → "1:02:05". */
@@ -121,8 +197,9 @@ export function canExport(note: NoteFile | null): boolean {
   return note?.status === "ready";
 }
 
-/** Note R17: Move to Recycle Bin is offered for a note that neither records nor is being transcribed. */
-export function canTrash(note: NoteFile | null): boolean {
+/** Note R17: Move to Recycle Bin is offered for a note that neither records nor is being transcribed, on its page and
+ * in its row's menu (R7). */
+export function canTrash(note: { status: NoteFile["status"] } | null): boolean {
   return note !== null && note.status !== "recording" && note.status !== "processing";
 }
 
@@ -156,10 +233,17 @@ export function openTab(status: NoteFile["status"], chosen: NoteTab | undefined)
   return chosen ?? (status === "recording" ? "transcript" : "notes");
 }
 
-/** Note R23: the tab Left, Right, Home or End moves to from `current`, wrapping at the ends; null for any other key. */
-export function tabAfterKey<T>(key: string, tabs: readonly T[], current: T): T | null {
+/** Note R23: the tab Left, Right, Home or End moves to from `current`, wrapping at the ends; null for any other key.
+ * Note R7: a menu's item, with Up and Down as `[back, forth]`; from none of them, back goes to the last, forth to the
+ * first. */
+export function tabAfterKey<T>(
+  key: string,
+  tabs: readonly T[],
+  current: T,
+  [back, forth]: readonly [string, string] = ["ArrowLeft", "ArrowRight"],
+): T | null {
   const at = tabs.indexOf(current);
-  const to = new Map([["ArrowLeft", at - 1], ["ArrowRight", at + 1], ["Home", 0], ["End", tabs.length - 1]]).get(key);
+  const to = new Map([[back, (at === -1 ? tabs.length : at) - 1], [forth, at + 1], ["Home", 0], ["End", tabs.length - 1]]).get(key);
   return to === undefined ? null : tabs[(to + tabs.length) % tabs.length];
 }
 

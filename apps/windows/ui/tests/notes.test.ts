@@ -7,6 +7,7 @@ import {
   activity,
   afterTrash,
   atBottom,
+  byDay,
   canTrash,
   clock,
   errorLabel,
@@ -24,6 +25,7 @@ import {
   progressLabel,
   recent,
   rowMeta,
+  rowPeople,
   runningProgress,
   speakerName,
   startText,
@@ -237,6 +239,20 @@ test("Left, Right, Home and End move between the tabs and wrap at the ends; othe
   assert.equal(tabAfterKey("ArrowLeft", NOTE_TABS, "notes"), "transcript");
 });
 
+// spec: note R7
+test("a row's menu moves with Up and Down, wrapping at the ends, and Home and End", () => {
+  const items = ["a", "b", "c"];
+  const vertical = ["ArrowUp", "ArrowDown"] as const;
+  assert.equal(tabAfterKey("ArrowDown", items, "c", vertical), "a");
+  assert.equal(tabAfterKey("ArrowUp", items, "a", vertical), "c");
+  assert.equal(tabAfterKey("Home", items, "b", vertical), "a");
+  assert.equal(tabAfterKey("End", items, "b", vertical), "c");
+  assert.equal(tabAfterKey("ArrowRight", items, "b", vertical), null);
+  // The focus on the menu itself, as after a click on its label: Up starts from the last item, Down from the first.
+  assert.equal(tabAfterKey("ArrowUp", items, "menu", vertical), "c");
+  assert.equal(tabAfterKey("ArrowDown", items, "menu", vertical), "a");
+});
+
 // spec: recording R34
 test("the live transcript follows only from the bottom, and Jump to live shows while it does not", () => {
   // A 1000 px page in a 400 px window: at the bottom only when scrolled 600 px, or within the pixel a scaled display
@@ -328,6 +344,85 @@ test("a note's start shows in the UI language, the year only when it is not the 
   for (const odd of ["0050-11-02 09:05", "2025-13-01 10:00", "2025-02-30 10:00", "2025-11-02 24:00", "2025-11-02T09:05", "", "soon"]) {
     assert.equal(startText(odd, thisYear, "en"), odd);
   }
+});
+
+// Note R7, R21: the day headers replayed from shared/fixtures/note-days/days.json.
+interface DayCase {
+  name: string;
+  now: string;
+  lang: string;
+  notes: [string, string][];
+  days?: [string, string[]][];
+  keys?: string[];
+  uniqueKeys?: boolean;
+  zones?: string[];
+}
+const dayCases = (
+  JSON.parse(readFileSync(new URL("../../../../shared/fixtures/note-days/days.json", import.meta.url), "utf8")) as {
+    cases: DayCase[];
+  }
+).cases;
+const header = (label: string) =>
+  label === "{today}" ? S.notesDayToday() : label === "{yesterday}" ? S.notesDayYesterday() : label;
+const localTime = (text: string) => {
+  const [day, time] = text.split("T");
+  const [y, mo, d] = day.split("-").map(Number);
+  const [h, mi, s] = time.split(":").map(Number);
+  return new Date(y, mo - 1, d, h, mi, s ?? 0);
+};
+
+// spec: note R7 R21
+test("the list's notes go under day headers in the list's order, as the shared cases say", () => {
+  const before = process.env.TZ;
+  try {
+    for (const c of dayCases) {
+      for (const zone of c.zones ?? [before]) {
+        if (zone === undefined) {
+          delete process.env.TZ;
+        } else {
+          process.env.TZ = zone;
+        }
+        const groups = byDay(
+          c.notes.map(([id, startLocal]) => ({ id, startLocal })),
+          localTime(c.now),
+          c.lang,
+        );
+        const where = `${c.name}${zone ? ` (${zone})` : ""}`;
+        if (c.days !== undefined) {
+          assert.deepEqual(
+            groups.map((g) => [plain(g.label), g.notes.map((n) => n.id)]),
+            c.days.map(([label, ids]) => [header(label), ids]),
+            where,
+          );
+        }
+        if (c.keys !== undefined) {
+          assert.deepEqual(
+            groups.map((g) => g.key),
+            c.keys,
+            where,
+          );
+        }
+        if (c.uniqueKeys) {
+          assert.equal(new Set(groups.map((g) => g.key)).size, groups.length, where);
+        }
+      }
+    }
+  } finally {
+    if (before === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = before;
+    }
+  }
+});
+
+// spec: note R7
+test("a row names the call's first two people and how many more", () => {
+  assert.equal(rowPeople([]), "");
+  assert.equal(rowPeople(["Ana Ruiz"]), "Ana Ruiz");
+  assert.equal(rowPeople(["Ana Ruiz", "Tom Becker"]), S.notesRowPeopleTwo("Ana Ruiz", "Tom Becker"));
+  assert.equal(rowPeople(["Ana Ruiz", "Tom Becker", "Боб", "Li"]), S.notesRowPeopleMore("Ana Ruiz", "Tom Becker", "2"));
+  assert.equal(S.notesRowPeopleMore("Ana Ruiz", "Tom Becker", "2"), "Ana Ruiz, Tom Becker +2");
 });
 
 const listItem = (id: string, status: NoteListItem["status"], waitingFor: string | null = null): NoteListItem => ({

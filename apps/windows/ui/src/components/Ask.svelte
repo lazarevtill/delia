@@ -20,7 +20,13 @@
     only,
     ontime,
     onopen,
-  }: { only?: string; ontime?: (ms: number) => void; onopen?: (id: string, ms: number | null) => void } = $props();
+    fill,
+  }: {
+    only?: string;
+    ontime?: (ms: number) => void;
+    onopen?: (id: string, ms: number | null) => void;
+    fill?: { text: string } | null;
+  } = $props();
 
   type CallRef = { id: string; title: string; start: string };
   type AskPlan = { taken: number; left: number; calls: CallRef[] };
@@ -71,6 +77,24 @@
     clearTimeout(timer);
     timer = setTimeout(() => void refresh(), config.planDelayMs);
   }
+
+  // Search R3: the sidebar's Ask about this fills the question in and puts the focus on it once the box shows; nothing
+  // is sent until Ask is clicked.
+  let box = $state<HTMLTextAreaElement>();
+  let focusing = $state(false);
+  $effect(() => {
+    if (fill) {
+      question = fill.text;
+      typed();
+      focusing = true;
+    }
+  });
+  $effect(() => {
+    if (focusing && box) {
+      box.focus();
+      focusing = false;
+    }
+  });
 
   // The ready calls the plan was last read for: a live recording's changes leave them as they are, so they read
   // nothing again; a call that becomes ready, or goes, does.
@@ -193,6 +217,7 @@
     <p class="detail">{S.askChooseEngine()}</p>
   {:else}
     <textarea
+      bind:this={box}
       bind:value={question}
       oninput={typed}
       placeholder={only ? S.askCallPlaceholder() : S.askPlaceholder()}
