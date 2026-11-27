@@ -800,6 +800,20 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
         #expect(rig.answers == ["record " + text, "dismiss " + S.calendarHeadsUp("Sync")] && island.prompt == nil && !island.scheduled)
     }
 
+    // spec: calendar R12: a heads-up whose start moved later, as when the first of its meetings went, is timed again to the new
+    // start, with no new appearance or announcement
+    @Test(.timeLimit(.minutes(1))) func aHeadsUpUpdatedToALaterStartIsTimedAgain() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(), island = rig.island
+        defer { island.hide() }
+        let both = MeetingHeadsUp(events: ["a", "b"], title: "Design review, Client call", startMs: rig.clock + 60_000, id: 1)
+        island.showPrompt(.meeting(both))
+        try await rig.asleep([60_000])
+        island.updatePrompt(.meeting(MeetingHeadsUp(events: ["b"], title: "Client call", startMs: rig.clock + 120_000, id: 1)))
+        try await rig.asleep([120_000])
+        #expect(rig.announced == [S.calendarHeadsUp("Design review, Client call")] && island.prompt?.kind == .meeting)
+    }
+
     // spec: calendar R12: a heads-up naming several meetings, which Record cannot tell apart, offers Open Delia in place of Record,
     // with Not now; its answer is the calendar's, as Record's
     @Test(.timeLimit(.minutes(1))) func aHeadsUpOfSeveralOffersOpenDeliaInPlaceOfRecord() async throws {

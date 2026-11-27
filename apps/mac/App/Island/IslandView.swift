@@ -201,7 +201,7 @@ struct IslandView: View {
         Text(offer.text).font(.system(size: 15, weight: .bold)).foregroundStyle(.white).lineLimit(meeting ? 1 : 2).minimumScaleFactor(0.85)
             .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(meeting ? "external.heads-up" : "")
         HStack(spacing: 6) {
-            Button { island.answerPrompt(record: true) } label: {
+            Button { island.answerPrompt(record: true, shown: offer) } label: {
                 if several { Text(S.trayOpen()) } else {
                     HStack(spacing: 6) {
                         Circle().fill(red).frame(width: 7, height: 7).accessibilityHidden(true)
@@ -210,7 +210,7 @@ struct IslandView: View {
                 }
             }
             .buttonStyle(IslandCapsule(primary: true, strong: strong, sizes: sizes))
-            Button(S.detectionDismiss()) { island.answerPrompt(record: false) }.buttonStyle(IslandCapsule(primary: false, strong: strong, sizes: sizes))
+            Button(S.detectionDismiss()) { island.answerPrompt(record: false, shown: offer) }.buttonStyle(IslandCapsule(primary: false, strong: strong, sizes: sizes))
         }
     }
 

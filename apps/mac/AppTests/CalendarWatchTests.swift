@@ -525,6 +525,41 @@ final class FakeNotices: Sendable {
         #expect(opened == 1 && recorded.isEmpty && rig.watch.headsUp == nil && island.prompt == nil)
     }
 
+    // spec: calendar R12: a button acts on the offer it was drawn with: Open Delia, drawn for A and B, pressed once B is gone and
+    // the offer names A alone, records nothing; A's own Record, drawn for the offer now shown, records A
+    @Test(.timeLimit(.minutes(1))) func aButtonDrawnForAnOfferSinceChangedRecordsNothing() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let a = calendarMeeting("a", "Design review", start: now + calendarMinute, end: now + calendarHour)
+        let rig = try CalendarRig(events: [a, calendarMeeting("b", "Client call", start: now + calendarMinute, end: now + calendarHour)])
+        var recorded: [String] = []
+        rig.watch.recordMeeting = { recorded.append($0) }
+        let island = try rig.island()
+        defer { island.hide() }
+        try await rig.start()
+        try await waitUntil { island.prompt?.kind == .meeting }
+        let drawn = try #require(island.prompt) // Open Delia
+        rig.source.set(events: [a]); rig.source.change()
+        try await waitUntil { rig.published == 2 && island.prompt != drawn }
+        island.answerPrompt(record: true, shown: drawn)
+        #expect(recorded.isEmpty && island.prompt != nil, "the old Open Delia records nothing")
+        island.answerPrompt(record: true, shown: try #require(island.prompt))
+        #expect(recorded == ["a:\(now + calendarMinute)"] && island.prompt == nil)
+    }
+
+    // spec: calendar R12: a heads-up of several whose first meeting is deleted is timed to the next one's start
+    @Test(.timeLimit(.minutes(1))) func aHeadsUpOfSeveralWhoseFirstWentEndsAtTheNextStart() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let b = calendarMeeting("b", "Client call", start: now + 2 * calendarMinute, end: now + calendarHour)
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Design review", start: now + calendarMinute, end: now + calendarHour), b])
+        try await rig.start()
+        let shown = try #require(rig.watch.headsUp)
+        #expect(shown.title == "Design review, Client call" && shown.startMs == now + calendarMinute)
+        rig.source.set(events: [b]); rig.source.change()
+        try await waitUntil { rig.published == 2 }
+        let left = try #require(rig.watch.headsUp)
+        #expect(left.title == "Client call" && left.id == shown.id && left.startMs == now + 2 * calendarMinute)
+    }
+
     // spec: calendar R12: the app's Open Delia of a heads-up naming several shows the window on Home, whatever page it showed
     @Test(.timeLimit(.minutes(1))) func openDeliaOfSeveralShowsHome() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

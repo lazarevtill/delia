@@ -351,14 +351,15 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         log("calendar-heads-up")
     }
     /// The heads-up shown, against the events read: its first meeting started, or every one gone or moved to another start
-    /// (another id), ends it at once; one of several gone leaves the others; still due, they take their titles as last read.
+    /// (another id), ends it at once; one of several gone leaves the others, timed to the first of them; still due, they take
+    /// their titles as last read.
     private func settle(_ at: Int64) {
         guard let shown = headsUp else { return }
         let still = shown.events.compactMap { id in events.first { $0.id.unicodeScalars.elementsEqual(id.unicodeScalars) } }
-        guard at < shown.startMs, !still.isEmpty else { headsUp = nil; return }
+        guard let first = still.first, at < first.startMs else { headsUp = nil; return }
         let title = still.map(\.title).joined(separator: ", ")
         if still.count != shown.events.count || !title.unicodeScalars.elementsEqual(shown.title.unicodeScalars) {
-            headsUp = MeetingHeadsUp(events: still.map(\.id), title: title, startMs: shown.startMs, id: shown.id)
+            headsUp = MeetingHeadsUp(events: still.map(\.id), title: title, startMs: first.startMs, id: shown.id)
         }
     }
     /// The one timer, aimed at the nearest of the next heads-up still to give among the events read and, only while the window
