@@ -5,11 +5,17 @@ import Foundation
 /// R21: `startLocal`, `YYYY-MM-DD HH:MM`, as that wall time in UTC, so a format in UTC never moves it; nil when it is not
 /// of that form or names no real day or time.
 public func startInstant(_ startLocal: String) -> Date? {
-    guard let m = startLocal.wholeMatch(of: /([0-9]{4})-([0-9]{2})-([0-9]{2}) ([0-9]{2}):([0-9]{2})/),
-          let year = Int(m.1), let month = Int(m.2), let day = Int(m.3), let hour = Int(m.4), let minute = Int(m.5),
-          hour < 24, minute < 60 else { return nil }
+    // Read on its bytes, not by a Regex, which took 50 µs a start: the notes list reads every note's start at each change (R7).
+    let b = Array(startLocal.utf8)
+    guard b.count == 16, b[4] == UInt8(ascii: "-"), b[7] == UInt8(ascii: "-"), b[10] == UInt8(ascii: " "), b[13] == UInt8(ascii: ":") else { return nil }
+    var n: [Int] = []
+    for range in [0..<4, 5..<7, 8..<10, 11..<13, 14..<16] {
+        guard b[range].allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }) else { return nil }
+        n.append(b[range].reduce(0) { $0 * 10 + Int($1 - UInt8(ascii: "0")) })
+    }
+    guard n[3] < 24, n[4] < 60 else { return nil }
     var utc = Calendar(identifier: .gregorian); utc.timeZone = .gmt
-    let parts = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)
+    let parts = DateComponents(year: n[0], month: n[1], day: n[2], hour: n[3], minute: n[4])
     return parts.isValidDate(in: utc) ? utc.date(from: parts) : nil
 }
 

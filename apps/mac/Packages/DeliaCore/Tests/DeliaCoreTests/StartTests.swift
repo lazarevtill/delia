@@ -21,7 +21,7 @@ import Testing
     #expect(startText("2026-12-31 23:59", thisYear: 2026, locale: gb) == "31 Dec at 23:59")
     #expect(startInstant("2026-11-06 09:05") == Date(timeIntervalSince1970: 1_793_955_900))
     for odd in ["2026-02-30 10:00", "2026-13-01 10:00", "2026-11-06 24:00", "2026-11-06 10:60", "2026-11-06T10:00", "2026-11-6 10:00",
-                "2026-11-06 10:00 ", "２０２６-11-06 10:00", "", "Imported"] {
+                "2026-11-06 10:00 ", "２０２６-11-06 10:00", "2026-11-06 10:00\u{301}", "", "Imported"] {
         #expect(startText(odd, thisYear: 2026, locale: gb) == odd && startInstant(odd) == nil, "\(odd)")
     }
 }

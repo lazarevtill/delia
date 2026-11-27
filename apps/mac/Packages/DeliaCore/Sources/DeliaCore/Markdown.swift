@@ -106,7 +106,7 @@ public struct DayGroup: Sendable, Equatable, Identifiable {
     public var day: String
     /// How many times the day has come in the list, this group included: with the day, the group's identity, so a note added to
     /// a day keeps the group it joins and no start, however written, takes another group's.
-    public var times = 1
+    public var times: Int
     public var ids: [String]
     public var id: [String] { [day, String(times)] }
     public init(day: String, times: Int = 1, ids: [String]) { self.day = day; self.times = times; self.ids = ids }
