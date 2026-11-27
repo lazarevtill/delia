@@ -2,8 +2,14 @@
 
 type Lang = "en" | "ru" | "es";
 
+// The language `each` asks for while it calls the accessors; none otherwise.
+let asked: Lang | null = null;
+
 // The shell names its own language before the page runs, so the window and the shell always agree.
 function lang(): Lang {
+  if (asked !== null) {
+    return asked;
+  }
   const shell = (globalThis as { deliaLanguage?: string }).deliaLanguage;
   const name = (shell ?? navigator.language).toLowerCase();
   return name.startsWith("ru") ? "ru" : name.startsWith("es") ? "es" : "en";
@@ -17,6 +23,19 @@ function pick(en: string, ru: string, es: string): string {
 // One pass, so an argument that contains "{1}" is left as it is.
 function fill(text: string, args: string[]): string {
   return text.replace(/\{(\d+)\}/g, (_, n) => args[Number(n)]);
+}
+
+/** What `text`, a call of accessors, gives in each language of the catalog, English, Russian and Spanish, whatever the
+ * page's own: for a rule that must know a text in every language, as the names Delia gave speakers. */
+export function each<T>(text: () => T): T[] {
+  return (["en", "ru", "es"] as const).map((language) => {
+    asked = language;
+    try {
+      return text();
+    } finally {
+      asked = null;
+    }
+  });
 }
 
 export const S = {
@@ -1586,6 +1605,66 @@ export const S = {
     const es = "Almacenamiento";
     return pick(en, ru, es);
   },
+  settingsAppearance(): string {
+    const en = "Appearance";
+    const ru = "Оформление";
+    const es = "Apariencia";
+    return pick(en, ru, es);
+  },
+  settingsTheme(): string {
+    const en = "Theme";
+    const ru = "Тема";
+    const es = "Tema";
+    return pick(en, ru, es);
+  },
+  settingsThemeWindows(): string {
+    const en = "Use Windows' setting";
+    const ru = "Как в Windows";
+    const es = "Usar la configuración de Windows";
+    return pick(en, ru, es);
+  },
+  settingsThemeLight(): string {
+    const en = "Light";
+    const ru = "Светлая";
+    const es = "Claro";
+    return pick(en, ru, es);
+  },
+  settingsThemeDark(): string {
+    const en = "Dark";
+    const ru = "Тёмная";
+    const es = "Oscuro";
+    return pick(en, ru, es);
+  },
+  settingsLanguage(): string {
+    const en = "Language";
+    const ru = "Язык";
+    const es = "Idioma";
+    return pick(en, ru, es);
+  },
+  settingsLanguageWindows(): string {
+    const en = "Use Windows' language";
+    const ru = "Язык Windows";
+    const es = "Usar el idioma de Windows";
+    return pick(en, ru, es);
+  },
+  settingsLanguageEnglish(): string {
+    const en = "English";
+    const ru = "English";
+    const es = "English";
+    return pick(en, ru, es);
+  },
+  settingsLanguageRussian(): string {
+    const en = "Русский";
+    const ru = "Русский";
+    const es = "Русский";
+    return pick(en, ru, es);
+  },
+  settingsLanguageSpanish(): string {
+    const en = "Español";
+    const ru = "Español";
+    const es = "Español";
+    return pick(en, ru, es);
+  },
   summaryHeading(): string {
     const en = "Summary";
     const ru = "Резюме";
@@ -2510,6 +2589,18 @@ export const S = {
     const es = "La búsqueda es demasiado larga: como máximo {0} caracteres.";
     return fill(pick(en, ru, es), [a0]);
   },
+  searchSidebar(): string {
+    const en = "Search or ask";
+    const ru = "Поиск или вопрос";
+    const es = "Buscar o preguntar";
+    return pick(en, ru, es);
+  },
+  searchAsk(): string {
+    const en = "Ask about this";
+    const ru = "Спросить об этом";
+    const es = "Preguntar sobre esto";
+    return pick(en, ru, es);
+  },
   notesFilters(): string {
     const en = "Filters";
     const ru = "Фильтры";
@@ -2948,6 +3039,12 @@ export const S = {
     const es = "Agrupa tus llamadas. Una llamada lista va a la primera colección con una regla que cumpla; puedes mover cualquier llamada tú mismo desde su página.";
     return pick(en, ru, es);
   },
+  settingsCollectionsItem(a0: string, a1: string): string {
+    const en = "{0}, notes: {1}";
+    const ru = "{0}, заметок: {1}";
+    const es = "{0}, notas: {1}";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
   settingsCollectionsNone(): string {
     const en = "No collections yet.";
     const ru = "Коллекций пока нет.";
@@ -3259,5 +3356,35 @@ export const S = {
     const ru = "Назвать {1}: {0}";
     const es = "Llamar {0} a {1}";
     return fill(pick(en, ru, es), [a0, a1]);
+  },
+  notesDayToday(): string {
+    const en = "Today";
+    const ru = "Сегодня";
+    const es = "Hoy";
+    return pick(en, ru, es);
+  },
+  notesDayYesterday(): string {
+    const en = "Yesterday";
+    const ru = "Вчера";
+    const es = "Ayer";
+    return pick(en, ru, es);
+  },
+  notesRowPeopleTwo(a0: string, a1: string): string {
+    const en = "{0}, {1}";
+    const ru = "{0}, {1}";
+    const es = "{0}, {1}";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  notesRowPeopleMore(a0: string, a1: string, a2: string): string {
+    const en = "{0}, {1} +{2}";
+    const ru = "{0}, {1} +{2}";
+    const es = "{0}, {1} +{2}";
+    return fill(pick(en, ru, es), [a0, a1, a2]);
+  },
+  notesMenuMove(): string {
+    const en = "Move to collection";
+    const ru = "Переместить в коллекцию";
+    const es = "Mover a la colección";
+    return pick(en, ru, es);
   },
 };

@@ -1,5 +1,7 @@
 <script lang="ts" module>
   import { invoke as invokeShell } from "@tauri-apps/api/core";
+  import { listSaved, opensList } from "../lib/appearance.ts";
+  import { pillSwitch } from "../lib/pill.ts";
   import { captureCommands } from "../lib/shortcuts.ts";
 
   // Shortcuts R5, R6: one queue for every Settings page, so a page's late return never lands under the next page's
@@ -18,10 +20,32 @@
     opening = group;
     location.hash = "#settings";
   }
+
+  // Setup R24: a new language makes the page again (main.ts); the focus comes back to the list it was chosen in.
+  let speaking = false;
+  /** Setup R24: the shell speaks a new language; `remade`, the page is made again in it. The focus goes back to
+   * Language only when the page made again is Settings. */
+  export function languageChanged(remade: boolean) {
+    speaking &&= remade && location.hash === "#settings";
+  }
+
+  type Appearance = { theme: string | null; language: string | null };
+  const appearance = () => invokeShell<Appearance>("appearance_get");
+  // Setup R24: each list's saves, in the order picked, outlive the page a new language makes again; the page shown
+  // hears them.
+  const themeSaved = listSaved(
+    () => appearance().then((saved) => saved.theme),
+    (theme) => invokeShell("theme_set", { theme }),
+  );
+  const languageSaved = listSaved(
+    () => appearance().then((saved) => saved.language),
+    (language) => invokeShell("language_set", { language }),
+    () => (speaking = false),
+  );
 </script>
 
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import StepList from "../lib/StepList.svelte";
@@ -35,7 +59,6 @@
   import VocabularySettings from "../components/VocabularySettings.svelte";
   import CollectionsSettings from "../components/CollectionsSettings.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
-  import { pillSwitch } from "../lib/pill.ts";
   import { failed, progress } from "../lib/setup.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { endsOnWindowBlur, recorded } from "../lib/shortcuts.ts";
@@ -82,6 +105,11 @@
   let detect = $state<boolean | null>(null);
   let record = $state<boolean | null>(null);
   let detectionError = $state<string | null>(null);
+  // Setup R24: the theme and the language chosen, "" for Windows' own; null until read.
+  let theme = $state<string | null>(null);
+  let language = $state<string | null>(null);
+  let themeError = $state<string | null>(null);
+  let languageError = $state<string | null>(null);
 
   // R40: the pill appears or goes at once. Changes are saved in the order clicked, and the switch then shows what is
   // saved; a choice that could not be saved is shown.
@@ -147,6 +175,26 @@
   function switchRecord(on: boolean) {
     detectionError = null;
     void recordSaved.change(on);
+  }
+
+  function chooseTheme(chosen: string) {
+    themeError = null;
+    void themeSaved.change(chosen);
+  }
+
+  function chooseLanguage(chosen: string) {
+    languageError = null;
+    speaking = true;
+    void languageSaved.change(chosen);
+  }
+
+  // Setup R24: a key that would pick at once on the closed list opens it, so arrowing past a language never makes the
+  // page again in it.
+  function languageKey(event: KeyboardEvent & { currentTarget: HTMLSelectElement }) {
+    if (opensList(event)) {
+      event.preventDefault();
+      event.currentTarget.showPicker();
+    }
   }
 
   let followed: FollowedLogin | null = null;
@@ -219,6 +267,20 @@
     void fillersSaved.refresh();
     void detectSaved.refresh();
     void recordSaved.refresh();
+    const leaveTheme = themeSaved.shownOn({ show: (chosen) => (theme = chosen), fail: (e) => (themeError = e) });
+    void themeSaved.refresh();
+    const leaveLanguage = languageSaved.shownOn({
+      show: (chosen) => (language = chosen),
+      fail: (e) => (languageError = e),
+    });
+    // Setup R24: made again in a new language, the page gives the focus back to Language once it is read and enabled.
+    void languageSaved.refresh().then(async () => {
+      if (speaking) {
+        speaking = false;
+        await tick();
+        document.getElementById("settings-language")?.focus();
+      }
+    });
     void loadShortcut();
     let gone = false;
     const refresh = () => {
@@ -242,6 +304,8 @@
     window.addEventListener("focus", refresh);
     return () => {
       gone = true;
+      leaveTheme();
+      leaveLanguage();
       window.removeEventListener("focus", refresh);
       followed?.stop();
       // Leaving Settings while Change records gives the old combination back, after its release.
@@ -260,6 +324,7 @@
   // The groups, in the page's order, each with its heading's id.
   const GROUPS = [
     ["settings-general", S.settingsGeneral()],
+    ["settings-appearance", S.settingsAppearance()],
     ["settings-recording", S.settingsRecording()],
     ["settings-summaries", S.summarySettingsHeading()],
     ["settings-calendar", S.calendarHeading()],
@@ -354,6 +419,48 @@
     </label>
     {#if toastError}
       <p class="error" role="alert">{toastError}</p>
+    {/if}
+  </div>
+</section>
+
+<section class="group">
+  <h2 id="settings-appearance" tabindex="-1">{S.settingsAppearance()}</h2>
+  <div class="card">
+    <label class="field">
+      {S.settingsTheme()}
+      <select
+        value={theme ?? ""}
+        disabled={theme === null}
+        onchange={(event) => chooseTheme(event.currentTarget.value)}
+      >
+        <option value="">{S.settingsThemeWindows()}</option>
+        <option value="light">{S.settingsThemeLight()}</option>
+        <option value="dark">{S.settingsThemeDark()}</option>
+      </select>
+    </label>
+    {#if themeError}
+      <p class="error" role="alert">{themeError}</p>
+    {/if}
+  </div>
+  <div class="card">
+    <label class="field">
+      {S.settingsLanguage()}
+      <!-- Each language is named in itself, and read so by a screen reader. -->
+      <select
+        id="settings-language"
+        value={language ?? ""}
+        disabled={language === null}
+        onkeydown={languageKey}
+        onchange={(event) => chooseLanguage(event.currentTarget.value)}
+      >
+        <option value="">{S.settingsLanguageWindows()}</option>
+        <option value="en" lang="en">{S.settingsLanguageEnglish()}</option>
+        <option value="ru" lang="ru">{S.settingsLanguageRussian()}</option>
+        <option value="es" lang="es">{S.settingsLanguageSpanish()}</option>
+      </select>
+    </label>
+    {#if languageError}
+      <p class="error" role="alert">{languageError}</p>
     {/if}
   </div>
 </section>
@@ -508,6 +615,13 @@
   }
   .card :global(p:last-child) {
     margin-bottom: 0;
+  }
+  /* A list under its name, as Windows Settings' drop-down in a card. */
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-width: 320px;
   }
   .combination {
     display: flex;

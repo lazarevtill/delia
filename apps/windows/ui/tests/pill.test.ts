@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { pillSwitch } from "../src/lib/pill.ts";
+import { fromShell, toShell } from "../src/lib/appearance.ts";
 
 /** Calls the test answers when it wants, in any order. */
 function calls<A, T>() {
@@ -105,4 +106,92 @@ test("a read that fails says why", async () => {
   reads[0].reject("The settings could not be read.");
   await reading;
   assert.deepEqual(errors, ["The settings could not be read."]);
+});
+
+// spec: setup R24
+test("a Settings list saves its choices in the order picked, Windows' own among them, and ends on what is saved", async () => {
+  const read = calls<void, string | null>();
+  const save = calls<string | null, void>();
+  const [reads, saves] = [read.asked, save.asked];
+  const shown: string[] = [];
+  // As Settings' lists: "" is Windows' own, which the shell saves and reads as none.
+  const list = pillSwitch<string>(
+    () => read.call().then(fromShell),
+    (chosen) => save.call(toShell(chosen)),
+    (chosen) => shown.push(chosen),
+    () => {},
+  );
+  const first = list.change("ru");
+  const second = list.change("");
+  await settle();
+  saves[0].resolve();
+  await settle();
+  assert.deepEqual(
+    saves.map((save) => save.arg),
+    ["ru", null],
+  );
+  saves[1].resolve();
+  await settle();
+  reads[0].resolve(null);
+  await Promise.all([first, second]);
+  assert.deepEqual(shown, ["ru", "", ""]);
+});
+
+// spec: setup R24
+// spec: recording R40
+test("a read that starts while a pick is saving, as the page made again in the language before does, reads after it", async () => {
+  const read = calls<void, string | null>();
+  const save = calls<string | null, void>();
+  const [reads, saves] = [read.asked, save.asked];
+  const shown: string[] = [];
+  const list = pillSwitch<string>(
+    () => read.call().then(fromShell),
+    (chosen) => save.call(toShell(chosen)),
+    (chosen) => shown.push(chosen),
+    () => {},
+  );
+  const first = list.change("ru");
+  const second = list.change("");
+  await settle();
+  // Русский is saved, so the page is made again in it and reads the list, while Windows' own still saves.
+  saves[0].resolve();
+  await settle();
+  const reading = list.refresh();
+  await settle();
+  assert.equal(reads.length, 0, "no read while a pick is saving");
+  saves[1].resolve();
+  await settle();
+  assert.equal(reads.length, 1);
+  reads[0].resolve(null);
+  await Promise.all([first, second, reading]);
+  assert.deepEqual(shown, ["ru", "", ""], "the list ends on what is saved");
+});
+
+// spec: setup R24
+// spec: recording R40
+test("a pick that fails while the page made again reads the list says why, and the list shows what is saved", async () => {
+  const read = calls<void, string | null>();
+  const save = calls<string | null, void>();
+  const [reads, saves] = [read.asked, save.asked];
+  const shown: string[] = [];
+  const errors: string[] = [];
+  const list = pillSwitch<string>(
+    () => read.call().then(fromShell),
+    (chosen) => save.call(toShell(chosen)),
+    (chosen) => shown.push(chosen),
+    (error) => errors.push(error),
+  );
+  const first = list.change("ru");
+  const second = list.change("es");
+  await settle();
+  saves[0].resolve();
+  await settle();
+  const reading = list.refresh();
+  await settle();
+  saves[1].reject("The setting could not be saved.");
+  await settle();
+  assert.deepEqual(errors, ["The setting could not be saved."]);
+  reads[0].resolve("ru");
+  await Promise.all([first, second, reading]);
+  assert.deepEqual(shown, ["ru", "es", "ru"]);
 });

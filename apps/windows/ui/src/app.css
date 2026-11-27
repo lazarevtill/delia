@@ -97,6 +97,13 @@
     outline-offset: 1px;
   }
 
+  /* A glyph of Segoe Fluent Icons, which Windows 11 ships, or of Segoe MDL2 Assets, which has the same code points;
+     always beside the words that name its control, so it is hidden from screen readers. */
+  .icon {
+    flex: none;
+    font: 16px/1 "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  }
+
   /* A line that explains the control above it. */
   p.detail,
   span.detail,

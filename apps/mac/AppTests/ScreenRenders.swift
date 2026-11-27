@@ -3,6 +3,7 @@ import AppKit
 import CoreAudio
 import DeliaAudioRT
 import DeliaCore
+import DeliaNotes
 import DeliaStore
 import Foundation
 import SwiftUI
@@ -585,6 +586,38 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     try await shoot(aiApps(), "12l-settings-ai-apps-not-found", to: folder, settings: true)
     apps.onReadOnlyVolume = { _ in true }
     try await shoot(aiApps(), "12m-settings-ai-apps-move", to: folder, settings: true)
+}
+
+// Transcription progress for a person to look at (note R24), opt-in with `DELIA_SCREENS` as above, from stand-in reports, so
+// nothing is transcribed: two calls being transcribed, the newer at its computer's sound's part 5 of 12, on Notes, Home and
+// its page, and its page while voices are told apart, with the still bar.
+@MainActor @Test(.timeLimit(.minutes(3))) func renderTheProgressForAPersonToLookAt() async throws {
+    guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
+    if let language = ProcessInfo.processInfo.environment["DELIA_SCREENS_LANG"] {
+        UserDefaults.standard.setVolatileDomain(["AppleLanguages": [language]], forName: UserDefaults.argumentDomain)
+    }
+    let folder = URL(filePath: out), root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let shown = try await runtime(root, "progress"), store = shown.recording.store, progress = shown.transcription.progress
+    for (startMs, title) in [(Int64(20_000), "Team sync"), (19_000, "Call with the Lisbon office")] {
+        var note = try await store.create(startMs: startMs, title: title, startLocal: "2026-11-08 15:00", status: .processing)
+        note.header.recorded = [.microphone, .system]; note.header.endMs = startMs + 1_860_000
+        shown.library.noteChanged(try await store.save(note))
+    }
+    let token = RunToken(id: "20000", generation: "render", languageRevision: 0)
+    progress.runStarted(token, selected: false)
+    progress.receive(RunProgress(token: token, sequence: 1, stage: .transcribing(1, 4), completed: 5, total: 12))
+    let window = { MainWindow(runtime: shown, library: shown.library) }
+    shown.library.selection = .page(.notes)
+    try await shoot(window(), "20-notes-progress", to: folder)
+    shown.library.selection = .page(.home)
+    try await shoot(window(), "21-home-progress", to: folder)
+    await shown.library.select("20000")
+    try await shoot(window(), "22-note-progress", to: folder)
+    progress.receive(RunProgress(token: token, sequence: 2, stage: .diarizing, completed: 0, total: 0))
+    try await shoot(window(), "23-note-progress-still", to: folder)
 }
 
 // The island for a person to look at (recording R40, R42), opt-in with `DELIA_SCREENS` as above: each state closed and
