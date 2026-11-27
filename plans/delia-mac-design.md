@@ -10,16 +10,16 @@ Sources:
 
 ## 1. Goal and owner decisions
 
-Delia is an open-source, local-first Granola. The Mac app should look and feel as good as possible on any Apple Silicon MacBook, Air or Pro, with the lowest heat and battery use. Owner decision of 2026-11-04: the Windows and Mac apps need not be compatible. A user on Windows stays on Windows and a user on a Mac stays on the Mac; notes, voice prints, settings, model files and their formats never move between the two apps. The specs (`docs/specs/`) describe each platform's behaviour, with a per-platform line where they differ, and the shared fixtures (`shared/fixtures/`) are used where a Mac rule is the same rule. Parity is no reason for any Mac choice.
+Delia is an open-source, local-first meeting notetaker. The Mac app should look and feel as good as possible on any Apple Silicon MacBook, Air or Pro, with the lowest heat and battery use. Owner decision of 2026-11-04: the Windows and Mac apps need not be compatible. A user on Windows stays on Windows and a user on a Mac stays on the Mac; notes, voice prints, settings, model files and their formats never move between the two apps. The specs (`docs/specs/`) describe each platform's behaviour, with a per-platform line where they differ, and the shared fixtures (`shared/fixtures/`) are used where a Mac rule is the same rule. Parity is no reason for any Mac choice.
 
 Owner decisions:
 - **Floor:** macOS 26 or later. Every Apple Silicon Mac can run it.
 - **Native only:** Swift 6, SwiftUI and AppKit. No web view, no Electron, no Tauri on the Mac.
 - **Speech:** Parakeet through FluidAudio's Core ML models for every language if the gate's Russian rule allows it (§4), else GigaAM for Russian through sherpa-onnx; speaker separation and voice prints are plan 3's choice by measurement (§4).
 - **MLX:** not for speech. A candidate summary engine, compared in the summary phase (§10).
-- **Granola features in scope:** a plain My notes editor and Pause/Resume in Phase 1; Enhanced notes, one-click follow-ups, templates and the local MCP server in Phase 3; Ask anything across meetings and a pre-meeting brief on click in Phase 4. Share links, team spaces and phone apps stay out: they need a cloud.
+- **Notetaker features in scope:** a plain My notes editor and Pause/Resume in Phase 1; Enhanced notes, one-click follow-ups, templates and the local MCP server in Phase 3; Ask anything across meetings and a pre-meeting brief on click in Phase 4. Share links, team spaces and phone apps stay out: they need a cloud.
 - **First run with no setup (§12):** a blank note to type in at first launch, the two permission dialogs at first launch, Record never waiting for a model, launch at login on by default, and MCP clients connected with one click each, Delia running the CLIs' own commands on that click.
-- **Order on the Mac:** foundation; record and transcribe with the recording island; meeting detection with the prompt and opt-in auto-recording; the Granola core; then the rest (§10).
+- **Order on the Mac:** foundation; record and transcribe with the recording island; meeting detection with the prompt and opt-in auto-recording; the notes core; then the rest (§10).
 - **The Mac may go ahead of Windows.** A phase's spec and shared fixtures land with the first platform that builds it; the other lists them in `shared/fixtures/pending.json` until it catches up.
 - **Every Mac step runs on the owner's MacBook:** setup, builds, tests, hardware tests, measurements and UI checks. There is no macOS CI.
 
@@ -154,7 +154,7 @@ Delia stays invisible until she is useful. At rest only the menu-bar icon exists
 - These timings, with the motion timings, live in a new `shared/config/presence.json` for both platforms: `waveFps` 30, `levelIntervalMs` 100, blink 5000–8000 ms.
 - Below 24 pt only the still triangle, the eyes and the dot (`docs/brand/identity.md`); the tray uses its tuned PNGs.
 
-**The main window: Granola's document feel.**
+**The main window: a document's feel.**
 - SwiftUI `NavigationSplitView`: a sidebar (Home, Notes grouped by day, Settings, and Setup while setup was not complete at launch; the row stays until the next launch, so a page never vanishes under the user) and the note as a document. macOS 26 gives the sidebar and toolbar Liquid Glass; the content uses the brand's `bg` and `surface` tokens and follows the system appearance.
 - **First launch:** the window opens on Setup while setup is incomplete (setup R13); Settings → Setup always reruns it (R14). The setup runner lives in the app, not in the window.
 - **The note page, final shape:** title, date and attendees at the top; "My notes | Enhanced" (the summary phase); the transcript in a right-hand `.inspector`, with the speakers in the note file's colours. A Transcript toggle in the toolbar and the View menu; a resizable inspector; in a narrow window the transcript moves into the document area, keeping the reading position.
@@ -204,7 +204,7 @@ The phases of the whole product, in the new order (design §9 is amended to matc
 0. **Bootstrap.** Windows done. Mac done, as amended by this design (macOS 26, module targets, no copied `app.json`, no CI).
 1. **Record and transcribe.** Windows done. Mac: capture, the speech gate's engine stage, then its system stage (§4), Parakeet and, if the Russian rule keeps it, GigaAM, diarization and prints, the note store, the notes list and page, Markdown export, the recording island with the mascot, a single instance as on Windows (a second launch shows the running Delia and exits before it touches the data folder), and, ahead of Windows: the first run of §12, a plain My notes editor, Pause and Resume, and recording that never waits for a model.
 2. **Meeting detection,** the one-click prompt and opt-in auto-recording (moved up from Phase 3).
-3. **The Granola core:** the summary engines (MLX compared here as a candidate), Apple's on-device model, My notes and Enhanced, to-dos, one-click follow-ups, templates, a ready note's automatic summary and title, and the local MCP server for AI apps (§12).
+3. **The notes core:** the summary engines (MLX compared here as a candidate), Apple's on-device model, My notes and Enhanced, to-dos, one-click follow-ups, templates, a ready note's automatic summary and title, and the local MCP server for AI apps (§12).
 4. **Calendar and home,** the heads-up, people, the pre-meeting brief on click, Ask anything across meetings. Speaker suggestions wait for the owner's call on Windows phase 4 Task 2 (where an edited name's mark lives).
 5. **Windows NPU and automatic language identification.**
 6. **Presence polish:** sounds, the Windows tray states, the remaining island states.
@@ -228,7 +228,7 @@ The goal: from opening Delia for the first time to a note being taken, the only 
 
 **The first run.**
 1. **Open Delia.** No account, no sign-in, no key. The first launch of a downloaded app also shows macOS's own Gatekeeper confirmation, which only notarization at release makes lighter.
-2. **A blank note opens with the cursor in it** (Granola's note editor). The user can type at once: My notes is a plain text editor in Phase 1, autosaved into the note. Setup's progress shows inline above it and on Home; Setup is a progress summary, never a form.
+2. **A blank note opens with the cursor in it** (a document editor's feel). The user can type at once: My notes is a plain text editor in Phase 1, autosaved into the note. Setup's progress shows inline above it and on Home; Setup is a progress summary, never a form.
 3. **Every step that needs no answer starts at once** (design §7.11): the OS version, the disk space, the downloads and the first loads. The downloads and first loads cover the selected Parakeet set and the diarizer set chosen by plan 3. GigaAM downloads only on the GigaAM Russian branch. The engine of the note being recorded downloads first.
 4. **macOS asks, Delia does not.** At first launch Delia asks macOS for the microphone (`AVCaptureDevice.requestAccess(for: .audio)`); then the system-audio probe builds the tap and its aggregate device and starts its audio, which is when macOS shows the system-audio dialog. Allow, Allow; no Delia card stands in front of them. Each probe's `probeSeconds` start only after its dialog is answered.
 5. **A denied permission** gets one card: what stops working, and a button that opens that pane of System Settings (the pane URLs live in `shared/config/`, with the manual path written next to them). When Delia becomes active again (`NSApplication.didBecomeActiveNotification`), it checks again by itself: no Retry click, no timer. The permitted source keeps working meanwhile (R25).
@@ -248,7 +248,7 @@ The goal: from opening Delia for the first time to a note being taken, the only 
 
 **Getting back to a note.** The menu-bar menu has "Open last note". Record and Stop have a global shortcut, registered with `RegisterEventHotKey`, which needs no permission; Settings can change it.
 
-**Connecting AI apps over MCP** (with the Granola core, Phase 3). On the Mac the switch is on by default (owner, 2026-11-19), where design §7.10 keeps it off; Settings always shows the sentence that a connected app can send what it reads to its own AI provider, no app reads anything until the user connects it, and Delia never edits another program's files.
+**Connecting AI apps over MCP** (with the notes core, Phase 3). On the Mac the switch is on by default (owner, 2026-11-19), where design §7.10 keeps it off; Settings always shows the sentence that a connected app can send what it reads to its own AI provider, no app reads anything until the user connects it, and Delia never edits another program's files.
 - **Transport:** a small stdio helper inside the app bundle (`Delia.app/Contents/MacOS/delia-mcp`). The client starts it only while the client runs: no port, no listener, nothing running in Delia at rest. It reads the notes read-only and serves only while Settings › AI apps' "Let AI apps read my calls" is on; when it is off, it answers with an error that says so.
 - **One click per client:** the rows, with the sentence that a connected app can send what it reads to its own AI provider, show with the switch on or off; Connect, and Copy, turn the switch on first when it is off, then Connect starts that client's own flow. The client writes its own settings, after its own confirmation where it has one:
   - Claude Desktop: Copy with its steps (in Claude, Settings, then Developer, then Edit Config; paste; if the file already lists other apps, put the `delia` part beside them; save, quit Claude and open it again), until a bundle that runs the app's helper is verified: the `.mcpb` format describes a server inside the bundle and does not say a bundle may run a program outside it, so it is unverified, not ruled out.
