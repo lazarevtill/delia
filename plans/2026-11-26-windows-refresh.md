@@ -26,7 +26,7 @@
 
 ### 2. Quiet actions
 
-- [x] Delete with an Undo notice for a few seconds instead of a question. The move to the Recycle Bin happens when the notice ends; a quit during it deletes nothing (note R17; #TBD). The notice slides up with the motion tokens of `app.css`. **Mac**
+- [x] Delete with an Undo notice for a few seconds instead of a question. The move to the Recycle Bin happens when the notice ends; a quit during it deletes nothing (note R17; #207). The notice slides up with the motion tokens of `app.css`. **Mac**
 - [x] Find in the transcript, Ctrl+F: next, previous and a counter (note R26, shortcuts R7; #173). **Mac**
 - [x] The notes list grouped by day (Today, Yesterday, the weekday, then dates), with people and the collection in each row; a right-click menu with Move to collection and Delete (note R7, R21; #182).
 - [x] Motion: three duration tokens and one curve in `app.css` with Windows' own values (83, 167 and 250 ms). Tab panels, flyouts and menus fade; the tab indicator and the pane's indicator slide. All of it is off under reduced motion (`docs/brand/motion.md`; #206).
@@ -90,7 +90,7 @@
 - [ ] Dates and people typed in plain words become filters, in English, Russian and Spanish (search R2). **Mac**
 - [ ] Commands in the search box: go to a page, a collection, a day, a switch.
 - [ ] Segoe Fluent Icons on commands. *(The sidebar's pages have them: #183.)*
-- [x] Select several notes (Ctrl-click, Shift-click) to move or delete (note R7, R17; #TBD). **Mac**
+- [x] Select several notes (Ctrl-click, Shift-click) to move or delete (note R7, R17; #207). **Mac**
 - [ ] Shortcuts: Ask, Back, listed in Settings (shortcuts R7). **Mac** *(Ctrl+F for find, #173, and Ctrl+K for search, #183, are done.)*
 
 ### 8. Calendar and people
