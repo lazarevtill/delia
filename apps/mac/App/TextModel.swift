@@ -141,11 +141,12 @@ final class FakeTextModel: TextModel {
     }
     /// Records a request and waits while it is held; true when its task was cancelled, as Apple's model stops then.
     private func asked(_ system: String, _ user: String) async -> Bool {
-        box.withLock { $0.requests.append((system, user)) }
         let id = UUID()
         await withTaskCancellationHandler {
             await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+                // Counted in the same turn it waits or goes, so a request a test sees counted is already held or let go.
                 let go = box.withLock { box in
+                    box.requests.append((system, user))
                     guard box.held && !Task.isCancelled else { return true }
                     box.waiting[id] = waiter
                     return false
