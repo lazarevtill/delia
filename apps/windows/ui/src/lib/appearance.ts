@@ -1,4 +1,5 @@
 // Settings' Theme and Language (docs/specs/setup.md R24). In a list "" is Windows' own, which the shell keeps as none.
+import { pillSwitch } from "./pill.ts";
 
 /** What the shell saves for a list's choice: none for Windows' own. */
 export function toShell(chosen: string): string | null {
@@ -27,4 +28,42 @@ export function opensList(event: {
     return false;
   }
   return MOVES.has(event.key) || [...event.key].length === 1;
+}
+
+/** What a Settings page shows of a list: its choice, and why a change failed. */
+export interface ListShown {
+  show: (chosen: string) => void;
+  fail: (error: string) => void;
+}
+
+/** A Settings list's saves in the order picked (`pillSwitch`), which outlive the page a new language makes again: the
+ * page shown hears them, as a pick made on it may follow one still saving from the page before. `read` and `save`
+ * speak the shell's none for Windows' own; `failed` hears every failure the page shown is told. */
+export function listSaved(
+  read: () => Promise<string | null>,
+  save: (chosen: string | null) => Promise<unknown>,
+  failed: () => void = () => {},
+) {
+  let page: ListShown | null = null;
+  const saved = pillSwitch<string>(
+    () => read().then(fromShell),
+    (chosen) => save(toShell(chosen)),
+    (chosen) => page?.show(chosen),
+    (error) => {
+      failed();
+      page?.fail(error);
+    },
+  );
+  return {
+    ...saved,
+    /** The page shown from now on; what it gives back lets go of it, unless another page took its place since. */
+    shownOn(shown: ListShown): () => void {
+      page = shown;
+      return () => {
+        if (page === shown) {
+          page = null;
+        }
+      };
+    },
+  };
 }

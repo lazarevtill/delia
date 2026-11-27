@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import { invoke as invokeShell } from "@tauri-apps/api/core";
-  import { fromShell, opensList, toShell } from "../lib/appearance.ts";
+  import { listSaved, opensList } from "../lib/appearance.ts";
   import { pillSwitch } from "../lib/pill.ts";
   import { captureCommands } from "../lib/shortcuts.ts";
 
@@ -30,17 +30,17 @@
   }
 
   type Appearance = { theme: string | null; language: string | null };
-  // Setup R24: Language's saves, in the order picked, outlive the page each of them makes again; the page shown hears
-  // them, as a pick made on it may follow one still saving from the page before.
-  let languageShown: { show: (chosen: string) => void; fail: (error: string) => void } | null = null;
-  const languageSaved = pillSwitch<string>(
-    () => invokeShell<Appearance>("appearance_get").then((saved) => fromShell(saved.language)),
-    (chosen) => invokeShell("language_set", { language: toShell(chosen) }),
-    (chosen) => languageShown?.show(chosen),
-    (e) => {
-      speaking = false;
-      languageShown?.fail(e);
-    },
+  const appearance = () => invokeShell<Appearance>("appearance_get");
+  // Setup R24: each list's saves, in the order picked, outlive the page a new language makes again; the page shown
+  // hears them.
+  const themeSaved = listSaved(
+    () => appearance().then((saved) => saved.theme),
+    (theme) => invokeShell("theme_set", { theme }),
+  );
+  const languageSaved = listSaved(
+    () => appearance().then((saved) => saved.language),
+    (language) => invokeShell("language_set", { language }),
+    () => (speaking = false),
   );
 </script>
 
@@ -177,14 +177,6 @@
     void recordSaved.change(on);
   }
 
-  // Setup R24: each list saves in the order picked, as the pill's switch does; Language's queue is the module's.
-  const themeSaved = pillSwitch<string>(
-    () => invoke<Appearance>("appearance_get").then((saved) => fromShell(saved.theme)),
-    (chosen) => invoke("theme_set", { theme: toShell(chosen) }),
-    (chosen) => (theme = chosen),
-    (e) => (themeError = e),
-  );
-
   function chooseTheme(chosen: string) {
     themeError = null;
     void themeSaved.change(chosen);
@@ -275,9 +267,12 @@
     void fillersSaved.refresh();
     void detectSaved.refresh();
     void recordSaved.refresh();
+    const leaveTheme = themeSaved.shownOn({ show: (chosen) => (theme = chosen), fail: (e) => (themeError = e) });
     void themeSaved.refresh();
-    const shown = { show: (chosen: string) => (language = chosen), fail: (e: string) => (languageError = e) };
-    languageShown = shown;
+    const leaveLanguage = languageSaved.shownOn({
+      show: (chosen) => (language = chosen),
+      fail: (e) => (languageError = e),
+    });
     // Setup R24: made again in a new language, the page gives the focus back to Language once it is read and enabled.
     void languageSaved.refresh().then(async () => {
       if (speaking) {
@@ -309,9 +304,8 @@
     window.addEventListener("focus", refresh);
     return () => {
       gone = true;
-      if (languageShown === shown) {
-        languageShown = null;
-      }
+      leaveTheme();
+      leaveLanguage();
       window.removeEventListener("focus", refresh);
       followed?.stop();
       // Leaving Settings while Change records gives the old combination back, after its release.
