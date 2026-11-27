@@ -424,9 +424,13 @@ func askSourceName(_ source: AskSource, title: String, start: String) -> String 
 }
 
 /// R8: a source opens its call on the Notes page, and with a time shows its line in the transcript, as a summary's time does.
+/// The line is also the place the call's transcript keeps, so the transcript opens there whether it appears before or after
+/// this runs, also for the call last viewed, whose old place its opening would otherwise restore.
 @MainActor func openSource(_ id: String, at ms: Int64?, runtime: AppRuntime) async {
     await runtime.library.select(id)
     guard let ms, let note = runtime.library.selected, note.header.id == id else { return }
     let lines = shownLines(note, runtime: runtime)
-    if let line = lineForTime(ms, shown: lines) { showLine(line, of: id, shown: lines, runtime: runtime) }
+    guard let line = lineForTime(ms, shown: lines) else { return }
+    runtime.viewport.keep(id, at: line)
+    showLine(line, of: id, shown: lines, runtime: runtime)
 }

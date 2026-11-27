@@ -813,6 +813,26 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(askSourceName(AskSource(call: 1), title: "Sync", start: "2026-11-18 09:00") == S.askSource("1", "Sync", start))
     }
 
+    // spec: ask R8: a source with a time opens its call at that line also when it is the call last viewed, whose transcript kept
+    // another place: the place restored as its transcript opens is the cited line, as the transcript opens after the click; a
+    // source of another call opens at its line too
+    @MainActor @Test(.timeLimit(.minutes(1))) func aTimedSourceOpensTheLastViewedCallAtItsLine() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), viewport = runtime.viewport, said = (0..<6).map { "Line \($0)." }
+        let a = try await call(runtime, "Planning", at: 1000, lines: said), b = try await call(runtime, "Retro", at: 2000, lines: said)
+        await runtime.library.select(a)
+        let lines = try #require(runtime.library.selected?.body.lines)
+        viewport.open(a, lines: lines); viewport.keep(a, at: lines[5]) // A read to its end, then Home
+        runtime.library.selection = .page(.home)
+        await openSource(a, at: 1000, runtime: runtime)
+        viewport.open(a, lines: lines) // A's transcript appears, as its view does
+        #expect(viewport.noteID == a && viewport.anchor?.timeMs == 1000 && viewport.pending == .anchor(lineID: "l1", offset: 0))
+        runtime.library.selection = .page(.home)
+        await openSource(b, at: 2000, runtime: runtime)
+        viewport.open(b, lines: lines)
+        #expect(viewport.noteID == b && viewport.anchor?.timeMs == 2000 && viewport.pending == .anchor(lineID: "l2", offset: 0))
+    }
+
     // spec: ask R2 R8: with Apple's model a question across calls, `sourcesSystem` and the share of the request it may fill, is no
     // longer than a summary's request Apple's model already takes, the general template's system text and the whole request
     @MainActor @Test func aQuestionWithItsSourcesIsNoLongerThanASummaryApplesModelTakes() throws {
