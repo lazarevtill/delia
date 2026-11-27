@@ -166,3 +166,32 @@ test("a read that starts while a pick is saving, as the page made again in the l
   await Promise.all([first, second, reading]);
   assert.deepEqual(shown, ["ru", "", ""], "the list ends on what is saved");
 });
+
+// spec: setup R24
+// spec: recording R40
+test("a pick that fails while the page made again reads the list says why, and the list shows what is saved", async () => {
+  const read = calls<void, string | null>();
+  const save = calls<string | null, void>();
+  const [reads, saves] = [read.asked, save.asked];
+  const shown: string[] = [];
+  const errors: string[] = [];
+  const list = pillSwitch<string>(
+    () => read.call().then(fromShell),
+    (chosen) => save.call(toShell(chosen)),
+    (chosen) => shown.push(chosen),
+    (error) => errors.push(error),
+  );
+  const first = list.change("ru");
+  const second = list.change("es");
+  await settle();
+  saves[0].resolve();
+  await settle();
+  const reading = list.refresh();
+  await settle();
+  saves[1].reject("The setting could not be saved.");
+  await settle();
+  assert.deepEqual(errors, ["The setting could not be saved."]);
+  reads[0].resolve("ru");
+  await Promise.all([first, second, reading]);
+  assert.deepEqual(shown, ["ru", "es", "ru"]);
+});
