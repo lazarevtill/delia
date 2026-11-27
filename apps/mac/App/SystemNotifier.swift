@@ -24,7 +24,9 @@ import UserNotifications
     func ask(if due: () -> Bool) async {
         await withCheckedContinuation { (asked: CheckedContinuation<Void, Never>) in
             guard due() else { asked.resume(); return }
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, error in
+            // @Sendable: macOS answers on its own queue, and a closure made here would otherwise be the main actor's, which
+            // Swift 6 checks when it runs and stops the app.
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { @Sendable _, error in
                 if let error { appLog.error("notification-ask-failed \((error as NSError).code, privacy: .public)") }
                 asked.resume()
             }
