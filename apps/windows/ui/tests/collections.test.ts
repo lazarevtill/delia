@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   collectionOf,
   collectionTemplate,
+  counts,
   inCollection,
   keptDraft,
   keptFilter,
@@ -34,6 +35,33 @@ test("the collection filter leaves that collection's notes, and a gone one shows
   assert.deepEqual(inCollection(notes, view, ""), notes);
   assert.equal(keptFilter(view, "collection-2"), "collection-2");
   assert.equal(keptFilter(view, "collection-9"), "");
+});
+
+// spec: collections R5
+test("the sidebar counts each collection's notes among the notes the window lists", () => {
+  assert.deepEqual(counts(notes, view), { "collection-1": 1, "collection-2": 0 });
+  assert.deepEqual(counts([], view), { "collection-1": 0, "collection-2": 0 });
+});
+
+// spec: collections R5
+test("the sidebar's counts read each listed note once, however many collections there are", () => {
+  const many: CollectionsView = {
+    collections: Array.from({ length: 50 }, (_, i) => ({ id: `c${i}`, name: `C${i}`, template: null, rules: [] })),
+    notes: { "0": "c49", "1": "c0", "2": "c49", "3": "gone", "4": null },
+    newer: false,
+  };
+  // The list behind a proxy that counts the notes read, as Svelte's state reads each through one.
+  let reads = 0;
+  const all = Array.from({ length: 200 }, (_, i) => ({ id: String(i) }));
+  const listed = new Proxy(all, {
+    get: (target, key, receiver) => {
+      reads += typeof key === "string" && /^\d+$/.test(key) ? 1 : 0;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const counted = counts(listed, many);
+  assert.deepEqual([counted.c49, counted.c0, counted.c1, Object.keys(counted).length], [2, 1, 0, 50]);
+  assert.ok(reads <= all.length, `${reads} reads`);
 });
 
 // spec: collections R4

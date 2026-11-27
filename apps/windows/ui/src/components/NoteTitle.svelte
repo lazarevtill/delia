@@ -18,6 +18,7 @@
   let asked = 0;
   let field = $state<HTMLInputElement | null>(null);
   let shown = $state<HTMLButtonElement | null>(null);
+  let heading = $state<HTMLHeadingElement | null>(null);
   let editing: { end: () => void; cancel: () => void } | null = null;
   let destroyed = false;
 
@@ -82,6 +83,12 @@
     }
   }
 
+  /** Search R3: the heading takes the focus, as a Settings group's does, with no Tab stop of its own; the page's own
+   * scroll stays. */
+  export function focus() {
+    heading?.focus({ preventScroll: true });
+  }
+
   onDestroy(() => {
     destroyed = true;
     editing?.end();
@@ -89,7 +96,7 @@
 </script>
 
 {#if typed === null}
-  <h2>
+  <h2 bind:this={heading} tabindex="-1">
     <button
       bind:this={shown}
       type="button"

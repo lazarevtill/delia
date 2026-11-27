@@ -2589,6 +2589,18 @@ export const S = {
     const es = "La búsqueda es demasiado larga: como máximo {0} caracteres.";
     return fill(pick(en, ru, es), [a0]);
   },
+  searchSidebar(): string {
+    const en = "Search or ask";
+    const ru = "Поиск или вопрос";
+    const es = "Buscar o preguntar";
+    return pick(en, ru, es);
+  },
+  searchAsk(): string {
+    const en = "Ask about this";
+    const ru = "Спросить об этом";
+    const es = "Preguntar sobre esto";
+    return pick(en, ru, es);
+  },
   notesFilters(): string {
     const en = "Filters";
     const ru = "Фильтры";
@@ -3027,6 +3039,12 @@ export const S = {
     const es = "Agrupa tus llamadas. Una llamada lista va a la primera colección con una regla que cumpla; puedes mover cualquier llamada tú mismo desde su página.";
     return pick(en, ru, es);
   },
+  settingsCollectionsItem(a0: string, a1: string): string {
+    const en = "{0}, notes: {1}";
+    const ru = "{0}, заметок: {1}";
+    const es = "{0}, notas: {1}";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
   settingsCollectionsNone(): string {
     const en = "No collections yet.";
     const ru = "Коллекций пока нет.";
@@ -3338,5 +3356,35 @@ export const S = {
     const ru = "Назвать {1}: {0}";
     const es = "Llamar {0} a {1}";
     return fill(pick(en, ru, es), [a0, a1]);
+  },
+  notesDayToday(): string {
+    const en = "Today";
+    const ru = "Сегодня";
+    const es = "Hoy";
+    return pick(en, ru, es);
+  },
+  notesDayYesterday(): string {
+    const en = "Yesterday";
+    const ru = "Вчера";
+    const es = "Ayer";
+    return pick(en, ru, es);
+  },
+  notesRowPeopleTwo(a0: string, a1: string): string {
+    const en = "{0}, {1}";
+    const ru = "{0}, {1}";
+    const es = "{0}, {1}";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  notesRowPeopleMore(a0: string, a1: string, a2: string): string {
+    const en = "{0}, {1} +{2}";
+    const ru = "{0}, {1} +{2}";
+    const es = "{0}, {1} +{2}";
+    return fill(pick(en, ru, es), [a0, a1, a2]);
+  },
+  notesMenuMove(): string {
+    const en = "Move to collection";
+    const ru = "Переместить в коллекцию";
+    const es = "Mover a la colección";
+    return pick(en, ru, es);
   },
 };

@@ -3061,6 +3061,20 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn search_sidebar() -> String {
+        let en = "Search or ask";
+        let ru = "Поиск или вопрос";
+        let es = "Buscar o preguntar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn search_ask() -> String {
+        let en = "Ask about this";
+        let ru = "Спросить об этом";
+        let es = "Preguntar sobre esto";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn notes_filters() -> String {
         let en = "Filters";
         let ru = "Фильтры";
@@ -3572,6 +3586,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn settings_collections_item(a0: &str, a1: &str) -> String {
+        let en = "{0}, notes: {1}";
+        let ru = "{0}, заметок: {1}";
+        let es = "{0}, notas: {1}";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
     pub fn settings_collections_none() -> String {
         let en = "No collections yet.";
         let ru = "Коллекций пока нет.";
@@ -3934,6 +3955,41 @@ pub mod s {
         let ru = "Назвать {1}: {0}";
         let es = "Llamar {0} a {1}";
         fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn notes_day_today() -> String {
+        let en = "Today";
+        let ru = "Сегодня";
+        let es = "Hoy";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_day_yesterday() -> String {
+        let en = "Yesterday";
+        let ru = "Вчера";
+        let es = "Ayer";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_row_people_two(a0: &str, a1: &str) -> String {
+        let en = "{0}, {1}";
+        let ru = "{0}, {1}";
+        let es = "{0}, {1}";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn notes_row_people_more(a0: &str, a1: &str, a2: &str) -> String {
+        let en = "{0}, {1} +{2}";
+        let ru = "{0}, {1} +{2}";
+        let es = "{0}, {1} +{2}";
+        fill(pick(en, ru, es), &[a0, a1, a2])
+    }
+
+    pub fn notes_menu_move() -> String {
+        let en = "Move to collection";
+        let ru = "Переместить в коллекцию";
+        let es = "Mover a la colección";
+        pick(en, ru, es).to_string()
     }
 
     #[cfg(test)]
