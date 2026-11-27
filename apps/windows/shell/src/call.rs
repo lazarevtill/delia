@@ -64,7 +64,12 @@ pub(crate) fn changed(app: &AppHandle) {
         state.notes.set_call(on);
     }
     crate::summary_auto::call_changed(app, on, recording);
-    if !on {
+    if on {
+        crate::local_download::call_started();
+        if let Some(setup) = app.try_state::<Setup>() {
+            setup.call_started();
+        }
+    } else {
         crate::local_download::call_ended(app);
         if let Some(setup) = app.try_state::<Setup>() {
             setup.call_ended(app);

@@ -193,6 +193,10 @@ pub struct Setup {
     /// Speech R12: the share of the engine's set downloaded in the background, while it downloads. Locked only while
     /// `runner` is.
     update: Mutex<Option<f64>>,
+    /// Speech R12, recording R45: that download's stop, and whether a call held or stopped it, so it starts again once
+    /// the call ends.
+    update_stop: AtomicBool,
+    update_called: AtomicBool,
     dir: DataDir,
     /// False when the saved state could not be read at launch: saving would lose its done and skipped steps, so this
     /// launch leaves the file as it is (R7).
@@ -222,6 +226,8 @@ impl Setup {
             sent: AtomicU64::new(0),
             progress: Mutex::new(BTreeMap::new()),
             update: Mutex::new(None),
+            update_stop: AtomicBool::new(false),
+            update_called: AtomicBool::new(false),
             dir,
             writable,
             downloads: DownloadQueue::default(),
@@ -375,9 +381,28 @@ impl Setup {
 }
 
 impl Setup {
-    /// Recording R45: the call ended: the speech set a call held or stopped starts again.
+    /// Recording R45: a call started: the speech set downloading stops, keeping its bytes, also while it checks a
+    /// `.part` (models R5), and starts again once the call ends.
+    pub(crate) fn call_started(&self) {
+        let _runner = self.lock();
+        if self.update().is_some() {
+            self.update_called.store(true, Ordering::SeqCst);
+            self.update_stop.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Recording R45: the call ended: the speech set a call held or stopped starts again; one that failed or ended
+    /// otherwise waits for the next launch.
     pub(crate) fn call_ended(&self, app: &AppHandle) {
-        self.update_engine(app);
+        if self.resumes_after_call() {
+            self.update_engine(app);
+        }
+    }
+
+    /// Recording R45: whether a download a call held or stopped is to start again now: no longer in flight, and once.
+    fn resumes_after_call(&self) -> bool {
+        let _runner = self.lock();
+        self.update().is_none() && self.update_called.swap(false, Ordering::SeqCst)
     }
 
     /// Speech R12: after an update that changed the engine's set, once setup is complete, at launch or when it
@@ -391,11 +416,21 @@ impl Setup {
         let models = models_dir(self.dir.root());
         {
             let runner = self.lock();
-            if self.update().is_some() || !self.may_update(&runner, &models, crate::call::on()) {
+            let call = crate::call::on();
+            if self.update().is_some() {
+                return;
+            }
+            if !self.may_update(&runner, &models, call) {
+                // Recording R45: one only the call holds back starts once it ends.
+                if call && self.may_update(&runner, &models, false) {
+                    self.update_called.store(true, Ordering::SeqCst);
+                }
                 return;
             }
             // In flight from here, so a second start finds it, and the step shows it while it waits for its turn.
             *self.update() = Some(0.0);
+            self.update_stop.store(false, Ordering::SeqCst);
+            self.update_called.store(false, Ordering::SeqCst);
             self.send(app, &runner.states());
         }
         let set = delia_speech::model_set();
@@ -405,34 +440,27 @@ impl Setup {
             .name("delia-speech-update".into())
             .spawn(move || {
                 let setup = worker.state::<Setup>();
-                let (stop, called, mut watch) = (
-                    AtomicBool::new(false),
-                    AtomicBool::new(false),
-                    crate::local_download::CostWatch::new(),
-                );
+                let mut watch = crate::local_download::CostWatch::new();
                 let installed = {
                     let _turn = setup.downloads.take_turn(set);
                     // The connection, setup or a call may have changed while it waited.
                     let call = crate::call::on();
-                    called.store(call, Ordering::SeqCst);
+                    if call {
+                        setup.update_called.store(true, Ordering::SeqCst);
+                    }
                     let allowed = setup.may_update(&setup.lock(), &models, call);
                     allowed.then(|| {
-                        install_model(&models, set, &stop, &mut |share| {
-                            if crate::call::on() {
-                                called.store(true, Ordering::SeqCst);
-                                stop.store(true, Ordering::SeqCst);
-                            }
+                        install_model(&models, set, &setup.update_stop, &mut |share| {
                             if watch.turned_metered() {
-                                stop.store(true, Ordering::SeqCst);
+                                setup.update_stop.store(true, Ordering::SeqCst);
                             }
                             setup.report_update(&worker, Some(share))
                         })
                     })
                 };
-                let called = called.load(Ordering::SeqCst);
                 match installed {
                     Some(Ok(())) => remove_replaced(&models),
-                    _ if called => {}
+                    _ if setup.update_called.load(Ordering::SeqCst) => {}
                     _ => log(
                         "the speech model set did not download; it goes on at the next launch",
                         &[],
@@ -440,8 +468,8 @@ impl Setup {
                 }
                 setup.report_update(&worker, None);
                 // Recording R45: a call that ended while this one stopped found it still in flight.
-                if called && !crate::call::on() {
-                    setup.update_engine(&worker);
+                if !crate::call::on() {
+                    setup.call_ended(&worker);
                 }
             });
         if started.is_err() {
@@ -786,9 +814,9 @@ pub fn setup_card_done(app: AppHandle, id: String) -> Vec<StepView> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::{
-        CONFIG, DownloadQueue, STEPS, SetupChanged, check_disk, check_os, defs, gb, launch_runner,
-        model_set, next_download, probe_reason, run_caught, run_step, steps_to_rerun,
-        test_microphone, updates_engine, view, windows_version,
+        CONFIG, DownloadQueue, STEPS, Setup, SetupChanged, check_disk, check_os, defs, gb,
+        launch_runner, model_set, next_download, probe_reason, run_caught, run_step,
+        steps_to_rerun, test_microphone, updates_engine, view, windows_version,
     };
     use crate::strings::s;
     use delia_audio::{OpenError, Probe, Source};
@@ -1190,6 +1218,37 @@ pub(crate) mod tests {
         let diarizer_only = |set: &str| set == delia_speech::diarizer_set();
         assert_eq!(steps_to_rerun(&saved, diarizer_only), ["model-parakeet"]);
         assert!(!launch_runner(&saved, diarizer_only).unwrap().is_complete());
+    }
+
+    // spec: speech R12 recording R45
+    #[test]
+    fn only_a_speech_download_a_call_held_or_stopped_starts_again_at_its_end() {
+        use std::sync::atomic::Ordering;
+        let root = std::env::temp_dir().join(format!("delia-setup-call-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let setup = Setup::new(delia_store::DataDir::at(root.clone()).unwrap()).unwrap();
+        assert!(
+            !setup.resumes_after_call(),
+            "none ran, or one failed: the next launch tries again"
+        );
+        setup.call_started();
+        assert!(!setup.resumes_after_call(), "nothing in flight to stop");
+        *setup.update() = Some(0.5);
+        setup.call_started();
+        assert!(
+            setup.update_stop.load(Ordering::SeqCst),
+            "told to stop, also while it checks a .part"
+        );
+        assert!(
+            !setup.resumes_after_call(),
+            "still in flight: its own end looks again"
+        );
+        *setup.update() = None;
+        assert!(setup.resumes_after_call());
+        assert!(!setup.resumes_after_call(), "once");
+        drop(setup);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // spec: speech R12 recording R45

@@ -490,10 +490,6 @@ fn run(app: &AppHandle, models: &Path, anyway: bool) {
     let every = crate::setup::progress_interval();
     let (mut shown, mut watch) = (Instant::now(), CostWatch::new());
     let mut report = |done: u64, total: u64| {
-        if crate::call::on() {
-            CALLED.store(true, Ordering::SeqCst);
-            STOP.store(true, Ordering::SeqCst);
-        }
         if !anyway && watch.turned_metered() {
             METERED.store(true, Ordering::SeqCst);
             STOP.store(true, Ordering::SeqCst);
@@ -554,6 +550,16 @@ fn resumes(phase: &Phase) -> Option<bool> {
     match phase {
         Phase::Call(anyway) => Some(*anyway),
         _ => None,
+    }
+}
+
+/// Recording R45: a call started: the download stops, keeping its bytes, also while it checks a `.part` (models R5),
+/// and starts again once the call ends.
+pub(crate) fn call_started() {
+    let driver = DRIVER.lock().unwrap();
+    if running(&driver) {
+        CALLED.store(true, Ordering::SeqCst);
+        STOP.store(true, Ordering::SeqCst);
     }
 }
 
@@ -993,6 +999,26 @@ pub(crate) mod tests {
         finished(&mut state, Phase::Idle);
         assert!(running(&state));
         drop(hold);
+    }
+
+    // spec: summary R30 recording R45
+    #[test]
+    fn a_call_that_starts_stops_the_download_also_while_it_checks_a_part() {
+        let _one = crate::local_engine::tests::one();
+        let (hold, held) = std::sync::mpsc::channel::<()>();
+        STOP.store(false, Ordering::SeqCst);
+        CALLED.store(false, Ordering::SeqCst);
+        call_started();
+        assert!(!STOP.load(Ordering::SeqCst), "no download runs");
+        DRIVER.lock().unwrap().thread = Some(std::thread::spawn(move || {
+            let _ = held.recv();
+        }));
+        call_started();
+        assert!(STOP.load(Ordering::SeqCst) && CALLED.load(Ordering::SeqCst));
+        DRIVER.lock().unwrap().thread = None;
+        drop(hold);
+        STOP.store(false, Ordering::SeqCst);
+        CALLED.store(false, Ordering::SeqCst);
     }
 
     // spec: summary R30
