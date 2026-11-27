@@ -105,6 +105,8 @@ enum SidebarOption {
     /// R3: Returns pressed before the answer came, each told the search whose answer came for the words shown, or nil as the words
     /// changed or the list closed first.
     @ObservationIgnored private var answerWaits: [CheckedContinuation<Int?, Never>] = []
+    /// For tests: called once an answer is published and handed to the Returns waiting for it, before any of them goes on.
+    @ObservationIgnored var sidebarPublished: (() -> Void)?
     /// For tests: the sidebar's searches scheduled or run, and its rankings.
     @ObservationIgnored private(set) var sidebarSearches = 0
     @ObservationIgnored private(set) var sidebarRankings = 0
@@ -255,7 +257,7 @@ enum SidebarOption {
         let found = await scan(library.rows.map(\.id), words: Search.words(text), person: nil)
         guard !Task.isCancelled, mine == sidebarGeneration else { return }
         sidebarFound = (text, mine, Dictionary(uniqueKeysWithValues: found.matches.map { ($0, (found.people[$0] ?? [], found.snippets[$0])) }))
-        rankSidebar(); refreshSidebar(); answered(mine)
+        rankSidebar(); refreshSidebar(); answered(mine); sidebarPublished?()
     }
     /// R3: the newest answer is for the words the field holds: the list shows its notes.
     var sidebarAnswered: Bool { sidebarFound.map { scalars($0.query) == scalars(sidebarQuery) } ?? false }
