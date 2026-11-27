@@ -42,8 +42,7 @@ impl Engines for SpeechEngines {
     }
 
     fn decoder(&self) -> Result<Arc<dyn Decoder>, String> {
-        let set = delia_speech::engine_set(&self.models_dir).unwrap_or(delia_speech::model_set());
-        let recognizer = Recognizer::load_set(&self.models_dir, set)
+        let recognizer = Recognizer::load_engine(&self.models_dir)
             .and_then(|r| {
                 delia_speech::warm_up(|chunk, offset| r.decode(chunk, offset)).map(|()| r)
             })

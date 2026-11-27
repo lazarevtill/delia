@@ -11,6 +11,7 @@ use crate::{
 use delia_core::transcript::TimedWord;
 use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig};
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 /// The files of the set, as sherpa-onnx's `nemo_transducer` takes them: encoder, decoder, joiner, tokens.
 const FILES: [&str; 4] = [
@@ -57,8 +58,19 @@ pub fn engine_set(models_dir: &Path) -> Option<&'static str> {
     })
 }
 
+/// R12: choosing and loading the set notes use, and deleting the sets the engine's set replaces, take turns, so a set
+/// is never deleted between its choice and its load. sherpa-onnx reads the files while it loads, so a loaded set may go.
+static SETS: Mutex<()> = Mutex::new(());
+
+/// R12: `load` given the set notes are transcribed with, while no replaced set can be deleted.
+fn with_engine_set<T>(models_dir: &Path, load: impl FnOnce(&str) -> T) -> T {
+    let _turn = SETS.lock().unwrap_or_else(PoisonError::into_inner);
+    load(engine_set(models_dir).unwrap_or(model_set()))
+}
+
 /// R12: deletes the folders of the sets the engine's set replaces, once that set is installed; before, nothing.
 pub fn remove_replaced_sets(models_dir: &Path) -> std::io::Result<()> {
+    let _turn = SETS.lock().unwrap_or_else(PoisonError::into_inner);
     if !delia_net::set_installed(models_dir, model_set()) {
         return Ok(());
     }
@@ -77,8 +89,13 @@ impl Recognizer {
         Recognizer::load_set(models_dir, model_set())
     }
 
-    /// The recognizer of `set`, the engine's set or one it replaces (R12), from `models_dir/<set>/` (R1, R6).
-    pub fn load_set(models_dir: &Path, set: &str) -> Result<Recognizer, SpeechError> {
+    /// The recognizer notes are transcribed with: the engine's set or, until it is installed, one it replaces (R12).
+    pub fn load_engine(models_dir: &Path) -> Result<Recognizer, SpeechError> {
+        with_engine_set(models_dir, |set| Recognizer::load_set(models_dir, set))
+    }
+
+    /// The recognizer of `set` from `models_dir/<set>/` (R1, R6).
+    fn load_set(models_dir: &Path, set: &str) -> Result<Recognizer, SpeechError> {
         if !delia_net::set_installed(models_dir, set) {
             return Err(SpeechError::ModelMissing(set.to_string()));
         }
@@ -166,7 +183,7 @@ pub fn transcribe(rec: &Recognizer, samples: &[f32]) -> Option<Vec<TimedWord>> {
 mod tests {
     use super::{
         FILES, Recognizer, SpeechError, engine_set, installed_set, remove_replaced_sets, threads,
-        transcribe,
+        transcribe, with_engine_set,
     };
     use crate::{max_chunk_seconds, model_set, replaced_sets};
     use delia_core::text::{normalized_words, word_distance};
@@ -291,6 +308,52 @@ mod tests {
         assert!(!models.join(old).exists(), "deleted once it is");
         assert_eq!(engine_set(&models), Some(model_set()));
         remove_replaced_sets(&models).expect("deleting again is no error");
+        std::fs::remove_dir_all(&models).unwrap();
+    }
+
+    #[test]
+    fn a_set_chosen_for_a_load_is_deleted_only_after_the_load() {
+        // spec: speech R12: the engine's set lands while a run loads the one it replaces.
+        let models =
+            std::env::temp_dir().join(format!("delia-speech-{}-loading", std::process::id()));
+        let _ = std::fs::remove_dir_all(&models);
+        let old = replaced_sets()
+            .first()
+            .expect("speech.json names a set the engine replaces");
+        fake_set(&models, old);
+        let (inside, loading) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let load = {
+            let models = models.clone();
+            std::thread::spawn(move || {
+                with_engine_set(&models, |set| {
+                    inside.send(set.to_string()).unwrap();
+                    released.recv().unwrap();
+                    models.join(set).is_dir()
+                })
+            })
+        };
+        assert_eq!(loading.recv().unwrap(), *old);
+        fake_set(&models, model_set());
+        let (removed, removal) = std::sync::mpsc::channel();
+        let remove = {
+            let models = models.clone();
+            std::thread::spawn(move || removed.send(remove_replaced_sets(&models)).unwrap())
+        };
+        assert!(
+            removal
+                .recv_timeout(std::time::Duration::from_millis(300))
+                .is_err(),
+            "the deletion waits for the load"
+        );
+        release.send(()).unwrap();
+        assert!(
+            load.join().unwrap(),
+            "the chosen set was there for its whole load"
+        );
+        removal.recv().unwrap().unwrap();
+        remove.join().unwrap();
+        assert!(!models.join(old).exists(), "and is deleted after it");
         std::fs::remove_dir_all(&models).unwrap();
     }
 
