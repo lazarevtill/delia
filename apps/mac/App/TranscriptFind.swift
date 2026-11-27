@@ -65,7 +65,7 @@ import SwiftUI
         if source?.fillers != fillers { shownWords = [:] }
         source = (id, lines, fillers)
         guard open, id == noteID else { return }
-        let first = kept == nil
+        let first = found.isEmpty // none before, as after the lines lost every match, whatever place is kept
         refind()
         if first, at != nil { say() }
     }
@@ -114,11 +114,11 @@ import SwiftUI
         if let at { kept = found[at] }
         marks = words(Find.marks(found, current: at))
     }
-    /// The counter read out, unless the field is empty, and the current match brought into view.
     /// Each line's marks with the words they were found in.
     private func words(_ marks: [String: [Find.Mark]]) -> [String: FoundWords] {
         marks.reduce(into: [:]) { $0[$1.key] = FoundWords(words: searched[$1.key] ?? "", marks: $1.value) }
     }
+    /// The counter read out, unless the field is empty, and the current match brought into view.
     private func say() {
         if !counter.isEmpty { announce(counter) }
         revealRequests += 1

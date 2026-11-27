@@ -36,7 +36,8 @@ struct TranscriptView: View {
     /// Note R26: the line of the match being brought into view, until it is placed from that line's words as laid out now
     /// (`measured`, a measurement of them since the reveal began); then the reveal is over and later geometry moves nothing.
     @State private var revealing = Revealing()
-    final class Revealing { var line: String?; var measured = false }
+    /// `asked`: the restore the reveal's last placement asked, so a find left with no match ends only its own.
+    final class Revealing { var line: String?; var measured = false; var asked: FollowAction? }
     /// Bumped by each reveal, so the current match's line measures its words again, also where they did not move (note R26).
     @State private var revealed = 0
     /// Between this view's appearance and its disappearance: a window can briefly hold both the inline and the
@@ -181,8 +182,13 @@ struct TranscriptView: View {
     private func revealMatch() {
         let find = runtime.ui.find
         revealing.line = nil; revealing.measured = false
-        guard current, find.open, find.noteID == noteID, let match = find.current else { return }
+        guard current, find.open, find.noteID == noteID else { return }
         find.servedReveal = find.revealRequests
+        guard let match = find.current else {
+            // No match, as a text that finds nothing or a field cleared: the find's own restore still under way is over.
+            if let asked = revealing.asked, viewport.pending == asked { viewport.cancel() }
+            return
+        }
         revealing.line = match.line; revealed += 1
         placeMatch()
     }
@@ -212,7 +218,9 @@ struct TranscriptView: View {
         // Before the view's first geometry, as when Find… shows the transcript, the transcript's own height stands in.
         let height = visible.height > 0 ? visible.height : CGFloat(runtime.ui.transcriptHeight)
         let offset = place.map { $0.y + $0.height / 2 - (frame?.minY ?? 0) } ?? 0
-        viewport.restore(.anchor(lineID: match.line, offset: Double(offset - height / 2)), lines: lines)
+        let action = FollowAction.anchor(lineID: match.line, offset: Double(offset - height / 2))
+        revealing.asked = action
+        viewport.restore(action, lines: lines)
     }
     /// Summary R23: by line id, the name suggested for a speaker, on the first of `lines` that speaker says.
     private func firstLineSuggestions(_ lines: [NoteLine]) -> [String: String] {

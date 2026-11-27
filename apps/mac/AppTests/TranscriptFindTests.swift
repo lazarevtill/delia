@@ -74,6 +74,23 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         #expect(find.found.isEmpty && find.counter == "")
     }
 
+    // spec: note R26: a match that returns after the lines had none, as a line changed and changed back, is a first match: it is
+    // current, read out and brought into view
+    @Test func aMatchThatReturnsAfterNoneIsReadOutAndBroughtIntoView() {
+        let find = TranscriptFind()
+        var said: [String] = []
+        find.announce = { said.append($0) }
+        let with = [line("a", 0, "The plan"), line("b", 10, "Other")], without = [line("a", 0, "The idea"), line("b", 10, "Other")]
+        find.lines(with, fillers: nil, of: "n")
+        find.start("n"); find.type("plan")
+        #expect(find.counter == S.noteFindCount("1", "1"))
+        find.lines(without, fillers: nil, of: "n")
+        #expect(find.counter == S.noteFindNone() && find.current == nil)
+        let before = said.count, reveals = find.revealRequests
+        find.lines(with, fillers: nil, of: "n")
+        #expect(find.current?.line == "a" && said.count == before + 1 && said.last == S.noteFindCount("1", "1") && find.revealRequests == reveals + 1)
+    }
+
     // spec: note R26: the bar never finds in speaker names or times; closing takes its marks off and the bar opened again starts
     // on the match it was on; another note starts it closed and empty, and the lines of another note are never found in
     @Test func theBarFindsOnlyTheNotesWordsAndKeepsItsPlaceWhileTheNoteShows() {
@@ -398,6 +415,32 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         try await until { find.current?.line == "l8" && find.servedReveal == find.revealRequests }
         try await turns(10)
         #expect(!held.isEmpty && viewport.pending == nil && viewport.requestedY == nil && findMatchShown(runtime), "\(findState(runtime))")
+    }
+
+    // spec: note R26: a text that finds nothing, typed while the restore to the match of the text before is still under way, ends
+    // that restore: nothing is left asking for the old match, and the view stays where it was
+    @Test func aTextThatFindsNothingEndsTheRestoreToTheMatchBefore() async throws {
+        let (runtime, window, id, dir) = try await transcriptWindow([250: "needle far"], width: 600)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport, find = runtime.ui.find
+        // The view's own geometry first, as a reader's scroll gives it.
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let scroll = try #require(window.contentView.flatMap { scrolls($0).first })
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: scroll.contentView.bounds.minY + 1))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await until { viewport.visible.height > 0 }
+        find.start(id)
+        try await turns(10)
+        let top = viewport.visible.minY
+        // The scrolls the restore to the far match asks are held back, as ones queued that have not run yet.
+        var held: [CGFloat] = []
+        viewport.scroll = { held.append($0) }
+        find.type("needle f")
+        try await until({ if case .anchor(lineID: "l250", offset: _)? = viewport.pending { return true } else { return false } }, { findState(runtime) })
+        find.type("needle fx") // the next keystroke finds nothing
+        try await until { find.counter == S.noteFindNone() }
+        try await turns(10)
+        #expect(!held.isEmpty && viewport.pending == nil && viewport.requestedY == nil && abs(viewport.visible.minY - top) < 1, "\(findState(runtime))")
     }
 
     // spec: note R26: a transcript made again, as when it moves between the inspector and the page, keeps the reader's place;
