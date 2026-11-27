@@ -1,6 +1,7 @@
 <script lang="ts">
   // Home's meetings (docs/specs/calendar.md R11): the connected calendar's meetings of the local day that have not
-  // ended, by start, each with Record, which records that meeting (R10). With no calendar connected there is nothing
+  // ended, by start, each with Record, which records that meeting (R10), and a quiet line naming the meetings it
+  // overlaps, so a double booking shows. With no calendar connected there is nothing
   // here at all. Record shares Home's pending action and error with the Record button above it. Brief names the
   // earlier calls with the meeting's people and the host they would go to, and sends them only on Send (docs/specs/
   // ask.md R5); its answer is not saved.
@@ -8,7 +9,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import askConfig from "../../../../../shared/config/ask.json" with { type: "json" };
-  import { type CalendarView, nextChange, nextMidnight, todaysMeetings } from "../lib/calendar.ts";
+  import { type CalendarView, nextChange, nextMidnight, overlapsOf, todaysMeetings } from "../lib/calendar.ts";
   import type { StatusView } from "../lib/note-file.ts";
   import { S } from "../lib/strings.ts";
   import { startText, windowDateLocale } from "../lib/notes.ts";
@@ -234,6 +235,7 @@
     {:else}
       <ul>
         {#each meetings as meeting (meeting.id)}
+          {@const overlaps = overlapsOf(meeting, meetings).join(", ")}
           <li>
             <div class="text">
               <div class="when">
@@ -248,6 +250,11 @@
               <div class="title">{meeting.title}</div>
               {#if meeting.attendees.length > 0}
                 <div class="detail people" title={meeting.attendees.join(", ")}>{meeting.attendees.join(", ")}</div>
+              {/if}
+              {#if overlaps !== ""}
+                <div class="detail overlaps" title={S.calendarMeetingOverlaps(overlaps)}>
+                  {S.calendarMeetingOverlaps(overlaps)}
+                </div>
               {/if}
             </div>
             <button
@@ -339,7 +346,8 @@
     font-weight: 600;
     overflow-wrap: anywhere;
   }
-  .people {
+  .people,
+  .overlaps {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

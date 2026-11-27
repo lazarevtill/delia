@@ -467,13 +467,14 @@ pub async fn notes_start(
 
 /// The one Record of the window, the tray and the shortcut (R25, R37): a recording into the draft `into` names when
 /// it is one, else into a new note (note R14). It takes the calendar event `event` names, else the one under way or
-/// about to start (calendar R10). It blocks while the devices open.
+/// about to start, for the call of the meeting app on the microphone when there is one (calendar R2, R10). It blocks
+/// while the devices open.
 pub(crate) fn record(
     app: &AppHandle,
     into: Option<&str>,
     event: Option<&str>,
 ) -> Result<String, String> {
-    let taken = crate::calendar::event_for(app, event);
+    let taken = crate::calendar::event_for(app, event, None);
     let stamp = local_stamp();
     let title = match &taken {
         Some(event) => event.title.clone(),
@@ -483,10 +484,10 @@ pub(crate) fn record(
 }
 
 /// Detection R5: a recording in a new note named after the meeting app and the local start time, or after the
-/// calendar event under way or about to start (calendar R10), as the tray's Record makes one otherwise. It blocks
-/// while the devices open.
+/// calendar event under way or about to start, the app's own call's first (calendar R2, R10), as the tray's Record
+/// makes one otherwise. It blocks while the devices open.
 pub(crate) fn record_meeting(app: &AppHandle, meeting: &str) -> Result<String, String> {
-    let taken = crate::calendar::event_for(app, None);
+    let taken = crate::calendar::event_for(app, None, Some(meeting));
     let stamp = local_stamp();
     let title = match &taken {
         Some(event) => event.title.clone(),

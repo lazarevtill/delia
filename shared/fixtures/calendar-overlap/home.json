@@ -1,0 +1,110 @@
+{
+  "rules": [
+    "R11"
+  ],
+  "cases": [
+    {
+      "name": "each listed meeting with the titles of the listed meetings it overlaps; touching is no overlap, and one that ended counts no more",
+      "nowMs": 33900000,
+      "dayEndMs": 86400000,
+      "events": [
+        {
+          "id": "early",
+          "title": "Early",
+          "startMs": 30600000,
+          "endMs": 33600000
+        },
+        {
+          "id": "a",
+          "title": "Design review",
+          "startMs": 32400000,
+          "endMs": 36000000
+        },
+        {
+          "id": "b",
+          "title": "Client call",
+          "startMs": 34200000,
+          "endMs": 37800000
+        },
+        {
+          "id": "e",
+          "title": "Interview",
+          "startMs": 35100000,
+          "endMs": 38700000
+        },
+        {
+          "id": "c",
+          "title": "Standup",
+          "startMs": 38700000,
+          "endMs": 39600000
+        },
+        {
+          "id": "d",
+          "title": "Lunch",
+          "startMs": 43200000,
+          "endMs": 46800000
+        }
+      ],
+      "overlaps": [
+        {
+          "id": "a",
+          "titles": [
+            "Client call",
+            "Interview"
+          ]
+        },
+        {
+          "id": "b",
+          "titles": [
+            "Design review",
+            "Interview"
+          ]
+        },
+        {
+          "id": "e",
+          "titles": [
+            "Design review",
+            "Client call"
+          ]
+        },
+        {
+          "id": "c",
+          "titles": []
+        },
+        {
+          "id": "d",
+          "titles": []
+        }
+      ]
+    },
+    {
+      "name": "back to back: none",
+      "nowMs": 32400000,
+      "dayEndMs": 86400000,
+      "events": [
+        {
+          "id": "x",
+          "title": "First",
+          "startMs": 32400000,
+          "endMs": 36000000
+        },
+        {
+          "id": "y",
+          "title": "Second",
+          "startMs": 36000000,
+          "endMs": 39600000
+        }
+      ],
+      "overlaps": [
+        {
+          "id": "x",
+          "titles": []
+        },
+        {
+          "id": "y",
+          "titles": []
+        }
+      ]
+    }
+  ]
+}

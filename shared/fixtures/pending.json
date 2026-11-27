@@ -5,6 +5,9 @@
   "auto-stop": [
     "mac"
   ],
+  "calendar-overlap": [
+    "mac"
+  ],
   "mac-capture": [
     "windows"
   ],

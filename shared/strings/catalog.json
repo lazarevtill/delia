@@ -4215,6 +4215,14 @@
         "mac"
       ]
     },
+    "calendar.meeting-overlaps": {
+      "en": "Overlaps {0}",
+      "ru": "Пересекается с: {0}",
+      "es": "Se solapa con {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
     "calendar.meeting-record": {
       "en": "Record {0}",
       "ru": "Записать «{0}»",

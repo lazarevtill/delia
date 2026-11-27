@@ -35,3 +35,10 @@ export function nextChange(shown: EventView[], nowMs: number, dayEndMs: number):
   const moments = shown.flatMap((e) => [e.startMs, e.endMs]).filter((ms) => ms > nowMs);
   return Math.min(dayEndMs, ...moments);
 }
+
+/** R11: the titles of the meetings of `shown` that overlap `meeting`, sharing some of its time, in their order. */
+export function overlapsOf(meeting: EventView, shown: EventView[]): string[] {
+  return shown
+    .filter((e) => e.id !== meeting.id && e.startMs < meeting.endMs && meeting.startMs < e.endMs)
+    .map((e) => e.title);
+}

@@ -8,7 +8,7 @@ use crate::island::Offer;
 use crate::notes::NotesState;
 use crate::strings::s;
 use crate::system::open_uri;
-use delia_core::calendar::{Event, next_heads_up, spend_heads_up, taken};
+use delia_core::calendar::{Call, Event, heads_up_together, next_heads_up, taken};
 use delia_core::log::log;
 use delia_net::Http;
 use delia_net::calendar::EventLimits;
@@ -539,19 +539,31 @@ pub async fn calendar_disconnect(
     view(&state)
 }
 
-/// R10: the event a recording takes: the one `id` names, else the one R2 chooses now; none while no calendar is
-/// connected, or when the event named is no longer among the last read's.
-pub(crate) fn event_for(app: &AppHandle, id: Option<&str>) -> Option<Event> {
+/// R10: the event a recording takes: the one `id` names, else the one R2 chooses now for the call of the meeting app
+/// `meeting`, or with none of the one on the microphone (detection R5); none while no calendar is connected, or when
+/// the event named is no longer among the last read's.
+pub(crate) fn event_for(app: &AppHandle, id: Option<&str>, meeting: Option<&str>) -> Option<Event> {
     let state = app.try_state::<CalendarState>()?;
-    let inner = state.lock();
-    recording_event(&inner, id, now_ms())
+    if !state.lock().connected {
+        return None;
+    }
+    // Its windows' titles are read outside the lock, and only when R2 chooses.
+    let (hosts, titles) = match id {
+        Some(_) => Default::default(),
+        None => crate::detection::call(meeting),
+    };
+    let call = Call {
+        hosts: &hosts,
+        titles: &titles,
+    };
+    recording_event(&state.lock(), id, now_ms(), &call)
 }
 
-fn recording_event(inner: &Inner, id: Option<&str>, now_ms: i64) -> Option<Event> {
+fn recording_event(inner: &Inner, id: Option<&str>, now_ms: i64, call: &Call) -> Option<Event> {
     let lead = config().lead_minutes * 60_000;
     inner
         .connected
-        .then(|| taken(&inner.events, id, now_ms, lead).cloned())
+        .then(|| taken(&inner.events, id, now_ms, lead, call).cloned())
         .flatten()
 }
 
@@ -646,12 +658,14 @@ pub(crate) fn heads_up_ms() -> u32 {
     u32::try_from(config().heads_up_minutes * 60_000).unwrap_or(u32::MAX)
 }
 
-/// R12: the pill's offer for the heads-up due at `now_ms`, if any.
+/// R12: the pill's offer for the heads-up due at `now_ms`, if any, naming every event starting by then.
 fn due_heads_up(inner: &mut Inner, now_ms: i64, ahead_ms: i64) -> Option<Offer> {
     let Inner { events, warned, .. } = inner;
-    spend_heads_up(events, now_ms, ahead_ms, warned).map(|e| Offer::Event {
-        id: e.id.clone(),
-        line: s::calendar_heads_up(&e.title),
+    let named = heads_up_together(events, now_ms, ahead_ms, warned);
+    let titles: Vec<&str> = named.iter().map(|e| e.title.as_str()).collect();
+    (!named.is_empty()).then(|| Offer::Event {
+        ids: named.iter().map(|e| e.id.clone()).collect(),
+        line: s::calendar_heads_up(&titles.join(", ")),
     })
 }
 
@@ -756,6 +770,7 @@ mod tests {
             conference: false,
             attendees: Vec::new(),
             agenda: String::new(),
+            links: Vec::new(),
         }
     }
 
@@ -985,20 +1000,25 @@ mod tests {
             ..Inner::default()
         };
         let id = |e: Option<Event>| e.map(|e| e.id);
+        let call = Call::default();
         assert_eq!(
-            id(recording_event(&inner, Some("now"), 0)),
+            id(recording_event(&inner, Some("now"), 0, &call)),
             Some("now".into())
         );
-        assert_eq!(id(recording_event(&inner, None, 0)), Some("now".into()));
+        assert_eq!(
+            id(recording_event(&inner, None, 0, &call)),
+            Some("now".into())
+        );
         inner.connected = false;
-        assert_eq!(id(recording_event(&inner, Some("now"), 0)), None);
-        assert_eq!(id(recording_event(&inner, None, 0)), None);
+        assert_eq!(id(recording_event(&inner, Some("now"), 0, &call)), None);
+        assert_eq!(id(recording_event(&inner, None, 0, &call)), None);
     }
 
     // spec: calendar R12
     #[test]
-    fn each_event_gets_one_heads_up_the_soonest_shown_and_the_next_one_timed() {
+    fn each_event_gets_one_heads_up_those_starting_together_named_in_one_and_the_next_one_timed() {
         let at = |id: &str, start_ms: i64| Event {
+            title: id.to_uppercase(),
             start_ms,
             end_ms: start_ms + 1_800_000,
             ..event(id)
@@ -1018,8 +1038,8 @@ mod tests {
         assert_eq!(
             offer,
             Some(Offer::Event {
-                id: "a".into(),
-                line: s::calendar_heads_up("Sync"),
+                ids: vec!["a".into(), "b".into()],
+                line: s::calendar_heads_up("A, B"),
             })
         );
         assert_eq!(inner.warned, ["a", "b"]);
@@ -1031,6 +1051,14 @@ mod tests {
         assert_eq!(
             next_heads_up(&inner.events, 950_000, ahead, &inner.warned),
             Some(1_880_000)
+        );
+        assert_eq!(
+            due_heads_up(&mut inner, 1_900_000, ahead),
+            Some(Offer::Event {
+                ids: vec!["c".into()],
+                line: s::calendar_heads_up("C"),
+            }),
+            "one alone"
         );
         assert_eq!(
             next_heads_up(&inner.events, 1_900_000, ahead, &inner.warned),

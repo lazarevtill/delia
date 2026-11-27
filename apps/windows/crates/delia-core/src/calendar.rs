@@ -1,6 +1,6 @@
 // Spec: docs/specs/calendar.md
-//! The calendar's pure rules (R1 to R4, R8, R10): reading an event's time and writing a read's, the event a recording
-//! takes, which events get a heads-up, and when a recording takes the event's title.
+//! The calendar's pure rules (R1 to R4, R8, R10, R12): reading an event's time and writing a read's, the event a
+//! recording takes, which events get a heads-up, and when a recording takes the event's title.
 
 /// A timed event the user goes to, as read from a calendar (R1).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -13,6 +13,16 @@ pub struct Event {
     pub conference: bool,
     pub attendees: Vec<String>,
     pub agenda: String,
+    /// Where its call may be, as read: its conference links and its location (R1, R2).
+    pub links: Vec<String>,
+}
+
+/// What a recording knows of its call (R2): the hosts of its meeting app's links (`linkHosts` of
+/// `shared/config/detection.json`) and the titles of the app's windows; both empty when no meeting app is known.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Call<'a> {
+    pub hosts: &'a [String],
+    pub titles: &'a [String],
 }
 
 /// R1: an RFC 3339 date and time with its offset, as `2026-11-18T10:00:00+01:00` or `…Z`, with an optional fraction,
@@ -125,13 +135,96 @@ pub fn utc_time(ms: i64) -> String {
     )
 }
 
-/// R2: the event a recording at `now_ms` takes: one under way or starting within `lead_ms`, `start − lead ≤ now < end`;
-/// one with a conference link first, then the start closest to now, then the earlier start.
-pub fn choose(events: &[Event], now_ms: i64, lead_ms: i64) -> Option<&Event> {
+/// R2: the event a recording at `now_ms` of `call` takes: one under way or starting within `lead_ms`,
+/// `start − lead ≤ now < end`; one a window of the call names first, by a Meet code in its link, then by its title,
+/// then one with a link on the call's hosts, then one with a conference link, then the start closest to now, then the
+/// earlier start.
+pub fn choose<'a>(
+    events: &'a [Event],
+    now_ms: i64,
+    lead_ms: i64,
+    call: &Call,
+) -> Option<&'a Event> {
     events
         .iter()
         .filter(|e| e.start_ms - lead_ms <= now_ms && now_ms < e.end_ms)
-        .min_by_key(|e| (!e.conference, (e.start_ms - now_ms).abs(), e.start_ms))
+        .min_by_key(|e| {
+            (
+                named_by(e, call.titles),
+                !e.links.iter().any(|link| on_hosts(link, call.hosts)),
+                !e.conference,
+                (e.start_ms - now_ms).abs(),
+                e.start_ms,
+            )
+        })
+}
+
+/// R2: how the windows' `titles` name `event`: 0 by a Meet code its link holds, 1 by its title, 2 not at all.
+fn named_by(event: &Event, titles: &[String]) -> u8 {
+    let coded = titles
+        .iter()
+        .flat_map(|title| meet_codes(title))
+        .any(|code| event.links.iter().any(|link| link.contains(code)));
+    if coded {
+        0
+    } else if titles.iter().any(|title| in_words(title, &event.title)) {
+        1
+    } else {
+        2
+    }
+}
+
+/// R2: the Meet codes in `text`, three, four and three lowercase letters joined by `-`, each a whole word.
+fn meet_codes(text: &str) -> impl Iterator<Item = &str> {
+    const SHAPE: &[u8] = b"aaa-aaaa-aaa";
+    let b = text.as_bytes();
+    let edge = |at: Option<&u8>| !at.is_some_and(u8::is_ascii_alphanumeric);
+    (0..(b.len() + 1).saturating_sub(SHAPE.len())).filter_map(move |i| {
+        let fits = b[i..i + SHAPE.len()].iter().zip(SHAPE).all(|(c, s)| {
+            if *s == b'-' {
+                *c == b'-'
+            } else {
+                c.is_ascii_lowercase()
+            }
+        });
+        // Every byte of a code is ASCII, so both of its ends are character boundaries.
+        (fits && edge(i.checked_sub(1).and_then(|j| b.get(j))) && edge(b.get(i + SHAPE.len())))
+            .then(|| &text[i..i + SHAPE.len()])
+    })
+}
+
+/// R2: whether `words` stand in `text` as whole words, in any case.
+fn in_words(text: &str, words: &str) -> bool {
+    let (text, words) = (text.to_lowercase(), words.to_lowercase());
+    !words.is_empty()
+        && text.match_indices(&words).any(|(at, _)| {
+            !text[..at]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_alphanumeric)
+                && !text[at + words.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(char::is_alphanumeric)
+        })
+}
+
+/// R2: whether a word of `link` is an address on one of `hosts` or under one, as `us02web.zoom.us` is under `zoom.us`.
+fn on_hosts(link: &str, hosts: &[String]) -> bool {
+    link.split_whitespace().any(|word| {
+        let rest = word.split_once("://").map_or(word, |(_, rest)| rest);
+        let host = rest
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-'))
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        hosts.iter().any(|h| {
+            host == *h
+                || host
+                    .strip_suffix(h.as_str())
+                    .is_some_and(|under| under.ends_with('.'))
+        })
+    })
 }
 
 /// R3: the events that get a heads-up at `now_ms`: those starting within `ahead_ms`, `start − ahead ≤ now < start`, not
@@ -179,16 +272,33 @@ pub fn next_heads_up(
         .min()
 }
 
-/// R10: the event a recording takes: the one `named`, while it is among `events`; with none named, the one R2 chooses.
+/// R10: the event a recording takes: the one `named`, while it is among `events`; with none named, the one R2 chooses
+/// for its `call`.
 pub fn taken<'a>(
     events: &'a [Event],
     named: Option<&str>,
     now_ms: i64,
     lead_ms: i64,
+    call: &Call,
 ) -> Option<&'a Event> {
     match named {
         Some(id) => events.iter().find(|e| e.id == id),
-        None => choose(events, now_ms, lead_ms),
+        None => choose(events, now_ms, lead_ms, call),
+    }
+}
+
+/// R12: the heads-up due at `now_ms`, which names every event starting within `ahead_ms`, by start, those warned of
+/// already too, so meetings starting close together come as one; none while no event is due by R3. Every event due is
+/// spent into `warned`.
+pub fn heads_up_together<'a>(
+    events: &'a [Event],
+    now_ms: i64,
+    ahead_ms: i64,
+    warned: &mut Vec<String>,
+) -> Vec<&'a Event> {
+    match spend_heads_up(events, now_ms, ahead_ms, warned) {
+        Some(_) => heads_up(events, now_ms, ahead_ms, &[]),
+        None => Vec::new(),
     }
 }
 

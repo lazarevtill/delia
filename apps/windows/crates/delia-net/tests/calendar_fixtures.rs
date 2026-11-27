@@ -30,6 +30,7 @@ fn events_fixtures_match() {
                 serde_json::json!({
                     "id": e.id, "title": e.title, "startMs": e.start_ms, "endMs": e.end_ms,
                     "conference": e.conference, "attendees": e.attendees, "agenda": e.agenda,
+                    "links": e.links,
                 })
             })
             .collect();

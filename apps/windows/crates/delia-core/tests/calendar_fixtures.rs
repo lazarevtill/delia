@@ -1,13 +1,23 @@
 // Spec: docs/specs/calendar.md
-// Replays shared/fixtures/calendar/time.json and rules.json through the calendar rules.
+// Replays shared/fixtures/calendar/ and calendar-overlap/ through the calendar rules.
 
 use delia_core::calendar::{
-    Event, choose, heads_up, next_heads_up, parse_time, spend_heads_up, taken, titled,
+    Call, Event, choose, heads_up, heads_up_together, next_heads_up, parse_time, spend_heads_up,
+    taken, titled,
 };
 use serde_json::Value;
 
 fn fixture(text: &str) -> Value {
     serde_json::from_str(text).unwrap()
+}
+
+fn strings(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s.as_str().unwrap().to_string())
+        .collect()
 }
 
 fn events(value: &Value) -> Vec<Event> {
@@ -23,6 +33,8 @@ fn events(value: &Value) -> Vec<Event> {
             conference: e["conference"].as_bool().unwrap(),
             attendees: Vec::new(),
             agenda: String::new(),
+            // The fixtures of shared/fixtures/calendar/ name no link.
+            links: e.get("links").map(strings).unwrap_or_default(),
         })
         .collect()
 }
@@ -49,7 +61,13 @@ fn choice_fixtures_match() {
         let name = case["name"].as_str().unwrap();
         let events = events(&case["events"]);
         let lead = case["leadMinutes"].as_i64().unwrap() * 60_000;
-        let chosen = choose(&events, case["nowMs"].as_i64().unwrap(), lead).map(|e| e.id.as_str());
+        let chosen = choose(
+            &events,
+            case["nowMs"].as_i64().unwrap(),
+            lead,
+            &Call::default(),
+        )
+        .map(|e| e.id.as_str());
         assert_eq!(chosen, case["chosen"].as_str(), "{name}");
     }
 }
@@ -65,8 +83,51 @@ fn recording_fixtures_match() {
     for case in fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let now = case["nowMs"].as_i64().unwrap();
-        let got = taken(&events, case["named"].as_str(), now, lead).map(|e| e.id.as_str());
+        let got = taken(&events, case["named"].as_str(), now, lead, &Call::default())
+            .map(|e| e.id.as_str());
         assert_eq!(got, case["taken"].as_str(), "{name}");
+    }
+}
+
+// spec: calendar R2 R10
+#[test]
+fn overlap_choice_fixtures_match() {
+    let fixture = fixture(include_str!(
+        "../../../../../shared/fixtures/calendar-overlap/choice.json"
+    ));
+    let lead = fixture["leadMinutes"].as_i64().unwrap() * 60_000;
+    for case in fixture["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let events = events(&fixture["events"][case["events"].as_str().unwrap()]);
+        let (hosts, titles) = (strings(&case["hosts"]), strings(&case["titles"]));
+        let call = Call {
+            hosts: &hosts,
+            titles: &titles,
+        };
+        let now = case["nowMs"].as_i64().unwrap();
+        let got = taken(&events, case["named"].as_str(), now, lead, &call).map(|e| e.id.as_str());
+        assert_eq!(got, case["taken"].as_str(), "{name}");
+    }
+}
+
+// spec: calendar R12
+#[test]
+fn overlap_heads_up_fixtures_match() {
+    let fixture = fixture(include_str!(
+        "../../../../../shared/fixtures/calendar-overlap/heads-up.json"
+    ));
+    let events = events(&fixture["events"]);
+    let ahead = fixture["headsUpMinutes"].as_i64().unwrap() * 60_000;
+    for case in fixture["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let mut warned = strings(&case["warned"]);
+        let named: Vec<String> =
+            heads_up_together(&events, case["nowMs"].as_i64().unwrap(), ahead, &mut warned)
+                .iter()
+                .map(|e| e.id.clone())
+                .collect();
+        assert_eq!(named, strings(&case["named"]), "{name}");
+        assert_eq!(warned, strings(&case["warnedAfter"]), "{name}");
     }
 }
 

@@ -387,7 +387,7 @@ fn brief_of(
     state: &NotesState,
     event: &str,
 ) -> Result<(String, Vec<String>), String> {
-    let Some(event) = crate::calendar::event_for(app, Some(event)) else {
+    let Some(event) = crate::calendar::event_for(app, Some(event), None) else {
         return Err(s::brief_error_gone());
     };
     // The brief's own words in the language of Windows' display, so the engine answers in it (`system`).

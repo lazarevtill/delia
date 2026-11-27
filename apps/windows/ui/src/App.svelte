@@ -159,6 +159,8 @@
         }
       }),
       listen<NotesChanged>("open-note", (event) => openNote(event.payload.id)),
+      // Calendar R12: a heads-up of meetings starting together opens Home, where each has its Record.
+      listen("open-home", () => (location.hash = "#home")),
     ];
     void Promise.all(unlistens).then(() => {
       void invoke<StepView[]>("setup_view").then((view) => {
