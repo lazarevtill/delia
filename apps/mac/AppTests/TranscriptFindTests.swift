@@ -24,6 +24,7 @@ import Testing
     window.isReleasedWhenClosed = false
     window.contentView = NSHostingView(rootView: view)
     window.orderFrontRegardless() // a window of the test process, shown briefly, with no input
+    window.contentView?.layoutSubtreeIfNeeded(); window.displayIfNeeded()
     return window
 }
 
@@ -165,13 +166,20 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         NSApp.finishLaunching(); askOwnAccessibility()
         let viewport = runtime.viewport, find = runtime.ui.find
         find.announce = { _ in }
-        try await until { viewport.frames["l0"] != nil && viewport.visible.height > 0 }
+        try await until { viewport.frames["l0"] != nil && window.contentView.flatMap(myNotes) != nil }
+        // The cursor in My notes first, so the field editor that takes it next is the find field's.
+        window.makeFirstResponder(try #require(window.contentView.flatMap(myNotes)))
         findCommand(runtime)
         try await until { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
         let field = try #require(window.firstResponder as? NSTextView)
         field.insertText("zebra", replacementRange: NSRange(location: NSNotFound, length: 0))
         try await until { viewport.frames["l300"].map { viewport.visible.contains($0) } ?? false }
-        let row = try #require(viewport.frames["l300"])
+        let parts: [String] = ["current \(String(describing: find.current))", "reveals \(find.revealRequests)", "visible \(viewport.visible)",
+                               "frames \(viewport.frames.count)", "pending \(String(describing: viewport.pending))",
+                               "requested \(String(describing: viewport.requestedY))", "first \(viewport.firstVisibleID ?? "-")",
+                               "content \(viewport.contentHeight)", "responder \(String(describing: window.firstResponder))"]
+        let state = parts.joined(separator: " ")
+        let row = try #require(viewport.frames["l300"], "\(state)")
         #expect(viewport.visible.contains(row), "the match's line is in view")
         #expect(abs(row.midY - viewport.visible.midY) < viewport.visible.height / 4, "near the middle")
         #expect(window.firstResponder === field, "the cursor stays in the field")

@@ -142,8 +142,9 @@ struct TranscriptView: View {
                 Button(S.notesJumpToLive()) { viewport.restore(.bottom, lines: lines) }.padding(8)
             }
         }
-        .onAppear { shown = true; viewport.scroll = scroller.request; viewport.open(noteID, lines: lines); revealMatch() }
-        .onChange(of: find.revealRequests) { revealMatch() }
+        .onAppear { shown = true; viewport.scroll = scroller.request; viewport.open(noteID, lines: lines); DispatchQueue.main.async { revealMatch() } }
+        // After the layout this change brings, as the find bar showing, so the view's geometry is the one the reader sees.
+        .onChange(of: find.revealRequests) { DispatchQueue.main.async { revealMatch() } }
         .onDisappear { shown = false; runtime.ui.openEdits["line " + noteID] = nil }
         .onChange(of: noteID) { old, _ in
             runtime.ui.openEdits["line " + old] = nil; naming = nil; editingLine = nil; held.place = nil; viewport.open(noteID, lines: lines)

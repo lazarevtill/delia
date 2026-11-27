@@ -322,8 +322,10 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         try await settle(20)
         return []
     })
-    // The find bar (note R26), as Find… opens it, with a word found twice typed: the counter and the marks, the current one apart.
-    try await shoot(window(rest), "11o-note-find", to: folder, before: { rest.ui.find.start(first.id); rest.ui.find.type("plan") }, act: { _ in
+    // The find bar (note R26), as Find… opens it once the page shows, with a word found twice typed: the counter and the marks,
+    // the current one apart; the page that goes with the window before starts its find again, empty.
+    try await shoot(window(rest), "11o-note-find", to: folder, act: { _ in
+        rest.ui.find.start(first.id); rest.ui.find.type("plan")
         try await settle(20) // the field takes the cursor a turn after the bar shows
         return []
     })
