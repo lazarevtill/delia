@@ -540,6 +540,36 @@ private final class QuietModel: TextModel {
         #expect(auto.waiting.isEmpty && auto.current == nil && model.requests.count == 1)
     }
 
+    // spec: summary R24: a run the user cancelled, its save waiting behind another write, is not put back when a character typed
+    // into My notes after Cancel makes that save come back as changed
+    @Test(.timeLimit(.minutes(1))) func aCancelledRunWhoseSaveComesBackChangedIsNotPutBack() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let holding = Shared(false), held = Shared(false), release = DispatchSemaphore(value: 0), model = titling()
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
+            if holding.value, url.lastPathComponent == "note.json" { holding.value = false; held.value = true; release.wait() }
+            try writeAtomic(data, to: url)
+        }, textModel: model)
+        let auto = autoQueue(runtime), note = try await autoNote(runtime), other = try await autoNote(runtime, own: false), id = note.header.id
+        var writing: [String] = []
+        runtime.summaries.willWrite = { id, _ in writing.append(id) }
+        model.hold()
+        madeReady(auto, note)
+        try await waitUntil { model.requests.count == 1 }
+        holding.value = true
+        let busy = Task { try await runtime.recording.store.update(other.header.id) { $0.body.myNotes = "held" } }
+        try await waitUntil { held.value }
+        model.release()
+        try await waitUntil { writing == [id] } // its save is queued behind the held write
+        runtime.summaries.cancel(id)
+        runtime.saver.typed(id: id, text: "typed after Cancel")
+        release.signal(); _ = try await busy.value
+        try await waitUntil { auto.current == nil }
+        for _ in 0..<200 { await Task.yield() }
+        let got = try await summary(runtime, id)
+        #expect(auto.waiting.isEmpty && auto.current == nil && model.requests.count == 1 && got == nil)
+        await runtime.saver.flush()
+    }
+
     // spec: summary R24 note R17: a note moved to the Trash, then a recording started in the same turn, is not queued again
     @Test(.timeLimit(.minutes(1))) func aTrashedNoteIsNotRevivedByARecordingStartedRightAfter() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

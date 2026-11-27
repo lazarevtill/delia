@@ -202,6 +202,8 @@ struct AutoTicket: Equatable {
     private func ended(_ id: String, _ entry: Entry, _ end: AutoEnd, snapshot: EngineSnapshot?) {
         guard let done = active, done.id == id else { return pump() }
         active = nil
+        // Ruling 3: a run stopped for any reason but a recording goes nowhere, also when its save then came back changed.
+        if let stop = done.stop, stop != .recording { return pump() }
         let back = { (first: Bool, tries: Int) in
             guard self.entries[id] == nil, !self.closed else { return }
             self.entries[id] = (entry.ticket, entry.sorted, tries)
