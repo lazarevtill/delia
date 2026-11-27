@@ -1,5 +1,6 @@
 import DeliaCore
 import Foundation
+import os
 import Synchronization
 
 public struct NoteListing: Sendable {
@@ -270,7 +271,7 @@ public actor NoteStore {
     /// `ownTitle` says the recording's title is Record's own, and cleared there for a calendar meeting's (summary R27).
     public func attachCapture(_ id: String, startMs: Int64, startLocal: String, title: String, untitled: String,
                               generation: String, ownTitle: Bool) throws -> StoredNote {
-        try update(id) { note in
+        let attached = try update(id) { note in
             guard note.header.status == .ready, note.header.recorded.isEmpty, note.header.endMs == nil,
                   note.body.lines.isEmpty, note.body.speakers.isEmpty else { throw NoteFileError.invalid }
             note.header.startMs = startMs; note.header.startLocal = startLocal
@@ -281,6 +282,8 @@ public actor NoteStore {
             note.header.sources = CaptureSource.allCases.map(SourceInfo.init)
             note.header.captureGeneration = generation; note.header.captureSequence = 0
         }
+        clearStop(id)
+        return attached
     }
     /// Undoes a start in which no source delivered sound, for a draft Record attached to: it is the draft it was, with the
     /// My notes typed meanwhile (note R16). A source that enrolled and then never started delivered none. The unstarted
@@ -289,7 +292,7 @@ public actor NoteStore {
     /// Record gave it: a name the user typed meanwhile stays (note R18).
     public func revertUnstarted(_ id: String, to draft: NoteHeader, recordingTitle: String) throws -> StoredNote {
         let dir = try folder(id), remove = removeRetainedFile
-        return try update(id) { note in
+        let reverted = try update(id) { note in
             guard draft.id == id, !note.header.sources.contains(where: \.received), note.header.status == .recording else {
                 throw NoteFileError.invalid
             }
@@ -303,6 +306,8 @@ public actor NoteStore {
             note.header.captureGeneration = nil; note.header.captureSequence = nil
             note.header.endMs = nil; note.header.stopSamples = nil
         }
+        clearStop(id)
+        return reverted
     }
     /// Undoes a start in which no source delivered sound, for a note Record made (note R16, recording R25): it becomes a draft
     /// titled `title`, with fresh sources, keeping its id and whatever My notes it holds, through `revertUnstarted`, and
@@ -723,5 +728,32 @@ extension NoteStore {
         return AskCall(title: note.header.title, start: note.header.startLocal, minutes: callMinutes(startMs: note.header.startMs, endMs: note.header.endMs),
                        people: meeting.attendees, agenda: meeting.agenda, myNotes: note.body.myNotes, summary: summary,
                        lines: note.body.lines.map { SummaryLine(speaker: names[$0.speaker] ?? $0.speaker, startMs: $0.startMs, text: $0.text) })
+    }
+}
+
+private let stopLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "store")
+// Why a note's recording stopped by itself, `stop.json` beside its note file (docs/specs/note.md R25): written whole on this
+// actor, read off it without changing anything.
+extension NoteStore {
+    /// R25: the stop file of a recording stopped at its call's end, written whole through the store's atomic write; a file
+    /// a newer version wrote is never written over (`StopFileError.newer`), and nothing is written then.
+    public func saveStop(_ id: String) throws {
+        if readStop(id) == .newer { throw StopFileError.newer }
+        try atomicWrite(StopFile.bytes, folder(id).appending(path: "stop.json"))
+    }
+    /// R25: the note's stop file, changing nothing: none for no file, unreadable for one this version cannot read or cannot
+    /// read now, newer for one a newer version wrote.
+    public nonisolated func readStop(_ id: String) -> StopRead {
+        guard let url = try? folder(id).appending(path: "stop.json") else { return .unreadable }
+        let data: Data
+        do { data = try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile { return .none } catch { return .unreadable }
+        return StopFile.read(data)
+    }
+    /// R25: a note made a draft again or given a new capture loses its version 1 stop file after its save, in the same turn,
+    /// so a later recording into it never shows a stale line. A file this version cannot read stays as it is, and one that
+    /// cannot be removed is logged and stays, so the save that called it succeeds as it would without it.
+    fileprivate func clearStop(_ id: String) {
+        guard readStop(id) == .callEnded, let url = try? folder(id).appending(path: "stop.json") else { return }
+        do { try removeRetainedFile(url) } catch { stopLog.error("stop-file-remove-failed") }
     }
 }
