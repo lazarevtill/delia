@@ -1,4 +1,5 @@
 import DeliaCore
+import DeliaStore
 import SwiftUI
 
 /// The elapsed time, ticking once a second only while on screen (`visible` pauses the schedule).
@@ -45,6 +46,13 @@ func noteWarnings(_ sources: [SourceInfo]) -> [String] {
     let microphone = sources.filter { $0.kind == .microphone }.flatMap(\.warnings), system = sources.filter { $0.kind == .system }.flatMap(\.warnings)
     return microphone.map { system.contains($0) ? bothWarningText($0) : warningText($0, source: .microphone) }
         + system.filter { !microphone.contains($0) }.map { warningText($0, source: .system) }
+}
+/// Note R25: the line of a recording that stopped by itself at its call's end, the note's end, the stop's own time, in local
+/// `HH:mm`; none for no file, one this version cannot read or a newer one, or a note with no end.
+func stopLine(_ read: StopRead, endMs: Int64?) -> String? {
+    guard read == .callEnded, let endMs else { return nil }
+    let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.dateFormat = "HH:mm"
+    return S.notesStoppedCallEnded(formatter.string(from: Date(timeIntervalSince1970: Double(endMs) / 1000)))
 }
 /// Note R23: a warning both sources have, as one sentence naming both.
 func bothWarningText(_ warning: CaptureWarning) -> String {

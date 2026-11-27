@@ -16,8 +16,10 @@ public struct SummaryRun: Sendable, Equatable {
     /// R22 Mac: a time that shares its parentheses with other words, which stay text around it; a time alone in them took
     /// them with it.
     public var listed: Bool
-    public init(_ text: String, style: Style = .plain, ms: Int64? = nil, listed: Bool = false) {
-        self.text = text; self.style = style; self.ms = ms; self.listed = listed
+    /// Ask R8: the source this run is, `text` being its call's number; nil for text.
+    public var source: AskSource?
+    public init(_ text: String, style: Style = .plain, ms: Int64? = nil, listed: Bool = false, source: AskSource? = nil) {
+        self.text = text; self.style = style; self.ms = ms; self.listed = listed; self.source = source
     }
 }
 
@@ -34,17 +36,18 @@ public enum SummaryBlock: Sendable, Equatable {
     case list(ordered: Bool, items: [SummaryItem])
 }
 
-/// R16: the blocks of `text`. A tag, a link and an image stay text: nothing in an answer opens or runs by itself.
-public func summaryBlocks(_ text: String) -> [SummaryBlock] {
+/// R16: the blocks of `text`. A tag, a link and an image stay text: nothing in an answer opens or runs by itself. Ask R8: with
+/// `sources`, the number of calls an answer across calls was asked with, each mark of one of them is a source.
+public func summaryBlocks(_ text: String, sources: Int? = nil) -> [SummaryBlock] {
     var out: [SummaryBlock] = [], paragraph: [String] = [], tasks = 0
     // A list is gathered here and added once it ends, so a long one costs no more than its lines.
     var list: (ordered: Bool, items: [SummaryItem])?
     func endList() { if let ended = list { out.append(.list(ordered: ended.ordered, items: ended.items)); list = nil } }
-    func flush() { if !paragraph.isEmpty { out.append(.paragraph(runs(paragraph.joined(separator: " ")))); paragraph = [] } }
+    func flush() { if !paragraph.isEmpty { out.append(.paragraph(runs(paragraph.joined(separator: " "), sources))); paragraph = [] } }
     for line in answerLines(text) {
         switch classified(line) {
         case .blank: flush() // a list goes on past a blank line
-        case .heading(let level, let words): flush(); endList(); out.append(.heading(level: min(level, 3), runs: runs(withoutClosingHashes(words))))
+        case .heading(let level, let words): flush(); endList(); out.append(.heading(level: min(level, 3), runs: runs(withoutClosingHashes(words), sources)))
         case .text(let words):
             if paragraph.isEmpty { endList() } // a paragraph after a list ends it
             paragraph.append(String(Substring(words)))
@@ -52,8 +55,8 @@ public func summaryBlocks(_ text: String) -> [SummaryBlock] {
             flush()
             let item = box.map { box in
                 defer { tasks += 1 }
-                return SummaryItem(runs: runs(String(Substring(body))), task: tasks, ticked: line[line.index(after: box)] != " ")
-            } ?? SummaryItem(runs: runs(String(Substring(body))))
+                return SummaryItem(runs: runs(String(Substring(body)), sources), task: tasks, ticked: line[line.index(after: box)] != " ")
+            } ?? SummaryItem(runs: runs(String(Substring(body)), sources))
             if list?.ordered != ordered { endList(); list = (ordered, []) }
             list?.items.append(item)
         }
@@ -291,8 +294,8 @@ private func milliseconds(_ hours: Int64??, _ minutes: Int64, _ seconds: Int64) 
 /// image are each taken whole, whichever opens first, and neither is searched for times or marks: a code span is code, and a
 /// link, `[text](address)` or `![text](address)`, its text with no bracket and its address's parentheses balanced to any
 /// depth, is text as written. Where each mark's partner is comes from one pass, so no text, however many marks it holds,
-/// costs more than its length.
-private func runs(_ text: String) -> [SummaryRun] {
+/// costs more than its length. Ask R8: with `sources`, the marks of every run but code and a link.
+private func runs(_ text: String, _ sources: Int?) -> [SummaryRun] {
     guard text.unicodeScalars.contains(where: { "[`*_(".unicodeScalars.contains($0) }) else { return text.isEmpty ? [] : [SummaryRun(text)] }
     let line = Array(text.unicodeScalars), count = line.count
     func part(_ range: Range<Int>) -> String { String(String.UnicodeScalarView(line[range])) }
@@ -310,30 +313,39 @@ private func runs(_ text: String) -> [SummaryRun] {
         if line[i] == "`", let close = tick[i + 1] {
             // A span is a mark, text with no mark, and a mark; with no text between, the second mark may open one.
             guard close > i + 1 else { i = close; continue }
-            out += marked(part(plain..<i))
+            out += marked(part(plain..<i), sources)
             out.append(SummaryRun(part((i + 1)..<close), style: .code))
             i = close + 1; plain = i
         } else if line[i] == "[", let end = bracket[i + 1], line[end] == "]", end + 1 < count, line[end + 1] == "(", let last = closing[end + 1] {
-            out += marked(part(plain..<i))
+            out += marked(part(plain..<i), sources)
             out.append(SummaryRun(part(i..<(last + 1))))
             i = last + 1; plain = i
         } else {
             i += 1
         }
     }
-    out += marked(part(plain..<count))
+    out += marked(part(plain..<count), sources)
     // The text beside a link is one run with it, as it was written.
     return out.reduce(into: []) { joined, run in
-        if let last = joined.last, last.style == .plain, last.ms == nil, run.style == .plain, run.ms == nil { joined[joined.count - 1].text += run.text }
+        func text(_ run: SummaryRun) -> Bool { run.style == .plain && run.ms == nil && run.source == nil }
+        if let last = joined.last, text(last), text(run) { joined[joined.count - 1].text += run.text }
         else { joined.append(run) }
     }
 }
-/// R16, R22: the runs of text with no link: bold, emphasis and code, and the times of every run but code.
-private func marked(_ text: String) -> [SummaryRun] {
+/// R16, R22: the runs of text with no link: bold, emphasis and code, and the times of every run but code; Ask R8: with
+/// `sources`, a run's marks are split out first, each mark's time read in the run it ends, as Windows' page reads a run.
+private func marked(_ text: String, _ sources: Int?) -> [SummaryRun] {
     var out: [SummaryRun] = [], at = text.startIndex
     func push(_ part: String, _ style: SummaryRun.Style) {
-        let pieces = style == .code ? [SummaryRun(part)] : timeParts(part)
-        out += pieces.filter { !$0.text.isEmpty }.map { var run = $0; run.style = style; return run }
+        let split: [AskSourcePart] = style == .code ? [.text(part)] : sources.map { askSources(part, calls: $0) } ?? [.text(part)]
+        for piece in split {
+            switch piece {
+            case .source(let source): out.append(SummaryRun(String(source.call), style: style, source: source))
+            case .text(let text):
+                let pieces = style == .code ? [SummaryRun(text)] : timeParts(text)
+                out += pieces.filter { !$0.text.isEmpty }.map { var run = $0; run.style = style; return run }
+            }
+        }
     }
     for match in runPattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
         guard let whole = Range(match.range, in: text) else { continue }

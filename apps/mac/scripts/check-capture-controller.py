@@ -38,6 +38,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      # The note page: My notes, the transcript, export and the app commands.
                      'apps/mac/App/NoteSaver.swift', 'apps/mac/App/LiveVisibility.swift', 'apps/mac/App/Export.swift',
                      'apps/mac/App/TranscriptViewport.swift', 'apps/mac/App/QuitFlow.swift', 'apps/mac/App/AppCommands.swift',
+                     'apps/mac/App/TranscriptFind.swift', 'apps/mac/AppTests/TranscriptFindTests.swift',
                      'apps/mac/App/Pages/TranscriptView.swift', 'apps/mac/App/Pages/SpeakerInsightsView.swift', 'apps/mac/AppTests/NotePageTests.swift',
                      # The words the helper for AI apps reads a call in, the export's own.
                      'apps/mac/McpHelper/Labels.swift',
@@ -74,6 +75,8 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      # The calendar over the stand-in source; never EventKitSource.swift, so the host cannot reach EventKit.
                      'apps/mac/App/CalendarWatch.swift', 'apps/mac/App/CalendarSourceChoice.swift', 'apps/mac/AppTests/CalendarWatchTests.swift',
                      'apps/mac/App/Pages/MeetingsView.swift', 'apps/mac/App/Pages/CalendarSettings.swift', 'apps/mac/AppTests/CalendarSettingsTests.swift',
+                     # The ready notification over its stand-in notifier; never SystemNotifier.swift, so the host cannot reach macOS's.
+                     'apps/mac/App/ReadyNotification.swift', 'apps/mac/AppTests/ReadyNotificationTests.swift',
                      'apps/mac/AppTests/ControllerHardwareTests.swift']:
         shutil.copyfile(repo / relative, tests / Path(relative).name)
     # The tests read these from the package root, as they read them from the checkout.
@@ -84,7 +87,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'shared/config/fillers.json', 'shared/config/insights.json', 'shared/config/playback.json', 'shared/config/vocabulary.json',
                      'shared/config/import.json', 'shared/config/marks.json', 'shared/config/collections.json', 'shared/config/summary-mac.json', 'shared/config/summary.json',
                      'shared/config/mcp-mac.json', 'shared/config/people.json', 'shared/config/ask.json', 'shared/config/calendar.json',
-                     'shared/config/calendar-mac.json',
+                     'shared/config/calendar-mac.json', 'shared/config/detection.json',
                      'shared/strings/catalog.json',
                      'shared/brand/mascot/delia-base.svg', 'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg',
                      'shared/fixtures/mascot/art.json']:

@@ -15,9 +15,17 @@ private let root = URL(filePath: #filePath).deletingLastPathComponent().deleting
 private let apple = RunWriter(engine: SummaryEngines.apple, onThisMac: false)
 
 /// A runner over `runtime`'s engines, notes and saves, whose log goes to `log`.
-@MainActor private func runner(_ runtime: AppRuntime, log: Shared<[String]> = Shared([])) -> AskRunner {
+@MainActor private func runner(_ runtime: AppRuntime, config: AskConfig? = nil, log: Shared<[String]> = Shared([])) -> AskRunner {
     AskRunner(engines: runtime.engines, library: runtime.library, store: runtime.recording.store, saver: runtime.saver, people: runtime.people,
-              config: runtime.ask.config, limits: runtime.people.limits, log: { log.value.append($0) })
+              collections: runtime.collections, summaries: runtime.summaries, config: config ?? runtime.ask.config, limits: runtime.people.limits,
+              log: { log.value.append($0) })
+}
+
+/// A runner that keeps nothing of what ranking reads (ask R7), so a test counts each ranking by the calls it reads.
+@MainActor private func keepingNothing(_ runtime: AppRuntime) -> AskRunner {
+    var config = runtime.ask.config
+    config.rankCacheBytes = 0
+    return runner(runtime, config: config)
 }
 
 /// A call, ready unless `status` says otherwise, its id `startMs` and its place newest first, a minute long, with Me saying
@@ -202,7 +210,8 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(plan.ids == ["3000"] && plan.left == 2 && plan.blocked == nil)
     }
 
-    // spec: ask R3: the plan is read with its task: a new keystroke cancels it, and the read stops between calls
+    // spec: ask R3 R7: the plan is read with its task: a new keystroke cancels it, and the read stops between calls, here in the
+    // ranking, as the question "W" has a word to rank by
     @MainActor @Test(.timeLimit(.minutes(1))) func aNewKeystrokeStopsTheReadBetweenCalls() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir), ask = runner(runtime), gate = Gate(), reads = Shared<[String]>([])
@@ -223,7 +232,8 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
 
     // MARK: The click (R3, R4)
 
-    // spec: ask R3: a click sends the question with exactly the calls the page named, and the answer shows with them
+    // spec: ask R3 R8: a click sends the question with exactly the calls the page named, asking for its sources, and the answer
+    // shows with them
     @MainActor @Test(.timeLimit(.minutes(1))) func aClickSendsOnlyTheCallsThePageNamed() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let model = FakeTextModel(reply: { _, _ in .success("Friday, from **Planning**.") }), runtime = try summaryRuntime(dir, model: model)
@@ -232,7 +242,7 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         try await call(runtime, "Planning", at: 2000, summary: "Ship Friday.")
         let named = await ask.plan(.calls, question: "When do we ship?")
         await ask.send(.calls, question: "When do we ship?", named: named)
-        #expect(model.requests.count == 1 && model.requests[0].system == ask.config.system && model.requests[0].user == named.user)
+        #expect(model.requests.count == 1 && model.requests[0].system == ask.config.sourcesSystem && model.requests[0].user == named.user)
         let answer = try #require(ask.answers[.calls])
         #expect(answer.text == "Friday, from **Planning**." && answer.titles == ["Planning", "Sync"] && !answer.rows.isEmpty)
         #expect(ask.problems[.calls] == nil && ask.asking == nil)
@@ -346,7 +356,7 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(engine.sent.isEmpty)
     }
 
-    // spec: ask R3 R4: a server gets the system text and the user text the page named, with the key saved for its host, and
+    // spec: ask R3 R4 R8: a server gets the system text and the user text the page named, with the key saved for its host, and
     // nothing of a call left out
     @MainActor @Test(.timeLimit(.minutes(1))) func aServerGetsTheQuestionAndTheNamedCallsWithItsKeyBoundToItsHost() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -364,7 +374,7 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         let sent = try #require(seen.value.first)
         #expect(seen.value.count == 1 && sent.url.host() == "localhost" && sent.headers["authorization"] == "Bearer sk-ask-check")
         let messages = try #require((try JSONSerialization.jsonObject(with: sent.body) as? [String: Any])?["messages"] as? [[String: String]])
-        #expect(messages.compactMap { $0["content"] } == [ask.config.system, named.user])
+        #expect(messages.compactMap { $0["content"] } == [ask.config.sourcesSystem, named.user])
         let body = String(decoding: sent.body, as: UTF8.self)
         #expect(!body.contains("Old call") && !body.contains("oooo") && ask.answers[.calls]?.text == "Friday.")
     }
@@ -589,6 +599,354 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(logged.value.count == 2)
         #expect(logged.value[0].wholeMatch(of: /ask-ms \d+/) != nil && logged.value[1] == "ask-failed model-refused")
         #expect(!logged.value.contains { $0.contains("Secret") })
+    }
+
+    // MARK: Sources (R7, R8)
+
+    // spec: ask R7: a question across calls offers first the calls its words are in, a collection's name read as a title is, and
+    // a call that cannot be read now last; a question with no word and no day keeps them newest first and reads no call to rank
+    @MainActor @Test(.timeLimit(.minutes(1))) func aQuestionAcrossCallsOffersFirstTheCallsItsWordsAreIn() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime), store = runtime.recording.store, reads = Shared(0)
+        let budget = try await call(runtime, "Budget review", at: 1000, summary: "Prices go up in March.")
+        let standup = try await call(runtime, "Standup", at: 2000, summary: "Shipped the build.")
+        let retro = try await call(runtime, "Retro", at: 3000, summary: "Keep the demos short.")
+        let unread = try await call(runtime, "Planning", at: 4000, summary: "Plan the budget.")
+        try Data(#"{"version": 99, "summary": null, "followUps": {}}"#.utf8).write(to: store.folder(unread).appending(path: "summary.json"))
+        #expect(await runtime.collections.change(.add(name: "Budget")).value)
+        #expect(await runtime.collections.change(.move(note: retro, collection: "collection-1")).value)
+        let read = ask.readCall
+        ask.readCall = { reads.value += 1; return await read($0) }
+        let plan = await ask.plan(.calls, question: "What about the budget?")
+        #expect(plan.ids == [retro, budget, standup] && plan.titles == ["Retro", "Budget review", "Standup"] && plan.left == 1 && plan.blocked == nil)
+        #expect(plan.starts == Array(repeating: "2026-11-18 09:00", count: 3) && plan.user.contains("\n\nCall 1: Retro (2026-11-18 09:00, 1 min)"))
+        reads.value = 0
+        let blank = await ask.plan(.calls, question: " ? ")
+        #expect(blank.ids == [retro, standup, budget] && blank.left == 1 && reads.value == 4)
+    }
+
+    // spec: ask R3 R7: the click keeps the order the line was ranked in while the ready calls, the question and the engine are
+    // the same, so it reads only the calls it offers; a call ready meanwhile ranks them again, and nothing is sent; its runner
+    // keeps nothing of what ranking reads, so each ranking reads every call
+    @MainActor @Test(.timeLimit(.minutes(1))) func theClickKeepsTheLinesOrderWhileTheReadyCallsAreTheSame() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = keepingNothing(runtime), reads = Shared(0)
+        for (i, title) in ["Budget", "Retro", "Standup"].enumerated() { try await call(runtime, title, at: Int64(i + 1) * 1000, summary: "Notes on \(title).") }
+        let read = ask.readCall
+        ask.readCall = { reads.value += 1; return await read($0) }
+        let named = await ask.plan(.calls, question: "budget?")
+        #expect(named.ids == ["1000", "3000", "2000"] && reads.value == 6)
+        reads.value = 0
+        await ask.send(.calls, question: "budget?", named: named)
+        #expect(reads.value == 3 && model.requests.count == 1 && model.requests[0].user == named.user)
+        try await call(runtime, "Budget again", at: 4000, summary: "More budget.")
+        reads.value = 0
+        await ask.send(.calls, question: "budget?", named: named)
+        #expect(reads.value == 8 && model.requests.count == 1 && ask.problems[.calls] == .changed)
+    }
+
+    // spec: ask R3 R7: a click for another question than the line's ranks the calls again; its runner keeps nothing of what
+    // ranking reads, so the ranking reads every call
+    @MainActor @Test(.timeLimit(.minutes(1))) func theClickRanksAgainForAnotherQuestion() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = keepingNothing(runtime), reads = Shared(0)
+        for (i, title) in ["Budget", "Retro", "Standup"].enumerated() { try await call(runtime, title, at: Int64(i + 1) * 1000, summary: "Notes on \(title).") }
+        let read = ask.readCall
+        ask.readCall = { reads.value += 1; return await read($0) }
+        let named = await ask.plan(.calls, question: "budget?")
+        reads.value = 0
+        await ask.send(.calls, question: "budget now?", named: named)
+        #expect(reads.value == 6 && model.requests.count == 1)
+    }
+
+    // spec: ask R3 R7: a click after Settings chose another engine than the line's ranks the calls again, and sends nothing; its
+    // runner keeps nothing of what ranking reads, so the ranking reads every call
+    @MainActor @Test(.timeLimit(.minutes(1))) func theClickRanksAgainForAnotherEngine() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), engine = FakeEngine(), runtime = try summaryRuntime(dir, model: model, engine: engine)
+        let ask = keepingNothing(runtime), reads = Shared(0)
+        for (i, title) in ["Budget", "Retro", "Standup"].enumerated() { try await call(runtime, title, at: Int64(i + 1) * 1000, summary: "Notes on \(title).") }
+        let read = ask.readCall
+        ask.readCall = { reads.value += 1; return await read($0) }
+        let named = await ask.plan(.calls, question: "budget?")
+        #expect(await runtime.engines.choose("ollama"))
+        reads.value = 0
+        await ask.send(.calls, question: "budget?", named: named)
+        #expect(reads.value == 6 && model.requests.isEmpty && engine.sent.isEmpty && ask.problems[.calls] == .changed)
+    }
+
+    // spec: ask R3: Ask and Return act on the plan the page drew them with: drawn while the line was still being read, they send
+    // nothing although a plan was published since, and the page says the line is still being read; an empty field then says
+    // nothing; once the page shows the line, a click sends the calls it names
+    @MainActor @Test(.timeLimit(.minutes(1))) func askSendsOnlyThePlanThePageShowed() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runtime.ask
+        try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        ask.plans[.calls] = await ask.plan(.calls, question: "When?") // published after the page drew Ask and Return
+        for _ in 0..<2 { await askClick(runtime, .calls, question: "When?", shown: nil)?.value } // Ask's action, then Return's
+        #expect(model.requests.isEmpty && ask.asking == nil && ask.answers[.calls] == nil && ask.problems[.calls] == .planning)
+        ask.problems[.calls] = nil
+        await askClick(runtime, .calls, question: " ", shown: nil)?.value
+        #expect(model.requests.isEmpty && ask.problems[.calls] == nil)
+        let shown = try #require(ask.plans[.calls]) // drawn again, the page shows the line
+        await askClick(runtime, .calls, question: "When?", shown: shown)?.value
+        #expect(model.requests.count == 1 && model.requests.first?.user == shown.user && ask.answers[.calls] != nil)
+    }
+
+    // spec: ask R3 R7: the plan of a question across calls is read again when a ready call's collection is renamed or deleted,
+    // as the ranking reads its name
+    @MainActor @Test(.timeLimit(.minutes(1))) func aCollectionRenamedOrDeletedReadsThePlanAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), id = try await call(runtime, "Retro", at: 1000, summary: "Went well.")
+        #expect(await runtime.collections.change(.add(name: "Budget")).value)
+        #expect(await runtime.collections.change(.move(note: id, collection: "collection-1")).value)
+        runtime.ui.windowOpen = true
+        func key() -> AskPlanKey? { askPlanKey(runtime, .calls, question: "budget", model: .ready) }
+        let moved = try #require(key())
+        #expect(await runtime.collections.change(.rename(id: "collection-1", name: "Demos")).value)
+        let renamed = try #require(key())
+        #expect(renamed != moved)
+        #expect(await runtime.collections.change(.delete(id: "collection-1")).value)
+        #expect(key() != renamed && key() != nil)
+    }
+
+    // spec: ask R3 R7: a click after a ready call's collection was renamed or deleted ranks the calls again, as its name ranked
+    // them, and sends nothing when the order changed
+    @MainActor @Test(.timeLimit(.minutes(1)), arguments: [false, true]) func theClickRanksAgainAfterACollectionChanges(deleted: Bool) async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime), reads = Shared(0)
+        let budget = try await call(runtime, "Budget review", at: 1000, summary: "Prices go up in March.")
+        let standup = try await call(runtime, "Standup", at: 2000, summary: "Shipped the build.")
+        let retro = try await call(runtime, "Retro", at: 3000, summary: "Keep the demos short.")
+        #expect(await runtime.collections.change(.add(name: "Budget")).value)
+        #expect(await runtime.collections.change(.move(note: retro, collection: "collection-1")).value)
+        let read = ask.readCall
+        ask.readCall = { reads.value += 1; return await read($0) }
+        let named = await ask.plan(.calls, question: "budget?")
+        #expect(named.ids == [retro, budget, standup])
+        let change: CollectionChange = deleted ? .delete(id: "collection-1") : .rename(id: "collection-1", name: "Demos")
+        #expect(await runtime.collections.change(change).value)
+        reads.value = 0
+        await ask.send(.calls, question: "budget?", named: named)
+        #expect(reads.value == 3 && model.requests.isEmpty && ask.problems[.calls] == .changed && ask.plans[.calls]?.ids == [budget, retro, standup])
+    }
+
+    // spec: ask R7: the local day a question's today and yesterday name is written as a note's start is, in the Mac's zone
+    @MainActor @Test func theLocalDayIsWrittenAsANotesStartIs() throws {
+        let instant = Date(timeIntervalSince1970: 1_772_323_200) // 2026-03-01 00:00 UTC
+        #expect(localDay(instant, zone: try #require(TimeZone(identifier: "UTC"))) == "2026-03-01")
+        #expect(localDay(instant, zone: try #require(TimeZone(identifier: "America/New_York"))) == "2026-02-28")
+    }
+
+    // spec: ask R7: what ranking reads of each call is kept by the call's version, so a later plan reads only the calls that
+    // changed, and the order is the one a plan that kept nothing gives: after a note's change, a rename, a summary or people
+    // saved, a collection's change and a call trashed; the window's close lets it go
+    @MainActor @Test(.timeLimit(.minutes(1))) func theRankingKeepsWhatItReadAndOrdersAsAPlanThatKeptNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(reply: { _, _ in .success("Ana moves the launch to March.") })
+        let runtime = try summaryRuntime(dir, model: model), store = runtime.recording.store, ask = runner(runtime), reads = Shared(0)
+        let budget = try await call(runtime, "Budget review", at: 1000, summary: "Prices go up in March.", people: ["Ana Ruiz"])
+        let standup = try await call(runtime, "Standup", at: 2000, lines: ["The budget is fine."])
+        let retro = try await call(runtime, "Retro", at: 3000, myNotes: "launch notes")
+        let launch = try await call(runtime, "Launch", at: 4000, summary: "We launch in May.")
+        let read = ask.readCall
+        ask.readCall = { reads.value += 1; return await read($0) }
+        let question = "budget launch march ana?"
+        /// The order this runner ranks now, how many calls it read to rank, beyond the calls it offers, and the order a runner
+        /// that kept nothing ranks now.
+        func ranked() async -> (order: [String], reads: Int, uncached: [String]) {
+            reads.value = 0
+            let plan = await ask.plan(.calls, question: question)
+            #expect(plan.left == 0 && plan.blocked == nil, "every call is offered, and read once to be offered")
+            return (plan.order?.order ?? [], reads.value - plan.ids.count, await runner(runtime).plan(.calls, question: question).order?.order ?? [])
+        }
+        let first = await ranked()
+        #expect(first.order == [budget, launch, retro, standup] && first.uncached == first.order && first.reads == 4)
+        let again = await ranked()
+        #expect(again.order == first.order && again.uncached == again.order && again.reads == 0, "nothing changed, so nothing is read to rank")
+        runtime.library.noteChanged(try await store.update(standup) { $0.body.myNotes = "March launch with Ana" })
+        let changed = await ranked()
+        #expect(changed.order == [budget, standup, launch, retro] && changed.uncached == changed.order && changed.reads == 1)
+        runtime.library.noteChanged(try await store.update(retro) { $0.header.title = "Budget March" })
+        let renamed = await ranked()
+        #expect(renamed.order == [budget, retro, standup, launch] && renamed.uncached == renamed.order && renamed.reads == 1)
+        runtime.summaries.write(launch, template: "general")
+        await runtime.summaries.runs[launch]?.value
+        let summarised = await ranked()
+        #expect(summarised.order == [budget, launch, retro, standup] && summarised.uncached == summarised.order && summarised.reads == 1)
+        #expect(await runtime.people.add(standup, "Budget Lead").value)
+        let people = await ranked()
+        #expect(people.order == [standup, budget, launch, retro] && people.uncached == people.order && people.reads == 1)
+        #expect(await runtime.collections.change(.add(name: "Ana's launch")).value)
+        #expect(await runtime.collections.change(.move(note: retro, collection: "collection-1")).value)
+        let collected = await ranked()
+        #expect(collected.order == [retro, standup, launch, budget] && collected.uncached == collected.order && collected.reads == 0)
+        // Moved to the Trash, as `NotesLibrary.trash` tells the app, with its folder kept out of the real Trash.
+        runtime.library.didTrash(budget); runtime.library.noteRemoved(budget)
+        let trashed = await ranked()
+        #expect(trashed.order == [retro, standup, launch] && trashed.uncached == trashed.order && trashed.reads == 0)
+        ask.leaveAll()
+        #expect(await ranked().reads == 3, "the window closed let what was kept go")
+    }
+
+    // spec: ask R7: the window closed while a plan still reads to rank lets what ranking kept go, and what that plan reads after
+    // is not kept either
+    @MainActor @Test(.timeLimit(.minutes(1))) func theWindowClosedWhileAPlanReadsKeepsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime), gate = Gate(), reads = Shared(0)
+        for i in 1...3 { try await call(runtime, "Call \(i)", at: Int64(i) * 1000, summary: "Budget \(i).") }
+        let read = ask.readCall
+        ask.readCall = { id in
+            reads.value += 1
+            if id == "2000" { await gate.wait() }
+            return await read(id)
+        }
+        let planning = Task { await ask.plan(.calls, question: "budget?") }
+        try await waitUntil { gate.waiting == 1 } // the ranking read the newest call and holds on the next
+        ask.leaveAll()
+        gate.open()
+        _ = await planning.value
+        reads.value = 0
+        let plan = await ask.plan(.calls, question: "budget?")
+        #expect(plan.left == 0 && reads.value - plan.ids.count == 3, "every call read to rank again: nothing stayed kept with the window closed")
+    }
+
+    // spec: ask R7: what ranking keeps never passes `rankCacheBytes`: the newest calls that fit are kept, the others read again at
+    // each plan, and the order stays a plan's that kept nothing
+    @MainActor @Test(.timeLimit(.minutes(1))) func theRankingKeepsNoMoreThanItsBudget() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), store = runtime.recording.store
+        for i in 1...4 { try await call(runtime, "Call \(i)", at: Int64(i) * 1000, summary: "Budget \(i).") }
+        var config = runtime.ask.config
+        config.rankCacheBytes = ["4000", "3000"].compactMap { store.readAskCall($0, limits: runtime.people.limits).map { AskRanking.Text($0).bytes } }.reduce(0, +)
+        let ask = runner(runtime, config: config), reads = Shared<[String]>([]), read = ask.readCall
+        ask.readCall = { reads.value.append($0); return await read($0) }
+        let first = await ask.plan(.calls, question: "budget?")
+        reads.value = []
+        let second = await ask.plan(.calls, question: "budget?")
+        #expect(reads.value == ["2000", "1000", "4000", "3000", "2000", "1000"], "the two older calls read to rank, then every call offered")
+        let uncached = await runner(runtime).plan(.calls, question: "budget?")
+        #expect(second == first && second.order?.order == uncached.order?.order)
+    }
+
+    // spec: ask R7: a plan across 300 ready calls, each with a 200-line transcript, a summary and its people, read and ranked,
+    // then a second plan, which reads none of them to rank; their times printed for docs/platforms/mac.md; it runs in check-all's
+    // timing pass, after the rest
+    @MainActor @Test(.timeLimit(.minutes(3))) func aPlanAcrossThreeHundredCallsIsTimed() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime)
+        for i in 1...300 {
+            try await call(runtime, "Call \(i)", at: Int64(i) * 1000, lines: longLines(200), summary: "We talked about the launch in week \(i).",
+                           people: ["Ana Ruiz", "Person \(i)"])
+        }
+        func ms(_ took: Duration) -> Int64 { took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000 }
+        let question = "What did we decide about the budget and the launch?"
+        let began = ContinuousClock.now
+        let plan = await ask.plan(.calls, question: question)
+        let took = ContinuousClock.now - began, again = ContinuousClock.now
+        let second = await ask.plan(.calls, question: question)
+        print("ask-plan-ms \(ms(took)) second \(ms(ContinuousClock.now - again)) over 300 calls")
+        #expect(plan.blocked == nil && !plan.ids.isEmpty && second == plan)
+    }
+
+    // spec: ask R8: a question across calls goes with `sourcesSystem`, asking for its sources; a question about one call and a
+    // brief go with `system`
+    @MainActor @Test(.timeLimit(.minutes(1))) func onlyAQuestionAcrossCallsAsksForItsSources() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime)
+        let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.", people: ["Ana Ruiz"])
+        let brief = AskScope.brief(meeting(ask).id)
+        await ask.send(.calls, question: "When?", named: await ask.plan(.calls, question: "When?"))
+        await ask.send(.call(id), question: "Who?", named: await ask.plan(.call(id), question: "Who?"))
+        await ask.send(brief, question: "", named: await ask.plan(brief, question: ""))
+        #expect(model.requests.map(\.system) == [ask.config.sourcesSystem, ask.config.system, ask.config.system])
+        #expect(ask.config.sourcesSystem != ask.config.system && ask.config.sourcesSystem.contains("[2]"))
+    }
+
+    // spec: ask R8: an answer across calls shows each mark of a call it was asked with as a source, with the time its sentence
+    // gives, and then no list of the calls; one with no such mark lists them; a question about one call and a brief show none
+    @MainActor @Test(.timeLimit(.minutes(1))) func anAnswersMarksAreItsSourcesAndOnlyAnAnswerWithNoneListsItsCalls() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let reply = Shared("Ship on Friday (0:01) [1]. Budget stays [2].")
+        let model = FakeTextModel(reply: { _, _ in .success(reply.value) }), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime)
+        let sync = try await call(runtime, "Sync", at: 1000, summary: "Budget stays.", people: ["Ana Ruiz"])
+        let planning = try await call(runtime, "Planning", at: 2000, summary: "Ship Friday.")
+        func sources(_ scope: AskScope) -> [AskSource] {
+            (ask.answers[scope]?.rows ?? []).flatMap { row -> [AskSource] in if case .paragraph(let runs) = row.kind { runs.compactMap(\.source) } else { [] } }
+        }
+        await ask.send(.calls, question: "When?", named: await ask.plan(.calls, question: "When?"))
+        let answer = try #require(ask.answers[.calls])
+        #expect(answer.cites && answer.ids == [planning, sync] && answer.titles == ["Planning", "Sync"] && answer.starts.count == 2)
+        #expect(sources(.calls) == [AskSource(call: 1, time: "0:01", ms: 1000), AskSource(call: 2)])
+        reply.value = "Nothing in the notes says so [3]."
+        await ask.send(.calls, question: "Why?", named: await ask.plan(.calls, question: "Why?"))
+        #expect(ask.answers[.calls]?.cites == false && sources(.calls).isEmpty)
+        reply.value = "Friday (0:01) [1]."
+        await ask.send(.call(planning), question: "When?", named: await ask.plan(.call(planning), question: "When?"))
+        let brief = AskScope.brief(meeting(ask).id)
+        await ask.send(brief, question: "", named: await ask.plan(brief, question: ""))
+        #expect(ask.answers[.call(planning)]?.cites == false && sources(.call(planning)).isEmpty)
+        #expect(ask.answers[brief]?.cites == false && sources(brief).isEmpty)
+    }
+
+    // spec: ask R3 R7: the line names the calls a question across calls carries by their titles and starts, in the request's
+    // order, apart from Delia's own sentence, wherever they go
+    @MainActor @Test func theLineNamesTheCallsByTheirTitlesAndStarts() {
+        var plan = AskPlan(ids: ["2000", "1000"], titles: ["Planning", "Sync"], left: 1, user: "", target: .onThisMac, blocked: nil, engine: nil,
+                           starts: ["2026-11-18 09:00", "2026-11-17 10:30"])
+        #expect(askNames(plan) == "Planning (" + startShown("2026-11-18 09:00") + "), Sync (" + startShown("2026-11-17 10:30") + ")")
+        #expect(askLine(plan, scope: .calls) == [S.askStaysMac("2"), S.askLeftMac("1")])
+        plan.target = .thisMacServer
+        #expect(askLine(plan, scope: .calls) == [S.askSendsThisMacMac("2"), S.askLeftMac("1")])
+        plan.target = .named("Claude")
+        #expect(askLine(plan, scope: .calls) == [S.askSendsChosen("2", "Claude"), S.askLeftMac("1")])
+    }
+
+    // spec: ask R8: a source opens its call on the Notes page, at the line of its time in the transcript when its sentence gives
+    // one, and VoiceOver names it by its number, its call's title and start, and that time
+    @MainActor @Test(.timeLimit(.minutes(1))) func aSourceOpensItsCallAtItsMomentAndIsNamedByIt() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir)
+        let id = try await call(runtime, "Planning", at: 1000, lines: ["Hello.", "We ship on Friday.", "Bye."])
+        runtime.library.selection = .page(.home)
+        await openSource(id, at: 1000, runtime: runtime)
+        #expect(runtime.library.selection == .note(id) && runtime.ui.shownLine?.note == id && runtime.ui.shownLine?.line == "l1" && runtime.ui.showTranscript)
+        runtime.library.selection = .page(.home); runtime.ui.shownLine = nil
+        await openSource(id, at: nil, runtime: runtime)
+        #expect(runtime.library.selection == .note(id) && runtime.ui.shownLine == nil)
+        let start = startShown("2026-11-18 09:00")
+        #expect(askSourceName(AskSource(call: 2, time: "0:01", ms: 1000), title: "Planning", start: "2026-11-18 09:00") == S.askSourceTime("2", "Planning", start, "0:01"))
+        #expect(askSourceName(AskSource(call: 1), title: "Sync", start: "2026-11-18 09:00") == S.askSource("1", "Sync", start))
+    }
+
+    // spec: ask R8: a source with a time opens its call at that line also when it is the call last viewed, whose transcript kept
+    // another place: the place restored as its transcript opens is the cited line, as the transcript opens after the click; a
+    // source of another call opens at its line too
+    @MainActor @Test(.timeLimit(.minutes(1))) func aTimedSourceOpensTheLastViewedCallAtItsLine() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), viewport = runtime.viewport, said = (0..<6).map { "Line \($0)." }
+        let a = try await call(runtime, "Planning", at: 1000, lines: said), b = try await call(runtime, "Retro", at: 2000, lines: said)
+        await runtime.library.select(a)
+        let lines = try #require(runtime.library.selected?.body.lines)
+        viewport.open(a, lines: lines); viewport.keep(a, at: lines[5]) // A read to its end, then Home
+        runtime.library.selection = .page(.home)
+        await openSource(a, at: 1000, runtime: runtime)
+        viewport.open(a, lines: lines) // A's transcript appears, as its view does
+        #expect(viewport.noteID == a && viewport.anchor?.timeMs == 1000 && viewport.pending == .anchor(lineID: "l1", offset: 0))
+        runtime.library.selection = .page(.home)
+        await openSource(b, at: 2000, runtime: runtime)
+        viewport.open(b, lines: lines)
+        #expect(viewport.noteID == b && viewport.anchor?.timeMs == 2000 && viewport.pending == .anchor(lineID: "l2", offset: 0))
+    }
+
+    // spec: ask R2 R8: with Apple's model a question across calls, `sourcesSystem` and the share of the request it may fill, is no
+    // longer than a summary's request Apple's model already takes, the general template's system text and the whole request
+    @MainActor @Test func aQuestionWithItsSourcesIsNoLongerThanASummaryApplesModelTakes() throws {
+        let ask: AskConfig = try JSONDecoder().decode(AskConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/ask.json")))
+        let summary = try JSONDecoder().decode(SummaryConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary.json")))
+        let apple = try shippedAppleLimits(), general = try #require(summary.prompt.templates.first { $0.id == "general" })
+        let question = ask.sourcesSystem.unicodeScalars.count + Int(Double(apple.maxRequestChars) * ask.share)
+        #expect(question <= summary.prompt.systemText(general.instructions).unicodeScalars.count + apple.maxRequestChars)
     }
 
     // MARK: One call (R6)
@@ -1138,9 +1496,10 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
 }
 
 extension FocusedPageTests {
-    // spec: ask R3: Home's Ask reads its plan `planDelayMs` after it shows, holds Ask and shows no line while the plan is read,
-    // and reads nothing while the window is closed; open again, it reads it again
-    @Test(.timeLimit(.minutes(1))) func asksViewReadsItsPlanAfterTheDelayHoldsAskMeanwhileAndNothingWhileClosed() async throws {
+    // spec: ask R3: Home's Ask reads its plan `planDelayMs` after it shows, shows no line while the plan is read, and Ask then says
+    // nothing for an empty field and, for a question, that the line is still being read, sending nothing, the sentence going
+    // once the line is read; it reads nothing while the window is closed; open again, it reads it again
+    @Test(.timeLimit(.minutes(1))) func asksViewReadsItsPlanAfterTheDelaySaysSoWhenAskedMeanwhileAndReadsNothingWhileClosed() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir), ask = runtime.ask, gate = Gate()
         let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
@@ -1156,9 +1515,17 @@ extension FocusedPageTests {
         try await untilDrawn(window) { gate.waiting == 1 }
         let first = try #require(reads.value.first)
         #expect(first - shown >= .milliseconds(ask.config.planDelayMs), "read \(first - shown) after Home showed")
-        #expect(ask.plans[.calls] == nil && !enabled(window, S.askButton()) && !UIRunCheckRules.shows(accessibilityNodes(window), S.askStaysMac("1")))
+        #expect(ask.plans[.calls] == nil && !UIRunCheckRules.shows(accessibilityNodes(window), S.askStaysMac("1")))
+        #expect(pressAccessibilityElement(window, label: S.askButton()) && ask.problems[.calls] == nil, "an empty field says nothing")
+        #expect(typeIntoField(window, label: S.askPlaceholder(), "When?"))
+        try await untilDrawn(window) { gate.waiting == 2 } // the question's own read, held
+        #expect(pressAccessibilityElement(window, label: S.askButton()))
+        try await untilShown(window, S.askPlanningMac())
+        #expect(ask.asking == nil && ask.answers[.calls] == nil)
         gate.open()
-        try await untilDrawn(window) { ask.plans[.calls]?.ids == [id] && enabled(window, S.askButton()) }
+        try await untilDrawn(window) {
+            ask.plans[.calls]?.ids == [id] && enabled(window, S.askButton()) && !UIRunCheckRules.shows(accessibilityNodes(window), S.askPlanningMac())
+        }
         try await untilShown(window, S.askStaysMac("1"))
         runtime.ui.windowOpen = false
         try await untilDrawn(window) { ask.plans[.calls] == nil }
@@ -1220,6 +1587,27 @@ extension FocusedPageTests {
         try await untilShown(window, line, card)
         let nodes = accessibilityNodes(window).filter { $0.label == line || $0.value == line || $0.label == card || $0.value == card }
         #expect(!nodes.isEmpty && nodes.allSatisfy { $0.identifier.hasPrefix("external.") }, "\(nodes)")
+    }
+
+    // spec: ask R7 R8: on Home the line names the calls by title and start, marked as not Delia's words; an answer's mark is a
+    // link in its text and its VoiceOver action, named by its call and time, which opens the call at that moment, and with a
+    // mark shown the list of the calls does not show
+    @Test(.timeLimit(.minutes(1))) func homesAnswerNamesItsCallsAndOpensItsSource() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let text = "We ship on Friday (0:01) [1].", model = FakeTextModel(reply: { _, _ in .success(text) })
+        let runtime = try summaryRuntime(dir, model: model), ask = runtime.ask
+        let id = try await call(runtime, "Planning", at: 1000, lines: ["Hello.", "We ship on Friday."], summary: "Ship Friday.")
+        let window = try await noteWindow(runtime, id); defer { window.close() }
+        runtime.library.selection = .page(.home)
+        let start = startShown("2026-11-18 09:00"), names = "Planning (" + start + ")"
+        try await untilShown(window, S.askStaysMac("1"), names)
+        let named = accessibilityNodes(window).filter { $0.label == names || $0.value == names }
+        #expect(!named.isEmpty && named.allSatisfy { $0.identifier.hasPrefix("external.") }, "\(named)")
+        await ask.send(.calls, question: "When?", named: try #require(ask.plans[.calls]))
+        try await untilShown(window, text, S.askCopy())
+        #expect(!UIRunCheckRules.shows(accessibilityNodes(window), S.askFrom("Planning")))
+        #expect(performAccessibilityAction(window, label: text, action: S.askSourceTime("1", "Planning", start, "0:01")))
+        try await untilDrawn(window) { runtime.library.selection == .note(id) && runtime.ui.shownLine?.note == id && runtime.ui.shownLine?.line == "l1" }
     }
 
     // spec: ask R3: Home left while its question is held by the server ends it; another page asks at once, and the late

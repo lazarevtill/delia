@@ -1,14 +1,5 @@
 {
-  "ask-sources": [
-    "mac"
-  ],
-  "auto-stop": [
-    "mac"
-  ],
   "calendar-link": [
-    "mac"
-  ],
-  "calendar-overlap": [
     "mac"
   ],
   "mac-capture": [

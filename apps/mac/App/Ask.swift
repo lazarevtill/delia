@@ -1,9 +1,10 @@
 // Spec: docs/specs/ask.md
-// Ask anything on the Mac (R2 to R6): a question across the saved calls or about one call, or the brief before a calendar
+// Ask anything on the Mac (R2 to R8): a question across the saved calls or about one call, or the brief before a calendar
 // meeting, answered on a click by the engine summaries use, Apple's model on this Mac until the user chooses another. The plan
-// names what goes before the click, and the click sends only that: the newest calls whose blocks fit, a call too long alone
-// passed over and counted, one that would fit once summarised named. One question or brief at a time; nothing is saved, and
-// the log keeps a duration or a code.
+// names what goes before the click, and the click sends only that: the calls whose blocks fit, across calls those the question
+// names first (R7), a call too long alone passed over and counted, one that would fit once summarised named. A question across
+// calls asks for its sources, which its answer shows (R8). One question or brief at a time; nothing is saved, and the log keeps
+// a duration or a code.
 
 import DeliaCore
 import DeliaStore
@@ -60,16 +61,34 @@ extension AskBlock {
 struct AskPlan: Equatable {
     var ids: [String], titles: [String], left: Int, user: String, target: AskTarget, blocked: AskBlock?, engine: AskEngine?
     var withoutTranscript = false
+    /// The calls' starts (`startLocal`), beside their titles.
+    var starts: [String] = []
+    /// R7: across calls, the order the ready calls were ranked in, which a click keeps while they are the same.
+    var order: AskOrder? = nil
 }
 
-/// An answer, with its rows read once off the main actor, and the titles of the calls it was asked with.
+/// R7: the ready calls in the order `question` gave them, ranked from `from`, the ready calls then, with `names`, their
+/// collections' names then, on the local day `today`.
+struct AskOrder: Equatable {
+    let question: String, from: [String], names: [String?], today: String, order: [String]
+    /// Whether this order still holds for `question` over `ready` with `names` on `today`: the texts scalar by scalar.
+    func holds(_ question: String, _ ready: [String], _ names: [String?], _ today: String) -> Bool {
+        func same(_ a: String?, _ b: String?) -> Bool { a.map { a in b.map { a.unicodeScalars.elementsEqual($0.unicodeScalars) } ?? false } ?? (b == nil) }
+        return from == ready && today == self.today && self.question.unicodeScalars.elementsEqual(question.unicodeScalars)
+            && self.names.count == names.count && zip(self.names, names).allSatisfy { same($0.0, $0.1) }
+    }
+}
+
+/// An answer, with its rows read once off the main actor, and the titles of the calls it was asked with; R8: their ids and
+/// starts, which its sources open and name, and whether it shows a source.
 struct AskAnswer {
     let text: String, rows: [AnswerRow], titles: [String]
+    var ids: [String] = [], starts: [String] = [], cites = false
 }
 
 /// Why a click asked nothing, or what the question ran into.
 enum AskProblem: Equatable {
-    case blank, running, changed, unsavedNotes, unsavedPeople, appleTooMuch, callTooLong(title: String), briefTooLong
+    case blank, running, changed, unsavedNotes, unsavedPeople, appleTooMuch, callTooLong(title: String), briefTooLong, planning
     case failed(SummaryProblem)
 }
 
@@ -98,14 +117,23 @@ extension AskProblem {
     /// The question's task, which Cancel cancels and a test awaits.
     @ObservationIgnored private(set) var task: Task<Void, Never>?
     @ObservationIgnored private var token: UUID?
+    /// R7: what ranking read of each ready call, with the call's version then (`version`), kept between plans within
+    /// `rankCacheBytes`, so a later plan reads to rank only the calls that changed or did not fit; the window's close lets it go.
+    @ObservationIgnored private var rankTexts: [String: (version: [Int], text: AskRanking.Text)] = [:]
+    /// Counts each time the window's close lets the kept texts go, so a plan that read before it keeps nothing.
+    @ObservationIgnored private var rankReleases = 0
     let config: AskConfig
-    private let engines: SummaryEngines, library: NotesLibrary, saver: NoteSaver, people: NotePeople
+    private let engines: SummaryEngines, library: NotesLibrary, saver: NoteSaver, people: NotePeople, collections: NoteCollections
+    private let summaries: SummaryRunner
     /// Where a question's duration or code goes: the app's log, or a test's record.
     @ObservationIgnored var log: @MainActor (String) -> Void
 
-    init(engines: SummaryEngines, library: NotesLibrary, store: NoteStore, saver: NoteSaver, people: NotePeople, config: AskConfig,
-         limits: MeetingLimits, log: @escaping @MainActor (String) -> Void = { appLog.info("\($0, privacy: .public)") }) {
-        self.engines = engines; self.library = library; self.saver = saver; self.people = people; self.config = config; self.log = log
+    init(engines: SummaryEngines, library: NotesLibrary, store: NoteStore, saver: NoteSaver, people: NotePeople, collections: NoteCollections,
+         summaries: SummaryRunner, config: AskConfig, limits: MeetingLimits,
+         log: @escaping @MainActor (String) -> Void = { appLog.info("\($0, privacy: .public)") }) {
+        self.engines = engines; self.library = library; self.saver = saver; self.people = people; self.collections = collections
+        self.summaries = summaries
+        self.config = config; self.log = log
         readCall = { id in await Task.detached { store.readAskCall(id, limits: limits) }.value }
         readPeople = { id in
             await Task.detached { if case .file(let file) = store.readMeeting(id, limits: limits) { file.attendees } else { [] } }.value
@@ -135,15 +163,16 @@ extension AskProblem {
     }
 
     /// The page of `scope` is left: its question ends as Cancel ends it, so no other page waits on a Cancel it cannot see, and
-    /// nothing of the page stays in memory: its plan, its answer and its problem go, so a row opened again starts clean.
+    /// its plan, its answer and its problem go, so a row opened again starts clean. What ranking kept of the calls (R7) stays
+    /// until the window closes (`leaveAll`), so Home shown again ranks without reading them.
     func leave(_ scope: AskScope) {
         if asking == scope { cancel() }
         answers[scope] = nil; plans[scope] = nil; problems[scope] = nil
     }
-    /// The window closed: every page is left.
+    /// The window closed: every page is left, and what ranking kept goes too.
     func leaveAll() {
         if asking != nil { cancel() }
-        answers = [:]; plans = [:]; problems = [:]
+        answers = [:]; plans = [:]; problems = [:]; rankTexts = [:]; rankReleases += 1
     }
 
     private func run(_ scope: AskScope, _ question: String, _ named: AskPlan, _ mine: UUID) async {
@@ -155,7 +184,7 @@ extension AskProblem {
             guard notesSaved else { problems[scope] = .unsavedNotes; return }
             guard peopleSaved else { problems[scope] = .unsavedPeople; return }
         }
-        let (fresh, snapshot) = await read(scope, question)
+        let (fresh, snapshot) = await read(scope, question, reuse: named)
         guard token == mine else { return }
         // What the line named: the calls, where they go, the engine, and for one call whether its transcript goes.
         guard let snapshot, fresh.blocked == nil, !fresh.ids.isEmpty, fresh.ids == named.ids, fresh.target == named.target,
@@ -174,15 +203,19 @@ extension AskProblem {
             failed(scope, problem, snapshot, titles: fresh.titles); return
         }
         let began = ContinuousClock.now
-        let result = await ask(EngineRequest(system: config.system, user: fresh.user), snapshot, key: key, config: engines.config,
+        // R8: a question across calls asks for its sources; one about one call, or a brief, goes with `system`.
+        let system = scope == .calls ? config.sourcesSystem : config.system
+        let result = await ask(EngineRequest(system: system, user: fresh.user), snapshot, key: key, config: engines.config,
                                limits: engines.limits, send: engines.send)
         guard token == mine, !Task.isCancelled else { return }
         switch result {
         case .failure(let problem): failed(scope, problem, snapshot, titles: fresh.titles)
         case .success(let text):
-            let rows = await Task.detached { answerRows(text) }.value
+            // R8: across calls, each mark of a call it was asked with is a source.
+            let sources = scope == .calls ? fresh.ids.count : nil
+            let (rows, cites) = await Task.detached { (answerRows(text, sources: sources), sources.map { askCites(text, calls: $0) } ?? false) }.value
             guard token == mine else { return }
-            answers[scope] = AskAnswer(text: text, rows: rows, titles: fresh.titles)
+            answers[scope] = AskAnswer(text: text, rows: rows, titles: fresh.titles, ids: fresh.ids, starts: fresh.starts, cites: cites)
             let took = ContinuousClock.now - began
             log("ask-ms \(took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000)")
         }
@@ -203,9 +236,10 @@ extension AskProblem {
         }
     }
 
-    /// The plan and the engine it was read for: the engine's snapshot and size (Ruling 6), then the calls newest first, each
-    /// read off the main actor only when it is offered, until the list stops or the read's task is cancelled (Ruling 12).
-    private func read(_ scope: AskScope, _ question: String) async -> (plan: AskPlan, snapshot: EngineSnapshot?) {
+    /// The plan and the engine it was read for: the engine's snapshot and size (Ruling 6), then the calls newest first, or across
+    /// calls in the order the question gives them (R7), each read off the main actor when it is offered, until the list stops or
+    /// the read's task is cancelled (Ruling 12). A click passes the plan it `reuse`s, whose order it keeps while it can (R7).
+    private func read(_ scope: AskScope, _ question: String, reuse: AskPlan? = nil) async -> (plan: AskPlan, snapshot: EngineSnapshot?) {
         let snapshot: EngineSnapshot
         switch engines.snapshot() {
         case .success(let taken): snapshot = taken
@@ -220,7 +254,7 @@ extension AskProblem {
         }
         if case .apple(let model) = snapshot, model.state != .ready { return blocked(.model(model.state)) }
         let maxChars = Int(Double(snapshot.maxRequestChars) * config.share)
-        var building: AskBuilding
+        var building: AskBuilding, typed = ""
         /// R5: whether a call's meeting file shares a person with the brief's meeting; nil for a question.
         var shares: (@Sendable (String) async -> Bool)?
         if case .brief(let event) = scope {
@@ -235,7 +269,7 @@ extension AskProblem {
             let people = meeting.attendees, readPeople = readPeople
             shares = { sharesPeople(meeting: people, call: await readPeople($0)) }
         } else {
-            let typed = whiteSpaceTrimmed(question).isEmpty ? "?" : question
+            typed = whiteSpaceTrimmed(question).isEmpty ? "?" : question
             guard typed.unicodeScalars.count <= config.maxQuestionChars,
                   let made = AskBuilding(labels: config.labels, question: typed, maxChars: maxChars) else { return blocked(.tooLong) }
             building = made
@@ -252,8 +286,21 @@ extension AskProblem {
                                 withoutTranscript: !full && !call.lines.isEmpty), snapshot)
             }
         }
-        let ids = library.callIDs
-        var carried: [String] = [], titles: [String] = [], passed = 0, unread = 0, newestPassed: String?, stopped: (at: Int, title: String)?
+        let ready = library.callIDs
+        var order: AskOrder?
+        if scope == .calls {
+            // R7: a click keeps the order its line was ranked in while the ready calls, their collections, the day, the question and
+            // the engine are the same.
+            let names = ready.map { collections.of($0)?.name }, today = localDay(.now)
+            if let kept = reuse?.order, reuse?.engine == engine, kept.holds(typed, ready, names, today) {
+                order = kept
+            } else {
+                order = AskOrder(question: typed, from: ready, names: names, today: today, order: await ranked(typed, ready, names: names, today: today))
+            }
+        }
+        let ids = order?.order ?? ready
+        var carried: [String] = [], titles: [String] = [], starts: [String] = [], passed = 0, unread = 0, firstPassed: String?
+        var stopped: (at: Int, title: String)?
         for (index, id) in ids.enumerated() {
             guard !Task.isCancelled else { break }
             if let shares, await !shares(id) { continue } // R5: a call with none of the meeting's people is no earlier call
@@ -261,9 +308,9 @@ extension AskProblem {
             guard let call = await readCall(id) else { unread += 1; continue }
             guard call.hasSomething else { continue }
             // Ruling 7: a call nothing could make fit, by its summary or without its transcript, is passed over and counted.
-            guard building.fitsAlone(call, withoutTranscript: true) else { passed += 1; newestPassed = newestPassed ?? call.title; continue }
+            guard building.fitsAlone(call, withoutTranscript: true) else { passed += 1; firstPassed = firstPassed ?? call.title; continue }
             guard building.offer(call) == .carried else { stopped = (index, call.title); break }
-            carried.append(id); titles.append(call.title)
+            carried.append(id); titles.append(call.title); starts.append(call.start)
         }
         var after = stopped.map { ids.count - $0.at } ?? 0
         if let shares, let stopped {
@@ -275,10 +322,50 @@ extension AskProblem {
         guard !carried.isEmpty else {
             // Nothing carried: the call that stopped the list would fit once summarised, as it fits alone without its transcript.
             if let stopped { return blocked(.needsSummary(title: stopped.title), left: left) }
-            return blocked(newestPassed.map { .callTooLong(title: $0) } ?? (unread > 0 ? .unreadable : .none), left: left)
+            return blocked(firstPassed.map { .callTooLong(title: $0) } ?? (unread > 0 ? .unreadable : .none), left: left)
         }
         return (AskPlan(ids: carried, titles: titles, left: left, user: building.finish(left: left).user, target: target, blocked: nil,
-                        engine: engine), snapshot)
+                        engine: engine, starts: starts, order: order), snapshot)
+    }
+
+    /// R7: the ready calls `ids`, newest first, in the order `question` gives them, with each call's collection as last read; a
+    /// question with no word and no day keeps them newest first and reads none, as their order could not change. What ranking
+    /// kept of a call counts while the call's version is the same; then it is kept again, with what this plan read that fits.
+    private func ranked(_ question: String, _ ids: [String], names: [String?], today: String) async -> [String] {
+        let ranking = AskRanking(question: question, dates: config.dates, today: today)
+        guard ranking.ranks else { return ids }
+        // Taken before any read: a change saved meanwhile counts after its save, so a text read then is kept under the version
+        // before it and read again at the next plan.
+        let versions = ids.map { version($0) }
+        let known = zip(ids, versions).map { id, version in rankTexts[id].flatMap { $0.version == version ? $0.text : nil } }
+        let room = config.rankCacheBytes - known.reduce(0) { $0 + ($1?.bytes ?? 0) }, releases = rankReleases
+        let (order, read) = await Self.rank(ids, names: names, known: known, room: room, ranking: ranking, read: readCall)
+        guard releases == rankReleases else { return order } // the window closed while it read: nothing is kept
+        var kept: [String: (version: [Int], text: AskRanking.Text)] = [:]
+        for (index, id) in ids.enumerated() { if let text = read[id] ?? known[index] { kept[id] = (versions[index], text) } }
+        rankTexts = kept
+        return order
+    }
+    /// R7: a call's version: its note's changes published, its summary's saves and its people's.
+    private func version(_ id: String) -> [Int] { [library.versions[id] ?? 0, summaries.saved[id] ?? 0, people.saved[id] ?? 0] }
+    /// R7: each call ranked by what was `known` of it, or else read off the main actor, ranked and let go unless it fits `room`,
+    /// what the texts known leave of the budget, newest first; one that cannot be read now goes last, newest first. A cancelled
+    /// read stops between calls, and its partial order is dropped with its plan (`aNewKeystrokeStopsTheReadBetweenCalls`); what
+    /// it read and kept stays kept.
+    @concurrent private nonisolated static func rank(_ ids: [String], names: [String?], known: [AskRanking.Text?], room: Int,
+                                                    ranking: AskRanking, read: @escaping @Sendable (String) async -> AskCall?)
+        async -> (order: [String], read: [String: AskRanking.Text]) {
+        var ranking = ranking, ranked: [String] = [], unread: [String] = [], kept: [String: AskRanking.Text] = [:], room = room
+        for (index, id) in ids.enumerated() {
+            guard !Task.isCancelled else { break }
+            let text: AskRanking.Text
+            if let known = known[index] { text = known } else if let call = await read(id) {
+                text = AskRanking.Text(call)
+                if text.bytes <= room { kept[id] = text; room -= text.bytes }
+            } else { unread.append(id); continue }
+            ranking.add(text, collection: names[index]); ranked.append(id)
+        }
+        return (ranking.order().map { ranked[$0] } + unread, kept)
     }
 
     /// Where a request to `snapshot` goes, as the page names it.
@@ -313,6 +400,7 @@ private func appleWords(_ failure: TextModelFailure, brief: Bool) -> (text: Stri
 func askWords(_ problem: AskProblem, writer: RunWriter, brief: Bool = false) -> (text: String, fix: SummaryFix?) {
     switch problem {
     case .blank: (S.askErrorBlank(), nil)
+    case .planning: (S.askPlanningMac(), nil)
     case .running: (brief ? S.briefErrorRunningMac() : S.askErrorRunningMac(), nil)
     case .changed: (brief ? S.briefErrorChangedMac() : S.askErrorChangedMac(), nil)
     case .unsavedNotes: (S.askUnsavedNotesMac(), nil)
@@ -344,4 +432,34 @@ func askBlockWords(_ block: AskBlock, scope: AskScope, engine: EngineView) -> (t
     case .gone: return (S.briefErrorGone(), nil)
     case .briefTooLong: return (S.briefTooLongMac(name), .settings)
     }
+}
+
+/// R7: the local day of `date` in `zone`, `YYYY-MM-DD`, as a note's start writes it.
+func localDay(_ date: Date, zone: TimeZone = .current) -> String {
+    let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.dateFormat = "yyyy-MM-dd"
+    formatter.timeZone = zone
+    return formatter.string(from: date)
+}
+
+/// R3, R7: the calls a plan names, each by its title and start as the note shows it, in the request's order.
+func askNames(_ plan: AskPlan) -> String {
+    zip(plan.titles, plan.starts).map { $0 + " (" + startShown($1) + ")" }.joined(separator: ", ")
+}
+
+/// R8: a source's name for VoiceOver: its number, its call's title and start, and the time it opens at when it has one.
+func askSourceName(_ source: AskSource, title: String, start: String) -> String {
+    let number = String(source.call), shown = startShown(start)
+    return source.time.map { S.askSourceTime(number, title, shown, $0) } ?? S.askSource(number, title, shown)
+}
+
+/// R8: a source opens its call on the Notes page, and with a time shows its line in the transcript, as a summary's time does.
+/// The line is also the place the call's transcript keeps, so the transcript opens there whether it appears before or after
+/// this runs, also for the call last viewed, whose old place its opening would otherwise restore.
+@MainActor func openSource(_ id: String, at ms: Int64?, runtime: AppRuntime) async {
+    await runtime.library.select(id)
+    guard let ms, let note = runtime.library.selected, note.header.id == id else { return }
+    let lines = shownLines(note, runtime: runtime)
+    guard let line = lineForTime(ms, shown: lines) else { return }
+    runtime.viewport.keep(id, at: line)
+    showLine(line, of: id, shown: lines, runtime: runtime)
 }

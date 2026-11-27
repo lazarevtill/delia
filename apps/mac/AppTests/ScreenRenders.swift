@@ -130,8 +130,8 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         calendarMeeting("design", ru ? "Обзор дизайна" : "Design review", start: now + step, end: now + step + 30 * calendarMinute),
         calendarMeeting("long", ru ? "Квартальное планирование с командами Лиссабона, Мадрида и Барселоны: весенний запуск и страница цен"
                                    : "Quarterly planning with the Lisbon, Madrid and Barcelona teams on the spring launch and the pricing page",
-                        start: now + 2 * step, end: now + 2 * step + calendarHour, link: true, people: ["Anna Petrova"]),
-    ]
+                        start: now + step + 15 * calendarMinute, end: now + step + 75 * calendarMinute, link: true, people: ["Anna Petrova"]),
+    ] // the last two overlap, so each shows its Overlaps line, the long title's cut with an ellipsis (calendar R11)
     let three = try await runtime(root, "meetings")
     try await allowCalendar(three, meetings)
     try await shoot(MainWindow(runtime: three, library: three.library), "14-home-meetings", to: folder)
@@ -158,6 +158,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         try #require(pressAccessibilityElement(w, label: S.briefLabel(title)))
         let id = try scope(title)
         try await waitUntil { briefing.ask.plans[id] != nil }
+        try await settle(4) // Send acts on the plan the row was drawn with, so the line read is drawn first
     }
     let home = { MainWindow(runtime: briefing, library: briefing.library) }
     try await shoot(home(), "17-home-brief", to: folder, act: { w in try await open(w, titles[0]); return [] })
@@ -287,6 +288,15 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
     askOwnAccessibility()
     let first = try #require(rest.library.rows.first)
+    // The find bar (note R26), as Find… opens it once the page shows, with a word found twice typed: the counter and the marks,
+    // the current one apart; the page that goes with the window before starts its find again, empty. Before the shots that
+    // edit text, whose popover and fields a closed window keeps, as a field taking the cursor then stopped the run.
+    try await shoot(window(rest), "11o-note-find", to: folder, act: { _ in
+        rest.ui.find.start(first.id); rest.ui.find.type("plan")
+        try await settle(20) // the field takes the cursor a turn after the bar shows
+        return []
+    })
+    rest.ui.find.close()
     try await shoot(window(rest), "11a-note-title", to: folder, before: { rest.library.focusTitle = first.id })
     try await shoot(window(rest), "11b-note-speaker", to: folder, act: { w in
         #expect(performAccessibilityAction(w, label: "0:07", action: S.noteSpeakerRename()))
@@ -421,6 +431,10 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         return [w.attachedSheet].compactMap { $0 }
     })
     rest.collections.deleteAsked = nil
+    // General alone with macOS keeping Delia's notifications off (recording R44): the switch, its sentence and Open System Settings.
+    try #require(rest.ready.notifier as? HeldNotifier).answer = false
+    try await shoot(Form { LaunchAtLoginSection(login: rest.login, work: rest.settingsWork, ready: ReadyNotificationRows(runtime: rest)) }
+        .formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true), "12o-settings-notifications-off", to: folder, settings: true)
     // Summaries and Templates (summary R12, R13, R19, R20) alone: Apple Intelligence, then turned off, then Claude with a key
     // saved and Test answered, then refused with the service's message folded, and the user's own template with the default.
     func summaries() -> some View {
@@ -490,8 +504,13 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
     let answer = ru ? "Бета уходит в **четверг** первым сорока людям (Weekly planning with Anna, 0:07).\n\n- Анна пишет приветственное письмо (0:21)"
                     : "The beta goes out on **Thursday** to the first forty people (Weekly planning with Anna, 0:07).\n\n- Anna drafts the welcome email (0:21)"
-    let model = FakeTextModel(reply: { _, _ in .success(answer) })
+    // A question across calls asks for its sources (ask R8), and its answer marks them.
+    let cited = ru ? "Бета уходит в **четверг** первым сорока людям (0:07) [1].\n\n- Анна пишет приветственное письмо (0:21) [1]"
+                   : "The beta goes out on **Thursday** to the first forty people (0:07) [1].\n\n- Anna drafts the welcome email (0:21) [1]"
+    let sourcesSystem = Shared("")
+    let model = FakeTextModel(reply: { system, _ in .success(system == sourcesSystem.value ? cited : answer) })
     let rest = try await runtime(root, "ask", textModel: model), ask = rest.ask, store = rest.recording.store
+    sourcesSystem.value = ask.config.sourcesSystem
     rest.ui.windowOpen = true // the plan is read only while the window is open
     func window() -> MainWindow { MainWindow(runtime: rest, library: rest.library) }
     func tall(_ w: NSWindow) {
@@ -507,6 +526,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
             guard let plan = ask.plans[scope] else { return false }
             return plan.target == target && plan.blocked == blocked && (blocked != nil || plan.user.hasPrefix(line))
         }
+        try await settle(4) // Ask acts on the plan the page was drawn with, so the line read is drawn first
     }
     /// `question` typed into the field labelled `placeholder` through its own editor, Ask pressed once the line for it is read,
     /// and the stand-in model's answer shown.
@@ -514,7 +534,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         try #require(typeIntoField(w, label: placeholder, question))
         try await planned(scope, question, .onThisMac)
         try #require(pressAccessibilityElement(w, label: S.askButton()))
-        try await waitUntil { ask.answers[scope]?.text == answer }
+        try await waitUntil { ask.answers[scope]?.text == (scope == .calls ? cited : answer) }
         w.makeFirstResponder(nil)
     }
     let question = ru ? "Когда выходит бета?" : "When does the beta go out?"
@@ -701,8 +721,13 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     island.endPrompt()
     // A calendar meeting about to start (calendar R12), with a title long enough to be cut to one line.
     let title = language == "-ru" ? "Еженедельная встреча команды запуска и страницы цен" : "Weekly sync with the launch team on the pricing page"
-    island.showPrompt(.meeting(MeetingHeadsUp(event: "sync", title: title, startMs: nowMs() + 600_000, id: 1)))
+    island.showPrompt(.meeting(MeetingHeadsUp(events: ["sync"], title: title, startMs: nowMs() + 600_000, id: 1)))
     try await shoot("heads-up")
+    island.endPrompt()
+    // Two meetings starting together: one heads-up naming both, with Open Delia in place of Record.
+    let two = language == "-ru" ? "Обзор дизайна, Звонок клиенту" : "Design review, Client call"
+    island.showPrompt(.meeting(MeetingHeadsUp(events: ["design", "client"], title: two, startMs: nowMs() + 600_000, id: 2)))
+    try await shoot("heads-up-several")
     island.endPrompt()
     island.showRecording(RecordingSummary(noteID: "r", startMs: start, newestLine: line))
     island.visibilityChanged(true)
@@ -713,4 +738,38 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     island.hide()
     island.showReady(noteID: "r")
     try await both("ready")
+}
+
+// The sidebar for a person to look at (search R3, collections R5), opt-in with `DELIA_SCREENS` as above, on its own runtime:
+// its collections with their counts and Add collection, then the search field holding words typed through its own editor,
+// with the notes they find, a title's first, and with a question, Ask about this first (`24` to `26`). With
+// `DELIA_SCREENS_LANG=ru` in Russian. Each in light and dark.
+@MainActor @Test(.timeLimit(.minutes(3))) func renderTheSidebarForAPersonToLookAt() async throws {
+    guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
+    if let language = ProcessInfo.processInfo.environment["DELIA_SCREENS_LANG"] {
+        UserDefaults.standard.setVolatileDomain(["AppleLanguages": [language]], forName: UserDefaults.argumentDomain)
+    }
+    let folder = URL(filePath: out), root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
+    askOwnAccessibility()
+    let shown = try await runtime(root, "sidebar"), collections = shown.collections, search = shown.search
+    #expect(await collections.change(.add(name: "Sales")).value)
+    #expect(await collections.change(.add(name: "Hiring")).value)
+    for (note, collection) in [("10000", "collection-1"), ("9000", "collection-1"), ("7000", "collection-2")] {
+        #expect(await collections.change(.move(note: note, collection: collection)).value)
+    }
+    func window() -> MainWindow { MainWindow(runtime: shown, library: shown.library) }
+    /// `words` typed into the sidebar's field through its own editor, and the answer for them shown.
+    func typed(_ w: NSWindow, _ words: String) async throws {
+        try #require(typeIntoField(w, label: S.searchSidebar(), words))
+        try await waitUntil { search.sidebarOpen && search.sidebarAnswered }
+    }
+    shown.library.selection = .page(.home)
+    try await shoot(window(), "24-sidebar-collections", to: folder)
+    try await shoot(window(), "25-sidebar-search", to: folder, act: { w in try await typed(w, "anna"); return [] })
+    let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+    try await shoot(window(), "26-sidebar-ask", to: folder, act: { w in try await typed(w, ru ? "Когда выходит бета?" : "When does the beta go out?"); return [] })
 }

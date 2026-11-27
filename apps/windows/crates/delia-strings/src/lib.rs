@@ -1507,13 +1507,6 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
-    pub fn ask_sends(a0: &str, a1: &str) -> String {
-        let en = "Sends your question and the notes on your newest calls ({0}) to {1}.";
-        let ru = "Отправит ваш вопрос и записи о последних звонках ({0}) на {1}.";
-        let es = "Envía tu pregunta y las notas de tus llamadas más recientes ({0}) a {1}.";
-        fill(pick(en, ru, es), &[a0, a1])
-    }
-
     pub fn ask_sends_chosen(a0: &str, a1: &str) -> String {
         let en = "Sends your question and the notes on these calls ({0}) to {1}:";
         let ru = "Отправит ваш вопрос и записи об этих звонках ({0}) на {1}:";

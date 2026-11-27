@@ -9,6 +9,8 @@ import Observation
 @MainActor @Observable final class TranscriptViewport {
     private(set) var noteID: String?
     private(set) var frames: [String: CGRect] = [:]
+    /// Note R26: the frame of each marked line's words, for a find's match to be placed in them; not observed.
+    @ObservationIgnored private(set) var wordsFrames: [String: CGRect] = [:]
     private(set) var visible = CGRect.zero
     private(set) var contentHeight: CGFloat = 0
     private(set) var atBottom = true
@@ -25,6 +27,8 @@ import Observation
     /// The shown view's scroller, told of every requested y as it is asked, the same one again included, so a scroll
     /// the view never made is asked for again and no view update has to carry it; the bottom is the greatest y.
     @ObservationIgnored var scroll: (CGFloat) -> Void = { _ in }
+    /// The shown view's scroller lets the scrolls asked of it that have not run yet do nothing.
+    @ObservationIgnored var dropScrolls: () -> Void = {}
     private var awaitingLayout: String?
     /// Bumped by every anchor restore: the rows measure again even when their frame is unchanged, and a pending
     /// restore completes only from a frame measured in the current generation, never from a stale one.
@@ -42,7 +46,7 @@ import Observation
         pending = nil; awaitingLayout = nil
         // A new window, a resized one or the inline slot lays rows out again: every old frame and the old view's
         // position are stale, so a restore never takes the old window's position for the new one's.
-        frames = [:]; measured = [:]; requestedY = nil; requestedBottom = false; openGeneration += 1; visible = .zero
+        frames = [:]; wordsFrames = [:]; measured = [:]; requestedY = nil; requestedBottom = false; openGeneration += 1; visible = .zero
         if noteID != id { contentHeight = 0; atBottom = anchors[id] == nil; firstVisibleID = nil; noteID = id }
         self.lines(lines)
         // Returning to a note: restore its kept anchor once the rows exist.
@@ -55,20 +59,35 @@ import Observation
     func close() {
         noteID = nil; pending = nil; awaitingLayout = nil; requestedY = nil; requestedBottom = false
     }
+    /// Note R26: the restore under way is over, as a find's match already in view supersedes it: nothing more is asked for it,
+    /// and a scroll it asked that has not run yet does nothing.
+    func cancel() { pending = nil; awaitingLayout = nil; requestedY = nil; dropScrolls() }
     /// Lines came or went throughout the transcript, as filler words shown or hidden (fillers R2): every frame may be from the
     /// layout before, so they are dropped, a restore goes by estimate, and the open generation makes every row drawn measure
     /// again, also rows whose frame did not change and a restore to the bottom, which bumps no restore generation.
-    func relaidOut() { frames = [:]; measured = [:]; openGeneration += 1 }
+    func relaidOut() { frames = [:]; wordsFrames = [:]; measured = [:]; openGeneration += 1 }
     /// New lines: stale frames of ids that are gone are pruned, so a replaced live id never anchors a restore.
     func lines(_ lines: [NoteLine]) {
         times = Dictionary(lines.map { ($0.id, $0.startMs) }, uniquingKeysWith: { a, _ in a })
         order = lines.map(\.id)
         positions = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         frames = frames.filter { times[$0.key] != nil }; measured = measured.filter { times[$0.key] != nil }
+        wordsFrames = wordsFrames.filter { times[$0.key] != nil }
     }
+    /// Note R26: a marked line's words were laid out at `frame`.
+    func wordsFrame(_ id: String, _ frame: CGRect) { if times[id] != nil { wordsFrames[id] = frame } }
     func rowFrame(_ id: String, _ frame: CGRect) {
         guard times[id] != nil else { return }
         frames[id] = frame; measured[id] = restoreGeneration
+        // Rows lie in order, never overlapping: a frame from before this restore out of order with this one is stale, as the
+        // lazy stack lays out again by estimate the rows it does not show, so it is dropped, and a restore never waits for a
+        // row, or estimates from one, where it no longer is.
+        if let at = positions[id] {
+            for (other, last) in frames where measured[other] != restoreGeneration {
+                guard let index = positions[other], index != at else { continue }
+                if index < at ? last.maxY > frame.minY : last.minY < frame.maxY { frames[other] = nil }
+            }
+        }
         // The reader's row follows the rows' newest measurements, also with no scroll, as after `relaidOut`.
         firstVisibleID = topRow(visible)?.key
         if case .anchor(let anchored, let offset)? = pending, anchored == id {
@@ -77,8 +96,9 @@ import Observation
             // scroll geometry reached it (`applied`) or already matches (`viewport`).
             awaitingLayout = nil
             let y = frame.minY + CGFloat(offset)
-            // Already there (the row re-measured in place, or the last known y was right): complete without a scroll.
-            if abs(visible.minY - y) <= 1 { pending = nil; requestedY = nil } else { requestedY = y }
+            // Already there (the row re-measured in place, or the last known y was right), or asked above the content's start
+            // with the view at it: complete without a scroll.
+            if abs(visible.minY - y) <= 1 || atStart(y, visible) { complete(at: y) } else { requestedY = y }
         } else { reviseEstimate() }
     }
     /// While a restore waits for a row that has no frame, every new measurement and content height revises its
@@ -95,16 +115,22 @@ import Observation
         guard awaitingLayout == nil, let requested = requestedY, abs(requested - y) <= 1 else { return }
         pending = nil; requestedY = nil
     }
-    /// Where a row with no frame probably is: the nearest measured row's top moved by the index distance times the
-    /// measured pitch (top to top, spacing included, between the measured rows farthest apart; one row's height when
-    /// only one measured); with nothing measured, its share of the content height. The scroll there creates the rows
-    /// around it, which revise the estimate, and the row's own measurement then gives the exact y.
+    /// Where a row with no frame probably is: between two measured rows, its share of the space between the nearest one on
+    /// each side, as the lazy stack's own estimates for rows it has not laid out can be far from the pitch elsewhere; past
+    /// them, the nearest measured row's top moved by the index distance times the measured pitch (top to top, spacing
+    /// included, between the measured rows farthest apart; one row's height when only one measured); with nothing measured,
+    /// its share of the content height. The scroll there creates the rows around it, which revise the estimate, and the
+    /// row's own measurement then gives the exact y.
     func estimatedY(_ id: String) -> CGFloat {
         guard let index = positions[id] else { return 0 }
         let known = frames.compactMap { item in positions[item.key].map { (offset: $0, frame: item.value) } }
         guard let nearest = known.min(by: { abs($0.offset - index) < abs($1.offset - index) }),
               let first = known.min(by: { $0.offset < $1.offset }), let last = known.max(by: { $0.offset < $1.offset }) else {
             return order.isEmpty ? 0 : CGFloat(index) / CGFloat(order.count) * contentHeight
+        }
+        if nearest.offset != index, let above = known.filter({ $0.offset < index }).max(by: { $0.offset < $1.offset }),
+           let below = known.filter({ $0.offset > index }).min(by: { $0.offset < $1.offset }) {
+            return above.frame.minY + (below.frame.minY - above.frame.minY) * CGFloat(index - above.offset) / CGFloat(below.offset - above.offset)
         }
         let pitch = last.offset > first.offset ? (last.frame.minY - first.frame.minY) / CGFloat(last.offset - first.offset) : nearest.frame.height
         return max(0, nearest.frame.minY + CGFloat(index - nearest.offset) * pitch)
@@ -123,16 +149,25 @@ import Observation
         let first = topRow(rect)
         firstVisibleID = first?.key
         // A pending restore completes from a geometry pass only with the row's frame of this generation, never a stale
-        // one: no scroll when the position already matches (or the view is at its end and cannot go further), else
+        // one: no scroll when the position already matches (or the view is at its end or start and cannot go further), else
         // the exact y. An unchanged row (a live line appended below the reader) still re-measures, so it never stays pending.
         if case .anchor(let id, let offset)? = pending, let frame = frames[id], measured[id] == restoreGeneration {
             let y = frame.minY + CGFloat(offset)
-            if abs(rect.minY - y) <= 1 || (y > rect.minY && contentHeight <= rect.maxY + 1) { pending = nil; awaitingLayout = nil; requestedY = nil }
+            if abs(rect.minY - y) <= 1 || (y > rect.minY && contentHeight <= rect.maxY + 1) || atStart(y, rect) { complete(at: y) }
             else { requestedY = y }
         }
         // The saved anchor stays until a restoration has completed.
         if pending == nil, let first, let id = noteID { anchors[id] = ViewportAnchor(timeMs: times[first.key] ?? 0, offset: Double(rect.minY - first.value.minY)) }
     }
+    /// The restore is complete with the view where it should be: a different y asked meanwhile, as an estimate, may still be on
+    /// its way to the view, so `y` is asked last and that scroll never ends the view.
+    private func complete(at y: CGFloat) {
+        if let asked = requestedY, abs(asked - y) > 1 { scroll(y) }
+        pending = nil; awaitingLayout = nil; requestedY = nil
+    }
+    /// A restore asked above the content's start, as a find's match in the first lines brought to the middle (note R26), with
+    /// the view at its start, which it cannot go above.
+    private func atStart(_ y: CGFloat, _ rect: CGRect) -> Bool { y < rect.minY && rect.minY <= 1 }
     /// The row at the top edge: the lowest top at or above it, so a row still holding a taller measurement from a narrower
     /// layout never takes the edge from the row really there; else the first row below the edge.
     private func topRow(_ rect: CGRect) -> (key: String, value: CGRect)? {
