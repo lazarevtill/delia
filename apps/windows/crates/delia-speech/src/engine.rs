@@ -1,15 +1,17 @@
 // Spec: docs/specs/speech.md
 // Ported from Coucou windows/src-tauri/src/speech/mod.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
-//! The speech engines and the recognizer: Parakeet through sherpa-onnx on the CPU (R1, R6), and a recording
-//! transcribed chunk by chunk (R3, R4, R5).
+//! The speech engines and the recognizer: Parakeet through sherpa-onnx on the CPU (R1, R6), from the engine's set or,
+//! until it is installed, one it replaces (R12), and a recording transcribed chunk by chunk (R3, R4, R5).
 
 use crate::chunks::padded;
 use crate::{
-    SAMPLE_RATE, config, cpu_threads, model_set, plan_chunks, samples, seconds, words_from_tokens,
+    SAMPLE_RATE, config, cpu_threads, model_set, plan_chunks, replaced_sets, samples, seconds,
+    words_from_tokens,
 };
 use delia_core::transcript::TimedWord;
 use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig};
 use std::path::Path;
+use std::sync::{PoisonError, RwLock};
 
 /// The files of the set, as sherpa-onnx's `nemo_transducer` takes them: encoder, decoder, joiner, tokens.
 const FILES: [&str; 4] = [
@@ -38,10 +40,74 @@ pub struct Recognizer {
     inner: OfflineRecognizer,
 }
 
+/// R12: the engine's set when it is installed, else the first installed set it replaces, else none.
+fn installed_set<'a>(
+    set: &'a str,
+    replaced: &'a [String],
+    installed: impl Fn(&str) -> bool,
+) -> Option<&'a str> {
+    std::iter::once(set)
+        .chain(replaced.iter().map(String::as_str))
+        .find(|&s| installed(s))
+}
+
+/// R12: whether notes have a set to be transcribed with, the engine's or one it replaces, by `installed`.
+pub fn engine_installed(installed: impl Fn(&str) -> bool) -> bool {
+    installed_set(model_set(), replaced_sets(), installed).is_some()
+}
+
+/// R12: checking and loading the set notes use share this lock, and deleting the sets the engine's set replaces takes
+/// it alone, so a check never sees the engine's set not yet in place and a replaced one already gone, and a set is
+/// never deleted between its choice and its load. sherpa-onnx reads the files while it loads, so a loaded set may go.
+static SETS: RwLock<()> = RwLock::new(());
+
+/// R12: the set notes are transcribed with in `models_dir`, by the manifest's sizes (models R6).
+pub fn engine_set(models_dir: &Path) -> Option<&'static str> {
+    let _check = SETS.read().unwrap_or_else(PoisonError::into_inner);
+    installed_engine_set(models_dir)
+}
+
+/// `engine_set` for a caller that holds `SETS`.
+fn installed_engine_set(models_dir: &Path) -> Option<&'static str> {
+    installed_set(model_set(), replaced_sets(), |set| {
+        delia_net::set_installed(models_dir, set)
+    })
+}
+
+/// R12: `load` given the set notes are transcribed with, while no replaced set can be deleted.
+fn with_engine_set<T>(models_dir: &Path, load: impl FnOnce(&str) -> T) -> T {
+    let _load = SETS.read().unwrap_or_else(PoisonError::into_inner);
+    load(installed_engine_set(models_dir).unwrap_or(model_set()))
+}
+
+/// R12: deletes the folders of the sets the engine's set replaces, once that set is installed; before, nothing.
+pub fn remove_replaced_sets(models_dir: &Path) -> std::io::Result<()> {
+    let _alone = SETS.write().unwrap_or_else(PoisonError::into_inner);
+    if !delia_net::set_installed(models_dir, model_set()) {
+        return Ok(());
+    }
+    for set in replaced_sets() {
+        match std::fs::remove_dir_all(models_dir.join(set)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 impl Recognizer {
     /// The engine's recognizer from `models_dir/<set>/`, on the CPU (R1, R6).
     pub fn load(models_dir: &Path) -> Result<Recognizer, SpeechError> {
-        let set = model_set();
+        Recognizer::load_set(models_dir, model_set())
+    }
+
+    /// The recognizer notes are transcribed with: the engine's set or, until it is installed, one it replaces (R12).
+    pub fn load_engine(models_dir: &Path) -> Result<Recognizer, SpeechError> {
+        with_engine_set(models_dir, |set| Recognizer::load_set(models_dir, set))
+    }
+
+    /// The recognizer of `set` from `models_dir/<set>/` (R1, R6).
+    fn load_set(models_dir: &Path, set: &str) -> Result<Recognizer, SpeechError> {
         if !delia_net::set_installed(models_dir, set) {
             return Err(SpeechError::ModelMissing(set.to_string()));
         }
@@ -127,8 +193,11 @@ pub fn transcribe(rec: &Recognizer, samples: &[f32]) -> Option<Vec<TimedWord>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FILES, Recognizer, SpeechError, threads, transcribe};
-    use crate::{max_chunk_seconds, model_set};
+    use super::{
+        FILES, Recognizer, SETS, SpeechError, engine_set, installed_set, remove_replaced_sets,
+        threads, transcribe, with_engine_set,
+    };
+    use crate::{max_chunk_seconds, model_set, replaced_sets};
     use delia_core::text::{normalized_words, word_distance};
     use delia_core::transcript::TimedWord;
     use std::path::{Path, PathBuf};
@@ -179,10 +248,153 @@ mod tests {
         let result = Recognizer::load(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
         match result {
-            Err(SpeechError::ModelMissing(set)) => assert_eq!(set, "parakeet-tdt-0.6b-v3-int8"),
+            Err(SpeechError::ModelMissing(set)) => assert_eq!(set, "parakeet-tdt-0.6b-ultra-int8"),
             Err(e) => panic!("{e:?}"),
             Ok(_) => panic!("loaded from an empty folder"),
         }
+    }
+
+    #[test]
+    fn the_engine_set_is_its_own_once_installed_else_one_it_replaces() {
+        // spec: speech R12
+        let replaced = ["old".to_string(), "older".to_string()];
+        assert_eq!(installed_set("new", &replaced, |_| true), Some("new"));
+        assert_eq!(installed_set("new", &replaced, |s| s != "new"), Some("old"));
+        assert_eq!(
+            installed_set("new", &replaced, |s| s == "older"),
+            Some("older")
+        );
+        assert_eq!(installed_set("new", &replaced, |_| false), None);
+        assert_eq!(installed_set("new", &[], |s| s != "new"), None);
+    }
+
+    #[test]
+    fn the_sets_the_engine_replaces_are_in_the_model_manifest() {
+        // spec: speech R12, models R6: a replaced set is found installed by its manifest sizes.
+        assert_eq!(replaced_sets(), ["parakeet-tdt-0.6b-v3-int8"]);
+        for set in replaced_sets() {
+            assert_ne!(set, model_set());
+            let mut listed: Vec<&str> =
+                delia_net::set_files(set).iter().map(|f| f.file()).collect();
+            listed.sort_unstable();
+            let mut files = FILES;
+            files.sort_unstable();
+            assert_eq!(files.to_vec(), listed, "{set}");
+        }
+    }
+
+    /// Each file of `set` in `models`, of its manifest size; `set_len` only reserves the size, so it writes nothing.
+    fn fake_set(models: &Path, set: &str) {
+        std::fs::create_dir_all(models.join(set)).unwrap();
+        for f in delia_net::set_files(set) {
+            std::fs::File::create(models.join(set).join(f.file()))
+                .unwrap()
+                .set_len(f.size)
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn a_replaced_set_transcribes_until_the_engines_own_is_installed_and_then_goes() {
+        // spec: speech R12
+        let models =
+            std::env::temp_dir().join(format!("delia-speech-{}-replaced", std::process::id()));
+        let _ = std::fs::remove_dir_all(&models);
+        let old = replaced_sets()
+            .first()
+            .expect("speech.json names a set the engine replaces");
+        assert_eq!(engine_set(&models), None);
+        remove_replaced_sets(&models).expect("nothing to delete is no error");
+
+        fake_set(&models, old);
+        assert_eq!(engine_set(&models), Some(old.as_str()));
+        remove_replaced_sets(&models).unwrap();
+        assert!(
+            models.join(old).is_dir(),
+            "kept while the engine's own set is not installed"
+        );
+
+        fake_set(&models, model_set());
+        assert_eq!(engine_set(&models), Some(model_set()));
+        remove_replaced_sets(&models).unwrap();
+        assert!(!models.join(old).exists(), "deleted once it is");
+        assert_eq!(engine_set(&models), Some(model_set()));
+        remove_replaced_sets(&models).expect("deleting again is no error");
+        std::fs::remove_dir_all(&models).unwrap();
+    }
+
+    #[test]
+    fn a_set_chosen_for_a_load_is_deleted_only_after_the_load() {
+        // spec: speech R12: the engine's set lands while a run loads the one it replaces.
+        let models =
+            std::env::temp_dir().join(format!("delia-speech-{}-loading", std::process::id()));
+        let _ = std::fs::remove_dir_all(&models);
+        let old = replaced_sets()
+            .first()
+            .expect("speech.json names a set the engine replaces");
+        fake_set(&models, old);
+        let (inside, loading) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let load = {
+            let models = models.clone();
+            std::thread::spawn(move || {
+                with_engine_set(&models, |set| {
+                    inside.send(set.to_string()).unwrap();
+                    released.recv().unwrap();
+                    models.join(set).is_dir()
+                })
+            })
+        };
+        assert_eq!(loading.recv().unwrap(), *old);
+        fake_set(&models, model_set());
+        let (removed, removal) = std::sync::mpsc::channel();
+        let remove = {
+            let models = models.clone();
+            std::thread::spawn(move || removed.send(remove_replaced_sets(&models)).unwrap())
+        };
+        assert!(
+            removal
+                .recv_timeout(std::time::Duration::from_millis(300))
+                .is_err(),
+            "the deletion waits for the load"
+        );
+        release.send(()).unwrap();
+        assert!(
+            load.join().unwrap(),
+            "the chosen set was there for its whole load"
+        );
+        removal.recv().unwrap().unwrap();
+        remove.join().unwrap();
+        assert!(!models.join(old).exists(), "and is deleted after it");
+        std::fs::remove_dir_all(&models).unwrap();
+    }
+
+    #[test]
+    fn the_set_notes_use_is_checked_between_deletions_never_during_one() {
+        // spec: speech R12: a check never sees the engine's set not yet in place and the replaced one already gone.
+        let models =
+            std::env::temp_dir().join(format!("delia-speech-{}-checked", std::process::id()));
+        let _ = std::fs::remove_dir_all(&models);
+        let old = replaced_sets()
+            .first()
+            .expect("speech.json names a set the engine replaces");
+        fake_set(&models, old);
+        let deleting = SETS.write().unwrap();
+        let (sent, checked) = std::sync::mpsc::channel();
+        let check = {
+            let models = models.clone();
+            std::thread::spawn(move || sent.send(engine_set(&models).map(str::to_string)).unwrap())
+        };
+        assert!(
+            checked
+                .recv_timeout(std::time::Duration::from_millis(300))
+                .is_err(),
+            "the check waits for the deletion"
+        );
+        drop(deleting);
+        assert_eq!(checked.recv().unwrap().as_deref(), Some(old.as_str()));
+        check.join().unwrap();
+        std::fs::remove_dir_all(&models).unwrap();
     }
 
     #[test]

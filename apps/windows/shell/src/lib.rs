@@ -671,6 +671,19 @@ mod tests {
         assert_eq!(window_path(None, true, no_draft), "index.html");
     }
 
+    // spec: setup R13 R15, speech R12
+    #[test]
+    fn after_an_update_that_changes_the_engines_set_a_window_opens_on_home() {
+        use crate::setup::tests::{earlier_sets, saved_complete};
+        let complete = crate::setup::launch_runner(&saved_complete(), earlier_sets)
+            .unwrap()
+            .is_complete();
+        assert_eq!(
+            window_path(None, complete, || panic!("no draft once setup is complete")),
+            "index.html"
+        );
+    }
+
     // spec: setup R13, note R14
     #[test]
     fn the_first_window_of_a_first_run_opens_on_its_draft() {
