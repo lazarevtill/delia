@@ -108,6 +108,7 @@ struct UICheckConfig: Decodable {
         try await summary(count: count)
         try await ask(count: count)
         try await search()
+        try await sidebarSearch()
         try await calendar(count: count)
         try await headsUp()
         try await brief()
@@ -1053,6 +1054,91 @@ struct UICheckConfig: Decodable {
         try await until("search-person-clear") { runtime.search.matches == nil && UIRunCheckRules.shows(nodes(), other) }
     }
 
+    // MARK: The sidebar's search and collections
+
+    /// The sidebar's field and collections (search R3, collections R5, shortcuts R7), with no event posted: the window opens
+    /// with the cursor out of the field and ⌘K's own menu item puts it there; words typed through the field's own editor list
+    /// the notes they find, the title's first though a newer note holds them in its My notes, and with a question word first,
+    /// Ask about this after them; the editor's own Down, Up and Return reach it and open Home's Ask with the words, nothing sent;
+    /// a note pressed through its own action opens; ⌘K from Home with the sidebar hidden shows it and selects the words kept;
+    /// Escape empties the field and leaves it; and a collection shows how many notes it holds, 0 too, with Add collection.
+    private func sidebarSearch() async throws {
+        let store = runtime.recording.store, search = runtime.search, ui = runtime.ui, ask = runtime.ask
+        let title = "Synthetic warnings", other = "Synthetic failed", question = "how warnings"
+        guard let model = runtime.engines.model as? FakeTextModel else { throw UICheckFailure.step("sidebar-search-fake-model") }
+        // Both words in both notes, as R1 asks of a match, the title's word in the oldest note's title alone.
+        runtime.library.noteChanged(try await store.update("1") { $0.body.myNotes = "how warnings show" })
+        runtime.library.noteChanged(try await store.update("2") { $0.body.myNotes = "how warnings follow up" })
+        window()?.performClose(nil) // Ask's answers go with the window
+        try await until("sidebar-search-close") { window() == nil }
+        show()
+        runtime.library.selection = .page(.notes)
+        guard let w = window() else { throw UICheckFailure.step("sidebar-search-window") }
+        try await until("sidebar-search-field") { ui.sidebarField?.window === w }
+        await frame(w)
+        try require(ui.sidebarField?.currentEditor() == nil && !search.sidebarFocused, "sidebar-search-no-cursor")
+        /// Search or ask's own menu item performed, as its key ⌘K would.
+        func searchKey() throws {
+            guard let item = menuItems(NSApp.mainMenu).first(where: { $0.title == S.searchSidebar() }), let menu = item.menu else {
+                throw UICheckFailure.step("sidebar-search-menu-item")
+            }
+            menu.performActionForItem(at: menu.index(of: item))
+        }
+        /// The field shows: in the window, not hidden and not squeezed out by a hidden sidebar.
+        func fieldShown() -> Bool { ui.sidebarField.map { $0.window === w && !$0.isHiddenOrHasHiddenAncestor && $0.visibleRect.width > 20 } ?? false }
+        try searchKey()
+        try await until("sidebar-search-key") { ui.sidebarField?.currentEditor() != nil && search.sidebarFocused }
+        let requests = model.requests.count
+        func rows() -> [String] { nodes().filter { $0.identifier == "external.sidebar-note" || $0.label == S.searchAsk() }.map(\.label) }
+        func editor() throws -> NSTextView {
+            guard let editor = w.firstResponder as? NSTextView, editor.isFieldEditor, editor.delegate === ui.sidebarField else {
+                throw UICheckFailure.step("sidebar-search-editor")
+            }
+            return editor
+        }
+        try require(typeIntoField(w, label: S.searchSidebar(), question), "sidebar-search-type")
+        try await until("sidebar-search-list") { rows() == [title, other, S.searchAsk()] }
+        try accessibilityTree(w).write(to: report.appending(path: "sidebar-search-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "sidebar-search.png"))
+        // Down past the end comes round to the first, and Up from it to Ask about this, which Return opens.
+        let keys = [#selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveDown(_:)),
+                    #selector(NSResponder.moveUp(_:)), #selector(NSResponder.insertNewline(_:))]
+        for key in keys { try editor().doCommand(by: key) }
+        try await until("sidebar-search-ask") {
+            runtime.library.selection == .page(.home) && !search.sidebarOpen
+                && nodes().contains { $0.role == "AXTextField" && $0.label == S.askPlaceholder() && $0.value == question }
+        }
+        try require(ask.asking == nil && ask.answers[.calls] == nil && model.requests.count == requests && askSends == 0, "sidebar-search-sent-nothing")
+        try require(typeIntoField(w, label: S.searchSidebar(), "warnings"), "sidebar-search-retype")
+        try await until("sidebar-search-notes") { rows() == [title, other] }
+        try require(pressAccessibilityElement(w, label: other), "sidebar-search-press")
+        try await until("sidebar-search-open") { runtime.library.selection == .note("2") && !search.sidebarOpen }
+        // ⌘K from Home with the sidebar hidden and the words kept: the sidebar shows, and the field takes the cursor, its words selected.
+        runtime.library.selection = .page(.home)
+        ui.sidebarColumns = .detailOnly
+        try await until("sidebar-search-hidden") { !fieldShown() }
+        try searchKey()
+        try await until("sidebar-search-shown") {
+            ui.sidebarColumns == .all && fieldShown() && ui.sidebarField?.currentEditor()?.selectedRange == NSRange(location: 0, length: ("warnings" as NSString).length)
+        }
+        try await until("sidebar-search-again") { rows() == [title, other] }
+        try editor().doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        try await until("sidebar-search-escape") { search.sidebarQuery.isEmpty && !search.sidebarFocused && ui.sidebarField?.currentEditor() == nil }
+        // A collection with the warnings note: its row says how many of the listed notes it holds.
+        let collections = runtime.collections, name = "Synthetic team"
+        try require(await collections.change(.add(name: name)).value, "sidebar-collection-add")
+        guard let id = collections.list.first(where: { $0.name == name })?.id else { throw UICheckFailure.step("sidebar-collection") }
+        try await until("sidebar-collection-empty") { read(accessibilityNodes(w)).contains { $0.label == S.settingsCollectionsItem(name, "0") && $0.value == "0" } }
+        try require(await collections.change(.move(note: "1", collection: id)).value, "sidebar-collection-move")
+        runtime.library.selection = .page(.home)
+        try await until("sidebar-collection-count") {
+            let all = read(accessibilityNodes(w))
+            return all.contains { $0.label == S.settingsCollectionsItem(name, "1") && $0.value == "1" } && UIRunCheckRules.shows(all, S.settingsCollectionsAdd())
+        }
+        try windowImage(w).write(to: report.appending(path: "sidebar-collections.png"))
+        try require(await collections.change(.delete(id: id)).value, "sidebar-collection-delete")
+    }
+
     // MARK: The calendar
 
     /// Home's meetings and Settings › Calendar over the stand-in calendar (calendar R9 to R11), with no real event and no
@@ -1332,7 +1418,8 @@ struct UICheckConfig: Decodable {
         try (lines.joined(separator: "\n") + "\n").write(to: report.appending(path: "menu.txt"), atomically: true, encoding: .utf8)
         let commands: [(String, String, NSEvent.ModifierFlags)] = [(S.noteNew(), "n", [.command]), (S.recordStart(), "r", [.command]),
             (S.noteExport(), "e", [.command]), (S.noteTrash(), "\u{8}", [.command]), (S.noteTranscriptShow(), "t", [.command, .option]),
-            (S.noteFindMac(), "f", [.command]), (S.noteFindNextMac(), "g", [.command]), (S.noteFindPreviousMac(), "g", [.command, .shift])]
+            (S.noteFindMac(), "f", [.command]), (S.noteFindNextMac(), "g", [.command]), (S.noteFindPreviousMac(), "g", [.command, .shift]),
+            (S.searchSidebar(), "k", [.command])]
         // A capital key stands for the key with Shift, as AppKit reads a menu item's key.
         func keys(_ item: NSMenuItem) -> (String, NSEvent.ModifierFlags) {
             let key = item.keyEquivalent, mask = item.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask)
@@ -1345,7 +1432,7 @@ struct UICheckConfig: Decodable {
         try require(all.contains { $0.title == S.appAbout() }, "menu about")
         try require(all.contains { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == [.command] }, "menu settings")
         for title in [S.noteNew(), S.recordStart(), S.noteExport(), S.noteTrash(), S.noteTranscriptShow(), S.noteFindMac(), S.noteFindNextMac(),
-                      S.noteFindPreviousMac(), S.appAbout()] { check(title) }
+                      S.noteFindPreviousMac(), S.searchSidebar(), S.appAbout()] { check(title) }
     }
 
     // MARK: Reading and waiting

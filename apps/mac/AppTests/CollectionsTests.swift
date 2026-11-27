@@ -143,3 +143,25 @@ import Testing
     let question = try #require(collections.deleteAsked.map { S.settingsCollectionsDeleteAskMac($0.name) })
     #expect(question.contains("Sales") && UIRunCheckRules.problems(question, words).isEmpty)
 }
+
+// spec: collections R5: the sidebar counts each collection's notes among those the window lists, with no read of its own; a
+// collection opens Notes filtered by it, which the sidebar then shows as current, and Notes is every note again
+@MainActor @Test(.timeLimit(.minutes(1))) func theSidebarCountsEachCollectionsNotesAndOpensNotesFilteredByIt() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), collections = runtime.collections, library = runtime.library, search = runtime.search
+    for start in 1...3 { _ = try await runtime.recording.store.create(startMs: Int64(start), title: "Call \(start)", startLocal: "2026-11-18 09:00", status: .ready) }
+    await library.reload()
+    #expect(await collections.change(.add(name: "Sales")).value)
+    #expect(await collections.change(.add(name: "Demos")).value)
+    #expect(await collections.change(.move(note: "1", collection: "collection-1")).value)
+    #expect(await collections.change(.move(note: "2", collection: "collection-1")).value)
+    #expect(await collections.change(.move(note: "9", collection: "collection-2")).value, "a note the window does not list")
+    try await waitUntil { runtime.search.collectionCounts == ["collection-1": 2] }
+    chooseInSidebar(.collection("collection-1"), library: library, search: search)
+    #expect(library.selection == .page(.notes) && search.collection == "collection-1")
+    #expect(sidebarItem(library.selection, filter: search.collection) == .collection("collection-1"))
+    #expect(sidebarItem(.note("1"), filter: search.collection) == .collection("collection-1"), "a note shows under it")
+    #expect(sidebarItem(.page(.home), filter: search.collection) == .page(.home))
+    chooseInSidebar(.page(.notes), library: library, search: search)
+    #expect(library.selection == .page(.notes) && search.collection == nil && sidebarItem(library.selection, filter: nil) == .page(.notes))
+}

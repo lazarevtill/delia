@@ -739,3 +739,37 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     island.showReady(noteID: "r")
     try await both("ready")
 }
+
+// The sidebar for a person to look at (search R3, collections R5), opt-in with `DELIA_SCREENS` as above, on its own runtime:
+// its collections with their counts and Add collection, then the search field holding words typed through its own editor,
+// with the notes they find, a title's first, and with a question, Ask about this first (`24` to `26`). With
+// `DELIA_SCREENS_LANG=ru` in Russian. Each in light and dark.
+@MainActor @Test(.timeLimit(.minutes(3))) func renderTheSidebarForAPersonToLookAt() async throws {
+    guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
+    if let language = ProcessInfo.processInfo.environment["DELIA_SCREENS_LANG"] {
+        UserDefaults.standard.setVolatileDomain(["AppleLanguages": [language]], forName: UserDefaults.argumentDomain)
+    }
+    let folder = URL(filePath: out), root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
+    askOwnAccessibility()
+    let shown = try await runtime(root, "sidebar"), collections = shown.collections, search = shown.search
+    #expect(await collections.change(.add(name: "Sales")).value)
+    #expect(await collections.change(.add(name: "Hiring")).value)
+    for (note, collection) in [("10000", "collection-1"), ("9000", "collection-1"), ("7000", "collection-2")] {
+        #expect(await collections.change(.move(note: note, collection: collection)).value)
+    }
+    func window() -> MainWindow { MainWindow(runtime: shown, library: shown.library) }
+    /// `words` typed into the sidebar's field through its own editor, and the answer for them shown.
+    func typed(_ w: NSWindow, _ words: String) async throws {
+        try #require(typeIntoField(w, label: S.searchSidebar(), words))
+        try await waitUntil { search.sidebarOpen && search.sidebarAnswered }
+    }
+    shown.library.selection = .page(.home)
+    try await shoot(window(), "24-sidebar-collections", to: folder)
+    try await shoot(window(), "25-sidebar-search", to: folder, act: { w in try await typed(w, "anna"); return [] })
+    let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+    try await shoot(window(), "26-sidebar-ask", to: folder, act: { w in try await typed(w, ru ? "Когда выходит бета?" : "When does the beta go out?"); return [] })
+}

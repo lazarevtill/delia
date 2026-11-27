@@ -3,8 +3,8 @@ import DeliaStore
 import SwiftUI
 
 /// The app's commands (Mac design 6): ⌘N New note, Import Audio or Video… (import R1), ⌘R Record or Stop, ⌘E Export, ⌘⌫ Move to Trash for the open note,
-/// ⌘F Find…, ⌘G Find Next and ⇧⌘G Find Previous in its transcript (note R26), ⌥⌘T the transcript, and About with the wordmark;
-/// ⌘, Settings is the system's own item for the Settings window.
+/// ⌘F Find…, ⌘G Find Next and ⇧⌘G Find Previous in its transcript (note R26), ⌥⌘T the transcript, ⌘K the sidebar's search
+/// (search R3), and About with the wordmark; ⌘, Settings is the system's own item for the Settings window.
 struct AppCommands: Commands {
     let runtime: AppRuntime
     let show: @MainActor () -> Void
@@ -37,6 +37,10 @@ struct AppCommands: Commands {
         CommandGroup(after: .toolbar) {
             Toggle(S.noteTranscriptShow(), isOn: Binding(get: { runtime.ui.showTranscript }, set: { runtime.ui.showTranscript = $0 }))
                 .keyboardShortcut("t", modifiers: [.command, .option])
+        }
+        CommandGroup(after: .textEditing) {
+            Button(S.searchSidebar()) { show(); searchCommand(runtime) }
+                .keyboardShortcut("k").disabled(!runtime.appSettings.value.welcomed)
         }
         CommandGroup(replacing: .appInfo) {
             Button(S.appAbout()) {
@@ -73,6 +77,13 @@ func trashShortcut(textFocused: Bool) -> KeyboardShortcut? { textFocused ? nil :
 @MainActor func findStepEnabled(_ runtime: AppRuntime) -> Bool {
     let find = runtime.ui.find
     return find.open && find.noteID == runtime.library.selected?.header.id && !find.found.isEmpty
+}
+
+/// Edit → Search or ask, ⌘K (shortcuts R7, search R3): the sidebar shown when it was hidden, then the cursor in its search field
+/// with its words selected.
+@MainActor func searchCommand(_ runtime: AppRuntime) {
+    runtime.ui.sidebarColumns = .all
+    focusSidebarSearch(runtime.ui)
 }
 
 /// Whether text has the cursor, a text view or field being typed in, in the window `window` gives: the key window, else

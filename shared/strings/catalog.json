@@ -5217,7 +5217,8 @@
       "ru": "Поиск или вопрос",
       "es": "Buscar o preguntar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "search.ask": {
@@ -5225,7 +5226,8 @@
       "ru": "Спросить об этом",
       "es": "Preguntar sobre esto",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.filters": {
@@ -6098,7 +6100,8 @@
       "ru": "{0}, заметок: {1}",
       "es": "{0}, notas: {1}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.collections-none": {

@@ -71,3 +71,44 @@ private func load() throws -> Fixture { try JSONDecoder().decode(Fixture.self, f
     #expect(!Search.passes(startLocal: "2026-11-18 09:00", people: ["\u{200B}Ana"], filter: SearchFilter(person: "Ana")))
     #expect(Search.passes(startLocal: "2026-11-18 09:00", people: ["\u{200B}Ana"], filter: SearchFilter(person: "\u{200B}ana")))
 }
+
+// Replays `shared/fixtures/search/sidebar.json` through the sidebar's order and its question rule (R3), with the question
+// words of `shared/config/notes.json`, as Windows' `search_fixtures.rs` and `search.test.ts` do.
+private struct Sidebar: Decodable {
+    struct Rank: Decodable { let name: String; let title: String; let people: [String]; let collection: String?; let query: String; let rank: Int }
+    struct Question: Decodable { let text: String; let ask: String? }
+    let rules: [String]; let ranks: [Rank]; let questions: [Question]
+}
+private func sidebar() throws -> Sidebar {
+    try JSONDecoder().decode(Sidebar.self, from: Data(contentsOf: fixture.deletingLastPathComponent().appending(path: "sidebar.json")))
+}
+private struct NotesConfig: Decodable { struct Search: Decodable { let questionWords: [String] }; let search: Search }
+private func questionWords() throws -> [String] {
+    let checkout = (0..<7).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+    return try JSONDecoder().decode(NotesConfig.self, from: Data(contentsOf: checkout.appending(path: "shared/config/notes.json"))).search.questionWords
+}
+
+// spec: search R3
+@Test func theSidebarRanksATitleThenPeopleAndTheCollectionThenTheRest() throws {
+    let fixture = try sidebar()
+    #expect(fixture.rules == ["R3"] && !fixture.ranks.isEmpty)
+    for c in fixture.ranks {
+        #expect(Search.rank(title: c.title, people: c.people, collection: c.collection, words: Search.words(c.query)) == c.rank, "\(c.name)")
+    }
+}
+
+// spec: search R3
+@Test func theSidebarOffersAskAboutThisForAQuestion() throws {
+    let cases = try sidebar().questions, words = try questionWords()
+    #expect(!cases.isEmpty && !words.isEmpty)
+    for c in cases {
+        #expect(Search.askPlace(c.text, questionWords: words)?.rawValue == c.ask, "\(c.text)")
+    }
+}
+
+// spec: search R3: a question word is compared by its Unicode scalars, as Windows compares strings, so a decomposed accent is
+// another word than the list's composed one.
+@Test func aQuestionWordIsComparedByItsScalars() {
+    #expect(Search.askPlace("Qué dijo", questionWords: ["qu\u{E9}"]) == .last)
+    #expect(Search.askPlace("Que\u{301} dijo", questionWords: ["qu\u{E9}"]) == nil)
+}
