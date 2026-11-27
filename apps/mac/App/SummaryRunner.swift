@@ -1,9 +1,10 @@
 // Spec: docs/specs/summary.md
-// A note's summary and follow-ups on the Mac (R3, R13 to R15, R18, R23's speakers), only on a click: the engine and the count of what was
+// A note's summary and follow-ups on the Mac (R3, R13 to R15, R18, R23's speakers), on a click: the engine and the count of what was
 // typed into My notes taken at the click; My notes and the people changes saved, the note and its people read, R1 to R3's requests in order and, for a long call,
 // the Mac's rounds; Apple's model waited for while it is off or getting ready, with no timer; the answer saved only while
-// nothing was typed and the note did not change. One run a note; a Cancel taken always wins. The log gets codes and
-// durations only.
+// nothing was typed and the note did not change. A ready note's automatic summary and title (R24, R27) run the same way with
+// the engine and the gate the queue gives, wait for nothing and end as `AutoEnd`. One run a note; a Cancel taken always wins.
+// The log gets codes and durations only.
 
 import AppKit
 import DeliaCore
@@ -18,6 +19,12 @@ enum SummaryJob: Equatable { case summary(template: String), followUp(String) }
 enum RunPhase: Equatable { case waiting(TextModelState), writing(part: Int, of: Int) }
 /// The answer a run saved: the run, and the answer's time, which a tick keeps.
 struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
+/// How an automatic run ended (R24): its summary saved, with Delia's title or not; nothing to do, nothing sent; stopped; to be
+/// tried again, with why; or a failure, shown on the note's page as a click's is.
+enum AutoEnd: Equatable { case written(titled: Bool), skipped, stopped, again(SummaryProblem), failed(SummaryProblem) }
+/// Who stopped an automatic run (ruling 10): Cancel on the page, the Trash, Settings, a recording, the note no longer ready,
+/// Quit.
+enum AutoStop { case user, trash, settings, recording, notReady, quit }
 
 @MainActor @Observable final class SummaryRunner {
     /// The runs going on, by note.
@@ -42,8 +49,23 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
     @ObservationIgnored private var saving: Set<String> = []
     /// The ticks of each note being saved; a note gone to the Trash drops them, so one that ends after it changes nothing.
     @ObservationIgnored private var ticking: [String: Set<UUID>] = [:]
+    /// The automatic runs going on, by note: their gate and task, which a stop closes and cancels (ruling 10).
+    @ObservationIgnored private var autos: [String: (gate: RunGate, task: Task<AutoEnd, Never>)] = [:]
+    /// Why each note's automatic run was stopped, until its next one starts: a summary the Trash's stop found committing is
+    /// not counted.
+    @ObservationIgnored private var autoStops: [String: AutoStop] = [:]
+    /// Begins an automatic run's activity and gives what ends it (ruling 4); a test counts them.
+    @ObservationIgnored var beginActivity: (String) -> () -> Void = { reason in
+        let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: reason)
+        return { ProcessInfo.processInfo.endActivity(activity) }
+    }
+    /// Where an automatic run's durations and its title's failure codes go: the app's log, or a test's record; never a title
+    /// or a host.
+    @ObservationIgnored var autoLog: @MainActor (String) -> Void = { appLog.info("\($0, privacy: .public)") }
+    /// The bound of the title request to Apple's model, `title.requestSeconds` (ruling 12); a test holds or ends it.
+    @ObservationIgnored var titleBound: @Sendable (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
     private let engines: SummaryEngines, templates: NoteTemplates, store: NoteStore, saver: NoteSaver, people: NotePeople
-    private let config: SummaryConfig, mac: SummaryMacConfig
+    let config: SummaryConfig, mac: SummaryMacConfig
 
     init(engines: SummaryEngines, templates: NoteTemplates, store: NoteStore, saver: NoteSaver, people: NotePeople, config: SummaryConfig,
          mac: SummaryMacConfig) {
@@ -62,8 +84,10 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
         let kinds = config.prompt.followUps + [config.prompt.speakers].compactMap { $0 }
         return start(id, .followUp(followUp), instructions: kinds.first { $0.id == followUp }?.instructions)
     }
-    /// R14: the run stops at once and saves nothing, unless it is saving its answer already.
+    /// R14: the run stops at once and saves nothing, unless it is saving its answer already; an automatic one stops at once,
+    /// also while it saves, and a summary that committed stays.
     func cancel(_ id: String) {
+        if autos[id] != nil { stopAuto(id, .user); return }
         guard running[id] != nil, !saving.contains(id) else { return }
         runs[id]?.cancel()
         runs[id] = nil; tokens[id] = nil; running[id] = nil; taken[id] = nil
@@ -71,6 +95,7 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
     /// Note R17: a note gone to the Trash: its run stops, also one saving its answer, whose end then changes nothing, and
     /// nothing of it stays.
     func forget(_ id: String) {
+        stopAuto(id, .trash)
         runs[id]?.cancel()
         runs[id] = nil; tokens[id] = nil; running[id] = nil; taken[id] = nil
         problems[id] = nil; writers[id] = nil; saved[id] = nil; written[id] = nil; ticking[id] = nil
@@ -89,6 +114,154 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
         if ticking[id]?.isEmpty == true { ticking[id] = nil }
         if problem == nil { saved[id, default: 0] += 1 }
         return problem
+    }
+
+    /// R24: note `id`'s summary written by itself with `template`, by the engine `snapshot` the queue took from the note's
+    /// consent, under `gate`; nil when the note has a run. In its own turn it sends nothing and is `skipped` when `snapshot`
+    /// is no longer the engine chosen. It waits for nothing: Apple's model off or getting ready, a note changed and a busy
+    /// model are `again`; it never brings its answer into view. One activity spans it, its title included (ruling 4).
+    func writeAuto(_ id: String, template: String, snapshot: EngineSnapshot, gate: RunGate) -> Task<AutoEnd, Never>? {
+        guard running[id] == nil else { return nil }
+        problems[id] = nil; writers[id] = nil; autoStops[id] = nil
+        let instructions = templates.instructions(template), edits = saver.gate.count(id), token = UUID(), begun = ContinuousClock.now
+        running[id] = (.summary(template: template), .writing(part: 1, of: 1)); tokens[id] = token; taken[id] = snapshot
+        let ended = beginActivity(mac.auto.activityReason)
+        let task = Task { () -> AutoEnd in
+            let end = await self.auto(id, template, instructions, snapshot, gate, edits: edits, token)
+            ended()
+            if self.autos[id]?.gate === gate { self.autos[id] = nil }
+            if self.tokens[id] == token {
+                self.runs[id] = nil; self.tokens[id] = nil; self.running[id] = nil; self.taken[id] = nil
+                switch end {
+                case .failed(let problem): self.failed(id, problem, by: snapshot.writer)
+                case .written: self.engines.noted(nil, by: snapshot.writer.engine)
+                default: break
+                }
+            }
+            let took = ContinuousClock.now - begun
+            self.autoLog("summary-auto-ms \(took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000)")
+            return end
+        }
+        autos[id] = (gate, task)
+        runs[id] = Task { _ = await task.value }
+        return task
+    }
+    /// Ruling 10: note `id`'s automatic run stops at once: its gate closes, so no later write lands, and its task is cancelled,
+    /// so a request being held ends now. Its page shows no run from then on.
+    func stopAuto(_ id: String, _ reason: AutoStop) {
+        guard let auto = autos.removeValue(forKey: id) else { return }
+        auto.gate.close(); auto.task.cancel(); autoStops[id] = reason
+        runs[id] = nil; tokens[id] = nil; running[id] = nil; taken[id] = nil
+    }
+
+    /// R24, R27: the automatic run: the meeting file's veto first, a note with a summary or a newer file skipped before
+    /// anything is sent, R1 to R3's requests with the gate and the typed count checked before each, the summary saved only
+    /// while the note has none and the gate is open, then the title while the note still has the name Record gave it.
+    private func auto(_ id: String, _ template: String, _ instructions: String?, _ snapshot: EngineSnapshot, _ gate: RunGate, edits: Int,
+                      _ token: UUID) async -> AutoEnd {
+        guard case .success(let chosen) = engines.snapshot(), sameEngine(chosen, snapshot) else { return .skipped }
+        guard let instructions else { return .failed(.template) }
+        // Ruling 11: before the summary's own read can set a broken meeting file aside.
+        let store = store, limits = people.limits
+        let veto = await Task.detached { () -> Bool in
+            switch store.readMeeting(id, limits: limits) {
+            case .none: false
+            case .file(let file): file.event != nil
+            case .unreadable: true
+            }
+        }.value
+        await saver.flush()
+        if saver.failed.contains(id) { return .failed(.unsaved) }
+        guard await people.settle(id) else { return .failed(.unsavedPeople) }
+        guard let note = try? await store.load(id), note.header.status == .ready else { return .skipped }
+        switch try? await store.summary(id) {
+        case nil: return .failed(.notSaved)
+        case .newer?: return .skipped
+        case .file(let file)?: if file.summary != nil { return .skipped }
+        }
+        let key: String?
+        switch await engines.key(for: snapshot) {
+        case .success(let found): key = found
+        case .failure(let problem): return .failed(problem)
+        }
+        let meeting = if case .file(let file)? = try? await store.meeting(id, limits: limits) { file } else { MeetingFile() }
+        let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let request = SummaryNote(title: note.header.title, people: meeting.attendees, agenda: meeting.agenda, myNotes: note.body.myNotes,
+                                  lines: note.body.lines.map { SummaryLine(speaker: names[$0.speaker] ?? $0.speaker, startMs: $0.startMs, text: $0.text) },
+                                  summary: nil)
+        let text: String
+        switch await answers(id, token, request, instructions, snapshot, key, auto: (gate, edits)) {
+        case .success(let written): text = written
+        case .failure(let problem):
+            guard gate.isOpen, !Task.isCancelled else { return .stopped }
+            switch problem {
+            case .model(.off), .model(.downloading), .model(.busy), .changed: return .again(problem)
+            default: return .failed(problem)
+            }
+        }
+        guard gate.isOpen, !Task.isCancelled else { return .stopped }
+        guard saver.gate.count(id) == edits else { return .again(.changed) }
+        let (preset, model) = snapshot.saved
+        let answer = SummaryAnswer(text: text, template: template, preset: preset, model: model, createdMs: Int64(Date().timeIntervalSince1970 * 1000))
+        do {
+            _ = try await store.saveAnswer(id, slot: .summary, answer: answer, readWith: note, people: meeting.attendees, agenda: meeting.agenda,
+                                           limits: limits, edits: edits, gate: saver.gate, onlyIfNone: true, gate: gate)
+        }
+        catch SummaryStoreError.present, SummaryStoreError.newer { return .skipped }
+        catch SummaryStoreError.stopped { return .stopped }
+        catch SummaryStoreError.changed { return .again(.changed) }
+        catch { return (try? await store.load(id)) == nil ? .skipped : .failed(.notSaved) }
+        // Committed: the page reads the file again, also when a stop came meanwhile, unless the note went to the Trash.
+        if autoStops[id] != .trash { saved[id, default: 0] += 1 }
+        guard gate.isOpen, !Task.isCancelled, !veto, note.header.titleOwn == true else { return .written(titled: false) }
+        return .written(titled: await title(id, note, summary: text, snapshot, key, gate))
+    }
+
+    /// R27, ruling 12: the title asked of the run's engine from the saved summary alone, in the note's language when it is
+    /// known to be Russian, else the UI's, within `title.requestSeconds`; its answer cleaned and given to the note through the
+    /// one chain while the gate is open. Nothing, or a failure, changes nothing and is logged by its code.
+    private func title(_ id: String, _ note: StoredNote, summary: String, _ snapshot: EngineSnapshot, _ key: String?, _ gate: RunGate) async -> Bool {
+        let russian = note.header.language == .ru || note.header.detectedLanguage == .ru
+        let language = config.title.languages[russian ? "ru" : S.appLanguage()] ?? config.title.languages["en"] ?? ""
+        let request = EngineRequest(system: config.title.system.replacingOccurrences(of: "{0}", with: language),
+                                    user: String(String.UnicodeScalarView(summary.unicodeScalars.prefix(snapshot.maxRequestChars))))
+        let begun = ContinuousClock.now, seconds = config.title.requestSeconds
+        let answer: Result<String, SummaryProblem>
+        switch snapshot {
+        case .apple(let model):
+            let bound = titleBound
+            answer = await withTaskGroup(of: Result<String, SummaryProblem>?.self) { group in
+                group.addTask { await model.answer(system: request.system, user: request.user).mapError { .model($0) } }
+                group.addTask { await bound(seconds); return nil }
+                let first = await group.next() ?? nil
+                group.cancelAll()
+                return first ?? .failure(.send(.timeout))
+            }
+        case .server:
+            let limits = EngineLimits(connectSeconds: engines.limits.connectSeconds, requestSeconds: seconds, maxAnswerBytes: engines.limits.maxAnswerBytes)
+            answer = await ask(request, snapshot, key: key, config: config, limits: limits, send: send)
+        }
+        let took = ContinuousClock.now - begun
+        autoLog("summary-title-ms \(took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000)")
+        let text: String
+        switch answer {
+        case .success(let written): text = written
+        case .failure(let problem): autoLog("summary-title-failed " + problem.code); return false
+        }
+        guard let title = cleanTitle(text, labels: config.title.labels, maxChars: config.title.maxChars) else {
+            autoLog("summary-title-failed empty"); return false
+        }
+        guard gate.isOpen, !Task.isCancelled else { return false }
+        return await saver.name(id, from: note.header.title, to: title, limits: people.limits, gate: gate).value
+    }
+    /// Whether two snapshots are the same engine: Apple's model, or the same server at the same address with the same AI.
+    private func sameEngine(_ a: EngineSnapshot, _ b: EngineSnapshot) -> Bool {
+        switch (a, b) {
+        case (.apple, .apple): true
+        case (.server(let id, _, let base, let model, _, _, _), .server(let other, _, let otherBase, let otherModel, _, _, _)):
+            id == other && base.unicodeScalars.elementsEqual(otherBase.unicodeScalars) && model.unicodeScalars.elementsEqual(otherModel.unicodeScalars)
+        default: false
+        }
     }
 
     /// Ruling 11: the engine and the edit count are taken here, before any wait, so a change of Settings after the click
@@ -114,7 +287,8 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
         }
         return nil
     }
-    private func failed(_ id: String, _ problem: SummaryProblem, by writer: RunWriter) {
+    /// A run's problem shown on its note's page, naming who was asked; the queue shows an automatic run's this way too.
+    func failed(_ id: String, _ problem: SummaryProblem, by writer: RunWriter) {
         problems[id] = problem; writers[id] = writer; engines.noted(problem, by: writer.engine)
         appLog.error("summary-failed \(problem.code, privacy: .public)")
     }
@@ -178,7 +352,7 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
     /// model writes its parts' and rounds' notes with its own instructions and guided to a few points, as free notes copy
     /// what they read or loop; a round reads at most `roundPoints` notes and keeps a group of points for each.
     private func answers(_ id: String, _ token: UUID, _ note: SummaryNote, _ instructions: String, _ snapshot: EngineSnapshot,
-                         _ key: String?) async -> Result<String, SummaryProblem> {
+                         _ key: String?, auto: (gate: RunGate, edits: Int)? = nil) async -> Result<String, SummaryProblem> {
         var prompt = config.prompt, roundPrompt = config.prompt, maxNotes = Int.max
         let chars = snapshot.maxRequestChars, share = config.partShare, apple = if case .apple = snapshot { true } else { false }
         if apple { prompt.partSystem = mac.apple.partSystem; roundPrompt.partSystem = mac.apple.roundSystem; maxNotes = mac.apple.roundPoints }
@@ -188,19 +362,19 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
         catch { return .failure(error == .tooLong ? tooLong : .request(error)) }
         let parts: [EngineRequest]
         switch plan {
-        case .single(let request): return await answer(id, token, request, snapshot, key, part: 1, of: 1)
+        case .single(let request): return await answer(id, token, request, snapshot, key, part: 1, of: 1, auto: auto)
         case .parts(let all): parts = all
         }
         var notes: [String] = []
         for (index, part) in parts.enumerated() {
-            switch await answer(id, token, part, snapshot, key, part: index + 1, of: parts.count, points: (mac.apple.notePoints, nil)) {
+            switch await answer(id, token, part, snapshot, key, part: index + 1, of: parts.count, points: (mac.apple.notePoints, nil), auto: auto) {
             case .success(let written): notes.append(written)
             case .failure(let problem): return .failure(problem)
             }
         }
         for round in 0...mac.mergeRounds {
             if let last = try? summaryFinal(note, instructions: instructions, prompt: prompt, answers: notes, maxRequestChars: chars) {
-                return await answer(id, token, last, snapshot, key, part: parts.count, of: parts.count)
+                return await answer(id, token, last, snapshot, key, part: parts.count, of: parts.count, auto: auto)
             }
             guard round < mac.mergeRounds else { break }
             let groups = mergeParts(notes: notes, maxRequestChars: chars, partShare: share, maxNotes: maxNotes)
@@ -208,7 +382,7 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
             var merged: [String] = []
             for (index, request) in requests.enumerated() {
                 switch await answer(id, token, request, snapshot, key, part: index + 1, of: requests.count,
-                                    points: (max(1, mac.apple.roundPoints / groups[index].count), groups[index])) {
+                                    points: (max(1, mac.apple.roundPoints / groups[index].count), groups[index]), auto: auto) {
                 case .success(let written): merged.append(written)
                 case .failure(let problem): return .failure(problem)
                 }
@@ -222,11 +396,25 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
 
     /// One request, after Apple's model is ready; a model that turned off or went to get ready while it wrote is waited for
     /// again (ruling 9). A part's or a round's notes from Apple's model are its guided notes of at most `points.most`
-    /// points, a group of them for each of the `points.notes` a round reads, one line a point.
+    /// points, a group of them for each of the `points.notes` a round reads, one line a point. An automatic run waits for
+    /// nothing: before each request its gate and the typed count are checked and Apple's model must be ready, and a model that
+    /// turns off while it writes ends it (R24, R26).
     private func answer(_ id: String, _ token: UUID, _ request: EngineRequest, _ snapshot: EngineSnapshot, _ key: String?,
-                        part: Int, of count: Int, points: (most: Int, notes: [String]?)? = nil) async -> Result<String, SummaryProblem> {
+                        part: Int, of count: Int, points: (most: Int, notes: [String]?)? = nil,
+                        auto: (gate: RunGate, edits: Int)? = nil) async -> Result<String, SummaryProblem> {
         while true {
-            if case .apple(let model) = snapshot, let problem = await ready(id, token, model) { return .failure(problem) }
+            if let auto {
+                guard auto.gate.isOpen, !Task.isCancelled else { return .failure(.model(.failed)) } // the run reads it as stopped
+                guard saver.gate.count(id) == auto.edits else { return .failure(.changed) }
+                if case .apple(let model) = snapshot {
+                    switch model.state {
+                    case .ready: break
+                    case .off: return .failure(.model(.off))
+                    case .downloading: return .failure(.model(.downloading))
+                    case .unsupportedMac: return .failure(.model(.unsupportedMac))
+                    }
+                }
+            } else if case .apple(let model) = snapshot, let problem = await ready(id, token, model) { return .failure(problem) }
             guard !Task.isCancelled else { return .failure(.model(.failed)) } // dropped: a cancelled run saves nothing
             phase(id, token, .writing(part: part, of: count))
             let result: Result<String, SummaryProblem>
@@ -236,7 +424,7 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
             } else {
                 result = await ask(request, snapshot, key: key, config: config, limits: engines.limits, send: send)
             }
-            if case .failure(.model(let failure)) = result, failure == .off || failure == .downloading, case .apple(let model) = snapshot,
+            if auto == nil, case .failure(.model(let failure)) = result, failure == .off || failure == .downloading, case .apple(let model) = snapshot,
                model.state != .ready, !Task.isCancelled { continue }
             return result
         }

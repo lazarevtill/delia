@@ -843,3 +843,28 @@ import Testing
         #expect(try await store.load(id).body.speakers.first { $0.id == "p2" }?.name == "Anna")
     }
 }
+
+extension FocusedPageTests {
+    // spec: summary R27 note R18: a title being typed stays in its field when Delia's is published for the note, and the
+    // title typed is saved over it. Typed through the field's own editor in a window of the test process; no desktop input.
+    @Test(.timeLimit(.minutes(1))) func aTitleBeingTypedStaysInItsFieldWhenDeliasIsPublished() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        let note = try await store.create(startMs: 1000, title: "Call · 11-06 10:00", startLocal: "2026-11-06 10:00", status: .ready, ownTitle: true)
+        await runtime.library.reload()
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1000, height: 600)
+        defer { window.close() }
+        runtime.library.rename(note.header.id)
+        try await until { window.firstResponder is NSTextView }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.selectAll(nil); editor.insertText("Budget", replacementRange: NSRange(location: NSNotFound, length: 0))
+        let limits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAgendaChars: 2000)
+        #expect(await runtime.saver.name(note.header.id, from: note.header.title, to: "Release planning", limits: limits, gate: RunGate()).value)
+        try await until { runtime.library.selected?.header.title == "Release planning" }
+        window.contentView?.layoutSubtreeIfNeeded(); window.displayIfNeeded()
+        #expect(editor.string == "Budget" && window.firstResponder === editor)
+        window.makeFirstResponder(nil) // clicking away saves what was typed
+        try await until { runtime.library.rows.first?.header.title == "Budget" }
+        #expect(try await store.load(note.header.id).header.title == "Budget")
+    }
+}

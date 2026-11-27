@@ -188,6 +188,7 @@ Apple's on-device model, `SystemLanguageModel` of FoundationModels, writes on th
 | `mergeRounds` | 3 | How many times a long call's notes may be read in parts again. |
 | `labels.notesPart` | `Notes on the transcript, part {0} of {1}:` | The label of those parts' notes. |
 | `keyPages` | `anthropic`, `openai` | The page Get a key opens for Claude and ChatGPT: `https://platform.claude.com/settings/keys` and `https://platform.openai.com/api-keys`. |
+| `auto.activityReason` | Writing a ready note's summary and title | The reason of the activity an automatic summary holds (`.userInitiatedAllowingIdleSystemSleep`), from its first request to its title's end, ended on every path. |
 
 **The limit's room:** at 4096 tokens, the longest system text (215 tokens, `general`), 5,000 Russian characters (1,542 tokens) and the 1,200 kept for the answer are 2,957 tokens, so 28 % of the context is spare for Russian; Japanese fits too (215 + 2,611 + 1,200 = 4,026).
 
