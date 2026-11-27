@@ -249,13 +249,14 @@ private struct TitleField: View {
     /// The note being edited and its title when editing began, until the edit ends.
     @State private var editingID: String?
     @State private var before = ""
-    /// The user changed the field's text while it was open: committed, that text is theirs even when it reads as it did, so the
-    /// mark of a title Delia gave goes (summary R27).
+    /// The user changed the field's text while it was open, the same text pasted over itself included: committed, that text is
+    /// theirs even when it reads as it did, so the mark of a title Delia gave goes (summary R27).
     @State private var typed = false
     @FocusState private var focused: Bool
     var body: some View {
-        TextField(S.noteTitle(), text: Binding(get: { draft }, set: { if $0 != draft, editingID != nil { typed = true }; draft = $0 }))
+        TextField(S.noteTitle(), text: $draft)
             .textFieldStyle(.plain).font(.title2.bold())
+            .background(FieldEdits { if editingID != nil { typed = true } })
             .focused($focused)
             .onSubmit { focused = false }
             .onExitCommand { draft = before; typed = false; focused = false }
@@ -283,6 +284,33 @@ private struct TitleField: View {
         let store = runtime.recording.store, ui = runtime.ui
         let saving = runtime.saver.change { try await store.rename(id, to: title) }
         Task { if await saving.value == nil { ui.noteMessage = S.noteChangeFailed() } }
+    }
+}
+
+/// Tells `edited` of each change the user makes to the text of the field being edited in this view's window: AppKit posts one
+/// for what is typed, pasted, cut or undone, the same text pasted over itself included, which a binding cannot tell from no
+/// change, and none for text the app sets.
+private struct FieldEdits: NSViewRepresentable {
+    let edited: @MainActor () -> Void
+    func makeNSView(context: Context) -> Probe { Probe(edited: edited) }
+    func updateNSView(_ view: Probe, context: Context) { view.edited = edited }
+    final class Probe: NSView {
+        var edited: @MainActor () -> Void
+        private var observer: NSObjectProtocol?
+        init(edited: @escaping @MainActor () -> Void) {
+            self.edited = edited
+            super.init(frame: .zero)
+            observer = NotificationCenter.default.addObserver(forName: NSText.didChangeNotification, object: nil, queue: .main) { [weak self] note in
+                nonisolated(unsafe) let note = note // delivered on the main queue (`queue: .main`)
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window, let editor = note.object as? NSTextView, editor.isFieldEditor,
+                          editor.window === window, window.firstResponder === editor else { return }
+                    self.edited()
+                }
+            }
+        }
+        required init?(coder: NSCoder) { nil }
+        isolated deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
     }
 }
 
