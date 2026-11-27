@@ -329,9 +329,11 @@ private func todaysMeetings() -> [RawEvent] {
         await runtime.permissions.firstLaunch() // the test process asks nothing: both are answered as not checked
         runtime.calendar.start()
         runtime.ui.sheets = 1
-        let window = try await homeWindow(runtime); defer { window.close() }
+        // Every other condition holds, and the looks are counted, before Home first shows: its look runs in a turn of its own,
+        // which may come before the window's wait returns.
+        runtime.ui.windowOnScreen = true
         let looks = source.looks
-        runtime.ui.windowOnScreen = true // every other condition holds now
+        let window = try await homeWindow(runtime); defer { window.close() }
         try await waitUntil { source.looks > looks } // Home looked at whether to ask
         #expect(source.asks == 0, "a sheet is open")
         runtime.ui.sheets = 0
@@ -353,9 +355,9 @@ private func todaysMeetings() -> [RawEvent] {
         runtime.aiApps.choose = { _ in await hold.hold(); return nil } // the chooser stays open until released
         let choosing = runtime.aiApps.chooseProgram("claude-code")
         try await waitUntil { hold.entered }
-        let window = try await homeWindow(runtime); defer { window.close() }
+        runtime.ui.windowOnScreen = true // as above: before Home first shows and looks
         let looks = source.looks
-        runtime.ui.windowOnScreen = true
+        let window = try await homeWindow(runtime); defer { window.close() }
         try await waitUntil { source.looks > looks }
         #expect(source.asks == 0, "the chooser is open")
         hold.release()
