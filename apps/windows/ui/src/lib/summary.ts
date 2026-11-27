@@ -18,12 +18,82 @@ export interface EngineView {
 }
 
 /** R30: what the download for the engine on this PC is doing, as `summary_local` gives it: one sentence, the share
- * downloaded while it runs, and whether Remove and Download are offered. */
+ * downloaded while it runs, whether Remove and Download are offered, Download anyway with the download's size while the
+ * connection's cost holds it back, Use On this PC or Download and use it while another engine or none writes,
+ * whether the sentence is why this PC cannot run it, and whether the file is in place. */
 export interface LocalView {
   sentence: string;
   percent: number | null;
   remove: boolean;
   download: boolean;
+  anyway: string | null;
+  offer: "use" | "downloadAndUse" | null;
+  unfit: boolean;
+  ready: boolean;
+}
+
+/** R30: what a note's summary area says of the engine on this PC: how far its download is while it runs and it is the
+ * engine or none is (`chosen`); with no engine, Use On this PC once its file is in place, or why this PC cannot run it;
+ * else nothing, as Settings says the rest. */
+export function localLine(
+  local: LocalView | null,
+  chosen: EngineView | undefined,
+): "progress" | "use" | "unfit" | null {
+  if (local === null || (chosen !== undefined && !chosen.onThisPc)) {
+    return null;
+  }
+  if (local.percent !== null) {
+    return "progress";
+  }
+  if (chosen !== undefined) {
+    return null;
+  }
+  return local.offer === "use" ? "use" : local.unfit ? "unfit" : null;
+}
+
+/** Summary R29, R30, ask R3, R5, R6: what a page says of where a click's request goes: how far the download of the
+ * engine on this PC is while it runs and that engine is the engine or none is (as `localLine`); for that engine while its
+ * file is not there and no download runs, why, as Settings says it, and nothing can be sent; that it stays on this PC,
+ * never its loopback address; the host of the engine's address; or, with no engine or no address, to choose one. */
+export function whereLine(
+  engine: EngineView | undefined,
+  local: LocalView | null,
+): "progress" | "missing" | "here" | "host" | "choose" {
+  if (localLine(local, engine) === "progress") {
+    return "progress";
+  }
+  if (engine === undefined || hostOf(engine.endpoint) === null) {
+    return "choose";
+  }
+  if (engine.onThisPc && local !== null && !local.ready) {
+    return "missing";
+  }
+  return engine.onThisPc ? "here" : "host";
+}
+
+/** Where a click's request goes, as the note (`summary`), Ask across calls (`ask`) or about one call (`askCall`) and a
+ * meeting's Brief (`brief`) name it before the click: for On this PC (`here`) that it stays on this PC and nothing is
+ * sent anywhere, never its address; else `host`. */
+export function sendsLine(
+  where: "here" | "host",
+  host: string,
+  destination: { kind: "summary" } | { kind: "ask"; calls: number } | { kind: "askCall" } | { kind: "brief"; calls: number },
+): string {
+  const here = where === "here";
+  switch (destination.kind) {
+    case "summary":
+      return here ? S.summaryOnThisPc() : S.summarySends(host);
+    case "ask":
+      return here
+        ? S.askOnThisPcChosen(String(destination.calls))
+        : S.askSendsChosen(String(destination.calls), host);
+    case "askCall":
+      return here ? S.askCallOnThisPc() : S.askCallSends(host);
+    case "brief":
+      return here
+        ? S.briefOnThisPc(String(destination.calls))
+        : S.briefSends(String(destination.calls), host);
+  }
 }
 
 /** The engines, the one chosen, and why automatic summaries are paused, if they are (R26). */

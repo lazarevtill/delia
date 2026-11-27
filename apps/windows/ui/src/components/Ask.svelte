@@ -10,8 +10,9 @@
   import { S } from "../lib/strings.ts";
   import { startText } from "../lib/notes.ts";
   import { cites } from "../lib/sources.ts";
-  import { type EnginesView, hostOf, latestRead } from "../lib/summary.ts";
+  import { type EnginesView, type LocalView, hostOf, latestRead, sendsLine, whereLine } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
+  import SummaryLocal from "./SummaryLocal.svelte";
   import { myNotes } from "./MyNotes.svelte";
   import { peopleQueue } from "./People.svelte";
   import { editsSaved } from "../lib/edits.ts";
@@ -37,6 +38,9 @@
 
   let question = $state("");
   let host = $state<string | null>(null);
+  // Summary R29, R30: On this PC named as staying on this PC, and its download's progress while it runs for it.
+  let line = $state<ReturnType<typeof whereLine>>("choose");
+  let local = $state<LocalView | null>(null);
   let plan = $state<AskPlan | null>(null);
   // The question the plan was read for: a click sends only a plan read for the question shown.
   let plannedFor = $state<string | null>(null);
@@ -52,11 +56,24 @@
   // The plan follows the question as typed; only the latest read shows.
   const readPlan = latestRead(() => invoke<AskPlan>("ask_plan", { question, only }));
 
+  // The engine and On this PC's download: only the latest read is applied, so an older one that answers late never
+  // puts back a download that ended.
+  const readEngine = latestRead(() =>
+    Promise.all([invoke<EnginesView>("summary_engines"), invoke<LocalView>("summary_local").catch(() => null)]),
+  );
+
   async function refresh() {
     try {
-      const engines = await invoke<EnginesView>("summary_engines");
-      host = hostOf(engines.engines.find((e) => e.id === engines.chosen)?.endpoint ?? null);
-      if (host === null) {
+      const got = await readEngine();
+      if (got === null) {
+        return;
+      }
+      const [engines, download] = got;
+      const engine = engines.engines.find((e) => e.id === engines.chosen);
+      host = hostOf(engine?.endpoint ?? null);
+      local = download;
+      line = whereLine(engine, download);
+      if (line === "progress" || line === "missing" || line === "choose") {
         plan = null;
         return;
       }
@@ -213,7 +230,11 @@
 
 <section class="ask" aria-label={only ? S.askCallHeading() : S.askHeading()}>
   <svelte:element this={only ? "h3" : "h2"} class="heading">{only ? S.askCallHeading() : S.askHeading()}</svelte:element>
-  {#if host === null}
+  {#if line === "progress" && local !== null}
+    <p class="detail" role="status">{S.summaryLocalPreparing(String(local.percent))}</p>
+  {:else if line === "missing"}
+    <SummaryLocal compact />
+  {:else if line === "choose" || host === null}
     <p class="detail">{S.askChooseEngine()}</p>
   {:else}
     <textarea
@@ -238,7 +259,9 @@
         <p class="detail">{only ? S.askCallNone() : S.askNone()}</p>
       {:else}
         <p class="detail">
-          {only ? S.askCallSends(host) : `${S.askSendsChosen(String(plan.taken), host)} ${named(plan.calls)}`}
+          {only
+            ? sendsLine(line === "here" ? "here" : "host", host, { kind: "askCall" })
+            : `${sendsLine(line === "here" ? "here" : "host", host, { kind: "ask", calls: plan.taken })} ${named(plan.calls)}`}
         </p>
         {#if plan.left > 0 && !only}
           <p class="detail">{S.askLeft(String(plan.left))}</p>
