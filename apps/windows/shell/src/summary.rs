@@ -235,10 +235,16 @@ pub fn summary_engines(state: State<NotesState>) -> Result<EnginesView, String> 
 /// refused with the reason; chosen before its file is in place, its download starts.
 #[tauri::command(async)]
 pub fn summary_engine_choose(app: AppHandle, engine: Option<String>) -> Result<(), String> {
-    if engine.as_deref() == Some(on_this_pc_id()) {
+    let here = engine.as_deref() == Some(on_this_pc_id());
+    if here {
+        crate::local_download::fit(&app)?;
+    }
+    // Chosen before the download starts, so a file already in place releases the held notes after the choice's
+    // cancel of automatic runs, never into it.
+    choose_engine(&app, engine)?;
+    if here {
         crate::local_download::fetch(&app)?;
     }
-    choose_engine(&app, engine)?;
     // R30: Settings' card offers On this PC by the engine chosen.
     crate::local_download::emit(&app);
     Ok(())

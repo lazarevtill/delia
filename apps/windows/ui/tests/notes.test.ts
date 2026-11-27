@@ -31,6 +31,7 @@ import {
   speakerName,
   startText,
   dateLocale,
+  emptyNotes,
   statusLabel,
   transcribeBar,
   recordInto,
@@ -423,6 +424,22 @@ test("the list's notes go under day headers in the list's order, as the shared c
       process.env.TZ = before;
     }
   }
+});
+
+// spec: note R7, search R3
+test("Notes shows its first empty state with no note at all, and says none match only when a search leaves none", () => {
+  // No note at all: the mascot, one line and Record, whatever a search left set says.
+  assert.equal(emptyNotes(0, 0, false, true), "first");
+  assert.equal(emptyNotes(0, 0, true, true), "first");
+  // A list not read yet holds no note, and says nothing of it, as a window opened on Notes waits for it.
+  assert.equal(emptyNotes(0, 0, false, false), null);
+  // Notes, but the search, a filter or the collection leaves none: says so, with Clear filters.
+  assert.equal(emptyNotes(3, 0, true, true), "unmatched");
+  // The list itself, searched or not.
+  assert.equal(emptyNotes(3, 3, false, true), null);
+  assert.equal(emptyNotes(3, 1, true, true), null);
+  // Before the search has filled `listed`, the page never says none match.
+  assert.equal(emptyNotes(3, 0, false, true), null);
 });
 
 // spec: note R7

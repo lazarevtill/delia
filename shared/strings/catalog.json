@@ -293,9 +293,9 @@
       "es": "{0}.{1} GB"
     },
     "notes.empty": {
-      "en": "No notes yet",
-      "ru": "Заметок пока нет",
-      "es": "Todavía no hay notas",
+      "en": "Your calls will show up here.",
+      "ru": "Здесь появятся ваши звонки.",
+      "es": "Aquí aparecerán tus llamadas.",
       "platforms": [
         "windows"
       ]
@@ -5276,6 +5276,14 @@
         "mac"
       ]
     },
+    "notes.search.clear-filters": {
+      "en": "Clear filters",
+      "ru": "Сбросить фильтры",
+      "es": "Limpiar filtros",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.search.long": {
       "en": "The search is too long: at most {0} characters.",
       "ru": "Запрос слишком длинный: не больше {0} символов.",
@@ -5909,14 +5917,6 @@
       "platforms": [
         "windows",
         "mac"
-      ]
-    },
-    "notes.empty-drop": {
-      "en": "Record a call, or drop an audio or video file on this window.",
-      "ru": "Запишите звонок или перетащите аудио- или видеофайл в это окно.",
-      "es": "Graba una llamada o suelta un archivo de audio o vídeo en esta ventana.",
-      "platforms": [
-        "windows"
       ]
     },
     "notes.import-hint": {

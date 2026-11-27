@@ -396,6 +396,7 @@
     border-radius: var(--radius-overlay);
     background: var(--delia-surface);
     box-shadow: 0 8px 16px rgb(0 0 0 / 0.14);
+    animation: fade-in var(--motion-normal) var(--motion-ease);
   }
   .find input {
     flex: 1;

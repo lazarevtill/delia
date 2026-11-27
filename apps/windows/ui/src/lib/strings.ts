@@ -256,9 +256,9 @@ export const S = {
     return fill(pick(en, ru, es), [a0, a1]);
   },
   notesEmpty(): string {
-    const en = "No notes yet";
-    const ru = "Заметок пока нет";
-    const es = "Todavía no hay notas";
+    const en = "Your calls will show up here.";
+    const ru = "Здесь появятся ваши звонки.";
+    const es = "Aquí aparecerán tus llamadas.";
     return pick(en, ru, es);
   },
   trayOpen(): string {
@@ -2637,6 +2637,12 @@ export const S = {
     const es = "Ninguna nota coincide.";
     return pick(en, ru, es);
   },
+  notesSearchClearFilters(): string {
+    const en = "Clear filters";
+    const ru = "Сбросить фильтры";
+    const es = "Limpiar filtros";
+    return pick(en, ru, es);
+  },
   notesSearchLong(a0: string): string {
     const en = "The search is too long: at most {0} characters.";
     const ru = "Запрос слишком длинный: не больше {0} символов.";
@@ -2941,12 +2947,6 @@ export const S = {
     const en = "Import audio or video…";
     const ru = "Импорт аудио или видео…";
     const es = "Importar audio o video…";
-    return pick(en, ru, es);
-  },
-  notesEmptyDrop(): string {
-    const en = "Record a call, or drop an audio or video file on this window.";
-    const ru = "Запишите звонок или перетащите аудио- или видеофайл в это окно.";
-    const es = "Graba una llamada o suelta un archivo de audio o vídeo en esta ventana.";
     return pick(en, ru, es);
   },
   notesImportHint(): string {

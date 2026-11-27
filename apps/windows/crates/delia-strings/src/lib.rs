@@ -339,9 +339,9 @@ pub mod s {
     }
 
     pub fn notes_empty() -> String {
-        let en = "No notes yet";
-        let ru = "Заметок пока нет";
-        let es = "Todavía no hay notas";
+        let en = "Your calls will show up here.";
+        let ru = "Здесь появятся ваши звонки.";
+        let es = "Aquí aparecerán tus llamadas.";
         pick(en, ru, es).to_string()
     }
 
@@ -3117,6 +3117,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn notes_search_clear_filters() -> String {
+        let en = "Clear filters";
+        let ru = "Сбросить фильтры";
+        let es = "Limpiar filtros";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn notes_search_long(a0: &str) -> String {
         let en = "The search is too long: at most {0} characters.";
         let ru = "Запрос слишком длинный: не больше {0} символов.";
@@ -3471,13 +3478,6 @@ pub mod s {
         let en = "Import audio or video…";
         let ru = "Импорт аудио или видео…";
         let es = "Importar audio o video…";
-        pick(en, ru, es).to_string()
-    }
-
-    pub fn notes_empty_drop() -> String {
-        let en = "Record a call, or drop an audio or video file on this window.";
-        let ru = "Запишите звонок или перетащите аудио- или видеофайл в это окно.";
-        let es = "Graba una llamada o suelta un archivo de audio o vídeo en esta ventana.";
         pick(en, ru, es).to_string()
     }
 
