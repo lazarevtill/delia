@@ -1,0 +1,167 @@
+// The ready notification on the Mac (docs/specs/recording.md R44), through the test runtime's composition and its stand-in
+// notifier, which asks macOS nothing and shows nothing: one notification per note a run saves ready, "Notes ready" over its
+// title under its id; none for a note ready at launch, during a recording from Record's click on, or with the switch off;
+// macOS asked once, its refusal kept and said in Settings › General; a click opens its note, one that launched Delia once the
+// notes are listed. Settings shows in a window of the test process, driven through its own controls' accessibility presses.
+import AppKit
+import DeliaCore
+import DeliaStore
+import Foundation
+import SwiftUI
+import Testing
+
+@MainActor @Suite(.serialized) struct ReadyNotificationTests {
+    private func held(_ runtime: AppRuntime) throws -> HeldNotifier { try #require(runtime.ready.notifier as? HeldNotifier) }
+    /// A note as Stop leaves it, then its run's ready save, each published as the transcription publishes it; then the
+    /// notification's decision, awaited.
+    @discardableResult private func madeReady(_ runtime: AppRuntime, _ title: String, id: String? = nil) async throws -> String {
+        let store = runtime.recording.store
+        let note: StoredNote
+        if let id { note = try await store.update(id) { $0.header.status = .processing } }
+        else { note = try await store.create(startMs: nowMs(), title: title, startLocal: "2026-11-27 10:00", status: .processing) }
+        runtime.transcription.noteSaved(note)
+        runtime.transcription.noteSaved(try await store.update(note.header.id) { $0.header.status = .ready })
+        await runtime.ready.posting?.value
+        return note.header.id
+    }
+
+    // spec: recording R44: a run's ready save posts one notification, "Notes ready" over the note's title, under the note's id;
+    // macOS is asked once, the first time one is due; the note made ready again, as Transcribe Again does, posts again under its
+    // id, which replaces the first
+    @Test(.timeLimit(.minutes(1))) func aNoteMadeReadyPostsOneNotification() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime)
+        let id = try await madeReady(runtime, "Weekly sync")
+        #expect(notifier.posts == [ReadyPost(id: id, title: S.islandNotesReady(), body: "Weekly sync")])
+        #expect(notifier.asks == 1)
+        let other = try await madeReady(runtime, "Planning")
+        try await madeReady(runtime, "Planning", id: other)
+        #expect(notifier.posts.map(\.id) == [id, other, other] && notifier.posts.last?.body == "Planning")
+        #expect(notifier.asks == 1)
+    }
+
+    // spec: recording R44: a note ready at launch, listed as such, posts none, nor one published ready again (a My notes save)
+    // or first seen ready; nothing is decided for them and macOS is not asked
+    @Test(.timeLimit(.minutes(1))) func noneForANoteReadyAtLaunchOrPublishedReadyAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime), store = runtime.recording.store
+        let listed = try await store.create(startMs: 1000, title: "Listed", startLocal: "2026-11-27 09:00", status: .ready)
+        await runtime.library.reload()
+        #expect(runtime.library.rows.map(\.id) == [listed.header.id])
+        runtime.saver.saved(try await store.load(listed.header.id)) // ready again, as a My notes save publishes it
+        var first = StoredNote(header: NoteHeader(id: "b", title: "First", startMs: 2, startLocal: "2026-11-27 09:01"))
+        first.header.status = .ready
+        runtime.recording.noteChanged(first) // first seen ready
+        #expect(runtime.ready.posting == nil && notifier.posts.isEmpty && notifier.asks == 0)
+    }
+
+    // spec: recording R44: from Record's click on, paused or not, a note that becomes ready posts none, then or after the
+    // recording; once nothing records, the next one does
+    @Test(.timeLimit(.minutes(1))) func noneDuringARecordingFromRecordsClick() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime), hold = StartHold()
+        soundingRecording(runtime)
+        runtime.recording.startSession = { session in let opened = await session.start(); await hold.hold(); return opened }
+        runtime.recording.record()
+        try await waitUntil { hold.entered }
+        #expect(runtime.recording.state == .starting)
+        try await madeReady(runtime, "During the start")
+        hold.release()
+        try await waitUntil { runtime.recording.state == .recording }
+        runtime.recording.pause()
+        try await waitUntil { runtime.recording.pauseState == .paused }
+        try await madeReady(runtime, "While paused")
+        runtime.recording.stop()
+        try await waitUntil { runtime.recording.state == .idle }
+        #expect(runtime.ready.posting == nil && notifier.posts.isEmpty && notifier.asks == 0)
+        let after = try await madeReady(runtime, "After the recording")
+        #expect(notifier.posts.map(\.id) == [after])
+    }
+
+    // spec: recording R44: the switch, on by default and in a file from before it, saved before it is taken: off, a note made
+    // ready posts none and macOS is not asked; on again, the next one posts
+    @Test(.timeLimit(.minutes(1))) func theSwitchOffPostsNothingAndAsksNothing() async throws {
+        #expect(MacSettings().readyNotification)
+        let older = try JSONDecoder().decode(MacSettings.self, from: Data(#"{"version": 1, "launchAtLoginRegistered": false}"#.utf8))
+        #expect(older.readyNotification)
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime)
+        try await runtime.appSettings.update { $0.readyNotification = false }
+        #expect(!AppSettings(dir: dir).value.readyNotification) // saved
+        try await madeReady(runtime, "Off")
+        #expect(runtime.ready.posting == nil && notifier.posts.isEmpty && notifier.asks == 0)
+        try await runtime.appSettings.update { $0.readyNotification = true }
+        let on = try await madeReady(runtime, "On")
+        #expect(notifier.posts.map(\.id) == [on])
+    }
+
+    // spec: recording R44: a refusal is the user's: macOS is asked once, nothing posts then or after, and Delia never asks again;
+    // a Mac that refused before Delia ever asked is not asked either
+    @Test(.timeLimit(.minutes(1))) func aRefusalIsKeptAndNeverAskedAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime)
+        notifier.grants = false
+        try await madeReady(runtime, "Refused")
+        #expect(notifier.asks == 1 && notifier.posts.isEmpty && runtime.ready.refused)
+        try await madeReady(runtime, "Again")
+        #expect(notifier.asks == 1 && notifier.posts.isEmpty)
+        let other = try tempDir(); defer { try? FileManager.default.removeItem(at: other.root) }
+        let refusedBefore = try AppRuntime(dir: other, reconcileModels: false), before = try held(refusedBefore)
+        before.answer = false
+        try await madeReady(refusedBefore, "Off in System Settings")
+        #expect(before.asks == 0 && before.posts.isEmpty && refusedBefore.ready.refused)
+    }
+
+    // spec: recording R44: Settings › General holds the switch; while macOS keeps the notifications off it says so in one plain
+    // sentence with Open System Settings, which goes through the link seam to macOS's Notifications page for Delia; switched off,
+    // through its own press, the sentence goes
+    @Test(.timeLimit(.minutes(1))) func settingsSaysMacOSKeepsThemOff() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime)
+        let window = try await general(runtime); defer { window.close() }
+        #expect(accessibilityNodes(window).contains { $0.role == "AXCheckBox" && $0.label == S.settingsReadyNotification() && $0.value == "1" })
+        #expect(!UIRunCheckRules.shows(accessibilityNodes(window), S.settingsReadyNotificationOffMac()))
+        notifier.answer = false
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil) // as Delia comes to the front
+        try await waitUntil { UIRunCheckRules.shows(accessibilityNodes(window), S.settingsReadyNotificationOffMac()) }
+        #expect(UIRunCheckRules.problems(S.settingsReadyNotificationOffMac(), try plainWords()).isEmpty)
+        #expect(pressAccessibilityElement(window, label: S.captureOpenSettings()))
+        try await waitUntil { !runtime.opened.isEmpty }
+        #expect(runtime.opened == [URL(string: runtime.recording.config.mac.notificationSettings + "test")])
+        #expect(pressAccessibilityElement(window, label: S.settingsReadyNotification()))
+        try await waitUntil { !runtime.appSettings.value.readyNotification && !UIRunCheckRules.shows(accessibilityNodes(window), S.settingsReadyNotificationOffMac()) }
+    }
+
+    // spec: recording R44: a click on a notification opens its note, as the island's Open note does; one that launched Delia
+    // opens it once the notes are listed, never before
+    @Test(.timeLimit(.minutes(1))) func aClickOpensItsNote() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime)
+        var opened: [String] = []
+        runtime.ready.open = { opened.append($0) }
+        notifier.clicked("launched") // the click that launched Delia, before the listing
+        #expect(opened.isEmpty)
+        await runtime.library.reload()
+        runtime.ready.notesListed()
+        #expect(opened == ["launched"])
+        notifier.clicked("running")
+        #expect(opened == ["launched", "running"])
+    }
+}
+
+/// Settings › General alone in a grouped form, off screen, once the ready notification's switch shows.
+@MainActor private func general(_ runtime: AppRuntime) async throws -> NSWindow {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = NSHostingView(rootView: Form { LaunchAtLoginSection(login: runtime.login, work: runtime.settingsWork, ready: ReadyNotificationRows(runtime: runtime)) }.formStyle(.grouped).frame(width: 480))
+    window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless() // off screen; no input
+    NSApp.finishLaunching(); askOwnAccessibility()
+    try await waitUntil { UIRunCheckRules.shows(accessibilityNodes(window), S.settingsReadyNotification()) }
+    return window
+}
+/// The plain-words rule's lists, as the UI check reads them.
+private func plainWords() throws -> PlainWords {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    return try JSONDecoder().decode(PlainWords.self, from: Data(contentsOf: root.appending(path: "shared/config/plain-language.json")))
+}

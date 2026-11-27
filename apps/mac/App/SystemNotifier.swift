@@ -1,0 +1,55 @@
+// Spec: docs/specs/recording.md
+// macOS's notifications for the ready notification (recording R44): the only file that imports UserNotifications, never
+// compiled by the App tests' host and made only by a launch that is no check launch, so no test, check or render asks macOS or
+// shows anything.
+
+import Foundation
+import UserNotifications
+
+@MainActor final class SystemNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
+    var clicked: @MainActor (String) -> Void = { _ in }
+    /// Made in `AppRuntime.make`, before Delia finishes launching, so a click that launched Delia reaches it.
+    override init() {
+        super.init()
+        UNUserNotificationCenter.current().delegate = self
+    }
+    func allowed() async -> Bool? {
+        switch await Self.status() {
+        case .notDetermined: nil
+        case .denied: false
+        default: true // authorized, provisional or ephemeral
+        }
+    }
+    func ask() async -> Bool { await Self.request() }
+    /// No sound is named, so macOS plays its default one, which its settings for Delia can turn off.
+    func post(_ post: ReadyPost) { Self.add(post) }
+
+    nonisolated private static func status() async -> UNAuthorizationStatus {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+    nonisolated private static func request() async -> Bool {
+        do { return try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+        catch { appLog.error("notification-ask-failed \((error as NSError).code, privacy: .public)"); return false }
+    }
+    nonisolated private static func add(_ post: ReadyPost) {
+        let content = UNMutableNotificationContent()
+        content.title = post.title; content.body = post.body; content.sound = .default
+        // The log holds the error's code, never the note's title.
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: post.id, content: content, trigger: nil)) { error in
+            if let error { appLog.error("notification-post-failed \((error as NSError).code, privacy: .public)") }
+        }
+    }
+
+    /// Shown also while Delia is in front: it shows whether or not the window is open.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
+    }
+    /// A click on it: its identifier is the note's id.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let id = response.notification.request.identifier
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier { Task { @MainActor in self.clicked(id) } }
+        completionHandler()
+    }
+}
