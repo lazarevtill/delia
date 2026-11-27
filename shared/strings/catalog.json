@@ -1418,6 +1418,14 @@
         "windows"
       ]
     },
+    "summary.error.local-downloading": {
+      "en": "Delia will write on this PC once its download ends.",
+      "ru": "Delia начнёт писать на этом компьютере, когда закончится скачивание.",
+      "es": "Delia escribirá en este PC cuando termine la descarga.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.error.local-blocked": {
       "en": "Windows did not let Delia start writing summaries on this PC.",
       "ru": "Windows не позволила Delia начать писать резюме на этом компьютере.",
@@ -1550,6 +1558,30 @@
       "en": "Download",
       "ru": "Скачать",
       "es": "Descargar",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.anyway": {
+      "en": "Download anyway ({0})",
+      "ru": "Всё равно скачать ({0})",
+      "es": "Descargar de todos modos ({0})",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.use": {
+      "en": "Use On this PC",
+      "ru": "Использовать «На этом компьютере»",
+      "es": "Usar «En este PC»",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.download-and-use": {
+      "en": "Download and use On this PC",
+      "ru": "Скачать и использовать «На этом компьютере»",
+      "es": "Descargar y usar «En este PC»",
       "platforms": [
         "windows"
       ]

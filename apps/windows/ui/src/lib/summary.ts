@@ -18,12 +18,36 @@ export interface EngineView {
 }
 
 /** R30: what the download for the engine on this PC is doing, as `summary_local` gives it: one sentence, the share
- * downloaded while it runs, and whether Remove and Download are offered. */
+ * downloaded while it runs, whether Remove and Download are offered, Download anyway with the download's size while the
+ * connection's cost holds it back, Use On this PC or Download and use it while another engine or none writes, and
+ * whether the sentence is why this PC cannot run it. */
 export interface LocalView {
   sentence: string;
   percent: number | null;
   remove: boolean;
   download: boolean;
+  anyway: string | null;
+  offer: "use" | "downloadAndUse" | null;
+  unfit: boolean;
+}
+
+/** R30: what a note's summary area says of the engine on this PC: how far its download is while it runs and it is the
+ * engine or none is (`chosen`); with no engine, Use On this PC once its file is in place, or why this PC cannot run it;
+ * else nothing, as Settings says the rest. */
+export function localLine(
+  local: LocalView | null,
+  chosen: EngineView | undefined,
+): "progress" | "use" | "unfit" | null {
+  if (local === null || (chosen !== undefined && !chosen.onThisPc)) {
+    return null;
+  }
+  if (local.percent !== null) {
+    return "progress";
+  }
+  if (chosen !== undefined) {
+    return null;
+  }
+  return local.offer === "use" ? "use" : local.unfit ? "unfit" : null;
 }
 
 /** The engines, the one chosen, and why automatic summaries are paused, if they are (R26). */

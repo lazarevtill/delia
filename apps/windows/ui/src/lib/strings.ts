@@ -962,6 +962,12 @@ export const S = {
     const es = "Delia aún no ha descargado lo que necesita para escribir resúmenes en este PC.";
     return pick(en, ru, es);
   },
+  summaryErrorLocalDownloading(): string {
+    const en = "Delia will write on this PC once its download ends.";
+    const ru = "Delia начнёт писать на этом компьютере, когда закончится скачивание.";
+    const es = "Delia escribirá en este PC cuando termine la descarga.";
+    return pick(en, ru, es);
+  },
   summaryErrorLocalBlocked(): string {
     const en = "Windows did not let Delia start writing summaries on this PC.";
     const ru = "Windows не позволила Delia начать писать резюме на этом компьютере.";
@@ -1062,6 +1068,24 @@ export const S = {
     const en = "Download";
     const ru = "Скачать";
     const es = "Descargar";
+    return pick(en, ru, es);
+  },
+  summaryLocalAnyway(a0: string): string {
+    const en = "Download anyway ({0})";
+    const ru = "Всё равно скачать ({0})";
+    const es = "Descargar de todos modos ({0})";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  summaryLocalUse(): string {
+    const en = "Use On this PC";
+    const ru = "Использовать «На этом компьютере»";
+    const es = "Usar «En este PC»";
+    return pick(en, ru, es);
+  },
+  summaryLocalDownloadAndUse(): string {
+    const en = "Download and use On this PC";
+    const ru = "Скачать и использовать «На этом компьютере»";
+    const es = "Descargar y usar «En este PC»";
     return pick(en, ru, es);
   },
   summaryLocalPreparing(a0: string): string {

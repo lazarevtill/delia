@@ -17,6 +17,7 @@
   | Processor only, 4 threads | | 287 s | | |
 
 - **Automatic, with no decision asked (owner, 2026-11-25: "as auto as nearly possible but without decision for user"):** once setup is complete, Delia downloads the model by itself, after the speech files and only while the connection is not metered, and makes "On this PC" the engine when none was chosen. It is not a setup step: a step keeps setup incomplete until it ends, so a 5 GB download would hold launch at login back (setup R8, R18), and a done step whose file is removed downloads again at launch (R15). Settings > Summaries and the note's Summary area show the download's progress while it runs. On a PC it cannot serve (Windows on ARM, under the memory floor, too little free space) nothing is downloaded and Settings says why in one sentence. Remove frees the space and is remembered, so nothing downloads it again; Download brings it back.
+- **Turning it on after an update, or on a metered connection (owner, 2026-11-27: "recheck all settings and etc to make user able after install init local llm too"):** an existing install, whose default is not pending, turns it on in one click: Use On this PC in Settings and in a note with no engine, or Download and use On this PC, which chooses it once the file is in place. On a metered or unknown-cost connection Settings offers Download anyway with the size, whose download no cost stops. Choosing On this PC before its file is there starts the download, or says why the PC cannot run it; until the file is there a click says Delia writes once the download ends, and the notes saved ready meanwhile wait for the file and run once it lands, while On this PC is then the engine.
 - **No program is downloaded:** the installer carries the program; only the model is downloaded, through the model download path (models R1-R6).
 
 ## Tasks
@@ -47,7 +48,10 @@
    - **Listings:** `libraries.json`, NOTICE (MIT; libomp's Apache-2.0 with LLVM exceptions; the VC++ runtime) and `dependencies.md`.
 5. **The download, Remove and the default:**
    - **When:** at launch and when setup completes, if the model is missing, not removed by the user, and the PC can serve it; one download at a time, after the speech sets; paused while the connection is metered (Windows' connection cost) and resumed when it is not (models R5); nothing runs once it is there.
-   - **Where it shows:** Settings > Summaries ("On this PC", with the download's progress and size), and the note's Summary area while no engine can write yet.
+   - **Where it shows:** Settings > Summaries ("On this PC", with the download's progress and size), and the note's Summary area while no engine can write yet: the progress, Use On this PC once the file is there, or why the PC cannot run it.
+   - **Metered:** Download anyway (the size, rounded up), a click whose download the cost check never stops.
+   - **Use:** Use On this PC chooses it; without the file, Download and use On this PC leaves `on-this-pc.use`, starts the download and chooses it when the file lands, unless the user chose an engine first; Remove drops the mark.
+   - **Chosen before the file:** choosing it starts the download, or is refused on an unfit PC with the reason; a click then says it writes once the download ends; an automatic run never starts without the file, so nothing fails or pauses, and the notes saved ready wait for the file, in order, once, and run when it lands while On this PC is the engine.
    - **Not on this PC:** Windows on ARM, below a memory floor in config (16 GB), or less free space than the bytes still missing plus a reserve from config: no download, one sentence in Settings.
    - **Remove:** stops the program first, then deletes the file and its `.part`, and saves that the user removed it; Download clears that.
    - **Words:** they avoid "model", "disk" and "device" (`shared/config/plain-language.json`).

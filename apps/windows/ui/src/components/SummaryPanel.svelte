@@ -6,6 +6,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { S } from "../lib/strings.ts";
   import {
+    type EngineView,
     type EnginesView,
     type LocalView,
     type SummaryView,
@@ -15,6 +16,7 @@
     followUpName,
     hostOf,
     latestRead,
+    localLine,
     pickTemplate,
     templateName,
   } from "../lib/summary.ts";
@@ -47,6 +49,8 @@
   const suggested = $derived(suggestedNames(view?.followUps[SPEAKERS_FOLLOW_UP]?.text ?? "", speakers, NAME_MAX_CHARS));
   $effect(() => onsuggest?.(suggested));
   let host = $state<string | null>(null);
+  // R30: the engine chosen, whose download the summary area may show.
+  let engine = $state<EngineView | undefined>(undefined);
   let template = $state<string>(TEMPLATES[0]);
   let own = $state<TemplatesView["templates"]>([]);
   /** The user's templates and default from the last read that succeeded; null until one did. */
@@ -78,7 +82,8 @@
       }
       const [summary, engines, templates, collections] = answer;
       view = summary;
-      host = hostOf(engines.engines.find((e) => e.id === engines.chosen)?.endpoint ?? null);
+      engine = engines.engines.find((e) => e.id === engines.chosen);
+      host = hostOf(engine?.endpoint ?? null);
       if (templates !== null) {
         own = templates.templates;
         known = { ids: own.map((t) => t.id), chosenDefault: templates.default };
@@ -161,13 +166,25 @@
     }
   }
 
-  // R30: while no engine is chosen, the download that lets Delia write on this PC shows how far it is.
-  let preparing = $state<number | null>(null);
+  // R30: with no engine, or On this PC before its file is there, how far its download is; with no engine, Use On this
+  // PC once the file is there, or why this PC cannot run it.
+  let local = $state<LocalView | null>(null);
+  const line = $derived(localLine(local, engine));
   async function loadLocal() {
     try {
-      preparing = (await invoke<LocalView>("summary_local")).percent;
+      local = await invoke<LocalView>("summary_local");
     } catch {
-      preparing = null;
+      local = null;
+    }
+  }
+
+  // R30: Use On this PC, as Settings' card does; the engine changed is heard on `summary-local-changed`.
+  async function useOnThisPc() {
+    error = null;
+    try {
+      await invoke("summary_local_use");
+    } catch (e) {
+      error = String(e);
     }
   }
 
@@ -213,11 +230,14 @@
     {#if view.newer}
       <p class="detail">{S.summaryErrorNewer()}</p>
     {:else}
-      {#if host === null && preparing !== null}
-        <p class="detail" role="status">{S.summaryLocalPreparing(String(preparing))}</p>
+      {#if line === "progress" && local !== null}
+        <p class="detail" role="status">{S.summaryLocalPreparing(String(local.percent))}</p>
       {:else if host === null}
         <div class="row">
-          <span class="detail">{S.summaryChooseEngine()}</span>
+          <span class="detail">{line === "unfit" && local !== null ? local.sentence : S.summaryChooseEngine()}</span>
+          {#if line === "use"}
+            <button type="button" class="primary" onclick={useOnThisPc}>{S.summaryLocalUse()}</button>
+          {/if}
           <button type="button" onclick={() => openSettingsAt("settings-summaries")}>{S.summaryOpenSettings()}</button>
         </div>
       {/if}

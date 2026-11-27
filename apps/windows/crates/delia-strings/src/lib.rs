@@ -1169,6 +1169,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_error_local_downloading() -> String {
+        let en = "Delia will write on this PC once its download ends.";
+        let ru = "Delia начнёт писать на этом компьютере, когда закончится скачивание.";
+        let es = "Delia escribirá en este PC cuando termine la descarga.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_error_local_blocked() -> String {
         let en = "Windows did not let Delia start writing summaries on this PC.";
         let ru = "Windows не позволила Delia начать писать резюме на этом компьютере.";
@@ -1285,6 +1292,27 @@ pub mod s {
         let en = "Download";
         let ru = "Скачать";
         let es = "Descargar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_local_anyway(a0: &str) -> String {
+        let en = "Download anyway ({0})";
+        let ru = "Всё равно скачать ({0})";
+        let es = "Descargar de todos modos ({0})";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn summary_local_use() -> String {
+        let en = "Use On this PC";
+        let ru = "Использовать «На этом компьютере»";
+        let es = "Usar «En este PC»";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_local_download_and_use() -> String {
+        let en = "Download and use On this PC";
+        let ru = "Скачать и использовать «На этом компьютере»";
+        let es = "Descargar y usar «En este PC»";
         pick(en, ru, es).to_string()
     }
 

@@ -231,33 +231,46 @@ pub fn summary_engines(state: State<NotesState>) -> Result<EnginesView, String> 
     })
 }
 
-/// R12: the engine summaries go to, or none; saved before it is taken.
+/// R12: the engine summaries go to, or none; saved before it is taken. R30: On this PC on a PC that cannot run it is
+/// refused with the reason; chosen before its file is in place, its download starts.
 #[tauri::command(async)]
 pub fn summary_engine_choose(app: AppHandle, engine: Option<String>) -> Result<(), String> {
-    choose_engine(&app, engine)
+    if engine.as_deref() == Some(on_this_pc_id()) {
+        crate::local_download::fetch(&app)?;
+    }
+    choose_engine(&app, engine)?;
+    // R30: Settings' card offers On this PC by the engine chosen.
+    crate::local_download::emit(&app);
+    Ok(())
 }
 
 pub(crate) fn choose_engine<H: Host>(app: &H, engine: Option<String>) -> Result<(), String> {
     choose(app, engine, false).map(|_| ())
 }
 
-/// R30: the engine on this PC becomes the engine, once: only while no engine is chosen and the one default is still
-/// pending, checked and saved under the settings' lock, so a choice made meanwhile is never replaced. Whether it did.
+/// R30: the engine on this PC becomes the engine, once its file is in place: while a Download and use waits for it, or
+/// no engine is chosen and the one default is still pending, checked and saved under the settings' lock, so a choice
+/// made meanwhile is never replaced. Whether it did.
 pub(crate) fn choose_by_default<H: Host>(app: &H) -> bool {
     choose(app, Some(on_this_pc_id().to_string()), true).unwrap_or(false)
 }
 
 /// R12, R30: saves `engine` as the engine, or none; by default only as `choose_by_default` says. A choice of the
-/// user's, as a default's, uses the one default up.
+/// user's, as a default's, uses the one default up and ends a Download and use that waits.
 fn choose<H: Host>(app: &H, engine: Option<String>, by_default: bool) -> Result<bool, String> {
     let state = app.notes_state();
     let engine = engine
         .map(|id| preset(&id).map(|p| p.id.clone()))
         .transpose()?;
+    let data = state.data_dir.root();
     let mut settings = state.settings.lock().unwrap();
-    if by_default && !(settings.summary_default_pending && settings.summary_engine.is_none()) {
+    let waits = crate::local_download::use_waits(data)
+        || settings.summary_default_pending && settings.summary_engine.is_none();
+    if by_default && !waits {
         return Ok(false);
     }
+    // Under the settings' lock, so a Download and use never chooses after a choice the user made since.
+    crate::local_download::forget_use(data).map_err(|e| s::settings_error_save(&e.to_string()))?;
     let mut changed = settings.clone();
     changed.summary_engine = engine.clone();
     changed.summary_default_pending = false;
@@ -267,6 +280,10 @@ fn choose<H: Host>(app: &H, engine: Option<String>, by_default: bool) -> Result<
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;
     drop(settings);
+    // R30: the notes saved ready for the engine on this PC get nothing once the user chose another.
+    if !by_default && engine.as_deref() != Some(on_this_pc_id()) {
+        crate::summary_auto::drop_held();
+    }
     // R25: an automatic run of the engine it had stops.
     crate::summary_run::cancel_autos();
     crate::summary_auto::resume(app);
@@ -780,6 +797,41 @@ mod tests {
         };
         assert!(!super::choose_by_default(&host));
         assert_eq!(engine_now(), None);
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R30
+    #[test]
+    fn download_and_use_chooses_on_this_pc_once_its_file_lands_unless_a_choice_came_first() {
+        use crate::summary_run::Host;
+        let _one = crate::local_engine::tests::one();
+        let (host, _, root) =
+            crate::summary_auto::testing::app("download-and-use", "http://127.0.0.1:9", &[]);
+        let state = host.notes_state();
+        let engine_now = || state.settings.lock().unwrap().summary_engine.clone();
+        let mark = root.join(crate::local_download::USE);
+        // Another engine writes while it downloads; the one default was used up long ago.
+        super::choose_engine(&host, Some("anthropic".into())).unwrap();
+        std::fs::write(&mark, b"").unwrap();
+        let heard = host.auto_changes();
+        assert!(super::choose_by_default(&host), "the file landed");
+        assert_eq!(engine_now().as_deref(), Some("delia"));
+        assert!(!mark.exists(), "used up");
+        assert_eq!(host.auto_changes(), heard + 1, "Settings hears it");
+        let settings = state.settings.lock().unwrap().clone();
+        assert_eq!(
+            settings.summary_auto.get("delia").map(|c| c.on),
+            Some(true),
+            "as choosing it does"
+        );
+        assert!(!super::choose_by_default(&host), "once");
+        // A choice the user makes after the click wins: the file landing later changes nothing.
+        std::fs::write(&mark, b"").unwrap();
+        super::choose_engine(&host, Some("anthropic".into())).unwrap();
+        assert!(!mark.exists());
+        assert!(!super::choose_by_default(&host));
+        assert_eq!(engine_now().as_deref(), Some("anthropic"));
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }

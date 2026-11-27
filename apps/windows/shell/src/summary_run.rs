@@ -237,6 +237,11 @@ pub(crate) trait Host: Clone + Send + 'static {
         let notes = &self.notes_state().notes;
         notes.starting() || notes.status().recording.is_some()
     }
+
+    /// R30: whether the file the program on this PC writes with is in place.
+    fn local_file(&self) -> bool {
+        crate::local_engine::file_in_place()
+    }
 }
 
 impl Host for AppHandle {
@@ -393,6 +398,11 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), St
     let engine = summary::engine(&settings, &engine_id)?;
     if auto && !crate::summary_auto::writes(&settings, &engine) {
         return Err(s::summary_error_no_engine());
+    }
+    // R30: an automatic run on this PC never starts without its file, so it neither fails nor pauses: it waits for it.
+    if auto && engine.on_this_pc() && !host.local_file() {
+        crate::summary_auto::hold(&id);
+        return Err(s::summary_error_local_downloading());
     }
     let instructions = kind.instructions(|own| templates::instructions(&state.data_dir, own))?;
     let note = state.notes.get(&id).ok_or_else(s::notes_error_gone)?;

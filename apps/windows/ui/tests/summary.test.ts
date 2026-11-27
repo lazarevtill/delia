@@ -7,6 +7,8 @@ import {
   autoDestination,
   keepsFields,
   latestRead,
+  type LocalView,
+  localLine,
   pickTemplate,
   startTemplate,
   templateName,
@@ -140,4 +142,31 @@ test("a read keeps the fields typed only while it shows the engine they were typ
   // Another engine chosen meanwhile, its own read overtaken by the pause's: its fields are filled.
   assert.equal(keepsFields(view("ollama"), view("litellm"), true), false);
   assert.equal(keepsFields(null, view("ollama"), true), false, "the first read fills them");
+});
+
+// spec: summary R30
+test("with no engine the note offers Use On this PC once its file is in place, its progress while it downloads, else why not", () => {
+  const local = (over: Partial<LocalView>): LocalView => ({
+    sentence: "s",
+    percent: null,
+    remove: false,
+    download: false,
+    anyway: null,
+    offer: null,
+    unfit: false,
+    ...over,
+  });
+  const here = { ...engine("delia", "http://127.0.0.1/v1", true), onThisPc: true };
+  const other = engine("ollama", "http://localhost:11434/v1", true);
+  assert.equal(localLine(local({ offer: "use" }), undefined), "use");
+  assert.equal(localLine(local({ percent: 40, remove: true }), undefined), "progress");
+  assert.equal(localLine(local({ unfit: true }), undefined), "unfit");
+  assert.equal(localLine(local({ offer: "downloadAndUse", download: true }), undefined), null, "Settings says the rest");
+  assert.equal(localLine(null, undefined), null);
+  // On this PC chosen before its file is there: the note shows how far its download is, and nothing else.
+  assert.equal(localLine(local({ percent: 40, remove: true }), here), "progress");
+  assert.equal(localLine(local({ unfit: true }), here), null);
+  // Another engine writes: the download is not the note's business.
+  assert.equal(localLine(local({ percent: 40, remove: true, offer: "downloadAndUse" }), other), null);
+  assert.equal(localLine(local({ offer: "use" }), other), null);
 });

@@ -130,6 +130,7 @@ pub fn run() {
             local_download::summary_local,
             local_download::summary_local_remove,
             local_download::summary_local_download,
+            local_download::summary_local_use,
             summary_run::notes_summary,
             summary_run::notes_summarize,
             summary_run::notes_follow_up,
