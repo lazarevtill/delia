@@ -5,6 +5,9 @@
   "auto-stop": [
     "mac"
   ],
+  "calendar-link": [
+    "mac"
+  ],
   "mac-capture": [
     "windows"
   ],
@@ -16,9 +19,6 @@
   ],
   "mac-transcript": [
     "windows"
-  ],
-  "mascot": [
-    "mac"
   ],
   "shortcuts": [
     "mac"
