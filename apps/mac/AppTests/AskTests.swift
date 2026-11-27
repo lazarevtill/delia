@@ -781,6 +781,28 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(await ranked().reads == 3, "the window closed let what was kept go")
     }
 
+    // spec: ask R7: the window closed while a plan still reads to rank lets what ranking kept go, and what that plan reads after
+    // is not kept either
+    @MainActor @Test(.timeLimit(.minutes(1))) func theWindowClosedWhileAPlanReadsKeepsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime), gate = Gate(), reads = Shared(0)
+        for i in 1...3 { try await call(runtime, "Call \(i)", at: Int64(i) * 1000, summary: "Budget \(i).") }
+        let read = ask.readCall
+        ask.readCall = { id in
+            reads.value += 1
+            if id == "2000" { await gate.wait() }
+            return await read(id)
+        }
+        let planning = Task { await ask.plan(.calls, question: "budget?") }
+        try await waitUntil { gate.waiting == 1 } // the ranking read the newest call and holds on the next
+        ask.leaveAll()
+        gate.open()
+        _ = await planning.value
+        reads.value = 0
+        let plan = await ask.plan(.calls, question: "budget?")
+        #expect(plan.left == 0 && reads.value - plan.ids.count == 3, "every call read to rank again: nothing stayed kept with the window closed")
+    }
+
     // spec: ask R7: what ranking keeps never passes `rankCacheBytes`: the newest calls that fit are kept, the others read again at
     // each plan, and the order stays a plan's that kept nothing
     @MainActor @Test(.timeLimit(.minutes(1))) func theRankingKeepsNoMoreThanItsBudget() async throws {

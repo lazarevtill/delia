@@ -120,6 +120,8 @@ extension AskProblem {
     /// R7: what ranking read of each ready call, with the call's version then (`version`), kept between plans within
     /// `rankCacheBytes`, so a later plan reads to rank only the calls that changed or did not fit; the window's close lets it go.
     @ObservationIgnored private var rankTexts: [String: (version: [Int], text: AskRanking.Text)] = [:]
+    /// Counts each time the window's close lets the kept texts go, so a plan that read before it keeps nothing.
+    @ObservationIgnored private var rankReleases = 0
     let config: AskConfig
     private let engines: SummaryEngines, library: NotesLibrary, saver: NoteSaver, people: NotePeople, collections: NoteCollections
     private let summaries: SummaryRunner
@@ -169,7 +171,7 @@ extension AskProblem {
     /// The window closed: every page is left, and what ranking kept goes too.
     func leaveAll() {
         if asking != nil { cancel() }
-        answers = [:]; plans = [:]; problems = [:]; rankTexts = [:]
+        answers = [:]; plans = [:]; problems = [:]; rankTexts = [:]; rankReleases += 1
     }
 
     private func run(_ scope: AskScope, _ question: String, _ named: AskPlan, _ mine: UUID) async {
@@ -335,8 +337,9 @@ extension AskProblem {
         // before it and read again at the next plan.
         let versions = ids.map { version($0) }
         let known = zip(ids, versions).map { id, version in rankTexts[id].flatMap { $0.version == version ? $0.text : nil } }
-        let room = config.rankCacheBytes - known.reduce(0) { $0 + ($1?.bytes ?? 0) }
+        let room = config.rankCacheBytes - known.reduce(0) { $0 + ($1?.bytes ?? 0) }, releases = rankReleases
         let (order, read) = await Self.rank(ids, names: names, known: known, room: room, ranking: ranking, read: readCall)
+        guard releases == rankReleases else { return order } // the window closed while it read: nothing is kept
         var kept: [String: (version: [Int], text: AskRanking.Text)] = [:]
         for (index, id) in ids.enumerated() { if let text = read[id] ?? known[index] { kept[id] = (versions[index], text) } }
         rankTexts = kept
