@@ -161,12 +161,13 @@ enum IslandOffer: Equatable, Sendable {
         announce(offer.text)
         timePrompt()
     }
-    /// The shown meeting's title as last read (calendar R12), with no new appearance, time or announcement; nothing while
-    /// that offer is not the one shown.
+    /// The shown meeting's titles as last read (calendar R12), with no new appearance or announcement, timed again only when its
+    /// start moved, as when the first of its meetings went; nothing while that offer is not the one shown.
     func updatePrompt(_ offer: IslandOffer) {
         guard case .meeting(let new) = offer, case .meeting(let shown)? = prompt, shown.id == new.id else { return }
         phase = .prompt(offer)
         panel?.title = offer.text
+        if new.startMs != shown.startMs { timePrompt() }
     }
     /// The clock moved or the Mac woke (their notifications, or a test): a meeting's prompt is timed again to its start.
     func clockChanged() { if prompt?.kind == .meeting { timePrompt() } }
@@ -185,9 +186,10 @@ enum IslandOffer: Equatable, Sendable {
         }
     }
     /// The prompt's Record or Not now, also when its time is up, for the offer it shows: detection takes it, and the
-    /// prompt goes at once.
-    func answerPrompt(record: Bool) {
-        guard let offer = prompt else { return }
+    /// prompt goes at once. A button passes the offer it was drawn with (`shown`): drawn for an offer since replaced or changed,
+    /// as a heads-up's Open Delia once one of its meetings went, it does nothing.
+    func answerPrompt(record: Bool, shown: IslandOffer? = nil) {
+        guard let offer = prompt, shown == nil || shown == offer else { return }
         if record { actions.recordMeeting(offer) } else { actions.dismissMeeting(offer) }
         endPrompt()
     }

@@ -4534,7 +4534,8 @@
       "ru": "Пересекается с: {0}",
       "es": "Se solapa con {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meeting-record": {

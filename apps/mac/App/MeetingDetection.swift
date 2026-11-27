@@ -73,6 +73,12 @@ typealias StartMicrophoneWatch = @MainActor (@escaping @Sendable ([String]?) -> 
     }
     /// The prompt's Not now, also its time up; only for the offer still open.
     func dismiss(_ offered: MeetingOffer) { if offer == offered { offer = nil } }
+    /// Calendar R2: the link hosts of a recording's call: of `app`, the app whose offer it records, or with none of the first
+    /// listed app holding the microphone as the watch last told, while detection is on; none with no app known.
+    func linkHosts(of app: String?) -> [String] {
+        guard let name = app ?? (on ? holding.first : nil) else { return [] }
+        return rules.apps.first { $0.name.unicodeScalars.elementsEqual(name.unicodeScalars) }?.linkHosts ?? []
+    }
 
     /// The detector at this moment: what the watch last told and the recording now. The timer calls it; so do the
     /// watch and the recording when they change.

@@ -87,7 +87,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'shared/config/fillers.json', 'shared/config/insights.json', 'shared/config/playback.json', 'shared/config/vocabulary.json',
                      'shared/config/import.json', 'shared/config/marks.json', 'shared/config/collections.json', 'shared/config/summary-mac.json', 'shared/config/summary.json',
                      'shared/config/mcp-mac.json', 'shared/config/people.json', 'shared/config/ask.json', 'shared/config/calendar.json',
-                     'shared/config/calendar-mac.json',
+                     'shared/config/calendar-mac.json', 'shared/config/detection.json',
                      'shared/strings/catalog.json',
                      'shared/brand/mascot/delia-base.svg', 'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg',
                      'shared/fixtures/mascot/art.json']:

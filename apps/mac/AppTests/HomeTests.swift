@@ -178,6 +178,25 @@ private func todaysMeetings() -> [RawEvent] {
         #expect(recorded.first?.hasPrefix("plan:") == true)
     }
 
+    // spec: calendar R11: each meeting with the titles of the listed meetings that share some of its time, one quiet line under
+    // its people, so a double booking shows; one that only touches another overlaps none
+    @Test(.timeLimit(.minutes(1))) func eachMeetingNamesTheListedMeetingsItOverlaps() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), now = nowMs()
+        try await allowCalendar(runtime, [
+            calendarMeeting("design", "Design review", start: now - 10 * calendarMinute, end: now + 20 * calendarMinute, people: ["Ana Ruiz"]),
+            calendarMeeting("client", "Client call", start: now - 5 * calendarMinute, end: now + 25 * calendarMinute),
+            calendarMeeting("next", "Standup", start: now + 25 * calendarMinute, end: now + 30 * calendarMinute),
+        ])
+        let window = try await homeWindow(runtime); defer { window.close() }
+        try await waitUntil { UIRunCheckRules.shows(accessibilityNodes(window), S.calendarMeetings()) }
+        let texts = accessibilityNodes(window).map { $0.label.isEmpty ? $0.value : $0.label }
+        #expect(texts.contains(S.calendarMeetingOverlaps("Client call")) && texts.contains(S.calendarMeetingOverlaps("Design review")))
+        #expect(texts.filter { $0.hasPrefix(S.calendarMeetingOverlaps("")) }.count == 2, "Standup only touches Client call")
+        let people = try #require(texts.firstIndex(of: "Ana Ruiz")), line = try #require(texts.firstIndex(of: S.calendarMeetingOverlaps("Client call")))
+        #expect(people < line, "under its people")
+    }
+
     // spec: ask R5 calendar R11: each meeting's Brief, named with its title, opens its row under it, one row at a time: the line
     // names the earlier calls with its people, or that there are none; Send shows the answer with Copy; Brief again and Close
     // close it, and what it held goes

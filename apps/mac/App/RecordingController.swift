@@ -13,7 +13,7 @@ import os
     private(set) var state: State = .idle {
         didSet {
             guard state == .idle && oldValue != .idle else { return }
-            pauseState = .running; explicitlyPaused = false; pendingPauses = []
+            pauseState = .running; explicitlyPaused = false; pendingPauses = []; taken = nil
             didBecomeIdle?(); transcription?.captureEnded()
         }
     }
@@ -35,14 +35,16 @@ import os
     private var attached: NoteHeader?
     /// The title Record gives the note; undoing the start takes back only that one, never a name the user typed (note R18).
     private var recordingTitle = ""
-    /// The calendar meeting a Record takes (calendar R10): the one it names while it is among the last read's, else the one
-    /// under way or about to start; nil with no calendar. Asked in the click's own turn, so a read landing later changes nothing.
-    var takeEvent: @MainActor (_ named: String?, _ nowMs: Int64) -> CalendarEvent? = { _, _ in nil }
+    /// The calendar meeting a Record takes (calendar R10): the one it names while it is among the last read's, else the one R2
+    /// chooses for the call of the meeting app `app`, the one detection offered or started, or with none the one on the
+    /// microphone; nil with no calendar. Asked in the click's own turn, so a read landing later changes nothing.
+    var takeEvent: @MainActor (_ named: String?, _ app: String?, _ nowMs: Int64) -> CalendarEvent? = { _, _, _ in nil }
     /// Fills note `note`'s meeting file with the meeting its recording took (people R4).
     var tookEvent: @MainActor (_ note: String, _ event: CalendarEvent) -> Void = { _, _ in }
-    /// The meeting the current Record took, with its generation, and whether its note's meeting file was filled: once for each
-    /// recording, at the first sound received or when its capture is kept, never by a start that is undone (people R4).
-    private var taken: (token: String, event: CalendarEvent, committed: Bool)?
+    /// The meeting the current Record took, with its generation and without its links, until its note's meeting file is filled:
+    /// once for each recording, at the first sound received or when its capture is kept, never by a start that is undone (people
+    /// R4); the recording ending lets it go too.
+    private(set) var taken: (token: String, event: CalendarEvent)?
     /// Every durable change to the recording's note, so no view lists the folder to learn of it. The controller never
     /// removes a note: a start that fails leaves a draft (note R16).
     var noteChanged: (StoredNote) -> Void = { _ in }
@@ -150,8 +152,9 @@ import os
         let clock = CaptureClock(), startMs = nowMs(), token = UUID().uuidString
         generation = token; sequence = 0; note = nil; snapshots = []; attached = nil; pendingPauses = []
         state = .starting; notice = nil; stopTick = nil; explicitlyPaused = false
-        let chosen = takeEvent(event, startMs)
-        taken = chosen.map { (token, $0, false) }
+        // Its links matter only to the choice, so the invitation's text is not kept beyond it (calendar R10).
+        let chosen = takeEvent(event, meeting, startMs)?.withoutLinks
+        taken = chosen.map { (token, $0) }
         willStart?()
         transcription?.captureRequested()
         Task { await begin(clock: clock, startMs: startMs, token: token, draft: draft, meeting: meeting, event: chosen) }
@@ -407,8 +410,8 @@ import os
     /// People R4: the meeting the recording of generation `token` took fills note `id`'s meeting file, once, when sound was
     /// received; a start undone never calls it.
     private func commitMeeting(_ token: String, _ id: String) {
-        guard generation == token, let take = taken, take.token == token, !take.committed else { return }
-        taken?.committed = true
+        guard generation == token, let take = taken, take.token == token else { return }
+        taken = nil
         tookEvent(id, take.event)
     }
     private func command(_ body: @escaping @MainActor () async -> Void) {
