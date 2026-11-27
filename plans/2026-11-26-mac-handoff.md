@@ -44,7 +44,6 @@ Rules that are on `main` for Windows and not yet the Mac's, most useful first. S
 
 | # | Feature | Spec rules | Windows code to read | Mac size | Notes |
 |---|---|---|---|---|---|
-| 3 | Ready notification | [Recording](../docs/specs/recording.md) R44 | `apps/windows/shell/src/toast.rs` | S | The Mac's island shows notes ready; nothing tells the user when the island cannot. UNUserNotificationCenter, asked for at first use, the note's title only, a click opens the note, a Settings switch (`settings.ready-notification`). None for a note ready at launch or during a recording. Section 4's stop by itself uses the same channel. |
 | 8 | Video and screen recording | none yet | none yet | L | Not on `main` for either app; the Windows plan is open in [plans/README.md](README.md). Wait for its spec and `shared/fixtures/video/`, then ScreenCaptureKit and AVAssetWriter. |
 
 **Not gaps: Windows layout the Mac does not copy.** The Mac keeps its own document layout, and these Windows rules ask nothing of it:
@@ -127,6 +126,7 @@ The Mac session fills this in: each merged pull request that touched a shared fi
 
 | Pull request | What it changed in shared files | What Windows does |
 |---|---|---|
+| #195 | Recording R44's `Mac:` line: the Mac shows the ready notification; `settings.ready-notification` gains `mac`, `settings.ready-notification-off-mac` added; `notificationSettings` in `shared/config/recording.json`'s `mac` | Nothing. |
 | #189 | Summary R2 for both apps: the Mac ends a summary's and a follow-up's system text with `prompt.closing`; `summary-closing` off the Mac's entry in `shared/fixtures/pending.json` | Nothing. |
 | #188 | Summary R24 to R27 for both apps: the Mac writes a ready note's summary and title by itself (Apple's model by default; another engine from its choice or saved address; a switch per engine); `title.json`'s `clean` cases replayed by the Mac; `titleOwn` in the Mac's note envelope (version 4, `mac-note` only); note R18, collections R4, `AGENTS.md` and privacy describe both apps; Mac-only strings `summary.auto-mac` and `summary.auto.*-mac`; `auto.activityReason` in `shared/config/summary-mac.json` | Nothing. |
 | #184 | Note R24's `Mac:` line and recording's What the user sees: the Mac shows the stage on a list row, Home and a sidebar line, and the bar; `mac` added to `notes.stage.microphone-short`, `notes.stage.system-short`, `notes.activity.queued` | Nothing. |

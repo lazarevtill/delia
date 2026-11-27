@@ -96,8 +96,9 @@ import Testing
     #expect(FileManager.default.fileExists(atPath: moved.appending(path: "note.json").path) && !FileManager.default.fileExists(atPath: note.path))
 }
 
-// spec: summary R24: the UI check names its `auto` step once, last, so no step before it sees an automatic summary
+// spec: summary R24, recording R44: the UI check names its `auto` step once, last, so no step before it sees an automatic summary,
+// and the ready notification's step right before it
 @Test func theAutomaticSummaryStepIsRegisteredAndLast() {
     #expect(UIRunCheckRules.steps.last == "auto" && UIRunCheckRules.steps.filter { $0 == "auto" }.count == 1)
-    #expect(Set(UIRunCheckRules.steps).count == UIRunCheckRules.steps.count && UIRunCheckRules.steps.dropLast().last == "brief")
+    #expect(Set(UIRunCheckRules.steps).count == UIRunCheckRules.steps.count && UIRunCheckRules.steps.dropLast().last == "notification")
 }

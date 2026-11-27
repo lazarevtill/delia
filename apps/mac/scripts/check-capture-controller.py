@@ -75,6 +75,8 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      # The calendar over the stand-in source; never EventKitSource.swift, so the host cannot reach EventKit.
                      'apps/mac/App/CalendarWatch.swift', 'apps/mac/App/CalendarSourceChoice.swift', 'apps/mac/AppTests/CalendarWatchTests.swift',
                      'apps/mac/App/Pages/MeetingsView.swift', 'apps/mac/App/Pages/CalendarSettings.swift', 'apps/mac/AppTests/CalendarSettingsTests.swift',
+                     # The ready notification over its stand-in notifier; never SystemNotifier.swift, so the host cannot reach macOS's.
+                     'apps/mac/App/ReadyNotification.swift', 'apps/mac/AppTests/ReadyNotificationTests.swift',
                      'apps/mac/AppTests/ControllerHardwareTests.swift']:
         shutil.copyfile(repo / relative, tests / Path(relative).name)
     # The tests read these from the package root, as they read them from the checkout.

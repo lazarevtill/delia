@@ -603,6 +603,20 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func settingsReadyNotification() -> String {
+        let en = "Show a notification when notes are ready"
+        let ru = "Показывать уведомление, когда заметки готовы"
+        let es = "Mostrar una notificación cuando las notas estén listas"
+        return pick(en, ru, es)
+    }
+
+    static func settingsReadyNotificationOffMac() -> String {
+        let en = "macOS keeps Delia's notifications off; to see them, allow notifications for Delia in System Settings › Notifications."
+        let ru = "macOS не показывает уведомления Delia; чтобы видеть их, разрешите уведомления для Delia в Системных настройках › Уведомления."
+        let es = "macOS no muestra las notificaciones de Delia; para verlas, permite las notificaciones de Delia en Configuración del Sistema › Notificaciones."
+        return pick(en, ru, es)
+    }
+
     static func settingsDetectMeetings() -> String {
         let en = "Detect meetings"
         let ru = "Замечать встречи"
