@@ -1,6 +1,6 @@
-# Mascot motion
+# Motion
 
-Use the mascot's motion references without losing reduced-motion behavior. Start in `shared/brand/mascot/`.
+Use the mascot's motion references and the Windows window's motion tokens without losing reduced-motion behavior. Start in `shared/brand/mascot/` and `apps/windows/ui/src/app.css`.
 
 Read the state and reduced-motion notes before adding animation. SVG references describe the intended motion; the platform implementation determines where it actually runs.
 
@@ -40,6 +40,22 @@ The idle and ready SVGs disable their CSS animations under `prefers-reduced-moti
 - **Accessibility:** one image element with the label its caller passes.
 - **The island:** it passes whether its panel is visible, so while the island is covered or off screen nothing is scheduled and the ready check lands at once. At rest she is a still drawing in the peek, passed as not visible, so she neither blinks nor redraws there until the island opens. It samples the level every `levelIntervalMs` only while it is visible and recording, so the wave redraws only when the sampled level changes.
 
+## Window motion on Windows
+
+The main window's motion is Windows' own: three durations and one curve, tokens in `apps/windows/ui/src/app.css`, from WinUI's theme resources. Every transition and animation of the page takes them; none has a duration of its own.
+
+| Token | Value | WinUI resource | Used by |
+|---|---|---|---|
+| `--motion-fast` | 83 ms | `ControlFasterAnimationDuration` | a note row's menu fading in, as it answers its click at once |
+| `--motion-normal` | 167 ms | `ControlFastAnimationDuration` | a note's tab panel, the sidebar search's flyout and the transcript's find bar fading in |
+| `--motion-slow` | 250 ms | `ControlNormalAnimationDuration` | the selected tab's indicator and the navigation pane's coral indicator sliding to the tab or page selected next |
+| `--motion-ease` | `cubic-bezier(0, 0, 0, 1)` | `ControlFastOutSlowInKeySpline` | every one of them: fast at first, settling gently |
+
+- **Fade:** `fade-in`, in `app.css`, takes a surface from transparent to its own opacity when it appears: a tab's panel each time it is shown, the flyout each time it opens, a menu and the find bar each time they are made.
+- **Slide:** the note's tabs have one indicator, and the pane's pages one, placed under or beside the current item by CSS anchor positioning (`anchor-name`, `position-anchor`, `anchor()`), and a transition on its position carries it from the item it left. A current collection's indicator is its row's own and does not slide, so the scrolling list clips it as it clips the row. No indicator takes a click from its item.
+- **Nothing repeats:** each runs once on a change, with no timer and no script, so a window at rest draws nothing.
+- **Reduced motion:** with Windows' Animation effects off, WebView2 reports `prefers-reduced-motion: reduce`, and the three durations are 0: a panel, flyout or menu shows at once and an indicator lands on its item.
+
 ## Source reference
 
-The static states and three animated SVG references in `shared/brand/mascot/`, their reduced-motion branches, and the Mac's `apps/mac/App/Mascot/MascotView.swift` and `apps/mac/App/Mascot/MascotMotion.swift`.
+The static states and three animated SVG references in `shared/brand/mascot/`, their reduced-motion branches, the Mac's `apps/mac/App/Mascot/MascotView.swift` and `apps/mac/App/Mascot/MascotMotion.swift`, and Windows' `apps/windows/ui/src/app.css` with the components that take its tokens: `App.svelte`, `NoteTabs.svelte`, `NoteList.svelte`, `SidebarSearch.svelte` and `Transcript.svelte`.

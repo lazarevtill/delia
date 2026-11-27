@@ -53,6 +53,8 @@
     progress: null,
   });
   let list = $state<{ notes: NoteListItem[]; unreadable: number }>({ notes: [], unreadable: 0 });
+  // Whether `list` holds an answer of `notes_list` yet: before the first, no note is not "no note at all" (note R7).
+  let listLoaded = $state(false);
   let detail = $state<NoteFile | null>(null);
   // Recording R32: whether the shown note's audio is still in its folder, asked with the note.
   let audioKept = $state(false);
@@ -137,6 +139,7 @@
     const answer = await askList(() => invoke("notes_list"));
     if (answer !== undefined) {
       list = answer;
+      listLoaded = true;
     }
   }
 
@@ -381,6 +384,7 @@
     <Notes
       {status}
       {list}
+      {listLoaded}
       bind:detail
       {audioKept}
       {stopped}
@@ -406,6 +410,7 @@
   }
   /* Windows 11's navigation view: the pane on the window's base, the page on a raised layer with a rounded corner. */
   nav {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -420,7 +425,6 @@
   }
   /* NavigationViewItem: a 16 px glyph and the name, 12 px apart. */
   nav a {
-    position: relative;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -505,6 +509,9 @@
   nav a[aria-current="page"] {
     background: var(--fill-subtle-hover);
   }
+  nav > a[aria-current="page"] {
+    anchor-name: --current-page;
+  }
   /* Note R24: a quiet line in Caption type, as wide as the pane and wrapping, at its foot. */
   .activity {
     margin-top: auto;
@@ -523,17 +530,32 @@
   .activity:active {
     background: var(--fill-subtle-pressed);
   }
-  /* The selection indicator: a 3 by 16 pill at the item's start. */
-  nav a[aria-current="page"]::before {
+  /* The selection indicator: a 3 by 16 pill at the current item's start, which takes no click from it. The pages
+     share one, which slides to the page current next; a collection's is in its row, so the scrolling list clips it
+     as it clips the row. */
+  nav:has(> a[aria-current="page"])::after,
+  .collections a[aria-current="page"]::before {
     content: "";
     position: absolute;
-    left: 0;
-    top: 50%;
     width: 3px;
     height: 16px;
     border-radius: 2px;
     background: var(--delia-coral);
     translate: 0 -50%;
+    pointer-events: none;
+  }
+  nav:has(> a[aria-current="page"])::after {
+    position-anchor: --current-page;
+    left: anchor(left);
+    top: anchor(center);
+    transition: top var(--motion-slow) var(--motion-ease);
+  }
+  .collections a {
+    position: relative;
+  }
+  .collections a[aria-current="page"]::before {
+    left: 0;
+    top: 50%;
   }
   main {
     flex: 1;
@@ -556,7 +578,8 @@
   }
   /* In a Windows contrast theme the indicator and the page's edge take the system colours. */
   @media (forced-colors: active) {
-    nav a[aria-current="page"]::before {
+    nav:has(> a[aria-current="page"])::after,
+    .collections a[aria-current="page"]::before {
       background: Highlight;
     }
     main {
