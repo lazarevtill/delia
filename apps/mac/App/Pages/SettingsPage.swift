@@ -58,7 +58,7 @@ struct SettingsPage: View {
             Troubleshooting(setup: runtime.setup) { Task { await Task.yield(); scroller.scrollTo(Troubleshooting.id, anchor: .top) } }
         }
         .formStyle(.grouped)
-        // Delete collection asks once, as Move to Trash does (collections R6); its notes stay, in no collection.
+        // Delete collection asks once (collections R6); its notes stay, in no collection.
         .alert(runtime.collections.deleteAsked.map { S.settingsCollectionsDeleteAskMac($0.name) } ?? "",
                isPresented: Binding(get: { runtime.collections.deleteAsked != nil }, set: { if !$0 { runtime.collections.deleteAsked = nil } }),
                presenting: runtime.collections.deleteAsked) { asked in

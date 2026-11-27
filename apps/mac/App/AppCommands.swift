@@ -1,8 +1,10 @@
 import AppKit
+import DeliaCore
 import DeliaStore
 import SwiftUI
 
-/// The app's commands (Mac design 6): ⌘N New note, Import Audio or Video… (import R1), ⌘R Record or Stop, ⌘E Export, ⌘⌫ Move to Trash for the open note,
+/// The app's commands (Mac design 6): ⌘N New note, Import Audio or Video… (import R1), ⌘R Record or Stop, ⌘E Export, ⌘⌫ Move to Trash for the open note
+/// and ⌘Z its Undo while the notice shows (note R17),
 /// ⌘F Find…, ⌘G Find Next and ⇧⌘G Find Previous in its transcript (note R26), ⌥⌘T the transcript, ⌘K the sidebar's search
 /// (search R3), and About with the wordmark; ⌘, Settings is the system's own item for the Settings window.
 struct AppCommands: Commands {
@@ -28,6 +30,13 @@ struct AppCommands: Commands {
                 .keyboardShortcut(trashShortcut(textFocused: runtime.ui.textFocused))
                 .disabled(!trashCommandEnabled(runtime, textFocused: runtime.ui.textFocused))
         }
+        CommandGroup(before: .undoRedo) {
+            // Above the system's Undo, so its ⌘Z is this one while the notice shows and no text has the cursor (note R17).
+            if !runtime.library.pending.notes.isEmpty {
+                Button(S.notesNoticeUndoMenuMac()) { runtime.library.undoTrash() }
+                    .keyboardShortcut(undoTrashShortcut(textFocused: runtime.ui.textFocused))
+            }
+        }
         CommandGroup(after: .pasteboard) {
             Divider()
             Button(S.noteFindMac()) { show(); findCommand(runtime) }.keyboardShortcut("f").disabled(!findCommandEnabled(runtime))
@@ -51,18 +60,24 @@ struct AppCommands: Commands {
     }
 }
 
-/// File → Move to Trash for the note shown (note R17). While text has the cursor it is off and has no ⌘⌫, so the key
-/// deletes to the start of the line there, as in every Mac text field: an item that is off but keeps its key takes the
-/// key and only beeps.
+/// File → Move to Trash for the note shown (note R17). While text has the cursor it is off and has no ⌘⌫, so the key deletes to the start of the line there, as in every Mac text field: an item that is off but
+/// keeps its key takes the key and only beeps.
 @MainActor func trashCommandEnabled(_ runtime: AppRuntime, textFocused: Bool) -> Bool {
-    !textFocused && (runtime.library.selected.map { runtime.library.trashRefusal($0.header) == nil } ?? false)
+    let going = trashCommandTargets(runtime.library)
+    return !textFocused && !going.isEmpty && going.allSatisfy { runtime.library.trashRefusal($0) == nil }
 }
 func trashShortcut(textFocused: Bool) -> KeyboardShortcut? { textFocused ? nil : KeyboardShortcut(.delete) }
-/// The item's action asks about the Trash for the note shown; it never edits text.
+/// The item's action moves the note shown to the Trash, asking nothing; it never edits text.
 @MainActor func trashCommand(_ runtime: AppRuntime) {
-    guard let note = runtime.library.selected, runtime.library.trashRefusal(note.header) == nil else { return }
-    runtime.library.trashAsked = ListedNote(header: note.header, audioKept: false)
+    let going = trashCommandTargets(runtime.library)
+    guard !going.isEmpty, going.allSatisfy({ runtime.library.trashRefusal($0) == nil }) else { return }
+    runtime.library.trash(going.map(\.id))
 }
+/// The note File → Move to Trash takes: the note shown.
+@MainActor private func trashCommandTargets(_ library: NotesLibrary) -> [NoteHeader] { library.selected.map { [$0.header] } ?? [] }
+/// Edit → Undo Move to Trash, while the notice shows (note R17): ⌘Z, except while text has the cursor, where the key stays the
+/// text's own undo.
+func undoTrashShortcut(textFocused: Bool) -> KeyboardShortcut? { textFocused ? nil : KeyboardShortcut("z") }
 
 /// Edit → Find… (note R26, shortcuts R7): for the note shown, unless it is a draft, which has no transcript.
 @MainActor func findCommandEnabled(_ runtime: AppRuntime) -> Bool { runtime.library.selected.map { !$0.header.isDraft } ?? false }

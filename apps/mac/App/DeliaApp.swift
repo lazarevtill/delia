@@ -188,7 +188,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let library = NotesLibrary(store: store, load: { try await store.load($0) }), feed = RecordingFeed()
             let notesConfig: NotesConfig
             do { notesConfig = try bundled("notes") } catch { throw StartupFailure.checkConfiguration }
-            guard notesConfig.search.valid else { throw StartupFailure.checkConfiguration }
+            guard notesConfig.search.valid, notesConfig.deleteUndoMs > 0 else { throw StartupFailure.checkConfiguration }
+            library.undoMs = notesConfig.deleteUndoMs
             let search = NoteSearch(library: library, limits: notesConfig.search, read: { try store.read($0) }, summary: { store.readSummary($0) },
                                     meeting: { if case .file(let file) = store.readMeeting($0, limits: peopleLimits) { file.attendees } else { [] } })
             let timings: AppTimings = try bundled("mac-capture-checks")
@@ -413,7 +414,8 @@ private struct TrayLabel: View {
         }
         let workspace = NSWorkspace.shared.notificationCenter
         observers.append(workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
-            Task { @MainActor in runtime.recording.willSleep() }
+            // Sleep during the Trash notice moves nothing: the notes stay (note R17).
+            Task { @MainActor in runtime.recording.willSleep(); runtime.library.dropTrash() }
         })
         observers.append(workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in runtime.recording.didWake() }

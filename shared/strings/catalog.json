@@ -2659,22 +2659,6 @@
         "mac"
       ]
     },
-    "note.trash.ask": {
-      "en": "Move “{0}” to the Trash?",
-      "ru": "Переместить «{0}» в Корзину?",
-      "es": "¿Mover “{0}” a la Papelera?",
-      "platforms": [
-        "mac"
-      ]
-    },
-    "note.trash.detail": {
-      "en": "Its recording goes too; you can get it back from the Trash.",
-      "ru": "Запись звонка тоже переместится; заметку можно вернуть из Корзины.",
-      "es": "Su grabación también se mueve; puedes recuperar la nota desde la Papelera.",
-      "platforms": [
-        "mac"
-      ]
-    },
     "note.trash.failed": {
       "en": "Delia couldn't move this note to the Trash.",
       "ru": "Delia не смогла переместить эту заметку в Корзину.",
@@ -7214,7 +7198,8 @@
       "ru": "Отменить",
       "es": "Deshacer",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.notice.restored": {
@@ -7231,6 +7216,30 @@
       "es": "Cerrar",
       "platforms": [
         "windows"
+      ]
+    },
+    "notes.notice.trashed-mac": {
+      "en": "Moved to the Trash",
+      "ru": "Заметка перемещена в Корзину",
+      "es": "Nota movida a la Papelera",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "notes.notice.trashed-many-mac": {
+      "en": "{0} notes moved to the Trash",
+      "ru": "Заметок перемещено в Корзину: {0}",
+      "es": "Notas movidas a la Papelera: {0}",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "notes.notice.undo-menu-mac": {
+      "en": "Undo Move to Trash",
+      "ru": "Отменить перемещение в Корзину",
+      "es": "Deshacer el traslado a la Papelera",
+      "platforms": [
+        "mac"
       ]
     },
     "notes.selection.count": {

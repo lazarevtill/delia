@@ -431,10 +431,11 @@ private func noon(_ day: Int) -> Date {
     }
 
     // spec: note R17 R18: a note moved to the Trash while its title is typed, which its row's VoiceOver action, its right-click
-    // menu and the page's More menu do with the cursor still in the field: the edit ends and nothing of it is saved, so no
-    // rename is asked of a note that is gone and no page says a change could not be saved. A change held at the head of the
-    // saver's chain keeps a rename asked for counted until the check.
-    @Test(.timeLimit(.minutes(1))) func aTitleTypedInANoteMovedToTheTrashIsDropped() async throws {
+    // menu and the page's More menu do with the cursor still in the field: the edit ends as the page leaves, and as the note is
+    // not gone while the notice shows, its title is saved, which Undo shows, and goes to the Trash with it at the notice's end;
+    // no page says a change could not be saved. A change held at the head of the saver's chain keeps the rename asked for
+    // counted until the check.
+    @Test(.timeLimit(.minutes(1))) func aTitleTypedInANoteMovedToTheTrashIsSavedUntilItReallyGoes() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try AppRuntime(dir: dir), store = runtime.recording.store, gate = AsyncGate()
         let next = try await store.create(startMs: 500, title: "Next", startLocal: "2026-11-06 09:00", status: .ready)
@@ -447,11 +448,18 @@ private func noon(_ day: Int) -> Date {
         let editor = try #require(window.firstResponder as? NSTextView)
         editor.selectAll(nil); editor.insertText("Typed before the Trash", replacementRange: NSRange(location: NSNotFound, length: 0))
         runtime.saver.change { await gate.wait(); throw CancellationError() }
-        await runtime.library.trash(note.header.id)
+        runtime.library.trash([note.header.id])
         try await until { runtime.ui.openEdits["title"] == nil && runtime.library.selected?.header.id == next.header.id }
-        #expect(runtime.ui.openEdits["title"] == nil && runtime.saver.changes == 1, "no rename asked of the note in the Trash")
+        #expect(runtime.saver.changes == 2, "the rename is asked for: the note is not gone yet")
         await gate.open(); await runtime.saver.flush()
-        #expect(runtime.ui.noteMessage.isEmpty)
+        #expect(runtime.ui.noteMessage.isEmpty && runtime.library.rows.map(\.id) == [next.header.id])
+        runtime.library.undoTrash()
+        try await until { runtime.library.selected?.header.id == note.header.id }
+        #expect(runtime.library.rows.first?.header.title == "Typed before the Trash")
+        runtime.library.trash([note.header.id])
+        await runtime.library.endNotice(); await runtime.saver.flush()
+        let moved = dir.root.appending(path: "check-trash/\(note.header.id)/note.json")
+        #expect((try? NoteCodec.decode(Data(contentsOf: moved)))?.header.title == "Typed before the Trash" && runtime.ui.noteMessage.isEmpty)
     }
 
     // spec: note R20 recording R34: a wrapping line in the middle of a two-hour note, which starts at the same time as the line

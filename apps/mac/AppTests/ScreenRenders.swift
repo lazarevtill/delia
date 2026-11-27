@@ -301,7 +301,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     try await shoot(window(rest), "11-note", to: folder)
 
     // The note's own changes (note R17 to R20), each started through the page's own accessibility actions: the title being
-    // edited, Rename speaker's field, a line being edited, and Move to Trash's question.
+    // edited, Rename speaker's field, a line being edited, and Move to Trash's notice.
     NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
     askOwnAccessibility()
     let first = try #require(rest.library.rows.first)
@@ -324,11 +324,9 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         #expect(performAccessibilityAction(w, label: "0:14", action: S.noteLineEdit()))
         return []
     })
-    try await shoot(window(rest), "11d-note-trash", to: folder, before: { rest.library.trashAsked = first }, act: { w in
-        try await settle(20)
-        return [w.attachedSheet].compactMap { $0 }
-    })
-    rest.library.trashAsked = nil
+    // Move to Trash asks nothing: the page shows the next note, and the notice its Undo (note R17).
+    try await shoot(window(rest), "11d-note-trash", to: folder, before: { rest.library.undoTrash(); rest.library.trash([first.id]) })
+    rest.library.undoTrash()
     // Two lines chosen for a clip (playback R4), through the rows' own accessibility actions.
     try await shoot(window(rest), "11f-note-clip", to: folder, act: { w in
         for _ in 0..<100 where rest.player.player == nil { try await Task.sleep(for: .milliseconds(20)) }

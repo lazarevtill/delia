@@ -1520,20 +1520,6 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func noteTrashAsk(_ a0: String) -> String {
-        let en = "Move “{0}” to the Trash?"
-        let ru = "Переместить «{0}» в Корзину?"
-        let es = "¿Mover “{0}” a la Papelera?"
-        return fill(pick(en, ru, es), [a0])
-    }
-
-    static func noteTrashDetail() -> String {
-        let en = "Its recording goes too; you can get it back from the Trash."
-        let ru = "Запись звонка тоже переместится; заметку можно вернуть из Корзины."
-        let es = "Su grabación también se mueve; puedes recuperar la nota desde la Papelera."
-        return pick(en, ru, es)
-    }
-
     static func noteTrashFailed() -> String {
         let en = "Delia couldn't move this note to the Trash."
         let ru = "Delia не смогла переместить эту заметку в Корзину."
@@ -4359,6 +4345,34 @@ enum S {
         let en = "Yesterday"
         let ru = "Вчера"
         let es = "Ayer"
+        return pick(en, ru, es)
+    }
+
+    static func notesNoticeUndo() -> String {
+        let en = "Undo"
+        let ru = "Отменить"
+        let es = "Deshacer"
+        return pick(en, ru, es)
+    }
+
+    static func notesNoticeTrashedMac() -> String {
+        let en = "Moved to the Trash"
+        let ru = "Заметка перемещена в Корзину"
+        let es = "Nota movida a la Papelera"
+        return pick(en, ru, es)
+    }
+
+    static func notesNoticeTrashedManyMac(_ a0: String) -> String {
+        let en = "{0} notes moved to the Trash"
+        let ru = "Заметок перемещено в Корзину: {0}"
+        let es = "Notas movidas a la Papelera: {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func notesNoticeUndoMenuMac() -> String {
+        let en = "Undo Move to Trash"
+        let ru = "Отменить перемещение в Корзину"
+        let es = "Deshacer el traslado a la Papelera"
         return pick(en, ru, es)
     }
 }
