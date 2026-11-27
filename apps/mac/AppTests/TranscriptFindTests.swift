@@ -340,6 +340,40 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
                 "the reader's place: \(viewport.visible.minY), not \(read)")
     }
 
+    // spec: note R26: a match in a line whose words are being edited, which shows no marked words to measure, is placed once by
+    // its share of the line; the reader's scroll after that stays when the edit ends and the line's marked words appear
+    @Test func aMatchInALineBeingEditedIsPlacedOnceAndLeftThere() async throws {
+        // A long line near the start, on screen as the window opens, whose match lies far down its words.
+        let broken = String(repeating: "x\n", count: 100) + "needle " + String(repeating: "word ", count: 2000)
+        let (runtime, window, id, dir) = try await transcriptWindow([10: broken], width: 600, editable: true)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport
+        // The line's words opened for editing through its own action, as a click opens them.
+        let time = clockText(5_000)
+        try await until({ accessibilityNodes(window).contains { $0.label.hasPrefix(time + ",") } },
+                        { accessibilityNodes(window).map { "\($0.role) \($0.label.prefix(14))" }.joined(separator: " | ") })
+        #expect(performAccessibilityAction(window, label: time, action: S.noteLineEdit()))
+        try await until { runtime.ui.openEdits["line " + id] != nil }
+        runtime.ui.find.start(id); runtime.ui.find.type("needle")
+        try await until({ runtime.ui.find.current?.line == "l10" && viewport.pending == nil }, { findState(runtime) })
+        try await turns(10)
+        // The reader scrolls down, through the transcript's own scroll view, then the edit ends with the words unchanged.
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let scroll = try #require(window.contentView.flatMap { scrolls($0).first })
+        let from = viewport.visible.minY
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: scroll.contentView.bounds.minY + 500))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await until { abs(viewport.visible.minY - (from + 500)) <= 1 }
+        try await turns(10)
+        let read = viewport.visible.minY
+        let finish = try #require(runtime.ui.openEdits["line " + id])
+        finish()
+        try await until({ viewport.wordsFrames["l10"] != nil && viewport.pending == nil }, { findState(runtime) })
+        try await turns(20)
+        #expect(abs(viewport.visible.minY - read) < 50 && viewport.pending == nil && !findMatchShown(runtime),
+                "the reader's place: \(viewport.visible.minY), not \(read): \(findState(runtime))")
+    }
+
     // spec: note R26: a transcript made again, as when it moves between the inspector and the page, keeps the reader's place;
     // a find made while no transcript showed is brought into view once one appears
     @Test func aTranscriptMadeAgainKeepsTheReadersPlace() async throws {
@@ -718,7 +752,6 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
     }
 }
 
-/// Pumps the main queue `count` times, for a change that must not come to show it did not.
 /// Note R26: the current match's place, as its line's words lay it out at their measured width, is in the view, with no restore
 /// pending.
 @MainActor private func findMatchShown(_ runtime: AppRuntime) -> Bool {
@@ -740,9 +773,9 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
             .map { "\($0.key)@\(Int($0.value.minY))+\(Int($0.value.height))" }.joined(separator: " ")
 }
 
-/// A ready note of 300 short lines, `special` by index, its transcript alone in a window `width` by 600 points, the find given
-/// its lines as the note page gives them, and nothing read out.
-@MainActor private func transcriptWindow(_ special: [Int: String], width: CGFloat) async throws
+/// A ready note of 300 short lines, `special` by index, its transcript alone in a window `width` by 600 points, its lines'
+/// words editable or not, the find given its lines as the note page gives them, and nothing read out.
+@MainActor private func transcriptWindow(_ special: [Int: String], width: CGFloat, editable: Bool = false) async throws
     -> (runtime: AppRuntime, window: NSWindow, id: String, dir: DataDir) {
     let dir = try tempDir()
     let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
@@ -756,12 +789,13 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
     try await until { model.noteID == id && model.lines.count == 300 }
     runtime.ui.find.announce = { _ in }
     runtime.ui.find.lines(model.lines, fillers: nil, of: id)
-    let window = show(TranscriptView(runtime: runtime, noteID: id), width: width, height: 600)
+    let window = show(TranscriptView(runtime: runtime, noteID: id, editable: editable), width: width, height: 600)
     NSApp.finishLaunching(); askOwnAccessibility()
     try await until { runtime.viewport.frames["l0"] != nil }
     return (runtime, window, id, dir)
 }
 
+/// Pumps the main queue `count` times, for a change that must not come to show it did not.
 @MainActor private func turns(_ count: Int) async throws {
     for _ in 0..<count {
         await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }

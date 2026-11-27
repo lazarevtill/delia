@@ -129,7 +129,7 @@ struct TranscriptView: View {
         }
         // A new transcript, as Transcribe Again's, whose ids can stand for other times, forgets the place kept for the switch.
         .onChange(of: model.followRevision) {
-            held.place = nil
+            held.place = nil; revealing.line = nil // a reveal still open gives way to this restore (note R26)
             if runtime.player.noteID == noteID { runtime.player.clearClip() } // a new transcript chooses no line for a clip (playback R4)
             viewport.restore(shownFollow(model.follow, shown: lines, all: model.lines), lines: lines)
         }
@@ -194,15 +194,19 @@ struct TranscriptView: View {
               let line = lines.first(where: { $0.id == match.line }) else { revealing.line = nil; return }
         let words = fillers.map { withoutFillers(line.text, fillers: $0) } ?? line.text
         let visible = viewport.visible, frame = viewport.frames[match.line]
+        let text = frame == nil ? nil : viewport.wordsFrames[match.line].flatMap { $0.width > 0 ? $0 : nil }
         // The match's top and height in the content's space.
         let place: (y: CGFloat, height: CGFloat)? = frame.map { frame in
-            if let text = viewport.wordsFrames[match.line], text.width > 0 {
+            if let text {
                 let rect = findMatchRect(words, match.range, width: text.width)
                 return (text.minY + rect.minY, max(rect.height, 1))
             }
             return (frame.minY + frame.height * CGFloat(match.range.lowerBound) / CGFloat(max(1, words.unicodeScalars.count)), 1)
         }
-        if revealing.measured, place != nil { revealing.line = nil } // placed from the words as laid out now: done
+        // Done once placed from the words as laid out now; a line that shows no marked words, as one being edited, measures
+        // none, so its first placement is its last.
+        let drawn = editingLine != match.line && !(find.marks[match.line]?.marks(over: words).isEmpty ?? true)
+        if (revealing.measured && text != nil) || !drawn { revealing.line = nil }
         if let place, visible.height > 0, place.y >= visible.minY, place.y + place.height <= visible.maxY { return }
         // Before the view's first geometry, as when Find… shows the transcript, the transcript's own height stands in.
         let height = visible.height > 0 ? visible.height : CGFloat(runtime.ui.transcriptHeight)

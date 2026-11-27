@@ -350,6 +350,23 @@ import Testing
     #expect(v.pending == nil && v.requestedY == nil)
 }
 
+// spec: recording R34: a restore that completes where the view already is, while a y it asked for meanwhile, as an estimate,
+// may still be on its way to the view, asks for its own y last, so that scroll never ends the view
+@MainActor @Test func aRestoreCompletedWhereTheViewIsAsksForItsYLast() {
+    let v = TranscriptViewport()
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(i * 50), width: 300, height: 40)) }
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 500)
+    v.restore(.anchor(lineID: "l8", offset: 0), lines: lines) // its last known y, 400
+    v.viewport(CGRect(x: 0, y: 400, width: 300, height: 100), contentHeight: 500) // the view there, the row not measured again yet
+    v.rowFrame("l3", CGRect(x: 0, y: 400, width: 300, height: 40)) // a row reported where it only passes through: an estimate asked
+    v.rowFrame("l8", CGRect(x: 0, y: 400, width: 300, height: 40)) // then the row, where the view is
+    #expect(v.pending == nil && v.requestedY == nil && asked.last == 400, "asked \(asked)")
+}
+
 // spec: recording R34: the lazy stack can report a new row first where it only passes through, then where it is: the
 // restore follows the anchored row's newest measurement
 @MainActor @Test func aRestoreFollowsTheAnchoredRowsNewestMeasurement() {

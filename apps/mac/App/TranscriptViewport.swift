@@ -93,7 +93,7 @@ import Observation
             let y = frame.minY + CGFloat(offset)
             // Already there (the row re-measured in place, or the last known y was right), or asked above the content's start
             // with the view at it: complete without a scroll.
-            if abs(visible.minY - y) <= 1 || atStart(y, visible) { pending = nil; requestedY = nil } else { requestedY = y }
+            if abs(visible.minY - y) <= 1 || atStart(y, visible) { complete(at: y) } else { requestedY = y }
         } else { reviseEstimate() }
     }
     /// While a restore waits for a row that has no frame, every new measurement and content height revises its
@@ -148,11 +148,17 @@ import Observation
         // the exact y. An unchanged row (a live line appended below the reader) still re-measures, so it never stays pending.
         if case .anchor(let id, let offset)? = pending, let frame = frames[id], measured[id] == restoreGeneration {
             let y = frame.minY + CGFloat(offset)
-            if abs(rect.minY - y) <= 1 || (y > rect.minY && contentHeight <= rect.maxY + 1) || atStart(y, rect) { pending = nil; awaitingLayout = nil; requestedY = nil }
+            if abs(rect.minY - y) <= 1 || (y > rect.minY && contentHeight <= rect.maxY + 1) || atStart(y, rect) { complete(at: y) }
             else { requestedY = y }
         }
         // The saved anchor stays until a restoration has completed.
         if pending == nil, let first, let id = noteID { anchors[id] = ViewportAnchor(timeMs: times[first.key] ?? 0, offset: Double(rect.minY - first.value.minY)) }
+    }
+    /// The restore is complete with the view where it should be: a different y asked meanwhile, as an estimate, may still be on
+    /// its way to the view, so `y` is asked last and that scroll never ends the view.
+    private func complete(at y: CGFloat) {
+        if let asked = requestedY, abs(asked - y) > 1 { scroll(y) }
+        pending = nil; awaitingLayout = nil; requestedY = nil
     }
     /// A restore asked above the content's start, as a find's match in the first lines brought to the middle (note R26), with
     /// the view at its start, which it cannot go above.
