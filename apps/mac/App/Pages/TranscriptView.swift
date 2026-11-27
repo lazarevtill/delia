@@ -91,7 +91,8 @@ struct TranscriptView: View {
                     LineRow(line: line, fillers: fillers, speaker: speaker, colour: speakerColour(speaker?.color ?? 0), editable: editable,
                             editing: editingLine == line.id, naming: naming == line.id, playable: playable, heard: heard == line.id,
                             chosen: chosen.contains(line.id), marked: starred.map { $0.contains(markKey(line.id, line.startMs)) },
-                            suggestion: suggestions[line.id], found: found[line.id], tint: tint, field: field, outline: outline, actions: actions)
+                            suggestion: suggestions[line.id], found: found[line.id], opened: found[line.id] == nil ? 0 : openGeneration, tint: tint,
+                            field: field, outline: outline, actions: actions)
                         .equatable()
                         .id(line.id)
                         .onGeometryChange(for: RowMeasure.self) { RowMeasure(frame: $0.frame(in: .named("transcript")), generation: generation, opened: openGeneration) } action: {
@@ -361,8 +362,10 @@ private struct LineRow: View, Equatable {
     let marked: Bool?
     /// Summary R23: the name suggested for this line's speaker, shown on its first line only, given only by a click.
     let suggestion: String?
-    /// Note R26: the find bar's matches with the words they were found in, and their colours.
+    /// Note R26: the find bar's matches with the words they were found in, and their colours. A marked line's words are
+    /// measured again at each new layout of the transcript (`opened`), as its rows are, since a new layout forgets them.
     let found: FoundWords?
+    let opened: Int
     let tint: FindTint
     /// The field's surface and outline, as My notes has.
     let field: Color, outline: Color
@@ -374,7 +377,7 @@ private struct LineRow: View, Equatable {
     nonisolated static func == (a: LineRow, b: LineRow) -> Bool {
         a.line == b.line && a.fillers == b.fillers && a.speaker == b.speaker && a.colour == b.colour && a.editable == b.editable
             && a.editing == b.editing && a.naming == b.naming && a.playable == b.playable && a.heard == b.heard && a.chosen == b.chosen
-            && a.marked == b.marked && a.suggestion == b.suggestion && a.found == b.found && a.tint == b.tint
+            && a.marked == b.marked && a.suggestion == b.suggestion && a.found == b.found && a.opened == b.opened && a.tint == b.tint
             && a.field == b.field && a.outline == b.outline
     }
     var body: some View {
@@ -475,7 +478,9 @@ private struct LineRow: View, Equatable {
             Text(shown).textSelection(.enabled)
         } else {
             Text(findMarked(shown, drawn, tint: tint)).textSelection(.enabled)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("transcript")) } action: { [actions, id = line.id] in actions.words(id, $0) }
+                .onGeometryChange(for: WordsMeasure.self) { WordsMeasure(frame: $0.frame(in: .named("transcript")), opened: opened) } action: {
+                    [actions, id = line.id] in actions.words(id, $0.frame)
+                }
         }
     }
 }
@@ -507,6 +512,9 @@ func findMarked(_ shown: String, _ marks: [Find.Mark], tint: FindTint) -> Attrib
     let glyphs = layout.glyphRange(forCharacterRange: NSRange(lower..<upper, in: words), actualCharacterRange: nil)
     return layout.boundingRect(forGlyphRange: glyphs, in: container)
 }
+
+/// Note R26: a marked line's words' frame plus the layout generation, so a new layout measures them again.
+private struct WordsMeasure: Equatable { var frame: CGRect; var opened: Int }
 
 /// Note R26: the colours of the find bar's marks.
 struct FindTint: Equatable { let match: Color, current: Color, text: Color }

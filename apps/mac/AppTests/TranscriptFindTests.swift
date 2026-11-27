@@ -240,6 +240,49 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         }
     }
 
+    // spec: note R26 fillers R2: after Hide filler words lays the transcript out again with Find open, a marked line with no
+    // filler words, whose layout did not change, is measured again, so Next places its matches where its words lay them out
+    @Test func aMatchIsPlacedByItsLayoutAfterFillerWordsAreShownOrHidden() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        // Lines of its own, then a wrapped tail, all shorter than the view, so the line stays on screen as it is laid out again.
+        let broken = String(repeating: "x\n", count: 12) + "needle " + String(repeating: "word ", count: 60) + "needle"
+        var note = try await store.create(startMs: 1000, title: "Long", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 1000 + 300 * 500
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        var lines: [NoteLine] = []
+        for i in 0..<300 { lines.append(line("l\(i)", Int64(i * 500), i == 150 ? broken : "Line \(i)")) }
+        note.body.lines = lines
+        try await store.save(note)
+        await runtime.library.select(note.header.id)
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        let viewport = runtime.viewport, find = runtime.ui.find, model = runtime.transcription.transcript
+        find.announce = { _ in }
+        func matchShown() -> Bool {
+            guard let match = find.current, let text = viewport.wordsFrames[match.line], text.width > 0, viewport.pending == nil,
+                  viewport.visible.height > 0, let words = model.lines.first(where: { $0.id == match.line })?.text else { return false }
+            let rect = findMatchRect(words, match.range, width: text.width), y = text.minY + rect.minY
+            return y >= viewport.visible.minY && y + rect.height <= viewport.visible.maxY
+        }
+        try await until { viewport.frames["l0"] != nil && window.contentView.flatMap(myNotes) != nil }
+        window.makeFirstResponder(try #require(window.contentView.flatMap(myNotes)))
+        findCommand(runtime)
+        try await until { findEditor(window) != nil }
+        try #require(findEditor(window)).insertText("needle", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await until(matchShown)
+        // Filler words shown: the transcript is laid out again, this line's words unchanged.
+        let opened = viewport.openGeneration
+        try await runtime.appSettings.update { $0.hideFillers = !$0.hideFillers }
+        try await until { viewport.openGeneration > opened && viewport.pending == nil }
+        for step in 1...2 {
+            find.go(1)
+            try await until(matchShown)
+            #expect(matchShown(), "Next \(step): the match where its words lay it out")
+        }
+    }
+
     // spec: note R26: a transcript made again, as when it moves between the inspector and the page, keeps the reader's place;
     // a find made while no transcript showed is brought into view once one appears
     @Test func aTranscriptMadeAgainKeepsTheReadersPlace() async throws {
