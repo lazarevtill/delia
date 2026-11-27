@@ -218,12 +218,11 @@ fn on_use(installed: bool, why: Option<&Unfit>) -> Result<Offer, String> {
     })
 }
 
-/// R30: a Download and use left as `on-this-pc.use` becomes `summaryUsePending`, then the file goes, as far as Windows
-/// lets it; at launch, before the download starts.
+/// R30: a Download and use left as `on-this-pc.use` becomes `summaryUsePending` once the file is gone, so one Windows
+/// keeps is never taken, over a choice made since, at a later launch; at launch, before the download starts.
 pub(crate) fn adopt_use_mark<H: Host>(host: &H) {
-    let mark = host.notes_state().data_dir.root().join(USE);
-    if mark.exists() && crate::summary::wait_to_use(host, crate::summary::choices()) == Ok(true) {
-        let _ = fs::remove_file(&mark);
+    if fs::remove_file(host.notes_state().data_dir.root().join(USE)).is_ok() {
+        let _ = crate::summary::wait_to_use(host, crate::summary::choices());
     }
 }
 

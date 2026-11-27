@@ -954,6 +954,10 @@ mod tests {
         super::forget_use(&host).unwrap();
         crate::local_download::adopt_use_mark(&host);
         assert!(!state.settings.lock().unwrap().summary_use_pending);
+        // One Windows keeps is never taken, so it cannot override a choice made after it at a later launch.
+        std::fs::create_dir_all(mark.join("held")).unwrap();
+        crate::local_download::adopt_use_mark(&host);
+        assert!(!state.settings.lock().unwrap().summary_use_pending);
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }

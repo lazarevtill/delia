@@ -117,11 +117,20 @@ pub(crate) fn again(id: &str) -> bool {
 /// order, once; they run when it is, while that engine is the engine then. Memory only, as the queue is.
 static HELD: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// R30: the note waits for the file of the engine on this PC, once, unless the file is in place now; whether it waits.
-/// The file is looked at under the lock `release` takes once it is in place, so no note is held after its release.
+/// R30: the note waits for the engine on this PC, once, unless that engine is the engine and its file is in place now;
+/// whether it waits. Both are looked at under the lock `release` takes once the file is in place and the engine chosen,
+/// so no note is held after its release, also while a first launch's default is still to be chosen.
 pub(crate) fn hold<H: Host>(host: &H, id: &str) -> bool {
     let mut held = HELD.lock().unwrap();
-    if host.local_file() {
+    let chosen = host
+        .notes_state()
+        .settings
+        .lock()
+        .unwrap()
+        .summary_engine
+        .as_deref()
+        == Some(summary::on_this_pc_id());
+    if chosen && host.local_file() {
         return false;
     }
     if !held.iter().any(|h| h == id) {
@@ -159,12 +168,9 @@ pub(crate) fn drop_held() {
     queue.waiting.retain(|id| !released.contains(id));
 }
 
-/// R30: whether a note saved ready now waits for the file of the engine on this PC: it is not in place, and that engine
-/// writes the note by itself once it is, as the engine or the one about to be.
-fn waits_for_file<H: Host>(host: &H) -> bool {
-    if host.local_file() {
-        return false;
-    }
+/// R30: whether a note saved ready now is for the engine on this PC: it writes the note by itself, as the engine or the
+/// one about to be; `hold` then tells whether it can run now.
+fn for_this_pc<H: Host>(host: &H) -> bool {
     let state = host.notes_state();
     let settings = state.settings.lock().unwrap().clone();
     crate::local_download::writes_next(&settings)
@@ -327,7 +333,7 @@ fn enqueue<H: Host>(host: &H, id: &str, here: bool) {
         return;
     }
     // R30: one the engine on this PC is to write waits for its file.
-    if waits_for_file(host) && hold(host, id) {
+    if for_this_pc(host) && hold(host, id) {
         return;
     }
     let running = {
@@ -1526,11 +1532,11 @@ mod tests {
         release(&host);
         assert_eq!(waiting(), Vec::<String>::new());
         assert_eq!(held(), Vec::<String>::new());
-        // The file lands between the look that sends a note to wait and its holding, as its download ends: the
-        // note is not held, where no release would ever come for it, and waits for its run at once.
+        // The file is looked at once, under the lock its release takes: there at that look, the note is not held,
+        // where no release would ever come for it, and waits for its run at once.
         state.settings.lock().unwrap().summary_engine = Some("delia".into());
         host.set_local_file(false);
-        host.local_file_from_read(2);
+        host.local_file_from_read(1);
         ready(&host, &ids[1]);
         assert_eq!(held(), Vec::<String>::new());
         assert_eq!(waiting(), [ids[1].clone()]);
@@ -1635,6 +1641,33 @@ mod tests {
         crate::summary::choose_engine(&host, Some("delia".into())).unwrap();
         assert_eq!(waiting(), Vec::<String>::new());
         assert!(super::QUEUE.lock().unwrap().here.is_empty());
+        *super::QUEUE.lock().unwrap() = Queue::default();
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R30
+    #[test]
+    fn a_first_launch_holds_a_note_until_the_default_is_chosen_even_once_the_file_is_there() {
+        let _one = crate::local_engine::tests::one();
+        let (host, ids, root) = app(
+            "held-until-chosen",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        *host.notes_state().settings.lock().unwrap() = delia_store::settings::Settings {
+            summary_default_pending: true,
+            ..delia_store::settings::Settings::default()
+        };
+        // The file landed, and the default is not chosen yet: the note waits for it instead of finding no engine.
+        host.set_local_file(true);
+        host.set_recording(true);
+        ready(&host, &ids[0]);
+        assert_eq!(held(), [ids[0].clone()]);
+        assert_eq!(waiting(), Vec::<String>::new());
+        assert!(crate::summary::choose_by_default(&host));
+        release(&host);
+        assert_eq!(waiting(), [ids[0].clone()]);
         *super::QUEUE.lock().unwrap() = Queue::default();
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
