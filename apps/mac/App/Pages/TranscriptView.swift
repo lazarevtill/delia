@@ -33,6 +33,9 @@ struct TranscriptView: View {
     /// as an empty view is no place the reader chose (fillers R2), and forgotten at a line's edit and at a new transcript.
     @State private var held = Held()
     final class Held { var place: (atBottom: Bool, first: String, offset: Double)? }
+    /// The line a find's match is being brought to while its row has no frame yet (note R26).
+    @State private var revealing = Revealing()
+    final class Revealing { var line: String? }
     /// Between this view's appearance and its disappearance: a window can briefly hold both the inline and the
     /// inspector transcript, and the one taken down reports geometry that is not the reader's place.
     @State private var shown = false
@@ -87,11 +90,13 @@ struct TranscriptView: View {
                     LineRow(line: line, fillers: fillers, speaker: speaker, colour: speakerColour(speaker?.color ?? 0), editable: editable,
                             editing: editingLine == line.id, naming: naming == line.id, playable: playable, heard: heard == line.id,
                             chosen: chosen.contains(line.id), marked: starred.map { $0.contains(markKey(line.id, line.startMs)) },
-                            suggestion: suggestions[line.id], found: found[line.id] ?? [], tint: tint, field: field, outline: outline, actions: actions)
+                            suggestion: suggestions[line.id], found: found[line.id], tint: tint, field: field, outline: outline, actions: actions)
                         .equatable()
                         .id(line.id)
                         .onGeometryChange(for: RowMeasure.self) { RowMeasure(frame: $0.frame(in: .named("transcript")), generation: generation, opened: openGeneration) } action: {
                             viewport.rowFrame(line.id, $0.frame)
+                            // The row a match was being brought to has its height now: the match is placed in it (note R26).
+                            if revealing.line == line.id { revealing.line = nil; DispatchQueue.main.async { revealMatch() } }
                         }
                 }
                 if model.lines.isEmpty { Text(S.notesNoSpeech()).foregroundStyle(.secondary) }
@@ -157,10 +162,12 @@ struct TranscriptView: View {
         .onChange(of: editable) { if !editable { naming = nil; editingLine = nil } }
     }
     /// Note R26: the current match brought to the middle of the transcript when the bars over it or the view's edge hide it,
-    /// through the viewport's own restore; the focus stays where it is. shortcut: the match's height in its row is its share
-    /// of the row's words, not the text's own layout; measure the words' layout if a long line ever leaves its match hidden.
+    /// through the viewport's own restore; the focus stays where it is. A row with no frame yet is reached first, and the match
+    /// placed in it once it measures. shortcut: the match's height in its row is its share of the row's words, not the text's
+    /// own layout; measure the words' layout if a long line ever leaves its match hidden.
     private func revealMatch() {
         let find = runtime.ui.find, lines = shownLines(fillers)
+        revealing.line = nil
         guard current, find.open, find.noteID == noteID, let match = find.current, let line = lines.first(where: { $0.id == match.line }) else { return }
         let words = fillers.map { withoutFillers(line.text, fillers: $0) } ?? line.text
         let share = CGFloat(match.range.lowerBound) / CGFloat(max(1, words.unicodeScalars.count))
@@ -173,6 +180,7 @@ struct TranscriptView: View {
         // Before the view's first geometry, as when Find… shows the transcript, the transcript's own height stands in.
         let height = visible.height > 0 ? visible.height : CGFloat(runtime.ui.transcriptHeight)
         viewport.restore(.anchor(lineID: match.line, offset: Double((frame?.height ?? 0) * share - height / 2)), lines: lines)
+        if frame == nil { revealing.line = match.line }
     }
     /// Summary R23: by line id, the name suggested for a speaker, on the first of `lines` that speaker says.
     private func firstLineSuggestions(_ lines: [NoteLine]) -> [String: String] {
@@ -312,6 +320,10 @@ struct TranscriptView: View {
 #if DEBUG
 /// Called with a line's id each time its row's body is evaluated, for the layout tests; nil outside them.
 @MainActor var lineRowEvaluated: ((String) -> Void)?
+/// Called with a line's id, its shown words and the find marks its row draws over them, for the find's tests; nil outside them.
+@MainActor var lineRowMarked: ((String, String, [Find.Mark]) -> Void)?
+/// Called each time a find bar's field is made, for the find's tests; nil outside them.
+@MainActor var findFieldMade: (() -> Void)?
 #endif
 
 /// One line: its time, its speaker in the note's colour, and its words, selectable and copyable, without their filler words
@@ -335,8 +347,8 @@ private struct LineRow: View, Equatable {
     let marked: Bool?
     /// Summary R23: the name suggested for this line's speaker, shown on its first line only, given only by a click.
     let suggestion: String?
-    /// Note R26: the find bar's matches in the words shown, and their colours.
-    let found: [Find.Mark]
+    /// Note R26: the find bar's matches with the words they were found in, and their colours.
+    let found: FoundWords?
     let tint: FindTint
     /// The field's surface and outline, as My notes has.
     let field: Color, outline: Color
@@ -356,6 +368,11 @@ private struct LineRow: View, Equatable {
         let _ = lineRowEvaluated?(line.id)
         #endif
         let shown = fillers.map { withoutFillers(line.text, fillers: $0) } ?? line.text, clock = clockText(line.startMs)
+        // Only over the very words they were found in: words changed since show no marks until the find runs again.
+        let drawn = found?.marks(over: shown) ?? []
+        #if DEBUG
+        let _ = lineRowMarked?(line.id, shown, drawn)
+        #endif
         HStack(alignment: .top, spacing: 8) {
             let time = Text(clock).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
             if playable {
@@ -363,7 +380,7 @@ private struct LineRow: View, Equatable {
             } else { time }
             VStack(alignment: .leading, spacing: 2) {
                 speakerLabel
-                words(shown)
+                words(shown, drawn)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -429,7 +446,7 @@ private struct LineRow: View, Equatable {
             }
         } else { label }
     }
-    @ViewBuilder private func words(_ shown: String) -> some View {
+    @ViewBuilder private func words(_ shown: String, _ drawn: [Find.Mark]) -> some View {
         if editing {
             // A field on the editor's own surface, as My notes is, so it shows the words are being edited.
             // The binding's setter records each change as it is typed, so the open edit can be finished at any moment.
@@ -440,24 +457,25 @@ private struct LineRow: View, Equatable {
                 .onSubmit { focused = false }
                 .onExitCommand { hadFocus = false; actions.end(line, line.text) }
                 .onAppear { focused = true }
-        } else if found.isEmpty {
+        } else if drawn.isEmpty {
             Text(shown).textSelection(.enabled)
         } else {
-            Text(marked(shown)).textSelection(.enabled)
+            Text(findMarked(shown, drawn, tint: tint)).textSelection(.enabled)
         }
     }
-    /// Note R26: the words with each match on the brand's peach and the current one on its coral, underlined, so it is told
-    /// apart also without its colour; both in the mascot's dark ink, which keeps its contrast on either.
-    private func marked(_ shown: String) -> AttributedString {
-        Find.pieces(shown, found).reduce(into: AttributedString()) { out, piece in
-            var part = AttributedString(piece.text)
-            if let mark = piece.mark {
-                part.backgroundColor = mark == .current ? tint.current : tint.match
-                part.foregroundColor = tint.text
-                if mark == .current { part.underlineStyle = .single }
-            }
-            out += part
+}
+
+/// Note R26: the words with each match on the brand's peach and the current one on its coral, underlined, so it is told apart
+/// also without its colour; both in the mascot's dark ink, which keeps its contrast on either.
+func findMarked(_ shown: String, _ marks: [Find.Mark], tint: FindTint) -> AttributedString {
+    Find.pieces(shown, marks).reduce(into: AttributedString()) { out, piece in
+        var part = AttributedString(piece.text)
+        if let mark = piece.mark {
+            part.backgroundColor = mark == .current ? tint.current : tint.match
+            part.foregroundColor = tint.text
+            if mark == .current { part.underlineStyle = .single }
         }
+        out += part
     }
 }
 
@@ -566,13 +584,18 @@ struct FindBar: View {
 
 /// Note R26: the find bar's field, AppKit's own, so Return, Shift-Return and Escape are its editor's commands, each taken
 /// once, and the cursor goes where Find… puts it: into the field as the bar opens and again, its text selected, at each
-/// Find…. While it is edited, its editor checks no spelling and corrects nothing, and gives those back as it found them.
+/// Find…, never when the bar is only made again. While it is edited, its editor checks no spelling, corrects nothing and
+/// makes no smart quotes, dashes or text replacements, so what is typed is what is found; it gives each setting back when
+/// the editing ends, also when the field goes while it is edited.
 private struct FindField: NSViewRepresentable {
     let find: TranscriptFind
     /// Read by the bar, so a change of either updates the field.
     let query: String, focusRequests: Int
     func makeCoordinator() -> Coordinator { Coordinator(find: find) }
     func makeNSView(context: Context) -> NSTextField {
+        #if DEBUG
+        findFieldMade?()
+        #endif
         let field = NSTextField(string: query)
         field.placeholderString = S.noteFind(); field.setAccessibilityLabel(S.noteFind())
         field.bezelStyle = .roundedBezel; field.usesSingleLineMode = true; field.lineBreakMode = .byTruncatingTail
@@ -584,8 +607,8 @@ private struct FindField: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.find = find
         if !field.stringValue.unicodeScalars.elementsEqual(query.unicodeScalars) { field.stringValue = query }
-        guard coordinator.focused != focusRequests else { return }
-        coordinator.focused = focusRequests
+        guard find.servedFocus != focusRequests else { return }
+        find.servedFocus = focusRequests
         // A turn later, once the field is in its window.
         DispatchQueue.main.async {
             if field.currentEditor() == nil { field.window?.makeFirstResponder(field) }
@@ -593,11 +616,12 @@ private struct FindField: NSViewRepresentable {
             if let editor = field.currentEditor() as? NSTextView { coordinator.quiet(editor) }
         }
     }
+    static func dismantleNSView(_ field: NSTextField, coordinator: Coordinator) { coordinator.giveBack() }
     @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
         var find: TranscriptFind
-        var focused = -1
-        /// The editor's own spelling settings, given back when the field's editing ends.
-        private var spelling: (checks: Bool, corrects: Bool)?
+        /// The editor quieted and its own settings, given back when the field's editing ends or the field goes.
+        private weak var editor: NSTextView?
+        private var settings: [Bool]?
         init(find: TranscriptFind) { self.find = find }
         func controlTextDidChange(_ note: Notification) {
             if let field = note.object as? NSTextField { find.type(field.stringValue) }
@@ -605,15 +629,24 @@ private struct FindField: NSViewRepresentable {
         func controlTextDidBeginEditing(_ note: Notification) {
             if let editor = note.userInfo?["NSFieldEditor"] as? NSTextView { quiet(editor) }
         }
-        /// The editor checks no spelling and corrects nothing while it edits the field, its own settings kept to give back.
+        func controlTextDidEndEditing(_ note: Notification) { giveBack() }
         func quiet(_ editor: NSTextView) {
-            if spelling == nil { spelling = (editor.isContinuousSpellCheckingEnabled, editor.isAutomaticSpellingCorrectionEnabled) }
+            if settings == nil {
+                self.editor = editor
+                settings = [editor.isContinuousSpellCheckingEnabled, editor.isAutomaticSpellingCorrectionEnabled, editor.isAutomaticQuoteSubstitutionEnabled,
+                            editor.isAutomaticDashSubstitutionEnabled, editor.isAutomaticTextReplacementEnabled]
+            }
             editor.isContinuousSpellCheckingEnabled = false; editor.isAutomaticSpellingCorrectionEnabled = false
+            editor.isAutomaticQuoteSubstitutionEnabled = false; editor.isAutomaticDashSubstitutionEnabled = false
+            editor.isAutomaticTextReplacementEnabled = false
         }
-        func controlTextDidEndEditing(_ note: Notification) {
-            guard let editor = note.userInfo?["NSFieldEditor"] as? NSTextView, let spelling else { return }
-            editor.isContinuousSpellCheckingEnabled = spelling.checks; editor.isAutomaticSpellingCorrectionEnabled = spelling.corrects
-            self.spelling = nil
+        func giveBack() {
+            if let settings, let editor {
+                editor.isContinuousSpellCheckingEnabled = settings[0]; editor.isAutomaticSpellingCorrectionEnabled = settings[1]
+                editor.isAutomaticQuoteSubstitutionEnabled = settings[2]; editor.isAutomaticDashSubstitutionEnabled = settings[3]
+                editor.isAutomaticTextReplacementEnabled = settings[4]
+            }
+            settings = nil; editor = nil
         }
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             switch selector {

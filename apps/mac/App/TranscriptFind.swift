@@ -16,10 +16,13 @@ import SwiftUI
     private(set) var found: [Find.Match] = []
     /// The current match's index in `found`, nil with none.
     private(set) var at: Int?
-    /// Each line's matches by line id, the current one apart; none while the bar is closed.
-    private(set) var marks: [String: [Find.Mark]] = [:]
+    /// Each line's matches by line id, the current one apart, with the words they were found in; none while the bar is closed.
+    private(set) var marks: [String: FoundWords] = [:]
     /// Bumped by Find…: the field takes the focus, its text selected.
     private(set) var focusRequests = 0
+    /// The last focus request a field served, so a bar made again, as when the transcript moves between the inspector and
+    /// the page, does not take the cursor.
+    @ObservationIgnored var servedFocus = 0
     /// Bumped when the current match is to be brought into view: by Find…, a typed text, Next or Previous, and the first
     /// match to arrive.
     private(set) var revealRequests = 0
@@ -30,6 +33,8 @@ import SwiftUI
     @ObservationIgnored private var source: (note: String, lines: [NoteLine], fillers: [String]?)?
     /// Each line's raw words and the words shown without its filler words, so a typed text never works them out again.
     @ObservationIgnored private var shownWords: [String: (raw: String, shown: String)] = [:]
+    /// The words each line was last searched in, by id.
+    @ObservationIgnored private var searched: [String: String] = [:]
     /// Where the focus was before the bar opened, for Escape and Close to give it back.
     @ObservationIgnored private weak var before: NSResponder?
     /// Reads the counter out to VoiceOver; tests keep what it says.
@@ -85,7 +90,7 @@ import SwiftUI
     func go(_ by: Int) {
         guard open, let at, !found.isEmpty else { return }
         self.at = Find.step(at, count: found.count, by: by); kept = current
-        marks = Find.marks(found, current: self.at)
+        marks = words(Find.marks(found, current: self.at))
         say()
     }
     /// Escape or Close: the bar closes and its marks go; the focus goes back where it was when that still shows. The match
@@ -100,12 +105,18 @@ import SwiftUI
 
     /// The matches found again in the shown words, while the bar is open; the current one stays the one it was.
     private func refind() {
-        found = open ? Find.matches(shownLines(), query) : []
+        let lines = open ? shownLines() : []
+        searched = Dictionary(lines.map { ($0.id, $0.text) }, uniquingKeysWith: { first, _ in first })
+        found = Find.matches(lines, query)
         at = Find.current(found, was: kept)
         if let at { kept = found[at] }
-        marks = Find.marks(found, current: at)
+        marks = words(Find.marks(found, current: at))
     }
     /// The counter read out, unless the field is empty, and the current match brought into view.
+    /// Each line's marks with the words they were found in.
+    private func words(_ marks: [String: [Find.Mark]]) -> [String: FoundWords] {
+        marks.reduce(into: [:]) { $0[$1.key] = FoundWords(words: searched[$1.key] ?? "", marks: $1.value) }
+    }
     private func say() {
         if !counter.isEmpty { announce(counter) }
         revealRequests += 1
@@ -130,4 +141,13 @@ import SwiftUI
         if let editor = responder as? NSTextView, editor.isFieldEditor { return editor.delegate as? NSResponder }
         return responder
     }
+}
+
+/// Note R26: a line's matches with the words they were found in: a row draws them only over those very words, so after the
+/// words change, by an edit, filler words hidden or a new transcript, it draws none until the find runs again.
+struct FoundWords: Equatable {
+    let words: String
+    let marks: [Find.Mark]
+    /// The marks to draw over `shown`, compared by Unicode scalars, as the offsets are.
+    func marks(over shown: String) -> [Find.Mark] { words.unicodeScalars.elementsEqual(shown.unicodeScalars) ? marks : [] }
 }

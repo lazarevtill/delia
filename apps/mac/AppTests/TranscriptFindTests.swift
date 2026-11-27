@@ -1,5 +1,6 @@
 import AppKit
 import DeliaCore
+import DeliaNotes
 import DeliaStore
 import Foundation
 import SwiftUI
@@ -82,7 +83,7 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         find.start("n")
         for name in ["Me", "0:07"] { find.type(name); #expect(find.found.isEmpty, "\(name)") }
         find.type("start"); find.go(1)
-        #expect(find.current?.line == "b" && find.marks["b"] == [Find.Mark(range: 8..<13, current: true)])
+        #expect(find.current?.line == "b" && find.marks["b"]?.marks == [Find.Mark(range: 8..<13, current: true)])
         find.close()
         #expect(!find.open && find.marks.isEmpty && find.found.isEmpty && find.query == "start")
         find.start("n")
@@ -189,7 +190,345 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         #expect(viewport.visible.contains(row), "the match's line is in view")
         #expect(abs(row.midY - viewport.visible.midY) < viewport.visible.height / 4, "near the middle")
         #expect(window.firstResponder === field, "the cursor stays in the field")
+        // A match in view is not moved: the line a little under the top, Next on the one match leaves the page where it is.
+        viewport.restore(.anchor(lineID: "l300", offset: -40), lines: runtime.transcription.transcript.lines)
+        try await until { viewport.pending == nil && viewport.requestedY == nil && viewport.frames["l300"].map { viewport.visible.contains($0) } ?? false }
+        let top = viewport.visible.minY, reveals = find.revealRequests
+        find.go(1)
+        try await turns(20)
+        #expect(find.revealRequests == reveals + 1 && viewport.pending == nil && abs(viewport.visible.minY - top) < 1, "the page kept its place")
     }
+
+    // spec: note R26: a match near the end of a row taller than the view, which has no frame yet, is brought into view once the
+    // row measures, at its place in the row, not at the row's top
+    @Test func aMatchNearTheEndOfATallRowNotMeasuredYetIsBroughtIntoView() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        let tall = String(repeating: "and so we talked about the plan again ", count: 80) + "zebra end"
+        var note = try await store.create(startMs: 1000, title: "Long", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 1000 + 400 * 500
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        note.body.lines = (0..<400).map { line("l\($0)", Int64($0 * 500), $0 == 300 ? tall : "Line \($0)") }
+        try await store.save(note)
+        await runtime.library.select(note.header.id)
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        let viewport = runtime.viewport, find = runtime.ui.find
+        find.announce = { _ in }
+        try await until { viewport.frames["l0"] != nil && window.contentView.flatMap(myNotes) != nil }
+        #expect(viewport.frames["l300"] == nil, "the row has no frame yet")
+        window.makeFirstResponder(try #require(window.contentView.flatMap(myNotes)))
+        findCommand(runtime)
+        try await until { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
+        try #require(window.firstResponder as? NSTextView).insertText("zebra", replacementRange: NSRange(location: NSNotFound, length: 0))
+        let share = CGFloat(tall.unicodeScalars.count - 9) / CGFloat(tall.unicodeScalars.count)
+        func matchSeen() -> Bool {
+            guard let row = viewport.frames["l300"], viewport.pending == nil, row.height > viewport.visible.height else { return false }
+            return viewport.visible.insetBy(dx: 0, dy: 10).contains(CGPoint(x: viewport.visible.midX, y: row.minY + row.height * share))
+        }
+        try await until(matchSeen)
+        #expect(matchSeen(), "the match's place in the tall row is in view")
+    }
+
+    // spec: note R26 fillers R2: marks are drawn only over the words they were found in: filler words hidden over a marked
+    // line, a marked line edited shorter, a same-length edit and a new transcript draw no wrong mark and trap nothing, and once
+    // the find runs again the marks are right
+    @Test func marksAreDrawnOnlyOverTheWordsTheyWereFoundIn() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        try await runtime.appSettings.update { $0.hideFillers = false }
+        var note = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 61000
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        note.body.lines = [line("l0", 0, "Um, the plan"), line("l1", 7000, "Let's keep it simple: one plan for now."), line("l2", 14000, "Line two")]
+        try await store.save(note)
+        let id = note.header.id
+        await runtime.library.select(id)
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+        defer { window.close(); lineRowMarked = nil }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        let find = runtime.ui.find, model = runtime.transcription.transcript
+        find.announce = { _ in }
+        // Every row drawn: its words and the marks over them, which must be none or this query's matches in those very words.
+        var drawn: [String: (shown: String, marks: [Find.Mark])] = [:], wrong: [String] = []
+        lineRowMarked = { line, shown, marks in
+            drawn[line] = (shown, marks)
+            if !marks.isEmpty, marks.map(\.range) != Find.ranges(shown, "plan") { wrong.append("\(line) \(shown) \(marks.map(\.range))") }
+        }
+        func shows(_ line: String, _ words: String, _ ranges: [Range<Int>]) -> Bool {
+            drawn[line].map { $0.shown.unicodeScalars.elementsEqual(words.unicodeScalars) && $0.marks.map(\.range) == ranges } ?? false
+        }
+        try await until { window.contentView.flatMap(myNotes) != nil }
+        window.makeFirstResponder(try #require(window.contentView.flatMap(myNotes)))
+        findCommand(runtime)
+        try await until { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
+        try #require(window.firstResponder as? NSTextView).insertText("plan", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await until { shows("l0", "Um, the plan", [8..<12]) && shows("l1", "Let's keep it simple: one plan for now.", [26..<30]) }
+        // Filler words hidden over the marked line: “The plan”, eight letters, where the mark was at 8.
+        try await runtime.appSettings.update { $0.hideFillers = true }
+        try await until { shows("l0", "The plan", [4..<8]) }
+        // The marked line edited shorter, as Edit text saves it.
+        func edit(_ line: Int, _ text: String) throws {
+            var changed = note; changed.body.lines[line].text = text; note = changed
+            model.edited(changed, stamp: try #require(model.stamp(id)))
+        }
+        try edit(1, "Keep it simple.")
+        try await until { shows("l1", "Keep it simple.", []) && find.found.count == 1 }
+        // The same length, other words: no letter of them is marked.
+        try edit(0, "Um, the clan")
+        try await until { shows("l0", "The clan", []) && find.found.isEmpty }
+        // Transcribe Again: new lines under the same ids.
+        let replaced = [line("l0", 0, "A plan, a plan"), line("l1", 7000, "Nothing"), line("l2", 14000, "Line two plan")]
+        model.apply(.replace(BuiltTranscript(speakers: note.body.speakers, lines: replaced)), stamp: try #require(model.stamp(id)), wasAtBottom: false, anchor: nil)
+        try await until { shows("l0", "A plan, a plan", [2..<6, 10..<14]) && shows("l2", "Line two plan", [9..<13]) && shows("l1", "Nothing", []) }
+        #expect(wrong.isEmpty, "\(wrong)")
+    }
+
+    // spec: note R26: while the field is edited, its editor checks no spelling, corrects nothing and makes no smart quotes,
+    // dashes or replacements; it gives each setting back when the bar closes with nothing to give the cursor to, when the
+    // window closes and when another note shows
+    @Test func theFieldsEditorSettingsComeBackWhicheverWayTheFieldGoes() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        var ids: [String] = []
+        for title in ["One", "Two"] {
+            var note = try await store.create(startMs: 1000, title: title, startLocal: "2026-11-06 10:00", status: .ready)
+            note.header.recorded = [.microphone]; note.header.endMs = 61000
+            note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+            note.body.lines = [line("l0", 0, "Let's keep it simple: one plan for now.")]
+            try await store.save(note); ids.append(note.header.id)
+        }
+        await runtime.library.reload()
+        await runtime.library.select(ids[0])
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        let find = runtime.ui.find
+        find.announce = { _ in }; find.keyWindow = { nil } // no view had the cursor before Find…
+        func settings(_ editor: NSTextView) -> [Bool] {
+            [editor.isContinuousSpellCheckingEnabled, editor.isAutomaticSpellingCorrectionEnabled, editor.isAutomaticQuoteSubstitutionEnabled,
+             editor.isAutomaticDashSubstitutionEnabled, editor.isAutomaticTextReplacementEnabled]
+        }
+        func set(_ editor: NSTextView, _ on: Bool) {
+            editor.isContinuousSpellCheckingEnabled = on; editor.isAutomaticSpellingCorrectionEnabled = on; editor.isAutomaticQuoteSubstitutionEnabled = on
+            editor.isAutomaticDashSubstitutionEnabled = on; editor.isAutomaticTextReplacementEnabled = on
+        }
+        // The editor the field edits with, found once, its settings then all turned on before each Find….
+        window.makeFirstResponder(nil)
+        findCommand(runtime)
+        try await until { findEditor(window) != nil }
+        let quieted = try #require(findEditor(window))
+        quieted.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        try await until { !find.open }
+        // A plain text field of the window's own, beside the page: the settings the editor has for a field that asks nothing,
+        // with those AppKit does not set for each field left all on, are what the find field must give back.
+        let plain = NSTextField(string: "plain")
+        window.contentView?.addSubview(plain)
+        func baseline() throws -> [Bool] {
+            set(quieted, true)
+            window.makeFirstResponder(plain)
+            try #require(window.firstResponder === quieted, "one editor for the window's fields")
+            defer { window.makeFirstResponder(nil) }
+            return settings(quieted)
+        }
+        var expected: [Bool] = []
+        /// Find… after the plain field: while the find field edits, every setting is off.
+        func open() async throws {
+            expected = try baseline()
+            findCommand(runtime)
+            try await until { findEditor(window) === quieted && settings(quieted) == [false, false, false, false, false] }
+            #expect(findEditor(window) === quieted && settings(quieted) == [false, false, false, false, false], "quiet while it edits")
+        }
+        // Close, with nothing to give the cursor to.
+        try await open()
+        #expect(pressAccessibilityElement(window, label: S.noteFindClose()))
+        try await until { !find.open && settings(quieted) == expected }
+        #expect(settings(quieted) == expected, "back after Close")
+        // Another note shown while the field edits.
+        try await open()
+        await runtime.library.select(ids[1])
+        try await until { !find.open && settings(quieted) == expected }
+        #expect(settings(quieted) == expected, "back after another note")
+        // The window closing while the field edits, as the app lets its content go.
+        try await open()
+        window.contentView = nil
+        try await until { settings(quieted) == expected }
+        #expect(settings(quieted) == expected, "back after the window closed")
+    }
+
+    // spec: note R26: a bar made again, as when the transcript moves between the inspector and the page, does not take the
+    // cursor: only a Find… does. The bar alone in a window of the test process, its view made again as the page makes it.
+    @Test func theBarMadeAgainLeavesTheCursorWhereItIs() async throws {
+        let find = TranscriptFind()
+        find.announce = { _ in }
+        find.lines([line("l0", 0, "One plan for now.")], fillers: nil, of: "n")
+        find.start("n")
+        let window = show(FindBar(find: find), width: 420, height: 60)
+        defer { window.close() }
+        var made = 0
+        findFieldMade = { made += 1 }
+        defer { findFieldMade = nil }
+        try await until { findEditor(window) != nil }
+        window.makeFirstResponder(nil) // the cursor goes elsewhere, as into My notes
+        window.contentView = NSHostingView(rootView: FindBar(find: find))
+        try await until { made == 1 }
+        try await turns(20)
+        #expect(made == 1 && findEditor(window) == nil, "the bar made again, its field takes no cursor")
+        find.start("n") // Find… again: the field takes it
+        try await until { findEditor(window) != nil }
+        #expect(findEditor(window) != nil)
+    }
+
+    // spec: note R26: hiding the transcript closes the bar over it, and leaving the note's page forgets the find
+    @Test func hidingTheTranscriptClosesTheBarAndLeavingThePageForgetsIt() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        var note = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 61000
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        note.body.lines = [line("l0", 0, "One plan for now.")]
+        try await store.save(note)
+        await runtime.library.select(note.header.id)
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        let find = runtime.ui.find
+        find.announce = { _ in }
+        findCommand(runtime)
+        find.type("plan")
+        try await until { find.open && find.found.count == 1 }
+        runtime.ui.showTranscript = false
+        try await until { !find.open }
+        #expect(!find.open && find.marks.isEmpty, "the bar closed with the transcript")
+        findCommand(runtime)
+        try await until { find.open && runtime.ui.showTranscript && find.found.count == 1 }
+        runtime.library.selection = .page(.home)
+        try await until { find.noteID == nil }
+        #expect(find.noteID == nil && !find.open && find.query.isEmpty, "the page left, the find forgotten")
+    }
+
+    // spec: note R26 shortcuts R7: as the find field takes and gives up the cursor, text has the cursor and then not, so Move
+    // to Trash gives ⌘⌫ to the text and takes it back; read from the state the menu is made of, with no menu updated
+    @Test func theTrashKeyFollowsTheFindFieldsCursor() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        var note = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 61000
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        note.body.lines = [line("l0", 0, "One plan for now.")]
+        try await store.save(note)
+        await runtime.library.select(note.header.id)
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        let find = runtime.ui.find, ui = runtime.ui
+        find.announce = { _ in }; find.keyWindow = { nil }
+        let focus = TextFocus(window: { window }) { ui.textFocused = $0 } // as the app follows its window
+        defer { withExtendedLifetime(focus) {} }
+        window.makeFirstResponder(nil) // no text has the cursor to start with
+        try await until { !ui.textFocused }
+        #expect(trashShortcut(textFocused: ui.textFocused) == KeyboardShortcut(.delete))
+        findCommand(runtime)
+        try await until { ui.textFocused && findEditor(window) != nil }
+        #expect(trashShortcut(textFocused: ui.textFocused) == nil, "the field has the cursor: ⌘⌫ is the text's")
+        #expect(pressAccessibilityElement(window, label: S.noteFindClose()))
+        try await until { !find.open && !ui.textFocused }
+        #expect(trashShortcut(textFocused: ui.textFocused) == KeyboardShortcut(.delete), "closed: ⌘⌫ is Move to Trash's again")
+        findCommand(runtime)
+        try await until { ui.textFocused && findEditor(window) != nil }
+        try #require(findEditor(window)).doCommand(by: #selector(NSResponder.cancelOperation(_:))) // Escape
+        try await until { !find.open && !ui.textFocused }
+        #expect(trashShortcut(textFocused: ui.textFocused) == KeyboardShortcut(.delete), "after Escape too")
+    }
+
+    // spec: note R26: Find… takes the cursor after a line's or a speaker's field had it in a window that closed, after another
+    // note showed while the find field had it, and after a window closed while it had it; none of these stops the app
+    @Test func findTakesTheCursorAfterFieldsThatHadItWent() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        var ids: [String] = []
+        for title in ["One", "Two"] {
+            var note = try await store.create(startMs: 1000, title: title, startLocal: "2026-11-06 10:00", status: .ready)
+            note.header.recorded = [.microphone]; note.header.endMs = 61000
+            note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+            note.body.lines = [line("l0", 7000, "One plan for now.")]
+            try await store.save(note); ids.append(note.header.id)
+        }
+        await runtime.library.reload()
+        await runtime.library.select(ids[0])
+        NSApp.finishLaunching()
+        let find = runtime.ui.find
+        find.announce = { _ in }
+        var window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+        askOwnAccessibility()
+        func findField() -> Bool {
+            (window.firstResponder as? NSTextView).map { $0.isFieldEditor && ($0.delegate as? NSTextField)?.placeholderString == S.noteFind() } ?? false
+        }
+        /// The window closed as the app closes it, its content let go, and a new one opened on the page.
+        func reopen() async throws {
+            window.contentView = nil; window.close()
+            window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+            try await until { window.contentView.flatMap(myNotes) != nil }
+        }
+        func findOpens() async throws {
+            findCommand(runtime)
+            try await until(findField)
+            #expect(findField(), "the find field has the cursor")
+        }
+        try await until { accessibilityNodes(window).contains { $0.label.hasPrefix("0:07,") } }
+        // A line's words being edited when the window closes.
+        #expect(performAccessibilityAction(window, label: "0:07", action: S.noteLineEdit()))
+        try await until { (window.firstResponder as? NSTextView).map { $0.isFieldEditor && $0.string == "One plan for now." } ?? false }
+        try await reopen()
+        try await findOpens()
+        // Another note shown while the find field has the cursor, then Find… there.
+        await runtime.library.select(ids[1])
+        try await until { find.noteID == ids[1] && !find.open }
+        try await findOpens()
+        // The window closing while the find field has the cursor.
+        try await reopen()
+        try await findOpens()
+        find.close()
+        // A speaker's name field open when the window closes.
+        try await until { accessibilityNodes(window).contains { $0.label.hasPrefix("0:07,") } }
+        #expect(performAccessibilityAction(window, label: "0:07", action: S.noteSpeakerRename()))
+        try await until { NSApp.windows.contains { $0 !== window && $0.isVisible && ($0.firstResponder as? NSTextView)?.isFieldEditor == true } }
+        try await reopen()
+        try await findOpens()
+    }
+
+    // spec: note R26: the words as a row draws them: the match on the peach, the current one on the coral and underlined, with
+    // a decomposed accent and a joined emoji kept whole
+    @Test func theMarkedWordsAreRunsOfTheirColours() {
+        let tint = FindTint(match: .yellow, current: .orange, text: .black)
+        func runs(_ text: String, _ query: String) -> [String] {
+            let found = Find.matches([line("l", 0, text)], query)
+            let marked = findMarked(text, Find.marks(found, current: 0)["l"] ?? [], tint: tint)
+            return marked.runs.map { run in
+                let words = String(marked[run.range].characters)
+                let kind = run.backgroundColor == tint.current && run.underlineStyle == .single ? "current"
+                    : run.backgroundColor == tint.match && run.underlineStyle == nil ? "match" : run.backgroundColor == nil ? "-" : "?"
+                return kind + ":" + words.unicodeScalars.map { String(format: "%X", $0.value) }.joined(separator: " ")
+            }
+        }
+        func hex(_ text: String) -> String { text.unicodeScalars.map { String(format: "%X", $0.value) }.joined(separator: " ") }
+        #expect(runs("Jose\u{301} y jose", "josé") == ["current:" + hex("Jose\u{301}"), "-:" + hex(" y "), "match:" + hex("jose")])
+        #expect(runs("👩‍💻 ok 👩‍💻", "👩") == ["current:" + hex("👩‍💻"), "-:" + hex(" ok "), "match:" + hex("👩‍💻")])
+    }
+}
+
+/// Pumps the main queue `count` times, for a change that must not come to show it did not.
+@MainActor private func turns(_ count: Int) async throws {
+    for _ in 0..<count {
+        await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+}
+
+/// The find field's editor while it has the cursor in `window`, nil while another view has it.
+@MainActor private func findEditor(_ window: NSWindow) -> NSTextView? {
+    (window.firstResponder as? NSTextView).flatMap { $0.isFieldEditor && ($0.delegate as? NSTextField)?.placeholderString == S.noteFind() ? $0 : nil }
 }
 
 /// My notes' editor: the window's text view that is no field editor.
