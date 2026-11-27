@@ -1774,9 +1774,16 @@ pub mod s {
     }
 
     pub fn note_tab_notes() -> String {
-        let en = "Notes";
-        let ru = "Заметки";
-        let es = "Notas";
+        let en = "My notes";
+        let ru = "Мои заметки";
+        let es = "Mis notas";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_tab_summary() -> String {
+        let en = "Summary";
+        let ru = "Резюме";
+        let es = "Resumen";
         pick(en, ru, es).to_string()
     }
 
