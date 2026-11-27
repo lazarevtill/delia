@@ -11,6 +11,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use ureq::http::{Response, Uri};
 use ureq::tls::{RootCerts, TlsConfig};
@@ -51,6 +52,8 @@ pub enum NetError {
     },
     Io(String),
     Network(String),
+    /// R5: the caller stopped the download; the bytes so far stay in the `.part` to go on from.
+    Stopped,
 }
 
 impl fmt::Display for NetError {
@@ -64,6 +67,7 @@ impl fmt::Display for NetError {
             NetError::Checksum { file } => write!(f, "{file} did not match its checksum"),
             NetError::TooLong { file } => write!(f, "{file} is larger than the manifest says"),
             NetError::Io(e) | NetError::Network(e) => f.write_str(e),
+            NetError::Stopped => f.write_str("the download was stopped"),
         }
     }
 }
@@ -261,6 +265,17 @@ pub fn download_file(
     dir: &Path,
     progress: &mut dyn FnMut(u64),
 ) -> Result<(), NetError> {
+    download_file_until(http, file, dir, progress, &AtomicBool::new(false))
+}
+
+/// `download_file`, which ends with `Stopped` once `stop` is set, keeping the bytes so far (R5).
+pub fn download_file_until(
+    http: &Http,
+    file: &ModelFile,
+    dir: &Path,
+    progress: &mut dyn FnMut(u64),
+    stop: &AtomicBool,
+) -> Result<(), NetError> {
     let target = dir.join(file.file());
     if fs::metadata(&target).is_ok_and(|m| m.is_file() && m.len() == file.size)
         && sha256_of(&target).is_ok_and(|sha256| sha256.eq_ignore_ascii_case(&file.sha256))
@@ -270,7 +285,7 @@ pub fn download_file(
     let part_name = part_name(file);
     remove_other_parts(dir, file, &part_name);
     let part = dir.join(part_name);
-    let result = fetch(http, file, &part, progress)
+    let result = fetch(http, file, &part, progress, stop)
         .and_then(|()| fs::rename(&part, &target).map_err(io_error));
     // R3, R5: wrong bytes never stay; a download cut off, or a checked file whose rename failed, stays to go on from.
     if matches!(
@@ -325,13 +340,18 @@ fn fetch(
     file: &ModelFile,
     part: &Path,
     progress: &mut dyn FnMut(u64),
+    stop: &AtomicBool,
 ) -> Result<(), NetError> {
     let mut hasher = Sha256::new();
     let mut have = fs::metadata(part)
         .ok()
         .filter(|m| m.is_file() && m.len() <= file.size)
         .map_or(0, |m| m.len());
-    if have > 0 && hash_into(part, &mut hasher).is_err() {
+    if have > 0 && hash_into(part, &mut hasher, stop).is_err() {
+        // R5: a stop while the bytes so far are checked keeps them, and asks for nothing.
+        if stop.load(Ordering::SeqCst) {
+            return Err(NetError::Stopped);
+        }
         (hasher, have) = (Sha256::new(), 0);
     }
     if have == file.size {
@@ -368,6 +388,10 @@ fn fetch(
     let mut buf = vec![0; 64 * 1024];
     let mut received = have;
     loop {
+        if stop.load(Ordering::SeqCst) {
+            out.sync_all().map_err(io_error)?;
+            return Err(NetError::Stopped);
+        }
         let n = match body.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => n,
@@ -408,11 +432,14 @@ fn content_range_start(response: &Response<ureq::Body>) -> Option<u64> {
     start.parse().ok()
 }
 
-/// Feeds the file at `path` to `hasher`, read in pieces.
-fn hash_into(path: &Path, hasher: &mut Sha256) -> io::Result<()> {
+/// Feeds the file at `path` to `hasher`, read in pieces, until `stop` is set, which ends it as `Interrupted`.
+fn hash_into(path: &Path, hasher: &mut Sha256, stop: &AtomicBool) -> io::Result<()> {
     let mut file = File::open(path)?;
     let mut buf = vec![0; 64 * 1024];
     loop {
+        if stop.load(Ordering::SeqCst) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         match file.read(&mut buf)? {
             0 => return Ok(()),
             n => hasher.update(&buf[..n]),
@@ -423,7 +450,7 @@ fn hash_into(path: &Path, hasher: &mut Sha256) -> io::Result<()> {
 /// The sha256 of the file at `path`, read in pieces, in lowercase hex.
 fn sha256_of(path: &Path) -> io::Result<String> {
     let mut hasher = Sha256::new();
-    hash_into(path, &mut hasher)?;
+    hash_into(path, &mut hasher, &AtomicBool::new(false))?;
     Ok(hex(&hasher.finalize()))
 }
 
@@ -479,12 +506,23 @@ pub fn install_set(
     set: &str,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), NetError> {
+    install_set_until(http, models_dir, set, progress, &AtomicBool::new(false))
+}
+
+/// `install_set`, which ends with `Stopped` once `stop` is set, keeping the bytes so far (R5).
+pub fn install_set_until(
+    http: &Http,
+    models_dir: &Path,
+    set: &str,
+    progress: &mut dyn FnMut(u64, u64),
+    stop: &AtomicBool,
+) -> Result<(), NetError> {
     let files = set_files(set);
     let total = files.iter().map(|f| f.size).sum();
     let dir = models_dir.join(set);
     let mut done = 0;
     for file in files {
-        download_file(http, file, &dir, &mut |n| progress(done + n, total))?;
+        download_file_until(http, file, &dir, &mut |n| progress(done + n, total), stop)?;
         done += file.size;
         progress(done, total);
     }
@@ -494,13 +532,15 @@ pub fn install_set(
 #[cfg(test)]
 // spec: models R1 R2 R3 R4 R5 R6
 mod tests {
-    use super::{CONFIG, Http, NetError, download_file, host_allowed, next_hop};
+    use super::{
+        CONFIG, Http, NetError, download_file, download_file_until, host_allowed, next_hop,
+    };
     use crate::manifest::{ModelFile, manifest, set_files, set_installed};
     use std::fs;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
@@ -632,6 +672,40 @@ mod tests {
     struct HostCase {
         host: String,
         allowed: bool,
+    }
+
+    // spec: models R5
+    #[test]
+    fn a_stopped_download_keeps_its_part_to_go_on_from() {
+        let tmp = TempDir::new("stopped");
+        let server = serve(|_| ok(b"abc"));
+        let file = row(&format!("{}/model.bin", server.url), 3, ABC);
+        let stop = AtomicBool::new(true);
+        let result = download_file_until(&Http::loopback(), &file, tmp.path(), &mut |_| {}, &stop);
+        assert!(matches!(result, Err(NetError::Stopped)), "{result:?}");
+        assert!(!tmp.path().join("model.bin").exists());
+        assert!(part(tmp.path()).exists(), "the bytes so far stay");
+        stop.store(false, Ordering::SeqCst);
+        download_file_until(&Http::loopback(), &file, tmp.path(), &mut |_| {}, &stop).unwrap();
+        assert_eq!(fs::read(tmp.path().join("model.bin")).unwrap(), b"abc");
+    }
+
+    // spec: models R5
+    #[test]
+    fn a_stop_ends_the_check_of_a_part_before_anything_is_asked_for() {
+        let tmp = TempDir::new("stopped-part");
+        let server = serve(|_| ok(b"abc"));
+        let file = row(&format!("{}/model.bin", server.url), 3, ABC);
+        fs::write(part(tmp.path()), b"ab").unwrap();
+        let stop = AtomicBool::new(true);
+        let result = download_file_until(&Http::loopback(), &file, tmp.path(), &mut |_| {}, &stop);
+        assert!(matches!(result, Err(NetError::Stopped)), "{result:?}");
+        assert_eq!(
+            server.requests.load(Ordering::SeqCst),
+            0,
+            "nothing asked for"
+        );
+        assert_eq!(fs::read(part(tmp.path())).unwrap(), b"ab", "the part stays");
     }
 
     // The redirect rules both apps replay: shared/fixtures/models/redirects.json.

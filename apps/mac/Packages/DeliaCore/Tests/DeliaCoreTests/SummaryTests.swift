@@ -161,12 +161,14 @@ private struct RequestFixture: Decodable {
     #expect(engineHost("http://LOCALHOST:1234/v1") == "localhost" && engineHost("http://8.8.8.8") == nil)
 }
 
-// The shipped config reads whole, with the seven presets, the three templates and the two follow-ups R2 names.
-// spec: summary R2 R12
+// The shipped config reads whole, with the seven presets, the three templates and the two follow-ups R2 names, and R23's
+// speakers follow-up apart from them, with its name limit.
+// spec: summary R2 R12 R23
 @Test func theShippedConfigReadsWhole() throws {
     let config = try shippedConfig()
     #expect(config.presets.map(\.id) == ["anthropic", "openai", "litellm", "llamacpp", "ollama", "lmstudio", "custom"])
     #expect(config.prompt.templates.map(\.id) == ["general", "one-on-one", "standup"] && config.prompt.followUps.map(\.id) == ["actions", "email"])
+    #expect(config.prompt.speakers?.id == "speakers" && config.prompt.speakers?.instructions.contains("None") == true && config.speakerNameMaxChars == 60)
     #expect(config.customTemplates == TemplateLimits(maxTemplates: 50, maxNameChars: 60, maxInstructionsChars: 8000))
 }
 

@@ -1,0 +1,37 @@
+// A note's start as the window shows it (docs/specs/note.md R21): the stored `startLocal` in the UI language, read as written.
+
+import Foundation
+
+/// R21: `startLocal`, `YYYY-MM-DD HH:MM`, as that wall time in UTC, so a format in UTC never moves it; nil when it is not
+/// of that form or names no real day or time.
+public func startInstant(_ startLocal: String) -> Date? {
+    guard let m = startLocal.wholeMatch(of: /([0-9]{4})-([0-9]{2})-([0-9]{2}) ([0-9]{2}):([0-9]{2})/),
+          let year = Int(m.1), let month = Int(m.2), let day = Int(m.3), let hour = Int(m.4), let minute = Int(m.5),
+          hour < 24, minute < 60 else { return nil }
+    var utc = Calendar(identifier: .gregorian); utc.timeZone = .gmt
+    let parts = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)
+    return parts.isValidDate(in: utc) ? utc.date(from: parts) : nil
+}
+
+/// R21: the short month, the day, the hour and the minute in `locale`, the year only when it is not `thisYear`; with `day`
+/// false only the hour and the minute. A start that names no real day or time shows as it is.
+public func startText(_ startLocal: String, thisYear: Int, locale: Locale, day: Bool = true) -> String {
+    guard let at = startInstant(startLocal) else { return startLocal }
+    var style = Date.FormatStyle(locale: locale, timeZone: .gmt).hour().minute()
+    if day { style = style.month(.abbreviated).day() }
+    if day && !startLocal.hasPrefix(String(format: "%04d-", thisYear)) { style = style.year() }
+    return at.formatted(style)
+}
+
+/// R21: the year a start's year is compared with: `now`'s year on the Gregorian calendar `startLocal` is written in, in the
+/// time zone of the system's `calendar`, whatever calendar that is.
+public func startYear(now: Date, calendar: Calendar) -> Int {
+    var gregorian = Calendar(identifier: .gregorian); gregorian.timeZone = calendar.timeZone
+    return gregorian.component(.year, from: now)
+}
+
+/// R21: the locale a start is written in: the system's regional format while its language is Delia's `language`, as en_GB
+/// is in English, else that language's own.
+public func startLocale(language: String, system: Locale) -> Locale {
+    system.language.languageCode?.identifier == language ? system : Locale(identifier: language)
+}

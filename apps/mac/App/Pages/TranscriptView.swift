@@ -1,6 +1,7 @@
 // The transcript with the follow rule (recording R34, R35): follow only from the bottom, keep the first visible line's
 // time and offset while reading, "Jump to live" returns, the final transcript keeps the position by time. In a ready
-// note the user names a speaker and fixes a line's words in place (note R19, R20), and highlights a line (marks R2). While Hide filler words is on, each line
+// note the user names a speaker and fixes a line's words in place (note R19, R20), gives a speaker a name a summary engine
+// suggested with a click (summary R23), and highlights a line (marks R2). While Hide filler words is on, each line
 // is shown without its filler words and a line of nothing else is left out (fillers R2); an edit takes the saved words.
 
 import AppKit
@@ -71,6 +72,7 @@ struct TranscriptView: View {
         let fillers = self.fillers, lines = shownLines(fillers)
         // The lines highlighted, by id and start; none while the marks are not read, so no star shows (marks R2).
         let starred = markable ? runtime.marks.starred(noteID) : nil
+        let suggestions = editable ? firstLineSuggestions(lines) : [:]
         ScrollView {
             // The named space is the content's own, so row frames do not move with the scroll offset.
             LazyVStack(alignment: .leading, spacing: 8) {
@@ -79,7 +81,7 @@ struct TranscriptView: View {
                     LineRow(line: line, fillers: fillers, speaker: speaker, colour: speakerColour(speaker?.color ?? 0), editable: editable,
                             editing: editingLine == line.id, naming: naming == line.id, playable: playable, heard: heard == line.id,
                             chosen: chosen.contains(line.id), marked: starred.map { $0.contains(markKey(line.id, line.startMs)) },
-                            field: field, outline: outline, actions: actions)
+                            suggestion: suggestions[line.id], field: field, outline: outline, actions: actions)
                         .equatable()
                         .id(line.id)
                         .onGeometryChange(for: RowMeasure.self) { RowMeasure(frame: $0.frame(in: .named("transcript")), generation: generation, opened: openGeneration) } action: {
@@ -145,6 +147,15 @@ struct TranscriptView: View {
         }
         // Transcribe Again or a new run takes the transcript: an edit still open goes unsaved, as the store would refuse it.
         .onChange(of: editable) { if !editable { naming = nil; editingLine = nil } }
+    }
+    /// Summary R23: by line id, the name suggested for a speaker, on the first of `lines` that speaker says.
+    private func firstLineSuggestions(_ lines: [NoteLine]) -> [String: String] {
+        var left = suggestedSpeakerNames(runtime, noteID, model.speakers), byLine: [String: String] = [:]
+        for line in lines {
+            if left.isEmpty { break }
+            if let name = left.removeValue(forKey: line.speaker) { byLine[line.id] = name }
+        }
+        return byLine
     }
     /// The edit of `line` ended with `typed` (note R20): saved when it holds words that changed; a blank result keeps the
     /// old words.
@@ -296,6 +307,8 @@ private struct LineRow: View, Equatable {
     let playable: Bool, heard: Bool, chosen: Bool
     /// The line is highlighted; nil while it cannot be, so it has no star (marks R2).
     let marked: Bool?
+    /// Summary R23: the name suggested for this line's speaker, shown on its first line only, given only by a click.
+    let suggestion: String?
     /// The field's surface and outline, as My notes has.
     let field: Color, outline: Color
     let actions: LineActions
@@ -306,7 +319,7 @@ private struct LineRow: View, Equatable {
     nonisolated static func == (a: LineRow, b: LineRow) -> Bool {
         a.line == b.line && a.fillers == b.fillers && a.speaker == b.speaker && a.colour == b.colour && a.editable == b.editable
             && a.editing == b.editing && a.naming == b.naming && a.playable == b.playable && a.heard == b.heard && a.chosen == b.chosen
-            && a.marked == b.marked
+            && a.marked == b.marked && a.suggestion == b.suggestion
             && a.field == b.field && a.outline == b.outline
     }
     var body: some View {
@@ -356,6 +369,9 @@ private struct LineRow: View, Equatable {
                 Button(chosen ? S.playbackDeselect() : S.playbackSelect()) { actions.choose(line.id) }
             }
             if marked != nil { Button(highlight) { actions.mark(line) } }
+            if editable, let speaker, let suggestion {
+                Button(S.noteSpeakerSuggest(suggestion, speaker.name)) { actions.rename(speaker, suggestion) }
+            }
             if editable {
                 Button(S.noteSpeakerRename()) { actions.name(line.id) }
                 Button(S.noteLineEdit()) { actions.edit(line.id) }
@@ -370,11 +386,18 @@ private struct LineRow: View, Equatable {
     @ViewBuilder private var speakerLabel: some View {
         let label = Text(speaker?.name ?? line.speaker).font(.caption).bold().foregroundStyle(colour)
         if editable, let speaker {
-            Button { actions.name(line.id) } label: { label }
-                .buttonStyle(.plain).help(S.noteSpeakerRename())
-                .popover(isPresented: Binding(get: { naming }, set: { if !$0 { actions.name(nil) } }), arrowEdge: .bottom) {
-                    SpeakerNameField(speaker: speaker, save: { actions.rename(speaker, $0) }, register: { actions.register("speaker", $0) })
+            HStack(spacing: 6) {
+                Button { actions.name(line.id) } label: { label }
+                    .buttonStyle(.plain).help(S.noteSpeakerRename())
+                    .popover(isPresented: Binding(get: { naming }, set: { if !$0 { actions.name(nil) } }), arrowEdge: .bottom) {
+                        SpeakerNameField(speaker: speaker, save: { actions.rename(speaker, $0) }, register: { actions.register("speaker", $0) })
+                    }
+                // Summary R23: a name the engine suggests, a question until a click gives it, as a rename of note R19.
+                if let suggestion {
+                    Button(S.noteSpeakerSuggestion(suggestion)) { actions.rename(speaker, suggestion) }
+                        .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary).help(S.noteSpeakerSuggest(suggestion, speaker.name))
                 }
+            }
         } else { label }
     }
     @ViewBuilder private func words(_ shown: String) -> some View {
@@ -448,6 +471,20 @@ private struct SpeakerNameField: View {
         let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
         save(name.isEmpty ? automaticSpeakerName(speaker.id) : name)
     }
+}
+
+/// Summary R23: the note's speakers with the names Delia gives them by itself.
+func speakerLabels(_ speakers: [NoteSpeaker]) -> [SpeakerLabel] {
+    speakers.map { SpeakerLabel(id: $0.id, name: $0.name, automatic: automaticSpeakerName($0.id), isMe: $0.isMe) }
+}
+/// Summary R23: by speaker id, the names note `id`'s saved speakers answer suggests for `speakers`; none while its summary file
+/// is not read.
+@MainActor func suggestedSpeakerNames(_ runtime: AppRuntime, _ id: String, _ speakers: [NoteSpeaker]) -> [String: String] {
+    let config = runtime.engines.config
+    guard let kind = config.prompt.speakers?.id, case .file(let file)? = runtime.noteSummary.file(id), let answer = file.followUps[kind]?.text else {
+        return [:]
+    }
+    return suggestedNames(answer, speakers: speakerLabels(speakers), maxNameChars: config.speakerNameMaxChars)
 }
 
 /// The name Delia gives a speaker by itself (recording R18): Me, Others, or Person and the speaker's number.

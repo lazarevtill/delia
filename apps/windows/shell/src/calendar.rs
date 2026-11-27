@@ -308,7 +308,7 @@ fn link_words(error: LinkError) -> String {
 }
 
 /// R7: `N` bytes from the system's preferred random number generator.
-fn random<const N: usize>() -> io::Result<[u8; N]> {
+pub(crate) fn random<const N: usize>() -> io::Result<[u8; N]> {
     let mut bytes = [0; N];
     let length = u32::try_from(N).map_err(|_| io::ErrorKind::InvalidInput)?;
     // SAFETY: the buffer outlives the call and holds `length` bytes.

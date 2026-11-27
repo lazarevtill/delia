@@ -24,6 +24,8 @@ public struct SummaryConfig: Sendable, Decodable {
     public var presets: [Preset], anthropic: Anthropic, openai: OpenAI, partShare: Double, detailChars: Int
     public var requestSeconds: Double, maxAnswerBytes: Int, mailto: Mailto, customTemplates: TemplateLimits, check: Check
     public var prompt: SummaryPrompt
+    /// R23: the longest name a speaker name suggestion may give.
+    public var speakerNameMaxChars: Int
 }
 
 /// R7: why a base URL is refused.

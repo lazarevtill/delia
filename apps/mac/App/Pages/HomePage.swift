@@ -221,7 +221,7 @@ private struct RecentNotes: View {
                     HStack(spacing: 12) {
                         Text(row.header.title).lineLimit(1)
                         Spacer(minLength: 12)
-                        Text(String(row.header.startLocal.suffix(5)) + " · " + statusText(row.header, recording: recording)).font(.callout).foregroundStyle(.secondary)
+                        Text(startShown(row.header.startLocal) + " · " + statusText(row.header, recording: recording)).font(.callout).foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 8).contentShape(Rectangle())
                 }
