@@ -130,6 +130,7 @@ The Mac session fills this in: each merged pull request that touched a shared fi
 
 | Pull request | What it changed in shared files | What Windows does |
 |---|---|---|
+| #179 | `mascot` off the Mac's entry in `shared/fixtures/pending.json`: the Mac replays `shared/fixtures/mascot/art.json` | Nothing. |
 | #178 | Summary R23 for both apps: the Mac replays `speakers.json`; `mac` added to `summary.speakers*`, `note.speaker.suggestion`, `note.speaker.suggest` | Nothing. |
 | #177 | Note R21 for both apps: the Mac shows a note's start in Delia's language; `app.language` gains `mac` | Nothing. |
 | #176 | Note R23: the Mac shows a warning both sources had as one line; five Mac-only `notes.warning.both.*-mac` keys added | Nothing. |
