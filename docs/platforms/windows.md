@@ -195,7 +195,7 @@ What the shortcuts do is [Shortcuts](../specs/shortcuts.md).
 
 - The global shortcut is a `RegisterHotKey` hotkey, id 1, with `MOD_NOREPEAT`, on the tray's own window, which tray-icon makes at launch and keeps until Delia exits, so it needs no main window. The shell made that window's subclass for the theme (above), and its `WM_HOTKEY` runs Stop or Record off the main thread, as the tray's commands do. It needs no permission.
 - Windows takes a hotkey only from the thread that made its window, the main thread, so each registration runs there; the commands below wait for it. Registering asks Windows whether another program holds the combination, and `delia.log` gets the OS error code when it does (`ERROR_HOTKEY_ALREADY_REGISTERED`, 1409).
-- The window's shortcuts are the page's `keydown` listeners, matched on `keyCode`, which is the Windows virtual key in WebView2. WebView2's own browser keys are on, as wry leaves them, so the page cancels Ctrl+R, Ctrl+E, Ctrl+K and Ctrl+, before WebView2 acts on them. A real key press reaching WebView2 has not been tried here, since that takes desktop input; the page's handling was checked with key events dispatched in the page.
+- The window's shortcuts are the page's `keydown` listeners, matched on `keyCode`, which is the Windows virtual key in WebView2. WebView2's own browser keys are on, as wry leaves them, so the page cancels Ctrl+R, Ctrl+E, Ctrl+F, Ctrl+K and Ctrl+, before WebView2 acts on them. A real key press reaching WebView2 has not been tried here, since that takes desktop input; the page's handling was checked with key events dispatched in the page.
 
 | Command | What it does |
 |---|---|

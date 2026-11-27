@@ -9,6 +9,7 @@ export type Keys = Pick<KeyboardEvent, "keyCode" | "ctrlKey" | "altKey" | "shift
 export const WINDOW = {
   record: { keyCode: 82, text: "Ctrl+R", aria: "Control+R" },
   export: { keyCode: 69, text: "Ctrl+E", aria: "Control+E" },
+  find: { keyCode: 70, text: "Ctrl+F", aria: "Control+F" },
   settings: { keyCode: 188, text: "Ctrl+,", aria: "Control+," },
   search: { keyCode: 75, text: "Ctrl+K", aria: "Control+K" },
 } as const;
