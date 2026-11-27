@@ -62,13 +62,6 @@ Rules that are on `main` for Windows and not yet the Mac's, most useful first. S
 
 On branches, not on `main`. Do not build these on the Mac ahead of the merge, and do not change the files they change in a way that contradicts them; plan the Mac's part after each merges, from the spec as merged, which may differ from what is written here. Rule numbers are the branch's and can move.
 
-### Automatic summary and title (merged in #166)
-
-- **What:** a note a run saves ready gets its summary without a click, and then a title made from that summary while it still has the title Delia gave it. Summary R24 to R27; `autoRetries` and `title` (`system`, `languages`, `labels`, `maxChars`, `requestSeconds`) in `shared/config/summary.json`; `shared/fixtures/summary/title.json` (cleaning an answer into a title, and telling a title Delia gave from one the user or a calendar gave); a note rename that applies only while the title is still the one read (note R18). `AGENTS.md`'s first paragraph and its anti-goals change with it.
-- **The consent model:** choosing an engine, or saving its address, is the consent to its writing by itself; no other question is asked. Settings names the host the calls go to and has one switch that turns it off. An engine on this computer writes by itself with no choice made. A failure every later run would repeat (a refused key, an unknown address) pauses automatic runs until the user changes something; nothing retries on a timer. A recording stops an automatic run and the note waits again. A run dropped because the note changed meanwhile runs again by itself, `autoRetries` times.
-- **The Mac after the merge:** the Mac's default engine is Apple's on-device model, so nothing leaves the Mac and the automatic run is on by default, with the same switch to turn it off; another engine follows the consent model above. Port the queue (one run at a time, none while recording, never at launch for a note made ready before, never over an existing summary), the pause, and the title request to the Mac's runner; port `clean_title` and `own_title` to DeliaCore and replay `title.json`. The Mac already reads the `summary` fixture area, so no check will ask for this file. A title from a calendar meeting, an imported file's name and a title the user typed are never replaced. Add the Mac to R24 to R27 in the spec and to `AGENTS.md` in the same pull request.
-- **Now:** it is on `main` (#166) and is the Mac's next large item; keep the keys under `title` and `autoRetries` as they are, and add a `Mac:` line to summary R24 to R27 as the Mac's behaviour lands.
-
 ### The built-in local engine on Windows (`windows/local-engine`)
 
 - **What:** Windows gets an engine on the PC itself, a bundled local server program and a model Delia downloads by itself after setup, the default when no engine was chosen. Its plan is on the branch and joins [plans/README.md](README.md) with it. Windows only: the Mac already has Apple's model and bundles nothing.
@@ -131,6 +124,7 @@ The Mac session fills this in: each merged pull request that touched a shared fi
 
 | Pull request | What it changed in shared files | What Windows does |
 |---|---|---|
+| #188 | Summary R24 to R27 for both apps: the Mac writes a ready note's summary and title by itself (Apple's model by default; another engine from its choice or saved address; a switch per engine); `title.json`'s `clean` cases replayed by the Mac; `titleOwn` in the Mac's note envelope (version 4, `mac-note` only); note R18, collections R4, `AGENTS.md` and privacy describe both apps; Mac-only strings `summary.auto-mac` and `summary.auto.*-mac`; `auto.activityReason` in `shared/config/summary-mac.json` | Nothing. |
 | #184 | Note R24's `Mac:` line and recording's What the user sees: the Mac shows the stage on a list row, Home and a sidebar line, and the bar; `mac` added to `notes.stage.microphone-short`, `notes.stage.system-short`, `notes.activity.queued` | Nothing. |
 | #180 | Shortcuts R1, R5, R7: `Mac:` lines; its Fixtures section says why `shortcuts` stays pending for the Mac (the Mac's shortcut is a macOS key code, its window keys the menu bar's) | Nothing. |
 | #179 | `mascot` off the Mac's entry in `shared/fixtures/pending.json`: the Mac replays `shared/fixtures/mascot/art.json` | Nothing. |
@@ -138,7 +132,6 @@ The Mac session fills this in: each merged pull request that touched a shared fi
 | #177 | Note R21 for both apps: the Mac shows a note's start in Delia's language; `app.language` gains `mac` | Nothing. |
 | #176 | Note R23: the Mac shows a warning both sources had as one line; five Mac-only `notes.warning.both.*-mac` keys added | Nothing. |
 | #172 | Collections R6: both apps ask before deleting a collection, with the Mac's line; the Mac-only `settings.collections-delete-ask-mac` added | Nothing. |
-| #175 | `plans/README.md` lists the Mac's plan for the automatic summary and title (`plans/2026-11-26-mac-auto-summary.md`); no spec, config or fixture yet | Nothing now. The plan's Task 6 will add `Mac:` lines to summary R24 to R27, a header mark `titleOwn` in the Mac's note envelope (version 4, `mac-note` only) and Mac strings. |
 
 **Open from the Mac:**
 
