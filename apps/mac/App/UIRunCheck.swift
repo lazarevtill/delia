@@ -759,11 +759,7 @@ struct UICheckConfig: Decodable {
         await runtime.library.select(id)
         try await until("find-note") { model.noteID == id && !model.lines.isEmpty }
         guard let w = window() else { throw UICheckFailure.step("find-window") }
-        func item(_ title: String) -> NSMenuItem? {
-            for menu in [NSApp.mainMenu].compactMap({ $0 }) + menuItems(NSApp.mainMenu).compactMap(\.submenu) { menu.delegate?.menuNeedsUpdate?(menu) }
-            NSApp.mainMenu?.update()
-            return menuItems(NSApp.mainMenu).first { $0.title == title }
-        }
+        func item(_ title: String) -> NSMenuItem? { currentMenuItems().first { $0.title == title } }
         func choose(_ title: String) throws {
             guard let found = item(title), found.isEnabled, let menu = found.menu else { throw UICheckFailure.step("find-menu " + title) }
             menu.performActionForItem(at: menu.index(of: found))
@@ -1223,8 +1219,7 @@ struct UICheckConfig: Decodable {
     /// The app's commands are in the menu bar with their keys (Mac design 6), read from the app's own menu.
     private func menu() throws {
         step = "menu"
-        NSApp.mainMenu?.update()
-        let all = menuItems(NSApp.mainMenu)
+        let all = currentMenuItems()
         let lines = all.map { $0.title + (($0.keyEquivalent.isEmpty) ? "" : " ⌘" + $0.keyEquivalent) + ($0.isEnabled ? "" : " (disabled)") }
         try (lines.joined(separator: "\n") + "\n").write(to: report.appending(path: "menu.txt"), atomically: true, encoding: .utf8)
         let commands: [(String, String, NSEvent.ModifierFlags)] = [(S.noteNew(), "n", [.command]), (S.recordStart(), "r", [.command]),
@@ -1248,6 +1243,13 @@ struct UICheckConfig: Decodable {
     // MARK: Reading and waiting
 
     private func menuItems(_ menu: NSMenu?) -> [NSMenuItem] { (menu?.items ?? []).flatMap { [$0] + menuItems($0.submenu) } }
+    /// The app's menu items brought up to date as AppKit does before a menu opens or matches a key: each menu's delegate's
+    /// update, then validation; without it an item shows the state of the last read that did.
+    private func currentMenuItems() -> [NSMenuItem] {
+        for menu in [NSApp.mainMenu].compactMap({ $0 }) + menuItems(NSApp.mainMenu).compactMap(\.submenu) { menu.delegate?.menuNeedsUpdate?(menu) }
+        NSApp.mainMenu?.update()
+        return menuItems(NSApp.mainMenu)
+    }
 
     /// The window's nodes, with each text checked for plain words.
     private func nodes() -> [AccessibilityNode] { read(window().map { accessibilityNodes($0, descend: descend) } ?? []) }

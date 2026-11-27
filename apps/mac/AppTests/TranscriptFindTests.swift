@@ -139,6 +139,7 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         field.doCommand(by: #selector(NSResponder.cancelOperation(_:))) // Escape
         try await until { !find.open && !nodes().contains { $0.label == S.noteFind() } && window.firstResponder === notes }
         #expect(window.firstResponder === notes, "the focus is back in My notes, not \(String(describing: window.firstResponder)), \((window.firstResponder as? NSTextView)?.isFieldEditor == true ? "a field" : "no field")")
+        find.keyWindow = { nil } // Find… from where no view had the cursor: Close then leaves it to no text
         findCommand(runtime)
         try await until { editor().map { $0.string == "plan" && $0.selectedRange() == NSRange(location: 0, length: 4) } ?? false }
         #expect(editor()?.selectedRange() == NSRange(location: 0, length: 4), "the text kept, selected")
@@ -148,7 +149,8 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         try await until { editor()?.selectedRange() == NSRange(location: 0, length: 4) }
         #expect(editor()?.isContinuousSpellCheckingEnabled == false && editor()?.isAutomaticSpellingCorrectionEnabled == false)
         #expect(pressAccessibilityElement(window, label: S.noteFindClose()))
-        try await until { !find.open && !nodes().contains { $0.label == S.noteFind() } }
+        try await until { !find.open && !nodes().contains { $0.label == S.noteFind() } && window.firstResponder === window }
+        #expect(window.firstResponder === window, "the gone field keeps no cursor, not \(String(describing: window.firstResponder))")
         let draft = try #require(await runtime.library.newNote())
         try await until { runtime.library.selected?.header.id == draft.header.id }
         #expect(!findCommandEnabled(runtime), "a draft has nothing to find")
