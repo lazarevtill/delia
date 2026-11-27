@@ -3,6 +3,7 @@ import CoreAudio
 import DeliaAudioRT
 import DeliaCore
 @testable import DeliaNotes
+import DeliaSpeech
 import DeliaStore
 import Foundation
 import Synchronization
@@ -1644,13 +1645,31 @@ func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async
 @MainActor private final class CallEndRig {
     let controller: RecordingController, store: NoteStore
     var told: [StoredNote] = []
+    /// The session and each source's stand-in device the recording opened, so a test can feed them and read the session's clock.
+    let opened = Opened()
     init(_ dir: DataDir, write: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) }, sounding: Bool = true) throws {
-        let config = try controllerConfig(monitorIntervalMs: 60000), gate = SourceOpenGate()
+        let config = try controllerConfig(monitorIntervalMs: 60000), gate = SourceOpenGate(), opened = opened
         store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, atomicWrite: write)
         controller = RecordingController(store: store, config: config, name: "test")
         controller.allowed = { Set(CaptureSource.allCases) }
-        controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source, sounding: sounding) } }
+        controller.configure = { session in
+            opened.keep(session)
+            await session.useOpening(gate: gate) { source, _, _, _ in
+                let handle = try controllerHandle(source, sounding: sounding)
+                opened.keep(handle, source)
+                return handle
+            }
+        }
         controller.stoppedByItself = { [unowned self] in told.append($0) }
+    }
+    /// Feeds 16 samples of `value` to each source and waits until the writer has taken them.
+    func feed(_ value: Float) async throws {
+        for source in CaptureSource.allCases {
+            func packets() async throws -> Int { try await controller.readLevels().first { $0.info.kind == source }?.packets ?? 0 }
+            let before = try await packets()
+            pushSamples(try #require(opened.handle(source)), value)
+            try await waitFor { try await packets() > before }
+        }
     }
     /// Record, until it records; its note's id.
     func record() async throws -> String {
@@ -1658,6 +1677,19 @@ func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async
         return try #require(controller.lastID)
     }
     func idle() async throws { try await waitFor { controller.state == .idle } }
+}
+/// What a recording opened: its session and each source's device.
+private final class Opened: Sendable {
+    private let state = Mutex<(session: CaptureSession?, handles: [CaptureSource: HALDevice])>((nil, [:]))
+    func keep(_ session: CaptureSession) { state.withLock { $0.session = session } }
+    func keep(_ handle: HALDevice, _ source: CaptureSource) { state.withLock { $0.handles[source] = handle } }
+    var session: CaptureSession? { state.withLock { $0.session } }
+    func handle(_ source: CaptureSource) -> HALDevice? { state.withLock { $0.handles[source] } }
+}
+/// A speech engine that hears one word in each chunk.
+private struct HeardWord: SpeechEngine {
+    let chunkPlan = ChunkPlan(maxSamples: 16000, quietWindow: 160, search: 1600)
+    func decode(_ audio: [Float], at offset: Double) async -> [TimedWord]? { [TimedWord(text: "word", start: offset, end: offset + 0.2)] }
 }
 /// The order of the writes a store made: `stop` for a stop file, the status of each note it saved.
 private final class Writes: Sendable {
@@ -1687,12 +1719,22 @@ private final class Writes: Sendable {
     let me = NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)
     #expect(try await store.replaceLive(id, captureGeneration: controller.generation, languageRevision: 0, sequence: 1, source: .microphone,
                                         lines: lines, speakers: [me]) != nil)
+    // Sound both sources heard just before the stop, and the stop's instant bounded on the session's own clock, apart from what
+    // the note says.
+    try await Task.sleep(for: .milliseconds(50)) // longer than alignToleranceMs, so these samples are placed by their own time
+    try await rig.feed(0.5)
+    let clock = try #require(rig.opened.session).clock
+    let earliest = clock.position(mach_continuous_time())
     controller.stopAtCallEnd(id: controller.generation)
+    let latest = clock.position(mach_continuous_time())
     try await rig.idle()
     let note = try await store.load(id), samples = try #require(note.header.stopSamples)
     #expect(note.header.status == .processing && note.header.recorded.count == 2)
+    #expect(samples >= earliest && samples <= latest, "the stop ends at its own instant, \(earliest) to \(latest): \(samples)")
     for source in note.header.recorded {
-        #expect(try recordedSampleCount(store.folder(id).appending(path: source.file)) == samples, "\(source)")
+        let wav = try readWav(store.folder(id).appending(path: source.file))
+        #expect(wav.count == samples, "\(source)")
+        #expect(wav.filter { abs($0 - 0.5) < 0.001 }.count == 16, "\(source): the sound heard just before the stop is kept")
     }
     #expect(note.header.endMs == note.header.startMs + (Int64(samples) * 1000 + Int64(sampleRate) - 1) / Int64(sampleRate))
     #expect(note.body.lines.map(\.id) == lines.map(\.id), "no live line is dropped")
@@ -1732,6 +1774,11 @@ private final class Writes: Sendable {
 @MainActor @Test(.timeLimit(.minutes(1))) func aStopFileThatCannotBeSavedStillLeavesTheNoteProcessingAndShowsTheLine() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let writes = Writes(), rig = try CallEndRig(dir, write: writes.write(failStop: true)), controller = rig.controller, store = rig.store
+    // Transcription over a stand-in engine, ready before the recording, as the app's coordinator.
+    let pool = DecoderPool(plans: ["engine": ChunkPlan(maxSamples: 16000, quietWindow: 160, search: 1600)], factory: { _ in HeardWord() })
+    let coordinator = transcription(store, pool, transcribed: IntegrationSignal())
+    controller.transcription = coordinator
+    await coordinator.models.request("engine")
     let id = try await rig.record()
     controller.stopAtCallEnd(id: controller.generation)
     try await rig.idle()
@@ -1740,9 +1787,12 @@ private final class Writes: Sendable {
     #expect(note.header.status == .processing && controller.pending.map(\.id) == [id])
     #expect(rig.told.map(\.header.id) == [id] && rig.told.first?.header.endMs == note.header.endMs)
     #expect(controller.notice == .pending)
+    // The note was handed to transcription: it is transcribed.
+    try await waitUntil { (try? store.read(id))?.header.status == .ready }
 }
 
 // spec: note R25: no line when the note became a draft again, as no source gave sound, or its stop or the save after it failed
+// The stop's own failure, `stopCapture` throwing, has no seam; it is the same catch as the save's, which this test fails.
 @MainActor @Test(.timeLimit(.minutes(1))) func noLineWhenTheNoteBecameADraftAgainOrTheStopOrItsSaveFailed() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let silent = try CallEndRig(dir, sounding: false)

@@ -329,6 +329,7 @@ struct UICheckConfig: Decodable {
         try await page("2", "failed", [S.noteFailedRetry(), S.notesActionRetry()])
         try require(!UIRunCheckRules.shows(nodes(), "decode-failed"), "failed-code")
         try await page("3", "gone", [S.notesErrorAudioMissing()])
+        // Read at once, before the page's own read may have landed: `noLineForNoFileAnotherReasonOrANewerFile` covers the rule.
         try require(!UIRunCheckRules.shows(nodes(), newer), "stop-line-newer")
         try await page("4", "draft", [S.recordStart(), S.captureSourceState(microphone, ""), S.notesMyNotes()])
     }
