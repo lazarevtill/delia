@@ -507,8 +507,10 @@
     margin: 0;
   }
   nav a[aria-current="page"] {
-    anchor-name: --current-page;
     background: var(--fill-subtle-hover);
+  }
+  nav > a[aria-current="page"] {
+    anchor-name: --current-page;
   }
   /* Note R24: a quiet line in Caption type, as wide as the pane and wrapping, at its foot. */
   .activity {
@@ -528,21 +530,32 @@
   .activity:active {
     background: var(--fill-subtle-pressed);
   }
-  /* The selection indicator: a 3 by 16 pill at the current item's start, one for the pane, which slides to the item
-     current next. It follows its item as the collections scroll, and hides while its item is scrolled out of view. */
-  nav:has(a[aria-current="page"])::after {
+  /* The selection indicator: a 3 by 16 pill at the current item's start, which takes no click from it. The pages
+     share one, which slides to the page current next; a collection's is in its row, so the scrolling list clips it
+     as it clips the row. */
+  nav:has(> a[aria-current="page"])::after,
+  .collections a[aria-current="page"]::before {
     content: "";
     position: absolute;
-    position-anchor: --current-page;
-    position-visibility: anchors-visible;
-    left: anchor(left);
-    top: anchor(center);
     width: 3px;
     height: 16px;
     border-radius: 2px;
     background: var(--delia-coral);
     translate: 0 -50%;
+    pointer-events: none;
+  }
+  nav:has(> a[aria-current="page"])::after {
+    position-anchor: --current-page;
+    left: anchor(left);
+    top: anchor(center);
     transition: top var(--motion-slow) var(--motion-ease);
+  }
+  .collections a {
+    position: relative;
+  }
+  .collections a[aria-current="page"]::before {
+    left: 0;
+    top: 50%;
   }
   main {
     flex: 1;
@@ -565,7 +578,8 @@
   }
   /* In a Windows contrast theme the indicator and the page's edge take the system colours. */
   @media (forced-colors: active) {
-    nav:has(a[aria-current="page"])::after {
+    nav:has(> a[aria-current="page"])::after,
+    .collections a[aria-current="page"]::before {
       background: Highlight;
     }
     main {

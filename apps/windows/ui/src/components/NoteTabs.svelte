@@ -128,7 +128,7 @@
     anchor-name: --selected-tab;
     color: var(--delia-text);
   }
-  /* One indicator for the bar, under the selected tab, which slides to the tab selected next. */
+  /* One indicator for the bar, under the selected tab, which slides to the tab selected next and takes no click. */
   .tabs::after {
     content: "";
     position: absolute;
@@ -140,6 +140,7 @@
     border-radius: 2px;
     background: var(--delia-coral);
     translate: -50% 0;
+    pointer-events: none;
     transition: left var(--motion-slow) var(--motion-ease);
   }
   /* A panel shown fades in. */

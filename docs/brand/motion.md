@@ -48,11 +48,11 @@ The main window's motion is Windows' own: three durations and one curve, tokens 
 |---|---|---|---|
 | `--motion-fast` | 83 ms | `ControlFasterAnimationDuration` | a note row's menu fading in, as it answers its click at once |
 | `--motion-normal` | 167 ms | `ControlFastAnimationDuration` | a note's tab panel, the sidebar search's flyout and the transcript's find bar fading in |
-| `--motion-slow` | 250 ms | `ControlNormalAnimationDuration` | the selected tab's indicator and the navigation pane's coral indicator sliding to the item selected next |
+| `--motion-slow` | 250 ms | `ControlNormalAnimationDuration` | the selected tab's indicator and the navigation pane's coral indicator sliding to the tab or page selected next |
 | `--motion-ease` | `cubic-bezier(0, 0, 0, 1)` | `ControlFastOutSlowInKeySpline` | every one of them: fast at first, settling gently |
 
 - **Fade:** `fade-in`, in `app.css`, takes a surface from transparent to its own opacity when it appears: a tab's panel each time it is shown, the flyout each time it opens, a menu and the find bar each time they are made.
-- **Slide:** each bar has one indicator, placed under or beside the current item by CSS anchor positioning (`anchor-name`, `position-anchor`, `anchor()`), and a transition on its position carries it from the item it left. The pane's indicator follows a collection as the list scrolls and hides while that item is scrolled out of view (`position-visibility: anchors-visible`).
+- **Slide:** the note's tabs have one indicator, and the pane's pages one, placed under or beside the current item by CSS anchor positioning (`anchor-name`, `position-anchor`, `anchor()`), and a transition on its position carries it from the item it left. A current collection's indicator is its row's own and does not slide, so the scrolling list clips it as it clips the row. No indicator takes a click from its item.
 - **Nothing repeats:** each runs once on a change, with no timer and no script, so a window at rest draws nothing.
 - **Reduced motion:** with Windows' Animation effects off, WebView2 reports `prefers-reduced-motion: reduce`, and the three durations are 0: a panel, flyout or menu shows at once and an indicator lands on its item.
 
