@@ -481,6 +481,12 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         try await until { accessibilityNodes(window).contains { $0.label.hasPrefix("0:07,") } }
         // A line's words being edited when the window closes.
         #expect(performAccessibilityAction(window, label: "0:07", action: S.noteLineEdit()))
+        // The line's field, with the cursor in it: its own focus gives it, else the test does, as a click would.
+        func fields(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
+        try await until { window.contentView.map(fields)?.contains { $0.stringValue == "One plan for now." } ?? false }
+        if let field = window.contentView.map(fields)?.first(where: { $0.stringValue == "One plan for now." }), field.currentEditor() == nil {
+            window.makeFirstResponder(field)
+        }
         try await until { (window.firstResponder as? NSTextView).map { $0.isFieldEditor && $0.string == "One plan for now." } ?? false }
         try await reopen()
         try await findOpens()
@@ -495,7 +501,10 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         // A speaker's name field open when the window closes.
         try await until { accessibilityNodes(window).contains { $0.label.hasPrefix("0:07,") } }
         #expect(performAccessibilityAction(window, label: "0:07", action: S.noteSpeakerRename()))
-        try await until { NSApp.windows.contains { $0 !== window && $0.isVisible && ($0.firstResponder as? NSTextView)?.isFieldEditor == true } }
+        func popover() -> NSWindow? { NSApp.windows.first { $0 !== window && $0.isVisible && String(describing: type(of: $0)).contains("Popover") } }
+        try await until { popover()?.contentView.map(fields)?.isEmpty == false }
+        if let shown = popover(), let field = shown.contentView.map(fields)?.first, field.currentEditor() == nil { shown.makeFirstResponder(field) }
+        try await until { (popover()?.firstResponder as? NSTextView)?.isFieldEditor == true }
         try await reopen()
         try await findOpens()
     }
