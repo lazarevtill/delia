@@ -112,3 +112,15 @@ Five rounds of review (Fable and Codex), with the controller's rulings on each.
 - **Round 3** (the output end, the output restart, a failed identity taken as ended output, the commit's rollback, the pending cut, a stale `stop.json` authorising recovery, the action type, the truncation seam): moot with the cut gone (Ruling 1); what stays is the identity rule (Ruling 3), the clearing as a display matter (Ruling 6), and `MeetingAction.stop(String)` unchanged.
 - **Round 2:** the corroboration of a recording by hand is gone (Ruling 2); the cut's guard, commit and recovery went with Ruling 1; the fixture replay is stated case by case (Ruling 5); the production wiring and the host's test clock are Task 4; notes-ready and the level reads behind the line are Ruling 6.
 - **Round 1:** the stale process list is Ruling 3; `stop.json`'s newer probe and its write seam are Ruling 6; the user's Stop while starting is Ruling 6's mark; the production wiring is Task 4; notes-ready behind the line is Ruling 6. The findings on the cut and the corroboration went with them.
+
+## Review round 6
+
+Fable: OK. Codex: OK with changes, one P3. Taken, one line each:
+- **Codex P3:** `NamedHere` (the hardware test's adapter) reads the PID before it applies the no-bundle exclusion, keeping its own-process override; a synthetic empty-bundle-id case pins it (Task 2).
+- **Fable P3-1:** the veto also holds when the list the watch has told since the ask names a listed app, so an owner's app that takes the microphone again before the answer keeps the recording running (Ruling 3, Task 2 test).
+- **Fable P3-2:** `MeetingDetection` gets a `vetoed: (String) -> Void` seam that production points at the log, so `eachVetoIsLoggedByItsCode` can fail (Task 2).
+- **Fable P3-3:** the opt-in hardware case only reads the process list and every identity (it opens no device and plays nothing), so the implementer runs it under the check lock in Task 2, prints the failing `OSStatus` values as numbers beside the counts, and if the real server answers a process without a bundle id with an error status, that status is classed as "no bundle id" with a test; Task 4 is not merged until that run is clean.
+- **Fable P3-4:** `docs/platforms/mac.md` (Task 4) says that a `stop-vetoed-read-failed` can appear while no meeting app runs, as a read of any process can fail, and that it only means a recording kept running.
+- **Fable P3-5:** `HostMicrophoneWatch`'s `recheck` answers by itself with what it last told unless a test holds it, so existing host tests that end a call do not wait (Task 2).
+- **Fable P3-6:** Task 2's runner wording says "running, not paused and, from Task 4, never paused"; Task 4 adds a runner test with a Pause and a Resume before the answer: no stop.
+
