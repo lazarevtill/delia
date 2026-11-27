@@ -10,7 +10,7 @@ Search the catalog before adding a key. A shared key can change both apps; use t
 {
   "languages": ["en", "ru", "es"],
   "strings": {
-    "setup.progress": { "en": "{0} of {1} done", "ru": "Готово {0} из {1}", "es": "{0} de {1} listos" }
+    "notes.stage.microphone": { "en": "Transcribing your microphone: {0} of {1}", "ru": "Расшифровка микрофона: {0} из {1}", "es": "Transcribiendo tu micrófono: {0} de {1}" }
   }
 }
 ```
@@ -27,9 +27,9 @@ A key becomes one function. Dots and hyphens are word breaks: `tray.open` is `tr
 
 | App | Generated file | Call |
 |---|---|---|
-| Windows front end | `apps/windows/ui/src/lib/strings.ts` | `S.setupProgress(done, total)` |
-| Windows shell and `delia-mcp.exe` | `apps/windows/crates/delia-strings/src/lib.rs`, the shell's `strings` | `s::setup_progress(done, total)` |
-| Mac | `apps/mac/App/Generated/Strings.swift` | `S.setupProgress(done, total)` |
+| Windows front end | `apps/windows/ui/src/lib/strings.ts` | `S.notesStageMicrophone(done, total)` |
+| Windows shell and `delia-mcp.exe` | `apps/windows/crates/delia-strings/src/lib.rs`, the shell's `strings` | `s::notes_stage_microphone(done, total)` |
+| Mac | `apps/mac/App/Generated/Strings.swift` | `S.notesStageMicrophone(done, total)` |
 
 - TypeScript exports `S` as a `const` object, Swift declares `enum S` with static functions, and Rust declares `pub mod s`.
 - Generation filters entries by platform: TypeScript and Rust include `windows`, and Swift includes `mac`. Unscoped entries keep their previous output byte for byte; adding a Mac-only entry leaves both Windows generated files byte-identical.
