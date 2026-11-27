@@ -4060,6 +4060,78 @@
         "windows"
       ]
     },
+    "calendar.error.link-url": {
+      "en": "This link can't be used ({0}): paste the https address of your calendar in iCal format, with no name, password or # part.",
+      "ru": "Эта ссылка не подходит ({0}): вставьте https-адрес календаря в формате iCal, без имени, пароля и части после #.",
+      "es": "Este enlace no se puede usar ({0}): pega la dirección https de tu calendario en formato iCal, sin nombre, contraseña ni parte con #.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.link-key": {
+      "en": "Windows could not keep the calendar link: {0}",
+      "ru": "Windows не удалось сохранить ссылку на календарь: {0}",
+      "es": "Windows no pudo guardar el enlace del calendario: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.link-status": {
+      "en": "The calendar link answered with an error ({0}). If you made a new link, paste the new one.",
+      "ru": "Ссылка на календарь ответила ошибкой ({0}). Если вы создали новую ссылку, вставьте её.",
+      "es": "El enlace del calendario respondió con un error ({0}). Si creaste un enlace nuevo, pégalo.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.link-redirect": {
+      "en": "The calendar link sent Delia on to another site, which Delia does not follow.",
+      "ru": "Ссылка на календарь отправила Delia на другой сайт, а туда Delia не переходит.",
+      "es": "El enlace del calendario envió a Delia a otro sitio, y Delia no lo sigue.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.link-invalid": {
+      "en": "The link did not give a calendar. Check that you copied the address in iCal format.",
+      "ru": "По ссылке нет календаря. Проверьте, что вы скопировали адрес в формате iCal.",
+      "es": "El enlace no dio un calendario. Comprueba que copiaste la dirección en formato iCal.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.link-timeout": {
+      "en": "The calendar link did not answer in time.",
+      "ru": "Ссылка на календарь не ответила вовремя.",
+      "es": "El enlace del calendario no respondió a tiempo.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.link-network": {
+      "en": "Delia could not reach the calendar link. Check the connection.",
+      "ru": "Delia не смогла открыть ссылку на календарь. Проверьте подключение.",
+      "es": "Delia no pudo acceder al enlace del calendario. Revisa la conexión.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.link-too-complex": {
+      "en": "Your calendar has more repeating events than Delia can read at once, so it shows the meetings it read last.",
+      "ru": "В календаре больше повторяющихся событий, чем Delia может прочитать за один раз, поэтому она показывает встречи, прочитанные в прошлый раз.",
+      "es": "Tu calendario tiene más eventos repetidos de los que Delia puede leer de una vez, así que muestra las reuniones que leyó la última vez.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.link-gone": {
+      "en": "The calendar link is no longer saved on this computer. Paste it again to see your meetings.",
+      "ru": "Ссылка на календарь больше не сохранена на этом компьютере. Вставьте её снова, чтобы видеть встречи.",
+      "es": "El enlace del calendario ya no está guardado en esta computadora. Pégalo de nuevo para ver tus reuniones.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "calendar.heading": {
       "en": "Calendar",
       "ru": "Календарь",
@@ -4070,9 +4142,9 @@
       ]
     },
     "calendar.detail": {
-      "en": "Delia reads the events of your Google Calendar. It can only read them, and it sends Google nothing about your calls.",
-      "ru": "Delia читает события вашего Google Календаря. Она может только читать их и ничего не отправляет Google о ваших звонках.",
-      "es": "Delia lee los eventos de tu Google Calendar. Solo puede leerlos y no le envía a Google nada sobre tus llamadas.",
+      "en": "Delia reads your calendar's events to show today's meetings and name your notes. It only reads them and sends nothing about your calls.",
+      "ru": "Delia читает события вашего календаря, чтобы показывать сегодняшние встречи и называть заметки. Она только читает их и ничего не отправляет о ваших звонках.",
+      "es": "Delia lee los eventos de tu calendario para mostrar las reuniones de hoy y nombrar tus notas. Solo los lee y no envía nada sobre tus llamadas.",
       "platforms": [
         "windows"
       ]
@@ -4169,6 +4241,62 @@
       "en": "Disconnecting the calendar…",
       "ru": "Календарь отключается…",
       "es": "Desconectando el calendario…",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.link-heading": {
+      "en": "Connect with a private link",
+      "ru": "Подключить по закрытой ссылке",
+      "es": "Conectar con un enlace privado",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.link-help": {
+      "en": "Paste your calendar's private address in iCal format. In Google Calendar: Settings › your calendar › Integrate calendar › Secret address in iCal format. In Outlook: Settings › Calendar › Shared calendars › Publish a calendar, then copy the ICS link. Anyone with the link can see your calendar, so Delia keeps it in Windows' Credential Manager and never shows it again.",
+      "ru": "Вставьте закрытый адрес календаря в формате iCal. В Google Календаре: Настройки › ваш календарь › Интеграция календаря › Закрытый адрес в формате iCal. В Outlook: Параметры › Календарь › Общие календари › Опубликовать календарь, затем скопируйте ссылку ICS. Любой, у кого есть эта ссылка, видит ваш календарь, поэтому Delia хранит её в диспетчере учётных данных Windows и больше не показывает.",
+      "es": "Pega la dirección privada de tu calendario en formato iCal. En Google Calendar: Configuración › tu calendario › Integrar el calendario › Dirección secreta en formato iCal. En Outlook: Configuración › Calendario › Calendarios compartidos › Publicar un calendario y copia el vínculo ICS. Cualquiera con el enlace puede ver tu calendario, por eso Delia lo guarda en el Administrador de credenciales de Windows y no lo vuelve a mostrar.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.link-field": {
+      "en": "Private link",
+      "ru": "Закрытая ссылка",
+      "es": "Enlace privado",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.link-save": {
+      "en": "Save link",
+      "ru": "Сохранить ссылку",
+      "es": "Guardar enlace",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.link-connected": {
+      "en": "Your calendar is connected through its private link on {0}.",
+      "ru": "Календарь подключён по закрытой ссылке на {0}.",
+      "es": "Tu calendario está conectado con su enlace privado en {0}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.link-remove": {
+      "en": "Remove link",
+      "ru": "Удалить ссылку",
+      "es": "Quitar enlace",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.google-heading": {
+      "en": "Connect with your own Google client",
+      "ru": "Подключить через свой клиент Google",
+      "es": "Conectar con tu propio cliente de Google",
       "platforms": [
         "windows"
       ]

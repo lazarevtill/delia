@@ -12,6 +12,8 @@ export type EventView = {
 
 export type CalendarView = {
   clientId: string | null;
+  // R13: the saved private link's host, never the link.
+  linkHost: string | null;
   connected: boolean;
   signingIn: boolean;
   disconnecting: boolean;
