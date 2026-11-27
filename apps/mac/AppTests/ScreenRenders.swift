@@ -253,6 +253,19 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
 
     rest.library.selection = .page(.notes)
     try await shoot(window(rest), "10-notes", to: folder)
+    // The list's day headers by the real clock (note R7, R21): Today, Yesterday and a weekday above the older calls' dates.
+    let days = try await runtime(root, "days")
+    let local = DateFormatter(); local.locale = Locale(identifier: "en_US_POSIX"); local.dateFormat = "yyyy-MM-dd HH:mm"
+    for (ago, title) in [(0, "Standup"), (1, "Budget review"), (3, "Customer call")] {
+        let at = Calendar.current.date(byAdding: .day, value: -ago, to: .now) ?? .now
+        var note = try await days.recording.store.create(startMs: Int64(at.timeIntervalSince1970 * 1000), title: title,
+                                                         startLocal: local.string(from: at), status: .ready)
+        note.header.recorded = [.microphone, .system]; note.header.endMs = note.header.startMs + 1_800_000
+        try await days.recording.store.save(note)
+    }
+    await days.library.reload()
+    days.library.selection = .page(.notes)
+    try await shoot(window(days), "10e-notes-day-headers", to: folder)
     // Search (search R1, R2): a word found in a transcript and My notes, a day set, and the day filter's popover, opened
     // through its button's own accessibility press.
     rest.search.query = "pricing"; rest.search.from = "2026-11-07"
