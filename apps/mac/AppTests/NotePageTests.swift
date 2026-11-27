@@ -611,11 +611,11 @@ private func report(_ id: String, _ stage: PipelineStage, _ completed: Int = 0, 
 // so another note's, or one kept from a run that ended, shows nowhere
 @MainActor @Test func theRunnersReportIsTheNotesOnlyWhileItIsTranscribed() {
     let last = report("1", .saving)
-    #expect(runningProgress(progressHeader("1"), last, waiting: []) == last)
-    #expect(runningProgress(progressHeader("2"), last, waiting: []) == nil)
-    #expect(runningProgress(progressHeader("1", .ready), last, waiting: []) == nil)
-    #expect(runningProgress(progressHeader("1"), last, waiting: ["1"]) == nil)
-    #expect(runningProgress(progressHeader("1"), nil, waiting: []) == nil)
+    #expect(runningProgress(progressHeader("1"), last, waiting: [], recording: false) == last)
+    #expect(runningProgress(progressHeader("2"), last, waiting: [], recording: false) == nil)
+    #expect(runningProgress(progressHeader("1", .ready), last, waiting: [], recording: false) == nil)
+    #expect(runningProgress(progressHeader("1"), last, waiting: ["1"], recording: false) == nil)
+    #expect(runningProgress(progressHeader("1"), nil, waiting: [], recording: false) == nil)
 }
 
 // spec: note R24: the bar is a source's transcribed parts of all its parts; a stage that counts nothing has a still, full bar
@@ -647,13 +647,22 @@ private func report(_ id: String, _ stage: PipelineStage, _ completed: Int = 0, 
 // status, and how many more wait; none while no note is processing
 @MainActor @Test func theSidebarLineNamesTheNoteTranscribedAndHowManyWait() {
     let rows = [progressHeader("3", .ready), progressHeader("2"), progressHeader("1")].map { ListedNote(header: $0, audioKept: false) }
-    let now = activity(rows, last: report("1", .saving), waiting: [])
+    let now = activity(rows, last: report("1", .saving), waiting: [], recording: false)
     #expect(now?.note.id == "1" && now?.text == S.notesActivityQueued(S.notesStageSaving(), "1"))
-    let first = activity(rows, last: report("1", .saving), waiting: ["1"])
+    let first = activity(rows, last: report("1", .saving), waiting: ["1"], recording: false)
     #expect(first?.note.id == "2" && first?.text == S.notesActivityQueued(S.notesStatusWriting(), "1"))
-    let alone = activity(Array(rows.prefix(2)), last: nil, waiting: [])
+    let alone = activity(Array(rows.prefix(2)), last: nil, waiting: [], recording: false)
     #expect(alone?.note.id == "2" && alone?.text == S.notesStatusWriting())
-    #expect(activity(Array(rows.prefix(1)), last: report("3", .saving), waiting: []) == nil)
+    #expect(activity(Array(rows.prefix(1)), last: report("3", .saving), waiting: [], recording: false) == nil)
+}
+
+// spec: note R24: a recording holds the queue, and the run it stopped reports nothing more, so its last report shows
+// nowhere meanwhile: the note's row says its status and the sidebar line has no stage
+@MainActor @Test func aRecordingHidesTheReportOfTheRunItStopped() {
+    let header = progressHeader("1"), last = report("1", .transcribing(0, 0), 1, 2)
+    let running = runningProgress(header, last, waiting: [], recording: true)
+    #expect(running == nil && rowStatus(header, recording: nil, running: running) == S.notesStatusWriting())
+    #expect(activity([ListedNote(header: header, audioKept: false)], last: last, waiting: [], recording: true)?.text == S.notesStatusWriting())
 }
 
 // spec: recording R29 R32: a Retry, Transcribe Again or language change the note's state no longer allows, as a second

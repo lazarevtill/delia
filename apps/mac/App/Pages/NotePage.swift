@@ -168,7 +168,7 @@ struct NotePage: View {
                     Text(S.noteWaitingSetup())
                 }
             } else if note.header.status == .processing {
-                ProgressLine(progress: runtime.transcription.progress, recorded: note.header.recorded)
+                ProgressLine(transcription: runtime.transcription, recorded: note.header.recorded)
             } else if note.header.status == .failed, let failure = note.body.error {
                 let shown = failureText(failure.code)
                 Text(shown.text)
@@ -368,15 +368,16 @@ func actionFailureText(_ error: any Error) -> String {
 /// Export is offered for a ready note that was recorded: a draft has nothing but My notes yet.
 func canExport(_ header: NoteHeader) -> Bool { header.status == .ready && !header.isDraft }
 
-/// The run's progress in words over its bar (note R24).
+/// The run's progress in words over its bar (note R24); none while a recording holds the queue, as its run stopped.
 struct ProgressLine: View {
-    let progress: ProgressModel
+    let transcription: TranscriptionApp
     let recorded: [CaptureSource]
     var body: some View {
-        let text = progressText(progress.value, recorded: recorded)
+        let value = transcription.heldByRecording ? nil : transcription.progress.value
+        let text = progressText(value, recorded: recorded)
         VStack(alignment: .leading, spacing: 6) {
             Text(text)
-            if let value = progress.value { ProgressBar(value: value).accessibilityLabel(text).frame(maxWidth: 320) }
+            if let value { ProgressBar(value: value).accessibilityLabel(text).frame(maxWidth: 320) }
         }
     }
 }

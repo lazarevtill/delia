@@ -40,11 +40,16 @@ struct TransferSettings:Decodable {
     // Per note, so a selection restores it; `progress` keeps each note's current run and its last progress.
     /// The notes waiting for their engine; the list and the sidebar show no progress for them (note R24).
     private(set) var pendingByNote:Set<String>=[]
+    /// A recording holds the final queue from Record until the controller is idle again, and the run it stopped reports
+    /// nothing more (recording R30), so meanwhile no report is a running one (note R24).
+    var heldByRecording:Bool {recording.state != .idle}
+    private let recording:RecordingController
     var atBottom=true
     var anchor:ViewportAnchor?
     init(store:NoteStore,models:URL,settings:TranscriptionSettings,speech:Data,manifestData:Data,
         transfer:TransferSettings,storage:StorageSettings,steps:[ModelStep],recording:RecordingController,setup:SetupController,
         reconcileModels:Bool=true) throws {
+        self.recording=recording
         let config=try SpeechConfig(json:speech).withParakeet(version:settings.variant)
         let manifest=try ModelManifest(json:manifestData),me=S.notesSpeakerMe(),others=S.notesSpeakerOthers()
         let parameters=try settings.parameters(speechData:speech,manifestData:manifestData,me:me,person:{S.notesSpeakerPerson(String($0))})

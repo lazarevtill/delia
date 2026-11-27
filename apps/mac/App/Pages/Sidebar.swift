@@ -32,7 +32,8 @@ private struct ActivityLine: View {
     let library: NotesLibrary
     let transcription: TranscriptionApp
     var body: some View {
-        if let shown = activity(library.rows, last: transcription.progress.last, waiting: transcription.pendingByNote) {
+        if let shown = activity(library.rows, last: transcription.progress.last, waiting: transcription.pendingByNote,
+                                   recording: transcription.heldByRecording) {
             Button { library.selection = .note(shown.note.id) } label: {
                 Label(shown.text, systemImage: "waveform").font(.callout).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
@@ -49,7 +50,8 @@ struct NoteRow: View {
     let recording: String?
     let transcription: TranscriptionApp
     var body: some View {
-        let running = runningProgress(row.header, transcription.progress.last, waiting: transcription.pendingByNote)
+        let running = runningProgress(row.header, transcription.progress.last, waiting: transcription.pendingByNote,
+                                      recording: transcription.heldByRecording)
         VStack(alignment: .leading, spacing: 2) {
             Text(row.header.title).lineLimit(1)
             Text(startShown(row.header.startLocal, day: false) + " · " + rowStatus(row.header, recording: recording, running: running))
@@ -74,9 +76,10 @@ extension View {
 }
 
 /// Note R24: the runner's last report while it is of `header`'s note, being transcribed and not waiting for its engine; nil
-/// for another note's, one kept from a run that ended, or a note that waits (`TranscriptionApp.pendingByNote`).
-func runningProgress(_ header: NoteHeader, _ last: RunProgress?, waiting: Set<String>) -> RunProgress? {
-    header.status == .processing && !waiting.contains(header.id) && last?.token.id == header.id ? last : nil
+/// for another note's, one kept from a run that ended, a note that waits (`TranscriptionApp.pendingByNote`), or while
+/// `recording` holds the queue, whose stopped run reports nothing more (`TranscriptionApp.heldByRecording`).
+func runningProgress(_ header: NoteHeader, _ last: RunProgress?, waiting: Set<String>, recording: Bool) -> RunProgress? {
+    !recording && header.status == .processing && !waiting.contains(header.id) && last?.token.id == header.id ? last : nil
 }
 
 /// Note R24: what a row says a note is at: the stage it is transcribed at, else its status.
@@ -86,10 +89,10 @@ func rowStatus(_ header: NoteHeader, recording: String?, running: RunProgress?) 
 
 /// Note R24: the sidebar's line while notes are transcribed: the note transcribed now, else the first one listed, what it is
 /// at and how many more wait; nil while none is. It holds no count, so it changes only with a stage or a count.
-func activity(_ rows: [ListedNote], last: RunProgress?, waiting: Set<String>) -> (note: ListedNote, text: String)? {
+func activity(_ rows: [ListedNote], last: RunProgress?, waiting: Set<String>, recording: Bool) -> (note: ListedNote, text: String)? {
     let busy = rows.filter { $0.header.status == .processing }
-    guard let note = busy.first(where: { runningProgress($0.header, last, waiting: waiting) != nil }) ?? busy.first else { return nil }
-    let text = rowStatus(note.header, recording: nil, running: runningProgress(note.header, last, waiting: waiting))
+    guard let note = busy.first(where: { runningProgress($0.header, last, waiting: waiting, recording: recording) != nil }) ?? busy.first else { return nil }
+    let text = rowStatus(note.header, recording: nil, running: runningProgress(note.header, last, waiting: waiting, recording: recording))
     return (note, busy.count > 1 ? S.notesActivityQueued(text, String(busy.count - 1)) : text)
 }
 
