@@ -922,7 +922,8 @@ struct UICheckConfig: Decodable {
             let from = S.askFrom(plan.titles.joined(separator: ", "))
             try await until(name + "-answered") {
                 guard let answer = ask.answers[scope] else { return false }
-                return scope == .calls ? answer.cites && shows(S.askCopy(), answer.text) && !shows(from) : shows(S.askCopy(), from)
+                // An answer's rows are drawn lazily, so the row may show only once the page scrolls to it, below.
+                return scope == .calls ? answer.cites && shows(S.askCopy()) && !shows(from) : shows(S.askCopy(), from)
             }
             let system = scope == .calls ? ask.config.sourcesSystem : ask.config.system
             try require(model.requests.count == before + 1 && model.requests.last?.system == system && model.requests.last?.user == plan.user,
@@ -955,8 +956,8 @@ struct UICheckConfig: Decodable {
         // The source of the stand-in's answer, “… (0:01) [1].”, through its text's own action, as VoiceOver's Actions menu runs it.
         guard let answer = ask.answers[.calls] else { throw UICheckFailure.step("ask-source-answer") }
         let source = AskSource(call: 1, time: "0:01", ms: 1000)
-        try require(performAccessibilityAction(w, label: answer.text, action: askSourceName(source, title: named.titles[0], start: named.starts[0])),
-                    "ask-source")
+        let action = askSourceName(source, title: named.titles[0], start: named.starts[0])
+        try await until("ask-source") { performAccessibilityAction(w, label: answer.text, action: action) } // once its row is drawn
         try await until("ask-source-shown") { runtime.library.selection == .note(named.ids[0]) && runtime.ui.shownLine?.note == named.ids[0] }
         // The renamed note's Ask about this call, opened through its own press.
         let id = String((count - 1) * 1000)
