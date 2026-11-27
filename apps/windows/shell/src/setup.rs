@@ -193,6 +193,10 @@ pub struct Setup {
     /// Speech R12: the share of the engine's set downloaded in the background, while it downloads. Locked only while
     /// `runner` is.
     update: Mutex<Option<f64>>,
+    /// Speech R12, recording R45: that download's stop, and whether a call held or stopped it, so it starts again once
+    /// the call ends.
+    update_stop: AtomicBool,
+    update_called: AtomicBool,
     dir: DataDir,
     /// False when the saved state could not be read at launch: saving would lose its done and skipped steps, so this
     /// launch leaves the file as it is (R7).
@@ -222,6 +226,8 @@ impl Setup {
             sent: AtomicU64::new(0),
             progress: Mutex::new(BTreeMap::new()),
             update: Mutex::new(None),
+            update_stop: AtomicBool::new(false),
+            update_called: AtomicBool::new(false),
             dir,
             writable,
             downloads: DownloadQueue::default(),
@@ -375,21 +381,56 @@ impl Setup {
 }
 
 impl Setup {
+    /// Recording R45: a call started: the speech set downloading stops, keeping its bytes, also while it checks a
+    /// `.part` (models R5), and starts again once the call ends.
+    pub(crate) fn call_started(&self) {
+        let _runner = self.lock();
+        if self.update().is_some() {
+            self.update_called.store(true, Ordering::SeqCst);
+            self.update_stop.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Recording R45: the call ended: the speech set a call held or stopped starts again; one that failed or ended
+    /// otherwise waits for the next launch.
+    pub(crate) fn call_ended(&self, app: &AppHandle) {
+        if self.resumes_after_call() {
+            self.update_engine(app);
+        }
+    }
+
+    /// Recording R45: whether a download a call held or stopped is to start again now: no longer in flight, and once.
+    fn resumes_after_call(&self) -> bool {
+        let _runner = self.lock();
+        self.update().is_none() && self.update_called.swap(false, Ordering::SeqCst)
+    }
+
     /// Speech R12: after an update that changed the engine's set, once setup is complete, at launch or when it
     /// completes, as the file of the engine on this PC (summary R30), the new set downloads in the background, one set
-    /// at a time with setup's (R17), only while the connection is not metered, by summary R30's look at its cost,
-    /// while notes use the one it replaces. Its share shows on the engine's done step; once it is in place, the
-    /// replaced set goes. It is looked at again when its turn comes. One that fails, or stops as the connection turns
-    /// metered, goes on at the next launch, from its `.part` (models R5).
+    /// at a time with setup's (R17), only while the connection is not metered, by summary R30's look at its cost, and
+    /// no call is on (recording R45), while notes use the one it replaces. Its share shows on the engine's done step;
+    /// once it is in place, the replaced set goes. It is looked at again when its turn comes. One that fails, or stops
+    /// as the connection turns metered, goes on at the next launch, from its `.part` (models R5); one a call held or
+    /// stopped, once the call ends.
     fn update_engine(&self, app: &AppHandle) {
         let models = models_dir(self.dir.root());
         {
             let runner = self.lock();
-            if self.update().is_some() || !self.may_update(&runner, &models) {
+            let call = crate::call::on();
+            if self.update().is_some() {
+                return;
+            }
+            if !self.may_update(&runner, &models, call) {
+                // Recording R45: one only the call holds back starts once it ends.
+                if call && self.may_update(&runner, &models, false) {
+                    self.update_called.store(true, Ordering::SeqCst);
+                }
                 return;
             }
             // In flight from here, so a second start finds it, and the step shows it while it waits for its turn.
             *self.update() = Some(0.0);
+            self.update_stop.store(false, Ordering::SeqCst);
+            self.update_called.store(false, Ordering::SeqCst);
             self.send(app, &runner.states());
         }
         let set = delia_speech::model_set();
@@ -399,18 +440,19 @@ impl Setup {
             .name("delia-speech-update".into())
             .spawn(move || {
                 let setup = worker.state::<Setup>();
-                let (stop, mut watch) = (
-                    AtomicBool::new(false),
-                    crate::local_download::CostWatch::new(),
-                );
+                let mut watch = crate::local_download::CostWatch::new();
                 let installed = {
                     let _turn = setup.downloads.take_turn(set);
-                    // The connection or setup may have changed while it waited.
-                    let allowed = setup.may_update(&setup.lock(), &models);
+                    // The connection, setup or a call may have changed while it waited.
+                    let call = crate::call::on();
+                    if call {
+                        setup.update_called.store(true, Ordering::SeqCst);
+                    }
+                    let allowed = setup.may_update(&setup.lock(), &models, call);
                     allowed.then(|| {
-                        install_model(&models, set, &stop, &mut |share| {
+                        install_model(&models, set, &setup.update_stop, &mut |share| {
                             if watch.turned_metered() {
-                                stop.store(true, Ordering::SeqCst);
+                                setup.update_stop.store(true, Ordering::SeqCst);
                             }
                             setup.report_update(&worker, Some(share))
                         })
@@ -418,12 +460,17 @@ impl Setup {
                 };
                 match installed {
                     Some(Ok(())) => remove_replaced(&models),
+                    _ if setup.update_called.load(Ordering::SeqCst) => {}
                     _ => log(
                         "the speech model set did not download; it goes on at the next launch",
                         &[],
                     ),
                 }
                 setup.report_update(&worker, None);
+                // Recording R45: a call that ended while this one stopped found it still in flight.
+                if !crate::call::on() {
+                    setup.call_ended(&worker);
+                }
             });
         if started.is_err() {
             self.downloads.dequeue(set);
@@ -432,8 +479,8 @@ impl Setup {
         }
     }
 
-    /// Speech R12: `updates_engine` now, with the runner its caller holds.
-    fn may_update(&self, runner: &SetupRunner, models: &Path) -> bool {
+    /// Speech R12: `updates_engine` now, with the runner its caller holds, and whether a call is on (recording R45).
+    fn may_update(&self, runner: &SetupRunner, models: &Path, call: bool) -> bool {
         let step = runner
             .states()
             .into_iter()
@@ -444,6 +491,7 @@ impl Setup {
             step.as_ref(),
             |set| set_installed(models, set),
             free_bytes(self.dir.root()).ok(),
+            call,
             crate::local_download::metered,
         )
     }
@@ -451,12 +499,13 @@ impl Setup {
 
 /// Speech R12: the engine's set downloads by itself when setup is complete with its step done, the set is not
 /// installed but one it replaces is, the data folder's volume has the free space setup's `disk-space` step asks (R12),
-/// and Windows says the connection is not metered (summary R30).
+/// no `call` is on (recording R45), and Windows says the connection is not metered (summary R30).
 fn updates_engine(
     complete: bool,
     engine_step: Option<&StepState>,
     installed: impl Fn(&str) -> bool,
     free: Option<u64>,
+    call: bool,
     metered: impl FnOnce() -> Option<bool>,
 ) -> bool {
     complete
@@ -464,6 +513,7 @@ fn updates_engine(
         && !installed(delia_speech::model_set())
         && delia_speech::engine_installed(&installed)
         && free.is_some_and(|free| enough_disk(free, CONFIG.min_free_disk_bytes))
+        && !call
         && metered() == Some(false)
 }
 
@@ -764,9 +814,9 @@ pub fn setup_card_done(app: AppHandle, id: String) -> Vec<StepView> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::{
-        CONFIG, DownloadQueue, STEPS, SetupChanged, check_disk, check_os, defs, gb, launch_runner,
-        model_set, next_download, probe_reason, run_caught, run_step, steps_to_rerun,
-        test_microphone, updates_engine, view, windows_version,
+        CONFIG, DownloadQueue, STEPS, Setup, SetupChanged, check_disk, check_os, defs, gb,
+        launch_runner, model_set, next_download, probe_reason, run_caught, run_step,
+        steps_to_rerun, test_microphone, updates_engine, view, windows_version,
     };
     use crate::strings::s;
     use delia_audio::{OpenError, Probe, Source};
@@ -1170,21 +1220,63 @@ pub(crate) mod tests {
         assert!(!launch_runner(&saved, diarizer_only).unwrap().is_complete());
     }
 
-    // spec: speech R12
+    // spec: speech R12 recording R45
+    #[test]
+    fn only_a_speech_download_a_call_held_or_stopped_starts_again_at_its_end() {
+        use std::sync::atomic::Ordering;
+        let root = std::env::temp_dir().join(format!("delia-setup-call-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let setup = Setup::new(delia_store::DataDir::at(root.clone()).unwrap()).unwrap();
+        assert!(
+            !setup.resumes_after_call(),
+            "none ran, or one failed: the next launch tries again"
+        );
+        setup.call_started();
+        assert!(!setup.resumes_after_call(), "nothing in flight to stop");
+        *setup.update() = Some(0.5);
+        setup.call_started();
+        assert!(
+            setup.update_stop.load(Ordering::SeqCst),
+            "told to stop, also while it checks a .part"
+        );
+        assert!(
+            !setup.resumes_after_call(),
+            "still in flight: its own end looks again"
+        );
+        *setup.update() = None;
+        assert!(setup.resumes_after_call());
+        assert!(!setup.resumes_after_call(), "once");
+        drop(setup);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: speech R12 recording R45
     #[test]
     fn the_engines_set_downloads_by_itself_only_once_setup_is_complete_with_room_unmetered() {
         // spec: summary R30's connection rule: only a connection Windows says is not metered.
         let done = Some(&StepState::Done);
         let room = Some(CONFIG.min_free_disk_bytes);
         let free = || Some(false);
-        assert!(updates_engine(true, done, earlier_sets, room, free));
+        assert!(updates_engine(true, done, earlier_sets, room, false, free));
+        assert!(
+            !updates_engine(true, done, earlier_sets, room, true, free),
+            "a call is on"
+        );
         let all = |set: &str| earlier_sets(set) || set == delia_speech::model_set();
         assert!(
-            !updates_engine(true, done, all, room, free),
+            !updates_engine(true, done, all, room, false, free),
             "it is in place already"
         );
         assert!(
-            !updates_engine(true, Some(&StepState::Running), earlier_sets, room, free),
+            !updates_engine(
+                true,
+                Some(&StepState::Running),
+                earlier_sets,
+                room,
+                false,
+                free
+            ),
             "setup downloads it"
         );
         assert!(!updates_engine(
@@ -1192,33 +1284,35 @@ pub(crate) mod tests {
             Some(&StepState::Skipped),
             earlier_sets,
             room,
+            false,
             free
         ));
-        assert!(!updates_engine(true, None, earlier_sets, room, free));
+        assert!(!updates_engine(true, None, earlier_sets, room, false, free));
         assert!(
             !updates_engine(
                 true,
                 done,
                 earlier_sets,
                 Some(CONFIG.min_free_disk_bytes - 1),
+                false,
                 free
             ),
             "less free space than setup's disk-space step asks"
         );
         assert!(
-            !updates_engine(true, done, earlier_sets, None, free),
+            !updates_engine(true, done, earlier_sets, None, false, free),
             "free space Windows does not tell"
         );
         assert!(
-            !updates_engine(true, done, earlier_sets, room, || Some(true)),
+            !updates_engine(true, done, earlier_sets, room, false, || Some(true)),
             "a metered connection"
         );
         assert!(
-            !updates_engine(true, done, earlier_sets, room, || None),
+            !updates_engine(true, done, earlier_sets, room, false, || None),
             "a cost Windows does not tell, or no connection"
         );
         assert!(
-            !updates_engine(false, done, earlier_sets, room, free),
+            !updates_engine(false, done, earlier_sets, room, false, free),
             "setup is not complete, as with a check that failed"
         );
     }

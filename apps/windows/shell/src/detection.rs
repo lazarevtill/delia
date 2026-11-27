@@ -16,7 +16,7 @@ use delia_store::stop_file::StopReason;
 use serde::Deserialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use windows::Win32::Foundation::{HWND, LPARAM};
@@ -96,12 +96,23 @@ pub(crate) fn prompt_ms() -> u32 {
 /// generation: only the running one's count.
 static HOLDING: Mutex<(u64, Vec<String>)> = Mutex::new((0, Vec::new()));
 
-/// Calendar R2: runner `generation`'s read of the listed apps holding the microphone, kept only while it is the
-/// running one, so a runner turned off or started again never overwrites a newer runner's read.
-fn publish(generation: u64, apps: &[&str]) {
+/// Recording R45: whether an episode of a listed app was open at a runner's last step, with that runner's generation.
+static EPISODE: Mutex<(u64, bool)> = Mutex::new((0, false));
+
+/// Calendar R2: runner `generation`'s read of the listed apps holding the microphone, and recording R45: whether an
+/// episode is `open`, kept only while it is the running one, so a runner turned off or started again never overwrites
+/// a newer runner's read.
+fn publish(generation: u64, apps: &[&str], open: bool) {
     if let Some(_fence) = current(generation) {
         *HOLDING.lock().unwrap() = (generation, apps.iter().map(|app| app.to_string()).collect());
+        *EPISODE.lock().unwrap() = (generation, open);
     }
+}
+
+/// Recording R45: whether a call is on for detection: an episode was open at the running runner's last step (R2), so
+/// an app that lets go of the microphone for a moment is still in its call.
+pub(crate) fn in_call() -> bool {
+    *EPISODE.lock().unwrap() == (GENERATION.load(Ordering::SeqCst), true)
 }
 
 /// Calendar R2, R10: what a recording knows of its call: the meeting app `meeting` names, or with none the first one
@@ -211,7 +222,7 @@ static EFFECTS: Mutex<()> = Mutex::new(());
 /// The fence of runner `generation`'s effects: held while it is the running one, `None` once detection was turned
 /// off or started again since.
 fn current(generation: u64) -> Option<std::sync::MutexGuard<'static, ()>> {
-    let effects = EFFECTS.lock().unwrap();
+    let effects = EFFECTS.lock().unwrap_or_else(PoisonError::into_inner);
     (GENERATION.load(Ordering::SeqCst) == generation).then_some(effects)
 }
 
@@ -251,8 +262,13 @@ pub(crate) fn follow(app: &AppHandle) {
             let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
             match std::thread::Builder::new()
                 .name("meeting detection".into())
-                .spawn(move || run(&handle, &receiver, waker, generation))
-            {
+                .spawn(move || {
+                    let _ended = Ended {
+                        app: handle.clone(),
+                        generation,
+                    };
+                    run(&handle, &receiver, waker, generation);
+                }) {
                 Ok(_) => *runner = Some(sender),
                 Err(e) => log("meeting detection could not start", &[("error", &e)]),
             }
@@ -363,7 +379,6 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             .unwrap()
             .record_meetings;
         let apps = holding(&rules, &processes);
-        publish(generation, &apps);
         let action = detector.step(
             &rules,
             now,
@@ -376,6 +391,9 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             }),
             automatic,
         );
+        publish(generation, &apps, detector.in_call());
+        // Recording R45: this step may start or end a call.
+        crate::call::changed(app);
         match action {
             Some(Action::Prompt(meeting)) => {
                 // Inside the fence, so a prompt never comes after the off that takes prompts away.
@@ -395,7 +413,12 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             }
             None => {}
         }
-        let first = match detector.next(&rules) {
+        // Recording R45: also when an episode holding the microphone becomes a call.
+        let moment = [detector.next(&rules), detector.call_next(&rules)]
+            .into_iter()
+            .flatten()
+            .min();
+        let first = match moment {
             Some(next) => receiver.recv_timeout(Duration::from_millis(next.saturating_sub(now))),
             None => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
@@ -434,9 +457,35 @@ fn refused(error: &windows::core::Error, generation: u64) {
         "meeting detection could not watch the microphone",
         &[("hresult", &(error.code().0 as u32))],
     );
+    forget(generation);
+}
+
+/// Runner `generation`, gone, holds no registration and no read, unless a newer one runs.
+fn forget(generation: u64) {
     if let Some(_fence) = current(generation) {
-        RUNNER.lock().unwrap().take();
-        HOLDING.lock().unwrap().1.clear();
+        RUNNER.lock().unwrap_or_else(PoisonError::into_inner).take();
+        HOLDING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .1
+            .clear();
+        EPISODE.lock().unwrap_or_else(PoisonError::into_inner).1 = false;
+    }
+}
+
+/// Recording R45: a runner that ended, as when detection was turned off, holds no call, and one that panicked is gone
+/// as one Windows refused is, so a call it saw does not stay on.
+struct Ended {
+    app: AppHandle,
+    generation: u64,
+}
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            forget(self.generation);
+        }
+        crate::call::changed(&self.app);
     }
 }
 
@@ -537,8 +586,8 @@ fn save(
 #[cfg(test)]
 mod tests {
     use super::{
-        GENERATION, HOLDING, RUNNER, Wake, call, config, current, on_clock, prompt_ms, publish,
-        refused, rereads, rules, whole, window_titles,
+        GENERATION, HOLDING, RUNNER, Wake, call, config, current, in_call, on_clock, prompt_ms,
+        publish, refused, rereads, rules, whole, window_titles,
     };
     use std::sync::atomic::Ordering;
     use std::sync::mpsc::{RecvTimeoutError, channel};
@@ -577,7 +626,7 @@ mod tests {
         assert_eq!(on_clock(started, 0), started);
     }
 
-    // spec: detection R6
+    // spec: detection R6 recording R45
     #[test]
     fn a_runner_turned_off_does_nothing_more_and_clears_only_its_own_registration() {
         // A runner started, detection turned off, and on again: the first runner's generation is no longer current.
@@ -592,15 +641,24 @@ mod tests {
         );
         assert!(current(newer).is_some());
         // Calendar R2: the first runner's late read leaves the newer runner's snapshot of the microphone's apps.
-        publish(newer, &["Zoom"]);
-        publish(first, &["Teams"]);
+        publish(newer, &["Zoom"], true);
+        publish(first, &["Teams"], false);
         assert_eq!(*HOLDING.lock().unwrap(), (newer, vec!["Zoom".to_string()]));
+        // Recording R45: the running runner's open episode is a call, also while its app let go for a moment; once
+        // detection is off or started again, it is none.
+        assert!(in_call());
+        publish(newer, &[], true);
+        assert!(in_call(), "an episode within its grace");
+        GENERATION.fetch_add(1, Ordering::SeqCst);
+        assert!(!in_call());
+        GENERATION.fetch_sub(1, Ordering::SeqCst);
         // The first runner's watch fails late: the newer runner keeps its registration.
         refused(&windows::core::Error::empty(), first);
         assert!(RUNNER.lock().unwrap().is_some());
         // The newer runner's own failure clears it.
         refused(&windows::core::Error::empty(), newer);
         assert!(RUNNER.lock().unwrap().is_none());
+        assert!(!in_call(), "no call for a runner that failed");
     }
 
     // spec: detection R1 R4

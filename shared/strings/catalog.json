@@ -549,6 +549,14 @@
       "ru": "Сохранение",
       "es": "Guardando"
     },
+    "notes.stage.paused": {
+      "en": "Paused during the call",
+      "ru": "Пауза на время звонка",
+      "es": "En pausa durante la llamada",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.stage.microphone-short": {
       "en": "Transcribing your microphone",
       "ru": "Расшифровка микрофона",
@@ -1524,6 +1532,14 @@
       "en": "Delia waits for a connection that is not metered to download what it needs to write summaries on this PC, {0}. It tries again at its next start.",
       "ru": "Delia ждёт безлимитного подключения, чтобы скачать то, что нужно для резюме на этом компьютере, {0}. Она попробует снова при следующем запуске.",
       "es": "Delia espera una conexión sin límite de datos para descargar lo que necesita para escribir resúmenes en este PC, {0}. Lo intentará de nuevo la próxima vez que se abra.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.call": {
+      "en": "Delia downloads what it needs to write summaries on this PC, {0}, once the call ends.",
+      "ru": "Delia скачает то, что нужно для резюме на этом компьютере, {0}, когда звонок закончится.",
+      "es": "Delia descargará lo que necesita para escribir resúmenes en este PC, {0}, cuando termine la llamada.",
       "platforms": [
         "windows"
       ]

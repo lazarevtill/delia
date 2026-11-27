@@ -6,7 +6,8 @@
 //! before it runs; the last lease ends it. Requests go one at a time through one slot, as the program has one, and
 //! only while the listener on its port is the child's and, at its start, `/health` answered 200. A failed request
 //! ends its own start, a Cancel ends the program only while its run's request holds the slot, and a recording that
-//! starts ends it. A start that fails on the graphics chip starts again on the processor, for the rest of the launch.
+//! starts ends it, as does a call only detection sees while no run or request the user clicked holds it (recording
+//! R45). A start that fails on the graphics chip starts again on the processor, for the rest of the launch.
 
 use crate::strings::s;
 use delia_core::log::log;
@@ -167,6 +168,8 @@ impl Drop for Running {
 
 struct Owner {
     leases: usize,
+    /// The leases of runs and requests the user clicked: every one but an automatic run's.
+    clicked: usize,
     running: Option<Running>,
     starts: u64,
     /// A start on the graphics chip failed in this launch: every later one is on the processor.
@@ -178,6 +181,7 @@ struct Owner {
 
 static OWNER: Mutex<Owner> = Mutex::new(Owner {
     leases: 0,
+    clicked: 0,
     running: None,
     starts: 0,
     processor_only: false,
@@ -188,12 +192,18 @@ fn owner() -> MutexGuard<'static, Owner> {
     OWNER.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A hold on the program: while one is held it may run; the last one's end ends it.
-pub(crate) struct Lease(());
+/// A hold on the program: while one is held it may run; the last one's end ends it. Whether it is of a run or a
+/// request the user clicked, any but one an automatic run takes.
+pub(crate) struct Lease {
+    clicked: bool,
+}
 
 pub(crate) fn lease() -> Lease {
-    owner().leases += 1;
-    Lease(())
+    let clicked = !RUN.with(|run| run.borrow().as_ref().is_some_and(|mark| mark.auto));
+    let mut owner = owner();
+    owner.leases += 1;
+    owner.clicked += usize::from(clicked);
+    Lease { clicked }
 }
 
 impl Drop for Lease {
@@ -201,6 +211,7 @@ impl Drop for Lease {
         let ended = {
             let mut owner = owner();
             owner.leases -= 1;
+            owner.clicked -= usize::from(self.clicked);
             if owner.leases == 0 {
                 owner.running.take()
             } else {
@@ -211,9 +222,24 @@ impl Drop for Lease {
     }
 }
 
-/// A recording that starts: the program ends now, whoever's request it serves; the next request starts it again.
+/// A recording that starts (recording R45): the program ends now, whoever's request it serves; the next request starts
+/// it again.
 pub(crate) fn kill() {
     let ended = owner().running.take();
+    drop(ended);
+}
+
+/// A call only detection sees (recording R45): the program ends now, unless a run or a request the user clicked holds
+/// it, which goes on.
+pub(crate) fn kill_unless_clicked() {
+    let ended = {
+        let mut owner = owner();
+        if owner.clicked == 0 {
+            owner.running.take()
+        } else {
+            None
+        }
+    };
     drop(ended);
 }
 
@@ -246,11 +272,12 @@ pub(crate) fn file_in_place() -> bool {
     SHIPPED.get().is_some_and(|p| p.model.is_file())
 }
 
-/// The run a summary's worker thread works for: its number and its Cancel.
+/// The run a summary's worker thread works for: its number, its Cancel, and whether it is automatic.
 #[derive(Clone)]
 pub(crate) struct RunMark {
     pub(crate) ticket: u64,
     pub(crate) cancel: Arc<AtomicBool>,
+    pub(crate) auto: bool,
 }
 
 thread_local! {
@@ -345,7 +372,7 @@ impl Lease {
                 .is_some_and(|r| matches!(r.child.try_wait(), Ok(None)));
             if !alive {
                 drop(owner.running.take());
-                // A Cancel or a recording since the slot was taken: no child starts for the stopped run.
+                // A Cancel or a call since the slot was taken: no child starts for the stopped run.
                 if RUN.with(|run| {
                     run.borrow()
                         .as_ref()
@@ -923,7 +950,7 @@ pub(crate) mod tests {
         }
     }
 
-    // spec: summary R28 R30
+    // spec: summary R28 R30 recording R45
     #[test]
     fn a_missing_file_while_its_download_runs_says_so_and_is_no_failure_that_pauses() {
         let _one = one();
@@ -931,6 +958,9 @@ pub(crate) mod tests {
         let mut no_file = fake(&SERVES);
         no_file.model = no_file.model.with_file_name("no-such-file.gguf");
         crate::local_download::tests::set_downloading(true);
+        assert_eq!(held.ready(&no_file), Err(Failure::Downloading));
+        // Recording R45: a download a call holds back says the same.
+        crate::local_download::tests::set_waiting_for_call();
         assert_eq!(held.ready(&no_file), Err(Failure::Downloading));
         crate::local_download::tests::set_downloading(false);
         assert_eq!(held.ready(&no_file), Err(Failure::File));
@@ -959,6 +989,7 @@ pub(crate) mod tests {
         let mark = RunMark {
             ticket: 7,
             cancel: Arc::new(AtomicBool::new(false)),
+            auto: false,
         };
         end_for(7);
         assert!(running(), "a run that holds no slot ends nothing");
@@ -973,6 +1004,7 @@ pub(crate) mod tests {
         let other = RunMark {
             ticket: 10,
             cancel: Arc::new(AtomicBool::new(false)),
+            auto: false,
         };
         held.ready(&fake(&SERVES)).unwrap();
         as_run(other, || {
@@ -990,6 +1022,37 @@ pub(crate) mod tests {
         drop(held);
     }
 
+    // spec: summary R28 recording R45
+    #[test]
+    fn a_call_only_detection_sees_ends_the_program_only_while_no_click_holds_it() {
+        let _one = one();
+        let program = fake(&SERVES);
+        let mark = RunMark {
+            ticket: 11,
+            cancel: Arc::new(AtomicBool::new(false)),
+            auto: true,
+        };
+        let automatic = as_run(mark.clone(), lease);
+        let first = automatic.ready(&program).unwrap();
+        kill_unless_clicked();
+        assert!(!health(first.port), "an automatic run's alone: it ends");
+        let clicked = lease();
+        let again = clicked.ready(&program).unwrap();
+        kill_unless_clicked();
+        assert!(health(again.port), "a request the user clicked keeps it");
+        kill();
+        assert!(
+            !health(again.port),
+            "a recording that starts ends it all the same"
+        );
+        drop(clicked);
+        let alone = as_run(mark, lease);
+        let last = alone.ready(&program).unwrap();
+        kill_unless_clicked();
+        assert!(!health(last.port), "the click's end counts it no more");
+        drop((automatic, alone));
+    }
+
     // spec: summary R28
     #[test]
     fn a_cancel_after_the_slot_was_taken_starts_no_child() {
@@ -999,6 +1062,7 @@ pub(crate) mod tests {
         let mark = RunMark {
             ticket: 9,
             cancel: Arc::new(AtomicBool::new(false)),
+            auto: false,
         };
         let started = as_run(mark.clone(), || {
             let _slot = Slot::take().unwrap();

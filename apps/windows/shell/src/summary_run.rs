@@ -154,13 +154,13 @@ struct Run {
     on_this_pc: Option<u64>,
 }
 
-/// Why a run was stopped: the user's Cancel or the note's move away, a change of Settings or a key (R25), a recording
-/// that started (R24), or the note saved ready again (R24).
+/// Why a run was stopped: the user's Cancel or the note's move away, a change of Settings or a key (R25), a call that
+/// started (R24, recording R45), or the note saved ready again (R24).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Stop {
     User,
     Settings,
-    Recording,
+    Call,
     Ready,
 }
 
@@ -213,7 +213,7 @@ pub(crate) fn reopen(id: &str) {
     }
 }
 
-/// R24: stops the note's automatic run for `why`, a recording or the note saved ready again, as Cancel does; a run the
+/// R24: stops the note's automatic run for `why`, a call or the note saved ready again, as Cancel does; a run the
 /// user started goes on. Whether `why` stopped it, and nothing before, as the user's Cancel.
 pub(crate) fn cancel_auto(id: &str, why: Stop) -> bool {
     match RUNS.lock().unwrap().get_mut(id) {
@@ -232,10 +232,9 @@ pub(crate) trait Host: Clone + Send + 'static {
     /// R26: automatic summaries were paused, or went on.
     fn auto_changed(&self);
 
-    /// R24: whether a recording runs or is starting.
-    fn recording(&self) -> bool {
-        let notes = &self.notes_state().notes;
-        notes.starting() || notes.status().recording.is_some()
+    /// R24: whether a call is on, a recording starting included (recording R45).
+    fn call(&self) -> bool {
+        crate::call::on()
     }
 
     /// R30: whether the file the program on this PC writes with is in place.
@@ -434,6 +433,7 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool, here: bool) -> R
     let mark = crate::local_engine::RunMark {
         ticket,
         cancel: Arc::clone(&cancel),
+        auto,
     };
     {
         let mut runs = RUNS.lock().unwrap();
@@ -463,8 +463,8 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool, here: bool) -> R
         RUNS.lock().unwrap().remove(&id);
         return Err(s::summary_error_no_engine());
     }
-    // R24: so is a recording that started meanwhile, which found no run to stop: the note waits again instead.
-    if auto && host.recording() {
+    // R24: so is a call that started meanwhile, which found no run to stop: the note waits again instead.
+    if auto && host.call() {
         RUNS.lock().unwrap().remove(&id);
         crate::summary_auto::wait_again(&id);
         return Err(s::summary_error_running());

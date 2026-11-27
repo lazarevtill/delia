@@ -435,6 +435,8 @@ function stageLabel(stage: string): string {
       return S.notesStageSystemShort();
     case "speakers":
       return S.notesStageSpeakers();
+    case "paused":
+      return S.notesStagePaused();
     default:
       return S.notesStageSaving();
   }
@@ -567,6 +569,8 @@ export function progressLabel(stage: string, doneMs: number, totalMs: number): s
       return S.notesStageSystem(done, total);
     case "speakers":
       return S.notesStageSpeakers();
+    case "paused":
+      return S.notesStagePaused();
     default:
       return S.notesStageSaving();
   }
