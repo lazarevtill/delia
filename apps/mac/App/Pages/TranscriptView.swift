@@ -592,32 +592,45 @@ private struct FindField: NSViewRepresentable {
     /// Read by the bar, so a change of either updates the field.
     let query: String, focusRequests: Int
     func makeCoordinator() -> Coordinator { Coordinator(find: find) }
-    func makeNSView(context: Context) -> NSTextField {
+    func makeNSView(context: Context) -> Field {
         #if DEBUG
         findFieldMade?()
         #endif
-        let field = NSTextField(string: query)
+        let field = Field(string: query)
         field.placeholderString = S.noteFind(); field.setAccessibilityLabel(S.noteFind())
         field.bezelStyle = .roundedBezel; field.usesSingleLineMode = true; field.lineBreakMode = .byTruncatingTail
         field.cell?.isScrollable = true; field.isAutomaticTextCompletionEnabled = false
         field.delegate = context.coordinator
         return field
     }
-    func updateNSView(_ field: NSTextField, context: Context) {
+    func updateNSView(_ field: Field, context: Context) {
         let coordinator = context.coordinator
         coordinator.find = find
         if !field.stringValue.unicodeScalars.elementsEqual(query.unicodeScalars) { field.stringValue = query }
         guard find.servedFocus != focusRequests else { return }
         find.servedFocus = focusRequests
-        // A turn later, once the field is in its window.
-        DispatchQueue.main.async {
+        // A turn after the field is in its window, which a new bar's field may not be in yet.
+        field.whenInWindow { [find] in
             find.remember(field.window?.firstResponder)
             if field.currentEditor() == nil { field.window?.makeFirstResponder(field) }
             field.currentEditor()?.selectAll(nil)
             if let editor = field.currentEditor() as? NSTextView { coordinator.quiet(editor) }
         }
     }
-    static func dismantleNSView(_ field: NSTextField, coordinator: Coordinator) { coordinator.giveBack() }
+    static func dismantleNSView(_ field: Field, coordinator: Coordinator) { coordinator.giveBack() }
+    /// The field, which runs what waits for its window a turn after it is in one.
+    final class Field: NSTextField {
+        private var waiting: (@MainActor () -> Void)?
+        func whenInWindow(_ work: @escaping @MainActor () -> Void) {
+            if window == nil { waiting = work } else { DispatchQueue.main.async { work() } }
+        }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil, let work = waiting else { return }
+            waiting = nil
+            DispatchQueue.main.async { work() }
+        }
+    }
     @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
         var find: TranscriptFind
         /// The editor quieted and its own settings, given back when the field's editing ends or the field goes.
