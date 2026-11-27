@@ -153,6 +153,7 @@ import SwiftUI
                         config: try json("config/ask.json"), limits: people.limits)
         search.follow { [summaries] in summaries.saved }
         search.followPeople { [people] in people.saved }
+        search.followCollections { [collections] in collections.membership }
         let root = dir.root
         aiApps = AiApps(settings: appSettings, config: try json("config/mcp-mac.json"), work: work, launch: [], helperReads: { mcpServerOn(root: root) })
         aiApps.hold()

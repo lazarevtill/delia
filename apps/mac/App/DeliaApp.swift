@@ -249,6 +249,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                                 helperReads: { mcpServerOn(root: root) })
             search.follow { summaries.saved }
             search.followPeople { people.saved }
+            search.followCollections { collections.membership }
             // A check data folder, the UI check and any check launch hold the stand-in, so no check asks macOS or posts.
             let notifier = readyNotifier(checkData: candidate != nil, synthetic: synthetic, launch: ProcessInfo.processInfo.arguments) { SystemNotifier() }
             let ready = ReadyNotification(notifier: notifier, settings: appSettings, recording: recording, library: library,
