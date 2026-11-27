@@ -28,7 +28,7 @@
 
 - [ ] Delete with an Undo notice for a few seconds instead of a question. The move to the Recycle Bin happens when the notice ends; a quit during it deletes nothing (note R17). **Mac**
 - [x] Find in the transcript, Ctrl+F: next, previous and a counter (note R26, shortcuts R7; #173). **Mac**
-- [ ] The notes list grouped by day (Today, Yesterday, the weekday, then dates), with people and the collection in each row; a right-click menu with Move to collection and Delete (note R7, R21).
+- [x] The notes list grouped by day (Today, Yesterday, the weekday, then dates), with people and the collection in each row; a right-click menu with Move to collection and Delete (note R7, R21; #182).
 - [ ] Motion: three duration tokens and one curve in `app.css` with Windows' own values (167 ms, 250 ms). Tab panels and flyouts fade; the tab indicator slides. All of it is off under reduced motion (`docs/brand/motion.md`).
 - [ ] A skeleton for the summary while it is written; everything else keeps the progress bars.
 - [ ] A "Let everyone know you are recording" line on the pill, once per new recording, on by default with a switch (recording R40). **Mac**
@@ -36,8 +36,8 @@
 
 ### 3. Ask
 
-- [ ] *(in progress: `windows/ask-sources`)* Ask chooses calls by the question, not by age. It matches words against title, people, collection, notes, summary and transcript, reads dates and people from the question, then fills with the newest (ask R1, R2). **Mac**
-- [ ] *(in progress: `windows/ask-sources`)* Sources: each sentence that relies on a call links to that call, and to the time when the sentence gives one (ask R3, summary R22). **Mac**
+- [x] Ask chooses calls by the question, not by age. It matches words against title, people, collection, notes, summary and transcript, a word in the title, people or collection counting twice, puts the calls on a day the question names first, then the newest among equal scores (ask R7; #169). **Mac**
+- [x] Sources: each sentence that relies on a call links to that call, and to the time when the sentence gives one (ask R8, summary R22; #169). **Mac**
 - [ ] Ask as a flyout on a note (Ctrl+J), scoped to that call, and an Ask page in the sidebar for all calls or one collection (ask R3, R6). **Mac**
 - [ ] Follow-up questions in one conversation, kept while the window lives. AGENTS.md's data list names that earlier turns go with a follow-up (ask R1). **Mac**
 - [ ] Three starter questions for each scope. **Mac**
@@ -47,7 +47,7 @@
 
 ### 4. Automatic by default
 
-- [ ] *(in progress: `windows/local-engine`)* The built-in engine "On this PC": its download, its default, the language line (see [its plan](2026-11-25-windows-local-engine.md)).
+- [x] The built-in engine "On this PC": its download, its default, the language line (summary R2, R28 to R30; #174; see [its plan](2026-11-25-windows-local-engine.md)).
 - [ ] The summary streams as it is written; the old summary stays until the first word (summary R4 to R6, R16). **Mac**
 - [ ] With the built-in engine, a note a quit left without a summary gets one at the next launch. With a remote engine, R24 stays: a launch never sends old calls (summary R24).
 - [ ] A summary and a question never start while the live transcript of a recording is behind (summary R24).
@@ -55,13 +55,13 @@
 - [ ] "Part 2 of 5" while a long call is summarised in parts (summary R3). **Mac**
 - [ ] The bullets that came from the user's own notes are marked in the summary. **Mac**
 - [ ] A hand-edited summary: edit in place, kept until the user asks for another (summary R18). **Mac**
-- [ ] Built-in engine: when the graphics card runs out of memory, half the layers, again, then the processor, remembered.
+- [ ] Built-in engine: when the graphics card runs out of memory, half the layers, again, then the processor, remembered. *(A start that fails on the graphics chip goes straight to the processor for the rest of the launch: summary R28, #174.)*
 - [ ] Built-in engine: a larger model on a PC with much more memory. *Later, after the first model has been lived with.*
 - [ ] Minutes left on the model download only.
 
 ### 5. Recording and detection
 
-- [ ] *(in progress: `windows/auto-stop`)* Stop by itself at the call's end and cut the note back to it; adopt hand-started calls when corroborated (detection R5). **Mac**
+- [x] Stop by itself at the call's end and cut the note back to it; adopt hand-started calls when corroborated (detection R5, note R25; #170). **Mac**
 - [ ] Stop after long quiet: only audio the live transcript examined and found empty counts; no cut (recording R34). **Mac**
 - [ ] Continue into a new note when another call starts while recording (detection R3, R4). **Mac**
 - [ ] A switch between two calls of the same app during one recording: while a recording runs, and only then, follow the name changes of that app's windows (`SetWinEventHook`, `EVENT_OBJECT_NAMECHANGE`, out of context, no polling and no repeating timer, so it adds no idle CPU); when a window's Meet code or title names another calendar event under way and still does `sustainSeconds` later, looked at once at that moment as the detector's next moment is (detection R7), stop the note there, uncut, and record on in a new note that takes that event. A title naming no event, or a flicker, changes nothing (calendar R2, R10; detection R3, R5). **Mac**
@@ -84,18 +84,18 @@
 
 ### 7. Sidebar, search and organising
 
-- [ ] *(in progress: `windows/sidebar-search`)* Collections in the sidebar with counts, and Add collection there (collections R5). **Mac**
-- [ ] *(in progress: `windows/sidebar-search`)* One search box at the top of the sidebar, Ctrl+K, with results from any page; a question in it offers Ask, first when marked as one (search R3, shortcuts R7). **Mac**
-- [ ] Ranked results: title, then people and collection, then notes, then transcript; one typo allowed in long title words; the local MCP search uses the same rule (search R1, mcp R9). **Mac**
+- [x] Collections in the sidebar with counts, and Add collection there (collections R5; #183). **Mac**
+- [x] One search box at the top of the sidebar, Ctrl+K, with results from any page; a question in it offers Ask, first when marked as one (search R3, shortcuts R7; #183). **Mac**
+- [ ] Ranked results: title, then people and collection, then notes, then transcript; one typo allowed in long title words; the local MCP search uses the same rule (search R1, mcp R9). **Mac** *(The sidebar's flyout ranks title, then people and collection, then the rest: search R3, #183.)*
 - [ ] Dates and people typed in plain words become filters, in English, Russian and Spanish (search R2). **Mac**
 - [ ] Commands in the search box: go to a page, a collection, a day, a switch.
-- [ ] Segoe Fluent Icons in the sidebar and on commands. *(The sidebar's in progress: `windows/sidebar-search`.)*
+- [ ] Segoe Fluent Icons on commands. *(The sidebar's pages have them: #183.)*
 - [ ] Select several notes (Ctrl-click, Shift-click) to move or delete. **Mac**
-- [ ] Shortcuts: search, Ask, find, Back, listed in Settings (shortcuts R7). **Mac** *(Ctrl+K for search in progress: `windows/sidebar-search`.)*
+- [ ] Shortcuts: Ask, Back, listed in Settings (shortcuts R7). **Mac** *(Ctrl+F for find, #173, and Ctrl+K for search, #183, are done.)*
 
 ### 8. Calendar and people
 
-- [ ] *(in progress: `windows/calendar-link`)* Connect a calendar by pasting its private iCalendar link, for Google, Outlook or any other. It is kept in Credential Manager only and read on the existing refresh.
+- [x] Connect a calendar by pasting its private iCalendar link, for Google, Outlook or any other. It is kept in Credential Manager only and read on the existing refresh (calendar R13 to R15; #181).
 - [ ] Join a meeting from its row, from the event's link (calendar R11). **Mac**
 - [ ] Link a note to an event, or unlink it, after the recording (calendar R10, people R4). **Mac**
 - [ ] Suggestions when adding a person: the event's invitees, then the people of recent calls (people R3). **Mac**
@@ -104,7 +104,7 @@
 
 ### 9. Settings and the app
 
-- [ ] *(in progress: `windows/theme-language`)* Theme (follow Windows, light, dark) and the app's language in Settings, defaulting to Windows' own (setup R24). **Mac**
+- [x] Theme (follow Windows, light, dark) and the app's language in Settings, defaulting to Windows' own (setup R24; #185). **Mac**
 - [ ] Updates: check daily, download in the background, "Restart to update" (after the update flow is read). **Mac**
 
 ## Not taken

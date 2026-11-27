@@ -1,6 +1,6 @@
 # Model downloads
 
-Download, verify, and retry each platform's speech models during setup. Start in `shared/config/models.json`.
+Download, verify, and retry each platform's speech models during setup, and on Windows the engine On this PC's file after it. Start in `shared/config/models.json`.
 
 Setup chooses the files from the platform manifest. If installation fails, first check the failed set and the reported error; a retry can resume only when the server permits it. A downloaded file and a successfully loaded model can be separate setup states.
 
@@ -11,6 +11,7 @@ Both apps download their models in setup steps. On the Mac, the DeliaNet library
 - Nobody fetches a model by hand. Guided setup downloads each model set in the background as one of its steps ([Guided setup](setup.md)), and the running step shows how far it is in percent.
 - The sets download one at a time, the speech model a note needs first ([Guided setup](setup.md) R17).
 - A failed download shows why, with Retry. A download that was cut off goes on where it stopped on Retry or at the next launch, when the server allows it.
+- On Windows, the file the engine On this PC writes summaries with is not a setup step: it downloads by itself once setup is complete, and Settings' Summaries group says how far it is, with a progress bar, and offers Remove, or Download once it was removed, failed or lacked the space ([Summary and follow-ups](summary.md) R30).
 
 ## Manifest
 
@@ -28,6 +29,7 @@ Each platform has its own manifest with one row per file, `{"name", "url", "sha2
 | `models.json` | `parakeet-tdt-0.6b-v3-int8` | `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt` | 670478772 | CC-BY-4.0, from the card of `nvidia/parakeet-tdt-0.6b-v3` | the setup step `model-parakeet` |
 | `gigaam-reference-models.json` | `gigaam-v3-e2e-rnnt` | `encoder.int8.onnx`, `decoder.onnx`, `joiner.onnx`, `tokens.txt` | 231897202 | MIT | by hand, `python tools/delia.py models gigaam-v3-e2e-rnnt --manifest shared/config/gigaam-reference-models.json`, for the Mac's meeting reference; never an app |
 | `models.json` | `diarizer-pyannote3-campplus` | `segmentation.int8.onnx`, `embedding.onnx` | 29821670 | MIT for the segmentation, Apache-2.0 for the embedding | the setup step `model-diarizer` |
+| `models.json` | `gemma-4-e4b-it` | `gemma-4-E4B_q4_0-it.gguf` | 5154941280 | Apache-2.0, from `google/gemma-4-E4B-it-qat-q4_0-gguf` | on Windows, by itself once setup is complete, never a setup step ([Summary and follow-ups](summary.md) R30) |
 | `models-mac.json` | `parakeet-ultra-coreml` | `Preprocessor.mlmodelc`, `Encoder.mlmodelc`, `Decoder.mlmodelc`, `JointDecisionv3.mlmodelc` (each a folder) and `parakeet_vocab.json`, 18 rows | 632162964 | CC-BY-4.0, from the cards of `moondream/parakeet-ultra` and `FluidInference/parakeet-ultra-coreml` | on the Mac, `python3 tools/delia.py models <set>`; the app's `model-parakeet` step, through DeliaNet's `ModelCatalog` |
 | `models-mac.json` | `diarizer-pyannote3-campplus` | `segmentation.int8.onnx`, `embedding.onnx`, the same rows as `models.json` | 29821670 | MIT for the segmentation, Apache-2.0 for the embedding | on the Mac, `python3 tools/delia.py models <set>`; the app's `model-diarizer` step, through DeliaNet's `ModelCatalog` |
 
@@ -49,7 +51,7 @@ R1 to R5 describe the Windows downloader; a Mac line under a rule says where Del
   Mac: the diarizer adapter `SherpaDiarizationEngine` also checks every file's SHA-256 before sherpa-onnx opens any, because sherpa-onnx ends the process on a file it cannot parse; a missing file or folder, one of another type or size, or other bytes make the set `unavailable`, and a file or folder that cannot be read, for lack of permission or a disk error, fails with `model-unreadable`, a fixed code without the path.
   Mac: DeliaNet's `ModelCatalog.installed(set:)` also requires every folder on a file's path to be a real folder, not a symlink. A missing file or folder means not installed; one that cannot be inspected, for lack of permission or a disk error, fails with `path`. `verifyAndInstall(set:)` verifies or installs every file of the set (R4), reporting bytes done of the set's total, files already verified included, and only then emits one `installed` event with the set, a fingerprint of its sorted names and hashes, and a sequence number that grows by one per event. A failed or cancelled set emits none, and the files that did verify stay; a cancel that lands after the last file is in place, even in its final progress report, still cancels the set. A second request for a set while one runs waits for that one and ends as it does, cancelled included; cancelling a waiter does not cancel the install.
 
-On Windows, the set `gemma-4-e4b-it`, the file the engine on this PC writes with, is not a setup step: it downloads by itself once setup is complete, by these rules, and stops, keeping its `.part`, while the connection is metered, unless the user clicked Download anyway, or when the user removes it ([Summary and follow-ups](summary.md) R30).
+On Windows, the set `gemma-4-e4b-it`, the file the engine On this PC writes with, is not a setup step: it downloads by itself once setup is complete, by these rules, unless the user removed it or this PC cannot run it: Windows on ARM, less memory than `download.minMemoryBytes` of `shared/config/llama-server.json`, or less free space than the bytes still missing plus `download.reserveBytes`. It waits while the connection is metered, unless the user clicked Download anyway, or Windows does not say. It checks as it starts and every `download.costCheckSeconds`; a metered connection stops it, keeping its `.part` (R5), until the next launch. Remove stops it and deletes the file and its `.part`, and nothing downloads it again until Download ([Summary and follow-ups](summary.md) R30).
 
 ## Settings and defaults
 
@@ -68,7 +70,7 @@ DeliaNet's `DownloadConfig` takes these values and, for R4's rename tries, `held
 ## Failure and privacy
 
 - A body whose `Content-Length` is over the manifest size is refused before any of it is read (R3). Without that header, reading stops one byte past the manifest size, and a body that reaches it is refused the same way.
-- A failed file fails its setup step with a reason: `setup.fail.checksum` for a size or sha256 mismatch (R3), `setup.fail.redirect` for a refused redirect (R2), and `setup.fail.download` with the error for anything else: an HTTP status other than 200, or 206 for a resumed download (R5), too many redirects, a body over the manifest size, a network or a disk error.
+- A failed file fails its setup step with a reason, or, for the summary model, shows that reason in Settings' Summaries group with Download: `setup.fail.checksum` for a size or sha256 mismatch (R3), `setup.fail.redirect` for a refused redirect (R2), and `setup.fail.download` with the error for anything else: an HTTP status other than 200, or 206 for a resumed download (R5), too many redirects, a body over the manifest size, a network or a disk error.
 - TLS is checked against the Windows certificate store, so a network that inspects TLS with its own root certificate, installed in Windows, still downloads. Windows also checks that the host's certificate is not revoked ([Privacy](../architecture/privacy.md)).
 - A proxy set in `ALL_PROXY`, `HTTPS_PROXY` or `HTTP_PROXY` carries the downloads, else the proxy set by hand in the Windows proxy settings. An automatic proxy setup script is not read.
 - Delia sends a plain GET with its User-Agent, and a `Range` header when it resumes a download (R5), and nothing about the user or their calls. [Privacy](../architecture/privacy.md) lists every host a download reaches.
@@ -80,7 +82,7 @@ DeliaNet's `DownloadConfig` takes these values and, for R4's rename tries, `held
 
 ## Code
 
-- Windows: `apps/windows/crates/delia-net`: the manifest and R6 in `apps/windows/crates/delia-net/src/manifest.rs`, the one HTTP client and the download (R1 to R5) in `apps/windows/crates/delia-net/src/download.rs`. The setup step that installs a set is in `apps/windows/shell/src/setup.rs`.
+- Windows: `apps/windows/crates/delia-net`: the manifest and R6 in `apps/windows/crates/delia-net/src/manifest.rs`, the one HTTP client and the download (R1 to R5) in `apps/windows/crates/delia-net/src/download.rs`. The setup step that installs a set is in `apps/windows/shell/src/setup.rs`; the summary model's download (summary R30), stopped for a metered connection or Remove through `install_set_until`, in `apps/windows/shell/src/local_download.rs`.
 - Mac: `shared/config/models-mac.json` pins the Core ML set of Parakeet Ultra and the diarizer's ONNX set. DeliaNet installs them: row validation, redirects and one file's transfer (R1 to R5) in `apps/mac/Packages/DeliaKit/Sources/DeliaNet/ModelDownloader.swift`, a manifest's sets, R6 and set installation in `apps/mac/Packages/DeliaKit/Sources/DeliaNet/ModelCatalog.swift`; the app's model steps call them from `apps/mac/App/TranscriptionApp.swift`, and a step that gives way to the note's engine cancels its set, keeping the `.part` for R5's resume. `ModelManifest` in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/SpeechConfig.swift` reads the rows' names, sizes and hashes, with R6's presence check in `Engine.swift` and the diarizer's hash check in `SherpaDiarization.swift`. `tools/delialib/models.py` fetches them with `python tools/delia.py models <set>` ([The delia.py tool](../development/tools.md)).
 
 ## Source reference
