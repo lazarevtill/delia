@@ -16,6 +16,8 @@ import SwiftUI
     var transcriptHeight = 0.0
     /// What the last note action said (an export, a failed Retry); cleared when another note shows.
     var noteMessage = ""
+    /// The find bar of the note page's transcript (note R26).
+    let find = TranscriptFind()
     /// The line a time last showed in its note's transcript, marked there while no line is heard (summary R22).
     var shownLine: (note: String, line: String)?
     /// The summary template the user chose on each note's page, kept while the window lives (summary R16).

@@ -20,7 +20,7 @@ struct PlainWords: Decodable {
 
 enum UIRunCheckRules {
     /// The steps a pass names, in their order; `auto` is last, so no step before it sees an automatic summary (summary R24).
-    static let steps = ["welcome", "home", "select", "line", "close", "reopen", "anchor", "progress", "settings", "summaries", "ai-apps", "rename", "trash",
+    static let steps = ["welcome", "home", "select", "line", "close", "reopen", "anchor", "progress", "settings", "summaries", "ai-apps", "rename", "trash", "find",
                         "highlight", "people", "summary", "ask", "ask-call", "search", "sidebar-search", "calendar", "heads-up", "brief", "notification", "auto"]
     /// `-DeliaUICheck` needs a validated isolated data root; without one the launch is refused.
     static func requireIsolated(checkData: String?, uiCheck: String?) throws {

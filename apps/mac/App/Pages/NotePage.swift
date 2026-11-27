@@ -88,8 +88,13 @@ struct NotePage: View {
                 runtime.ui.noteMessage = ""
                 if library.takeFocus(id) { editing = true } // a new draft opens with the cursor in My notes
                 runtime.liveVisibility.inspector(noteID: id, presented: runtime.ui.showTranscript)
+                runtime.ui.find.show(note: id) // another note's find starts closed and empty (note R26)
             }
-            .onChange(of: runtime.ui.showTranscript) { runtime.liveVisibility.inspector(noteID: note.header.id, presented: runtime.ui.showTranscript) }
+            .onChange(of: runtime.ui.showTranscript) {
+                runtime.liveVisibility.inspector(noteID: note.header.id, presented: runtime.ui.showTranscript)
+                if !runtime.ui.showTranscript { runtime.ui.find.close() } // the bar goes with the transcript it is over
+            }
+            .background { FindFeed(runtime: runtime, noteID: note.header.id) }
             // The note's highlights, read again for each note the page shows; its stars wait for them (marks R2).
             .task(id: note.header.id) { await runtime.marks.open(note.header.id) }
             // The note's people, read again for each note the page shows; Add person waits for them (people R3).
@@ -104,6 +109,7 @@ struct NotePage: View {
                 runtime.player.close(owner: playerOwner)
                 Task { await runtime.saver.flush() }
                 runtime.liveVisibility.inspector(noteID: nil, presented: false)
+                runtime.ui.find.show(note: nil)
             }
         } else if library.loadFailed != nil {
             ContentUnavailableView(S.notesErrorGone(), systemImage: "doc.text")
@@ -133,14 +139,17 @@ struct NotePage: View {
     private func playerKey(_ note: StoredNote) -> String? {
         note.header.status == .ready && !note.header.isDraft && runtime.transcription.availability[note.header.id] == true ? note.header.id : nil
     }
-    /// The transcript, with Speaker insights in a bar over it (insights R2), folded again for each note, and Highlights in a
-    /// bar under it (marks R3). Bars, not a stack: the transcript's scroll view stays the inspector's own, so a line's edit field
-    /// takes the cursor.
+    /// The transcript, with the find bar (note R26) and Speaker insights in bars over it (insights R2), the insights folded again
+    /// for each note, and Highlights in a bar under it (marks R3). Bars, not a stack: the transcript's scroll view stays the
+    /// inspector's own, so a line's edit field takes the cursor.
     private func transcript(_ note: StoredNote) -> some View {
         TranscriptView(runtime: runtime, noteID: note.header.id, editable: transcriptEditable(note.header, closed: runtime.ui.transcriptClosed),
                        markable: note.header.status == .ready && !note.header.isDraft)
             .safeAreaBar(edge: .top, spacing: 0) { SpeakerInsightsView(runtime: runtime, header: note.header).id(note.header.id) }
             .safeAreaBar(edge: .bottom, spacing: 0) { HighlightsView(runtime: runtime, header: note.header).id(note.header.id) }
+            .safeAreaBar(edge: .top, spacing: 0) {
+                if runtime.ui.find.open, runtime.ui.find.noteID == note.header.id { FindBar(find: runtime.ui.find) }
+            }
     }
     /// Capture: the controls for a draft or the recording note, with each source's state; a recorded note's warnings;
     /// the live transcript's warning while it records.
@@ -209,6 +218,22 @@ struct NotePage: View {
             do { try await work(); runtime.ui.noteMessage = "" }
             catch { appLog.error("note-action-failed \((error as NSError).code, privacy: .public)"); runtime.ui.noteMessage = actionFailureText(error) }
         }
+    }
+}
+
+/// Note R26: hands the find bar the transcript's lines as they change, and the filler words hidden (fillers R2), while the
+/// page shows the note, its transcript shown or not; only this empty view reads them, so a live line lays out nothing else.
+private struct FindFeed: View {
+    let runtime: AppRuntime
+    let noteID: String
+    /// The page's note with the transcript's, which can follow it a moment later.
+    struct Source: Equatable { let page: String; let note: String?; let lines: [NoteLine]; let fillers: [String]? }
+    var body: some View {
+        let model = runtime.transcription.transcript, fillers = runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil
+        Color.clear.accessibilityHidden(true)
+            .onChange(of: Source(page: noteID, note: model.noteID, lines: model.lines, fillers: fillers), initial: true) { _, source in
+                if source.note == source.page { runtime.ui.find.lines(source.lines, fillers: source.fillers, of: source.page) }
+            }
     }
 }
 

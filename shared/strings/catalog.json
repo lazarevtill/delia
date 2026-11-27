@@ -2673,7 +2673,8 @@
       "ru": "Найти в расшифровке",
       "es": "Buscar en la transcripción",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.find.count": {
@@ -2681,7 +2682,8 @@
       "ru": "{0} из {1}",
       "es": "{0} de {1}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.find.none": {
@@ -2689,7 +2691,8 @@
       "ru": "Нет совпадений",
       "es": "Sin resultados",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.find.previous": {
@@ -2697,7 +2700,8 @@
       "ru": "Предыдущее совпадение",
       "es": "Coincidencia anterior",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.find.next": {
@@ -2705,7 +2709,8 @@
       "ru": "Следующее совпадение",
       "es": "Siguiente coincidencia",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.find.close": {
@@ -2713,7 +2718,32 @@
       "ru": "Закрыть поиск",
       "es": "Cerrar búsqueda",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "note.find-mac": {
+      "en": "Find…",
+      "ru": "Найти…",
+      "es": "Buscar…",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.find.next-mac": {
+      "en": "Find Next",
+      "ru": "Найти далее",
+      "es": "Buscar siguiente",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.find.previous-mac": {
+      "en": "Find Previous",
+      "ru": "Найти предыдущее",
+      "es": "Buscar anterior",
+      "platforms": [
+        "mac"
       ]
     },
     "note.rename": {
