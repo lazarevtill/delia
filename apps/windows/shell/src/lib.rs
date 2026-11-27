@@ -138,6 +138,7 @@ pub fn run() {
             ask::ask_plan,
             calendar::calendar_get,
             calendar::calendar_set_client,
+            calendar::calendar_set_link,
             calendar::calendar_connect,
             calendar::calendar_cancel,
             calendar::calendar_disconnect,

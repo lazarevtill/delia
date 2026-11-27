@@ -1970,6 +1970,60 @@ export const S = {
     const es = "Delia todavía está desconectando el calendario. Inténtalo de nuevo en un momento.";
     return pick(en, ru, es);
   },
+  calendarErrorLinkUrl(a0: string): string {
+    const en = "This link can't be used ({0}): paste the https address of your calendar in iCal format, with no name, password or # part.";
+    const ru = "Эта ссылка не подходит ({0}): вставьте https-адрес календаря в формате iCal, без имени, пароля и части после #.";
+    const es = "Este enlace no se puede usar ({0}): pega la dirección https de tu calendario en formato iCal, sin nombre, contraseña ni parte con #.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  calendarErrorLinkKey(a0: string): string {
+    const en = "Windows could not keep the calendar link: {0}";
+    const ru = "Windows не удалось сохранить ссылку на календарь: {0}";
+    const es = "Windows no pudo guardar el enlace del calendario: {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  calendarErrorLinkStatus(a0: string): string {
+    const en = "The calendar link answered with an error ({0}). If you made a new link, paste the new one.";
+    const ru = "Ссылка на календарь ответила ошибкой ({0}). Если вы создали новую ссылку, вставьте её.";
+    const es = "El enlace del calendario respondió con un error ({0}). Si creaste un enlace nuevo, pégalo.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  calendarErrorLinkRedirect(): string {
+    const en = "The calendar link sent Delia on to another site, which Delia does not follow.";
+    const ru = "Ссылка на календарь отправила Delia на другой сайт, а туда Delia не переходит.";
+    const es = "El enlace del calendario envió a Delia a otro sitio, y Delia no lo sigue.";
+    return pick(en, ru, es);
+  },
+  calendarErrorLinkInvalid(): string {
+    const en = "The link did not give a calendar. Check that you copied the address in iCal format.";
+    const ru = "По ссылке нет календаря. Проверьте, что вы скопировали адрес в формате iCal.";
+    const es = "El enlace no dio un calendario. Comprueba que copiaste la dirección en formato iCal.";
+    return pick(en, ru, es);
+  },
+  calendarErrorLinkTimeout(): string {
+    const en = "The calendar link did not answer in time.";
+    const ru = "Ссылка на календарь не ответила вовремя.";
+    const es = "El enlace del calendario no respondió a tiempo.";
+    return pick(en, ru, es);
+  },
+  calendarErrorLinkNetwork(): string {
+    const en = "Delia could not reach the calendar link. Check the connection.";
+    const ru = "Delia не смогла открыть ссылку на календарь. Проверьте подключение.";
+    const es = "Delia no pudo acceder al enlace del calendario. Revisa la conexión.";
+    return pick(en, ru, es);
+  },
+  calendarErrorLinkTooComplex(): string {
+    const en = "Your calendar has more repeating events than Delia can read at once, so it shows the meetings it read last.";
+    const ru = "В календаре больше повторяющихся событий, чем Delia может прочитать за один раз, поэтому она показывает встречи, прочитанные в прошлый раз.";
+    const es = "Tu calendario tiene más eventos repetidos de los que Delia puede leer de una vez, así que muestra las reuniones que leyó la última vez.";
+    return pick(en, ru, es);
+  },
+  calendarErrorLinkGone(): string {
+    const en = "The calendar link is no longer saved on this computer. Paste it again to see your meetings.";
+    const ru = "Ссылка на календарь больше не сохранена на этом компьютере. Вставьте её снова, чтобы видеть встречи.";
+    const es = "El enlace del calendario ya no está guardado en esta computadora. Pégalo de nuevo para ver tus reuniones.";
+    return pick(en, ru, es);
+  },
   calendarHeading(): string {
     const en = "Calendar";
     const ru = "Календарь";
@@ -1977,9 +2031,9 @@ export const S = {
     return pick(en, ru, es);
   },
   calendarDetail(): string {
-    const en = "Delia reads the events of your Google Calendar. It can only read them, and it sends Google nothing about your calls.";
-    const ru = "Delia читает события вашего Google Календаря. Она может только читать их и ничего не отправляет Google о ваших звонках.";
-    const es = "Delia lee los eventos de tu Google Calendar. Solo puede leerlos y no le envía a Google nada sobre tus llamadas.";
+    const en = "Delia reads your calendar's events to show today's meetings and name your notes. It only reads them and sends nothing about your calls.";
+    const ru = "Delia читает события вашего календаря, чтобы показывать сегодняшние встречи и называть заметки. Она только читает их и ничего не отправляет о ваших звонках.";
+    const es = "Delia lee los eventos de tu calendario para mostrar las reuniones de hoy y nombrar tus notas. Solo los lee y no envía nada sobre tus llamadas.";
     return pick(en, ru, es);
   },
   calendarClientHelp(): string {
@@ -2052,6 +2106,48 @@ export const S = {
     const en = "Disconnecting the calendar…";
     const ru = "Календарь отключается…";
     const es = "Desconectando el calendario…";
+    return pick(en, ru, es);
+  },
+  calendarLinkHeading(): string {
+    const en = "Connect with a private link";
+    const ru = "Подключить по закрытой ссылке";
+    const es = "Conectar con un enlace privado";
+    return pick(en, ru, es);
+  },
+  calendarLinkHelp(): string {
+    const en = "Paste your calendar's private address in iCal format. In Google Calendar: Settings › your calendar › Integrate calendar › Secret address in iCal format. In Outlook: Settings › Calendar › Shared calendars › Publish a calendar, then copy the ICS link. Anyone with the link can see your calendar, so Delia keeps it in Windows' Credential Manager and never shows it again.";
+    const ru = "Вставьте закрытый адрес календаря в формате iCal. В Google Календаре: Настройки › ваш календарь › Интеграция календаря › Закрытый адрес в формате iCal. В Outlook: Параметры › Календарь › Общие календари › Опубликовать календарь, затем скопируйте ссылку ICS. Любой, у кого есть эта ссылка, видит ваш календарь, поэтому Delia хранит её в диспетчере учётных данных Windows и больше не показывает.";
+    const es = "Pega la dirección privada de tu calendario en formato iCal. En Google Calendar: Configuración › tu calendario › Integrar el calendario › Dirección secreta en formato iCal. En Outlook: Configuración › Calendario › Calendarios compartidos › Publicar un calendario y copia el vínculo ICS. Cualquiera con el enlace puede ver tu calendario, por eso Delia lo guarda en el Administrador de credenciales de Windows y no lo vuelve a mostrar.";
+    return pick(en, ru, es);
+  },
+  calendarLinkField(): string {
+    const en = "Private link";
+    const ru = "Закрытая ссылка";
+    const es = "Enlace privado";
+    return pick(en, ru, es);
+  },
+  calendarLinkSave(): string {
+    const en = "Save link";
+    const ru = "Сохранить ссылку";
+    const es = "Guardar enlace";
+    return pick(en, ru, es);
+  },
+  calendarLinkConnected(a0: string): string {
+    const en = "Your calendar is connected through its private link on {0}.";
+    const ru = "Календарь подключён по закрытой ссылке на {0}.";
+    const es = "Tu calendario está conectado con su enlace privado en {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  calendarLinkRemove(): string {
+    const en = "Remove link";
+    const ru = "Удалить ссылку";
+    const es = "Quitar enlace";
+    return pick(en, ru, es);
+  },
+  calendarGoogleHeading(): string {
+    const en = "Connect with your own Google client";
+    const ru = "Подключить через свой клиент Google";
+    const es = "Conectar con tu propio cliente de Google";
     return pick(en, ru, es);
   },
   calendarMeetings(): string {

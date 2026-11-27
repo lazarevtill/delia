@@ -1,0 +1,481 @@
+{
+  "rules": "docs/specs/calendar.md R15: the meetings of an iCalendar file in a read's window. Each expected meeting is its wall-clock time and the offset its zone has then, worked out by hand and turned into ms with Python's own datetime; an id is the event's UID, ':' and its start in ms, a moved occurrence's the start it was moved from. localMinutes is the computer's zone and zoneMinutes the zones the file does not define, each a fixed offset for the test. error is the code of a file that gives no meetings: invalid for one that is no calendar, tooComplex for one whose repeats need more than maxRepeatSteps.",
+  "conferenceHosts": [
+    "meet.google.com",
+    "zoom.us",
+    "teams.microsoft.com",
+    "teams.live.com",
+    "webex.com"
+  ],
+  "maxAttendees": 30,
+  "maxAgendaChars": 2000,
+  "maxValueChars": 8192,
+  "maxRepeatSteps": 100000,
+  "localMinutes": 60,
+  "zoneMinutes": {
+    "America/New_York": -300
+  },
+  "cases": [
+    {
+      "name": "a day of a Google calendar: a monthly repeat in the file's zone, one declined, one moved away, an all-day and a cancelled event",
+      "file": "google.ics",
+      "fromMs": 1795647600000,
+      "toMs": 1795734000000,
+      "max": 50,
+      "events": [
+        {
+          "id": "oneonone-2b7e@google.com:1795701600000",
+          "title": "1:1 with Ari",
+          "startMs": 1795701600000,
+          "endMs": 1795703400000,
+          "conference": false,
+          "attendees": [
+            "Ari Moss"
+          ],
+          "agenda": ""
+        },
+        {
+          "id": "crit-55d0@google.com:1795708800000",
+          "title": "Design crit",
+          "startMs": 1795708800000,
+          "endMs": 1795710600000,
+          "conference": true,
+          "attendees": [
+            "Kai Lund",
+            "lee"
+          ],
+          "agenda": ""
+        }
+      ]
+    },
+    {
+      "name": "only the first max meetings by start",
+      "file": "google.ics",
+      "fromMs": 1795647600000,
+      "toMs": 1795734000000,
+      "max": 1,
+      "events": [
+        {
+          "id": "oneonone-2b7e@google.com:1795701600000",
+          "title": "1:1 with Ari",
+          "startMs": 1795701600000,
+          "endMs": 1795703400000,
+          "conference": false,
+          "attendees": [
+            "Ari Moss"
+          ],
+          "agenda": ""
+        }
+      ]
+    },
+    {
+      "name": "a meeting under way at the window's start is in, one starting at its end is not",
+      "file": "google.ics",
+      "fromMs": 1795702500000,
+      "toMs": 1795708800000,
+      "max": 50,
+      "events": [
+        {
+          "id": "oneonone-2b7e@google.com:1795701600000",
+          "title": "1:1 with Ari",
+          "startMs": 1795701600000,
+          "endMs": 1795703400000,
+          "conference": false,
+          "attendees": [
+            "Ari Moss"
+          ],
+          "agenda": ""
+        }
+      ]
+    },
+    {
+      "name": "a moved occurrence takes its own time, title and description",
+      "file": "google.ics",
+      "fromMs": 1795734000000,
+      "toMs": 1795820400000,
+      "max": 50,
+      "events": [
+        {
+          "id": "standup-7f3a@google.com:1795768200000",
+          "title": "Standup (moved)",
+          "startMs": 1795773600000,
+          "endMs": 1795774500000,
+          "conference": true,
+          "attendees": [
+            "Ari Moss",
+            "kai"
+          ],
+          "agenda": "Moved for the all-hands."
+        }
+      ]
+    },
+    {
+      "name": "a weekly repeat on a Monday in winter time",
+      "file": "google.ics",
+      "fromMs": 1795388400000,
+      "toMs": 1795474800000,
+      "max": 50,
+      "events": [
+        {
+          "id": "standup-7f3a@google.com:1795422600000",
+          "title": "Standup",
+          "startMs": 1795422600000,
+          "endMs": 1795423500000,
+          "conference": true,
+          "attendees": [
+            "Ari Moss",
+            "kai"
+          ],
+          "agenda": "Notes doc: https://docs.example.com/standup\nBring blockers, please."
+        }
+      ]
+    },
+    {
+      "name": "an excluded date has no meeting",
+      "file": "google.ics",
+      "fromMs": 1795561200000,
+      "toMs": 1795647600000,
+      "max": 50,
+      "events": []
+    },
+    {
+      "name": "the same repeat in summer time",
+      "file": "google.ics",
+      "fromMs": 1783288800000,
+      "toMs": 1783375200000,
+      "max": 50,
+      "events": [
+        {
+          "id": "standup-7f3a@google.com:1783323000000",
+          "title": "Standup",
+          "startMs": 1783323000000,
+          "endMs": 1783323900000,
+          "conference": true,
+          "attendees": [
+            "Ari Moss",
+            "kai"
+          ],
+          "agenda": "Notes doc: https://docs.example.com/standup\nBring blockers, please."
+        }
+      ]
+    },
+    {
+      "name": "an Outlook calendar: Windows zone names, every other week with Sunday weeks, the last day of the month, a yearly and a daily repeat, a meeting link in the description",
+      "file": "outlook.ics",
+      "fromMs": 1795305600000,
+      "toMs": 1796688000000,
+      "max": 50,
+      "events": [
+        {
+          "id": "040000008200E00074C5B7101A82E00800000000A1B2C3D4E5F6A701000000000000000010000000F0E1D2C3B4A5968778695A4B3C2D1E0F:1795424400000",
+          "title": "Weekly planning",
+          "startMs": 1795424400000,
+          "endMs": 1795426200000,
+          "conference": false,
+          "attendees": [],
+          "agenda": "Agenda in the planning doc.\n"
+        },
+        {
+          "id": "040000008200E00074C5B7101A82E00800000000E1B2C3D4E5F6A7010000000000000000100000009999888877776666555544443333CCCC:1795503600000",
+          "title": "Focus block",
+          "startMs": 1795503600000,
+          "endMs": 1795505400000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "040000008200E00074C5B7101A82E00800000000F1B2C3D4E5F6A7010000000000000000100000007777AAAA8888BBBB9999CCCC0000DDDD:1795554000000",
+          "title": "Vendor sync",
+          "startMs": 1795554000000,
+          "endMs": 1795556700000,
+          "conference": true,
+          "attendees": [
+            "Kai Lund"
+          ],
+          "agenda": "________________________________________________________________________________\nOnline meeting\nJoin on your computer, mobile app or room device\nJoin the meeting now<https://teams.microsoft.com/l/meetup-join/19%3ameeting_ZmFrZQ%40thread.v2/0?context=%7b%22Tid%22%3a%22f00%22%7d>\nMeeting ID: 123 456 789 0\nPasscode: aB3cD4\n"
+        },
+        {
+          "id": "040000008200E00074C5B7101A82E00800000000E1B2C3D4E5F6A7010000000000000000100000009999888877776666555544443333CCCC:1795762800000",
+          "title": "Focus block",
+          "startMs": 1795762800000,
+          "endMs": 1795764600000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "040000008200E00074C5B7101A82E00800000000B1B2C3D4E5F6A701000000000000000010000000AAAABBBBCCCCDDDDEEEEFFFF00001111:1795971600000",
+          "title": "Ops review",
+          "startMs": 1795971600000,
+          "endMs": 1795973400000,
+          "conference": false,
+          "attendees": [],
+          "agenda": "Ops review, every other week."
+        },
+        {
+          "id": "040000008200E00074C5B7101A82E00800000000E1B2C3D4E5F6A7010000000000000000100000009999888877776666555544443333CCCC:1796022000000",
+          "title": "Focus block",
+          "startMs": 1796022000000,
+          "endMs": 1796023800000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "040000008200E00074C5B7101A82E00800000000C1B2C3D4E5F6A7010000000000000000100000001234123412341234123412341234ABCD:1796050800000",
+          "title": "Board prep",
+          "startMs": 1796050800000,
+          "endMs": 1796054400000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "040000008200E00074C5B7101A82E00800000000D1B2C3D4E5F6A701000000000000000010000000DDDD1111EEEE2222FFFF333300004444:1796119200000",
+          "title": "Company anniversary",
+          "startMs": 1796119200000,
+          "endMs": 1796122800000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        }
+      ]
+    },
+    {
+      "name": "Outlook's zone in summer time",
+      "file": "outlook.ics",
+      "fromMs": 1783296000000,
+      "toMs": 1783382400000,
+      "max": 50,
+      "events": [
+        {
+          "id": "040000008200E00074C5B7101A82E00800000000A1B2C3D4E5F6A701000000000000000010000000F0E1D2C3B4A5968778695A4B3C2D1E0F:1783324800000",
+          "title": "Weekly planning",
+          "startMs": 1783324800000,
+          "endMs": 1783326600000,
+          "conference": false,
+          "attendees": [],
+          "agenda": "Agenda in the planning doc.\n"
+        }
+      ]
+    },
+    {
+      "name": "floating times, a zone the file does not define, a zone no one knows read as floating, durations, one started days before and still under way, rules Delia does not repeat, and events with no meeting",
+      "file": "other.ics",
+      "fromMs": 1795651200000,
+      "toMs": 1795737600000,
+      "max": 50,
+      "events": [
+        {
+          "id": "offsite-week@example.net:1795348800000",
+          "title": "Offsite week",
+          "startMs": 1795348800000,
+          "endMs": 1795953600000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "morning@example.net:1795674600000",
+          "title": "Morning sync",
+          "startMs": 1795674600000,
+          "endMs": 1795676400000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "checkin@example.net:1795680000000",
+          "title": "Floating check-in",
+          "startMs": 1795680000000,
+          "endMs": 1795681800000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "mars@example.net:1795683600000",
+          "title": "Rover standup",
+          "startMs": 1795683600000,
+          "endMs": 1795685400000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "ping@example.net:1795694400000",
+          "title": "Hourly ping",
+          "startMs": 1795694400000,
+          "endMs": 1795694700000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "pairing@example.net:1795698000000",
+          "title": "Pairing",
+          "startMs": 1795698000000,
+          "endMs": 1795700700000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "retro@example.net:1795705200000",
+          "title": "Retro Q4",
+          "startMs": 1795705200000,
+          "endMs": 1795707000000,
+          "conference": false,
+          "attendees": [],
+          "agenda": "What went well; what to change.\nBoard: https://board.example.net/retro"
+        },
+        {
+          "id": "client@example.net:1795708800000",
+          "title": "Client call",
+          "startMs": 1795708800000,
+          "endMs": 1795711500000,
+          "conference": true,
+          "attendees": [
+            "Lee",
+            "Moss, Ari: PM"
+          ],
+          "agenda": ""
+        },
+        {
+          "id": "lower@example.net:1795712400000",
+          "title": "Lowercase names",
+          "startMs": 1795712400000,
+          "endMs": 1795714200000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        }
+      ]
+    },
+    {
+      "name": "a count that counts an excluded date, a date excluded from a timed repeat, an UNTIL that is the last occurrence, and months without a 31st and a year without 29 February skipped",
+      "file": "repeats.ics",
+      "fromMs": 1793491200000,
+      "toMs": 1803859200000,
+      "max": 50,
+      "events": [
+        {
+          "id": "count@example.net:1793606400000",
+          "title": "Three days, one excluded",
+          "startMs": 1793606400000,
+          "endMs": 1793607300000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "until@example.net:1793613600000",
+          "title": "Until the third day",
+          "startMs": 1793613600000,
+          "endMs": 1793614500000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "weekly@example.net:1793696400000",
+          "title": "Weekly, a day excluded",
+          "startMs": 1793696400000,
+          "endMs": 1793698200000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "until@example.net:1793700000000",
+          "title": "Until the third day",
+          "startMs": 1793700000000,
+          "endMs": 1793700900000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "count@example.net:1793779200000",
+          "title": "Three days, one excluded",
+          "startMs": 1793779200000,
+          "endMs": 1793780100000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "until@example.net:1793786400000",
+          "title": "Until the third day",
+          "startMs": 1793786400000,
+          "endMs": 1793787300000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "weekly@example.net:1794906000000",
+          "title": "Weekly, a day excluded",
+          "startMs": 1794906000000,
+          "endMs": 1794907800000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "thirtyfirst@example.net:1798714800000",
+          "title": "On the 31st",
+          "startMs": 1798714800000,
+          "endMs": 1798716600000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "thirtyfirst@example.net:1801393200000",
+          "title": "On the 31st",
+          "startMs": 1801393200000,
+          "endMs": 1801395000000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        }
+      ]
+    },
+    {
+      "name": "29 February in a leap year",
+      "file": "repeats.ics",
+      "fromMs": 1835308800000,
+      "toMs": 1835481600000,
+      "max": 50,
+      "events": [
+        {
+          "id": "leap@example.net:1835438400000",
+          "title": "Leap day",
+          "startMs": 1835438400000,
+          "endMs": 1835440200000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        }
+      ]
+    },
+    {
+      "name": "a page that is no calendar",
+      "file": "login.html",
+      "fromMs": 1795651200000,
+      "toMs": 1795737600000,
+      "max": 50,
+      "error": "invalid"
+    },
+    {
+      "name": "repeats that need more steps than a read has",
+      "file": "too-many.ics",
+      "fromMs": 1795651200000,
+      "toMs": 1795737600000,
+      "max": 50,
+      "error": "tooComplex"
+    }
+  ]
+}

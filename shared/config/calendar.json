@@ -22,5 +22,12 @@
   "maxPages": 5,
   "windowHours": 24,
   "expirySkewSeconds": 60,
-  "conferenceHosts": ["meet.google.com", "zoom.us", "teams.microsoft.com", "teams.live.com", "webex.com"]
+  "conferenceHosts": ["meet.google.com", "zoom.us", "teams.microsoft.com", "teams.live.com", "webex.com"],
+  "link": {
+    "requestTimeoutSeconds": 60,
+    "maxResponseBytes": 16777216,
+    "maxValueChars": 8192,
+    "redirectHosts": ["calendar.google.com", "outlook.office365.com", "outlook.office.com", "outlook.live.com"],
+    "maxRepeatSteps": 1000000
+  }
 }

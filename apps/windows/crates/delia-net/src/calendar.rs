@@ -3,16 +3,8 @@
 //! cancelled and not declined by the user, with whether each has a conference link, its attendees, its agenda and its
 //! links.
 
-use delia_core::calendar::{Event, parse_time};
+use delia_core::calendar::{Event, EventLimits, parse_time};
 use serde_json::Value;
-
-/// How an answer's events are read (`shared/config/calendar.json`).
-pub struct EventLimits<'a> {
-    /// A location naming one of these hosts is a conference link.
-    pub conference_hosts: &'a [String],
-    pub max_attendees: usize,
-    pub max_agenda_chars: usize,
-}
 
 /// R8: the fields of an `events.list` answer that `events` reads, and the next page's token: all a read asks for.
 pub const FIELDS: &str = "nextPageToken,items(id,summary,status,start(dateTime),end(dateTime),\
