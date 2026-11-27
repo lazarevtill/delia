@@ -13,7 +13,7 @@ Sources (the owner's local notes in the Coucou fork's `_prive/`, not in this rep
 
 ## 1. What Delia is and why
 
-Delia is a desktop meeting notetaker for Windows and Mac, in the spirit of Granola:
+Delia is a desktop meeting notetaker for Windows and Mac:
 - It records a call on the computer (microphone plus system audio) and transcribes it on the device.
 - It names the note from the calendar and notices when a meeting app starts using the microphone.
 - It turns what the user typed during the call into the backbone of the summary.
@@ -30,7 +30,7 @@ Success looks like this:
 Goals:
 - Record, transcribe, summarize and export calls on both platforms, with the same behaviour wherever the platforms allow.
 - Calendar names and an upcoming-meetings home, meeting detection, "My notes", people and speaker suggestions, voice prints.
-- What makes Granola useful, kept local: Enhanced notes built on the user's own, Ask anything across meetings, one-click follow-ups, a pre-meeting brief on click, templates.
+- What makes a meeting notetaker useful, kept local: Enhanced notes built on the user's own, Ask anything across meetings, one-click follow-ups, a pre-meeting brief on click, templates.
 - The best on-device speech each machine allows: one multilingual model for every language, the Intel NPU on Windows, the Neural Engine on the Mac.
 - A repository whose structure, docs and checks keep it maintainable as it grows.
 
@@ -46,7 +46,7 @@ Non-goals:
 Anti-goals: Delia fails even if it works when any of these happens.
 - **Data leaves the computer beyond this list:**
   - The summary request goes only to the AI provider the user chose, on a click or, for a ready note, while the automatic summaries switch is on. It holds the transcript, the user's notes, the title, attendees and agenda. With a self-hosted endpoint, it stays on the user's own machines. The title request after an automatic summary holds the saved summary only.
-  - A webhook the user saves (owner, 2026-11-17: Bluedot's paid features), only on a click: the call, as JSON or a Slack message, to that address alone.
+  - A webhook the user saves (owner, 2026-11-17: paid notetaker features), only on a click: the call, as JSON or a Slack message, to that address alone.
   - Calendar reads (Windows), model downloads and the update check carry no call content.
   - If the user turns on the local MCP server, a connected client such as Claude Code can send call content to its own provider. Delia says so when the server is turned on.
 - **Telemetry** or analytics of any kind.
@@ -61,7 +61,7 @@ Anti-goals: Delia fails even if it works when any of these happens.
 - **Identity:** `cloud.lazarev.delia`, for the Mac bundle id, the Windows app identifier and the credential-store service. It is the only lazarev.cloud string allowed in the repo.
 - **What stays from Coucou:** meetings, plus hold-a-key dictation and the local MCP server for saved calls. Everything else is dropped, including Claude Code sessions, crypto, phone apps and relays.
 - **Slack:** off for now. A real Slack integration gets its own design later.
-- **Home:** today's upcoming meetings, Granola-style. The calendar is refreshed in the background while connected (§7.2).
+- **Home:** today's upcoming meetings. The calendar is refreshed in the background while connected (§7.2).
 - **Summary engines:**
   - Claude through the Anthropic API.
   - ChatGPT through the OpenAI API.
@@ -74,7 +74,7 @@ Anti-goals: Delia fails even if it works when any of these happens.
 - **NPU on Windows** through OpenVINO, accepted by a tolerance rule (§7.8).
 - **Interface languages:** English, Russian and Spanish (Spanish added by the owner, 2026-11-17).
 - **Automatic summary and title** (2026-11-25; on the Mac too, 2026-11-27): a note saved ready gets its summary and a title without a click, on by default for an engine on this computer and, for any other host, from the moment the user chooses that engine or saves its address, which is the consent, with no further decision asked (owner, 2026-11-25: "as auto as nearly possible but without decision for user"), and a switch to turn it off; the title replaces only the one Delia gave the note, never one the user typed or a calendar event's ([Summary and follow-ups](../docs/specs/summary.md) R24 to R27). A built-in local engine is planned separately.
-- **Bluedot's paid features** (2026-11-17): everything Bluedot's paid plans offer that a local, single-user app can do comes to Delia (`plans/2026-11-17-bluedot-parity.md`).
+- **Paid notetaker features** (2026-11-17): everything the paid plans of call notetakers offer that a local, single-user app can do comes to Delia (`plans/2026-11-17-windows-parity.md`).
 
 **Structure:**
 - Two native apps: Swift on the Mac, Tauri on Windows. They share specs, strings and data (§4), and nothing else.
@@ -391,7 +391,7 @@ Each phase becomes its own plan and ends with something the owner can run.
    - the owner files the Google Calendar request with IT
 1. **Record and transcribe:** capture, the pipeline state machine, the speech model, diarization, voice prints, the note store and format, the notes list and detail, Markdown export. On the Mac also the speech gate, the recording island with the mascot, and the first run with no setup (`plans/delia-mac-design.md` §12): a plain My notes editor, Pause and Resume, and recording that never waits for a model.
 2. **Meeting detection and the prompt:** the detector, the one-click prompt, opt-in auto-recording for native meeting apps.
-3. **Summary and My notes, the Granola core:** the two engine protocols with their presets, Apple Intelligence on the Mac, MLX compared as a candidate, summary, to-dos, the notes editor, My notes and Enhanced, one-click follow-ups, templates, and the local MCP server for saved calls.
+3. **Summary and My notes, the notes core:** the two engine protocols with their presets, Apple Intelligence on the Mac, MLX compared as a candidate, summary, to-dos, the notes editor, My notes and Enhanced, one-click follow-ups, templates, and the local MCP server for saved calls.
 4. **Calendar and home; people and speaker suggestions:** the upcoming-meetings home, the heads-up, the pre-meeting brief on click, Ask anything across meetings.
 5. **Windows NPU.**
 6. **Presence polish:** sounds, the remaining notch and island states, the tray states.

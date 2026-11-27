@@ -1,6 +1,6 @@
 # Video and screen recording on Windows
 
-**Goal:** a call can keep what was on the screen as well as what was said, as Bluedot's Pro and Business plans do ("Unlimited meetings with video", screen recording with a camera bubble): the owner's ask of 2026-11-17, Task 16 of `plans/2026-11-17-bluedot-parity.md`. Local only: the video never leaves the computer, as the audio never does.
+**Goal:** a call can keep what was on the screen as well as what was said, as paid call notetakers offer (meetings with video, screen recording with a camera bubble): the owner's ask of 2026-11-17, Task 16 of `plans/2026-11-17-windows-parity.md`. Local only: the video never leaves the computer, as the audio never does.
 
 **Specs:** a new `docs/specs/video.md`, with the recording, the file, the player and the retention rules, landing with Task 1; fixtures in `shared/fixtures/video/`, pending for the Mac (ScreenCaptureKit and AVAssetWriter in a Mac session).
 
