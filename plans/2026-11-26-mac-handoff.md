@@ -46,7 +46,6 @@ Rules that are on `main` for Windows and not yet the Mac's, most useful first. S
 |---|---|---|---|---|---|
 | 2 | Transcription progress as a bar, in the list and for the whole app | [Note file](../docs/specs/note.md) R24 | `runningProgress`, `transcribeBar`, `rowMeta` and `activity` in `apps/windows/ui/src/lib/notes.ts`; `apps/windows/ui/src/components/NoteDetail.svelte` | S | The Mac's note page already says the stage in words (`notes.stage.*`). Missing: the bar under those words (a time of the source's length; a still, full, muted bar for stages that count nothing), the stage on a list row and on Home's Recent notes, and one line for the app, in the Mac's sidebar, naming the note being transcribed and how many wait (`notes.stage.*-short`, `notes.activity.*`, now Windows-only). No new timer, listener or poll: it reads the state the window already has. |
 | 3 | Ready notification | [Recording](../docs/specs/recording.md) R44 | `apps/windows/shell/src/toast.rs` | S | The Mac's island shows notes ready; nothing tells the user when the island cannot. UNUserNotificationCenter, asked for at first use, the note's title only, a click opens the note, a Settings switch (`settings.ready-notification`). None for a note ready at launch or during a recording. Section 4's stop by itself uses the same channel. |
-| 7 | Fixture areas still pending for the Mac | [Shortcuts](../docs/specs/shortcuts.md); [Mascot motion](../docs/brand/motion.md) | `apps/windows/crates/delia-core/src/shortcut.rs` | S each | `shortcuts` and `mascot` in `shared/fixtures/pending.json`. Replay each where the Mac's rule is the same rule and take it off; where it is not, the spec says what the Mac does and the area stays listed. |
 | 8 | Video and screen recording | none yet | none yet | L | Not on `main` for either app; the Windows plan is open in [plans/README.md](README.md). Wait for its spec and `shared/fixtures/video/`, then ScreenCaptureKit and AVAssetWriter. |
 
 **Not gaps: Windows layout the Mac does not copy.** The Mac keeps its own document layout, and these Windows rules ask nothing of it:
@@ -129,6 +128,7 @@ The Mac session fills this in: each merged pull request that touched a shared fi
 
 | Pull request | What it changed in shared files | What Windows does |
 |---|---|---|
+| #180 | Shortcuts R1, R5, R7: `Mac:` lines; its Fixtures section says why `shortcuts` stays pending for the Mac (the Mac's shortcut is a macOS key code, its window keys the menu bar's) | Nothing. |
 | #178 | Summary R23 for both apps: the Mac replays `speakers.json`; `mac` added to `summary.speakers*`, `note.speaker.suggestion`, `note.speaker.suggest` | Nothing. |
 | #177 | Note R21 for both apps: the Mac shows a note's start in Delia's language; `app.language` gains `mac` | Nothing. |
 | #176 | Note R23: the Mac shows a warning both sources had as one line; five Mac-only `notes.warning.both.*-mac` keys added | Nothing. |
