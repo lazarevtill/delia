@@ -43,6 +43,8 @@ import SwiftUI
     let engines: SummaryEngines
     let templates: NoteTemplates
     let summaries: SummaryRunner
+    /// The automatic summary as the app makes it, keeping nothing, as a check launch's: a test begins it or makes its own.
+    let auto: SummaryAuto
     /// Ask over the same stand-in model and `send` as the summaries.
     let ask: AskRunner
     /// Settings › AI apps, held: it runs, opens, reveals and copies nothing, and finds no app.
@@ -134,6 +136,12 @@ import SwiftUI
                                   prompt: summaryConfig.prompt, settings: appSettings, work: work)
         templates.load()
         summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, people: people, config: summaryConfig, mac: summaryMac)
+        let auto = SummaryAuto(runner: summaries, engines: engines, templates: templates, collections: collections, store: store, recording: recording,
+                               retries: summaryConfig.autoRetries, keeps: false)
+        self.auto = auto
+        engines.moved = { [weak auto] in auto?.settingsMoved(stops: $0) }
+        templates.changed = { [weak engines] in engines?.pauseMoved() }
+        transcription.beforeReady = { [weak auto] in auto?.ticket($0) }
         ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, config: try json("config/ask.json"),
                         limits: people.limits)
         search.follow { [summaries] in summaries.saved }
@@ -154,7 +162,7 @@ import SwiftUI
                                   makeView: { AnyView(IslandView(island: $0, art: art, colours: colours,
                                                                  microphone: MicrophoneLine(list: microphones, settings: settings))) })
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                     island: island, collections: collections, summaries: summaries, people: people)
+                     island: island, collections: collections, summaries: summaries, people: people, auto: auto)
         connectHeadsUp(island, calendar: calendar, recording: recording)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)

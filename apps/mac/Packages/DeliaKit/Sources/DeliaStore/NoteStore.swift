@@ -84,14 +84,16 @@ public actor NoteStore {
     }
     private nonisolated func folders() throws -> [URL] { try noteFolders(root) }
     public nonisolated func folder(_ id: String) throws -> URL { try noteFolder(root, id) }
-    /// `status: .ready` makes a draft (note R16); the default is a recording's note.
-    public func create(startMs: Int64, title: String, startLocal: String, status: NoteStatus = .recording) throws -> StoredNote {
+    /// `status: .ready` makes a draft (note R16); the default is a recording's note. `ownTitle` marks `title` as the one Record
+    /// gives a note itself (summary R27), in the same write.
+    public func create(startMs: Int64, title: String, startLocal: String, status: NoteStatus = .recording, ownTitle: Bool = false) throws -> StoredNote {
         var number = startMs
         while true {
             let id = String(number), directory = try folder(String(number))
             if mkdir(directory.path, 0o700) == 0 {
                 var note = StoredNote(header: NoteHeader(id: id, title: title, startMs: startMs, startLocal: startLocal))
                 note.header.status = status
+                if ownTitle { note.header.titleOwn = true }
                 do { return try save(note) }
                 catch { try? FileManager.default.removeItem(at: directory); throw error }
             }
@@ -99,7 +101,8 @@ public actor NoteStore {
             number += 1
         }
     }
-    /// Every write is schema 2, or 3 for a note holding the user's changes to its transcript (`NoteCodec.version`); a
+    /// Every write is schema 2, 3 for a note holding the user's changes to its transcript, or 4 while it has the mark of a
+    /// title Delia gave (`NoteCodec.version`); a
     /// schema 1 note is upgraded by its next successful save, never by a read. Returns the note as written.
     @discardableResult public func save(_ note: StoredNote) throws -> StoredNote {
         var note = note; note.header.schemaVersion = NoteCodec.version(note)
@@ -263,14 +266,17 @@ public actor NoteStore {
     }
     /// Record into a draft (note R16): it becomes the recording's note at the click's time, keeping its id and My notes,
     /// and takes the recording's `title` only while its own is still `untitled`, checked in the same turn as the save, so a
-    /// name the user typed is never undone (note R18).
+    /// name the user typed is never undone (note R18). The mark of a title Delia gave is set in that same branch, only when
+    /// `ownTitle` says the recording's title is Record's own, and cleared there for a calendar meeting's (summary R27).
     public func attachCapture(_ id: String, startMs: Int64, startLocal: String, title: String, untitled: String,
-                              generation: String) throws -> StoredNote {
+                              generation: String, ownTitle: Bool) throws -> StoredNote {
         try update(id) { note in
             guard note.header.status == .ready, note.header.recorded.isEmpty, note.header.endMs == nil,
                   note.body.lines.isEmpty, note.body.speakers.isEmpty else { throw NoteFileError.invalid }
             note.header.startMs = startMs; note.header.startLocal = startLocal
-            if let taken = CalendarRules.title(current: note.header.title, given: untitled, event: title) { note.header.title = taken }
+            if let taken = CalendarRules.title(current: note.header.title, given: untitled, event: title) {
+                note.header.title = taken; note.header.titleOwn = ownTitle ? true : nil
+            }
             note.header.stopSamples = nil; note.header.status = .recording
             note.header.sources = CaptureSource.allCases.map(SourceInfo.init)
             note.header.captureGeneration = generation; note.header.captureSequence = 0
@@ -291,6 +297,7 @@ public actor NoteStore {
                 try remove(dir.appending(path: source.file))
             }
             if note.header.title == recordingTitle { note.header.title = draft.title }
+            note.header.titleOwn = nil // a draft's title is no name Record gave (summary R27)
             note.header.startMs = draft.startMs; note.header.startLocal = draft.startLocal
             note.header.sources = draft.sources; note.header.recorded = []; note.header.status = .ready
             note.header.captureGeneration = nil; note.header.captureSequence = nil
@@ -307,10 +314,27 @@ public actor NoteStore {
         return try revertUnstarted(id, to: draft, recordingTitle: recordingTitle)
     }
     /// The user's title, in any status (note R18): it changes only the title of the latest saved note, in one actor turn,
-    /// so neither the recording's nor the transcription's saves undo it, nor it theirs. A blank title is refused.
+    /// so neither the recording's nor the transcription's saves undo it, nor it theirs. A blank title is refused. The title is
+    /// the user's from then on: the mark of one Delia gave goes (summary R27).
     public func rename(_ id: String, to title: String) throws -> StoredNote {
         guard !Self.blank(title) else { throw NoteFileError.invalid }
-        return try update(id) { $0.header.title = title }
+        return try update(id) { $0.header.title = title; $0.header.titleOwn = nil }
+    }
+    /// Summary R27: Delia's name for a note, in one actor turn, only while `gate` is open, the note still has the title `from`
+    /// it was read with, compared scalar by scalar, and the mark of a title Delia gave, and its meeting file names no calendar
+    /// meeting: none, or one with no event. The mark goes; the user's mark of their changes stays as it is. Nil, and nothing
+    /// written, otherwise.
+    public func renameIf(_ id: String, from: String, to: String, limits: MeetingLimits, gate: RunGate) throws -> StoredNote? {
+        guard gate.isOpen, !Self.blank(to) else { return nil }
+        var note = try load(id)
+        guard note.header.titleOwn == true, note.header.title.unicodeScalars.elementsEqual(from.unicodeScalars) else { return nil }
+        switch readMeeting(id, limits: limits) {
+        case .none: break
+        case .file(let file) where file.event == nil: break
+        default: return nil
+        }
+        note.header.title = to; note.header.titleOwn = nil
+        return try save(note)
     }
     /// The name the user gave a speaker of a ready note, for this note only (note R19); refused while the note records or
     /// is written, as the transcription builds its speakers again then.
@@ -569,7 +593,8 @@ public enum SummaryRead: Sendable, Equatable { case file(SummaryFile), newer }
 public enum SummarySlot: Sendable, Equatable, Hashable { case summary, followUp(String) }
 /// Why a save or a tick is refused: the note changed since the run read it, a newer version's file, the answer ticked is
 /// not the one shown, no such task, or a file R10 would refuse.
-public enum SummaryStoreError: Error, Sendable, Equatable { case changed, newer, answerChanged, noTask, invalid }
+/// An automatic save is refused too when its run was stopped (`stopped`) or the slot holds an answer already (`present`).
+public enum SummaryStoreError: Error, Sendable, Equatable { case changed, newer, answerChanged, noTask, invalid, stopped, present }
 // A note's summary, `summary.json` beside its note file (docs/specs/summary.md R10, R11, R14, R18): read and changed on this
 // actor, each change saved whole before it returns.
 extension NoteStore {
@@ -591,10 +616,14 @@ extension NoteStore {
     /// notes, speakers and lines it was `readWith`, its meeting file still has the `people` and `agenda` the run read, a
     /// file a newer version wrote or one that cannot be read being none, and `gate` still counts `edits` changes typed into
     /// it: checked and written under the gate's lock in one turn of the actor, so neither typing nor another change, a
-    /// people change too, lands between the two. `changed` otherwise, and the earlier file stays.
+    /// people change too, lands between the two. `changed` otherwise, and the earlier file stays. An automatic run's save
+    /// (R24) is refused in the same turn while its gate `run` is closed (`stopped`) and, with `onlyIfNone`, while the slot holds
+    /// an answer (`present`).
     public func saveAnswer(_ id: String, slot: SummarySlot, answer: SummaryAnswer, readWith read: StoredNote, people: [String],
-                           agenda: String?, limits: MeetingLimits, edits: Int, gate: EditGate) throws -> SummaryFile {
+                           agenda: String?, limits: MeetingLimits, edits: Int, gate: EditGate, onlyIfNone: Bool = false,
+                           gate run: RunGate? = nil) throws -> SummaryFile {
         let saved = try gate.ifUnchanged(id, edits) { () throws -> SummaryFile in
+            if let run, !run.isOpen { throw SummaryStoreError.stopped }
             let note = try load(id)
             let meeting = if case .file(let file)? = try? meeting(id, limits: limits) { file } else { MeetingFile() }
             // Names as Windows compares them, scalar by scalar.
@@ -605,6 +634,7 @@ extension NoteStore {
                 throw SummaryStoreError.changed
             }
             guard case .file(var file) = try summary(id) else { throw SummaryStoreError.newer }
+            if onlyIfNone, file[slot] != nil { throw SummaryStoreError.present }
             file[slot] = answer
             guard let data = file.encoded() else { throw SummaryStoreError.invalid }
             try atomicWrite(data, folder(id).appending(path: "summary.json"))

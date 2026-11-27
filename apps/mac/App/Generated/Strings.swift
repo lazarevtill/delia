@@ -2024,6 +2024,62 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryAutoMac() -> String {
+        let en = "Write a summary and a title when a note is ready"
+        let ru = "Писать итоги и заголовок, когда заметка готова"
+        let es = "Escribir un resumen y un título cuando una nota esté lista"
+        return pick(en, ru, es)
+    }
+
+    static func summaryAutoChoiceMac() -> String {
+        let en = "Whoever you choose here also gets each new call and writes its summary and title by itself, unless you turn that off below."
+        let ru = "Тот, кого вы выберете здесь, будет сам получать каждый новый звонок и писать его итоги и заголовок, пока вы не выключите это ниже."
+        let es = "Quien elijas aquí también recibirá cada llamada nueva y escribirá su resumen y su título por sí solo, a menos que lo desactives abajo."
+        return pick(en, ru, es)
+    }
+
+    static func summaryAutoSendsThisMacMac() -> String {
+        let en = "When a call is ready, Delia gives its title, people, agenda, your notes and transcript to the AI server on this Mac by itself, then its summary, to name it."
+        let ru = "Когда звонок готов, Delia сама передаёт его заголовок, участников, повестку, ваши заметки и расшифровку ИИ-серверу на этом Mac, а затем итоги, чтобы назвать заметку."
+        let es = "Cuando una llamada está lista, Delia entrega por sí sola su título, las personas, la agenda, tus notas y la transcripción al servidor de IA de este Mac, y luego su resumen, para ponerle título."
+        return pick(en, ru, es)
+    }
+
+    static func summaryAutoSendsMac(_ a0: String) -> String {
+        let en = "When a call is ready, Delia sends its title, people, agenda, your notes and transcript to {0} by itself, then its summary, to name it."
+        let ru = "Когда звонок готов, Delia сама отправляет его заголовок, участников, повестку, ваши заметки и расшифровку в {0}, а затем итоги, чтобы назвать заметку."
+        let es = "Cuando una llamada está lista, Delia envía por sí sola su título, las personas, la agenda, tus notas y la transcripción a {0}, y luego su resumen, para ponerle título."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryAutoUnsavedMac(_ a0: String) -> String {
+        let en = "This address is not saved yet, so calls still go to {0} until you click Save."
+        let ru = "Этот адрес ещё не сохранён, поэтому звонки уходят на {0}, пока вы не нажмёте «Сохранить»."
+        let es = "Esta dirección aún no está guardada, así que las llamadas siguen yendo a {0} hasta que hagas clic en Guardar."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryAutoUnsavedThisMacMac() -> String {
+        let en = "This address is not saved yet, so calls still go to the AI server on this Mac until you click Save."
+        let ru = "Этот адрес ещё не сохранён, поэтому звонки уходят ИИ-серверу на этом Mac, пока вы не нажмёте «Сохранить»."
+        let es = "Esta dirección aún no está guardada, así que las llamadas siguen yendo al servidor de IA de este Mac hasta que hagas clic en Guardar."
+        return pick(en, ru, es)
+    }
+
+    static func summaryAutoUnsavedNoneMac() -> String {
+        let en = "This address is not saved yet, so nothing is sent by itself until you click Save."
+        let ru = "Этот адрес ещё не сохранён, поэтому сама Delia ничего не отправляет, пока вы не нажмёте «Сохранить»."
+        let es = "Esta dirección aún no está guardada, así que no se envía nada por sí solo hasta que hagas clic en Guardar."
+        return pick(en, ru, es)
+    }
+
+    static func summaryAutoPausedMac() -> String {
+        let en = "Delia writes summaries by itself again once this is fixed."
+        let ru = "Delia снова будет сама писать итоги, когда это будет исправлено."
+        let es = "Delia volverá a escribir resúmenes por sí sola cuando esto se arregle."
+        return pick(en, ru, es)
+    }
+
     static func summaryEngineAnthropic() -> String {
         let en = "Claude (Anthropic)"
         let ru = "Claude (Anthropic)"

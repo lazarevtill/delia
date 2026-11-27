@@ -101,7 +101,7 @@ import Testing
         pick(runtime, "openai")
         try await waitUntil { engines.chosen.id == "openai" && shows(window, S.summaryKeyHintMac(S.summaryEngineOpenai())) }
         try await idle(runtime)
-        #expect(shows(window, S.summarySettingsDetailNamedMac(S.summaryEngineOpenai())))
+        #expect(shows(window, S.summaryAutoSendsMac(S.summaryEngineOpenai())), "choosing it is consent: it gets each call by itself")
         #expect(field(window, S.summaryBaseUrlMac()) == nil, "Advanced starts closed")
         #expect(runtime.opened.isEmpty)
         #expect(pressAccessibilityElement(window, label: S.summaryKeyGetMac()))
@@ -121,7 +121,7 @@ import Testing
         pick(runtime, "ollama")
         try await waitUntil { engines.chosen.id == "ollama" && field(window, S.summaryBaseUrlMac()) == "http://localhost:11434/v1" }
         try await idle(runtime)
-        #expect(shows(window, S.summarySettingsDetailThisMacMac()) && !shows(window, S.summarySettingsDetailNamedMac("localhost")), "this Mac, not its host")
+        #expect(shows(window, S.summaryAutoSendsThisMacMac()) && !shows(window, S.summaryAutoSendsMac("localhost")), "this Mac, not its host")
         #expect(!shows(window, S.summaryKeyGetMac()))
         #expect(typeIntoField(window, label: S.summaryModelMac(), "llama3"))
         try await idle(runtime)
@@ -350,5 +350,251 @@ import Testing
         #expect(pressAccessibilityElement(window, label: S.summaryTemplatesDelete(), after: heading))
         try await waitUntil { templates.mine.isEmpty && shows(window, builtIn) }
         #expect(templates.chosenDefault == "general")
+    }
+}
+
+/// The automatic summary's switch on the page shown: whether it is on, and whether it can be changed.
+@MainActor private func autoSwitch(_ window: NSWindow) -> (on: Bool, enabled: Bool)? {
+    var state: (on: Bool, enabled: Bool)?
+    _ = accessibilityNodes(window, stop: { node, object in
+        guard node.role == "AXCheckBox", node.label == S.summaryAutoMac() else { return false }
+        state = (node.value == "1", object.value(forKey: "accessibilityEnabled") as? Bool ?? false); return true
+    })
+    return state
+}
+/// The host the host's queue sent a new note's summary to by itself, once it was written.
+@MainActor private func sentByItself(_ runtime: AppRuntime, _ engine: FakeEngine) async throws -> String? {
+    runtime.auto.begin()
+    let note = try await autoNote(runtime), before = engine.sent.count
+    madeReady(runtime.auto, note)
+    try await waitUntil { runtime.summaries.saved[note.header.id] == 1 && runtime.auto.current == nil }
+    return engine.sent.dropFirst(before).first?.url.host()
+}
+/// A settings file from before this version: `engine` chosen at `base`, with no entry of the switch.
+private func legacy(_ dir: DataDir, _ engine: String, _ base: String) throws {
+    try Data(#"{"version": 1, "launchAtLoginRegistered": false, "mcpServer": true, "summaryEngine": "\#(engine)", "summaryEngines": {"\#(engine)": {"baseUrl": "\#(base)", "model": "llama3"}}}"#.utf8)
+        .write(to: dir.root.appending(path: "settings.json"))
+}
+
+/// The automatic summary in Settings: the caption under the picker, what goes by itself and to whom, from the saved engine, the
+/// switch under Test and a pause's lines; one window at a time.
+@MainActor @Suite(.serialized) struct AutomaticSummarySettingsTests {
+    // spec: summary R25: the switch shows for every engine, on for Apple's model, off and disabled for a server with no address
+    @Test(.timeLimit(.minutes(1))) func theSwitchShowsForEveryEngineAndIsOnForApplesModel() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), window = try await showSettings(runtime); defer { window.close() }
+        try await waitUntil { autoSwitch(window).map { $0.on && $0.enabled } == true }
+        pick(runtime, "anthropic")
+        try await waitUntil { runtime.engines.chosen.id == "anthropic" && autoSwitch(window).map { $0.on && $0.enabled } == true }
+        pick(runtime, "custom")
+        try await waitUntil { runtime.engines.chosen.id == "custom" && autoSwitch(window).map { !$0.on && !$0.enabled } == true }
+        try await idle(runtime)
+        #expect(runtime.appSettings.value.autoChoice("custom") == nil)
+    }
+
+    // spec: summary R25: the caption under "Written by" is always there and says the one chosen gets each new call
+    @Test(.timeLimit(.minutes(1))) func theCaptionUnderThePickerIsAlwaysThereAndSaysCallsAreSent() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), window = try await showSettings(runtime); defer { window.close() }
+        for id in ["apple", "anthropic", "ollama", "custom"] {
+            pick(runtime, id)
+            try await waitUntil { runtime.engines.chosen.id == id && shows(window, S.summaryAutoChoiceMac()) }
+        }
+    }
+
+    // spec: summary R25: a server on this Mac says it gets each call by itself, named as the server on this Mac
+    @Test(.timeLimit(.minutes(1))) func aServerOnThisMacSaysItGetsEachCallByItself() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), window = try await showSettings(runtime); defer { window.close() }
+        pick(runtime, "ollama")
+        try await waitUntil { shows(window, S.summaryAutoSendsThisMacMac()) && !shows(window, S.summarySettingsDetailThisMacMac()) }
+    }
+
+    // spec: summary R25: a service at its own address is named, one at another address is named by its host, and the runs go there
+    @Test(.timeLimit(.minutes(1))) func aServiceAtItsOwnAddressIsNamedAndOneAtAnotherAddressIsNamedByItsHost() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), engines = runtime.engines
+        let window = try await showSettings(runtime); defer { window.close() }
+        #expect(await engines.saveKey("openai", "sk-1", base: "https://api.openai.com/v1", model: "gpt-5"))
+        pick(runtime, "openai")
+        try await waitUntil { shows(window, S.summaryAutoSendsMac(S.summaryEngineOpenai())) }
+        #expect(try await sentByItself(runtime, engine) == "api.openai.com")
+        #expect(await engines.save("openai", base: "https://gateway.example.com/v1", model: "gpt-5"))
+        #expect(await engines.saveKey("openai", "sk-1", base: "https://gateway.example.com/v1", model: "gpt-5"))
+        try await waitUntil { shows(window, S.summaryAutoSendsMac("gateway.example.com")) }
+        #expect(try await sentByItself(runtime, engine) == "gateway.example.com")
+    }
+
+    // spec: summary R25: turned off, the page says calls go only on a click
+    @Test(.timeLimit(.minutes(1))) func turnedOffItSaysOnlyOnAClick() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), window = try await showSettings(runtime); defer { window.close() }
+        pick(runtime, "ollama")
+        try await waitUntil { shows(window, S.summaryAutoSendsThisMacMac()) }
+        try await idle(runtime)
+        #expect(pressAccessibilityElement(window, label: S.summaryAutoMac()))
+        try await waitUntil { shows(window, S.summarySettingsDetailThisMacMac()) && !shows(window, S.summaryAutoSendsThisMacMac()) }
+        #expect(autoSwitch(window)?.on == false && runtime.appSettings.value.autoChoice("ollama")?.on == false)
+    }
+
+    // spec: summary R25: another computer typed over a saved one: the page still names the saved one, and the runs go there
+    @Test(.timeLimit(.minutes(1))) func anotherComputerTypedOverASavedOneStillNamesAndSendsToTheSavedOne() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine)
+        let window = try await showSettings(runtime); defer { window.close() }
+        pick(runtime, "ollama")
+        #expect(await runtime.engines.save("ollama", base: "http://192.168.1.5:11434/v1", model: "llama3"))
+        try await waitUntil { shows(window, S.summaryAutoSendsMac("192.168.1.5")) }
+        try await idle(runtime)
+        #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "http://192.168.1.9:11434/v1"))
+        try await waitUntil { shows(window, S.summaryAutoUnsavedMac("192.168.1.5")) && shows(window, S.summaryAutoSendsMac("192.168.1.5")) }
+        #expect(try await sentByItself(runtime, engine) == "192.168.1.5")
+    }
+
+    // spec: summary R25: this Mac typed over a saved other computer: the page names the saved one, and the runs go there
+    @Test(.timeLimit(.minutes(1))) func thisMacTypedOverASavedOtherComputerStillNamesAndSendsToTheSavedOne() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine)
+        let window = try await showSettings(runtime); defer { window.close() }
+        pick(runtime, "ollama")
+        #expect(await runtime.engines.save("ollama", base: "http://192.168.1.5:11434/v1", model: "llama3"))
+        try await idle(runtime)
+        #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "http://localhost:11434/v1"))
+        try await waitUntil { shows(window, S.summaryAutoUnsavedMac("192.168.1.5")) && shows(window, S.summaryAutoSendsMac("192.168.1.5")) }
+        #expect(!shows(window, S.summaryAutoSendsThisMacMac()))
+        #expect(try await sentByItself(runtime, engine) == "192.168.1.5")
+    }
+
+    // spec: summary R25: another computer typed over a saved server on this Mac gets nothing until Save
+    @Test(.timeLimit(.minutes(1))) func anotherComputerTypedOverASavedServerOnThisMacSendsNothingThereUntilSave() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine)
+        let window = try await showSettings(runtime); defer { window.close() }
+        pick(runtime, "ollama")
+        try await waitUntil { shows(window, S.summaryAutoSendsThisMacMac()) }
+        try await idle(runtime)
+        #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "http://192.168.1.5:11434/v1"))
+        try await waitUntil { shows(window, S.summaryAutoUnsavedThisMacMac()) && shows(window, S.summaryAutoSendsThisMacMac()) }
+        #expect(try await sentByItself(runtime, engine) == "localhost")
+    }
+
+    // spec: summary R25: for an engine elsewhere chosen before this version, the switch turned on with another address typed
+    // turns it on for the saved address, and the runs go only there
+    @Test(.timeLimit(.minutes(1))) func turningTheSwitchOnForALegacyEngineElsewhereWithAnotherAddressTypedTurnsItOnForTheSavedOneAndSendsOnlyThere() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        try legacy(dir, "ollama", "http://192.168.1.5:11434/v1")
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine)
+        let window = try await showSettings(runtime); defer { window.close() }
+        try await waitUntil { autoSwitch(window)?.on == false && shows(window, S.summarySettingsDetailNamedMac("192.168.1.5")) }
+        try await idle(runtime)
+        #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "http://192.168.1.9:11434/v1"))
+        try await idle(runtime)
+        #expect(pressAccessibilityElement(window, label: S.summaryAutoMac()))
+        try await waitUntil { autoSwitch(window)?.on == true && shows(window, S.summaryAutoSendsMac("192.168.1.5")) }
+        #expect(runtime.appSettings.value.autoChoice("ollama").map { $0.host == "192.168.1.5" && $0.on } == true)
+        #expect(field(window, S.summaryBaseUrlMac()) == "http://192.168.1.9:11434/v1" && runtime.engines.chosen.base == "http://192.168.1.5:11434/v1")
+        #expect(try await sentByItself(runtime, engine) == "192.168.1.5")
+    }
+
+    // spec: summary R25: the switch turned on with this Mac typed over a saved other computer sends to the saved one
+    @Test(.timeLimit(.minutes(1))) func turningTheSwitchOnWithThisMacTypedOverASavedOtherComputerSendsToTheSavedOne() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        try legacy(dir, "ollama", "http://192.168.1.5:11434/v1")
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine)
+        let window = try await showSettings(runtime); defer { window.close() }
+        try await idle(runtime)
+        #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "http://localhost:11434/v1"))
+        try await idle(runtime)
+        #expect(pressAccessibilityElement(window, label: S.summaryAutoMac()))
+        try await waitUntil { autoSwitch(window)?.on == true && shows(window, S.summaryAutoSendsMac("192.168.1.5")) }
+        #expect(runtime.appSettings.value.autoChoice("ollama").map { $0.host == "192.168.1.5" && $0.on } == true)
+        #expect(try await sentByItself(runtime, engine) == "192.168.1.5")
+    }
+
+    // spec: summary R25: with no address saved, one typed names no host and says nothing is sent by itself
+    @Test(.timeLimit(.minutes(1))) func anAddressTypedWithNoneSavedNamesNoHostAndSaysNothingIsSent() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), window = try await showSettings(runtime); defer { window.close() }
+        pick(runtime, "custom")
+        try await waitUntil { runtime.engines.chosen.id == "custom" }
+        try await idle(runtime)
+        #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "https://gpu.example.net/v1"))
+        try await waitUntil { shows(window, S.summaryAutoUnsavedNoneMac()) && autoSwitch(window).map { !$0.on && !$0.enabled } == true }
+    }
+
+    // spec: summary R25: after a Test of a typed address, which saves it, Settings names that host and it gets calls by itself
+    @Test(.timeLimit(.minutes(1))) func afterATestOfATypedAddressSettingsNamesThatHost() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine { _ in (200, "OK") }, runtime = try summaryRuntime(dir, engine: engine)
+        let window = try await showSettings(runtime); defer { window.close() }
+        pick(runtime, "custom")
+        try await waitUntil { runtime.engines.chosen.id == "custom" }
+        try await idle(runtime)
+        #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "https://gpu.example.net/v1"))
+        try await idle(runtime)
+        #expect(pressAccessibilityElement(window, label: S.summaryCheckNamedMac(engineName("custom"))))
+        try await waitUntil { runtime.engines.answer == "OK" && shows(window, S.summaryAutoSendsMac("gpu.example.net")) && autoSwitch(window)?.on == true }
+    }
+
+    // spec: summary R25: the switch turned off with an address typed saves the switch alone
+    @Test(.timeLimit(.minutes(1))) func turningTheSwitchOffWithAnAddressTypedSavesOnlyTheSwitch() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), window = try await showSettings(runtime); defer { window.close() }
+        pick(runtime, "ollama")
+        try await waitUntil { autoSwitch(window)?.on == true }
+        try await idle(runtime)
+        #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "http://example.com/v1"))
+        try await idle(runtime)
+        #expect(pressAccessibilityElement(window, label: S.summaryAutoMac()))
+        try await waitUntil { autoSwitch(window)?.on == false }
+        #expect(runtime.appSettings.value.autoChoice("ollama").map { $0.host == "localhost" && !$0.on } == true)
+        #expect(runtime.appSettings.value.summaryEngines["ollama"] == nil && field(window, S.summaryBaseUrlMac()) == "http://example.com/v1")
+    }
+
+    // spec: summary R26: while paused, Settings says why under the switch, and that it goes on once that is fixed
+    @Test(.timeLimit(.minutes(1))) func aPauseSaysWhyAndThatItGoesOnOnceFixed() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir, model: titling(state: .unsupportedMac)), window = try await showSettings(runtime); defer { window.close() }
+        runtime.auto.begin()
+        madeReady(runtime.auto, try await autoNote(runtime))
+        try await waitUntil { shows(window, S.summaryAppleUnsupportedMac()) && shows(window, S.summaryAutoPausedMac()) }
+        runtime.engines.pauseMoved()
+        try await waitUntil { !shows(window, S.summaryAutoPausedMac()) }
+    }
+
+    // spec: summary R25 R16: with the switch off, the sentence names the saved address, never the one typed, and a click's
+    // summary goes there
+    @Test(.timeLimit(.minutes(1))) func withTheSwitchOffTheSentenceNamesTheSavedAddressNotTheOneTyped() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine)
+        let window = try await showSettings(runtime); defer { window.close() }
+        pick(runtime, "ollama")
+        #expect(await runtime.engines.save("ollama", base: "http://192.168.1.5:11434/v1", model: "llama3"))
+        #expect(await runtime.engines.setAuto("ollama", on: false))
+        try await idle(runtime)
+        #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "http://localhost:11434/v1"))
+        try await waitUntil { shows(window, S.summaryAutoUnsavedMac("192.168.1.5")) }
+        try await idle(runtime)
+        #expect(shows(window, S.summarySettingsDetailNamedMac("192.168.1.5")) && !shows(window, S.summarySettingsDetailThisMacMac()))
+        let id = try await autoNote(runtime).header.id
+        runtime.summaries.write(id, template: "general"); await runtime.summaries.runs[id]?.value
+        #expect(engine.sent.last?.url.host() == "192.168.1.5")
+    }
+
+    // spec: summary R25 R26: every new text is one sentence in plain words in each of the three languages
+    @Test func everyNewTextIsOneSentenceInThreeLanguages() throws {
+        let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let catalog = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "shared/strings/catalog.json"))) as? [String: Any])
+        let strings = try #require(catalog["strings"] as? [String: [String: Any]])
+        let plain = try JSONDecoder().decode(PlainWords.self, from: Data(contentsOf: root.appending(path: "shared/config/plain-language.json")))
+        for key in ["summary.auto-mac", "summary.auto.choice-mac", "summary.auto.sends-this-mac-mac", "summary.auto.sends-mac", "summary.auto.unsaved-mac",
+                    "summary.auto.unsaved-this-mac-mac", "summary.auto.unsaved-none-mac", "summary.auto.paused-mac"] {
+            let entry = try #require(strings[key], "\(key)")
+            for language in ["en", "ru", "es"] {
+                let text = try #require(entry[language] as? String, "\(key) \(language)").replacingOccurrences(of: "{0}", with: "Claude")
+                #expect(UIRunCheckRules.problems(text, plain).isEmpty, "\(key) \(language)")
+                #expect(!text.split(separator: " ").contains { $0.contains("-") && $0.first?.isLowercase == true }, "\(key) \(language): a hyphenated word")
+            }
+        }
     }
 }

@@ -26,7 +26,8 @@ public struct RunParameters: Sendable {
 /// A run's I/O. In the app `length` is `recordedSampleCount`, `read` is `readWav(_:offset:count:)`, `diarize` calls the
 /// diarizer with a WAV reader, and `sweep` is the store's `sweepAvailability`. `publish` gets each note the run saves,
 /// after its store transaction; the observer checks its own selection and revision. `vocabulary` is the user's, as saved
-/// when the run saves the note ready (vocabulary R3).
+/// when the run saves the note ready (vocabulary R3). `beforeReady` is awaited with the note's id right before the ready save,
+/// and never by a run that fails, so the app can take what holds at that moment (summary R25).
 public struct RunIO: Sendable {
     public let length:@Sendable(URL)throws->Int
     public let read:@Sendable(URL,Int,Int)throws->[Float]
@@ -37,12 +38,13 @@ public struct RunIO: Sendable {
     public let progress:@Sendable(RunProgress)async->Void
     public let retention:@Sendable(RetentionUpdate)async->Void
     public let vocabulary:@Sendable()async->[VocabularyEntry]
+    public let beforeReady:@Sendable(String)async->Void
     public init(length:@escaping @Sendable(URL)throws->Int,read:@escaping @Sendable(URL,Int,Int)throws->[Float],
         diarize:@escaping @Sendable(URL,Int,@Sendable(Int,Int)async->Void)async throws->[VoiceTurn],sweep:@escaping @Sendable()async throws->RetentionUpdate,
         publish:@escaping @Sendable(StoredNote)async->Void,started:@escaping @Sendable(RunToken)async->Void = {_ in},progress:@escaping @Sendable(RunProgress)async->Void = {_ in},retention:@escaping @Sendable(RetentionUpdate)async->Void = {_ in},
-        vocabulary:@escaping @Sendable()async->[VocabularyEntry] = {[]}) {
+        vocabulary:@escaping @Sendable()async->[VocabularyEntry] = {[]},beforeReady:@escaping @Sendable(String)async->Void = {_ in}) {
         self.length=length;self.read=read;self.diarize=diarize;self.sweep=sweep;self.publish=publish;self.started=started;self.progress=progress;self.retention=retention
-        self.vocabulary=vocabulary
+        self.vocabulary=vocabulary;self.beforeReady=beforeReady
     }
 }
 /// One admitted run's state. Every step checks that the run is still the note's current one before and after each
@@ -154,6 +156,7 @@ private actor RunContext {
         for i in built.lines.indices where !vocabulary.isEmpty {built.lines[i].text=vocabularyReplaced(built.lines[i].text,entries:vocabulary)}
         let detected:DetectedLanguage=note.header.language == .ru ? .ru :
             autoLabel(microphone:mic,system:system,detectSeconds:p.autoSeconds,cyrillicShare:p.cyrillicShare)
+        await io.beforeReady(token.id)
         let saved=try await store.finishRun(token,transcript:built,detected:detected)
         await io.publish(saved)
     }

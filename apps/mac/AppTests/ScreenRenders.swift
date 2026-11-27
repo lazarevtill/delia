@@ -449,6 +449,14 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     await rest.engines.choose("ollama")
     try await shoot(summaries(), "12h-settings-summaries-ollama", to: folder, settings: true)
     await rest.engines.choose("apple")
+    // The automatic summary paused (summary R26): a note made ready on a Mac that cannot run Apple Intelligence, said under
+    // the switch, which stays on.
+    model.set(.unsupportedMac)
+    rest.auto.begin()
+    madeReady(rest.auto, try await autoNote(rest))
+    #expect(rest.auto.paused != nil)
+    try await shoot(summaries(), "12j-settings-summaries-paused", to: folder, settings: true)
+    rest.auto.stop(); rest.engines.pauseMoved(); model.set(.ready)
     try await shoot(summaries(), "12i-settings-templates-form", to: folder, settings: true, act: { w in
         #expect(pressAccessibilityElement(w, label: S.summaryTemplatesAdd()))
         try await settle(10)

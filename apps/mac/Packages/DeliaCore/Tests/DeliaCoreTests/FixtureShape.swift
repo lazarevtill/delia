@@ -113,6 +113,11 @@ enum SummaryShapes {
         "name": .string, "answer": .string, "expected": .any,
         "speakers": .list(.object(["id": .string, "name": .string, "automatic": .string, "isMe": .bool])),
     ]))])
+    /// The Mac replays `clean` alone (R27); the other keys pin Windows' titles and are only there.
+    static let title = Shape.object(["rules": rules, "labels": .list(.string), "maxChars": .number, "defaults": .list(.string),
+                                     "appDefaults": .list(.string), "apps": .list(.string),
+                                     "clean": .list(.object(["name": .string, "answer": .string, "expected": .null(.string)])),
+                                     "own": .list(.any)])
     static let export = Shape.object(["rules": rules, "note": .string, "summary": .string, "markdown": .string,
                                       "labels": .strings("transcript", "minutes", "myNotes", "summary")])
 }
