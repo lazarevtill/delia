@@ -99,21 +99,27 @@ public func exportFileName(_ title: String, fallback: String) -> String {
     return (name.isEmpty ? fallback : name) + ".md"
 }
 
-/// The notes list grouped by local day (Mac design 6): the key is the `YYYY-MM-DD` prefix of `startLocal`, so no
-/// clock or time zone is consulted; every note of a day joins the one section for that day, in list order, and the
-/// sections keep the order of their first note, so a backward clock change never makes a second section.
+/// Note R7: the notes list under its days, in the list's order: a group starts wherever a note's day is not the day of the note
+/// before it, so no note moves and a day can head two groups. A note's day is the `YYYY-MM-DD` its `startLocal` names, read as
+/// written, so no clock or time zone is consulted; a start not of R21's form is a day of its own, `?` and the start.
 public struct DayGroup: Sendable, Equatable, Identifiable {
     public var day: String
+    /// How many times the day has come in the list, this group included: with the day, the group's identity, so a note added to
+    /// a day keeps the group it joins and no start, however written, takes another group's.
+    public var times = 1
     public var ids: [String]
-    public var id: String { day }
-    public init(day: String, ids: [String]) { self.day = day; self.ids = ids }
+    public var id: [String] { [day, String(times)] }
+    public init(day: String, times: Int = 1, ids: [String]) { self.day = day; self.times = times; self.ids = ids }
 }
 
 public func groupByDay(_ notes: [(id: String, startLocal: String)]) -> [DayGroup] {
-    var groups: [DayGroup] = [], index: [String: Int] = [:]
+    // Days compare as Swift strings, as SwiftUI tells the sections apart by them; only a hand-written start could differ in form alone.
+    var groups: [DayGroup] = [], seen: [String: Int] = [:]
     for note in notes {
-        let day = String(note.startLocal.prefix(10))
-        if let i = index[day] { groups[i].ids.append(note.id) } else { index[day] = groups.count; groups.append(DayGroup(day: day, ids: [note.id])) }
+        let day = startInstant(note.startLocal) == nil ? "?" + note.startLocal : String(note.startLocal.prefix(10))
+        if groups.last?.day == day { groups[groups.count - 1].ids.append(note.id); continue }
+        seen[day, default: 0] += 1
+        groups.append(DayGroup(day: day, times: seen[day, default: 1], ids: [note.id]))
     }
     return groups
 }

@@ -7083,7 +7083,8 @@
       "ru": "Сегодня",
       "es": "Hoy",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.day.yesterday": {
@@ -7091,7 +7092,8 @@
       "ru": "Вчера",
       "es": "Ayer",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.row.people-two": {

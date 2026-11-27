@@ -2,7 +2,8 @@ import DeliaCore
 import DeliaStore
 import SwiftUI
 
-/// Notes: every note by day, newest first, headers only (Mac design 6); a click opens the note. The toolbar's search field
+/// Notes: every note under its day's header, Today, Yesterday, the weekday or the date (note R7, R21), newest first, headers only
+/// (Mac design 6); a click opens the note. The toolbar's search field
 /// and its person and day filter narrow it to the notes that match, each with the first line a word was found in (search R1, R2), and its
 /// Collection filter, while the user has collections, to the notes of one (collections R5). Its Import Audio or Video… adds a
 /// file to the imports, whose progress and last failure head the list (import R1, R5).
@@ -22,10 +23,12 @@ struct NotesPage: View {
         let matches = search.matches
         // A filter whose collection was deleted shows every note again.
         let filter = search.collection.flatMap { id in collections.list.contains { $0.id == id } ? id : nil }
-        // Only the days with a note shown, so a section is there or not by its own identity, never as empty content.
-        let days = library.groups.map { group in
-            DayGroup(day: group.day, ids: group.ids.filter { (matches?.contains($0) ?? true) && (filter == nil || collections.of($0)?.id == filter) })
-        }.filter { !$0.ids.isEmpty }
+        // Only the notes shown, grouped again while some are hidden, so a section is there or not by its own identity, never as
+        // empty content, and a day's two runs that a hidden note parted are one again (note R7).
+        let days = matches == nil && filter == nil ? library.groups : groupByDay(library.rows.filter {
+            (matches?.contains($0.id) ?? true) && (filter == nil || collections.of($0.id)?.id == filter)
+        }.map { ($0.id, $0.header.startLocal) })
+        let today = Date.now
         List(selection: Binding<String?>(get: { nil }, set: { if let id = $0 { library.selection = .note(id) } })) {
             if let importing = importer.importing {
                 HStack(spacing: 8) {
@@ -47,9 +50,9 @@ struct NotesPage: View {
                 Text(S.notesSearchNone()).foregroundStyle(.secondary)
                 Button(S.notesSearchClear()) { search.clear() }
             }
-            // groupByDay joins every note of a day under one section, so a day never has two.
+            // Each run of a day is a section of its own, told apart by how many times its day has come (note R7).
             ForEach(days) { group in
-                Section(dayTitle(group.day)) {
+                Section(dayShown(group.day, now: today)) {
                     ForEach(group.ids.compactMap { rows[$0] }) { row in
                         VStack(alignment: .leading, spacing: 2) {
                             NoteRow(row: row, recording: recording, transcription: transcription)
@@ -129,9 +132,3 @@ private struct SearchFilters: View {
 private let dayParser = {
     let parser = DateFormatter(); parser.locale = Locale(identifier: "en_US_POSIX"); parser.dateFormat = "yyyy-MM-dd"; return parser
 }()
-/// The day's section title in Delia's language (note R21), read as written, never moved by a time zone; a prefix that is
-/// not a date is shown as it is.
-@MainActor private func dayTitle(_ day: String) -> String {
-    guard let date = startInstant(day + " 00:00") else { return day }
-    return date.formatted(Date.FormatStyle(date: .long, time: .omitted, locale: startShownLocale(), timeZone: .gmt))
-}

@@ -45,3 +45,42 @@ import Testing
     #expect(startLocale(language: "en", system: Locale(identifier: "de_DE")).identifier == "en")
     #expect(startLocale(language: "es", system: Locale(identifier: "en_US")).identifier == "es")
 }
+
+private let shared = (0..<7).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }.appending(path: "shared")
+/// A header as the fixture writes it: every white space a plain space, as a format's no-break space is one.
+private func plain(_ text: String) -> [Unicode.Scalar] { text.unicodeScalars.map { $0.properties.isWhitespace ? " " : $0 } }
+
+// spec: note R7 R21: the list's notes under day headers in the list's order, a day heading each run of its notes: Today, Yesterday,
+// the weekday for the five days before them, else the date, with the year only when it is not the clock's, a capital first; a
+// note's day the one its start names, today the computer's clock's in each time zone; replayed from
+// shared/fixtures/note-days/days.json, `{today}` and `{yesterday}` standing for the two words
+@Test func theListsDaysAreHeadedAsTheSharedCasesSay() throws {
+    let file = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: shared.appending(path: "fixtures/note-days/days.json"))) as? [String: Any])
+    let cases = try #require(file["cases"] as? [[String: Any]])
+    #expect(file["rules"] as? [String] == ["R7", "R21"] && cases.count >= 13)
+    for c in cases {
+        let name = try #require(c["name"] as? String), lang = try #require(c["lang"] as? String)
+        let notes = try #require(c["notes"] as? [[String]]).map { (id: $0[0], startLocal: $0[1]) }
+        // `now` is the computer's local clock, so it is read in each zone.
+        let clock = try #require(c["now"] as? String).split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+        for zone in c["zones"] as? [String] ?? [TimeZone.current.identifier] {
+            var calendar = Calendar(identifier: .gregorian); calendar.timeZone = try #require(TimeZone(identifier: zone))
+            let now = try #require(calendar.date(from: DateComponents(year: clock[0], month: clock[1], day: clock[2], hour: clock[3],
+                                                                       minute: clock[4], second: clock.count > 5 ? clock[5] : 0)))
+            let groups = groupByDay(notes), where_ = "\(name) (\(zone))"
+            if let days = c["days"] as? [[Any]] {
+                let headers = groups.map { plain(dayHeader($0.day, now: now, calendar: calendar, locale: Locale(identifier: lang),
+                                                          today: "{today}", yesterday: "{yesterday}")) }
+                #expect(headers == days.map { plain($0[0] as? String ?? "") }, "\(where_)")
+                #expect(groups.map(\.ids) == days.map { $0[1] as? [String] ?? [] }, "\(where_)")
+            }
+            if let keys = c["keys"] as? [String] {
+                // Windows' key, its day and how many times the day has come, as JSON; compared by Unicode scalars.
+                let expected = try keys.map { try #require(try JSONSerialization.jsonObject(with: Data($0.utf8)) as? [Any]) }
+                #expect(groups.map { Array($0.day.unicodeScalars) } == expected.map { Array(($0[0] as? String ?? "").unicodeScalars) }, "\(where_)")
+                #expect(groups.map(\.times) == expected.map { $0[1] as? Int ?? 0 }, "\(where_)")
+            }
+            if c["uniqueKeys"] as? Bool == true { #expect(Set(groups.map(\.id)).count == groups.count, "\(where_)") }
+        }
+    }
+}

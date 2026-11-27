@@ -84,12 +84,6 @@ private struct SummaryExportCase: Decodable {
     #expect(clockText(75000) == "1:15" && clockText(3725000) == "1:02:05")
 }
 
-@Test func dayGroupsKeepListOrderAndJoinEveryNoteOfADay() {
-    let groups = groupByDay([("3", "2026-11-06 10:00"), ("2", "2026-11-06 09:00"), ("1", "2026-11-05 23:59"), ("0", "2026-11-06 08:00")])
-    #expect(groups == [DayGroup(day: "2026-11-06", ids: ["3", "2", "0"]), DayGroup(day: "2026-11-05", ids: ["1"])])
-    #expect(groupByDay([]).isEmpty)
-}
-
 // spec: summary R17: a heading is found and moved down on a line that ends at CRLF, LF or a lone CR, as the page reads it
 @Test func theSummarysHeadingsMoveDownAtEveryLineEnd() {
     let export = { (summary: String) in
