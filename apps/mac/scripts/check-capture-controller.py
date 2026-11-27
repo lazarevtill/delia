@@ -86,7 +86,8 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'shared/config/mcp-mac.json', 'shared/config/people.json', 'shared/config/ask.json', 'shared/config/calendar.json',
                      'shared/config/calendar-mac.json',
                      'shared/strings/catalog.json',
-                     'shared/brand/mascot/delia-base.svg', 'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg']:
+                     'shared/brand/mascot/delia-base.svg', 'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg',
+                     'shared/fixtures/mascot/art.json']:
         (package / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo / relative, package / relative)
     core = json.dumps(str(repo / 'apps/mac/Packages/DeliaCore'))
