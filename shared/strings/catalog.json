@@ -297,7 +297,8 @@
       "ru": "Здесь появятся ваши звонки.",
       "es": "Aquí aparecerán tus llamadas.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "tray.open": {

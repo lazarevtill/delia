@@ -22,8 +22,8 @@ enum UIRunCheckRules {
     /// The stop file the check gives a note for its page to show no line (note R25): `shared/fixtures/auto-stop/file/newer.json`.
     static let newerStop = Data("{\n  \"version\": 2,\n  \"reason\": \"call-ended\",\n  \"atMs\": 1763380000000\n}\n".utf8)
     /// The steps a pass names, in their order; `auto` is last, so no step before it sees an automatic summary (summary R24).
-    static let steps = ["welcome", "home", "select", "line", "close", "reopen", "anchor", "progress", "settings", "summaries", "ai-apps", "rename", "trash", "find",
-                        "highlight", "people", "summary", "ask", "ask-call", "search", "sidebar-search", "calendar", "heads-up", "brief", "notification", "auto"]
+    static let steps = ["welcome", "home", "notes-empty", "select", "line", "close", "reopen", "anchor", "progress", "settings", "summaries", "ai-apps", "rename", "trash",
+                        "find", "highlight", "people", "summary", "ask", "ask-call", "search", "sidebar-search", "calendar", "heads-up", "brief", "notification", "auto"]
     /// `-DeliaUICheck` needs a validated isolated data root; without one the launch is refused.
     static func requireIsolated(checkData: String?, uiCheck: String?) throws {
         if uiCheck != nil && checkData == nil { throw UICheckFailure.notIsolated }
