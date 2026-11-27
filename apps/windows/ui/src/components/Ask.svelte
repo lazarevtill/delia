@@ -10,7 +10,7 @@
   import { S } from "../lib/strings.ts";
   import { startText } from "../lib/notes.ts";
   import { cites } from "../lib/sources.ts";
-  import { type EnginesView, hostOf, latestRead } from "../lib/summary.ts";
+  import { type EnginesView, type LocalView, hostOf, latestRead, whereLine } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
   import { myNotes } from "./MyNotes.svelte";
   import { peopleQueue } from "./People.svelte";
@@ -31,6 +31,9 @@
 
   let question = $state("");
   let host = $state<string | null>(null);
+  // Summary R29, R30: On this PC named as staying on this PC, and its download's progress while it runs for it.
+  let line = $state<ReturnType<typeof whereLine>>("choose");
+  let local = $state<LocalView | null>(null);
   let plan = $state<AskPlan | null>(null);
   // The question the plan was read for: a click sends only a plan read for the question shown.
   let plannedFor = $state<string | null>(null);
@@ -48,9 +51,15 @@
 
   async function refresh() {
     try {
-      const engines = await invoke<EnginesView>("summary_engines");
-      host = hostOf(engines.engines.find((e) => e.id === engines.chosen)?.endpoint ?? null);
-      if (host === null) {
+      const [engines, download] = await Promise.all([
+        invoke<EnginesView>("summary_engines"),
+        invoke<LocalView>("summary_local").catch(() => null),
+      ]);
+      const engine = engines.engines.find((e) => e.id === engines.chosen);
+      host = hostOf(engine?.endpoint ?? null);
+      local = download;
+      line = whereLine(engine, download);
+      if (line === "progress" || line === "choose") {
         plan = null;
         return;
       }
@@ -189,7 +198,9 @@
 
 <section class="ask" aria-label={only ? S.askCallHeading() : S.askHeading()}>
   <svelte:element this={only ? "h3" : "h2"} class="heading">{only ? S.askCallHeading() : S.askHeading()}</svelte:element>
-  {#if host === null}
+  {#if line === "progress" && local !== null}
+    <p class="detail" role="status">{S.summaryLocalPreparing(String(local.percent))}</p>
+  {:else if line === "choose" || host === null}
     <p class="detail">{S.askChooseEngine()}</p>
   {:else}
     <textarea
@@ -213,7 +224,11 @@
         <p class="detail">{only ? S.askCallNone() : S.askNone()}</p>
       {:else}
         <p class="detail">
-          {only ? S.askCallSends(host) : `${S.askSendsChosen(String(plan.taken), host)} ${named(plan.calls)}`}
+          {#if line === "here"}
+            {only ? S.askCallOnThisPc() : `${S.askOnThisPcChosen(String(plan.taken))} ${named(plan.calls)}`}
+          {:else}
+            {only ? S.askCallSends(host) : `${S.askSendsChosen(String(plan.taken), host)} ${named(plan.calls)}`}
+          {/if}
         </p>
         {#if plan.left > 0 && !only}
           <p class="detail">{S.askLeft(String(plan.left))}</p>

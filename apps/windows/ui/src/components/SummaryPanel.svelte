@@ -19,6 +19,7 @@
     localLine,
     pickTemplate,
     templateName,
+    whereLine,
   } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
   import { mailDraft } from "../lib/mailto.ts";
@@ -268,7 +269,8 @@
         </div>
       {/if}
       {#if host !== null}
-        <p class="detail">{S.summarySends(host)}</p>
+        <!-- R29: On this PC sends nothing anywhere, so its loopback address is never named as where the call goes. -->
+        <p class="detail">{whereLine(engine, null) === "here" ? S.summaryOnThisPc() : S.summarySends(host)}</p>
       {/if}
     {/if}
     {#if view.failure}

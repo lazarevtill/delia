@@ -50,6 +50,23 @@ export function localLine(
   return local.offer === "use" ? "use" : local.unfit ? "unfit" : null;
 }
 
+/** Summary R29, R30, ask R3, R6: what a page says of where a click's request goes: how far the download of the engine on
+ * this PC is while it runs and that engine is the engine or none is (as `localLine`); that it stays on this PC, for that
+ * engine, never its loopback address; the host of the engine's address; or, with no engine or no address, to choose
+ * one. */
+export function whereLine(
+  engine: EngineView | undefined,
+  local: LocalView | null,
+): "progress" | "here" | "host" | "choose" {
+  if (localLine(local, engine) === "progress") {
+    return "progress";
+  }
+  if (engine === undefined || hostOf(engine.endpoint) === null) {
+    return "choose";
+  }
+  return engine.onThisPc ? "here" : "host";
+}
+
 /** The engines, the one chosen, and why automatic summaries are paused, if they are (R26). */
 export interface EnginesView {
   chosen: string | null;

@@ -9,6 +9,7 @@ import {
   latestRead,
   type LocalView,
   localLine,
+  whereLine,
   pickTemplate,
   startTemplate,
   templateName,
@@ -169,4 +170,29 @@ test("with no engine the note offers Use On this PC once its file is in place, i
   // Another engine writes: the download is not the note's business.
   assert.equal(localLine(local({ percent: 40, remove: true, offer: "downloadAndUse" }), other), null);
   assert.equal(localLine(local({ offer: "use" }), other), null);
+});
+
+// spec: summary R29 R30, ask R3 R6
+test("a click's line names On this PC as staying on this PC, its download while it runs, else the host or a choice", () => {
+  const local = (percent: number | null): LocalView => ({
+    sentence: "s",
+    percent,
+    remove: percent !== null,
+    download: false,
+    anyway: null,
+    offer: null,
+    unfit: false,
+  });
+  const here = { ...engine("delia", "http://127.0.0.1/v1", true), onThisPc: true };
+  const other = engine("ollama", "http://localhost:11434/v1", true);
+  const noAddress = { ...engine("custom", "", true), endpoint: null };
+  assert.equal(whereLine(here, null), "here", "never the loopback address");
+  assert.equal(whereLine(here, local(null)), "here");
+  assert.equal(whereLine(here, local(40)), "progress", "chosen, while its file downloads");
+  assert.equal(whereLine(undefined, local(40)), "progress", "no engine yet, while it downloads");
+  assert.equal(whereLine(undefined, local(null)), "choose");
+  assert.equal(whereLine(undefined, null), "choose");
+  assert.equal(whereLine(other, local(40)), "host", "another engine writes meanwhile");
+  assert.equal(whereLine(other, null), "host");
+  assert.equal(whereLine(noAddress, null), "choose");
 });

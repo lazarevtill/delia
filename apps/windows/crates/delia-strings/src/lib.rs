@@ -1505,6 +1505,13 @@ pub mod s {
         fill(pick(en, ru, es), &[a0, a1])
     }
 
+    pub fn ask_on_this_pc_chosen(a0: &str) -> String {
+        let en = "Delia answers on this PC from the notes on these calls ({0}), and nothing is sent anywhere:";
+        let ru = "Delia ответит на этом компьютере по записям об этих звонках ({0}), и ничего никуда не отправится:";
+        let es = "Delia responde en este PC con las notas de estas llamadas ({0}) y no se envía nada a ningún sitio:";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn ask_left(a0: &str) -> String {
         let en = "Other calls that do not fit stay out ({0}).";
         let ru = "Остальные звонки не поместятся и не отправятся ({0}).";
@@ -3652,6 +3659,13 @@ pub mod s {
         let ru = "Отправит ваш вопрос на {0} вместе с заметками, резюме и расшифровкой этого звонка.";
         let es = "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.";
         fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn ask_call_on_this_pc() -> String {
+        let en = "Delia answers on this PC from this call's notes, summary and transcript, and nothing is sent anywhere.";
+        let ru = "Delia ответит на этом компьютере по заметкам, резюме и расшифровке этого звонка, и ничего никуда не отправится.";
+        let es = "Delia responde en este PC con las notas, el resumen y la transcripción de esta llamada, y no se envía nada a ningún sitio.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn ask_call_none() -> String {

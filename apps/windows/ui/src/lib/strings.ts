@@ -1250,6 +1250,12 @@ export const S = {
     const es = "Envía tu pregunta y las notas de estas llamadas ({0}) a {1}:";
     return fill(pick(en, ru, es), [a0, a1]);
   },
+  askOnThisPcChosen(a0: string): string {
+    const en = "Delia answers on this PC from the notes on these calls ({0}), and nothing is sent anywhere:";
+    const ru = "Delia ответит на этом компьютере по записям об этих звонках ({0}), и ничего никуда не отправится:";
+    const es = "Delia responde en este PC con las notas de estas llamadas ({0}) y no se envía nada a ningún sitio:";
+    return fill(pick(en, ru, es), [a0]);
+  },
   askLeft(a0: string): string {
     const en = "Other calls that do not fit stay out ({0}).";
     const ru = "Остальные звонки не поместятся и не отправятся ({0}).";
@@ -3091,6 +3097,12 @@ export const S = {
     const ru = "Отправит ваш вопрос на {0} вместе с заметками, резюме и расшифровкой этого звонка.";
     const es = "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.";
     return fill(pick(en, ru, es), [a0]);
+  },
+  askCallOnThisPc(): string {
+    const en = "Delia answers on this PC from this call's notes, summary and transcript, and nothing is sent anywhere.";
+    const ru = "Delia ответит на этом компьютере по заметкам, резюме и расшифровке этого звонка, и ничего никуда не отправится.";
+    const es = "Delia responde en este PC con las notas, el resumen y la transcripción de esta llamada, y no se envía nada a ningún sitio.";
+    return pick(en, ru, es);
   },
   askCallNone(): string {
     const en = "This call has nothing to ask about yet, or it is too long for the engine.";
