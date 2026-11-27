@@ -785,6 +785,10 @@ struct UICheckConfig: Decodable {
         try windowImage(w).write(to: report.appending(path: "find.png"))
         try require(pressAccessibilityElement(w, label: S.noteFindClose()), "find-close")
         try await until("find-closed") { !find.open && find.marks.isEmpty && !field() }
+        // The page kept the place the find left it at; the steps after it read the note from its first line.
+        let first = model.lines[0]
+        viewport.restore(.anchor(lineID: first.id, offset: 0), lines: model.lines)
+        try await until("find-top") { nodes().contains { $0.label.hasPrefix(clockText(first.startMs) + ",") } }
     }
 
     // MARK: Highlights
