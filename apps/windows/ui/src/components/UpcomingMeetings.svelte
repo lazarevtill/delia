@@ -89,16 +89,27 @@
   async function planBrief(id: string) {
     const read = ++reads;
     try {
-      const [next, engines, download] = await Promise.all([
-        invoke<AskPlan>("brief_plan", { event: id }),
+      // The engine and On this PC's download first: while it downloads or its file is not there, that shows instead,
+      // and the plan, which needs an engine, is not read.
+      const [engines, download] = await Promise.all([
         invoke<EnginesView>("summary_engines"),
         invoke<LocalView>("summary_local").catch(() => null),
       ]);
+      if (briefing !== id || read !== reads) {
+        return;
+      }
+      engine = engines.engines.find((e) => e.id === engines.chosen);
+      host = hostOf(engine?.endpoint ?? null);
+      local = download;
+      const where = whereLine(engine, download);
+      if (where === "progress" || where === "missing") {
+        plan = null;
+        briefError = null;
+        return;
+      }
+      const next = await invoke<AskPlan>("brief_plan", { event: id });
       if (briefing === id && read === reads) {
         plan = next;
-        engine = engines.engines.find((e) => e.id === engines.chosen);
-        host = hostOf(engine?.endpoint ?? null);
-        local = download;
       }
     } catch (e) {
       if (briefing === id && read === reads) {
@@ -140,6 +151,11 @@
         engine = engines.engines.find((e) => e.id === engines.chosen);
         host = hostOf(engine?.endpoint ?? null);
         local = download;
+        // The download ended or the file came: the plan, not read meanwhile, is read now.
+        const where = whereLine(engine, download);
+        if (plan === null && answer === null && where !== "progress" && where !== "missing") {
+          void planBrief(id);
+        }
       }
     } catch {
       // The line stays as it was; Send still sends only the calls the plan named.
@@ -309,17 +325,17 @@
           </li>
           {#if briefing === meeting.id}
             <li class="brief" aria-label={S.briefLabel(meeting.title)}>
-              {#if plan !== null && answer === null}
-                {#if line === "progress" && local !== null}
-                  <p class="detail" role="status">{S.summaryLocalPreparing(String(local.percent))}</p>
-                {:else if line === "missing"}
-                  <SummaryLocal compact />
-                {:else if plan.taken === 0 && plan.left === 0}
+              {#if answer === null && line === "progress" && local !== null}
+                <p class="detail" role="status">{S.summaryLocalPreparing(String(local.percent))}</p>
+              {:else if answer === null && line === "missing"}
+                <SummaryLocal compact />
+              {:else if plan !== null && answer === null}
+                {#if plan.taken === 0 && plan.left === 0}
                   <p class="detail">{S.briefNone()}</p>
                 {:else if plan.taken > 0 && (line === "here" || line === "host") && host !== null}
                   <p class="detail">{sendsLine(line, host, { kind: "brief", calls: plan.taken })}</p>
                 {/if}
-                {#if plan.left > 0 && line !== "progress" && line !== "missing"}
+                {#if plan.left > 0}
                   <p class="detail">{S.askLeft(String(plan.left))}</p>
                 {/if}
                 {#if plan.taken > 0 && (line === "here" || line === "host")}

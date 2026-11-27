@@ -255,6 +255,28 @@ pub(crate) fn choose_by_default<H: Host>(app: &H) -> bool {
     choose(app, Some(on_this_pc_id().to_string()), true).unwrap_or(false)
 }
 
+/// R30: how many choices of an engine were saved in this launch, counted under the settings' lock, so an action begun
+/// before one never undoes it.
+static CHOICES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// R30: the choices saved so far, as an action reads them when the click comes.
+pub(crate) fn choices() -> u64 {
+    CHOICES.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// R30: a Download and use clicked when `choices` gave `since` leaves its mark, under the settings' lock, unless an
+/// engine was chosen since, which wins. Whether it left it.
+pub(crate) fn wait_to_use<H: Host>(app: &H, since: u64) -> Result<bool, String> {
+    let state = app.notes_state();
+    let _settings = state.settings.lock().unwrap();
+    if choices() != since {
+        return Ok(false);
+    }
+    std::fs::write(state.data_dir.root().join(crate::local_download::USE), b"")
+        .map_err(|e| s::error_unexpected(&e.to_string()))?;
+    Ok(true)
+}
+
 /// R12, R30: saves `engine` as the engine, or none; by default only as `choose_by_default` says. A choice of the
 /// user's, as a default's, uses the one default up and ends a Download and use that waits.
 fn choose<H: Host>(app: &H, engine: Option<String>, by_default: bool) -> Result<bool, String> {
@@ -269,8 +291,6 @@ fn choose<H: Host>(app: &H, engine: Option<String>, by_default: bool) -> Result<
     if by_default && !waits {
         return Ok(false);
     }
-    // Under the settings' lock, so a Download and use never chooses after a choice the user made since.
-    crate::local_download::forget_use(data).map_err(|e| s::settings_error_save(&e.to_string()))?;
     let mut changed = settings.clone();
     changed.summary_engine = engine.clone();
     changed.summary_default_pending = false;
@@ -279,6 +299,15 @@ fn choose<H: Host>(app: &H, engine: Option<String>, by_default: bool) -> Result<
     }
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;
+    CHOICES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    // R30: once the choice is saved, and still under the settings' lock, so a Download and use never chooses after a
+    // choice made since, and waits on when the save failed.
+    if let Err(e) = crate::local_download::forget_use(data) {
+        log(
+            "a Download and use mark could not be deleted",
+            &[("error", &e)],
+        );
+    }
     drop(settings);
     // R30: the notes saved ready for the engine on this PC get nothing once the user chose another.
     if !by_default && engine.as_deref() != Some(on_this_pc_id()) {
@@ -832,6 +861,36 @@ mod tests {
         assert!(!mark.exists());
         assert!(!super::choose_by_default(&host));
         assert_eq!(engine_now().as_deref(), Some("anthropic"));
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R30
+    #[test]
+    fn a_download_and_use_never_outlives_a_later_choice_and_outlives_a_save_that_failed() {
+        use crate::summary_run::Host;
+        let _one = crate::local_engine::tests::one();
+        let (host, _, root) =
+            crate::summary_auto::testing::app("use-ordered", "http://127.0.0.1:9", &[]);
+        let state = host.notes_state();
+        let engine_now = || state.settings.lock().unwrap().summary_engine.clone();
+        let mark = root.join(crate::local_download::USE);
+        // An engine chosen after the click and before its mark: the later choice wins, and no mark is left.
+        let since = super::choices();
+        super::choose_engine(&host, Some("anthropic".into())).unwrap();
+        assert_eq!(super::wait_to_use(&host, since), Ok(false));
+        assert!(!mark.exists());
+        assert_eq!(super::wait_to_use(&host, super::choices()), Ok(true));
+        assert!(mark.exists());
+        // The file lands while the settings cannot be saved: the mark stays, so a later landing or launch uses it.
+        state.settings.lock().unwrap().unreadable = true;
+        assert!(!super::choose_by_default(&host));
+        assert!(mark.exists(), "kept until a save succeeds");
+        assert_eq!(engine_now().as_deref(), Some("anthropic"));
+        state.settings.lock().unwrap().unreadable = false;
+        assert!(super::choose_by_default(&host));
+        assert!(!mark.exists());
+        assert_eq!(engine_now().as_deref(), Some("delia"));
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }

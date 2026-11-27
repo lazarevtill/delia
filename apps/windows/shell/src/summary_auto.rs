@@ -89,10 +89,14 @@ impl Queue {
         self.waiting.pop_front()
     }
 
-    /// R24: the run of `id` ended.
+    /// R24: the run of `id` ended. R30: a note released for the file of the engine on this PC stays so while it waits
+    /// again, as after a recording stopped its run or the note changed during it.
     fn ended(&mut self, id: &str) {
         if self.running.as_deref() == Some(id) {
             self.running = None;
+        }
+        if !self.waiting.iter().any(|waiting| waiting == id) {
+            self.here.remove(id);
         }
     }
 }
@@ -349,7 +353,7 @@ fn pump<H: Host>(host: &H) {
                 return;
             };
             queue.running = Some(id.clone());
-            let here = queue.here.remove(&id);
+            let here = queue.here.contains(&id);
             (id, here)
         };
         if summary_run::start_auto(host, &id, here).is_ok() {
@@ -1556,6 +1560,44 @@ mod tests {
         release(&host);
         assert_eq!(waiting(), [ids[0].clone()]);
         // Another engine is chosen before its run starts: it gets nothing, and nothing fails or pauses.
+        crate::summary::choose_engine(&host, Some("anthropic".into())).unwrap();
+        host.set_recording(false);
+        recorder(&host, false);
+        settled();
+        assert_eq!(waiting(), Vec::<String>::new());
+        assert_eq!(crate::summary_run::failure(&ids[0]), None);
+        assert_eq!(paused(), None);
+        assert_eq!(saved(&host, &ids[0]), None);
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R30
+    #[test]
+    fn a_released_note_a_recording_stopped_still_runs_only_on_this_pc() {
+        let _one = crate::local_engine::tests::one();
+        crate::local_engine::tests::use_the_fake();
+        let (host, ids, root) = app(
+            "released-recording",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        host.notes_state().settings.lock().unwrap().summary_engine = Some("delia".into());
+        recorder(&host, false);
+        host.set_local_file(false);
+        ready(&host, &ids[0]);
+        host.set_local_file(true);
+        release(&host);
+        crate::local_engine::tests::wait_until_sending();
+        host.set_recording(true);
+        recorder(&host, true);
+        settled();
+        assert_eq!(
+            waiting(),
+            [ids[0].clone()],
+            "it waits again, stopped by the recording"
+        );
+        // Another engine is chosen during the recording: once it stops, the note gets nothing from it.
         crate::summary::choose_engine(&host, Some("anthropic".into())).unwrap();
         host.set_recording(false);
         recorder(&host, false);

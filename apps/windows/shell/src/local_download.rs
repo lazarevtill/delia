@@ -572,6 +572,8 @@ fn unfit_unless(installed: bool, data: &Path) -> Option<Unfit> {
 /// engine first. Refused with the reason on a PC that cannot run it.
 #[tauri::command(async)]
 pub fn summary_local_use(app: AppHandle) -> Result<(), String> {
+    // The choices so far as the click comes: one saved after it wins over its Download and use.
+    let since = crate::summary::choices();
     let data = data(&app).ok_or_else(|| s::error_unexpected("no notes"))?;
     let installed = set_installed(&data.join("models"), set());
     match on_use(installed, unfit_unless(installed, &data).as_ref())? {
@@ -581,7 +583,7 @@ pub fn summary_local_use(app: AppHandle) -> Result<(), String> {
             app.auto_changed();
         }
         Offer::DownloadAndUse => {
-            fs::write(data.join(USE), b"").map_err(|e| s::error_unexpected(&e.to_string()))?;
+            crate::summary::wait_to_use(&app, since)?;
             fetch(&app)?;
         }
     }
