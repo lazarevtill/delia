@@ -1,6 +1,6 @@
-# Bluedot's paid features on the Mac
+# Paid notetaker features on the Mac
 
-**Goal:** the Mac app gets everything of `plans/2026-11-17-bluedot-parity.md` that Windows builds, for the Mac session to build, test and merge in the native way (`plans/delia-mac-design.md`): the owner's ask of 2026-11-17, "all from paid should be in our delia app", for both apps.
+**Goal:** the Mac app gets everything of `plans/2026-11-17-windows-parity.md` that Windows builds, for the Mac session to build, test and merge in the native way (`plans/delia-mac-design.md`): the owner's ask of 2026-11-17, "all from paid should be in our delia app", for both apps.
 
 **Owner decision:** "all from paid should be in our delia app" and "add note for mac session about all that features" (2026-11-17), with auto mode: build, test and merge without asking.
 
