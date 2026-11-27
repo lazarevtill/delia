@@ -25,9 +25,6 @@ pub struct Rules {
     pub floor_ms: u64,
     /// R5: how long an app's episode must overlap a recording detection did not start before the recording is its call's.
     pub call_min_ms: u64,
-    /// R2: how long both tracks of the recording running must have given no live line before the episode whose end
-    /// stops it ends.
-    pub quiet_ms: u64,
     pub apps: Vec<MeetingApp>,
 }
 
@@ -55,9 +52,8 @@ pub enum Action {
     Prompt(String),
     /// R4: a recording for this app's episode, with no question.
     Start(String),
-    /// R5: the recording of this note ends with its app's episode, whose call ended at `left`: the app's let-go, or the
-    /// end of the computer's sound's last live line after it; `inferred` when no one started it this way, so it stops
-    /// only while the user never paused it.
+    /// R5: the recording of this note ends with its app's episode, which let go of the microphone at `left`; `inferred`
+    /// when no one started it this way, so it stops only while the user never paused it.
     Stop {
         note: String,
         left: u64,
@@ -74,10 +70,6 @@ pub struct Running<'a> {
     pub paused_once: bool,
     /// How many live lines the computer's sound gave it so far (recording R34).
     pub others_lines: u64,
-    /// R2, R5: when its newest live line of either track ended, and its newest of the computer's sound, in ms on the
-    /// detector's clock.
-    pub heard: Option<u64>,
-    pub others_heard: Option<u64>,
 }
 
 /// An app's episode (R2): when it started, when the app let go of the microphone if it does not hold it now, whether
@@ -88,18 +80,6 @@ struct Episode {
     left: Option<u64>,
     offered: bool,
     call: Option<Call>,
-}
-
-impl Episode {
-    /// R5: whether a call corroborates the recording of `note`: this episode overlapped it for `call_min_ms`, up to its
-    /// app's let-go or `now`, while the computer's sound gave the recording a live line.
-    fn corroborates(&self, note: &str, now: u64, rules: &Rules) -> bool {
-        self.call.as_ref().is_some_and(|call| {
-            call.note == note
-                && self.left.unwrap_or(now).saturating_sub(call.from) >= rules.call_min_ms
-                && call.lines_held > call.lines_from
-        })
-    }
 }
 
 /// R5: the recording an episode overlapped: its note, the first moment a step saw both, and the computer's sound's
@@ -121,14 +101,12 @@ struct Owner {
     seen: bool,
 }
 
-/// The episodes open now, the recording detection started, a stop under way, and the recording running at the last
-/// step with the moment it will have given no live line for `quiet_ms` (R2).
+/// The episodes open now, the recording detection started, and a stop under way.
 #[derive(Default)]
 pub struct Detector {
     episodes: BTreeMap<String, Episode>,
     owner: Option<Owner>,
     stopping: Option<Stopping>,
-    quiet: Option<(String, u64)>,
 }
 
 /// R3, R5: a stop asked for and not yet reported done: its recording's note, and whether it was inferred, as a Pause
@@ -150,14 +128,14 @@ impl Detector {
         recording: Option<Running<'_>>,
         automatic: bool,
     ) -> Option<Action> {
-        // R2: let go for `grace_ms`, and the recording quiet for `quiet_ms`, the episode is over, also when the moment
-        // passed unseen and the app holds the microphone again now, which is then a new episode.
-        self.quiet = recording
-            .and_then(|running| Some((running.note.to_string(), running.heard? + rules.quiet_ms)));
+        // R2: let go for `grace_ms`, the episode is over, also when the moment passed unseen and the app holds the
+        // microphone again now, which is then a new episode.
         let (ended, open): (BTreeMap<String, Episode>, _) = std::mem::take(&mut self.episodes)
             .into_iter()
-            .partition(|(app, episode)| {
-                self.end(rules, app, episode).is_some_and(|end| now >= end)
+            .partition(|(_, episode)| {
+                episode
+                    .left
+                    .is_some_and(|left| now >= left + rules.grace_ms)
             });
         self.episodes = open;
         for &app in holding {
@@ -267,7 +245,7 @@ impl Detector {
                         if !running.paused && free(&owner.app) {
                             return Some(Action::Stop {
                                 note: owner.note,
-                                left: call_end(left, running),
+                                left,
                                 inferred: false,
                             });
                         }
@@ -281,7 +259,13 @@ impl Detector {
         if self.owner.is_some() || running.paused || running.paused_once {
             return None;
         }
-        let corroborated = |episode: &Episode| episode.corroborates(running.note, now, rules);
+        let corroborated = |episode: &Episode| {
+            episode.call.as_ref().is_some_and(|call| {
+                call.note == running.note
+                    && episode.left.unwrap_or(now).saturating_sub(call.from) >= rules.call_min_ms
+                    && call.lines_held > call.lines_from
+            })
+        };
         // The call's app and its let-go when its episode ended now, `None` while it is open.
         let (app, left) = rules.apps.iter().find_map(|app| {
             match (ended.get(&app.name), self.episodes.get(&app.name)) {
@@ -293,23 +277,8 @@ impl Detector {
         let left = left?;
         free(app).then(|| Action::Stop {
             note: running.note.to_string(),
-            left: call_end(left, running),
+            left,
             inferred: true,
-        })
-    }
-
-    /// R2: when `app`'s episode ends, `None` while its app holds the microphone: `grace_ms` after the let-go, and, for
-    /// the episode whose end would stop the recording running (R5), not before the recording gave no live line for
-    /// `quiet_ms`, so a muted call whose sound goes on is not over.
-    fn end(&self, rules: &Rules, app: &str, episode: &Episode) -> Option<u64> {
-        let left = episode.left?;
-        let stops = |note: &str| match &self.owner {
-            Some(owner) => owner.app == app && owner.note == note,
-            None => episode.corroborates(note, left, rules),
-        };
-        Some(match &self.quiet {
-            Some((note, quiet)) if stops(note) => (left + rules.grace_ms).max(*quiet),
-            _ => left + rules.grace_ms,
         })
     }
 
@@ -338,9 +307,9 @@ impl Detector {
     /// while no episode waits for either. While a stop is under way an offer waits for the recorder's report instead.
     pub fn next(&self, rules: &Rules) -> Option<u64> {
         self.episodes
-            .iter()
-            .filter_map(|(app, episode)| match self.end(rules, app, episode) {
-                Some(end) => Some(end),
+            .values()
+            .filter_map(|episode| match episode.left {
+                Some(left) => Some(left + rules.grace_ms),
                 None if !episode.offered && self.stopping.is_none() => {
                     Some(episode.since + rules.sustain_ms)
                 }
@@ -350,14 +319,8 @@ impl Detector {
     }
 }
 
-/// R5: a call's end: its app's let-go, or the end of the computer's sound's last live line after it, so a muted call's
-/// last words stay; the microphone's lines alone, as the room's after the call, move it not.
-fn call_end(left: u64, running: Running<'_>) -> u64 {
-    left.max(running.others_heard.unwrap_or(0))
-}
-
-/// R5: where a stop at a call's end cuts its recording, in ms from the recording's origin: `left` the call's end,
-/// negative when it was before the recording began, and `now` the stop. `None` keeps the recording whole: a call's end
+/// R5: where a stop at a call's end cuts its recording, in ms from the recording's origin: `left` the app's let-go,
+/// negative when it was before the recording began, and `now` the stop. `None` keeps the recording whole: a let-go
 /// before it, a cut that would keep less than `floor_ms` of it, or one not before the stop.
 pub fn cut_at(left: i64, now: u64, rules: &Rules) -> Option<u64> {
     let at = u64::try_from(left).ok()? + rules.margin_ms;

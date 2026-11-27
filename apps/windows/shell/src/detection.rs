@@ -34,7 +34,6 @@ struct Config {
     stop_margin_seconds: u64,
     min_kept_seconds: u64,
     call_min_seconds: u64,
-    quiet_seconds: u64,
     prompt_seconds: u32,
     apps: Vec<App>,
 }
@@ -71,7 +70,6 @@ fn rules() -> Rules {
         margin_ms: config.stop_margin_seconds * 1000,
         floor_ms: config.min_kept_seconds * 1000,
         call_min_ms: config.call_min_seconds * 1000,
-        quiet_ms: config.quiet_seconds * 1000,
         apps: config
             .apps
             .iter()
@@ -217,16 +215,14 @@ fn current(generation: u64) -> Option<std::sync::MutexGuard<'static, ()>> {
     (GENERATION.load(Ordering::SeqCst) == generation).then_some(effects)
 }
 
-/// The recorder's newest report: its recording, whether it is paused or was ever paused, its live lines of the
-/// computer's sound, and when its newest live lines ended (R2, R5).
+/// The recorder's newest report: its recording, whether it is paused or was ever paused, and its live lines of the
+/// computer's sound (R5).
 static RECORDING: Mutex<RecorderStatus> = Mutex::new(RecorderStatus {
     recording: None,
     elapsed_ms: 0,
     paused: false,
     paused_once: false,
     others_lines: 0,
-    heard: None,
-    others_heard: None,
     sources: Vec::new(),
 });
 
@@ -377,8 +373,6 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 paused: recording.paused,
                 paused_once: recording.paused_once,
                 others_lines: recording.others_lines,
-                heard: recording.heard.map(|at| off_clock(started, at)),
-                others_heard: recording.others_heard.map(|at| off_clock(started, at)),
             }),
             automatic,
         );
@@ -433,11 +427,6 @@ fn on_clock(started: Instant, ms: u64) -> Instant {
     started + Duration::from_millis(ms)
 }
 
-/// A moment of the recorder on the detector's clock, in ms since the runner's `started`; one before it is 0 (R2).
-fn off_clock(started: Instant, at: Instant) -> u64 {
-    at.saturating_duration_since(started).as_millis() as u64
-}
-
 /// The watch Windows refused to runner `generation`: logged, and detection rests until the next launch or the next
 /// time it is turned on. A runner turned off or started again meanwhile leaves the registration of the newer one.
 fn refused(error: &windows::core::Error, generation: u64) {
@@ -451,7 +440,7 @@ fn refused(error: &windows::core::Error, generation: u64) {
     }
 }
 
-/// R5: the recording ends with its meeting, as Stop does, cut back where `rules` say from its call's end `left`, only
+/// R5: the recording ends with its meeting, as Stop does, cut back where `rules` say from its app's let-go `left`, only
 /// while it is that note's and not paused, or for an `inferred` stop never paused, and only while runner `generation`
 /// is the running one, checked as it stops (R6).
 fn stop(
@@ -548,8 +537,8 @@ fn save(
 #[cfg(test)]
 mod tests {
     use super::{
-        GENERATION, HOLDING, RUNNER, Wake, call, config, current, off_clock, on_clock, prompt_ms,
-        publish, refused, rereads, rules, whole, window_titles,
+        GENERATION, HOLDING, RUNNER, Wake, call, config, current, on_clock, prompt_ms, publish,
+        refused, rereads, rules, whole, window_titles,
     };
     use std::sync::atomic::Ordering;
     use std::sync::mpsc::{RecvTimeoutError, channel};
@@ -586,9 +575,6 @@ mod tests {
         assert_eq!(on_clock(started, 6000) - started, Duration::from_secs(6));
         assert!(on_clock(started, now) <= Instant::now());
         assert_eq!(on_clock(started, 0), started);
-        // R2: a live line's end, on the recorder's clock, back on the detector's; one before the runner started is 0.
-        assert_eq!(off_clock(started, on_clock(started, 6000)), 6000);
-        assert_eq!(off_clock(on_clock(started, 6000), started), 0);
     }
 
     // spec: detection R6
@@ -626,11 +612,6 @@ mod tests {
         assert!(config.stop_margin_seconds < config.grace_seconds);
         assert!(config.min_kept_seconds > config.stop_margin_seconds);
         assert!(config.call_min_seconds > config.sustain_seconds);
-        // R2: quiet lasts past the live transcript's longest stretch and its step, so a call whose sound goes on gives
-        // a line within it, and the cut a quiet stop makes lies before the stop.
-        let live = &delia_audio::config().live;
-        assert!(config.quiet_seconds as f64 > live.max_seconds + live.interval_ms as f64 / 1000.0);
-        assert!(config.quiet_seconds > config.stop_margin_seconds);
         assert!(prompt_ms() > 0);
         let rules = rules();
         // An app only the Mac has, as FaceTime and Safari, lists no executable.

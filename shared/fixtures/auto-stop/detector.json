@@ -6,7 +6,6 @@
     "stopMarginSeconds": 5,
     "minKeptSeconds": 30,
     "callMinSeconds": 120,
-    "quietSeconds": 20,
     "apps": [
       {"name": "Teams", "windows": ["ms-teams", "teams"], "browser": false},
       {"name": "Chrome", "windows": ["chrome"], "browser": true}
@@ -156,69 +155,6 @@
       {"at": 120000, "holding": ["Teams"], "recording": {"note": "m2", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
       {"at": 200000, "holding": [], "recording": {"note": "m2", "paused": false, "pausedOnce": false, "othersLines": 4}, "action": null, "next": 220000},
       {"at": 220000, "holding": [], "recording": {"note": "m2", "paused": false, "pausedOnce": false, "othersLines": 4}, "action": null, "next": null}
-    ]},
-    {"name": "a muted call whose other side talks on after its app let go of the microphone is not stopped at its grace; it stops once both tracks gave no live line for quietSeconds, cut back to the computer's sound's last line", "automatic": true, "steps": [
-      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
-      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
-      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
-      {"at": 6000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
-      {"at": 600000, "holding": [], "recording": {"note": "n1", "paused": false, "heard": 598000, "othersHeard": 598000}, "action": null, "next": 620000},
-      {"at": 620000, "holding": [], "recording": {"note": "n1", "paused": false, "heard": 615000, "othersHeard": 615000}, "action": null, "next": 635000},
-      {"at": 635000, "holding": [], "recording": {"note": "n1", "paused": false, "heard": 630000, "othersHeard": 630000}, "action": null, "next": 650000},
-      {"at": 650000, "holding": [], "recording": {"note": "n1", "paused": false, "heard": 630000, "othersHeard": 630000}, "action": "stop n1", "left": 630000, "inferred": false, "next": null}
-    ]},
-    {"name": "a line before the stretch of quietSeconds before the episode's end holds nothing: the stop comes at its grace, cut at the app's let-go", "automatic": true, "steps": [
-      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
-      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
-      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
-      {"at": 6000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
-      {"at": 600000, "holding": [], "recording": {"note": "n1", "paused": false, "heard": 599000, "othersHeard": 599000}, "action": null, "next": 620000},
-      {"at": 620000, "holding": [], "recording": {"note": "n1", "paused": false, "heard": 599000, "othersHeard": 599000}, "action": "stop n1", "left": 600000, "inferred": false, "next": null}
-    ]},
-    {"name": "the microphone's lines after the let-go hold the stop too, but the cut stays at the app's let-go, as the room's words after the call are not the call's", "automatic": true, "steps": [
-      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
-      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
-      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
-      {"at": 6000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
-      {"at": 600000, "holding": [], "recording": {"note": "n1", "paused": false, "heard": 590000, "othersHeard": 590000}, "action": null, "next": 620000},
-      {"at": 620000, "holding": [], "recording": {"note": "n1", "paused": false, "heard": 612000, "othersHeard": 590000}, "action": null, "next": 632000},
-      {"at": 632000, "holding": [], "recording": {"note": "n1", "paused": false, "heard": 612000, "othersHeard": 590000}, "action": "stop n1", "left": 600000, "inferred": false, "next": null}
-    ]},
-    {"name": "a muted call unmuted while its sound goes on is the same episode: its app's later let-go and quiet stop it", "automatic": true, "steps": [
-      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
-      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
-      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
-      {"at": 6000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
-      {"at": 600000, "holding": [], "recording": {"note": "n1", "paused": false, "heard": 600000, "othersHeard": 600000}, "action": null, "next": 620000},
-      {"at": 620000, "holding": [], "recording": {"note": "n1", "paused": false, "heard": 615000, "othersHeard": 615000}, "action": null, "next": 635000},
-      {"at": 630000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false, "heard": 628000, "othersHeard": 628000}, "action": null, "next": null},
-      {"at": 900000, "holding": [], "recording": {"note": "n1", "paused": false, "heard": 880000, "othersHeard": 880000}, "action": null, "next": 920000},
-      {"at": 920000, "holding": [], "recording": {"note": "n1", "paused": false, "heard": 880000, "othersHeard": 880000}, "action": "stop n1", "left": 900000, "inferred": false, "next": null}
-    ]},
-    {"name": "Stop by hand while the stop waits for quiet: the episode ends at the next step, and nothing is stopped or offered", "automatic": true, "steps": [
-      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
-      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
-      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
-      {"at": 6000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
-      {"at": 600000, "holding": [], "recording": {"note": "n1", "paused": false, "heard": 598000, "othersHeard": 598000}, "action": null, "next": 620000},
-      {"at": 620000, "holding": [], "recording": {"note": "n1", "paused": false, "heard": 615000, "othersHeard": 615000}, "action": null, "next": 635000},
-      {"at": 625000, "holding": [], "action": null, "next": null}
-    ]},
-    {"name": "a recording by hand a call corroborates waits for quiet as well, and is cut back to the computer's sound's last line", "automatic": false, "steps": [
-      {"at": 0, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
-      {"at": 10000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
-      {"at": 200000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 12, "heard": 199000, "othersHeard": 199000}, "action": null, "next": 220000},
-      {"at": 220000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 14, "heard": 216000, "othersHeard": 216000}, "action": null, "next": 236000},
-      {"at": 236000, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 14, "heard": 216000, "othersHeard": 216000}, "action": "stop m1", "left": 216000, "inferred": true, "next": null}
-    ]},
-    {"name": "an episode whose end stops nothing, as a browser's short use during the owner's call, ends at its grace however the call's sound goes on, so nothing wakes for it", "automatic": true, "steps": [
-      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
-      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
-      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
-      {"at": 6000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
-      {"at": 100000, "holding": ["Teams", "Chrome"], "recording": {"note": "n1", "paused": false, "heard": 99000, "othersHeard": 99000}, "action": null, "next": null},
-      {"at": 110000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false, "heard": 109000, "othersHeard": 109000}, "action": null, "next": 130000},
-      {"at": 130000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false, "heard": 128000, "othersHeard": 128000}, "action": null, "next": null}
     ]}
   ]
 }

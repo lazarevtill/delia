@@ -33,8 +33,6 @@ struct Config {
     min_kept_seconds: u64,
     #[serde(default)]
     call_min_seconds: u64,
-    #[serde(default)]
-    quiet_seconds: u64,
     apps: Vec<App>,
 }
 
@@ -117,11 +115,6 @@ struct Recording {
     paused_once: bool,
     #[serde(default)]
     others_lines: u64,
-    /// R2, R5: when the newest live line of either track, and of the computer's sound, ended, in ms.
-    #[serde(default)]
-    heard: Option<u64>,
-    #[serde(default)]
-    others_heard: Option<u64>,
 }
 
 fn fixture() -> Fixture {
@@ -145,7 +138,6 @@ fn rules(config: &Config) -> Rules {
         margin_ms: config.stop_margin_seconds * 1000,
         floor_ms: config.min_kept_seconds * 1000,
         call_min_ms: config.call_min_seconds * 1000,
-        quiet_ms: config.quiet_seconds * 1000,
         apps: config
             .apps
             .iter()
@@ -186,7 +178,7 @@ fn the_detector_offers_starts_and_stops_as_each_case_says() {
     replay(&fixture(), false);
 }
 
-// spec: detection R2 R3 R5
+// spec: detection R3 R5
 #[test]
 fn a_call_ends_its_recording_cut_back_to_its_apps_let_go() {
     replay(&auto_stop(), true);
@@ -233,8 +225,6 @@ fn replay(fixture: &Fixture, pinned: bool) {
                         paused: recording.paused,
                         paused_once: recording.paused_once,
                         others_lines: recording.others_lines,
-                        heard: recording.heard,
-                        others_heard: recording.others_heard,
                     });
                     let found = detector.step(&rules, *at, &holding, recording, case.automatic);
                     let place = format!("{}: step {index} at {at}", case.name);
