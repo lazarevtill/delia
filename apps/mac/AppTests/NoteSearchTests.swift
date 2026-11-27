@@ -474,8 +474,27 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
 
 
 /// The sidebar's options as `id:line` keys, `ask` for Ask about this, `-` for no line (search R3).
-@MainActor private func keys(_ search: NoteSearch, collection: (String) -> String? = { _ in nil }) -> [String] {
-    search.sidebarOptions(collection: collection).map { switch $0 { case .ask: "ask"; case .note(let row, let line): row.id + ":" + (line ?? "-") } }
+@MainActor private func keys(_ search: NoteSearch) -> [String] {
+    search.sidebarOptions.map { switch $0 { case .ask: "ask"; case .note(let row, let line): row.id + ":" + (line ?? "-") } }
+}
+/// Collections as a test sets them, observed as the app's are (`NoteSearch.followCollections`).
+@MainActor @Observable private final class Membership { var notes: [String: NoteCollection] = [:] }
+/// Gives the notes of `ids` an end, so each is a call, not a draft (note R16), and lists them again.
+@MainActor private func calls(_ store: NoteStore, _ library: NotesLibrary, _ ids: [String]) async throws {
+    for id in ids { _ = try await store.update(id) { $0.header.endMs = $0.header.startMs + 1 } }
+    await library.reload()
+}
+/// Holds every read through it until it opens, by continuations, never a sleeping thread.
+private final class Gate: Sendable {
+    private let state = Mutex<(open: Bool, entered: Int, waiting: [CheckedContinuation<Void, Never>])>((false, 0, []))
+    var entered: Int { state.withLock { $0.entered } }
+    func pass() async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            let go = state.withLock { s -> Bool in s.entered += 1; if s.open { return true }; s.waiting.append(c); return false }
+            if go { c.resume() }
+        }
+    }
+    func open() { state.withLock { s -> [CheckedContinuation<Void, Never>] in s.open = true; defer { s.waiting = [] }; return s.waiting }.forEach { $0.resume() } }
 }
 
 // spec: search R3: the sidebar lists the notes R1 finds among every listed note, with no filter of the Notes page: a word in the
@@ -488,54 +507,89 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
                                                    ("Kickoff", "2026-11-18 11:00", "budget numbers")])
     try await give(store, "2", ["Ana Budget"])
     let search = NoteSearch(library: library, limits: manual, read: { try store.read($0) }, meeting: meetings(store))
+    let membership = Membership()
+    search.followCollections { membership.notes }
     search.from = "2026-11-18" // the Notes page's filter narrows nothing here
     search.sidebarFocused = true; search.sidebarQuery = "BUDGET"
     #expect(keys(search).isEmpty, "nothing listed before the answer")
     await search.runSidebar()
     #expect(keys(search) == ["1:-", "2:budget later", "3:budget numbers"])
-    #expect(keys(search) { $0 == "3" ? "Budgets" : nil } == ["1:-", "3:budget numbers", "2:budget later"], "the collection's name is as a person's")
+    // A collection whose name holds the word ranks its note as a person's does, with no new search, and redraws rank nothing.
+    let rankings = search.sidebarRankings, searches = search.sidebarSearches
+    _ = search.sidebarOptions; _ = search.sidebarOptions
+    #expect(search.sidebarRankings == rankings, "a redraw or an arrow key reads the ranked options")
+    membership.notes = ["3": NoteCollection(id: "collection-1", name: "Budgets")]
+    try await eventually { keys(search) == ["1:-", "3:budget numbers", "2:budget later"] }
+    #expect(keys(search) == ["1:-", "3:budget numbers", "2:budget later"] && search.sidebarSearches == searches)
+    #expect(search.collectionCounts == ["collection-1": 1])
     let two = NoteSearch(library: library, limits: SearchLimits(delayMs: 600_000, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20,
                                                                 flyoutResults: 2, questionWords: []), read: { try store.read($0) }, meeting: meetings(store))
     two.sidebarFocused = true; two.sidebarQuery = "budget"; await two.runSidebar()
     #expect(keys(two) == ["1:-", "2:budget later"])
-    // Words changed: their answer is on its way, so no note shows, Ask about this already does.
-    search.sidebarQuery = "budget?"
-    #expect(keys(search) == ["ask"])
-    await search.runSidebar()
-    #expect(keys(search) == ["ask"], "no note holds `budget?`")
-    search.sidebarQuery = "what budget"; await search.runSidebar()
-    #expect(keys(search) == ["ask"])
+    // Words changed: their answer is on its way, so no note shows.
+    search.sidebarQuery = "budget numbers"
+    #expect(keys(search).isEmpty)
 }
 
-// spec: search R3: the sidebar searches `delayMs` after its words change only while its field has the cursor and holds a word,
-// again while open when a note is renamed, never for words over `queryMaxChars`; closed, it lets its kept text go, and the
-// window's close empties it
-@MainActor @Test(.timeLimit(.minutes(1))) func theSidebarSearchesOnlyWhileItsFieldHasTheCursorAndHoldsAWord() async throws {
-    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let (store, library) = try await library(dir, [("Budget review", "2026-11-16 09:00", ""), ("Weekly", "2026-11-17 10:00", "")])
-    let reads = Shared(0)
-    let search = NoteSearch(library: library, limits: limits, read: { reads.value += 1; return try store.read($0) })
-    search.sidebarQuery = "budget" // no cursor: nothing runs
-    try await Task.sleep(for: .milliseconds(limits.delayMs * 5))
-    #expect(reads.value == 0 && !search.sidebarOpen && keys(search).isEmpty)
+// spec: search R3: Ask about this goes before the notes the words find when the words are marked as a question, after them when
+// only their first word makes them one, and nowhere while no call is ready, as Home then has no Ask (ask R3)
+@MainActor @Test(.timeLimit(.minutes(1))) func askAboutThisGoesBeforeOrAfterTheNotesAndOnlyWhileACallIsReady() async throws {
+    let dir = try tempDir(), drafts = try tempDir()
+    defer { try? FileManager.default.removeItem(at: dir.root); try? FileManager.default.removeItem(at: drafts.root) }
+    let (store, listed) = try await library(dir, [("Budget review", "2026-11-16 09:00", "what budget? works")])
+    try await calls(store, listed, ["1"])
+    let search = NoteSearch(library: listed, limits: manual, read: { try store.read($0) })
     search.sidebarFocused = true
-    try await eventually { keys(search) == ["1:-"] }
-    #expect(keys(search) == ["1:-"] && search.cachedBytes > 0)
-    let renamed = try await store.update("2") { $0.header.title = "Budget weekly" }
-    library.noteChanged(renamed)
-    try await eventually { keys(search) == ["2:-", "1:-"] }
-    #expect(keys(search) == ["2:-", "1:-"])
-    search.sidebarFocused = false
-    #expect(!search.sidebarOpen && keys(search).isEmpty && search.cachedBytes == 0)
-    let before = reads.value
-    search.sidebarFocused = true; search.sidebarQuery = String(repeating: "x", count: limits.queryMaxChars + 1)
-    try await Task.sleep(for: .milliseconds(limits.delayMs * 5))
-    #expect(search.sidebarTooLong && reads.value == before && keys(search).isEmpty)
-    search.sidebarQuery = "   " // white space only holds no word
-    #expect(!search.sidebarOpen)
-    search.sidebarQuery = "budget"
-    search.suspend()
-    #expect(search.sidebarQuery.isEmpty && !search.sidebarFocused)
+    search.sidebarQuery = "budget?"
+    #expect(keys(search) == ["ask"], "Ask about this already shows while the answer is on its way")
+    await search.runSidebar()
+    #expect(keys(search) == ["ask", "1:what budget? works"])
+    search.sidebarQuery = "what budget"; await search.runSidebar()
+    #expect(keys(search) == ["1:-", "ask"])
+    let (draftStore, draftLibrary) = try await library(drafts, [("Budget review", "2026-11-16 09:00", "what budget? works")])
+    let none = NoteSearch(library: draftLibrary, limits: manual, read: { try draftStore.read($0) })
+    none.sidebarFocused = true; none.sidebarQuery = "what budget"; await none.runSidebar()
+    #expect(keys(none) == ["1:-"], "a draft is no call")
+}
+
+// spec: search R3: Return pressed before the answer came waits for the answer of the newest search for the words shown: a search
+// that a change overtook never answers it
+@MainActor @Test(.timeLimit(.minutes(1))) func aReturnBeforeTheAnswerWaitsForTheNewestSearch() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, [("Budget review", "2026-11-16 09:00", ""), ("Weekly", "2026-11-17 10:00", "budget later")])
+    let gate = Gate()
+    let search = NoteSearch(library: library, limits: limits, read: { try store.read($0) }, meeting: { _ in await gate.pass(); return [] })
+    search.sidebarFocused = true; search.sidebarQuery = "budget"
+    let pending = Task { await search.sidebarAnswerNow() }
+    try await eventually { gate.entered > 0 } // the first search reads
+    library.noteChanged(try await store.update("2") { $0.header.title = "Budget weekly" }) // and a rename overtakes it
+    gate.open()
+    #expect(await pending.value)
+    #expect(keys(search) == ["2:-", "1:-"], "the answer of the search that ran after the rename")
+    // Words changed while their search reads: the Return waiting for it opens nothing.
+    let closed = Gate()
+    let other = NoteSearch(library: library, limits: manual, read: { try store.read($0) }, meeting: { _ in await closed.pass(); return [] })
+    other.sidebarFocused = true; other.sidebarQuery = "weekly"
+    let changed = Task { await other.sidebarAnswerNow() }
+    try await eventually { closed.entered > 0 } // only the Return's own search reads, as `manual` never runs the field's
+    other.sidebarQuery = "review"
+    #expect(await !changed.value, "words changed before their answer came")
+    closed.open()
+}
+
+// spec: search R3: Return opens the row shown as chosen, also once the list shrank under the place chosen
+@MainActor @Test func returnOpensTheRowShownAsChosen() {
+    let row = ListedNote(header: NoteHeader(id: "1", title: "Budget review", startMs: 1, startLocal: "2026-11-16 09:00"), audioKept: false)
+    let options: [SidebarOption] = [.note(row, line: nil), .ask]
+    #expect(sidebarChosen(options, active: 2)?.id == "ask" && sidebarChosen(options, active: 0)?.id == "1")
+    #expect(sidebarChosen([], active: 0) == nil)
+}
+
+// spec: search R3: when the answer comes, VoiceOver hears how many notes it lists, or that none match
+@MainActor @Test func theAnswerIsAnnouncedWithItsCount() {
+    let row = ListedNote(header: NoteHeader(id: "1", title: "Budget review", startMs: 1, startLocal: "2026-11-16 09:00"), audioKept: false)
+    #expect(sidebarAnnouncement([.ask]) == S.notesSearchNone())
+    #expect(sidebarAnnouncement([.note(row, line: nil), .ask]) == S.settingsCollectionsItem(S.searchSidebar(), "1"))
 }
 
 // spec: search R2 R3: the Notes page's search and the sidebar's, started together on notes larger than the budget, never hold
@@ -555,7 +609,36 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     #expect(search.cachedBytes <= budget)
 }
 
-/// The main window as the app shows it, with the sidebar, off screen and with no input (search R3).
+// spec: search R3: the sidebar searches `delayMs` after its words change only while its field has the cursor and holds a word,
+// again while open when a note is renamed, never for words over `queryMaxChars`; closed, it lets its kept text go, and the
+// window's close empties it
+@MainActor @Test(.timeLimit(.minutes(1))) func theSidebarSearchesOnlyWhileItsFieldHasTheCursorAndHoldsAWord() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, [("Budget review", "2026-11-16 09:00", ""), ("Weekly", "2026-11-17 10:00", "")])
+    let reads = Shared(0)
+    let search = NoteSearch(library: library, limits: limits, read: { reads.value += 1; return try store.read($0) })
+    search.sidebarQuery = "budget" // no cursor: nothing runs
+    #expect(search.sidebarSearches == 0 && reads.value == 0 && !search.sidebarOpen && keys(search).isEmpty)
+    search.sidebarFocused = true
+    try await eventually { keys(search) == ["1:-"] }
+    #expect(keys(search) == ["1:-"] && search.cachedBytes > 0)
+    let renamed = try await store.update("2") { $0.header.title = "Budget weekly" }
+    library.noteChanged(renamed)
+    try await eventually { keys(search) == ["2:-", "1:-"] }
+    #expect(keys(search) == ["2:-", "1:-"])
+    search.sidebarFocused = false
+    #expect(!search.sidebarOpen && keys(search).isEmpty && search.cachedBytes == 0)
+    let before = search.sidebarSearches
+    search.sidebarQuery = String(repeating: "x", count: limits.queryMaxChars + 1); search.sidebarFocused = true
+    #expect(search.sidebarTooLong && search.sidebarSearches == before && keys(search).isEmpty)
+    search.sidebarQuery = "   " // white space only holds no word
+    #expect(!search.sidebarOpen)
+    search.sidebarQuery = "budget"
+    search.suspend()
+    #expect(search.sidebarQuery.isEmpty && !search.sidebarFocused)
+}
+
+/// The main window as the app shows it, with the sidebar, off screen and with no input (search R3, collections R5).
 @MainActor @Suite(.serialized) struct SidebarWindowTests {
     /// The window on Home, once the sidebar's search field is in it.
     private func window(_ runtime: AppRuntime) async throws -> NSWindow {
@@ -595,5 +678,14 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
         searchCommand(runtime)
         #expect(search.sidebarAnswered && search.sidebarFocused && kept > 0 && search.cachedBytes == kept)
         #expect(ui.sidebarField?.currentEditor()?.selectedRange == NSRange(location: 0, length: 6))
+    }
+
+    // spec: collections R5: a collection that holds no note shows 0, as the count beside its name and to VoiceOver
+    @Test(.timeLimit(.minutes(1))) func anEmptyCollectionShowsZero() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir)
+        #expect(await runtime.collections.change(.add(name: "Sales")).value)
+        let w = try await window(runtime); defer { w.close() }
+        try await waitUntil { accessibilityNodes(w).contains { $0.label == S.settingsCollectionsItem("Sales", "0") && $0.value == "0" } }
     }
 }

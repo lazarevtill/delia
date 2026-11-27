@@ -1019,7 +1019,7 @@ struct UICheckConfig: Decodable {
     /// the notes they find, the title's first though a newer note holds them in its My notes, and with a question word first,
     /// Ask about this after them; the editor's own Down, Up and Return reach it and open Home's Ask with the words, nothing sent;
     /// a note pressed through its own action opens; ⌘K from Home with the sidebar hidden shows it and selects the words kept;
-    /// Escape empties the field and leaves it; and a collection shows how many notes it holds, with Add collection.
+    /// Escape empties the field and leaves it; and a collection shows how many notes it holds, 0 too, with Add collection.
     private func sidebarSearch() async throws {
         let store = runtime.recording.store, search = runtime.search, ui = runtime.ui, ask = runtime.ask
         let title = "Synthetic warnings", other = "Synthetic failed", question = "how warnings"
@@ -1086,11 +1086,12 @@ struct UICheckConfig: Decodable {
         let collections = runtime.collections, name = "Synthetic team"
         try require(await collections.change(.add(name: name)).value, "sidebar-collection-add")
         guard let id = collections.list.first(where: { $0.name == name })?.id else { throw UICheckFailure.step("sidebar-collection") }
+        try await until("sidebar-collection-empty") { read(accessibilityNodes(w)).contains { $0.label == S.settingsCollectionsItem(name, "0") && $0.value == "0" } }
         try require(await collections.change(.move(note: "1", collection: id)).value, "sidebar-collection-move")
         runtime.library.selection = .page(.home)
         try await until("sidebar-collection-count") {
             let all = read(accessibilityNodes(w))
-            return all.contains { $0.label == S.settingsCollectionsItem(name, "1") } && UIRunCheckRules.shows(all, S.settingsCollectionsAdd())
+            return all.contains { $0.label == S.settingsCollectionsItem(name, "1") && $0.value == "1" } && UIRunCheckRules.shows(all, S.settingsCollectionsAdd())
         }
         try windowImage(w).write(to: report.appending(path: "sidebar-collections.png"))
         try require(await collections.change(.delete(id: id)).value, "sidebar-collection-delete")

@@ -24,8 +24,8 @@ struct Sidebar: View {
         // One container, so the field on top stays the same view as the list under it changes.
         VStack(spacing: 0) {
             if search.sidebarOpen {
-                let options = options()
-                SidebarResults(options: options, active: min(active, options.count - 1), words: whiteSpaceTrimmed(search.sidebarQuery), open: open,
+                let options = search.sidebarOptions
+                SidebarResults(options: options, active: sidebarChosenIndex(options.count, active: active) ?? -1, words: whiteSpaceTrimmed(search.sidebarQuery), open: open,
                                message: search.sidebarTooLong ? S.notesSearchLong(String(search.limits.queryMaxChars))
                                    : search.sidebarAnswered && !options.contains { $0.id != "ask" } ? S.notesSearchNone() : nil)
             } else {
@@ -33,11 +33,11 @@ struct Sidebar: View {
                                         set: { chooseInSidebar($0, library: library, search: search) })) {
                     ForEach(Page.allCases) { page in Label(page.title, systemImage: page.symbol).tag(SidebarItem.page(page)) }
                     if !collections.list.isEmpty {
-                        let counts = collectionCounts(library.rows, collections)
                         Section(S.settingsCollections()) {
                             ForEach(collections.list) { collection in
-                                let count = counts[collection.id] ?? 0
-                                Label(collection.name, systemImage: "folder").lineLimit(1).badge(count).help(collection.name)
+                                let count = search.collectionCounts[collection.id] ?? 0
+                                // A text badge, as a number's hides 0.
+                                Label(collection.name, systemImage: "folder").lineLimit(1).badge(Text(String(count))).help(collection.name)
                                     .accessibilityLabel(S.settingsCollectionsItem(collection.name, String(count)))
                                     .tag(SidebarItem.collection(collection.id))
                             }
@@ -61,9 +61,9 @@ struct Sidebar: View {
         }
         .onChange(of: search.sidebarQuery) { active = 0; entered?.cancel() }
         .onChange(of: search.sidebarOpen) { if !$1 { entered?.cancel() } }
+        // VoiceOver hears the answer as it comes, the cursor staying in the field.
+        .onChange(of: search.sidebarAnswered) { if $1, search.sidebarOpen { AccessibilityNotification.Announcement(sidebarAnnouncement(search.sidebarOptions)).post() } }
     }
-
-    private func options() -> [SidebarOption] { search.sidebarOptions { collections.of($0)?.name } }
     /// R3: a key the field's editor took: Up and Down move through the options, around at either end, and VoiceOver says the
     /// one reached; Return opens the active one, or, while the answer for the words is on its way, searches at once and opens
     /// it once it comes; Escape empties the field and leaves it. False leaves the key to the field.
@@ -71,24 +71,22 @@ struct Sidebar: View {
         // The field emptied first, so the end of its editing hands back no words.
         if key == .escape { ui.sidebarField?.stringValue = ""; search.sidebarQuery = ""; leaveField(); return true }
         guard search.sidebarOpen else { return false }
-        let options = options()
+        let options = search.sidebarOptions
         switch key {
         case .up, .down:
-            guard !options.isEmpty else { return true }
-            active = (min(active, options.count - 1) + (key == .down ? 1 : -1) + options.count) % options.count
+            guard let at = sidebarChosenIndex(options.count, active: active) else { return true }
+            active = (at + (key == .down ? 1 : -1) + options.count) % options.count
             let said = optionWords(options[active], words: whiteSpaceTrimmed(search.sidebarQuery))
             AccessibilityNotification.Announcement(said.label + ", " + said.value).post()
         case .enter:
+            entered?.cancel()
             if search.sidebarAnswered || search.sidebarTooLong {
-                if options.indices.contains(active) { open(options[active]) }
+                if let option = sidebarChosen(options, active: active) { open(option) }
             } else {
-                let words = search.sidebarQuery
-                entered?.cancel()
+                // Only the answer of the newest search for these words opens anything; a change of the words drops it.
                 entered = Task {
-                    await search.runSidebarNow()
-                    let options = self.options()
-                    guard !Task.isCancelled, search.sidebarOpen, search.sidebarQuery == words, options.indices.contains(active) else { return }
-                    open(options[active])
+                    guard await search.sidebarAnswerNow(), !Task.isCancelled, let option = sidebarChosen(search.sidebarOptions, active: active) else { return }
+                    open(option)
                 }
             }
         case .escape: break
@@ -126,10 +124,14 @@ func sidebarItem(_ selection: Selection?, filter: String?) -> SidebarItem {
     case .collection(let id): search.collection = id; library.selection = .page(.notes)
     }
 }
-/// Collections R5: how many of the notes the window lists each collection holds, counted from that list and the newest read
-/// of the collections, with no read of its own.
-@MainActor func collectionCounts(_ rows: [ListedNote], _ collections: NoteCollections) -> [String: Int] {
-    rows.reduce(into: [:]) { counts, row in if let id = collections.of(row.id)?.id { counts[id, default: 0] += 1 } }
+/// R3: the place of the option shown as chosen, which Return opens: the one Up and Down reached, or the last while the list is
+/// shorter than that; nil for an empty list.
+func sidebarChosenIndex(_ count: Int, active: Int) -> Int? { count == 0 ? nil : min(max(active, 0), count - 1) }
+func sidebarChosen(_ options: [SidebarOption], active: Int) -> SidebarOption? { sidebarChosenIndex(options.count, active: active).map { options[$0] } }
+/// R3: what VoiceOver hears when the answer comes: how many notes the list shows, or that none match.
+@MainActor func sidebarAnnouncement(_ options: [SidebarOption]) -> String {
+    let notes = options.filter { $0.id != "ask" }.count
+    return notes == 0 ? S.notesSearchNone() : S.settingsCollectionsItem(S.searchSidebar(), String(notes))
 }
 
 /// Collections R5: Add collection, which names a new collection in its place: Return makes it as Settings' Add does (R1), a
@@ -257,6 +259,7 @@ private struct SidebarResults: View {
                         Button { open(option) } label: { row(option).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
                             .buttonStyle(.plain).padding(.horizontal, 8).padding(.vertical, 5)
                             .background(index == active ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            .help(said.label + "\n" + said.value) // whole, where a narrow sidebar cuts them
                             .accessibilityLabel(said.label).accessibilityValue(said.value)
                             .accessibilityAddTraits(index == active ? .isSelected : [])
                             // A note's title and line are not Delia's words.
@@ -274,7 +277,7 @@ private struct SidebarResults: View {
     @ViewBuilder private func row(_ option: SidebarOption) -> some View {
         let said = optionWords(option, words: words)
         VStack(alignment: .leading, spacing: 2) {
-            if case .ask = option { Label(said.label, systemImage: "bubble.left.and.text.bubble.right") } else { Text(said.label).lineLimit(1) }
+            if case .ask = option { Label(said.label, systemImage: "bubble.left.and.text.bubble.right") } else { Text(said.label).lineLimit(2) }
             Text(said.value).font(.caption).foregroundStyle(.secondary).lineLimit(2)
         }
     }

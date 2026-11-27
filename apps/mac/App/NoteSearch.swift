@@ -57,8 +57,8 @@ enum SidebarOption {
     var collection: String?
     /// R3: the sidebar field's words, and whether the field has the cursor; while it has it and they hold a word, each change
     /// searches every listed note `delayMs` later, with no filter.
-    var sidebarQuery = "" { didSet { if scalars(sidebarQuery) != scalars(oldValue) { scheduleSidebar() } } }
-    var sidebarFocused = false { didSet { if sidebarFocused != oldValue { scheduleSidebar() } } }
+    var sidebarQuery = "" { didSet { if scalars(sidebarQuery) != scalars(oldValue) { answered(false); scheduleSidebar(); refreshSidebar() } } }
+    var sidebarFocused = false { didSet { if sidebarFocused != oldValue { scheduleSidebar(); refreshSidebar() } } }
     /// R3: the sidebar's list shows: its field has the cursor and holds a word.
     var sidebarOpen: Bool { sidebarFocused && !Search.words(sidebarQuery).isEmpty }
     /// R3: the sidebar's words are longer than `queryMaxChars` Unicode scalars, so they are not run, and its list says so.
@@ -66,6 +66,12 @@ enum SidebarOption {
     /// R3: the newest answer of the sidebar's search and the words it answered: each note found with its people and its first
     /// line with a word.
     private(set) var sidebarFound: (query: String, hits: [String: (people: [String], line: SearchLine?)])?
+    /// R3: the sidebar's options, worked out when its words, its answer, the list or the collections change, never per redraw or
+    /// key: Ask about this where `Search.askPlace` puts it, only while a call is ready, as Home has Ask only then (ask R3), and the
+    /// notes of the answer for these very words, ranked.
+    private(set) var sidebarOptions: [SidebarOption] = []
+    /// Collections R5: how many of the listed notes each collection holds, counted again when the list or the collections change.
+    private(set) var collectionCounts: [String: Int] = [:]
     /// The ids of the notes that match, nil while no word and no day is set, so the list shows every note.
     private(set) var matches: Set<String>?
     /// Each match's first snippet (R1, R2).
@@ -91,6 +97,17 @@ enum SidebarOption {
     /// The sidebar's own: only its newest search shows (R3).
     @ObservationIgnored private var sidebarGeneration = 0
     @ObservationIgnored private var sidebarTask: Task<Void, Never>?
+    /// R3: the answer's notes ranked and cut to `flyoutResults`, for the words of `sidebarFound`.
+    @ObservationIgnored private var sidebarRanked: [SidebarOption] = []
+    /// Each listed note's collection, as `followCollections` reads it.
+    @ObservationIgnored private var membership: [String: NoteCollection] = [:]
+    @ObservationIgnored private var collectionsSeen: Observed?
+    /// R3: Returns pressed before the answer came, each told once the newest search for the words shown answers, or that it never
+    /// will as the words changed or the list closed.
+    @ObservationIgnored private var answerWaits: [CheckedContinuation<Bool, Never>] = []
+    /// For tests: the sidebar's searches scheduled or run, and its rankings.
+    @ObservationIgnored private(set) var sidebarSearches = 0
+    @ObservationIgnored private(set) var sidebarRankings = 0
     /// What is left of `cacheBytes` for every scan and the kept text together (R2, R3).
     @ObservationIgnored private let room: Room
     /// For tests: the most bytes the scans and the kept text held at once.
@@ -163,6 +180,7 @@ enum SidebarOption {
         if let id { versions[id, default: 0] += 1 }
         if listed, isSet { schedule() }
         if listed, sidebarOpen { scheduleSidebar() }
+        if listed { recount(); rankSidebar(); refreshSidebar() }
         if listed, filterShown || person != nil { readPeople() }
     }
     /// R2: the person list, read off the main actor from the listed notes' meeting files; only the newest read is kept, and
@@ -211,15 +229,16 @@ enum SidebarOption {
         matches = found.matches; snippets = found.snippets.mapValues(\.text)
     }
 
-    /// R3: the sidebar's search, `delayMs` after a change while its list shows; closed, its answer goes, and with no word in
-    /// the Notes page's search the kept text too.
+    /// R3: the sidebar's search, `delayMs` after a change while its list shows; closed, its answer goes, a Return waiting for it is
+    /// told none comes, and with no word in the Notes page's search the kept text goes too.
     private func scheduleSidebar() {
         sidebarTask?.cancel(); sidebarGeneration += 1
         guard !suspended, sidebarOpen, !sidebarTooLong else {
-            sidebarFound = nil
+            sidebarFound = nil; sidebarRanked = []; answered(false)
             if !sidebarOpen, Search.words(query).isEmpty { release() }
             return
         }
+        sidebarSearches += 1
         let delay = limits.delayMs
         sidebarTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(delay))
@@ -227,33 +246,65 @@ enum SidebarOption {
             await self?.runSidebar()
         }
     }
-    /// R3: one search of the sidebar's words over every listed note, with no filter; a newer one means it never shows.
+    /// R3: one search of the sidebar's words over every listed note, with no filter; a newer one means it never shows. Its answer is
+    /// ranked once, and a Return waiting for it is told.
     func runSidebar() async {
         guard !suspended, sidebarOpen, !sidebarTooLong else { return }
-        sidebarGeneration += 1
+        sidebarGeneration += 1; sidebarSearches += 1
         let mine = sidebarGeneration, text = sidebarQuery
         let found = await scan(library.rows.map(\.id), words: Search.words(text), person: nil)
         guard mine == sidebarGeneration else { return }
         sidebarFound = (text, Dictionary(uniqueKeysWithValues: found.matches.map { ($0, (found.people[$0] ?? [], found.snippets[$0])) }))
+        rankSidebar(); refreshSidebar(); answered(true)
     }
     /// R3: the newest answer is for the words the field holds.
     var sidebarAnswered: Bool { sidebarFound.map { scalars($0.query) == scalars(sidebarQuery) } ?? false }
-    /// R3: Return before the answer for the words came: the search runs now, in place of the one waiting.
-    func runSidebarNow() async { sidebarTask?.cancel(); await runSidebar() }
-    /// R3: the sidebar's options for its words: Ask about this where `Search.askPlace` puts it, and the notes of the answer for
-    /// these very words that the list still has, a word in the title first, then in a person's or the collection's name, then
-    /// the rest, each group newest first as the list has them, at most `flyoutResults`. `collection` names a note's collection.
-    func sidebarOptions(collection: (String) -> String?) -> [SidebarOption] {
-        let text = sidebarQuery, words = Search.words(text)
-        var notes: [SidebarOption] = []
-        if let found = sidebarFound, sidebarAnswered {
-            let hits = library.rows.compactMap { row in found.hits[row.id].map { (row: row, hit: $0) } }
-            let ranks = hits.map { Search.rank(title: $0.row.header.title, people: $0.hit.people, collection: collection($0.row.id), words: words) }
-            notes = hits.indices.sorted { (ranks[$0], $0) < (ranks[$1], $1) }.prefix(limits.flyoutResults).map {
-                .note(hits[$0].row, line: hits[$0].hit.line.flatMap { $0.field == "title" ? nil : $0.text })
+    /// R3: Return pressed before the answer for the words shown: true once the newest search for them answers, run now in place of
+    /// the one waiting; false when the words change or the list closes first. A search a change overtook answers nothing.
+    func sidebarAnswerNow() async -> Bool {
+        if sidebarAnswered { return true }
+        guard !suspended, sidebarOpen, !sidebarTooLong else { return false }
+        return await withCheckedContinuation { continuation in
+            answerWaits.append(continuation)
+            sidebarTask?.cancel(); sidebarSearches += 1
+            sidebarTask = Task { [weak self] in await self?.runSidebar() }
+        }
+    }
+    private func answered(_ answer: Bool) {
+        let waits = answerWaits; answerWaits = []
+        for wait in waits { wait.resume(returning: answer) }
+    }
+    /// R3, collections R5: each listed note's collection, as `membership` reads it, again whenever it changes; the counts and the
+    /// sidebar's order follow with no search. The work runs after the read, so only the collections are followed.
+    func followCollections(_ membership: @escaping @MainActor () -> [String: NoteCollection]) {
+        collectionsSeen = Observed { [weak self] in
+            let now = membership()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.membership = now; recount(); rankSidebar(); refreshSidebar()
             }
         }
-        return switch Search.askPlace(text, questionWords: limits.questionWords) {
+    }
+    private func recount() {
+        collectionCounts = library.rows.reduce(into: [:]) { counts, row in if let id = membership[row.id]?.id { counts[id, default: 0] += 1 } }
+    }
+    /// R3: the answer's notes that the list still has, a word in the title first, then in a person's or the collection's name,
+    /// then the rest, each group newest first as the list has them, at most `flyoutResults`.
+    private func rankSidebar() {
+        sidebarRankings += 1
+        guard let found = sidebarFound else { sidebarRanked = []; return }
+        let words = Search.words(found.query)
+        let hits = library.rows.compactMap { row in found.hits[row.id].map { (row: row, hit: $0) } }
+        let ranks = hits.map { Search.rank(title: $0.row.header.title, people: $0.hit.people, collection: membership[$0.row.id]?.name, words: words) }
+        sidebarRanked = hits.indices.sorted { (ranks[$0], $0) < (ranks[$1], $1) }.prefix(limits.flyoutResults).map {
+            .note(hits[$0].row, line: hits[$0].hit.line.flatMap { $0.field == "title" ? nil : $0.text })
+        }
+    }
+    /// R3: the options again from what is ranked: the notes only of the answer for the words shown.
+    private func refreshSidebar() {
+        let notes = sidebarAnswered ? sidebarRanked : []
+        let ask = library.callIDs.isEmpty ? nil : Search.askPlace(sidebarQuery, questionWords: limits.questionWords)
+        sidebarOptions = switch ask {
         case .first?: [.ask] + notes
         case .last?: notes + [.ask]
         case nil: notes

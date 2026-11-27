@@ -156,7 +156,7 @@ import Testing
     #expect(await collections.change(.move(note: "1", collection: "collection-1")).value)
     #expect(await collections.change(.move(note: "2", collection: "collection-1")).value)
     #expect(await collections.change(.move(note: "9", collection: "collection-2")).value, "a note the window does not list")
-    #expect(collectionCounts(library.rows, collections) == ["collection-1": 2])
+    try await waitUntil { runtime.search.collectionCounts == ["collection-1": 2] }
     chooseInSidebar(.collection("collection-1"), library: library, search: search)
     #expect(library.selection == .page(.notes) && search.collection == "collection-1")
     #expect(sidebarItem(library.selection, filter: search.collection) == .collection("collection-1"))
