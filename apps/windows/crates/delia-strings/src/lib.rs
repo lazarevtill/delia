@@ -1738,6 +1738,48 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn note_find() -> String {
+        let en = "Find in transcript";
+        let ru = "Найти в расшифровке";
+        let es = "Buscar en la transcripción";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_find_count(a0: &str, a1: &str) -> String {
+        let en = "{0} of {1}";
+        let ru = "{0} из {1}";
+        let es = "{0} de {1}";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn note_find_none() -> String {
+        let en = "No results";
+        let ru = "Нет совпадений";
+        let es = "Sin resultados";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_find_previous() -> String {
+        let en = "Previous match";
+        let ru = "Предыдущее совпадение";
+        let es = "Coincidencia anterior";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_find_next() -> String {
+        let en = "Next match";
+        let ru = "Следующее совпадение";
+        let es = "Siguiente coincidencia";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_find_close() -> String {
+        let en = "Close find";
+        let ru = "Закрыть поиск";
+        let es = "Cerrar búsqueda";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn note_rename() -> String {
         let en = "Rename";
         let ru = "Переименовать";
