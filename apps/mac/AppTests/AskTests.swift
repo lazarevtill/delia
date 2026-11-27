@@ -728,7 +728,7 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
     }
 
     // spec: ask R7: a plan across 300 ready calls, each with a 200-line transcript, a summary and its people, read and ranked,
-    // its time printed for docs/platforms/mac.md; it runs in check-all's timing pass, alone
+    // its time printed for docs/platforms/mac.md; it runs in check-all's timing pass, after the rest
     @MainActor @Test(.timeLimit(.minutes(3))) func aPlanAcrossThreeHundredCallsIsTimed() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir), ask = runner(runtime)
