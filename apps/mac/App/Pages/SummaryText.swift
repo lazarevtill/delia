@@ -18,8 +18,10 @@ func timeLink(_ ms: Int64) -> URL? { URL(string: timeScheme + ":" + String(ms)) 
 func timeMs(_ url: URL) -> Int64? { url.scheme == timeScheme ? Int64(url.absoluteString.dropFirst(timeScheme.count + 1)) : nil }
 /// Ask R8: the scheme of a source's link, by its place among its row's sources.
 private let sourceScheme = "delia-source"
-private func sourceLink(_ index: Int) -> URL? { URL(string: sourceScheme + ":" + String(index)) }
-private func sourceIndex(_ url: URL) -> Int? { url.scheme == sourceScheme ? Int(url.absoluteString.dropFirst(sourceScheme.count + 1)) : nil }
+/// Ask R8: the link of a row's source at `index`, counted from 0 among the row's sources.
+func sourceLink(_ index: Int) -> URL? { URL(string: sourceScheme + ":" + String(index)) }
+/// Ask R8: the place a link of a row stands for among its sources; nil for any other link.
+func sourceIndex(_ url: URL) -> Int? { url.scheme == sourceScheme ? Int(url.absoluteString.dropFirst(sourceScheme.count + 1)) : nil }
 
 /// Ask R8: an answer across calls' sources: each named for VoiceOver by its call, and opening it.
 struct AnswerSources {
@@ -63,12 +65,7 @@ struct AnswerRowView: View {
         let text = shown(runs, links: time != nil), times = time == nil ? [] : runs.filter { $0.ms != nil }
         let sources = source == nil ? [] : runs.compactMap(\.source)
         return Text(text).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-            .environment(\.openURL, OpenURLAction { url in
-                if let ms = timeMs(url) { time?(ms); return .handled }
-                guard let at = sourceIndex(url), sources.indices.contains(at) else { return .discarded }
-                source?.open(sources[at])
-                return .handled
-            })
+            .environment(\.openURL, OpenURLAction { follow($0, in: runs) })
             .accessibilityElement(children: .ignore).accessibilityLabel(String(text.characters))
             .accessibilityIdentifier("external.summary-text")
             .accessibilityActions {
@@ -80,9 +77,18 @@ struct AnswerRowView: View {
                 }
             }
     }
+    /// What a click on a link of the row's `runs` does: a time shows its line, a source opens its call (ask R8), and any other
+    /// link is discarded, so nothing an engine writes opens.
+    func follow(_ url: URL, in runs: [SummaryRun]) -> OpenURLAction.Result {
+        if let ms = timeMs(url) { time?(ms); return .handled }
+        let sources = source == nil ? [] : runs.compactMap(\.source)
+        guard let at = sourceIndex(url), sources.indices.contains(at) else { return .discarded }
+        source?.open(sources[at])
+        return .handled
+    }
     /// The runs' text with their styles. A time is in its parentheses, as written, and a link when it has a line to show; a
     /// source is its number in brackets, a link while the row has sources; no other text is a link.
-    private func shown(_ runs: [SummaryRun], links: Bool) -> AttributedString {
+    func shown(_ runs: [SummaryRun], links: Bool) -> AttributedString {
         var out = AttributedString(), sources = 0
         for run in runs {
             var piece = AttributedString(run.source == nil ? run.text : "[" + run.text + "]")
