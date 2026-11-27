@@ -460,13 +460,19 @@ private actor HeldWaits {
     library.selection = .page(.notes)
     #expect(listPick(["2"], modifiers: []) == .open("2") && listPick(["2"], modifiers: [.command]) == .choose(["2"]))
     #expect(listPick(["2"], modifiers: [.shift, .option]) == .choose(["2"]) && listPick(["1", "2"], modifiers: []) == .choose(["1", "2"]))
+    library.listShows(["4", "3", "2", "1"])
     library.chosen = ["1", "3", "4"]
     let rows = Dictionary(uniqueKeysWithValues: library.rows.map { ($0.id, $0) })
     #expect(library.trashTargets(try #require(rows["3"])).map(\.id) == ["4", "3", "1"], "the list's order")
     #expect(library.trashTargets(try #require(rows["2"])).map(\.id) == ["2"], "a row not chosen: its note alone")
     library.noteRemoved("4")
     #expect(library.chosen == ["1", "3"])
-    library.trash(library.trashTargets(try #require(rows["1"])).map(\.id))
+    // A search or a filter that hides a chosen note takes it out of the choice.
+    library.chosen = ["1", "2", "3"]
+    library.listShows(["3", "1"])
+    let first = try #require(rows["1"])
+    #expect(library.chosen == ["1", "3"] && library.trashTargets(first).map(\.id) == ["3", "1"])
+    library.trash(library.trashTargets(first).map(\.id))
     #expect(library.pending.notes == ["3", "1"] && library.chosen.isEmpty && library.rows.map(\.id) == ["2"])
     library.chosen = ["2"]
     library.selection = .page(.home)

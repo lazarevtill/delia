@@ -201,6 +201,7 @@ import Testing
     runtime.library.noteChanged(other)
     runtime.library.selection = .page(.notes)
     #expect(!trashCommandEnabled(runtime, textFocused: false), "nothing chosen, nothing shown")
+    runtime.library.listShows([other.header.id, note.header.id]) // as the list shows them
     runtime.library.chosen = [note.header.id, other.header.id]
     #expect(trashCommandEnabled(runtime, textFocused: false) && !trashCommandEnabled(runtime, textFocused: true))
     trashCommand(runtime)

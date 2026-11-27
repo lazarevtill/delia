@@ -74,10 +74,10 @@ func trashShortcut(textFocused: Bool) -> KeyboardShortcut? { textFocused ? nil :
     guard !going.isEmpty, going.allSatisfy({ runtime.library.trashRefusal($0) == nil }) else { return }
     runtime.library.trash(going.map(\.id))
 }
-/// The notes File → Move to Trash takes: the note shown, else the notes chosen in Notes, in the list's order.
+/// The notes File → Move to Trash takes: the note shown, else the notes chosen in Notes that its list shows, in its order.
 @MainActor private func trashCommandTargets(_ library: NotesLibrary) -> [NoteHeader] {
     if let note = library.selected { return [note.header] }
-    return library.rows.filter { library.chosen.contains($0.id) }.map(\.header)
+    return library.chosenRows.map(\.header)
 }
 /// Edit → Undo Move to Trash, while the notice shows (note R17): ⌘Z, except while text has the cursor, where the key stays the
 /// text's own undo.

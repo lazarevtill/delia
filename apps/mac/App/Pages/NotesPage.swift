@@ -90,8 +90,6 @@ struct NotesPage: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !library.chosen.isEmpty { ChoiceBar(library: library, collections: collections) }
         }
-        // A note the list no longer shows leaves the choice (note R7).
-        .onChange(of: shownIDs) { _, shown in library.chosen.formIntersection(shown) }
         .overlay { if library.listed && !library.listFailed && library.rows.isEmpty { EmptyNotes(runtime: runtime, library: library) } }
         .task {
             now = clock()
@@ -100,6 +98,9 @@ struct NotesPage: View {
         // A new set of matches is a new list, never rows inserted around the ones kept, which AppKit's table refuses
         // to take from SwiftUI while it is updating (a reentrant operation in its delegate).
         .id(Shown(matches: matches, filter: filter))
+        // A note the list no longer shows leaves the choice at once (note R7): outside the list's identity, which a search or a
+        // filter makes anew, so the change is heard whatever the list became.
+        .onChange(of: shownIDs, initial: true) { _, shown in library.listShows(shown) }
         .navigationTitle(S.appName())
         .searchable(text: $search.query, prompt: S.notesSearch())
         .toolbar {
@@ -141,11 +142,13 @@ private struct ChoiceBar: View {
     /// The last Move to collection ran into this.
     @State private var failure: String?
     var body: some View {
-        let picked = library.rows.filter { library.chosen.contains($0.id) }
+        let picked = library.chosenRows
+        // Why Move to Trash is off, when one of them records or is written (note R17), in words as well as its help.
+        let refusal = picked.lazy.compactMap { library.trashRefusal($0.header) }.first
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(S.notesSelectionCount(String(picked.count)))
-                if let failure { Text(failure).font(.caption).foregroundStyle(.secondary) }
+                if let line = failure ?? refusal { Text(line).font(.caption).foregroundStyle(.secondary) }
             }
             Spacer()
             if !collections.list.isEmpty {
