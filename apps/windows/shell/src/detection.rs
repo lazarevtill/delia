@@ -143,10 +143,9 @@ fn window_titles(executables: &[String]) -> Vec<String> {
         if !visible || pid == std::process::id() {
             return true.into();
         }
-        let mut text = [0u16; 512];
         // SAFETY: as above; another process's caption is read without a message, at most the buffer's length.
-        let length = unsafe { GetWindowTextW(hwnd, &mut text) };
-        let ours = length > 0
+        let text = whole(|buffer| unsafe { GetWindowTextW(hwnd, buffer) });
+        let ours = !text.is_empty()
             && delia_audio::process_name(pid).is_some_and(|name| {
                 found
                     .executables
@@ -154,9 +153,7 @@ fn window_titles(executables: &[String]) -> Vec<String> {
                     .any(|e| e.eq_ignore_ascii_case(&name))
             });
         if ours {
-            found
-                .titles
-                .push(String::from_utf16_lossy(&text[..length as usize]));
+            found.titles.push(String::from_utf16_lossy(&text));
         }
         true.into()
     }
@@ -169,6 +166,20 @@ fn window_titles(executables: &[String]) -> Vec<String> {
         let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut found as *mut Found as isize)) };
     }
     found.titles
+}
+
+/// The whole of a text `read` copies as GetWindowTextW does, at most a buffer's length less its closing nul: read
+/// again into a buffer twice as long while it comes back full, so no caption is cut.
+fn whole(mut read: impl FnMut(&mut [u16]) -> i32) -> Vec<u16> {
+    let mut buffer = vec![0u16; 256];
+    loop {
+        let length = read(&mut buffer).max(0) as usize;
+        if length + 1 < buffer.len() {
+            buffer.truncate(length);
+            return buffer;
+        }
+        buffer = vec![0u16; buffer.len() * 2];
+    }
 }
 
 /// What wakes the runner.
@@ -527,7 +538,7 @@ fn save(
 mod tests {
     use super::{
         GENERATION, HOLDING, RUNNER, Wake, call, config, current, on_clock, prompt_ms, publish,
-        refused, rereads, rules, window_titles,
+        refused, rereads, rules, whole, window_titles,
     };
     use std::sync::atomic::Ordering;
     use std::sync::mpsc::{RecvTimeoutError, channel};
@@ -675,5 +686,19 @@ mod tests {
         // Every window on this desktop is looked at, and read only; none is of a process that does not exist.
         assert!(window_titles(&["delia-no-such-process".into()]).is_empty());
         assert!(window_titles(&[]).is_empty());
+    }
+
+    // spec: calendar R2
+    #[test]
+    fn a_window_caption_is_read_whole_however_long() {
+        let caption: Vec<u16> = "abc-defg-hij ".repeat(100).encode_utf16().collect();
+        // As GetWindowTextW: copies what fits with room for the closing nul, and returns how many it copied.
+        let read = |buffer: &mut [u16]| {
+            let n = caption.len().min(buffer.len().saturating_sub(1));
+            buffer[..n].copy_from_slice(&caption[..n]);
+            n as i32
+        };
+        assert_eq!(whole(read), caption);
+        assert!(whole(|_: &mut [u16]| 0).is_empty());
     }
 }
