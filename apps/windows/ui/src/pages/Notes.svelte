@@ -1,14 +1,15 @@
 <script lang="ts">
-  // The Notes page (recording R22 to R25, R30, note R9): a toolbar row at the top with Record, Import, the search and
-  // Filters, the list newest first, and the detail of the selected note.
+  // The Notes page (recording R22 to R25, R30, note R7, R9): a toolbar row at the top with Record, Import, the search
+  // and Filters, the list newest first, and the detail of the selected note; with no note at all, the mascot, one line
+  // and Record instead of the list and the note.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
   import type { CollectionsView } from "../lib/collections.ts";
-  import { afterTrash, canExport, recordInto, waiting } from "../lib/notes.ts";
+  import { afterTrash, canExport, emptyNotes, recordInto, waiting } from "../lib/notes.ts";
   import type { Action, StepView } from "../lib/setup.ts";
-  import { windowCommand } from "../lib/shortcuts.ts";
+  import { WINDOW, windowCommand } from "../lib/shortcuts.ts";
   import { noteOf } from "../lib/view.ts";
   import { S } from "../lib/strings.ts";
   import RecordControl from "../components/RecordControl.svelte";
@@ -21,10 +22,13 @@
   import { noteDeletes } from "../components/DeleteNotice.svelte";
   import { markQueue } from "../lib/marks.ts";
   import { editQueue, editsSaved } from "../lib/edits.ts";
+  // A file of the build, never a data: URL, which the window's content security policy would refuse.
+  import mascot from "../../../../../shared/brand/mascot/delia-base.svg?no-inline";
 
   let {
     status,
     list,
+    listLoaded,
     detail,
     audioKept,
     stopped,
@@ -38,6 +42,7 @@
   }: {
     status: StatusView;
     list: { notes: NoteListItem[]; unreadable: number };
+    listLoaded: boolean;
     detail: NoteFile | null;
     audioKept: boolean;
     stopped: string | null;
@@ -162,6 +167,34 @@
       }
     }
   }
+
+  // Note R7: no note at all shows the mascot, one line and Record, which is the toolbar's Record. Once it records, the
+  // new note replaces it, and the focus goes to the toolbar's Record, now Stop.
+  const empty = $derived(emptyNotes(list.notes.length, listed.length, searched, listLoaded));
+  let toolbar = $state<HTMLElement>();
+  let recordControl = $state<ReturnType<typeof RecordControl>>();
+  async function recordFirst() {
+    await recordControl?.start();
+    if (error === null) {
+      toolbar?.querySelector<HTMLElement>("button.record")?.focus();
+    }
+  }
+
+  // The last note gone, as to the Recycle Bin, takes the focus with it: Record, in its place, takes it. Not when the
+  // page opens with no note, where nothing had it.
+  let firstRecord = $state<HTMLButtonElement | null>(null);
+  const noteCount = $derived(list.notes.length);
+  let hadNotes = false;
+  $effect(() => {
+    if (noteCount > 0) {
+      hadNotes = true;
+    } else if (hadNotes && firstRecord !== null && document.activeElement === document.body) {
+      firstRecord.focus();
+    }
+  });
+
+  // Search R3: the list's Clear filters is the panel's Clear.
+  let noteSearch = $state<ReturnType<typeof NoteSearch>>();
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -170,38 +203,68 @@
 <SetupSummary {steps} />
 <!-- One row: Record, which is the recording card while a call records, Import, and the search with Filters; it wraps in
      a narrow window. -->
-<div class="toolbar">
-  <RecordControl {status} {micDenied} into={recordInto(detail)} compact bind:pending bind:error />
+<div class="toolbar" bind:this={toolbar}>
+  <RecordControl bind:this={recordControl} {status} {micDenied} into={recordInto(detail)} compact bind:pending bind:error />
   <Import />
-  <NoteSearch {list} {saved} {collections} bind:collection bind:listed bind:searched bind:error />
+  <NoteSearch bind:this={noteSearch} {list} {saved} {collections} bind:collection bind:listed bind:searched bind:error />
 </div>
 {#if error}
   <p class="error" role="alert">{error}</p>
 {/if}
 
-<div class="columns">
-  <NoteList {list} {listed} {searched} selected={detail?.id} {steps} {progress} onpick={pick} ondelete={remove} bind:error />
-
-  <section class="detail" bind:this={detailSection}>
-    <NoteDetail
-      {detail}
-      {status}
-      {progress}
-      {audioKept}
-      {stopped}
-      waiting={detailWaiting}
-      {editError}
-      {exported}
-      {pending}
-      bind:error
-      {act}
-      onexport={exportNote}
-      ondelete={(id) => remove([id], true)}
-      {onAction}
-      {onSelect}
-    />
+{#if empty === "first"}
+  <section class="first">
+    <img src={mascot} alt="" width="96" height="96" />
+    <p>{S.notesEmpty()}</p>
+    <button
+      type="button"
+      class="primary"
+      bind:this={firstRecord}
+      onclick={recordFirst}
+      aria-disabled={pending}
+      title={WINDOW.record.text}
+      aria-keyshortcuts={WINDOW.record.aria}>{S.recordStart()}</button
+    >
+    {#if list.unreadable > 0}
+      <p class="unreadable">{S.notesUnreadable(String(list.unreadable))}</p>
+    {/if}
   </section>
-</div>
+{:else}
+  <div class="columns">
+    <NoteList
+      {list}
+      {listed}
+      unmatched={empty === "unmatched"}
+      selected={detail?.id}
+      {steps}
+      {progress}
+      onpick={pick}
+      ondelete={remove}
+      onclear={() => noteSearch?.clear()}
+      bind:error
+    />
+
+    <section class="detail" bind:this={detailSection}>
+      <NoteDetail
+        {detail}
+        {status}
+        {progress}
+        {audioKept}
+        {stopped}
+        waiting={detailWaiting}
+        {editError}
+        {exported}
+        {pending}
+        bind:error
+        {act}
+        onexport={exportNote}
+        ondelete={(id) => remove([id], true)}
+        {onAction}
+        {onSelect}
+      />
+    </section>
+  </div>
+{/if}
 
 <style>
   .toolbar {
@@ -226,5 +289,20 @@
   .detail {
     flex: 1;
     min-width: 0;
+  }
+  /* No note yet: the mascot, the line and Record, centred in the page under the toolbar. */
+  .first {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    padding: 64px 16px;
+    text-align: center;
+  }
+  .first p {
+    margin: 0;
+  }
+  .unreadable {
+    color: var(--delia-muted);
   }
 </style>

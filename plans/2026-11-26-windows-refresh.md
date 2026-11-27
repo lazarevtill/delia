@@ -21,15 +21,15 @@
 - [ ] Copy My notes and Copy transcript, as plain and as formatted text (note R4). **Mac**
 - [ ] A quiet footer line: where the note is kept, where its summary was written ("Written on this PC" or the host), its length, and the Ask button. A remote engine's "sends to" line stays where a click sends.
 - [ ] A reading column of about 860 px. Under 900 px one pane at a time, with Back, instead of stacking.
-- [ ] Empty states: Notes with no note shows the mascot, one line and Record. A note with no summary yet says what will happen and when.
+- [ ] Empty states: Notes with no note shows the mascot, one line and Record. A note with no summary yet says what will happen and when. *(Notes with no note, and Clear filters when none match: #206.)*
 - [ ] A recording elsewhere: a small "Recording 12:04" button at the sidebar's foot on every page; a click opens the note.
 
 ### 2. Quiet actions
 
-- [x] Delete with an Undo notice for a few seconds instead of a question. The move to the Recycle Bin happens when the notice ends; a quit during it deletes nothing (note R17; #TBD). **Mac**
+- [x] Delete with an Undo notice for a few seconds instead of a question. The move to the Recycle Bin happens when the notice ends; a quit during it deletes nothing (note R17; #TBD). The notice slides up with the motion tokens of `app.css`. **Mac**
 - [x] Find in the transcript, Ctrl+F: next, previous and a counter (note R26, shortcuts R7; #173). **Mac**
 - [x] The notes list grouped by day (Today, Yesterday, the weekday, then dates), with people and the collection in each row; a right-click menu with Move to collection and Delete (note R7, R21; #182).
-- [ ] Motion: three duration tokens and one curve in `app.css` with Windows' own values (167 ms, 250 ms). Tab panels and flyouts fade; the tab indicator slides. All of it is off under reduced motion (`docs/brand/motion.md`).
+- [x] Motion: three duration tokens and one curve in `app.css` with Windows' own values (83, 167 and 250 ms). Tab panels, flyouts and menus fade; the tab indicator and the pane's indicator slide. All of it is off under reduced motion (`docs/brand/motion.md`; #206).
 - [ ] A skeleton for the summary while it is written; everything else keeps the progress bars.
 - [ ] A "Let everyone know you are recording" line on the pill, once per new recording, on by default with a switch (recording R40). **Mac**
 - [ ] Delete only a note's audio, from the player's "…", and keep the note (recording R31). **Mac**
@@ -66,9 +66,9 @@
 - [ ] Continue into a new note when another call starts while recording (detection R3, R4). **Mac**
 - [ ] A switch between two calls of the same app during one recording: while a recording runs, and only then, follow the name changes of that app's windows (`SetWinEventHook`, `EVENT_OBJECT_NAMECHANGE`, out of context, no polling and no repeating timer, so it adds no idle CPU); when a window's Meet code or title names another calendar event under way and still does `sustainSeconds` later, looked at once at that moment as the detector's next moment is (detection R7), stop the note there, uncut, and record on in a new note that takes that event. A title naming no event, or a flicker, changes nothing (calendar R2, R10; detection R3, R5). **Mac**
 - [ ] The call's window gone as a second end signal for Zoom and Teams. It is checked only while a recording runs, and it fails towards not stopping (detection R5, R7). **Mac**
-- [ ] A microphone release counts as a call's end only after both tracks were also quiet for a while, so a muted call is not stopped (detection R5). **Mac**
+- [ ] A microphone release counts as a call's end only after both tracks were also quiet for a while, so a muted call is not stopped (detection R5). **Mac** *Needs two decisions first: the cut moves to the end of the computer's sound's newest line, and quiet counts only once the live transcript has decoded the audio after that line (it can lag a stretch or more).*
 - [ ] Browser calls are offered only when the window title names a call service or the calendar event under way has a meeting link. The title is read once per episode, never polled or logged (detection R1, R3). **Mac**
-- [ ] More meeting apps in `shared/config/detection.json`: WhatsApp, Opera, Vivaldi, Arc, and the extra Webex processes. **Mac**
+- [x] More meeting apps in `shared/config/detection.json`: WhatsApp, Opera, Opera GX, Vivaldi, and Webex's `webexhost` and `atmgr` (detection R1; #205). *Arc is left out: its maker ends it on 2026-12-22.* **Mac**
 - [ ] Resume recording into a ready note, as the undo for a wrong automatic stop (recording R1 to R12, R36; a note schema step). **Mac**
 - [ ] A microphone picker on Windows: Automatic plus each device, kept across launches, and a line when the chosen one is missing (recording R15, R16, R41).
 - [ ] Live lines on the pill: hovering the recording pill shows the last lines (recording R40).

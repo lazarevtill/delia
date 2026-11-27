@@ -2,7 +2,8 @@
   // The Notes list (recording R22, note R7, R21): the notes as the toolbar's search and filters leave them, in the
   // list's order under a header for each day, each row with its people and collection; a click picks one, Ctrl and
   // Shift choose several for the selection bar, the Delete key deletes (R17), and a right-click, Shift+F10 or the menu
-  // key opens a row's menu, Move to collection and Delete.
+  // key opens a row's menu, Move to collection and Delete. When the search and filters
+  // leave none, it says so with Clear filters (search R3).
   import { invoke } from "@tauri-apps/api/core";
   import { TauriEvent, listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -29,23 +30,27 @@
   let {
     list,
     listed,
-    searched,
+    unmatched,
     selected,
     steps,
     progress,
     onpick,
     ondelete,
+    onclear,
     error = $bindable(),
   }: {
     list: { notes: NoteListItem[]; unreadable: number };
     listed: (NoteListItem & { snippet: string | null })[];
-    searched: boolean;
+    /** Search R3: the search and filters leave none of the notes. */
+    unmatched: boolean;
     selected: string | undefined;
     steps: StepView[];
     progress: ProgressView | null;
     onpick: (id: string) => void;
     /** Note R17: the notes deleted, which leave the list with one Undo notice. */
     ondelete: (ids: string[]) => void;
+    /** Search R3: sets the search and every filter back. */
+    onclear: () => void;
     error: string | null;
   } = $props();
 
@@ -280,12 +285,9 @@
 >
   <!-- R7: how many are chosen, read out politely from a region in the page before the bar shows. -->
   <span class="said" role="status">{picked.length > 0 ? count : ""}</span>
-  {#if list.notes.length === 0}
-    <p class="empty">{S.notesEmpty()}</p>
-    <!-- Import R1: a file can be dropped on the window, said where there is nothing yet. -->
-    <p class="empty">{S.notesEmptyDrop()}</p>
-  {:else if searched && listed.length === 0}
+  {#if unmatched}
     <p class="empty" role="status">{S.notesSearchNone()}</p>
+    <button type="button" class="clear" onclick={onclear}>{S.notesSearchClearFilters()}</button>
   {/if}
   <!-- R7: each day a group named by its header, which takes no focus. -->
   {#each days as day, i (day.key)}
@@ -569,6 +571,9 @@
   .empty {
     color: var(--delia-muted);
   }
+  .clear {
+    align-self: flex-start;
+  }
   /* R7: a row's menu, as Windows draws a menu: a raised surface with the overlay's corners and shadow, its items as
      tall as a control, the chosen collection checked in Windows' icon font; within the window's height, scrolling. */
   .menu {
@@ -585,6 +590,8 @@
     border-radius: var(--radius-overlay);
     background: var(--delia-surface);
     box-shadow: 0 8px 16px #00000042;
+    /* A menu answers its click at once: the shortest fade. */
+    animation: fade-in var(--motion-fast) var(--motion-ease);
   }
   .menu .label {
     margin: 0;

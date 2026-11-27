@@ -114,6 +114,14 @@
   // Search R3: Filters says how many are set, folded or not, so a short list is never a mystery.
   const set = $derived(filtersSet(fields, collectionFilter));
   let toggle = $state<HTMLButtonElement>();
+
+  /** Search R3: Clear, and the list's Clear filters: the words, the person, the collection and the days set back. Clear
+   * goes with what it cleared: the focus goes to Filters, which now says none is set. */
+  export function clear() {
+    fields = { ...EMPTY };
+    collectionFilter = "";
+    toggle?.focus();
+  }
 </script>
 
 <!-- One item of the toolbar's row: the box and Filters, and the panel under them while open. -->
@@ -148,15 +156,7 @@
     <label><span class="caption">{S.notesSearchFrom()}</span><input type="date" bind:value={fields.from} /></label>
     <label><span class="caption">{S.notesSearchTo()}</span><input type="date" bind:value={fields.to} /></label>
     {#if active(fields) || collectionFilter !== ""}
-      <button
-        type="button"
-        onclick={() => {
-          fields = { ...EMPTY };
-          collectionFilter = "";
-          // Clear goes with what it cleared: the focus goes back to Filters, which now says none is set.
-          toggle?.focus();
-        }}>{S.notesSearchClear()}</button
-      >
+      <button type="button" onclick={clear}>{S.notesSearchClear()}</button>
     {/if}
   </div>
   {#if tooLong(fields.query)}
