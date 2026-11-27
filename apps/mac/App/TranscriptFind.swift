@@ -94,8 +94,7 @@ import SwiftUI
         guard open else { return }
         open = false
         refind()
-        // Once the bar has gone, so the page's own focus does not follow after.
-        if let view = before as? NSView { Task { if let window = view.window, !view.isHiddenOrHasHiddenAncestor { window.makeFirstResponder(view) } } }
+        if let view = before as? NSView, let window = view.window, !view.isHiddenOrHasHiddenAncestor { window.makeFirstResponder(view) }
         before = nil
     }
 

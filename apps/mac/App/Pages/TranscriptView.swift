@@ -543,20 +543,12 @@ func automaticSpeakerName(_ id: String) -> String {
     }
 }
 
-/// Note R26: the find bar at the top of the transcript: the field, which takes the focus as the bar opens and again, its text
-/// selected, at each Find…; the counter; Previous, Next and Close. Return and Shift-Return in the field go to the next match
-/// and the one before; Escape closes the bar. The field asks for no correction.
+/// Note R26: the find bar at the top of the transcript: the field, the counter, Previous, Next and Close.
 struct FindBar: View {
     let find: TranscriptFind
-    @FocusState private var focused: Bool
-    /// The window the bar is in, for the field's editor.
-    @State private var probe = WindowProbe.Box()
     var body: some View {
         HStack(spacing: 6) {
-            TextField(S.noteFind(), text: Binding(get: { find.query }, set: { find.type($0) }))
-                .textFieldStyle(.roundedBorder).autocorrectionDisabled().focused($focused)
-                .onSubmit { find.go(NSApp?.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1) }
-                .accessibilityLabel(S.noteFind())
+            FindField(find: find, query: find.query, focusRequests: find.focusRequests).accessibilityLabel(S.noteFind())
             Text(find.counter).font(.callout).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize()
             Group {
                 Button(S.noteFindPrevious(), systemImage: "chevron.up") { find.go(-1) }.help(S.noteFindPrevious())
@@ -568,26 +560,68 @@ struct FindBar: View {
         .labelStyle(.iconOnly).buttonStyle(.borderless)
         .padding(.horizontal).padding(.vertical, 8)
         .background(Color(nsColor: .windowBackgroundColor)) // the inspector's own, as Speaker insights' bar has
-        .background(WindowProbe(box: probe))
         .onExitCommand { find.close() }
-        // A turn later, once the field is in its window. With the cursor in it already, its text is selected again, as a
-        // field taking the focus selects it.
-        .onChange(of: find.focusRequests, initial: true) {
-            Task {
-                if focused, let editor = probe.window?.firstResponder as? NSTextView, editor.isFieldEditor { editor.selectAll(nil) } else { focused = true }
-            }
-        }
     }
 }
 
-/// An empty view that keeps the window it is in.
-struct WindowProbe: NSViewRepresentable {
-    @MainActor final class Box { weak var window: NSWindow? }
-    let box: Box
-    func makeNSView(context: Context) -> Probe { let probe = Probe(); probe.box = box; return probe }
-    func updateNSView(_ probe: Probe, context: Context) { probe.box = box; box.window = probe.window }
-    final class Probe: NSView {
-        weak var box: Box?
-        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); box?.window = window }
+/// Note R26: the find bar's field, AppKit's own, so Return, Shift-Return and Escape are its editor's commands, each taken
+/// once, and the cursor goes where Find… puts it: into the field as the bar opens and again, its text selected, at each
+/// Find…. While it is edited, its editor checks no spelling and corrects nothing, and gives those back as it found them.
+private struct FindField: NSViewRepresentable {
+    let find: TranscriptFind
+    /// Read by the bar, so a change of either updates the field.
+    let query: String, focusRequests: Int
+    func makeCoordinator() -> Coordinator { Coordinator(find: find) }
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NSTextField(string: query)
+        field.placeholderString = S.noteFind(); field.setAccessibilityLabel(S.noteFind())
+        field.bezelStyle = .roundedBezel; field.usesSingleLineMode = true; field.lineBreakMode = .byTruncatingTail
+        field.cell?.isScrollable = true; field.isAutomaticTextCompletionEnabled = false
+        field.delegate = context.coordinator
+        return field
+    }
+    func updateNSView(_ field: NSTextField, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.find = find
+        if !field.stringValue.unicodeScalars.elementsEqual(query.unicodeScalars) { field.stringValue = query }
+        guard coordinator.focused != focusRequests else { return }
+        coordinator.focused = focusRequests
+        // A turn later, once the field is in its window.
+        DispatchQueue.main.async {
+            if field.currentEditor() == nil { field.window?.makeFirstResponder(field) }
+            field.currentEditor()?.selectAll(nil)
+            if let editor = field.currentEditor() as? NSTextView { coordinator.quiet(editor) }
+        }
+    }
+    @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
+        var find: TranscriptFind
+        var focused = -1
+        /// The editor's own spelling settings, given back when the field's editing ends.
+        private var spelling: (checks: Bool, corrects: Bool)?
+        init(find: TranscriptFind) { self.find = find }
+        func controlTextDidChange(_ note: Notification) {
+            if let field = note.object as? NSTextField { find.type(field.stringValue) }
+        }
+        func controlTextDidBeginEditing(_ note: Notification) {
+            if let editor = note.userInfo?["NSFieldEditor"] as? NSTextView { quiet(editor) }
+        }
+        /// The editor checks no spelling and corrects nothing while it edits the field, its own settings kept to give back.
+        func quiet(_ editor: NSTextView) {
+            if spelling == nil { spelling = (editor.isContinuousSpellCheckingEnabled, editor.isAutomaticSpellingCorrectionEnabled) }
+            editor.isContinuousSpellCheckingEnabled = false; editor.isAutomaticSpellingCorrectionEnabled = false
+        }
+        func controlTextDidEndEditing(_ note: Notification) {
+            guard let editor = note.userInfo?["NSFieldEditor"] as? NSTextView, let spelling else { return }
+            editor.isContinuousSpellCheckingEnabled = spelling.checks; editor.isAutomaticSpellingCorrectionEnabled = spelling.corrects
+            self.spelling = nil
+        }
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            switch selector {
+            case #selector(NSResponder.insertNewline(_:)):
+                find.go(NSApp?.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1); return true
+            case #selector(NSResponder.cancelOperation(_:)): find.close(); return true
+            default: return false
+            }
+        }
     }
 }

@@ -9,13 +9,14 @@ import Testing
 // a window of the test process, through Find…'s own action, the field's own editor and the buttons' own accessibility
 // presses. No keyboard or mouse input is sent.
 
-/// Pumps the main queue until `done` holds or 20 s pass; the expectation after it reports what is missing.
-@MainActor private func until(_ done: () -> Bool) async throws {
+/// Pumps the main queue until `done` holds, or records an issue at the caller's line once 20 s pass.
+@MainActor private func until(_ done: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
     let deadline = ContinuousClock.now + .seconds(20)
     while !done(), ContinuousClock.now < deadline {
         await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
         try await Task.sleep(for: .milliseconds(20))
     }
+    if !done() { Issue.record("not reached in 20 s", sourceLocation: sourceLocation) }
 }
 
 @MainActor private func show(_ view: some View, width: CGFloat, height: CGFloat) -> NSWindow {
@@ -121,7 +122,8 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         try await until { window.firstResponder === notes }
         #expect(findCommandEnabled(runtime) && !findStepEnabled(runtime))
         findCommand(runtime)
-        try await until { editor() != nil && nodes().contains { $0.label == S.noteFind() } }
+        try await until { editor() != nil && nodes().contains { $0.role == "AXTextField" && $0.label == S.noteFind() } }
+        #expect(nodes().contains { $0.role == "AXTextField" && $0.label == S.noteFind() }, "\(nodes().filter { $0.role.contains("Text") }.map(\.line))")
         #expect(runtime.ui.showTranscript && find.open && editor() != nil, "the transcript shows with the bar, the cursor in its field")
         let field = try #require(editor())
         field.insertText("plan", replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -139,6 +141,7 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         #expect(window.firstResponder === notes, "the focus is back in My notes, not \(String(describing: window.firstResponder)), \((window.firstResponder as? NSTextView)?.isFieldEditor == true ? "a field" : "no field")")
         findCommand(runtime)
         try await until { editor().map { $0.string == "plan" && $0.selectedRange() == NSRange(location: 0, length: 4) } ?? false }
+        #expect(editor()?.selectedRange() == NSRange(location: 0, length: 4), "the text kept, selected")
         #expect(find.counter == S.noteFindCount("2", "2"), "on the match it was on")
         editor()?.setSelectedRange(NSRange(location: 4, length: 0))
         findCommand(runtime) // Find… again, the cursor in the field: its text selected again
