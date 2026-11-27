@@ -941,32 +941,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    // spec: summary R30
-    #[test]
-    fn a_download_and_use_left_as_a_file_becomes_the_settings_field_and_the_file_goes() {
-        use crate::summary_run::Host;
-        let _one = crate::local_engine::tests::one();
-        let (host, _, root) =
-            crate::summary_auto::testing::app("use-adopted", "http://127.0.0.1:9", &[]);
-        let state = host.notes_state();
-        let mark = root.join(crate::local_download::USE);
-        std::fs::write(&mark, b"").unwrap();
-        crate::local_download::adopt_use_mark(&host);
-        assert!(state.settings.lock().unwrap().summary_use_pending);
-        assert!(delia_store::settings::load_settings(&state.data_dir).summary_use_pending);
-        assert!(!mark.exists());
-        // Nothing to adopt: nothing changes.
-        super::forget_use(&host).unwrap();
-        crate::local_download::adopt_use_mark(&host);
-        assert!(!state.settings.lock().unwrap().summary_use_pending);
-        // One Windows keeps is never taken, so it cannot override a choice made after it at a later launch.
-        std::fs::create_dir_all(mark.join("held")).unwrap();
-        crate::local_download::adopt_use_mark(&host);
-        assert!(!state.settings.lock().unwrap().summary_use_pending);
-        drop(host);
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
     // spec: summary R28
     #[test]
     fn a_request_that_times_out_waiting_behind_another_ends_only_its_own_start() {

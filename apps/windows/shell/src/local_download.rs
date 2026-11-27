@@ -43,8 +43,6 @@ static CONFIG: LazyLock<DownloadConfig> = LazyLock::new(|| {
 
 /// In the data folder while the user removed the file, until Download.
 const REMOVED: &str = "on-this-pc.removed";
-/// In the data folder, a Download and use of an earlier build, which a launch takes into `summaryUsePending`.
-pub(crate) const USE: &str = "on-this-pc.use";
 
 static HTTP: LazyLock<Http> = LazyLock::new(Http::new);
 
@@ -216,14 +214,6 @@ fn on_use(installed: bool, why: Option<&Unfit>) -> Result<Offer, String> {
     } else {
         Offer::DownloadAndUse
     })
-}
-
-/// R30: a Download and use left as `on-this-pc.use` becomes `summaryUsePending` once the file is gone, so one Windows
-/// keeps is never taken, over a choice made since, at a later launch; at launch, before the download starts.
-pub(crate) fn adopt_use_mark<H: Host>(host: &H) {
-    if fs::remove_file(host.notes_state().data_dir.root().join(USE)).is_ok() {
-        let _ = crate::summary::wait_to_use(host, crate::summary::choices());
-    }
 }
 
 /// R30: whether the engine on this PC writes the next note saved ready once its file is in place: it is the engine, or
