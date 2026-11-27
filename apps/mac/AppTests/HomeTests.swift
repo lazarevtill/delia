@@ -178,6 +178,25 @@ private func todaysMeetings() -> [RawEvent] {
         #expect(recorded.first?.hasPrefix("plan:") == true)
     }
 
+    // spec: calendar R11: each meeting with the titles of the listed meetings that share some of its time, one quiet line under
+    // its people, so a double booking shows; one that only touches another overlaps none
+    @Test(.timeLimit(.minutes(1))) func eachMeetingNamesTheListedMeetingsItOverlaps() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), now = nowMs()
+        try await allowCalendar(runtime, [
+            calendarMeeting("design", "Design review", start: now - 10 * calendarMinute, end: now + 20 * calendarMinute, people: ["Ana Ruiz"]),
+            calendarMeeting("client", "Client call", start: now - 5 * calendarMinute, end: now + 25 * calendarMinute),
+            calendarMeeting("next", "Standup", start: now + 25 * calendarMinute, end: now + 30 * calendarMinute),
+        ])
+        let window = try await homeWindow(runtime); defer { window.close() }
+        try await waitUntil { UIRunCheckRules.shows(accessibilityNodes(window), S.calendarMeetings()) }
+        let texts = accessibilityNodes(window).map { $0.label.isEmpty ? $0.value : $0.label }
+        #expect(texts.contains(S.calendarMeetingOverlaps("Client call")) && texts.contains(S.calendarMeetingOverlaps("Design review")))
+        #expect(texts.filter { $0.hasPrefix(S.calendarMeetingOverlaps("")) }.count == 2, "Standup only touches Client call")
+        let people = try #require(texts.firstIndex(of: "Ana Ruiz")), line = try #require(texts.firstIndex(of: S.calendarMeetingOverlaps("Client call")))
+        #expect(people < line, "under its people")
+    }
+
     // spec: ask R5 calendar R11: each meeting's Brief, named with its title, opens its row under it, one row at a time: the line
     // names the earlier calls with its people, or that there are none; Send shows the answer with Copy; Brief again and Close
     // close it, and what it held goes
@@ -310,9 +329,11 @@ private func todaysMeetings() -> [RawEvent] {
         await runtime.permissions.firstLaunch() // the test process asks nothing: both are answered as not checked
         runtime.calendar.start()
         runtime.ui.sheets = 1
-        let window = try await homeWindow(runtime); defer { window.close() }
+        // Every other condition holds, and the looks are counted, before Home first shows: its look runs in a turn of its own,
+        // which may come before the window's wait returns.
+        runtime.ui.windowOnScreen = true
         let looks = source.looks
-        runtime.ui.windowOnScreen = true // every other condition holds now
+        let window = try await homeWindow(runtime); defer { window.close() }
         try await waitUntil { source.looks > looks } // Home looked at whether to ask
         #expect(source.asks == 0, "a sheet is open")
         runtime.ui.sheets = 0
@@ -334,9 +355,9 @@ private func todaysMeetings() -> [RawEvent] {
         runtime.aiApps.choose = { _ in await hold.hold(); return nil } // the chooser stays open until released
         let choosing = runtime.aiApps.chooseProgram("claude-code")
         try await waitUntil { hold.entered }
-        let window = try await homeWindow(runtime); defer { window.close() }
+        runtime.ui.windowOnScreen = true // as above: before Home first shows and looks
         let looks = source.looks
-        runtime.ui.windowOnScreen = true
+        let window = try await homeWindow(runtime); defer { window.close() }
         try await waitUntil { source.looks > looks }
         #expect(source.asks == 0, "the chooser is open")
         hold.release()

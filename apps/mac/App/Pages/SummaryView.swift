@@ -278,11 +278,13 @@ struct SummaryView: View {
             .padding(roomy ? 12 : 0)
         }
     }
-    /// R22: the transcript's lines as it shows them: a line of filler words alone is left out while they are hidden.
-    private var lines: [NoteLine] {
-        let fillers = runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil, model = runtime.transcription.transcript
-        return (model.noteID == note.header.id ? model.lines : note.body.lines).filter { line in fillers.map { !onlyFillers(line.text, fillers: $0) } ?? true }
-    }
+    private var lines: [NoteLine] { shownLines(note, runtime: runtime) }
+}
+
+/// R22: the transcript's lines of `note` as it shows them: a line of filler words alone is left out while they are hidden.
+@MainActor func shownLines(_ note: StoredNote, runtime: AppRuntime) -> [NoteLine] {
+    let fillers = runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil, model = runtime.transcription.transcript
+    return (model.noteID == note.header.id ? model.lines : note.body.lines).filter { line in fillers.map { !onlyFillers(line.text, fillers: $0) } ?? true }
 }
 
 /// One sentence and at most one button, on the note's surface: why a run or a question wrote nothing. `identifier` marks a

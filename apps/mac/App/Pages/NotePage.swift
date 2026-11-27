@@ -2,6 +2,7 @@ import AppKit
 import DeliaCore
 import DeliaNotes
 import DeliaStore
+import Observation
 import SwiftUI
 
 /// The note as a document (Mac design 6, Phase 1): title, date, the capture and transcription status
@@ -12,6 +13,8 @@ struct NotePage: View {
     let library: NotesLibrary
     @State private var text = ""
     @State private var hydratedID: String?
+    /// The shown note's stop file as last read (note R25).
+    @State private var stops = StopLines()
     /// This page, as the player's owner: a page going away lets go only of the recording it loaded.
     @State private var playerOwner = UUID()
     @FocusState private var editing: Bool
@@ -88,12 +91,22 @@ struct NotePage: View {
                 runtime.ui.noteMessage = ""
                 if library.takeFocus(id) { editing = true } // a new draft opens with the cursor in My notes
                 runtime.liveVisibility.inspector(noteID: id, presented: runtime.ui.showTranscript)
+                runtime.ui.find.show(note: id) // another note's find starts closed and empty (note R26)
             }
-            .onChange(of: runtime.ui.showTranscript) { runtime.liveVisibility.inspector(noteID: note.header.id, presented: runtime.ui.showTranscript) }
+            .onChange(of: runtime.ui.showTranscript) {
+                runtime.liveVisibility.inspector(noteID: note.header.id, presented: runtime.ui.showTranscript)
+                if !runtime.ui.showTranscript { runtime.ui.find.close() } // the bar goes with the transcript it is over
+            }
+            .background { FindFeed(runtime: runtime, noteID: note.header.id) }
             // The note's highlights, read again for each note the page shows; its stars wait for them (marks R2).
             .task(id: note.header.id) { await runtime.marks.open(note.header.id) }
             // The note's people, read again for each note the page shows; Add person waits for them (people R3).
             .task(id: note.header.id) { await runtime.people.open(note.header.id) }
+            // Why its recording stopped by itself, read again for each note and status the page shows, off the main actor (note R25).
+            .task(id: [note.header.id, "\(note.header.status)"]) {
+                let store = runtime.recording.store
+                await stops.load(note.header.id) { id in await Task.detached { store.readStop(id) }.value }
+            }
             // The player over the note's kept recording, loaded while the page shows a ready note whose audio is kept, and let go,
             // paused first, when another note shows, the audio goes or the page does (playback R2).
             .task(id: playerKey(note)) {
@@ -104,6 +117,7 @@ struct NotePage: View {
                 runtime.player.close(owner: playerOwner)
                 Task { await runtime.saver.flush() }
                 runtime.liveVisibility.inspector(noteID: nil, presented: false)
+                runtime.ui.find.show(note: nil)
             }
         } else if library.loadFailed != nil {
             ContentUnavailableView(S.notesErrorGone(), systemImage: "doc.text")
@@ -133,14 +147,17 @@ struct NotePage: View {
     private func playerKey(_ note: StoredNote) -> String? {
         note.header.status == .ready && !note.header.isDraft && runtime.transcription.availability[note.header.id] == true ? note.header.id : nil
     }
-    /// The transcript, with Speaker insights in a bar over it (insights R2), folded again for each note, and Highlights in a
-    /// bar under it (marks R3). Bars, not a stack: the transcript's scroll view stays the inspector's own, so a line's edit field
-    /// takes the cursor.
+    /// The transcript, with the find bar (note R26) and Speaker insights in bars over it (insights R2), the insights folded again
+    /// for each note, and Highlights in a bar under it (marks R3). Bars, not a stack: the transcript's scroll view stays the
+    /// inspector's own, so a line's edit field takes the cursor.
     private func transcript(_ note: StoredNote) -> some View {
         TranscriptView(runtime: runtime, noteID: note.header.id, editable: transcriptEditable(note.header, closed: runtime.ui.transcriptClosed),
                        markable: note.header.status == .ready && !note.header.isDraft)
             .safeAreaBar(edge: .top, spacing: 0) { SpeakerInsightsView(runtime: runtime, header: note.header).id(note.header.id) }
             .safeAreaBar(edge: .bottom, spacing: 0) { HighlightsView(runtime: runtime, header: note.header).id(note.header.id) }
+            .safeAreaBar(edge: .top, spacing: 0) {
+                if runtime.ui.find.open, runtime.ui.find.noteID == note.header.id { FindBar(find: runtime.ui.find) }
+            }
     }
     /// Capture: the controls for a draft or the recording note, with each source's state; a recorded note's warnings;
     /// the live transcript's warning while it records.
@@ -149,6 +166,9 @@ struct NotePage: View {
             CaptureControls(runtime: runtime, library: library, visible: runtime.ui.windowOnScreen)
         } else {
             ForEach(noteWarnings(note.header.sources), id: \.self) { Text($0).font(.caption) }
+            if let stopped = stops.last, stopped.id == note.header.id, let line = stopLine(stopped.read, endMs: note.header.endMs) {
+                Text(line).font(.caption).foregroundStyle(.secondary)
+            }
         }
         if let summary = runtime.feed.summary, summary.noteID == note.header.id, summary.liveWarning != nil {
             Text(S.noteLiveStopped()).font(.caption).foregroundStyle(.secondary)
@@ -209,6 +229,22 @@ struct NotePage: View {
             do { try await work(); runtime.ui.noteMessage = "" }
             catch { appLog.error("note-action-failed \((error as NSError).code, privacy: .public)"); runtime.ui.noteMessage = actionFailureText(error) }
         }
+    }
+}
+
+/// Note R26: hands the find bar the transcript's lines as they change, and the filler words hidden (fillers R2), while the
+/// page shows the note, its transcript shown or not; only this empty view reads them, so a live line lays out nothing else.
+private struct FindFeed: View {
+    let runtime: AppRuntime
+    let noteID: String
+    /// The page's note with the transcript's, which can follow it a moment later.
+    struct Source: Equatable { let page: String; let note: String?; let lines: [NoteLine]; let fillers: [String]? }
+    var body: some View {
+        let model = runtime.transcription.transcript, fillers = runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil
+        Color.clear.accessibilityHidden(true)
+            .onChange(of: Source(page: noteID, note: model.noteID, lines: model.lines, fillers: fillers), initial: true) { _, source in
+                if source.note == source.page { runtime.ui.find.lines(source.lines, fillers: source.fillers, of: source.page) }
+            }
     }
 }
 
@@ -273,12 +309,16 @@ private struct TitleField: View {
             // Rename on the note already open: its id does not change, so the request itself is watched too.
             .onChange(of: library.focusTitle) { _, id in if id == header.id, library.takeTitleFocus(header.id) { focused = true } }
             .accessibilityLabel(S.noteTitle())
+            // The page going with the cursor in the title ends its edit as clicking away does, so no edit stays open whose field
+            // is gone; SwiftUI tells no focus change to a view it removes.
+            .onDisappear { commit() }
     }
     private func commit() {
         guard let id = editingID else { return }
         editingID = nil; runtime.ui.openEdits["title"] = nil
         let title = draft.trimmingCharacters(in: .whitespacesAndNewlines), edited = typed
         typed = false
+        guard !library.isTrashed(id) else { return } // note R17: what was not saved of a note in the Trash is dropped
         guard !title.isEmpty, title != before || edited else { if id == header.id { draft = header.title }; return }
         if id == header.id { draft = title }
         let store = runtime.recording.store, ui = runtime.ui
@@ -399,6 +439,17 @@ func actionFailureText(_ error: any Error) -> String {
 
 /// Export is offered for a ready note that was recorded: a draft has nothing but My notes yet.
 func canExport(_ header: NoteHeader) -> Bool { header.status == .ready && !header.isDraft }
+
+/// Note R25: the shown note's stop file as last read, by the note it was read for; a read the page moved on from, its task
+/// cancelled as another note or status showed, changes nothing.
+@MainActor @Observable final class StopLines {
+    private(set) var last: (id: String, read: StopRead)?
+    func load(_ id: String, _ read: @escaping @Sendable (String) async -> StopRead) async {
+        let value = await read(id)
+        guard !Task.isCancelled else { return }
+        last = (id, value)
+    }
+}
 
 /// The run's progress in words over its bar (note R24); none while a recording holds the queue, as its run stopped.
 struct ProgressLine: View {

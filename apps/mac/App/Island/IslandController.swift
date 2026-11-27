@@ -23,18 +23,30 @@ struct IslandActions {
     var dismissMeeting: (IslandOffer) -> Void = { _ in }
 }
 
-/// What the island's one prompt offers: a meeting app's offer (detection R4), or a calendar meeting about to start (calendar R12).
+/// A recording that stopped by itself at its call's end (note R25): its note, and the note's end, which the line says.
+struct StoppedCall: Equatable, Sendable { let noteID: String; let endMs: Int64 }
+
+/// What the island's one prompt offers: a meeting app's offer (detection R4), a calendar meeting about to start (calendar R12), or
+/// the line of a recording that stopped by itself (note R25).
 enum IslandOffer: Equatable, Sendable {
-    case app(MeetingOffer), meeting(MeetingHeadsUp)
-    enum Kind: Equatable { case app, meeting }
-    var kind: Kind { if case .app = self { .app } else { .meeting } }
+    case app(MeetingOffer), meeting(MeetingHeadsUp), stopped(StoppedCall)
+    enum Kind: Equatable { case app, meeting, stopped }
+    var kind: Kind {
+        switch self {
+        case .app: .app
+        case .meeting: .meeting
+        case .stopped: .stopped
+        }
+    }
     /// The app an app's offer names; nil for a meeting's.
     var app: String? { if case .app(let offer) = self { offer.app } else { nil } }
-    /// The prompt's words, which name its panel and are announced: "Meeting detected · Zoom" or "Starting soon · <title>".
+    /// The prompt's words, which name its panel and are announced: "Meeting detected · Zoom", "Starting soon · <title>" or
+    /// "Stopped by itself: the call ended at 11:42.".
     var text: String {
         switch self {
         case .app(let offer): S.detectionPrompt(offer.app)
         case .meeting(let offer): S.calendarHeadsUp(offer.title)
+        case .stopped(let call): stopLine(.callEnded, endMs: call.endMs) ?? ""
         }
     }
 }
@@ -78,6 +90,8 @@ enum IslandOffer: Equatable, Sendable {
     /// The prompt's time; once an app's is up with the pointer over the prompt, the prompt goes when the pointer leaves.
     @ObservationIgnored private var promptTask: Task<Void, Never>?
     @ObservationIgnored private var promptTimeUp = false
+    /// Notes-ready due while a stop's line shows (note R25), the newest only, shown once the line ends.
+    @ObservationIgnored private var pendingReady: String?
     @ObservationIgnored private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     @ObservationIgnored private var screenObserver: NSObjectProtocol?
     @ObservationIgnored private var cardSent = false
@@ -107,6 +121,7 @@ enum IslandOffer: Equatable, Sendable {
     func showRecording(_ summary: RecordingSummary) {
         hideTask?.cancel(); hideTask = nil
         if prompt != nil { endPromptTime(); closings += 1 } // a recording replaces the prompt; it closes at once
+        pendingReady = nil
         if let current = recording, current.noteID == summary.noteID {
             if current != summary { phase = .recording(summary) }
             return
@@ -120,6 +135,7 @@ enum IslandOffer: Equatable, Sendable {
     }
     /// Notes-ready shows only when no recording is on the island; its hide is owned and tied to this note.
     func showReady(noteID: String) {
+        if prompt?.kind == .stopped { pendingReady = noteID; return } // it waits for the stop's line (note R25)
         guard recording == nil, prompt == nil else { return }
         hideTask?.cancel()
         if phase == .rest { screen = nil; hovering = false } // a new appearance, as from hidden
@@ -151,7 +167,7 @@ enum IslandOffer: Equatable, Sendable {
     /// announced; a newer offer of either kind replaces it with its own time.
     func showPrompt(_ offer: IslandOffer) {
         guard recording == nil else { return }
-        hideTask?.cancel(); hideTask = nil
+        hideTask?.cancel(); hideTask = nil; pendingReady = nil
         if prompt == nil { screen = nil } // a new appearance, as a recording's
         phase = .prompt(offer)
         present()
@@ -161,12 +177,13 @@ enum IslandOffer: Equatable, Sendable {
         announce(offer.text)
         timePrompt()
     }
-    /// The shown meeting's title as last read (calendar R12), with no new appearance, time or announcement; nothing while
-    /// that offer is not the one shown.
+    /// The shown meeting's titles as last read (calendar R12), with no new appearance or announcement, timed again only when its
+    /// start moved, as when the first of its meetings went; nothing while that offer is not the one shown.
     func updatePrompt(_ offer: IslandOffer) {
         guard case .meeting(let new) = offer, case .meeting(let shown)? = prompt, shown.id == new.id else { return }
         phase = .prompt(offer)
         panel?.title = offer.text
+        if new.startMs != shown.startMs { timePrompt() }
     }
     /// The clock moved or the Mac woke (their notifications, or a test): a meeting's prompt is timed again to its start.
     func clockChanged() { if prompt?.kind == .meeting { timePrompt() } }
@@ -181,14 +198,37 @@ enum IslandOffer: Equatable, Sendable {
             guard (try? await sleep(wait)) != nil, !Task.isCancelled, let self else { return }
             promptTask = nil
             if case .meeting(let meeting)? = prompt, now() < meeting.startMs { return timePrompt() }
-            if hovering, prompt?.kind == .app { promptTimeUp = true } else { answerPrompt(record: false) }
+            if hovering, let kind = prompt?.kind, kind != .meeting { promptTimeUp = true } else { answerPrompt(record: false) }
         }
     }
     /// The prompt's Record or Not now, also when its time is up, for the offer it shows: detection takes it, and the
-    /// prompt goes at once.
-    func answerPrompt(record: Bool) {
-        guard let offer = prompt else { return }
-        if record { actions.recordMeeting(offer) } else { actions.dismissMeeting(offer) }
+    /// prompt goes at once. A button passes the offer it was drawn with (`shown`): drawn for an offer since replaced or changed,
+    /// as a heads-up's Open Delia once one of its meetings went, it does nothing.
+    func answerPrompt(record: Bool, shown: IslandOffer? = nil) {
+        guard let offer = prompt, shown == nil || shown == offer else { return }
+        if offer.kind != .stopped { if record { actions.recordMeeting(offer) } else { actions.dismissMeeting(offer) } }
+        endPrompt()
+    }
+    /// Note R25: the line of a recording that stopped by itself, as the island's one prompt, for `promptMs` and held while the
+    /// pointer is over it, as an app's offer is. A heads-up showing keeps its place and the line is dropped; it shows over no
+    /// recording but the stopped note's own, which gives way to it, its level reads ending. A newer stop's line drops the
+    /// notes-ready waiting behind the last.
+    func showStopped(_ call: StoppedCall) {
+        guard prompt?.kind != .meeting, recording == nil || recording?.noteID == call.noteID else { return }
+        if recording != nil {
+            levelTask?.cancel(); levelTask = nil; sources = []; levelsUnavailable = false
+            phase = .hidden; closings += 1 // the recording's island closes at once
+        }
+        showPrompt(.stopped(call))
+    }
+    /// A recording starting (note R25): the notes-ready waiting behind a stop's line goes, before the line ends.
+    func dropWaitingReady() { pendingReady = nil }
+    /// The stop's line's Open note, for the line it was drawn with: opens its note and ends the line; the note's notes-ready
+    /// waiting behind it goes with it.
+    func openStopped(_ shown: IslandOffer) {
+        guard let offer = prompt, offer == shown, case .stopped(let call) = offer else { return }
+        if pendingReady == call.noteID { pendingReady = nil }
+        actions.open(call.noteID)
         endPrompt()
     }
     /// The offer is gone, taken, dropped or replaced by a recording (detection R4): the prompt goes at once. With `kind`, only a
@@ -197,6 +237,8 @@ enum IslandOffer: Equatable, Sendable {
         guard let shown = prompt, kind == nil || shown.kind == kind else { return }
         closings += 1
         hide()
+        // The notes-ready that waited for a stop's line shows once the line ends (note R25).
+        if shown.kind == .stopped, let waiting = pendingReady { pendingReady = nil; showReady(noteID: waiting) }
     }
     private func endPromptTime() { promptTask?.cancel(); promptTask = nil; promptTimeUp = false }
     /// Whether the pointer, from the island's own source, is on the drawn outline of the placed panel.

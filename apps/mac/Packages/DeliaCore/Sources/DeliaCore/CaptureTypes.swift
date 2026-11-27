@@ -112,6 +112,8 @@ public struct CaptureConfig: Decodable, Sendable {
         public let microphoneChoices: Int
         /// How long a lookup of a returning chosen microphone may take before the window says it can't check (R41).
         public let lookupWatchdogMs: Int
+        /// System Settings' Notifications page, followed by the app's identifier to open Delia's own (R44).
+        public let notificationSettings: String
     }
     public let reopenAfterMs: Int
     public let deviceAnswerMs: Int

@@ -1,4 +1,5 @@
 import DeliaCore
+import DeliaStore
 import Foundation
 import Testing
 
@@ -96,8 +97,23 @@ import Testing
     #expect(FileManager.default.fileExists(atPath: moved.appending(path: "note.json").path) && !FileManager.default.fileExists(atPath: note.path))
 }
 
-// spec: summary R24: the UI check names its `auto` step once, last, so no step before it sees an automatic summary
+// spec: summary R24, recording R44: the UI check names its `auto` step once, last, so no step before it sees an automatic summary,
+// and the ready notification's step right before it
 @Test func theAutomaticSummaryStepIsRegisteredAndLast() {
     #expect(UIRunCheckRules.steps.last == "auto" && UIRunCheckRules.steps.filter { $0 == "auto" }.count == 1)
-    #expect(Set(UIRunCheckRules.steps).count == UIRunCheckRules.steps.count && UIRunCheckRules.steps.dropLast().last == "brief")
+    #expect(Set(UIRunCheckRules.steps).count == UIRunCheckRules.steps.count && UIRunCheckRules.steps.dropLast().last == "notification")
+}
+
+// spec: note R25: the UI check's stop steps: the file it gives its second note, `newer.json`'s content, which the store's tests
+// replay byte for byte, reads as newer and shows no line; the line it reads is a plain sentence
+@MainActor @Test func theStopStepsGiveTheNewerFixtureAndReadAPlainLine() async throws {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let id = try await store.create(startMs: 1, title: "t", startLocal: "2026-11-27 11:00").header.id
+    try UIRunCheckRules.newerStop.write(to: store.folder(id).appending(path: "stop.json"))
+    #expect(store.readStop(id) == .newer && stopLine(store.readStop(id), endMs: 60_000) == nil)
+    let plain = try JSONDecoder().decode(PlainWords.self, from: Data(contentsOf: root.appending(path: "shared/config/plain-language.json")))
+    let line = try #require(stopLine(.callEnded, endMs: 60_000))
+    #expect(UIRunCheckRules.problems(line, plain).isEmpty, "\(line)")
 }

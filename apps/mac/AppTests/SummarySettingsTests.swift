@@ -239,7 +239,8 @@ import Testing
         #expect(pressAccessibilityElement(window, label: S.summaryCheckNamedMac(S.summaryEngineOllama())))
         #expect(quitMustWait(runtime), "from the click, before the main actor yields")
         try await waitUntil { engine.sent.count == 1 }
-        #expect(!quitMustWait(runtime), "the engine's answer is no settings change")
+        // The engine holds the request: Quit's wait, which ends in a turn of its own after the save, ends without its answer.
+        try await waitUntil { !quitMustWait(runtime) }
         #expect(runtime.appSettings.value.summaryEngines["ollama"]?.model == "llama3")
         engine.release()
         try await waitUntil { engines.answer == "OK" }
