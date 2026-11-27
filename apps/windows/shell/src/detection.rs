@@ -96,18 +96,23 @@ pub(crate) fn prompt_ms() -> u32 {
 /// generation: only the running one's count.
 static HOLDING: Mutex<(u64, Vec<String>)> = Mutex::new((0, Vec::new()));
 
-/// Calendar R2: runner `generation`'s read of the listed apps holding the microphone, kept only while it is the
-/// running one, so a runner turned off or started again never overwrites a newer runner's read.
-fn publish(generation: u64, apps: &[&str]) {
+/// Recording R45: whether an episode of a listed app was open at a runner's last step, with that runner's generation.
+static EPISODE: Mutex<(u64, bool)> = Mutex::new((0, false));
+
+/// Calendar R2: runner `generation`'s read of the listed apps holding the microphone, and recording R45: whether an
+/// episode is `open`, kept only while it is the running one, so a runner turned off or started again never overwrites
+/// a newer runner's read.
+fn publish(generation: u64, apps: &[&str], open: bool) {
     if let Some(_fence) = current(generation) {
         *HOLDING.lock().unwrap() = (generation, apps.iter().map(|app| app.to_string()).collect());
+        *EPISODE.lock().unwrap() = (generation, open);
     }
 }
 
-/// Recording R45: whether a listed app holds the microphone at the running runner's last read.
-pub(crate) fn holds() -> bool {
-    let holding = HOLDING.lock().unwrap();
-    holding.0 == GENERATION.load(Ordering::SeqCst) && !holding.1.is_empty()
+/// Recording R45: whether a call is on for detection: an episode was open at the running runner's last step (R2), so
+/// an app that lets go of the microphone for a moment is still in its call.
+pub(crate) fn in_call() -> bool {
+    *EPISODE.lock().unwrap() == (GENERATION.load(Ordering::SeqCst), true)
 }
 
 /// Calendar R2, R10: what a recording knows of its call: the meeting app `meeting` names, or with none the first one
@@ -372,9 +377,6 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             .unwrap()
             .record_meetings;
         let apps = holding(&rules, &processes);
-        publish(generation, &apps);
-        // Recording R45: this read may start or end a call.
-        crate::call::changed(app);
         let action = detector.step(
             &rules,
             now,
@@ -387,6 +389,9 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             }),
             automatic,
         );
+        publish(generation, &apps, detector.in_call());
+        // Recording R45: this step may start or end a call.
+        crate::call::changed(app);
         match action {
             Some(Action::Prompt(meeting)) => {
                 // Inside the fence, so a prompt never comes after the off that takes prompts away.
@@ -448,6 +453,7 @@ fn refused(error: &windows::core::Error, generation: u64) {
     if let Some(_fence) = current(generation) {
         RUNNER.lock().unwrap().take();
         HOLDING.lock().unwrap().1.clear();
+        EPISODE.lock().unwrap().1 = false;
     }
 }
 
@@ -548,7 +554,7 @@ fn save(
 #[cfg(test)]
 mod tests {
     use super::{
-        GENERATION, HOLDING, RUNNER, Wake, call, config, current, holds, on_clock, prompt_ms,
+        GENERATION, HOLDING, RUNNER, Wake, call, config, current, in_call, on_clock, prompt_ms,
         publish, refused, rereads, rules, whole, window_titles,
     };
     use std::sync::atomic::Ordering;
@@ -603,13 +609,16 @@ mod tests {
         );
         assert!(current(newer).is_some());
         // Calendar R2: the first runner's late read leaves the newer runner's snapshot of the microphone's apps.
-        publish(newer, &["Zoom"]);
-        publish(first, &["Teams"]);
+        publish(newer, &["Zoom"], true);
+        publish(first, &["Teams"], false);
         assert_eq!(*HOLDING.lock().unwrap(), (newer, vec!["Zoom".to_string()]));
-        // Recording R45: the running runner's read is a call; once detection is off or started again, it is none.
-        assert!(holds());
+        // Recording R45: the running runner's open episode is a call, also while its app let go for a moment; once
+        // detection is off or started again, it is none.
+        assert!(in_call());
+        publish(newer, &[], true);
+        assert!(in_call(), "an episode within its grace");
         GENERATION.fetch_add(1, Ordering::SeqCst);
-        assert!(!holds());
+        assert!(!in_call());
         GENERATION.fetch_sub(1, Ordering::SeqCst);
         // The first runner's watch fails late: the newer runner keeps its registration.
         refused(&windows::core::Error::empty(), first);
@@ -617,10 +626,7 @@ mod tests {
         // The newer runner's own failure clears it.
         refused(&windows::core::Error::empty(), newer);
         assert!(RUNNER.lock().unwrap().is_none());
-        assert!(
-            !holds(),
-            "nothing holds the microphone for a runner that failed"
-        );
+        assert!(!in_call(), "no call for a runner that failed");
     }
 
     // spec: detection R1 R4

@@ -9,8 +9,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tauri::{AppHandle, Manager};
 
-/// Whether a call is on, as last told.
+/// Whether a call is on, and a recording in it, as last told.
 static ON: AtomicBool = AtomicBool::new(false);
+static RECORDING: AtomicBool = AtomicBool::new(false);
 /// Held while a change is looked at and told, so the state told last is the state now.
 static TELL: Mutex<()> = Mutex::new(());
 /// The recordings starting, from the recorder's start until it returned.
@@ -36,28 +37,33 @@ fn bracket<T>(look: impl Fn(), start: impl FnOnce() -> T) -> T {
     started
 }
 
-/// R45: the call now, from a recording that runs, one starting and detection's read; the state to tell when it
-/// started or ended since it was last told.
-fn edge(recording: bool, holds: bool) -> Option<bool> {
-    let on = recording || holds || STARTING.load(Ordering::SeqCst) > 0;
-    (ON.swap(on, Ordering::SeqCst) != on).then_some(on)
+/// R45: the call now, from a recording that runs, one starting and an episode detection sees (`detected`); whether it
+/// is on, and a recording in it, to tell when either changed since it was last told.
+fn edge(recording: bool, detected: bool) -> Option<(bool, bool)> {
+    let recording = recording || STARTING.load(Ordering::SeqCst) > 0;
+    let on = recording || detected;
+    let was = (
+        ON.swap(on, Ordering::SeqCst),
+        RECORDING.swap(recording, Ordering::SeqCst),
+    );
+    (was != (on, recording)).then_some((on, recording))
 }
 
 /// R45: one of the call's sources may have changed: the recorder reported, a start began or returned, or detection
-/// read the microphone or ended. A call that started or ended is told once.
+/// stepped or ended. A call that started or ended, or a recording in it, is told once.
 pub(crate) fn changed(app: &AppHandle) {
     let _tell = TELL.lock().unwrap();
     let notes = app.try_state::<NotesState>();
     let recording = notes
         .as_ref()
         .is_some_and(|state| state.notes.status().recording.is_some());
-    let Some(on) = edge(recording, crate::detection::holds()) else {
+    let Some((on, recording)) = edge(recording, crate::detection::in_call()) else {
         return;
     };
     if let Some(state) = notes {
         state.notes.set_call(on);
     }
-    crate::summary_auto::call_changed(app, on);
+    crate::summary_auto::call_changed(app, on, recording);
     if !on {
         crate::local_download::call_ended(app);
         if let Some(setup) = app.try_state::<Setup>() {
@@ -71,7 +77,7 @@ mod tests {
     use super::{TELL, bracket, edge, on};
     use std::cell::{Cell, RefCell};
 
-    // spec: recording R45 summary R24
+    // spec: recording R45 summary R24 R28
     #[test]
     fn a_start_is_a_call_from_its_first_moment_and_one_that_fails_ends_it_with_no_report() {
         let _tell = TELL.lock().unwrap();
@@ -86,19 +92,25 @@ mod tests {
         assert!(failed.is_err());
         assert_eq!(
             *told.borrow(),
-            [true, false],
+            [(true, true), (false, false)],
             "told as the start began and as it failed"
         );
-        // A start that succeeds: the recorder's report keeps the call on until the recording ends.
+        // A meeting app's call, then a recording in it: the recording's start is told too, as it ends the program on
+        // this PC (summary R28).
+        assert_eq!(edge(false, true), Some((true, false)));
         let (told, recording) = (RefCell::new(Vec::new()), Cell::new(false));
         bracket(
-            || told.borrow_mut().extend(edge(recording.get(), false)),
+            || told.borrow_mut().extend(edge(recording.get(), true)),
             || recording.set(true),
         );
-        assert_eq!(*told.borrow(), [true]);
-        assert_eq!(edge(true, true), None, "a meeting app too: still one call");
-        assert_eq!(edge(false, true), None);
-        assert_eq!(edge(false, false), Some(false));
+        assert_eq!(*told.borrow(), [(true, true)]);
+        assert_eq!(edge(true, false), None, "the app let go: still one call");
+        assert_eq!(
+            edge(false, true),
+            Some((true, false)),
+            "the recording ended"
+        );
+        assert_eq!(edge(false, false), Some((false, false)));
         assert_eq!(edge(false, false), None, "told once");
     }
 }

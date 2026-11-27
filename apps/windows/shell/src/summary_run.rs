@@ -433,6 +433,7 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool, here: bool) -> R
     let mark = crate::local_engine::RunMark {
         ticket,
         cancel: Arc::clone(&cancel),
+        auto,
     };
     {
         let mut runs = RUNS.lock().unwrap();

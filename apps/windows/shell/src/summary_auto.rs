@@ -288,21 +288,23 @@ pub(crate) fn notes_opened(app: &AppHandle) {
     }
 }
 
-/// R28: whether the call last told was on.
+/// R28: whether the call last told was on, and whether a recording was in it.
 static CALL: AtomicBool = AtomicBool::new(false);
+static RECORDED: AtomicBool = AtomicBool::new(false);
 
-/// R24: a call started or ended (recording R45).
-pub(crate) fn call_changed(app: &AppHandle, on: bool) {
+/// R24: a call started or ended, or a recording in it did (recording R45).
+pub(crate) fn call_changed(app: &AppHandle, on: bool, recording: bool) {
     if app.try_state::<NotesState>().is_some() {
-        turned(app, on);
+        turned(app, on, recording);
     }
 }
 
 /// R24: a call that starts stops the automatic run going on, so no engine on this computer competes with the call, and
 /// its note waits again, first; one that ended lets the waiting notes run.
-fn turned<H: Host>(host: &H, on: bool) {
+fn turned<H: Host>(host: &H, on: bool, recording: bool) {
     if !on {
         CALL.store(false, Ordering::SeqCst);
+        RECORDED.store(false, Ordering::SeqCst);
         pump(host);
         return;
     }
@@ -314,10 +316,15 @@ fn turned<H: Host>(host: &H, on: bool) {
     {
         wait_again(&id);
     }
-    // R28: then a call that starts ends the program on this PC, so it never competes with the call; the run it stopped
-    // ends as stopped, not as a failure, and waits again.
-    if !CALL.swap(true, Ordering::SeqCst) {
+    // R28: then a recording that starts ends the program on this PC, so it never competes with the call, and a call only
+    // detection sees ends it while no run or request the user clicked holds it; the run it stopped ends as stopped, not
+    // as a failure, and waits again.
+    let started = !CALL.swap(true, Ordering::SeqCst);
+    let recorded = !RECORDED.swap(recording, Ordering::SeqCst) && recording;
+    if recorded {
         crate::local_engine::kill();
+    } else if started {
+        crate::local_engine::kill_unless_clicked();
     }
 }
 
@@ -1041,7 +1048,7 @@ mod tests {
         resume(&host);
         assert_eq!(paused(), None);
         host.set_recording(false);
-        turned(&host, false);
+        turned(&host, false, false);
         idle();
         assert_eq!(saved(&host, &ids[4]), None);
         assert_eq!(engine.sent.try_iter().count(), 0, "paused");
@@ -1079,7 +1086,7 @@ mod tests {
         assert!(engine.sent.try_recv().is_err(), "nothing sent");
         // The recording stopped, or its start failed: the note runs now.
         host.set_recording(false);
-        turned(&host, false);
+        turned(&host, false, false);
         idle();
         assert_eq!(
             saved(&host, &ids[0]),
@@ -1096,14 +1103,14 @@ mod tests {
         ready(&host, &ids[1]);
         engine.next();
         host.set_recording(true);
-        turned(&host, true);
+        turned(&host, true, true);
         *engine.hold.lock().unwrap() = None;
         engine.release.send(()).unwrap();
         settled();
         assert_eq!(saved(&host, &ids[1]), None, "nothing saved");
         assert_eq!(waiting(), [ids[1].clone()]);
         host.set_recording(false);
-        turned(&host, false);
+        turned(&host, false, false);
         idle();
         assert_eq!(
             saved(&host, &ids[1]),
@@ -1125,11 +1132,11 @@ mod tests {
             &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
         );
         host.notes_state().settings.lock().unwrap().summary_engine = Some("delia".into());
-        turned(&host, false);
+        turned(&host, false, false);
         ready(&host, &ids[0]);
         crate::local_engine::tests::wait_until_sending();
         host.set_recording(true);
-        turned(&host, true);
+        turned(&host, true, true);
         assert!(
             !crate::local_engine::tests::running(),
             "the recording ended the program"
@@ -1148,6 +1155,37 @@ mod tests {
         );
         *super::QUEUE.lock().unwrap() = super::Queue::default();
         super::CALL.store(false, std::sync::atomic::Ordering::SeqCst);
+        super::RECORDED.store(false, std::sync::atomic::Ordering::SeqCst);
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R28 recording R45
+    #[test]
+    fn a_call_only_detection_sees_leaves_the_program_to_a_click_and_a_recording_ends_it() {
+        let _one = crate::local_engine::tests::one();
+        crate::local_engine::tests::use_the_fake();
+        let (host, _, root) = app("detected-call", "http://127.0.0.1:9", &[]);
+        turned(&host, false, false);
+        // A question the user asked holds the program, as Ask's request does.
+        let clicked = crate::local_engine::lease();
+        clicked
+            .ready(crate::local_engine::shipped().unwrap())
+            .unwrap();
+        host.set_recording(true);
+        turned(&host, true, false);
+        assert!(
+            crate::local_engine::tests::running(),
+            "a meeting app's call leaves it"
+        );
+        turned(&host, true, true);
+        assert!(
+            !crate::local_engine::tests::running(),
+            "a recording that starts ends it"
+        );
+        host.set_recording(false);
+        turned(&host, false, false);
+        drop(clicked);
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1210,7 +1248,7 @@ mod tests {
         assert!(engine.sent.try_recv().is_err(), "nothing sent");
         assert_eq!(waiting(), [ids[0].clone()], "it waits again");
         host.record_from_read(usize::MAX);
-        turned(&host, false);
+        turned(&host, false, false);
         idle();
         assert_eq!(
             saved(&host, &ids[0]),
@@ -1236,7 +1274,7 @@ mod tests {
         crate::summary_run::notes_summary_cancel(ids[0].clone());
         // A recording starts while the cancelled request still waits for its answer.
         host.set_recording(true);
-        turned(&host, true);
+        turned(&host, true, true);
         *engine.hold.lock().unwrap() = None;
         engine.release.send(()).unwrap();
         settled();
@@ -1245,7 +1283,7 @@ mod tests {
             "a run the user cancelled waits for nothing"
         );
         host.set_recording(false);
-        turned(&host, false);
+        turned(&host, false, false);
         idle();
         assert_eq!(saved(&host, &ids[0]), None);
         assert!(engine.sent.try_recv().is_err(), "nothing sent again");
@@ -1585,7 +1623,7 @@ mod tests {
         // Another engine is chosen before its run starts: it gets nothing, and nothing fails or pauses.
         crate::summary::choose_engine(&host, Some("anthropic".into())).unwrap();
         host.set_recording(false);
-        turned(&host, false);
+        turned(&host, false, false);
         settled();
         assert_eq!(waiting(), Vec::<String>::new());
         assert_eq!(crate::summary_run::failure(&ids[0]), None);
@@ -1606,14 +1644,14 @@ mod tests {
             &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
         );
         host.notes_state().settings.lock().unwrap().summary_engine = Some("delia".into());
-        turned(&host, false);
+        turned(&host, false, false);
         host.set_local_file(false);
         ready(&host, &ids[0]);
         host.set_local_file(true);
         release(&host);
         crate::local_engine::tests::wait_until_sending();
         host.set_recording(true);
-        turned(&host, true);
+        turned(&host, true, true);
         settled();
         assert_eq!(
             waiting(),
@@ -1623,7 +1661,7 @@ mod tests {
         // Another engine is chosen during the recording: once it stops, the note gets nothing from it.
         crate::summary::choose_engine(&host, Some("anthropic".into())).unwrap();
         host.set_recording(false);
-        turned(&host, false);
+        turned(&host, false, false);
         settled();
         assert_eq!(waiting(), Vec::<String>::new());
         assert_eq!(crate::summary_run::failure(&ids[0]), None);
@@ -1755,7 +1793,7 @@ mod tests {
             summary_default_pending: true,
             ..delia_store::settings::Settings::default()
         };
-        turned(&host, false);
+        turned(&host, false, false);
         host.set_local_file(false);
         ready(&host, &ids[0]);
         assert_eq!(held(), [ids[0].clone()]);

@@ -303,6 +303,12 @@ impl Detector {
         }
     }
 
+    /// R2, recording R45: whether an app's episode is open at the last step, which is a call: from when the app holds
+    /// the microphone until `grace_ms` after it last let go, ended by the step at the next moment.
+    pub fn in_call(&self) -> bool {
+        !self.episodes.is_empty()
+    }
+
     /// R7: the next moment at which a step may act with nothing else changed: an episode's offer, or its end. `None`
     /// while no episode waits for either. While a stop is under way an offer waits for the recorder's report instead.
     pub fn next(&self, rules: &Rules) -> Option<u64> {

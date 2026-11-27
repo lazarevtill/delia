@@ -249,3 +249,24 @@ fn replay(fixture: &Fixture, pinned: bool) {
         }
     }
 }
+
+// spec: recording R45 detection R2
+#[test]
+fn a_call_is_on_while_an_episode_is_open_so_a_short_let_go_keeps_it() {
+    let rules = rules(&fixture().config);
+    let mut detector = Detector::default();
+    let step = |detector: &mut Detector, now: u64, holding: &[&str]| {
+        detector.step(&rules, now, holding, None, false);
+        detector.in_call()
+    };
+    assert!(!detector.in_call(), "no episode yet");
+    assert!(step(&mut detector, 0, &["Zoom"]));
+    // A mute or a change of device lets go for less than `graceSeconds`: one call.
+    assert!(step(&mut detector, 10_000, &[]));
+    assert!(step(&mut detector, 10_000 + rules.grace_ms - 1, &[]));
+    assert!(step(&mut detector, 10_000 + rules.grace_ms - 1, &["Zoom"]));
+    // Let go for `graceSeconds`, at the detector's next moment: the call ended.
+    assert!(step(&mut detector, 20_000, &[]));
+    assert_eq!(detector.next(&rules), Some(20_000 + rules.grace_ms));
+    assert!(!step(&mut detector, 20_000 + rules.grace_ms, &[]));
+}
