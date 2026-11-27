@@ -1722,6 +1722,48 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn note_find() -> String {
+        let en = "Find in transcript";
+        let ru = "Найти в расшифровке";
+        let es = "Buscar en la transcripción";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_find_count(a0: &str, a1: &str) -> String {
+        let en = "{0} of {1}";
+        let ru = "{0} из {1}";
+        let es = "{0} de {1}";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn note_find_none() -> String {
+        let en = "No results";
+        let ru = "Нет совпадений";
+        let es = "Sin resultados";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_find_previous() -> String {
+        let en = "Previous match";
+        let ru = "Предыдущее совпадение";
+        let es = "Coincidencia anterior";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_find_next() -> String {
+        let en = "Next match";
+        let ru = "Следующее совпадение";
+        let es = "Siguiente coincidencia";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_find_close() -> String {
+        let en = "Close find";
+        let ru = "Закрыть поиск";
+        let es = "Cerrar búsqueda";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn note_rename() -> String {
         let en = "Rename";
         let ru = "Переименовать";
@@ -2303,6 +2345,69 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn calendar_error_link_url(a0: &str) -> String {
+        let en = "This link can't be used ({0}): paste the https address of your calendar in iCal format, with no name, password or # part.";
+        let ru = "Эта ссылка не подходит ({0}): вставьте https-адрес календаря в формате iCal, без имени, пароля и части после #.";
+        let es = "Este enlace no se puede usar ({0}): pega la dirección https de tu calendario en formato iCal, sin nombre, contraseña ni parte con #.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn calendar_error_link_key(a0: &str) -> String {
+        let en = "Windows could not keep the calendar link: {0}";
+        let ru = "Windows не удалось сохранить ссылку на календарь: {0}";
+        let es = "Windows no pudo guardar el enlace del calendario: {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn calendar_error_link_status(a0: &str) -> String {
+        let en = "The calendar link answered with an error ({0}). If you made a new link, paste the new one.";
+        let ru = "Ссылка на календарь ответила ошибкой ({0}). Если вы создали новую ссылку, вставьте её.";
+        let es = "El enlace del calendario respondió con un error ({0}). Si creaste un enlace nuevo, pégalo.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn calendar_error_link_redirect() -> String {
+        let en = "The calendar link sent Delia on to another site, which Delia does not follow.";
+        let ru = "Ссылка на календарь отправила Delia на другой сайт, а туда Delia не переходит.";
+        let es = "El enlace del calendario envió a Delia a otro sitio, y Delia no lo sigue.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn calendar_error_link_invalid() -> String {
+        let en = "The link did not give a calendar. Check that you copied the address in iCal format.";
+        let ru = "По ссылке нет календаря. Проверьте, что вы скопировали адрес в формате iCal.";
+        let es = "El enlace no dio un calendario. Comprueba que copiaste la dirección en formato iCal.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn calendar_error_link_timeout() -> String {
+        let en = "The calendar link did not answer in time.";
+        let ru = "Ссылка на календарь не ответила вовремя.";
+        let es = "El enlace del calendario no respondió a tiempo.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn calendar_error_link_network() -> String {
+        let en = "Delia could not reach the calendar link. Check the connection.";
+        let ru = "Delia не смогла открыть ссылку на календарь. Проверьте подключение.";
+        let es = "Delia no pudo acceder al enlace del calendario. Revisa la conexión.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn calendar_error_link_too_complex() -> String {
+        let en = "Your calendar has more repeating events than Delia can read at once, so it shows the meetings it read last.";
+        let ru = "В календаре больше повторяющихся событий, чем Delia может прочитать за один раз, поэтому она показывает встречи, прочитанные в прошлый раз.";
+        let es = "Tu calendario tiene más eventos repetidos de los que Delia puede leer de una vez, así que muestra las reuniones que leyó la última vez.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn calendar_error_link_gone() -> String {
+        let en = "The calendar link is no longer saved on this computer. Paste it again to see your meetings.";
+        let ru = "Ссылка на календарь больше не сохранена на этом компьютере. Вставьте её снова, чтобы видеть встречи.";
+        let es = "El enlace del calendario ya no está guardado en esta computadora. Pégalo de nuevo para ver tus reuniones.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn calendar_heading() -> String {
         let en = "Calendar";
         let ru = "Календарь";
@@ -2311,9 +2416,9 @@ pub mod s {
     }
 
     pub fn calendar_detail() -> String {
-        let en = "Delia reads the events of your Google Calendar. It can only read them, and it sends Google nothing about your calls.";
-        let ru = "Delia читает события вашего Google Календаря. Она может только читать их и ничего не отправляет Google о ваших звонках.";
-        let es = "Delia lee los eventos de tu Google Calendar. Solo puede leerlos y no le envía a Google nada sobre tus llamadas.";
+        let en = "Delia reads your calendar's events to show today's meetings and name your notes. It only reads them and sends nothing about your calls.";
+        let ru = "Delia читает события вашего календаря, чтобы показывать сегодняшние встречи и называть заметки. Она только читает их и ничего не отправляет о ваших звонках.";
+        let es = "Delia lee los eventos de tu calendario para mostrar las reuniones de hoy y nombrar tus notas. Solo los lee y no envía nada sobre tus llamadas.";
         pick(en, ru, es).to_string()
     }
 
@@ -2398,6 +2503,55 @@ pub mod s {
         let en = "Disconnecting the calendar…";
         let ru = "Календарь отключается…";
         let es = "Desconectando el calendario…";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn calendar_link_heading() -> String {
+        let en = "Connect with a private link";
+        let ru = "Подключить по закрытой ссылке";
+        let es = "Conectar con un enlace privado";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn calendar_link_help() -> String {
+        let en = "Paste your calendar's private address in iCal format. In Google Calendar: Settings › your calendar › Integrate calendar › Secret address in iCal format. In Outlook: Settings › Calendar › Shared calendars › Publish a calendar, then copy the ICS link. Anyone with the link can see your calendar, so Delia keeps it in Windows' Credential Manager and never shows it again.";
+        let ru = "Вставьте закрытый адрес календаря в формате iCal. В Google Календаре: Настройки › ваш календарь › Интеграция календаря › Закрытый адрес в формате iCal. В Outlook: Параметры › Календарь › Общие календари › Опубликовать календарь, затем скопируйте ссылку ICS. Любой, у кого есть эта ссылка, видит ваш календарь, поэтому Delia хранит её в диспетчере учётных данных Windows и больше не показывает.";
+        let es = "Pega la dirección privada de tu calendario en formato iCal. En Google Calendar: Configuración › tu calendario › Integrar el calendario › Dirección secreta en formato iCal. En Outlook: Configuración › Calendario › Calendarios compartidos › Publicar un calendario y copia el vínculo ICS. Cualquiera con el enlace puede ver tu calendario, por eso Delia lo guarda en el Administrador de credenciales de Windows y no lo vuelve a mostrar.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn calendar_link_field() -> String {
+        let en = "Private link";
+        let ru = "Закрытая ссылка";
+        let es = "Enlace privado";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn calendar_link_save() -> String {
+        let en = "Save link";
+        let ru = "Сохранить ссылку";
+        let es = "Guardar enlace";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn calendar_link_connected(a0: &str) -> String {
+        let en = "Your calendar is connected through its private link on {0}.";
+        let ru = "Календарь подключён по закрытой ссылке на {0}.";
+        let es = "Tu calendario está conectado con su enlace privado en {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn calendar_link_remove() -> String {
+        let en = "Remove link";
+        let ru = "Удалить ссылку";
+        let es = "Quitar enlace";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn calendar_google_heading() -> String {
+        let en = "Connect with your own Google client";
+        let ru = "Подключить через свой клиент Google";
+        let es = "Conectar con tu propio cliente de Google";
         pick(en, ru, es).to_string()
     }
 

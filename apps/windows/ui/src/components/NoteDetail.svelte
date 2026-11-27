@@ -37,7 +37,7 @@
   import type { NoteTab } from "../lib/notes.ts";
   import { withoutFillers } from "../lib/fillers.ts";
   import type { Action } from "../lib/setup.ts";
-  import { ignoreHeld, WINDOW } from "../lib/shortcuts.ts";
+  import { ignoreHeld, WINDOW, windowCommand } from "../lib/shortcuts.ts";
   import { noteOf } from "../lib/view.ts";
   import { S } from "../lib/strings.ts";
   import MyNotes from "./MyNotes.svelte";
@@ -164,6 +164,17 @@
 
   // Note R23: the shown note's tabs, made again with the rest of the note.
   let tabs = $state<NoteTabs | null>(null);
+  // Note R26: the shown note's transcript, which has the find bar.
+  let finder = $state<Transcript | null>(null);
+
+  /** Note R26, shortcuts R7: Ctrl+F finds in the transcript, selecting Transcript first; a draft has none. */
+  function onKey(event: KeyboardEvent) {
+    if (windowCommand(event) === "find" && detail !== null && detail.status !== "draft") {
+      // The bar reads where the focus is before the tab's change can move it.
+      void finder?.find();
+      tabs?.select("transcript");
+    }
+  }
 
   // Summary R22: the line a time in the summary or an answer showed, marked in the transcript of its note.
   let marked = $state<{ note: string; line: string | null } | null>(null);
@@ -380,6 +391,8 @@
   });
 </script>
 
+<svelte:window onkeydown={onKey} />
+
 {#if detail === null}
   <p class="empty">{S.notesSelect()}</p>
 {:else}
@@ -557,6 +570,7 @@
           <SpeakerInsights note={detail} {playable} />
         {/if}
         <Transcript
+          bind:this={finder}
           {detail}
           {playable}
           {hideFillers}

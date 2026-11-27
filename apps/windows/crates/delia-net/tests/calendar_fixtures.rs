@@ -1,7 +1,8 @@
 // Spec: docs/specs/calendar.md
 // Replays shared/fixtures/calendar/events.json through the reading of a Google Calendar answer.
 
-use delia_net::calendar::{EventLimits, events};
+use delia_core::calendar::EventLimits;
+use delia_net::calendar::events;
 use serde_json::Value;
 
 // spec: calendar R1
