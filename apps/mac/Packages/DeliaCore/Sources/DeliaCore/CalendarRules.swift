@@ -86,9 +86,14 @@ public enum CalendarRules {
     /// it (`given`); a title the user typed, before or while the event was looked up, stays.
     public static func title(current: String, given: String, event: String) -> String? { same(current, given) ? event : nil }
 
-    /// R11: the events of the day that ends at `dayEndMs` that have not ended at `nowMs`, by start.
-    public static func today(_ events: [CalendarEvent], nowMs: Int64, dayEndMs: Int64) -> [CalendarEvent] {
-        byStart(events.filter { $0.endMs > nowMs && $0.startMs < dayEndMs })
+    /// R11: the events of the day that ends at `dayEndMs` that have not ended at `nowMs`, and those starting within `aheadMs`,
+    /// the heads-up's (R12), so a heads-up's meetings are listed also after midnight; by start.
+    public static func today(_ events: [CalendarEvent], nowMs: Int64, dayEndMs: Int64, aheadMs: Int64 = 0) -> [CalendarEvent] {
+        byStart(events.filter { $0.endMs > nowMs && ($0.startMs < dayEndMs || $0.startMs <= nowMs + aheadMs) })
+    }
+    /// R11: the titles of the meetings of `shown` that overlap `meeting`, sharing some of its time, in their order.
+    public static func overlaps(_ meeting: CalendarEvent, in shown: [CalendarEvent]) -> [String] {
+        shown.filter { !same($0.id, meeting.id) && $0.startMs < meeting.endMs && meeting.startMs < $0.endMs }.map(\.title)
     }
     /// R11: when the list of `shown` changes next by itself: a meeting starting or ending, else the day's end.
     public static func nextChange(shown: [CalendarEvent], nowMs: Int64, dayEndMs: Int64) -> Int64 {

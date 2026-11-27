@@ -130,8 +130,8 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         calendarMeeting("design", ru ? "Обзор дизайна" : "Design review", start: now + step, end: now + step + 30 * calendarMinute),
         calendarMeeting("long", ru ? "Квартальное планирование с командами Лиссабона, Мадрида и Барселоны: весенний запуск и страница цен"
                                    : "Quarterly planning with the Lisbon, Madrid and Barcelona teams on the spring launch and the pricing page",
-                        start: now + 2 * step, end: now + 2 * step + calendarHour, link: true, people: ["Anna Petrova"]),
-    ]
+                        start: now + step + 15 * calendarMinute, end: now + step + 75 * calendarMinute, link: true, people: ["Anna Petrova"]),
+    ] // the last two overlap, so each shows its Overlaps line, the long title's cut with an ellipsis (calendar R11)
     let three = try await runtime(root, "meetings")
     try await allowCalendar(three, meetings)
     try await shoot(MainWindow(runtime: three, library: three.library), "14-home-meetings", to: folder)

@@ -288,6 +288,18 @@ final class FakeNotices: Sendable {
         #expect(rig.watch.events.map(\.title) == ["Planning"] && rig.watch.today.isEmpty)
     }
 
+    // spec: calendar R11 R12: at 23:59, Home lists the meetings of the heads-up just given, starting after midnight, so its Open
+    // Delia finds them there; one starting later tomorrow is not listed yet
+    @Test(.timeLimit(.minutes(1))) func homeListsAHeadsUpsMeetingsAfterMidnight() async throws {
+        let tomorrow = calendarDay + 86_400_000
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Design review", start: tomorrow + calendarMinute, end: tomorrow + calendarHour),
+                                           calendarMeeting("b", "Client call", start: tomorrow + calendarMinute, end: tomorrow + calendarHour),
+                                           calendarMeeting("c", "Later", start: tomorrow + 2 * calendarMinute, end: tomorrow + calendarHour)])
+        rig.at(tomorrow - calendarMinute)
+        try await rig.start()
+        #expect(rig.watch.today.map(\.title) == ["Design review", "Client call"])
+    }
+
     // spec: calendar R12 R11: a meeting's start or end counts for the timer only while the window is on screen
     @Test(.timeLimit(.minutes(1))) func homesNextStartOrEndCountsOnlyWhileTheWindowIsOnScreen() async throws {
         let now = calendarDay + 9 * calendarHour

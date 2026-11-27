@@ -59,6 +59,17 @@ private struct ChoiceFixture: Decodable {
     struct Case: Decodable { let name: String; let nowMs: Int64; let events: String; let hosts, titles: [String]; let named, taken: String? }
     let leadMinutes, overrunMinutes: Int64; let events: [String: [LinkedEvent]]; let cases: [Case]
 }
+/// An event of `calendar-overlap/home.json`, with its title and times.
+private struct ListedEvent: Decodable {
+    let id, title: String; let startMs, endMs: Int64
+    var event: CalendarEvent { CalendarEvent(id: id, title: title, startMs: startMs, endMs: endMs, conference: false, attendees: [], agenda: "") }
+}
+private struct OverlapHomeFixture: Decodable {
+    struct Overlap: Decodable, Equatable { let id: String; let titles: [String] }
+    struct Case: Decodable { let name: String; let nowMs, dayEndMs: Int64; let events: [ListedEvent]; let overlaps: [Overlap] }
+    struct Ahead: Decodable { let name: String; let nowMs, dayEndMs, headsUpMinutes: Int64; let events: [ListedEvent]; let ids: [String] }
+    let cases: [Case]; let ahead: [Ahead]
+}
 private let minute: Int64 = 60_000
 
 // spec: calendar R2
@@ -151,6 +162,26 @@ private let minute: Int64 = 60_000
     }
     for c in fixture.next {
         #expect(CalendarRules.nextChange(shown: c.shown.map(\.event), nowMs: c.nowMs, dayEndMs: c.dayEndMs) == c.next, "\(c.name)")
+    }
+}
+
+// spec: calendar R11: each listed meeting with the titles of the listed meetings that share some of its time
+@Test func overlapHomeFixturesMatch() throws {
+    let fixture: OverlapHomeFixture = try overlapFixture("home.json")
+    #expect(fixture.cases.count >= 2)
+    for c in fixture.cases {
+        let shown = CalendarRules.today(c.events.map(\.event), nowMs: c.nowMs, dayEndMs: c.dayEndMs)
+        #expect(shown.map { OverlapHomeFixture.Overlap(id: $0.id, titles: CalendarRules.overlaps($0, in: shown)) } == c.overlaps, "\(c.name)")
+    }
+}
+
+// spec: calendar R11 R12: the meetings starting within the heads-up are listed after midnight too
+@Test func homeListsAHeadsUpsMeetingsAfterMidnight() throws {
+    let fixture: OverlapHomeFixture = try overlapFixture("home.json")
+    #expect(fixture.ahead.count >= 2)
+    for c in fixture.ahead {
+        let shown = CalendarRules.today(c.events.map(\.event), nowMs: c.nowMs, dayEndMs: c.dayEndMs, aheadMs: c.headsUpMinutes * minute)
+        #expect(shown.map(\.id) == c.ids, "\(c.name)")
     }
 }
 

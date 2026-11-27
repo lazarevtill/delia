@@ -156,7 +156,8 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     private(set) var events: [CalendarEvent] = []
     var allowed: Bool { permission == .allowed }
     /// Home's meetings (R11) as of `listedMs`, worked out again at each read, each firing of the timer and each return of the
-    /// window, so a meeting shows Now once it has started and goes once it has ended.
+    /// window, so a meeting shows Now once it has started and goes once it has ended, and a heads-up's meetings show also after
+    /// midnight.
     private(set) var today: [CalendarEvent] = []
     private(set) var listedMs: Int64 = 0
     /// Where the one timer is aimed, nil while none is armed.
@@ -329,7 +330,7 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     private func refresh() {
         let at = now()
         listedMs = at
-        today = CalendarRules.today(events, nowMs: at, dayEndMs: dayEnd(at))
+        today = CalendarRules.today(events, nowMs: at, dayEndMs: dayEnd(at), aheadMs: aheadMs)
         settle(at)
         giveHeadsUp(at)
         aim(at)
