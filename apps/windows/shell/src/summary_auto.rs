@@ -1735,4 +1735,38 @@ mod tests {
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    // spec: summary R24 R30
+    #[test]
+    fn a_first_launchs_held_note_runs_to_its_summary_once_the_default_is_chosen_with_no_recording()
+    {
+        let _one = crate::local_engine::tests::one();
+        crate::local_engine::tests::use_the_fake();
+        let (host, ids, root) = app(
+            "held-runs",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        *host.notes_state().settings.lock().unwrap() = delia_store::settings::Settings {
+            summary_default_pending: true,
+            ..delia_store::settings::Settings::default()
+        };
+        recorder(&host, false);
+        host.set_local_file(false);
+        ready(&host, &ids[0]);
+        assert_eq!(held(), [ids[0].clone()]);
+        // The file lands and the default is chosen: the note's run starts and is not stopped by that same choice.
+        host.set_local_file(true);
+        assert!(crate::summary::choose_by_default(&host));
+        release(&host);
+        idle();
+        assert_eq!(crate::summary_run::failure(&ids[0]), None);
+        assert_eq!(
+            saved(&host, &ids[0]).map(|(text, _)| text),
+            Some("Notes from this PC.".to_string())
+        );
+        crate::local_engine::kill();
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

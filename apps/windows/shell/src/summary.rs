@@ -324,16 +324,18 @@ fn choose<H: Host>(app: &H, engine: Option<String>, by_default: bool) -> Result<
     *settings = changed;
     CHOICES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     drop(settings);
-    // R30: the notes saved ready for the engine on this PC get nothing once the user chose another, and run once it is
-    // chosen while its file is in place; without it, they wait for it still.
-    if engine.as_deref() == Some(on_this_pc_id()) {
-        crate::summary_auto::release(app);
-    } else if !by_default {
+    // R30: the notes saved ready for the engine on this PC get nothing once the user chose another.
+    if !by_default && engine.as_deref() != Some(on_this_pc_id()) {
         crate::summary_auto::drop_held();
     }
     // R25: an automatic run of the engine it had stops.
     crate::summary_run::cancel_autos();
     crate::summary_auto::resume(app);
+    // R30: then, and only then, so this choice never stops them, the notes held for the engine on this PC run once it
+    // is chosen with its file in place; without it, they wait for it still.
+    if engine.as_deref() == Some(on_this_pc_id()) {
+        crate::summary_auto::release(app);
+    }
     // R30: no click made this choice, so the open Settings and note hear it to show the engine.
     if by_default {
         app.auto_changed();
