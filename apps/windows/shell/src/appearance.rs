@@ -80,6 +80,8 @@ pub fn theme_set(
     changed.theme = theme;
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;
+    // `set_theme` waits for the UI thread, where `appearance_get` may be waiting for this lock.
+    drop(settings);
     app.set_theme(chosen);
     Ok(())
 }
