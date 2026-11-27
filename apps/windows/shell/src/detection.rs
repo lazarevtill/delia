@@ -96,6 +96,14 @@ pub(crate) fn prompt_ms() -> u32 {
 /// generation: only the running one's count.
 static HOLDING: Mutex<(u64, Vec<String>)> = Mutex::new((0, Vec::new()));
 
+/// Calendar R2: runner `generation`'s read of the listed apps holding the microphone, kept only while it is the
+/// running one, so a runner turned off or started again never overwrites a newer runner's read.
+fn publish(generation: u64, apps: &[&str]) {
+    if let Some(_fence) = current(generation) {
+        *HOLDING.lock().unwrap() = (generation, apps.iter().map(|app| app.to_string()).collect());
+    }
+}
+
 /// Calendar R2, R10: what a recording knows of its call: the meeting app `meeting` names, or with none the first one
 /// holding the microphone at detection's last read, with the hosts of its links and the titles of its windows, read
 /// now and kept nowhere; nothing when no app is known.
@@ -344,7 +352,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             .unwrap()
             .record_meetings;
         let apps = holding(&rules, &processes);
-        *HOLDING.lock().unwrap() = (generation, apps.iter().map(|app| app.to_string()).collect());
+        publish(generation, &apps);
         let action = detector.step(
             &rules,
             now,
@@ -518,8 +526,8 @@ fn save(
 #[cfg(test)]
 mod tests {
     use super::{
-        GENERATION, RUNNER, Wake, call, config, current, on_clock, prompt_ms, refused, rereads,
-        rules, window_titles,
+        GENERATION, HOLDING, RUNNER, Wake, call, config, current, on_clock, prompt_ms, publish,
+        refused, rereads, rules, window_titles,
     };
     use std::sync::atomic::Ordering;
     use std::sync::mpsc::{RecvTimeoutError, channel};
@@ -572,6 +580,10 @@ mod tests {
             "the first runner's effects are fenced off"
         );
         assert!(current(newer).is_some());
+        // Calendar R2: the first runner's late read leaves the newer runner's snapshot of the microphone's apps.
+        publish(newer, &["Zoom"]);
+        publish(first, &["Teams"]);
+        assert_eq!(*HOLDING.lock().unwrap(), (newer, vec!["Zoom".to_string()]));
         // The first runner's watch fails late: the newer runner keeps its registration.
         refused(&windows::core::Error::empty(), first);
         assert!(RUNNER.lock().unwrap().is_some());
