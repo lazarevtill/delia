@@ -271,10 +271,21 @@ final class FakeNotices: Sendable {
         rig.at(calendarDay)
         try await rig.start()
         let read = try #require(rig.source.reads.first)
-        #expect(read.fromMs == calendarDay && read.toMs == tomorrow + 10 * calendarMinute)
+        #expect(read.fromMs == calendarDay - 60 * calendarMinute && read.toMs == tomorrow + 10 * calendarMinute)
         #expect(rig.watch.events.map(\.title) == ["Early call"] && rig.watch.wakeAt == tomorrow - calendarMinute)
         try await rig.fire()
         #expect(rig.watch.headsUp?.title == "Early call" && rig.watch.headsUp?.startMs == tomorrow + calendarMinute && rig.source.reads.count == 1)
+    }
+
+    // spec: calendar R1 R2: a read reaches back `overrunMinutes`, so a meeting that overruns is still among the events a recording
+    // chooses from; one that ended longer ago is not read, and neither shows on Home
+    @Test(.timeLimit(.minutes(1))) func aReadReachesBackOverrunMinutes() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("over", "Planning", start: now - 2 * calendarHour, end: now - 30 * calendarMinute),
+                                           calendarMeeting("long", "Long ago", start: now - 3 * calendarHour, end: now - 61 * calendarMinute)])
+        try await rig.start()
+        #expect(rig.source.reads.first?.fromMs == now - Int64(try shippedCalendarConfig().overrunMinutes) * calendarMinute)
+        #expect(rig.watch.events.map(\.title) == ["Planning"] && rig.watch.today.isEmpty)
     }
 
     // spec: calendar R12 R11: a meeting's start or end counts for the timer only while the window is on screen

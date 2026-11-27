@@ -157,7 +157,9 @@ import SwiftUI
         calendar = CalendarWatch(source: FakeCalendarSource(), config: try json("config/calendar.json"), mac: calendarMac,
                                  notifications: calendarNotices.notifications, now: { nowMs() }, sleep: { try await Task.sleep(for: .milliseconds($0)) },
                                  dayEnd: localDayEnd)
-        connectCalendar(calendar, recording: recording, library: library, people: people, failed: {})
+        // The shipped apps, with no microphone watch in the host: a recording's call is the app it names (calendar R2).
+        let detection = MeetingDetection(rules: try (json("config/detection.json") as DetectionConfig).macRules(), watch: { _ in {} })
+        connectCalendar(calendar, recording: recording, library: library, people: people, linkHosts: { detection.linkHosts(of: $0) }, failed: {})
         ask.meetings = { [calendar] in calendar.events }
         let art = mascot.art, colours = mascot.colours, settings = appSettings
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host

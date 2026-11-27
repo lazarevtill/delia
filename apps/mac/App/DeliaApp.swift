@@ -138,7 +138,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let calendarConfig: CalendarConfig, calendarMac: CalendarMacConfig
             do {
                 calendarConfig = try bundled("calendar"); calendarMac = try bundled("calendar-mac")
-                guard calendarConfig.leadMinutes >= 0, calendarConfig.headsUpMinutes > 0, calendarConfig.windowHours > 0, calendarConfig.maxEvents > 0,
+                guard calendarConfig.leadMinutes >= 0, calendarConfig.overrunMinutes >= 0, calendarConfig.headsUpMinutes > 0, calendarConfig.windowHours > 0, calendarConfig.maxEvents > 0,
                       calendarConfig.maxAttendees > 0, calendarMac.agendaChars > 0, calendarMac.titleChars > 0 else { throw CocoaError(.fileReadCorruptFile) }
                 aiAppsConfig = try bundled("mcp-mac")
                 summaryConfig = try bundled("summary"); summaryMac = try bundled("summary-mac"); net = try bundled("net")
@@ -377,9 +377,8 @@ private struct TrayLabel: View {
             recordFromIsland(runtime.recording, library: runtime.library) { self?.showWindow() }
         }
         // A recording takes its calendar meeting, and Home's Record of a meeting records it (calendar R10, people R4).
-        connectCalendar(runtime.calendar, recording: runtime.recording, library: runtime.library, people: runtime.people) { [weak self] in
-            self?.showWindow()
-        }
+        connectCalendar(runtime.calendar, recording: runtime.recording, library: runtime.library, people: runtime.people,
+                        linkHosts: { runtime.detection.linkHosts(of: $0) }) { [weak self] in self?.showWindow() }
         if !synthetic {
             runtime.install(Observed {
                 if let summary = runtime.feed.summary { runtime.island.showRecording(summary) }

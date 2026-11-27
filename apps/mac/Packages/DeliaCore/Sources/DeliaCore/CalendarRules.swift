@@ -33,11 +33,11 @@ public struct CalendarCall: Sendable {
 
 /// The keys of `shared/config/calendar.json` the Mac reads; the others are Windows' and are not decoded.
 public struct CalendarConfig: Sendable, Decodable {
-    public var leadMinutes, headsUpMinutes, windowHours, maxEvents, maxAttendees: Int
+    public var leadMinutes, overrunMinutes, headsUpMinutes, windowHours, maxEvents, maxAttendees: Int
     public var conferenceHosts: [String]
-    public init(leadMinutes: Int, headsUpMinutes: Int, windowHours: Int, maxEvents: Int, maxAttendees: Int, conferenceHosts: [String]) {
-        self.leadMinutes = leadMinutes; self.headsUpMinutes = headsUpMinutes; self.windowHours = windowHours; self.maxEvents = maxEvents
-        self.maxAttendees = maxAttendees; self.conferenceHosts = conferenceHosts
+    public init(leadMinutes: Int, overrunMinutes: Int, headsUpMinutes: Int, windowHours: Int, maxEvents: Int, maxAttendees: Int, conferenceHosts: [String]) {
+        self.leadMinutes = leadMinutes; self.overrunMinutes = overrunMinutes; self.headsUpMinutes = headsUpMinutes; self.windowHours = windowHours
+        self.maxEvents = maxEvents; self.maxAttendees = maxAttendees; self.conferenceHosts = conferenceHosts
     }
 }
 

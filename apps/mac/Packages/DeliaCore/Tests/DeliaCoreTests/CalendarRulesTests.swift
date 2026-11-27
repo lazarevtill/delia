@@ -169,7 +169,7 @@ private let minute: Int64 = 60_000
 
 // MARK: A meeting from macOS Calendar (the Mac's R1)
 
-private let config = CalendarConfig(leadMinutes: 10, headsUpMinutes: 2, windowHours: 24, maxEvents: 3, maxAttendees: 4,
+private let config = CalendarConfig(leadMinutes: 10, overrunMinutes: 60, headsUpMinutes: 2, windowHours: 24, maxEvents: 3, maxAttendees: 4,
                                     conferenceHosts: ["meet.google.com", "zoom.us", "teams.microsoft.com"])
 private let me = RawAttendee(name: "Me", address: "mailto:me@example.com", isUser: true, isRoom: false, declined: false)
 private func person(_ name: String?, _ address: String? = nil, room: Bool = false) -> RawAttendee {

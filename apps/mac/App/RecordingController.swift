@@ -35,9 +35,10 @@ import os
     private var attached: NoteHeader?
     /// The title Record gives the note; undoing the start takes back only that one, never a name the user typed (note R18).
     private var recordingTitle = ""
-    /// The calendar meeting a Record takes (calendar R10): the one it names while it is among the last read's, else the one
-    /// under way or about to start; nil with no calendar. Asked in the click's own turn, so a read landing later changes nothing.
-    var takeEvent: @MainActor (_ named: String?, _ nowMs: Int64) -> CalendarEvent? = { _, _ in nil }
+    /// The calendar meeting a Record takes (calendar R10): the one it names while it is among the last read's, else the one R2
+    /// chooses for the call of the meeting app `app`, the one detection offered or started, or with none the one on the
+    /// microphone; nil with no calendar. Asked in the click's own turn, so a read landing later changes nothing.
+    var takeEvent: @MainActor (_ named: String?, _ app: String?, _ nowMs: Int64) -> CalendarEvent? = { _, _, _ in nil }
     /// Fills note `note`'s meeting file with the meeting its recording took (people R4).
     var tookEvent: @MainActor (_ note: String, _ event: CalendarEvent) -> Void = { _, _ in }
     /// The meeting the current Record took, with its generation, and whether its note's meeting file was filled: once for each
@@ -150,7 +151,7 @@ import os
         let clock = CaptureClock(), startMs = nowMs(), token = UUID().uuidString
         generation = token; sequence = 0; note = nil; snapshots = []; attached = nil; pendingPauses = []
         state = .starting; notice = nil; stopTick = nil; explicitlyPaused = false
-        let chosen = takeEvent(event, startMs)
+        let chosen = takeEvent(event, meeting, startMs)
         taken = chosen.map { (token, $0, false) }
         willStart?()
         transcription?.captureRequested()

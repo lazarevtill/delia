@@ -8,8 +8,8 @@ import SwiftUI
 import Testing
 
 private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
-    MeetingApp(name: "Zoom", processes: ["us.zoom.xos"], browser: false),
-    MeetingApp(name: "Chrome", processes: ["com.google.Chrome.helper"], browser: true),
+    MeetingApp(name: "Zoom", processes: ["us.zoom.xos"], browser: false, linkHosts: ["zoom.us"]),
+    MeetingApp(name: "Chrome", processes: ["com.google.Chrome.helper"], browser: true, linkHosts: ["meet.google.com", "zoom.us"]),
 ])
 
 /// The microphone's watch, held by the test: it tells what the test says, and counts its starts and stops.
@@ -132,6 +132,25 @@ final class TestSleeper: @unchecked Sendable {
     #expect(detection.offer?.app == "Zoom")
     detection.dismiss(try #require(detection.offer))
     #expect(detection.offer == nil && rig.recorder.starts == ["Zoom"])
+}
+
+// spec: calendar R2 detection R5: a recording's call is the app it names, or for any other Record the first listed app holding the
+// microphone as the watch last told, only while detection is on; its link hosts are that app's
+@MainActor @Test func theCallsLinkHostsAreItsAppsOrTheMicrophonesFirstApps() async throws {
+    let rig = Rig(), detection = rig.detection
+    #expect(detection.linkHosts(of: "Zoom") == ["zoom.us"] && detection.linkHosts(of: "Unknown").isEmpty)
+    #expect(detection.linkHosts(of: nil).isEmpty, "detection off: no app known")
+    detection.follow(true)
+    try await rig.holding(["com.google.Chrome.helper", "us.zoom.xos", "com.apple.Music"], at: 0)
+    #expect(detection.linkHosts(of: nil) == ["zoom.us"], "the first in the file's order")
+    #expect(detection.linkHosts(of: "Chrome") == ["meet.google.com", "zoom.us"], "the app named wins")
+    try await rig.holding(["com.google.Chrome.helper"], at: 1000)
+    #expect(detection.linkHosts(of: nil) == ["meet.google.com", "zoom.us"])
+    try await rig.holding([], at: 2000)
+    #expect(detection.linkHosts(of: nil).isEmpty, "none holds it now")
+    try await rig.holding(["us.zoom.xos"], at: 3000)
+    detection.follow(false)
+    #expect(detection.linkHosts(of: nil).isEmpty, "detection turned off")
 }
 
 // spec: detection R5

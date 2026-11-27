@@ -288,17 +288,18 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         }
     }
 
-    /// One read at a time, from now to `CalendarRules.readEnd`, its events made meetings off the main actor; one asked for
-    /// while it runs comes after it.
+    /// One read at a time, from `overrunMinutes` back, so a meeting that overruns is still read (R2), to `CalendarRules.readEnd`,
+    /// its events made meetings off the main actor; one asked for while it runs comes after it.
     private func read() {
         guard allowed else { return }
         guard reading == nil else { again = true; return }
         let at = now(), mine = epoch, source = source, config = config, mac = mac, meetings = meetings
+        let from = at - Int64(config.overrunMinutes) * 60_000
         let to = CalendarRules.readEnd(nowMs: at, windowHours: config.windowHours, nextMidnightMs: dayEnd(at),
                                        marginMinutes: max(config.leadMinutes, config.headsUpMinutes))
         reading = Task {
             let result = await Task.detached(priority: .utility) { () -> Result<[CalendarEvent], any Error> in
-                do { return .success(meetings(try await source.events(fromMs: at, toMs: to), config, mac)) } catch { return .failure(error) }
+                do { return .success(meetings(try await source.events(fromMs: from, toMs: to), config, mac)) } catch { return .failure(error) }
             }.value
             finished(result, mine)
         }
@@ -374,14 +375,18 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     }
 }
 
-/// Calendar R10, people R4: a recording takes its meeting from the last read's events while macOS allows the calendar, in the
-/// click's own turn, and its note's meeting file is filled through the people's chain; a Record of a meeting records it as the
-/// island's Record does, `failed` showing the window on Home, where a failed start says why.
+/// Calendar R2, R10, people R4: a recording takes its meeting from the last read's events while macOS allows the calendar, in the
+/// click's own turn, by what it knows of its call: the link hosts of its app (`linkHosts`, detection's), and no window's title,
+/// as macOS gives another app's window titles only with Screen Recording, which Delia never asks for; its note's meeting file is
+/// filled through the people's chain; a Record of a meeting records it as the island's Record does, `failed` showing the window
+/// on Home, where a failed start says why.
 @MainActor func connectCalendar(_ calendar: CalendarWatch, recording: RecordingController, library: NotesLibrary, people: NotePeople,
-                                failed: @escaping @MainActor () -> Void) {
-    let lead = Int64(calendar.config.leadMinutes) * 60_000
-    recording.takeEvent = { named, nowMs in
-        calendar.allowed ? CalendarRules.taken(calendar.events, named: named, nowMs: nowMs, leadMs: lead) : nil
+                                linkHosts: @escaping @MainActor (_ app: String?) -> [String], failed: @escaping @MainActor () -> Void) {
+    let lead = Int64(calendar.config.leadMinutes) * 60_000, overrun = Int64(calendar.config.overrunMinutes) * 60_000
+    recording.takeEvent = { named, app, nowMs in
+        guard calendar.allowed else { return nil }
+        let call = CalendarCall(hosts: linkHosts(app), titles: [], overrunMs: overrun)
+        return CalendarRules.taken(calendar.events, named: named, nowMs: nowMs, leadMs: lead, call: call)
     }
     recording.tookEvent = { id, event in people.take(id, event: event) }
     calendar.recordMeeting = { id in recordFromIsland(recording, library: library, event: id, failed: failed) }
