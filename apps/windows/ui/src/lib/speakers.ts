@@ -10,22 +10,30 @@ export const NAME_MAX_CHARS: number = config.speakerNameMaxChars;
 /** R23: the follow-up's id in `summary.json`'s answers. */
 export const SPEAKERS_FOLLOW_UP = "speakers";
 
-/** A note's speakers with the names Delia gives them by itself: the one a speaker has when Delia gave it in any language,
- * as a note keeps the name it got in the language Delia showed then (docs/specs/setup.md R24), else the window's. */
+/** A note's speakers with the names Delia gives them by itself, in each language of the catalog, as a note keeps the
+ * name it got in the language Delia showed then (docs/specs/setup.md R24). */
 export function labels(speakers: Speaker[]): SpeakerLabel[] {
-  return speakers.map((s) => ({
-    id: s.id,
-    name: s.name,
-    automatic: each(() => automaticName(s)).includes(s.name) ? s.name : automaticName(s),
-    isMe: s.isMe,
-  }));
+  return speakers.map((s) => {
+    const names = each(() => automaticName(s));
+    return {
+      id: s.id,
+      name: s.name,
+      automatic: names.includes(s.name) ? s.name : automaticName(s),
+      names,
+      isMe: s.isMe,
+    };
+  });
 }
 
-/** A note's speaker as the page shows it: its name now, and the one Delia gives it by itself. */
+/** A note's speaker as the page shows it: its name now, and the one Delia gives it by itself, the name it has when
+ * Delia gave that in any language, else the window's. */
 export interface SpeakerLabel {
   id: string;
   name: string;
   automatic: string;
+  /** Every name Delia gives it, one per language, each a label an answer may name it by, also once it is renamed; the
+   * shared fixtures give only `automatic`. */
+  names?: string[];
   isMe: boolean;
 }
 
@@ -40,13 +48,17 @@ function bare(part: string): string {
 
 /**
  * R23: by speaker id, the name each line `<label>: <name>` of `answer` suggests, the label matched, whatever its case,
- * against a speaker's automatic name, for a speaker that still has it and is not the user's own. The first suggestion
+ * against a speaker's automatic names, in any language, for a speaker that still has one and is not the user's own. The first suggestion
  * for a speaker and for a name wins, also when that speaker has been named since, so giving one never frees its name
  * for another; a name a speaker of the note has now, Me's and an automatic one included, is taken. A name that is empty, longer than `maxNameChars`, holds a
  * question mark or is the label itself suggests nothing.
  */
 export function suggestedNames(answer: string, speakers: SpeakerLabel[], maxNameChars: number): Map<string, string> {
-  const byLabel = new Map(speakers.filter((s) => !s.isMe).map((s) => [s.automatic.toLocaleLowerCase(), s] as const));
+  const byLabel = new Map(
+    speakers
+      .filter((s) => !s.isMe)
+      .flatMap((s) => (s.names ?? [s.automatic]).map((name) => [name.toLocaleLowerCase(), s] as const)),
+  );
   const found = new Map<string, string>();
   const claimed = new Set<string>();
   // Every name a speaker has now, Me's and the automatic ones too, so no click makes two speakers share a name.

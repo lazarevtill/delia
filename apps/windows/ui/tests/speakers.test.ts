@@ -33,3 +33,25 @@ test("a speaker keeps a name Delia gave it in any language as the one it gave, s
   const found = suggestedNames("Persona 2: Bea Gil\nУчастник 3: Олег\nOthers: Carl", shown, NAME_MAX_CHARS);
   assert.deepEqual(Object.fromEntries(found), { p2: "Bea Gil", p3: "Олег" });
 });
+
+// spec: summary R23
+// spec: setup R24
+test("a speaker Delia named in another language keeps its first suggestion's name taken after it is renamed", () => {
+  const page = globalThis as { deliaLanguage?: string };
+  const before = page.deliaLanguage;
+  page.deliaLanguage = "en";
+  try {
+    const speaker = (id: string, name: string) => ({ id, name, color: 0, isMe: false, voicePrint: null });
+    const answer = "Persona 2: Ana Ruiz\nPersona 3: Ana Ruiz";
+    const named = labels([speaker("p2", "Persona 2"), speaker("p3", "Persona 3")]);
+    assert.deepEqual(Object.fromEntries(suggestedNames(answer, named, NAME_MAX_CHARS)), { p2: "Ana Ruiz" });
+    const renamed = labels([speaker("p2", "Tom"), speaker("p3", "Persona 3")]);
+    assert.deepEqual(
+      Object.fromEntries(suggestedNames(answer, renamed, NAME_MAX_CHARS)),
+      {},
+      "Ana stays p2's first suggestion, so p3 never gets her",
+    );
+  } finally {
+    page.deliaLanguage = before;
+  }
+});
