@@ -630,6 +630,12 @@ private struct FindField: NSViewRepresentable {
             waiting = nil
             DispatchQueue.main.async { work() }
         }
+        /// A click back into the field quiets its editor at once, not only at the first change.
+        override func becomeFirstResponder() -> Bool {
+            guard super.becomeFirstResponder() else { return false }
+            if let editor = currentEditor() as? NSTextView { (delegate as? Coordinator)?.quiet(editor) }
+            return true
+        }
     }
     @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
         var find: TranscriptFind

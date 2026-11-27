@@ -342,8 +342,14 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
             try await until { findEditor(window) === quieted && settings(quieted) == [false, false, false, false, false] }
             #expect(findEditor(window) === quieted && settings(quieted) == [false, false, false, false, false], "quiet while it edits")
         }
-        // Close, with nothing to give the cursor to.
+        // A click back into the field after the cursor left it: quiet at once, before anything is typed.
         try await open()
+        func fields(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
+        let findField = try #require(window.contentView.map(fields)?.first { $0.placeholderString == S.noteFind() })
+        expected = try baseline() // the cursor leaves the find field for the plain one, and comes back
+        window.makeFirstResponder(findField)
+        #expect(findEditor(window) === quieted && settings(quieted) == [false, false, false, false, false], "quiet as it takes the cursor back")
+        // Close, with nothing to give the cursor to.
         #expect(pressAccessibilityElement(window, label: S.noteFindClose()))
         try await until { !find.open && settings(quieted) == expected }
         #expect(settings(quieted) == expected, "back after Close")
@@ -459,11 +465,10 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         }
         await runtime.library.reload()
         await runtime.library.select(ids[0])
-        NSApp.finishLaunching()
         let find = runtime.ui.find
         find.announce = { _ in }
         var window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
-        askOwnAccessibility()
+        NSApp.finishLaunching(); askOwnAccessibility()
         func findField() -> Bool {
             (window.firstResponder as? NSTextView).map { $0.isFieldEditor && ($0.delegate as? NSTextField)?.placeholderString == S.noteFind() } ?? false
         }
@@ -501,12 +506,20 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         // A speaker's name field open when the window closes.
         try await until { accessibilityNodes(window).contains { $0.label.hasPrefix("0:07,") } }
         #expect(performAccessibilityAction(window, label: "0:07", action: S.noteSpeakerRename()))
-        func popover() -> NSWindow? { NSApp.windows.first { $0 !== window && $0.isVisible && String(describing: type(of: $0)).contains("Popover") } }
-        try await until { popover()?.contentView.map(fields)?.isEmpty == false }
-        if let shown = popover(), let field = shown.contentView.map(fields)?.first, field.currentEditor() == nil { shown.makeFirstResponder(field) }
-        try await until { (popover()?.firstResponder as? NSTextView)?.isFieldEditor == true }
+        // This window's own popover, never another test's, and its name field, holding the speaker's name.
+        func popover() -> NSWindow? { window.childWindows?.first { $0.isVisible && String(describing: type(of: $0)).contains("Popover") } }
+        func nameField() -> NSTextField? { popover()?.contentView.map(fields)?.first { $0.placeholderString == S.noteSpeakerName() } }
+        func naming() -> Bool {
+            guard let field = nameField(), let editor = popover()?.firstResponder as? NSTextView else { return false }
+            return editor.isFieldEditor && editor.delegate === field && editor.string == "Me"
+        }
+        try await until { nameField() != nil }
+        if let shown = popover(), let field = nameField(), field.currentEditor() == nil { shown.makeFirstResponder(field) }
+        try await until(naming)
+        #expect(naming(), "the speaker's name field has the cursor as the window closes")
         try await reopen()
         try await findOpens()
+        window.contentView = nil; window.close()
     }
 
     // spec: note R26: the words as a row draws them: the match on the peach, the current one on the coral and underlined, with
