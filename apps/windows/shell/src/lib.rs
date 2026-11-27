@@ -147,6 +147,7 @@ pub fn run() {
             ask::brief_send,
             mcp::mcp_get,
             people::notes_meeting,
+            people::notes_attendees,
             people::notes_set_attendees,
             mcp::mcp_set,
             notes::notes_set_my_notes,

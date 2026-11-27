@@ -3850,6 +3850,41 @@ pub mod s {
         fill(pick(en, ru, es), &[a0, a1])
     }
 
+    pub fn notes_day_today() -> String {
+        let en = "Today";
+        let ru = "Сегодня";
+        let es = "Hoy";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_day_yesterday() -> String {
+        let en = "Yesterday";
+        let ru = "Вчера";
+        let es = "Ayer";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_row_people_two(a0: &str, a1: &str) -> String {
+        let en = "{0}, {1}";
+        let ru = "{0}, {1}";
+        let es = "{0}, {1}";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn notes_row_people_more(a0: &str, a1: &str, a2: &str) -> String {
+        let en = "{0}, {1} +{2}";
+        let ru = "{0}, {1} +{2}";
+        let es = "{0}, {1} +{2}";
+        fill(pick(en, ru, es), &[a0, a1, a2])
+    }
+
+    pub fn notes_menu_move() -> String {
+        let en = "Move to collection";
+        let ru = "Переместить в коллекцию";
+        let es = "Mover a la colección";
+        pick(en, ru, es).to_string()
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {
