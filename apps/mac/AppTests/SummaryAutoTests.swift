@@ -723,9 +723,8 @@ private final class QuietModel: TextModel {
         let runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model), auto = autoQueue(runtime)
         let note = try await autoNote(runtime)
         madeReady(auto, note)
-        model.inner.set(.ready) // unheard: the model's readings say nothing
-        for _ in 0..<200 { await Task.yield() }
-        #expect(auto.waiting == [note.header.id])
+        model.inner.set(.ready) // unheard: the model's readings say nothing, and nothing else admits it in this turn
+        #expect(auto.waiting == [note.header.id] && auto.listening != nil)
         NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
         try await waitUntil { runtime.summaries.saved[note.header.id] == 1 }
     }

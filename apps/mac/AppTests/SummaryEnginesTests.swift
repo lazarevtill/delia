@@ -389,7 +389,7 @@ private final class Keychains: Sendable {
         await engines.choose("ollama")
         #expect(engines.chosen.onThisMac)
         #expect(await engines.save("ollama", base: "https://localhost.:11434/v1", model: ""))
-        #expect(!engines.chosen.onThisMac && !engines.auto(engines.chosen))
+        #expect(!engines.chosen.onThisMac) // saving that address is consent for its host, so it writes by itself as an engine elsewhere
         guard case .success(let dotted) = engines.snapshot() else { Issue.record("no snapshot"); return }
         #expect(!dotted.writer.onThisMac && !dotted.onThisMac)
         await engines.choose("anthropic")

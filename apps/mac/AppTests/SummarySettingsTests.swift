@@ -101,7 +101,7 @@ import Testing
         pick(runtime, "openai")
         try await waitUntil { engines.chosen.id == "openai" && shows(window, S.summaryKeyHintMac(S.summaryEngineOpenai())) }
         try await idle(runtime)
-        #expect(shows(window, S.summarySettingsDetailNamedMac(S.summaryEngineOpenai())))
+        #expect(shows(window, S.summaryAutoSendsMac(S.summaryEngineOpenai())), "choosing it is consent: it gets each call by itself")
         #expect(field(window, S.summaryBaseUrlMac()) == nil, "Advanced starts closed")
         #expect(runtime.opened.isEmpty)
         #expect(pressAccessibilityElement(window, label: S.summaryKeyGetMac()))
@@ -121,7 +121,7 @@ import Testing
         pick(runtime, "ollama")
         try await waitUntil { engines.chosen.id == "ollama" && field(window, S.summaryBaseUrlMac()) == "http://localhost:11434/v1" }
         try await idle(runtime)
-        #expect(shows(window, S.summarySettingsDetailThisMacMac()) && !shows(window, S.summarySettingsDetailNamedMac("localhost")), "this Mac, not its host")
+        #expect(shows(window, S.summaryAutoSendsThisMacMac()) && !shows(window, S.summaryAutoSendsMac("localhost")), "this Mac, not its host")
         #expect(!shows(window, S.summaryKeyGetMac()))
         #expect(typeIntoField(window, label: S.summaryModelMac(), "llama3"))
         try await idle(runtime)
@@ -445,6 +445,7 @@ private func legacy(_ dir: DataDir, _ engine: String, _ base: String) throws {
         pick(runtime, "ollama")
         #expect(await runtime.engines.save("ollama", base: "http://192.168.1.5:11434/v1", model: "llama3"))
         try await waitUntil { shows(window, S.summaryAutoSendsMac("192.168.1.5")) }
+        try await idle(runtime)
         #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "http://192.168.1.9:11434/v1"))
         try await waitUntil { shows(window, S.summaryAutoUnsavedMac("192.168.1.5")) && shows(window, S.summaryAutoSendsMac("192.168.1.5")) }
         #expect(try await sentByItself(runtime, engine) == "192.168.1.5")
@@ -457,6 +458,7 @@ private func legacy(_ dir: DataDir, _ engine: String, _ base: String) throws {
         let window = try await showSettings(runtime); defer { window.close() }
         pick(runtime, "ollama")
         #expect(await runtime.engines.save("ollama", base: "http://192.168.1.5:11434/v1", model: "llama3"))
+        try await idle(runtime)
         #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "http://localhost:11434/v1"))
         try await waitUntil { shows(window, S.summaryAutoUnsavedMac("192.168.1.5")) && shows(window, S.summaryAutoSendsMac("192.168.1.5")) }
         #expect(!shows(window, S.summaryAutoSendsThisMacMac()))
@@ -470,6 +472,7 @@ private func legacy(_ dir: DataDir, _ engine: String, _ base: String) throws {
         let window = try await showSettings(runtime); defer { window.close() }
         pick(runtime, "ollama")
         try await waitUntil { shows(window, S.summaryAutoSendsThisMacMac()) }
+        try await idle(runtime)
         #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "http://192.168.1.5:11434/v1"))
         try await waitUntil { shows(window, S.summaryAutoUnsavedThisMacMac()) && shows(window, S.summaryAutoSendsThisMacMac()) }
         #expect(try await sentByItself(runtime, engine) == "localhost")
@@ -483,6 +486,7 @@ private func legacy(_ dir: DataDir, _ engine: String, _ base: String) throws {
         let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine)
         let window = try await showSettings(runtime); defer { window.close() }
         try await waitUntil { autoSwitch(window)?.on == false && shows(window, S.summarySettingsDetailNamedMac("192.168.1.5")) }
+        try await idle(runtime)
         #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "http://192.168.1.9:11434/v1"))
         try await idle(runtime)
         #expect(pressAccessibilityElement(window, label: S.summaryAuto()))
@@ -498,6 +502,7 @@ private func legacy(_ dir: DataDir, _ engine: String, _ base: String) throws {
         try legacy(dir, "ollama", "http://192.168.1.5:11434/v1")
         let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine)
         let window = try await showSettings(runtime); defer { window.close() }
+        try await idle(runtime)
         #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "http://localhost:11434/v1"))
         try await idle(runtime)
         #expect(pressAccessibilityElement(window, label: S.summaryAuto()))
