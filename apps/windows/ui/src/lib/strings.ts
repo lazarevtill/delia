@@ -2505,18 +2505,6 @@ export const S = {
     const es = "Eliminar";
     return pick(en, ru, es);
   },
-  noteRecycleAsk(a0: string): string {
-    const en = "Move “{0}” to the Recycle Bin?";
-    const ru = "Переместить «{0}» в корзину?";
-    const es = "¿Mover “{0}” a la Papelera de reciclaje?";
-    return fill(pick(en, ru, es), [a0]);
-  },
-  noteRecycleDetail(): string {
-    const en = "Its recording goes too; you can get it back from the Recycle Bin.";
-    const ru = "Запись звонка тоже переместится; заметку можно вернуть из корзины.";
-    const es = "Su grabación también se mueve; puedes recuperar la nota desde la Papelera de reciclaje.";
-    return pick(en, ru, es);
-  },
   noteRecycleFailed(): string {
     const en = "Delia couldn't move this note to the Recycle Bin; nothing was deleted.";
     const ru = "Delia не смогла переместить эту заметку в корзину; ничего не удалено.";
@@ -3427,6 +3415,48 @@ export const S = {
     const en = "Move to collection";
     const ru = "Переместить в коллекцию";
     const es = "Mover a la colección";
+    return pick(en, ru, es);
+  },
+  notesNoticeDeleted(): string {
+    const en = "Note deleted";
+    const ru = "Заметка удалена";
+    const es = "Nota eliminada";
+    return pick(en, ru, es);
+  },
+  notesNoticeDeletedMany(a0: string): string {
+    const en = "{0} notes deleted";
+    const ru = "Удалено заметок: {0}";
+    const es = "Notas eliminadas: {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  notesNoticeUndo(): string {
+    const en = "Undo";
+    const ru = "Отменить";
+    const es = "Deshacer";
+    return pick(en, ru, es);
+  },
+  notesNoticeRestored(): string {
+    const en = "Delete undone";
+    const ru = "Удаление отменено";
+    const es = "Eliminación deshecha";
+    return pick(en, ru, es);
+  },
+  notesNoticeClose(): string {
+    const en = "Close";
+    const ru = "Закрыть";
+    const es = "Cerrar";
+    return pick(en, ru, es);
+  },
+  notesSelectionCount(a0: string): string {
+    const en = "{0} selected";
+    const ru = "Выбрано: {0}";
+    const es = "Seleccionadas: {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  notesRowSelected(): string {
+    const en = "Selected";
+    const ru = "Выбрана";
+    const es = "Seleccionada";
     return pick(en, ru, es);
   },
 };

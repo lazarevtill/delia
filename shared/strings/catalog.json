@@ -5085,22 +5085,6 @@
         "windows"
       ]
     },
-    "note.recycle.ask": {
-      "en": "Move “{0}” to the Recycle Bin?",
-      "ru": "Переместить «{0}» в корзину?",
-      "es": "¿Mover “{0}” a la Papelera de reciclaje?",
-      "platforms": [
-        "windows"
-      ]
-    },
-    "note.recycle.detail": {
-      "en": "Its recording goes too; you can get it back from the Recycle Bin.",
-      "ru": "Запись звонка тоже переместится; заметку можно вернуть из корзины.",
-      "es": "Su grabación también se mueve; puedes recuperar la nota desde la Papelera de reciclaje.",
-      "platforms": [
-        "windows"
-      ]
-    },
     "note.recycle.failed": {
       "en": "Delia couldn't move this note to the Recycle Bin; nothing was deleted.",
       "ru": "Delia не смогла переместить эту заметку в корзину; ничего не удалено.",
@@ -7170,6 +7154,62 @@
       "en": "Move to collection",
       "ru": "Переместить в коллекцию",
       "es": "Mover a la colección",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.notice.deleted": {
+      "en": "Note deleted",
+      "ru": "Заметка удалена",
+      "es": "Nota eliminada",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.notice.deleted-many": {
+      "en": "{0} notes deleted",
+      "ru": "Удалено заметок: {0}",
+      "es": "Notas eliminadas: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.notice.undo": {
+      "en": "Undo",
+      "ru": "Отменить",
+      "es": "Deshacer",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.notice.restored": {
+      "en": "Delete undone",
+      "ru": "Удаление отменено",
+      "es": "Eliminación deshecha",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.notice.close": {
+      "en": "Close",
+      "ru": "Закрыть",
+      "es": "Cerrar",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.selection.count": {
+      "en": "{0} selected",
+      "ru": "Выбрано: {0}",
+      "es": "Seleccionadas: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.row.selected": {
+      "en": "Selected",
+      "ru": "Выбрана",
+      "es": "Seleccionada",
       "platforms": [
         "windows"
       ]
