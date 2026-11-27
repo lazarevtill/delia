@@ -19,7 +19,8 @@ public struct SummaryNote: Sendable, Equatable {
     }
 }
 
-/// `prompt` of `shared/config/summary.json`: the system texts, the labels, the built-in templates and the follow-ups.
+/// `prompt` of `shared/config/summary.json`: the system texts, the labels, the built-in templates, the follow-ups and the
+/// speakers follow-up.
 public struct SummaryPrompt: Sendable, Equatable, Decodable {
     /// The section labels of the user's text; `{0}` and `{1}` are a part's number and the number of parts.
     public struct Labels: Sendable, Equatable, Decodable {
@@ -30,6 +31,8 @@ public struct SummaryPrompt: Sendable, Equatable, Decodable {
         public var id, instructions: String
     }
     public var system: String, partSystem: String, labels: Labels, templates: [Instructions], followUps: [Instructions]
+    /// R23: the follow-up that suggests speaker names, kept apart from `followUps`, so it is never one of the page's answers.
+    public var speakers: Instructions?
     public init(system: String, partSystem: String, labels: Labels, templates: [Instructions] = [], followUps: [Instructions] = []) {
         self.system = system; self.partSystem = partSystem; self.labels = labels; self.templates = templates; self.followUps = followUps
     }

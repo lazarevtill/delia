@@ -1,5 +1,5 @@
 // Spec: docs/specs/summary.md
-// A note's summary and follow-ups on the Mac (R3, R13 to R15, R18), only on a click: the engine and the count of what was
+// A note's summary and follow-ups on the Mac (R3, R13 to R15, R18, R23's speakers), only on a click: the engine and the count of what was
 // typed into My notes taken at the click; My notes and the people changes saved, the note and its people read, R1 to R3's requests in order and, for a long call,
 // the Mac's rounds; Apple's model waited for while it is off or getting ready, with no timer; the answer saved only while
 // nothing was typed and the note did not change. One run a note; a Cancel taken always wins. The log gets codes and
@@ -56,9 +56,11 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
     @discardableResult func write(_ id: String, template: String) -> SummaryProblem? {
         start(id, .summary(template: template), instructions: templates.instructions(template))
     }
-    /// R15: note `id`'s follow-up `followUp`, on a click; `running` when the note has a run already.
+    /// R15: note `id`'s follow-up `followUp`, one of `prompt.followUps` or R23's speakers, on a click; `running` when the note
+    /// has a run already.
     @discardableResult func followUp(_ id: String, _ followUp: String) -> SummaryProblem? {
-        start(id, .followUp(followUp), instructions: config.prompt.followUps.first { $0.id == followUp }?.instructions)
+        let kinds = config.prompt.followUps + [config.prompt.speakers].compactMap { $0 }
+        return start(id, .followUp(followUp), instructions: kinds.first { $0.id == followUp }?.instructions)
     }
     /// R14: the run stops at once and saves nothing, unless it is saving its answer already.
     func cancel(_ id: String) {

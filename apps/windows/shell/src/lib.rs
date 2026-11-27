@@ -11,6 +11,8 @@ mod export;
 mod fillers;
 mod import;
 mod island;
+mod local_download;
+mod local_engine;
 mod login;
 mod marks;
 mod mcp;
@@ -126,6 +128,9 @@ pub fn run() {
             summary::summary_engine_edit,
             summary::summary_check,
             summary::summary_auto_set,
+            local_download::summary_local,
+            local_download::summary_local_remove,
+            local_download::summary_local_download,
             summary_run::notes_summary,
             summary_run::notes_summarize,
             summary_run::notes_follow_up,
@@ -247,6 +252,8 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
         ("error.data-folder", text)
     })?;
     let data = dir.root().to_path_buf();
+    // Summary R28: the program of the engine on this PC, beside delia.exe, and its file in the data folder.
+    local_engine::init(&data);
     let setup = Setup::new(dir).map_err(|e| ("error.unexpected", s::error_unexpected(&e)))?;
     let complete = setup.is_complete();
     app.manage(setup);
@@ -263,6 +270,8 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
     // Collections R3: notes saved ready while the notes opened are sorted now, then summarized (summary R24).
     collections::notes_opened(app.handle());
     summary_auto::notes_opened(app.handle());
+    // Summary R30: once the notes are open, the download goes on, or starts, at each launch.
+    local_download::start(app.handle());
     app.manage(import::Importer::default());
     // The tray after the notes: its menu reads the last note (recording R37).
     tray::create(app).map_err(|e| ("error.unexpected", s::error_unexpected(&e.to_string())))?;

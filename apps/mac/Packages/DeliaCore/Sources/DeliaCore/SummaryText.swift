@@ -1,7 +1,8 @@
 // Spec: docs/specs/summary.md
 // What an answer's text means to the note page: the safe Markdown subset it is shown from (R16), its task boxes and the
-// tick that rewrites one (R18), its transcript times (R22), and the follow-up email as a mail draft (R21). Whitespace is
-// JavaScript's `\s`, as Windows' page reads it, and the lines end at `\r\n`, `\n` or `\r`.
+// tick that rewrites one (R18), its transcript times (R22), the follow-up email as a mail draft (R21), and the names a
+// speakers answer suggests (R23). Whitespace is JavaScript's `\s`, as Windows' page reads it, and the lines end at `\r\n`,
+// `\n` or `\r`.
 
 import Foundation
 
@@ -140,6 +141,69 @@ public func mailDraft(_ text: String, people: [String], subjectLabels: [String],
                  "mailto:" + to + "?subject=" + uriEncoded(subject), "mailto:?subject=" + uriEncoded(subject), "mailto:"]
     let at = tries.firstIndex { $0.utf8.count <= maxChars } ?? tries.count - 1
     return (tries[at], at > 0)
+}
+
+/// R23: a note's speaker as the transcript shows it: its name now, the name Delia gives it by itself, and whether it is the
+/// user's own.
+public struct SpeakerLabel: Sendable, Equatable, Decodable {
+    public var id: String, name: String, automatic: String, isMe: Bool
+    public init(id: String, name: String, automatic: String, isMe: Bool) {
+        self.id = id; self.name = name; self.automatic = automatic; self.isMe = isMe
+    }
+    /// A speaker other than the user's own that still has the name Delia gave it, so a name can be suggested for it.
+    public var unnamed: Bool { !isMe && name.unicodeScalars.elementsEqual(automatic.unicodeScalars) }
+}
+
+/// R23: by speaker id, the name each line `<label>: <name>` of a speakers answer suggests, its list mark, and bold and quotes
+/// around either part, dropped, and a period after the name. The label is matched, whatever its case, against a speaker's
+/// automatic name, for a speaker that still has it and is not the user's own. The first suggestion for a speaker and for a
+/// name wins, also when that speaker has been named since; a name a speaker of the note has now, Me's and the automatic
+/// ones included, is taken. A name that is empty, longer than `maxNameChars`, holds a question mark or is the label itself
+/// suggests nothing. Text is compared scalar by scalar, as Windows' page compares strings.
+public func suggestedNames(_ answer: String, speakers: [SpeakerLabel], maxNameChars: Int) -> [String: String] {
+    func key(_ text: String) -> [Unicode.Scalar] { Array(text.lowercased().unicodeScalars) }
+    let byLabel = Dictionary(speakers.filter { !$0.isMe }.map { (key($0.automatic), $0) }, uniquingKeysWith: { _, last in last })
+    var found: [String: String] = [:], claimed: Set<String> = [], taken = Set(speakers.map { key($0.name) })
+    for raw in answer.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false) {
+        let line = withoutListMark(pageTrimmed(String(String.UnicodeScalarView(raw))).unicodeScalars[...])
+        guard let colon = line.firstIndex(where: { $0 == ":" || $0 == "\u{FF1A}" }) else { continue }
+        let label = key(bare(line[..<colon])), name = bare(withoutPeriod(bare(line[line.index(after: colon)...])))
+        let nameKey = key(name)
+        guard let speaker = byLabel[label], !claimed.contains(speaker.id), !name.isEmpty, name.unicodeScalars.count <= maxNameChars,
+              !name.unicodeScalars.contains("?"), nameKey != label else { continue }
+        claimed.insert(speaker.id)
+        // A speaker named since took this name with a click: it stays taken, and nobody else gets it.
+        if taken.contains(nameKey) && key(speaker.name) != nameKey { continue }
+        taken.insert(nameKey)
+        if speaker.unnamed { found[speaker.id] = name }
+    }
+    return found
+}
+
+/// R23: a line without its list mark, `-`, `*`, `•` or digits and `.` or `)`, and the whitespace after it.
+private func withoutListMark(_ line: Substring.UnicodeScalarView) -> Substring.UnicodeScalarView {
+    let digits = line.prefix { ("0"..."9").contains($0) }.count
+    let mark = digits > 0 ? (line.dropFirst(digits).first.map { $0 == "." || $0 == ")" } == true ? digits + 1 : 0)
+        : (line.first.map { "-*•".unicodeScalars.contains($0) } == true ? 1 : 0)
+    let after = line.dropFirst(mark)
+    return mark > 0 && after.first.map(isPageSpace) == true ? after.drop(while: isPageSpace) : line
+}
+/// R23: a part trimmed, without the bold and the quotes a model may put around it, and trimmed again.
+private func bare(_ part: Substring.UnicodeScalarView) -> String {
+    var part = Substring(pageTrimmed(String(String.UnicodeScalarView(part)))).unicodeScalars[...]
+    let quotes = "\"'“”«»„‘’".unicodeScalars
+    func doubled(_ s: Substring.UnicodeScalarView) -> Bool { s.count == 2 && s.first == s.last && (s.first == "*" || s.first == "_") }
+    while let first = part.first {
+        if doubled(part.prefix(2)) { part = part.dropFirst(2) } else if quotes.contains(first) { part = part.dropFirst() } else { break }
+    }
+    while let last = part.last {
+        if doubled(part.suffix(2)) { part = part.dropLast(2) } else if quotes.contains(last) { part = part.dropLast() } else { break }
+    }
+    return pageTrimmed(String(String.UnicodeScalarView(part)))
+}
+private func withoutPeriod(_ text: String) -> Substring.UnicodeScalarView {
+    let scalars = Substring(text).unicodeScalars
+    return scalars.last == "." ? scalars.dropLast() : scalars
 }
 
 /// Whitespace as the page reads an answer, JavaScript's `\s`: Unicode White_Space with U+FEFF and without U+0085.

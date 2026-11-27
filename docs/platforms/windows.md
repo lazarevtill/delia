@@ -269,6 +269,9 @@ The window talks to the recorder, the notes and the settings through these comma
 | `webhook_test()`, `notes_webhook(id, revision)` | Sends the fixed test line, or a ready call, to the saved address, the call only while the webhook is still the one `webhook_get` gave at `revision`; refused in words when there is none, it changed or it did not take it (R3, R4). |
 | `summary_open_mail(url)` | Opens a `mailto:` link within `mailto.maxChars` (`shared/config/summary.json`) in the mail app Windows uses; another link is refused ([Summary and follow-ups](../specs/summary.md) R21). |
 | `summary_check(id)` | Sends the engine the fixed check line and returns its answer, or refuses with why there is none (R13); an answer ends a pause of automatic summaries (R26). |
+| `summary_local()` | What the download for the engine on this PC is doing: one sentence, the share downloaded while it runs, and whether Remove and Download are offered ([Summary and follow-ups](../specs/summary.md) R30). |
+| `summary_local_remove()` | Stops the download, ends the program, deletes the file and its `.part` and remembers the removal (R30). |
+| `summary_local_download()` | Forgets the removal and starts the download as at launch (R30). |
 | `summary_auto_set(id, on, baseUrl, model)` | Saves whether the engine writes a ready note's summary and title by itself, for the host of its base URL now, with the address and model the page shows in the same save when it gives them; an address R7 refuses is refused in words (R25). |
 | `notes_summary(id)` | The note's summary file and its run, `{"summary", "followUps", "running", "failure", "newer"}`: the summary and each follow-up's answer, the run in progress (`summary` or a follow-up's id) or null, why the last run wrote nothing or null, and whether a newer version wrote the file ([Summary and follow-ups](../specs/summary.md) R10, R11, R14). |
 | `notes_summarize(id, template)`, `notes_follow_up(id, kind)` | Start the note's summary with a template, or a follow-up; refused in words when no engine is chosen, the note is not ready, or a run of it is going (R14, R15). |
@@ -443,7 +446,7 @@ Run these from `apps/windows/`. Node comes from `apps/windows/.nvmrc` and Rust f
 
 A plain `cargo build` makes a `delia.exe` that loads the dev server instead of its own front end; build with `npm run tauri build` to run it on its own.
 
-Building `delia-speech`, which `cargo test --workspace --locked` does, needs `SHERPA_ONNX_ARCHIVE_DIR` to name a folder with the checked sherpa-onnx static archive: [Build](../operations/build.md) says how to set it up once.
+Building `delia-speech`, which `cargo test --workspace --locked` does, needs `SHERPA_ONNX_ARCHIVE_DIR` to name a folder with the checked sherpa-onnx static archive: [Build](../operations/build.md) says how to set it up once. Building the shell the first time needs `LLAMA_SERVER_ARCHIVE_DIR` to name a folder with the llama.cpp zip and `VC_REDIST_DIR` one with Microsoft's VC++ redistributable, from which its build script makes the `llama` folder the installer ships beside `delia.exe`: llama.cpp's `llama-server.exe`, its libraries and the VC++ runtime they import, which the engine On this PC starts ([Summary and follow-ups](../specs/summary.md) R28; [Build](../operations/build.md#the-llamacpp-archive)).
 
 After a change to `shared/strings/catalog.json`, run `python tools/delia.py strings` from the repository root to regenerate the string accessors.
 

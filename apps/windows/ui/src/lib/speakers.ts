@@ -10,23 +10,23 @@ export const NAME_MAX_CHARS: number = config.speakerNameMaxChars;
 /** R23: the follow-up's id in `summary.json`'s answers. */
 export const SPEAKERS_FOLLOW_UP = "speakers";
 
-/** A note's speakers with the names Delia gives them by itself, in every language. */
+/** A note's speakers with the names Delia gives them by itself: the one a speaker has when Delia gave it in any language,
+ * as a note keeps the name it got in the language Delia showed then (docs/specs/setup.md R24), else the window's. */
 export function labels(speakers: Speaker[]): SpeakerLabel[] {
-  return speakers.map((s) => ({ id: s.id, name: s.name, automatic: each(() => automaticName(s)), isMe: s.isMe }));
+  return speakers.map((s) => ({
+    id: s.id,
+    name: s.name,
+    automatic: each(() => automaticName(s)).includes(s.name) ? s.name : automaticName(s),
+    isMe: s.isMe,
+  }));
 }
 
-/** A note's speaker as the page shows it: its name now, and the ones Delia gives it by itself, one per language, as a
- * note keeps the name Delia gave in the language Delia showed then (docs/specs/setup.md R24). */
+/** A note's speaker as the page shows it: its name now, and the one Delia gives it by itself. */
 export interface SpeakerLabel {
   id: string;
   name: string;
-  automatic: string[];
+  automatic: string;
   isMe: boolean;
-}
-
-/** R23: the speaker still has a name Delia gave it, in any language. */
-export function unnamed(speaker: SpeakerLabel): boolean {
-  return speaker.automatic.includes(speaker.name);
 }
 
 // List marks before a line: "- ", "* ", "• " or "1. ".
@@ -40,15 +40,13 @@ function bare(part: string): string {
 
 /**
  * R23: by speaker id, the name each line `<label>: <name>` of `answer` suggests, the label matched, whatever its case,
- * against a speaker's automatic names, for a speaker that still has one and is not the user's own. The first suggestion
+ * against a speaker's automatic name, for a speaker that still has it and is not the user's own. The first suggestion
  * for a speaker and for a name wins, also when that speaker has been named since, so giving one never frees its name
  * for another; a name a speaker of the note has now, Me's and an automatic one included, is taken. A name that is empty, longer than `maxNameChars`, holds a
  * question mark or is the label itself suggests nothing.
  */
 export function suggestedNames(answer: string, speakers: SpeakerLabel[], maxNameChars: number): Map<string, string> {
-  const byLabel = new Map(
-    speakers.filter((s) => !s.isMe).flatMap((s) => s.automatic.map((name) => [name.toLocaleLowerCase(), s] as const)),
-  );
+  const byLabel = new Map(speakers.filter((s) => !s.isMe).map((s) => [s.automatic.toLocaleLowerCase(), s] as const));
   const found = new Map<string, string>();
   const claimed = new Set<string>();
   // Every name a speaker has now, Me's and the automatic ones too, so no click makes two speakers share a name.
@@ -75,7 +73,7 @@ export function suggestedNames(answer: string, speakers: SpeakerLabel[], maxName
       continue;
     }
     taken.add(key);
-    if (unnamed(speaker)) {
+    if (speaker.name === speaker.automatic) {
       found.set(speaker.id, name);
     }
   }

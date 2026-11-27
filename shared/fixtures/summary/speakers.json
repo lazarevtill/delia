@@ -1,5 +1,5 @@
 {
-  "rules": "summary R23: a line `<label>: <name>` suggests a name for the speaker whose name is still one Delia gave it, in any language (`automatic` lists them), never the user's own; list marks, bold and quotes around either part are dropped; the first suggestion for a speaker and for a name wins, also when that speaker has been named since, and a name a speaker of the note has now, Me's and an automatic one included, is taken; a name longer than maxNameChars, empty, with a question mark, or the label itself is none.",
+  "rules": "summary R23: a line `<label>: <name>` suggests a name for the speaker whose name is still the one Delia gave it, never the user's own; list marks, bold and quotes around either part are dropped; the first suggestion for a speaker and for a name wins, also when that speaker has been named since, and a name a speaker of the note has now, Me's and an automatic one included, is taken; a name longer than maxNameChars, empty, with a question mark, or the label itself is none.",
   "maxNameChars": 60,
   "cases": [
     {
@@ -8,25 +8,19 @@
         {
           "id": "me",
           "name": "Me",
-          "automatic": [
-            "Me"
-          ],
+          "automatic": "Me",
           "isMe": true
         },
         {
           "id": "p2",
           "name": "Person 2",
-          "automatic": [
-            "Person 2"
-          ],
+          "automatic": "Person 2",
           "isMe": false
         },
         {
           "id": "p3",
           "name": "Person 3",
-          "automatic": [
-            "Person 3"
-          ],
+          "automatic": "Person 3",
           "isMe": false
         }
       ],
@@ -42,17 +36,13 @@
         {
           "id": "me",
           "name": "Me",
-          "automatic": [
-            "Me"
-          ],
+          "automatic": "Me",
           "isMe": true
         },
         {
           "id": "p2",
           "name": "Person 2",
-          "automatic": [
-            "Person 2"
-          ],
+          "automatic": "Person 2",
           "isMe": false
         }
       ],
@@ -67,17 +57,13 @@
         {
           "id": "p2",
           "name": "Ana",
-          "automatic": [
-            "Person 2"
-          ],
+          "automatic": "Person 2",
           "isMe": false
         },
         {
           "id": "p3",
           "name": "Person 3",
-          "automatic": [
-            "Person 3"
-          ],
+          "automatic": "Person 3",
           "isMe": false
         }
       ],
@@ -92,25 +78,19 @@
         {
           "id": "p2",
           "name": "Person 2",
-          "automatic": [
-            "Person 2"
-          ],
+          "automatic": "Person 2",
           "isMe": false
         },
         {
           "id": "p3",
           "name": "Person 3",
-          "automatic": [
-            "Person 3"
-          ],
+          "automatic": "Person 3",
           "isMe": false
         },
         {
           "id": "p4",
           "name": "Person 4",
-          "automatic": [
-            "Person 4"
-          ],
+          "automatic": "Person 4",
           "isMe": false
         }
       ],
@@ -127,9 +107,7 @@
         {
           "id": "p2",
           "name": "Person 2",
-          "automatic": [
-            "Person 2"
-          ],
+          "automatic": "Person 2",
           "isMe": false
         }
       ],
@@ -144,17 +122,13 @@
         {
           "id": "p2",
           "name": "Участник 2",
-          "automatic": [
-            "Участник 2"
-          ],
+          "automatic": "Участник 2",
           "isMe": false
         },
         {
           "id": "others",
           "name": "Собеседники",
-          "automatic": [
-            "Собеседники"
-          ],
+          "automatic": "Собеседники",
           "isMe": false
         }
       ],
@@ -170,33 +144,25 @@
         {
           "id": "p2",
           "name": "Person 2",
-          "automatic": [
-            "Person 2"
-          ],
+          "automatic": "Person 2",
           "isMe": false
         },
         {
           "id": "p3",
           "name": "Person 3",
-          "automatic": [
-            "Person 3"
-          ],
+          "automatic": "Person 3",
           "isMe": false
         },
         {
           "id": "p4",
           "name": "Person 4",
-          "automatic": [
-            "Person 4"
-          ],
+          "automatic": "Person 4",
           "isMe": false
         },
         {
           "id": "p5",
           "name": "Person 5",
-          "automatic": [
-            "Person 5"
-          ],
+          "automatic": "Person 5",
           "isMe": false
         }
       ],
@@ -209,17 +175,13 @@
         {
           "id": "p2",
           "name": "Person 2",
-          "automatic": [
-            "Person 2"
-          ],
+          "automatic": "Person 2",
           "isMe": false
         },
         {
           "id": "p3",
           "name": "Person 3",
-          "automatic": [
-            "Person 3"
-          ],
+          "automatic": "Person 3",
           "isMe": false
         }
       ],
@@ -234,9 +196,7 @@
         {
           "id": "p2",
           "name": "Person 2",
-          "automatic": [
-            "Person 2"
-          ],
+          "automatic": "Person 2",
           "isMe": false
         }
       ],
@@ -251,9 +211,7 @@
         {
           "id": "p2",
           "name": "Person 2",
-          "automatic": [
-            "Person 2"
-          ],
+          "automatic": "Person 2",
           "isMe": false
         }
       ],
@@ -266,17 +224,13 @@
         {
           "id": "p2",
           "name": "Ana Ruiz",
-          "automatic": [
-            "Person 2"
-          ],
+          "automatic": "Person 2",
           "isMe": false
         },
         {
           "id": "p3",
           "name": "Person 3",
-          "automatic": [
-            "Person 3"
-          ],
+          "automatic": "Person 3",
           "isMe": false
         }
       ],
@@ -289,17 +243,13 @@
         {
           "id": "p2",
           "name": "Tom",
-          "automatic": [
-            "Person 2"
-          ],
+          "automatic": "Person 2",
           "isMe": false
         },
         {
           "id": "p3",
           "name": "Person 3",
-          "automatic": [
-            "Person 3"
-          ],
+          "automatic": "Person 3",
           "isMe": false
         }
       ],
@@ -312,9 +262,7 @@
         {
           "id": "p2",
           "name": "Person 2",
-          "automatic": [
-            "Person 2"
-          ],
+          "automatic": "Person 2",
           "isMe": false
         }
       ],
@@ -327,69 +275,24 @@
         {
           "id": "me",
           "name": "Me",
-          "automatic": [
-            "Me"
-          ],
+          "automatic": "Me",
           "isMe": true
         },
         {
           "id": "p2",
           "name": "Person 2",
-          "automatic": [
-            "Person 2"
-          ],
+          "automatic": "Person 2",
           "isMe": false
         },
         {
           "id": "p3",
           "name": "Person 3",
-          "automatic": [
-            "Person 3"
-          ],
+          "automatic": "Person 3",
           "isMe": false
         }
       ],
       "answer": "Person 2: Me\nPerson 3: Person 2",
       "expected": {}
-    },
-    {
-      "name": "a speaker Delia named in another language than the window's still has the name Delia gave it",
-      "speakers": [
-        {
-          "id": "me",
-          "name": "Я",
-          "automatic": [
-            "Me",
-            "Я",
-            "Yo"
-          ],
-          "isMe": true
-        },
-        {
-          "id": "p2",
-          "name": "Участник 2",
-          "automatic": [
-            "Person 2",
-            "Участник 2",
-            "Persona 2"
-          ],
-          "isMe": false
-        },
-        {
-          "id": "p3",
-          "name": "Tom Becker",
-          "automatic": [
-            "Person 3",
-            "Участник 3",
-            "Persona 3"
-          ],
-          "isMe": false
-        }
-      ],
-      "answer": "Участник 2: Ana Ruiz\nУчастник 3: Tom Becker\nPerson 3: Lena Vogel",
-      "expected": {
-        "p2": "Ana Ruiz"
-      }
     }
   ]
 }

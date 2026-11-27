@@ -7,6 +7,7 @@
   import { S } from "../lib/strings.ts";
   import {
     type EnginesView,
+    type LocalView,
     type SummaryView,
     type TemplatesView,
     FOLLOW_UPS,
@@ -23,7 +24,7 @@
   import { peopleQueue } from "./People.svelte";
   import { editsSaved } from "../lib/edits.ts";
   import { type CollectionsView, collectionTemplate } from "../lib/collections.ts";
-  import { NAME_MAX_CHARS, SPEAKERS_FOLLOW_UP, type SpeakerLabel, suggestedNames, unnamed } from "../lib/speakers.ts";
+  import { NAME_MAX_CHARS, SPEAKERS_FOLLOW_UP, type SpeakerLabel, suggestedNames } from "../lib/speakers.ts";
   import { openSettingsAt } from "../pages/Settings.svelte";
 
   let {
@@ -42,7 +43,7 @@
 
   let view = $state<SummaryView | null>(null);
   // R23: a speaker other than the user's own still has the name Delia gave it.
-  const nameable = $derived(speakers.some((s) => !s.isMe && unnamed(s)));
+  const nameable = $derived(speakers.some((s) => !s.isMe && s.name === s.automatic));
   const suggested = $derived(suggestedNames(view?.followUps[SPEAKERS_FOLLOW_UP]?.text ?? "", speakers, NAME_MAX_CHARS));
   $effect(() => onsuggest?.(suggested));
   let host = $state<string | null>(null);
@@ -160,7 +161,23 @@
     }
   }
 
+  // R30: while no engine is chosen, the download that lets Delia write on this PC shows how far it is.
+  let preparing = $state<number | null>(null);
+  async function loadLocal() {
+    try {
+      preparing = (await invoke<LocalView>("summary_local")).percent;
+    } catch {
+      preparing = null;
+    }
+  }
+
   onMount(() => {
+    // R30: the download's end may also have made the engine on this PC the engine.
+    const localChanged = listen("summary-local-changed", () => {
+      void loadLocal();
+      void load();
+    });
+    void loadLocal();
     // The listener is up before the first read, so a run that ends meanwhile is never missed (R14).
     const stop = listen<string>("summary-changed", (event) => {
       if (event.payload === id) {
@@ -174,6 +191,7 @@
       void stop.then((unlisten) => unlisten());
       void templatesChanged.then((unlisten) => unlisten());
       void collectionsChanged.then((unlisten) => unlisten());
+      void localChanged.then((unlisten) => unlisten());
     };
   });
 </script>
@@ -195,7 +213,9 @@
     {#if view.newer}
       <p class="detail">{S.summaryErrorNewer()}</p>
     {:else}
-      {#if host === null}
+      {#if host === null && preparing !== null}
+        <p class="detail" role="status">{S.summaryLocalPreparing(String(preparing))}</p>
+      {:else if host === null}
         <div class="row">
           <span class="detail">{S.summaryChooseEngine()}</span>
           <button type="button" onclick={() => openSettingsAt("settings-summaries")}>{S.summaryOpenSettings()}</button>

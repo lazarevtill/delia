@@ -93,7 +93,7 @@
   // Save key and Check act on the address and model the page shows: those are saved first when they were changed,
   // so a key is never bound to, or sent to, a host other than the one on screen (R12).
   async function saveShown(engine: EngineView) {
-    if (baseUrl !== engine.baseUrl || model !== engine.model) {
+    if (!engine.onThisPc && (baseUrl !== engine.baseUrl || model !== engine.model)) {
       await invoke("summary_engine_edit", { id: engine.id, baseUrl, model });
     }
   }
@@ -126,7 +126,9 @@
     }
     // The address and model shown are saved with the switch in one save, so one typed as it is turned off never turns
     // it on for that address meanwhile (R25).
-    void act(() => invoke("summary_auto_set", { id: engine.id, on, baseUrl, model })).then(showSaved);
+    // R29: the engine on this PC has no address or AI to save with it.
+    const shown = engine.onThisPc ? {} : { baseUrl, model };
+    void act(() => invoke("summary_auto_set", { id: engine.id, on, ...shown })).then(showSaved);
   }
 
   function check(engine: EngineView) {
@@ -160,12 +162,16 @@
     {@const sends = destination.sends}
     <!-- R25: choosing an engine or saving its address turns its switch on, so the host its calls go to without a click
          is named here, where the engine is chosen: the saved address's, with one typed and not saved named as such. -->
-    {#if sends !== null}
+    {#if engine.onThisPc}
+      <!-- R29: the engine on this PC sends nothing anywhere, and has no address, AI or key to change. -->
+      <p class="detail" id="summary-auto-detail">{S.summaryOnThisPc()}</p>
+    {:else if sends !== null}
       <p class="detail" id="summary-auto-detail">{S.summaryAutoSends(sends)}</p>
       {#if destination.unsaved !== null}
         <p class="detail">{S.summaryAutoUnsaved(sends, destination.unsaved)}</p>
       {/if}
     {/if}
+    {#if !engine.onThisPc}
     <label class="field">
       {S.summaryBaseUrl()}
       <input type="url" bind:value={baseUrl} readonly={busy} spellcheck="false" autocomplete="off" />
@@ -183,12 +189,15 @@
       <input type="password" bind:value={key} readonly={busy} spellcheck="false" autocomplete="off" />
     </label>
     <p class="detail">{engine.keySaved ? S.summaryKeySaved() : S.summaryKeyNone()}</p>
+    {/if}
     <div class="row">
-      <button type="button" onclick={() => saveKey(engine)} aria-disabled={busy || key.trim() === ""}>
-        {S.summaryKeySave()}
-      </button>
-      {#if engine.keySaved}
-        <button type="button" onclick={() => removeKey(engine.id)} aria-disabled={busy}>{S.summaryKeyRemove()}</button>
+      {#if !engine.onThisPc}
+        <button type="button" onclick={() => saveKey(engine)} aria-disabled={busy || key.trim() === ""}>
+          {S.summaryKeySave()}
+        </button>
+        {#if engine.keySaved}
+          <button type="button" onclick={() => removeKey(engine.id)} aria-disabled={busy}>{S.summaryKeyRemove()}</button>
+        {/if}
       {/if}
       <button type="button" onclick={() => check(engine)} aria-disabled={busy}>{S.summaryCheck()}</button>
     </div>

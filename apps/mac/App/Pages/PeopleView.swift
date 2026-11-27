@@ -55,8 +55,8 @@ struct PeopleView: View {
 }
 
 /// Lays its views out left to right, starting a new line when the next one would pass the width offered; a view wider than
-/// the line is given the line's width.
-private struct Wrap: Layout {
+/// the line is given the line's width. The people's names and Summary's follow-ups wrap through it.
+struct Wrap: Layout {
     var spacing: CGFloat
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         lines(proposal.width ?? .infinity, subviews).size

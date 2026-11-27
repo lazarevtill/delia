@@ -22,14 +22,14 @@ struct Sidebar: View {
     }
 }
 
-/// One note in a list: its title, then its local start time and status.
+/// One note in a list, under its day: its title, then its start's hour and minute (note R21) and status.
 struct NoteRow: View {
     let row: ListedNote
     let recording: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(row.header.title).lineLimit(1)
-            Text(String(row.header.startLocal.suffix(5)) + " · " + statusText(row.header, recording: recording)).font(.caption).foregroundStyle(.secondary)
+            Text(startShown(row.header.startLocal, day: false) + " · " + statusText(row.header, recording: recording)).font(.caption).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
     }

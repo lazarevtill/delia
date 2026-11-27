@@ -1,6 +1,6 @@
-// Settings' Collections (docs/specs/collections.md R1, R2, R4): each collection's name with Rename and Delete collection, the
-// summary template its notes start at, and its rules with Add rule, which offers a title's rule and a person's, Remove rule and
-// Save rules; and Add collection.
+// Settings' Collections (docs/specs/collections.md R1, R2, R4, R6): each collection's name with Rename and Delete collection,
+// which asks first, the summary template its notes start at, and its rules with Add rule, which offers a title's rule and a
+// person's, Remove rule and Save rules; and Add collection.
 
 import DeliaCore
 import SwiftUI
@@ -54,7 +54,7 @@ private struct CollectionEditor: View {
                 TextField(S.settingsCollectionsName(), text: Binding(get: { name ?? saved.name }, set: { name = $0 }))
                     .textFieldStyle(.roundedBorder).labelsHidden().onSubmit(rename)
                 Button(S.settingsCollectionsRename(), action: rename).disabled((name ?? saved.name) == saved.name).fixedSize()
-                Button(S.settingsCollectionsDelete(), systemImage: "trash") { collections.change(.delete(id: saved.id)) }
+                Button(S.settingsCollectionsDelete(), systemImage: "trash") { collections.deleteAsked = saved } // R6: asks first
                     .labelStyle(.iconOnly).buttonStyle(.borderless).help(S.settingsCollectionsDelete())
             }
             // R4: the template its notes' Summary starts at; one deleted since shows as the default, as a note's picker takes it.
