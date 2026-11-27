@@ -16,7 +16,11 @@ struct NotesPage: View {
     let importer: Importer
     /// The runner's last report, for the stage of the note transcribed (note R24).
     let transcription: TranscriptionApp
+    /// The Mac's clock the day headers are read against; a test gives its own.
+    var clock: () -> Date = { .now }
     @State private var filterShown = false
+    /// The clock as the list last read it: when it shows and at each change of the system's day, never on a timer (note R21).
+    @State private var now: Date?
     var body: some View {
         // One lookup per list change, so each row is found in constant time and each id gives exactly one row.
         let rows = Dictionary(library.rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -28,7 +32,7 @@ struct NotesPage: View {
         let days = matches == nil && filter == nil ? library.groups : groupByDay(library.rows.filter {
             (matches?.contains($0.id) ?? true) && (filter == nil || collections.of($0.id)?.id == filter)
         }.map { ($0.id, $0.header.startLocal) })
-        let today = Date.now
+        let today = now ?? clock()
         List(selection: Binding<String?>(get: { nil }, set: { if let id = $0 { library.selection = .note(id) } })) {
             if let importing = importer.importing {
                 HStack(spacing: 8) {
@@ -68,6 +72,10 @@ struct NotesPage: View {
             if library.unreadable > 0 { Text(S.noteUnreadable(String(library.unreadable))).foregroundStyle(.secondary) }
         }
         .listStyle(.inset)
+        .task {
+            now = clock()
+            for await _ in notices(.NSCalendarDayChanged) { now = clock() }
+        }
         // A new set of matches is a new list, never rows inserted around the ones kept, which AppKit's table refuses
         // to take from SwiftUI while it is updating (a reentrant operation in its delegate).
         .id(Shown(matches: matches, filter: filter))

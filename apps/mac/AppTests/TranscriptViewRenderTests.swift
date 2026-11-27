@@ -233,6 +233,32 @@ import Testing
     #expect(retries().isEmpty)
 }
 
+// spec: note R7 R21: the list's days are headed by the Mac's clock, Today and Yesterday as it shows, then Yesterday and the weekday
+// once the system's day changes while it shows, read again on that notification and never on a timer
+@MainActor @Test(.timeLimit(.minutes(1))) func theListsDayHeadersFollowTheDayWhenItChanges() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    _ = try await store.create(startMs: 2, title: "Planning", startLocal: "2026-11-08 09:00", status: .ready)
+    _ = try await store.create(startMs: 1, title: "Kickoff", startLocal: "2026-11-07 09:00", status: .ready)
+    await runtime.library.reload()
+    let noon = { (day: Int) in Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: day, hour: 12)) ?? .distantPast }
+    var now = noon(8)
+    let window = show(NotesPage(library: runtime.library, search: runtime.search, collections: runtime.collections, recording: nil,
+                                importer: runtime.importer, transcription: runtime.transcription, clock: { now }), width: 320, height: 480)
+    defer { window.close() }
+    NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
+    askOwnAccessibility()
+    func texts() -> [String] { accessibilityNodes(window).flatMap { [$0.label, $0.value] } }
+    try await until { texts().contains(S.notesDayToday()) && texts().contains(S.notesDayYesterday()) }
+    #expect(texts().contains(S.notesDayToday()) && texts().contains(S.notesDayYesterday()))
+    now = noon(9)
+    NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil) // in the test process only
+    let weekday = dayShown("2026-11-07", now: now)
+    try await until { !texts().contains(S.notesDayToday()) && texts().contains(weekday) }
+    #expect(!texts().contains(S.notesDayToday()) && texts().contains(S.notesDayYesterday()) && texts().contains(weekday))
+    #expect(weekday != S.notesDayYesterday() && weekday != dayShown("2026-11-07", now: noon(20)), "a weekday, not the date")
+}
+
 // Mac design 6: the main window's content is full size under a clear title bar, so the split view's toolbar is the only
 // band above a page and every page starts right under it, never under an empty band
 @MainActor @Test func theMainWindowStartsItsPagesRightUnderTheToolbar() {
