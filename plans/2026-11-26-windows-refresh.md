@@ -21,7 +21,7 @@
 - [ ] Copy My notes and Copy transcript, as plain and as formatted text (note R4). **Mac**
 - [ ] A quiet footer line: where the note is kept, where its summary was written ("Written on this PC" or the host), its length, and the Ask button. A remote engine's "sends to" line stays where a click sends.
 - [ ] A reading column of about 860 px. Under 900 px one pane at a time, with Back, instead of stacking.
-- [ ] Empty states: Notes with no note shows the mascot, one line and Record. A note with no summary yet says what will happen and when.
+- [ ] Empty states: Notes with no note shows the mascot, one line and Record. A note with no summary yet says what will happen and when. *(Notes with no note, and Clear filters when none match: #TBD.)*
 - [ ] A recording elsewhere: a small "Recording 12:04" button at the sidebar's foot on every page; a click opens the note.
 
 ### 2. Quiet actions
