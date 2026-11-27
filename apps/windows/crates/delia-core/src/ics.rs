@@ -124,6 +124,8 @@ pub fn meetings(file: &[u8], read: &Read) -> Result<Vec<Event>, Unread> {
     // The earliest `max` occurrences by start, then id, with the event each shows; only those kept at the end get a
     // copy of its words.
     let mut kept: BinaryHeap<(i64, String, i64, usize)> = BinaryHeap::new();
+    // The ids `kept` holds: an occurrence a file gives twice, as two events with one UID, takes one place.
+    let mut ids: HashSet<String> = HashSet::new();
     let mut shown: Vec<Meeting> = Vec::new();
     for e in &events {
         let Some(uid) = uid(e) else { continue };
@@ -209,9 +211,15 @@ pub fn meetings(file: &[u8], read: &Read) -> Result<Vec<Event>, Unread> {
             if end_ms <= read.from_ms || start_ms >= read.to_ms || later {
                 continue;
             }
-            kept.push((start_ms, format!("{uid}:{known_ms}"), end_ms, index));
-            if kept.len() > read.max {
-                kept.pop();
+            let id = format!("{uid}:{known_ms}");
+            if !ids.insert(id.clone()) {
+                continue;
+            }
+            kept.push((start_ms, id, end_ms, index));
+            if kept.len() > read.max
+                && let Some((_, last, _, _)) = kept.pop()
+            {
+                ids.remove(&last);
             }
             any = true;
         }
@@ -223,12 +231,9 @@ pub fn meetings(file: &[u8], read: &Read) -> Result<Vec<Event>, Unread> {
     if zones.budget.over.get() {
         return Err(Unread::TooComplex);
     }
-    // A file that names one occurrence twice, as two events with one UID, shows it once.
-    let mut ids = HashSet::new();
     let found = kept
         .into_sorted_vec()
         .into_iter()
-        .filter(|(_, id, _, _)| ids.insert(id.clone()))
         .map(|(start_ms, id, end_ms, index)| {
             let meeting = &shown[index];
             #[cfg(test)]
@@ -422,9 +427,9 @@ const READ: [&str; 19] = [
 const DEPTH: usize = 3;
 
 /// The file's components, each with those inside it, at most `DEPTH` deep: one deeper is counted to its `END` and never
-/// kept, so no nesting can hold memory or the stack. An event that does not repeat and whose dates and moved date are
-/// all more than a day from the window's `days` (first, last) is dropped as it ends, so a calendar's years of past
-/// events are never held.
+/// kept, so no nesting can hold memory or the stack. An event that neither repeats nor moves an occurrence, and whose
+/// dates are all more than a day from the window's `days` (first, last), is dropped as it ends, so a calendar's years
+/// of past events are never held. A moved occurrence is always kept: the one it replaces may last into the window.
 fn components(text: &str, days: (i64, i64), cap: usize) -> Vec<Component> {
     let mut open = vec![Component::default()];
     let mut deeper = 0usize;
@@ -445,8 +450,7 @@ fn components(text: &str, days: (i64, i64), cap: usize) -> Vec<Component> {
             let keep = done.name != "VEVENT"
                 || done.first("RRULE").is_some()
                 || start.is_none()
-                || near("RECURRENCE-ID")
-                    .is_some_and(|day| (days.0 - 2..=days.1 + 2).contains(&day))
+                || done.first("RECURRENCE-ID").is_some()
                 || (start.is_some_and(|day| day <= days.1 + 2)
                     && end.or(start).is_some_and(|day| day >= days.0 - 2));
             if let (true, Some(parent)) = (keep, open.last_mut()) {
@@ -627,10 +631,11 @@ impl Zones<'_> {
     }
 
     /// R15: the offset at `wall` of a zone of the file: the `TZOFFSETTO` of the part with the latest start not after
-    /// it, else, before every start, the earliest part's `TZOFFSETFROM`.
+    /// it, else, before every start, the earliest part's `TZOFFSETFROM`. Each part looked at spends a step.
     fn offset(&self, parts: &[Part], wall: i64) -> i64 {
         let latest = parts
             .iter()
+            .take_while(|_| self.budget.spend())
             .filter_map(|part| {
                 // A yearly change happens once in any 400 days before `end`.
                 let last = |end: i64| {
@@ -1216,6 +1221,55 @@ mod tests {
         assert_eq!(
             titles(file.as_bytes(), 1_000),
             Ok(vec![("Kept".to_string(), NOON)])
+        );
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn each_part_of_a_zone_looked_at_spends_a_step() {
+        // A zone of 2,000 parts that do not repeat, and 20 meetings in it: 80,000 looks at a part.
+        let parts: String = (0..2_000)
+            .map(|n| {
+                let (y, m, d) = civil_from_days(days_from_civil(1900, 1, 1) + n);
+                format!("BEGIN:STANDARD\nDTSTART:{y:04}{m:02}{d:02}T000000\nTZOFFSETFROM:+0000\nTZOFFSETTO:+0000\nEND:STANDARD\n")
+            })
+            .collect();
+        let events: String = (0..20)
+            .map(|n| format!("BEGIN:VEVENT\nUID:{n}\nDTSTART;TZID=Z:20261126T120000\nDTEND;TZID=Z:20261126T130000\nSUMMARY:Zoned\nEND:VEVENT\n"))
+            .collect();
+        let file = format!(
+            "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Z\n{parts}END:VTIMEZONE\n{events}END:VCALENDAR\n"
+        );
+        assert_eq!(
+            titles(file.as_bytes(), 1_000_000).map(|found| found.len()),
+            Ok(20)
+        );
+        assert_eq!(titles(file.as_bytes(), 10_000), Err(Unread::TooComplex));
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn a_long_occurrence_moved_away_is_gone_from_the_window_it_overlapped() {
+        // A week-long weekly meeting; the one from 22 November, under way on the 26th, moved to 5 December.
+        let file = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nDTSTART:20261101T120000Z\nDTEND:20261108T120000Z\nRRULE:FREQ=WEEKLY\nSUMMARY:Week\nEND:VEVENT\nBEGIN:VEVENT\nUID:a\nRECURRENCE-ID:20261122T120000Z\nDTSTART:20261205T120000Z\nDTEND:20261212T120000Z\nSUMMARY:Week\nEND:VEVENT\nEND:VCALENDAR\n";
+        assert_eq!(titles(file.as_bytes(), 1_000), Ok(vec![]));
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn copies_of_one_occurrence_never_hide_another_meeting() {
+        // Fifty copies of one noon meeting fill the read's fifty places only once.
+        let copy = "BEGIN:VEVENT\nUID:a\nDTSTART:20261126T120000Z\nDTEND:20261126T123000Z\nSUMMARY:Copied\nEND:VEVENT\n";
+        let file = format!(
+            "BEGIN:VCALENDAR\n{}BEGIN:VEVENT\nUID:b\nDTSTART:20261126T130000Z\nDTEND:20261126T133000Z\nSUMMARY:Later\nEND:VEVENT\nEND:VCALENDAR\n",
+            copy.repeat(50)
+        );
+        assert_eq!(
+            titles(file.as_bytes(), 1_000),
+            Ok(vec![
+                ("Copied".to_string(), NOON),
+                ("Later".to_string(), NOON + 3_600_000)
+            ])
         );
     }
 
