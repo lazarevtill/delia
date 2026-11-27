@@ -2592,7 +2592,7 @@ export const S = {
   notesSearchClearFilters(): string {
     const en = "Clear filters";
     const ru = "Сбросить фильтры";
-    const es = "Quitar filtros";
+    const es = "Limpiar filtros";
     return pick(en, ru, es);
   },
   notesSearchLong(a0: string): string {

@@ -3064,7 +3064,7 @@ pub mod s {
     pub fn notes_search_clear_filters() -> String {
         let en = "Clear filters";
         let ru = "Сбросить фильтры";
-        let es = "Quitar filtros";
+        let es = "Limpiar filtros";
         pick(en, ru, es).to_string()
     }
 

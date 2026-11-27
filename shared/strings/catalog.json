@@ -5172,7 +5172,7 @@
     "notes.search.clear-filters": {
       "en": "Clear filters",
       "ru": "Сбросить фильтры",
-      "es": "Quitar filtros",
+      "es": "Limpiar filtros",
       "platforms": [
         "windows"
       ]
