@@ -60,7 +60,8 @@ struct DownloadQueue {
 
 #[derive(Default)]
 struct Downloads {
-    /// The sets whose step waits for its turn.
+    /// The sets whose worker waits for its turn, one entry per worker: the engine's set can have two, its step's and
+    /// the background download's (speech R12).
     queued: Vec<&'static str>,
     /// Whether a set is downloading.
     busy: bool,
@@ -88,14 +89,14 @@ impl DownloadQueue {
                 .wait(downloads)
                 .unwrap_or_else(PoisonError::into_inner);
         }
-        downloads.queued.retain(|queued| *queued != set);
+        leave(&mut downloads.queued, set);
         downloads.busy = true;
         Turn(self)
     }
 
     /// R17: `set`'s worker never started, so its step failed: the set leaves the queue and the next one takes the turn.
     fn dequeue(&self, set: &'static str) {
-        self.lock().queued.retain(|queued| *queued != set);
+        leave(&mut self.lock().queued, set);
         self.turn.notify_all();
     }
 
@@ -117,6 +118,13 @@ impl Drop for Turn<'_> {
     fn drop(&mut self) {
         self.0.lock().busy = false;
         self.0.turn.notify_all();
+    }
+}
+
+/// One worker's entry for `set` leaves the queue; another worker's for the same set stays.
+fn leave(queued: &mut Vec<&'static str>, set: &'static str) {
+    if let Some(i) = queued.iter().position(|queued| *queued == set) {
+        queued.remove(i);
     }
 }
 
@@ -1042,6 +1050,32 @@ pub(crate) mod tests {
             turn.recv_timeout(std::time::Duration::from_secs(5)).is_ok(),
             "the diarizer still waits for a set nobody downloads"
         );
+    }
+
+    // spec: setup R17, speech R12
+    #[test]
+    fn two_workers_for_one_set_each_get_a_turn() {
+        // The engine's set downloading in the background, and its step run again while it waits for its turn.
+        let set = delia_speech::model_set();
+        let queue = Arc::new(DownloadQueue::default());
+        queue.enqueue(set);
+        queue.enqueue(set);
+        let (done, finished) = std::sync::mpsc::channel();
+        for _ in 0..2 {
+            let (queue, done) = (Arc::clone(&queue), done.clone());
+            std::thread::spawn(move || {
+                let _turn = queue.take_turn(set);
+                done.send(()).unwrap();
+            });
+        }
+        for _ in 0..2 {
+            assert!(
+                finished
+                    .recv_timeout(std::time::Duration::from_secs(5))
+                    .is_ok(),
+                "a worker waits for a turn that never comes"
+            );
+        }
     }
 
     // spec: setup R15

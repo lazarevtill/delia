@@ -11,7 +11,7 @@ use crate::{
 use delia_core::transcript::TimedWord;
 use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig};
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{PoisonError, RwLock};
 
 /// The files of the set, as sherpa-onnx's `nemo_transducer` takes them: encoder, decoder, joiner, tokens.
 const FILES: [&str; 4] = [
@@ -56,26 +56,33 @@ pub fn engine_installed(installed: impl Fn(&str) -> bool) -> bool {
     installed_set(model_set(), replaced_sets(), installed).is_some()
 }
 
+/// R12: checking and loading the set notes use share this lock, and deleting the sets the engine's set replaces takes
+/// it alone, so a check never sees the engine's set not yet in place and a replaced one already gone, and a set is
+/// never deleted between its choice and its load. sherpa-onnx reads the files while it loads, so a loaded set may go.
+static SETS: RwLock<()> = RwLock::new(());
+
 /// R12: the set notes are transcribed with in `models_dir`, by the manifest's sizes (models R6).
 pub fn engine_set(models_dir: &Path) -> Option<&'static str> {
+    let _check = SETS.read().unwrap_or_else(PoisonError::into_inner);
+    installed_engine_set(models_dir)
+}
+
+/// `engine_set` for a caller that holds `SETS`.
+fn installed_engine_set(models_dir: &Path) -> Option<&'static str> {
     installed_set(model_set(), replaced_sets(), |set| {
         delia_net::set_installed(models_dir, set)
     })
 }
 
-/// R12: choosing and loading the set notes use, and deleting the sets the engine's set replaces, take turns, so a set
-/// is never deleted between its choice and its load. sherpa-onnx reads the files while it loads, so a loaded set may go.
-static SETS: Mutex<()> = Mutex::new(());
-
 /// R12: `load` given the set notes are transcribed with, while no replaced set can be deleted.
 fn with_engine_set<T>(models_dir: &Path, load: impl FnOnce(&str) -> T) -> T {
-    let _turn = SETS.lock().unwrap_or_else(PoisonError::into_inner);
-    load(engine_set(models_dir).unwrap_or(model_set()))
+    let _load = SETS.read().unwrap_or_else(PoisonError::into_inner);
+    load(installed_engine_set(models_dir).unwrap_or(model_set()))
 }
 
 /// R12: deletes the folders of the sets the engine's set replaces, once that set is installed; before, nothing.
 pub fn remove_replaced_sets(models_dir: &Path) -> std::io::Result<()> {
-    let _turn = SETS.lock().unwrap_or_else(PoisonError::into_inner);
+    let _alone = SETS.write().unwrap_or_else(PoisonError::into_inner);
     if !delia_net::set_installed(models_dir, model_set()) {
         return Ok(());
     }
@@ -187,8 +194,8 @@ pub fn transcribe(rec: &Recognizer, samples: &[f32]) -> Option<Vec<TimedWord>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        FILES, Recognizer, SpeechError, engine_set, installed_set, remove_replaced_sets, threads,
-        transcribe, with_engine_set,
+        FILES, Recognizer, SETS, SpeechError, engine_set, installed_set, remove_replaced_sets,
+        threads, transcribe, with_engine_set,
     };
     use crate::{max_chunk_seconds, model_set, replaced_sets};
     use delia_core::text::{normalized_words, word_distance};
@@ -359,6 +366,34 @@ mod tests {
         removal.recv().unwrap().unwrap();
         remove.join().unwrap();
         assert!(!models.join(old).exists(), "and is deleted after it");
+        std::fs::remove_dir_all(&models).unwrap();
+    }
+
+    #[test]
+    fn the_set_notes_use_is_checked_between_deletions_never_during_one() {
+        // spec: speech R12: a check never sees the engine's set not yet in place and the replaced one already gone.
+        let models =
+            std::env::temp_dir().join(format!("delia-speech-{}-checked", std::process::id()));
+        let _ = std::fs::remove_dir_all(&models);
+        let old = replaced_sets()
+            .first()
+            .expect("speech.json names a set the engine replaces");
+        fake_set(&models, old);
+        let deleting = SETS.write().unwrap();
+        let (sent, checked) = std::sync::mpsc::channel();
+        let check = {
+            let models = models.clone();
+            std::thread::spawn(move || sent.send(engine_set(&models).map(str::to_string)).unwrap())
+        };
+        assert!(
+            checked
+                .recv_timeout(std::time::Duration::from_millis(300))
+                .is_err(),
+            "the check waits for the deletion"
+        );
+        drop(deleting);
+        assert_eq!(checked.recv().unwrap().as_deref(), Some(old.as_str()));
+        check.join().unwrap();
         std::fs::remove_dir_all(&models).unwrap();
     }
 
