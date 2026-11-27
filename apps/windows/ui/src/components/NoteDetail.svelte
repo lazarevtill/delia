@@ -24,6 +24,7 @@
     canExport,
     canTrash,
     errorLabel,
+    lengthText,
     minutes,
     noteWarnings,
     pauseAction,
@@ -408,7 +409,7 @@
     <p class="meta">
       {detail.status === "draft"
         ? S.notesMetaDraft(startText(detail.startLocal, new Date()), statusLabel(detail.status))
-        : S.notesMeta(startText(detail.startLocal, new Date()), String(minutes(detail.startMs, detail.endMs)))}
+        : S.notesMeta(startText(detail.startLocal, new Date()), lengthText(minutes(detail.startMs, detail.endMs)))}
     </p>
     <div class="about">
       <People id={detail.id} />

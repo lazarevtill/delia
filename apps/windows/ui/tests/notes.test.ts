@@ -15,6 +15,7 @@ import {
   latest,
   liveLines,
   progressbar,
+  lengthText,
   minutes,
   NOTE_TABS,
   newerStatus,
@@ -63,6 +64,14 @@ test("minutes count a short call as one and round up", () => {
   assert.equal(minutes(start, null), 1);
   assert.equal(minutes(start, start + 89999), 1);
   assert.equal(minutes(start, start + 90000), 2);
+});
+
+// spec: note R7
+test("a call's length reads in hours and minutes from an hour on", () => {
+  assert.equal(lengthText(1), S.notesLengthMinutes("1"));
+  assert.equal(lengthText(59), S.notesLengthMinutes("59"));
+  assert.equal(lengthText(60), S.notesLengthHoursEven("1"));
+  assert.equal(lengthText(1198), S.notesLengthHours("19", "58"));
 });
 
 // The shell's Rust test serializes each event into this same fixture, so a shape the window does not read fails
@@ -440,13 +449,13 @@ test("a row's line says the start, the length and the status as the list says th
   const now = new Date(2025, 5, 15);
   const start = startText("2025-11-02 09:05", now);
   const step = (state: StepView["state"]): StepView => ({ id: "model-parakeet", state, reason: null, needsUser: false, progress: null });
-  assert.equal(rowMeta(listItem("1", "ready"), [], now), S.notesMetaStatus(start, "63", S.notesStatusReady()));
+  assert.equal(rowMeta(listItem("1", "ready"), [], now), S.notesMetaStatus(start, S.notesLengthHours("1", "3"), S.notesStatusReady()));
   assert.equal(rowMeta(listItem("2", "draft"), [], now), S.notesMetaDraft(start, S.notesStatusDraft()));
-  assert.equal(rowMeta(listItem("3", "failed"), [], now), S.notesMetaStatus(start, "63", S.notesStatusFailed()));
+  assert.equal(rowMeta(listItem("3", "failed"), [], now), S.notesMetaStatus(start, S.notesLengthHours("1", "3"), S.notesStatusFailed()));
   // A note waiting for its engine says what it waits for, from that engine's step.
   const waits = listItem("4", "processing", "model-parakeet");
-  assert.equal(rowMeta(waits, [step("running")], now), S.notesMetaStatus(start, "63", S.notesWaitingModel()));
-  assert.equal(rowMeta(waits, [step("failed")], now), S.notesMetaStatus(start, "63", S.notesWaitingPending()));
+  assert.equal(rowMeta(waits, [step("running")], now), S.notesMetaStatus(start, S.notesLengthHours("1", "3"), S.notesWaitingModel()));
+  assert.equal(rowMeta(waits, [step("failed")], now), S.notesMetaStatus(start, S.notesLengthHours("1", "3"), S.notesWaitingPending()));
   assert.deepEqual(waiting(waits, [step("skipped")]), { step: "model-parakeet", label: S.notesWaitingPending(), action: "runAgain" });
   assert.equal(waiting(listItem("5", "processing"), [step("failed")]), null, "a note transcribed now waits for nothing");
   assert.equal(waiting(listItem("6", "ready", "model-parakeet"), [step("failed")]), null, "only a processing note waits");
@@ -517,16 +526,16 @@ test("a row of a note being transcribed says its stage, never its time, and a wa
     ["saving", S.notesStageSaving()],
   ]);
   for (const [stage, label] of stages) {
-    assert.equal(rowMeta(running, [], now, report("1", stage)), S.notesMetaStatus(start, "63", label), stage);
+    assert.equal(rowMeta(running, [], now, report("1", stage)), S.notesMetaStatus(start, S.notesLengthHours("1", "3"), label), stage);
   }
   assert.equal(new Set(stages.values()).size, 4, "each stage has its own words");
   // The line is the same at every chunk of one stage.
   assert.equal(rowMeta(running, [], now, report("1", "system", 1_000)), rowMeta(running, [], now, report("1", "system", 59_000)));
-  assert.equal(rowMeta(running, [], now, report("2", "system")), S.notesMetaStatus(start, "63", S.notesStatusProcessing()));
-  assert.equal(rowMeta(listItem("1", "ready"), [], now, report("1", "saving")), S.notesMetaStatus(start, "63", S.notesStatusReady()));
+  assert.equal(rowMeta(running, [], now, report("2", "system")), S.notesMetaStatus(start, S.notesLengthHours("1", "3"), S.notesStatusProcessing()));
+  assert.equal(rowMeta(listItem("1", "ready"), [], now, report("1", "saving")), S.notesMetaStatus(start, S.notesLengthHours("1", "3"), S.notesStatusReady()));
   const waits = listItem("1", "processing", "model-parakeet");
   const step: StepView = { id: "model-parakeet", state: "running", reason: null, needsUser: false, progress: null };
-  assert.equal(rowMeta(waits, [step], now, report("1", "microphone")), S.notesMetaStatus(start, "63", S.notesWaitingModel()));
+  assert.equal(rowMeta(waits, [step], now, report("1", "microphone")), S.notesMetaStatus(start, S.notesLengthHours("1", "3"), S.notesWaitingModel()));
 });
 
 // spec: note R24
