@@ -7080,6 +7080,14 @@
         "windows"
       ]
     },
+    "notes.notice.restored": {
+      "en": "Delete undone",
+      "ru": "Удаление отменено",
+      "es": "Eliminación deshecha",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.notice.close": {
       "en": "Close",
       "ru": "Закрыть",

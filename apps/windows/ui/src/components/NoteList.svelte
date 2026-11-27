@@ -6,12 +6,13 @@
   import { invoke } from "@tauri-apps/api/core";
   import { TauriEvent, listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import type { NoteListItem, ProgressView } from "../lib/note-file.ts";
   import {
     afterTrash,
     byDay,
     canTrash,
+    deletesRow,
     rowMeta,
     rowPeople,
     rowsBetween,
@@ -95,9 +96,14 @@
   });
 
   // R7: the notes chosen with Ctrl or Shift, and the row a Shift range starts from: the one last clicked or chosen with
-  // Ctrl, else the note shown. Only the listed ones count, in the list's order.
+  // Ctrl, else the note shown, else the row itself, the first of them the list shows. Only the listed ones count, in
+  // the list's order, and a note the list no longer shows, as a search or a filter hides it, leaves the choice.
   let chosen = $state<string[]>([]);
   let anchor: string | null = null;
+  $effect(() => {
+    const shown = new Set(listed.map((n) => n.id));
+    chosen = untrack(() => chosen.filter((id) => shown.has(id)));
+  });
   const picked = $derived(listed.filter((n) => chosen.includes(n.id)));
   const pickedIds = $derived(new Set(picked.map((n) => n.id)));
   const count = $derived(S.notesSelectionCount(String(picked.length)));
@@ -120,7 +126,7 @@
     if (event.ctrlKey) {
       toggle(id);
     } else if (event.shiftKey) {
-      chosen = rowsBetween(listed, anchor ?? selected ?? id, id);
+      chosen = rowsBetween(listed, [anchor, selected], id);
     } else {
       chosen = [];
       anchor = id;
@@ -148,7 +154,7 @@
     }
     if (key === "Escape") {
       clearKey(event);
-    } else if (key === "Delete" && !ctrlKey && !shiftKey) {
+    } else if (deletesRow(event)) {
       const notes = targets(note);
       if (notes.every(canTrash)) {
         event.preventDefault();
@@ -162,7 +168,7 @@
       event.preventDefault();
       const to = listed[listed.findIndex((n) => n.id === note.id) + (key === "ArrowUp" ? -1 : 1)];
       if (to !== undefined) {
-        chosen = rowsBetween(listed, anchor ?? selected ?? note.id, to.id);
+        chosen = rowsBetween(listed, [anchor, selected, note.id], to.id);
         focusRow(to.id);
       }
     }
@@ -261,27 +267,6 @@
 >
   <!-- R7: how many are chosen, read out politely from a region in the page before the bar shows. -->
   <span class="said" role="status">{picked.length > 0 ? count : ""}</span>
-  {#if picked.length > 0}
-    <div class="selection" role="group" aria-label={count} bind:this={selectionBar}>
-      <span class="count" aria-hidden="true">{count}</span>
-      {#if moves}
-        <button
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={menu !== null && menu.from === null}
-          onclick={(event) => openMoves(event.currentTarget)}
-          onkeydown={clearKey}
-        >
-          {S.notesMenuMove()}
-        </button>
-      {/if}
-      {#if picked.every(canTrash)}
-        <button type="button" title={S.noteRecycle()} onclick={() => remove(picked, picked[0].id)} onkeydown={clearKey}>
-          {S.noteDelete()}
-        </button>
-      {/if}
-    </div>
-  {/if}
   {#if list.notes.length === 0}
     <p class="empty">{S.notesEmpty()}</p>
     <!-- Import R1: a file can be dropped on the window, said where there is nothing yet. -->
@@ -333,6 +318,28 @@
   {/each}
   {#if list.unreadable > 0}
     <p class="unreadable">{S.notesUnreadable(String(list.unreadable))}</p>
+  {/if}
+  <!-- R7: the selection bar, after the rows, so its coming and going moves none of them. -->
+  {#if picked.length > 0}
+    <div class="selection" role="group" aria-label={count} bind:this={selectionBar}>
+      <span class="count" aria-hidden="true">{count}</span>
+      {#if moves}
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={menu !== null && menu.from === null}
+          onclick={(event) => openMoves(event.currentTarget)}
+          onkeydown={clearKey}
+        >
+          {S.notesMenuMove()}
+        </button>
+      {/if}
+      {#if picked.every(canTrash)}
+        <button type="button" title={S.noteRecycle()} onclick={() => remove(picked, picked[0].id)} onkeydown={clearKey}>
+          {S.noteDelete()}
+        </button>
+      {/if}
+    </div>
   {/if}
   {#if menu !== null}
     {@const { notes, from } = menu}
@@ -460,18 +467,18 @@
     font: 12px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets";
     vertical-align: top;
   }
-  /* R7: the selection bar, held at the list's top while its rows scroll: how many in Body Strong on a line of its own,
-     where a row's text starts, then its buttons, on the page's own colour, its layer over the window's base, so the
-     rows pass under it. */
+  /* R7: the selection bar, held at the list's foot while its rows scroll, after the last row when they all show: how
+     many in Body Strong on a line of its own, where a row's text starts, then its buttons, on the page's own colour,
+     its layer over the window's base, so the rows pass under it. */
   .selection {
     position: sticky;
-    top: 0;
+    bottom: 0;
     z-index: 1;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    padding: 4px 0 8px;
+    padding: 8px 0 4px;
     background: linear-gradient(var(--fill-layer) 0 0), var(--delia-bg);
   }
   .selection .count {

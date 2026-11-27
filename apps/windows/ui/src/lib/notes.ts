@@ -215,15 +215,22 @@ export function afterTrash(notes: readonly { id: string }[], ids: readonly strin
   return notes.slice(at + 1).find(kept)?.id ?? notes.slice(0, at).reverse().find(kept)?.id ?? null;
 }
 
-/** Note R7: the rows Shift chooses, from `from` to `to` in the list's order, both included; `to` alone when `from` is
- * not listed, and none when `to` is not. */
-export function rowsBetween(notes: readonly { id: string }[], from: string, to: string): string[] {
+/** Note R7: the rows Shift chooses, from the first of `from` that is listed to `to`, in the list's order, both
+ * included; `to` alone when none of `from` is listed, and none when `to` is not. */
+export function rowsBetween(notes: readonly { id: string }[], from: readonly (string | null | undefined)[], to: string): string[] {
   const end = notes.findIndex((n) => n.id === to);
-  const start = notes.findIndex((n) => n.id === from);
+  const start = from.map((id) => notes.findIndex((n) => n.id === id)).find((at) => at >= 0) ?? -1;
   if (end < 0 || start < 0) {
     return end < 0 ? [] : [to];
   }
   return notes.slice(Math.min(start, end), Math.max(start, end) + 1).map((n) => n.id);
+}
+
+/** Note R7, R17: whether a key press on a row deletes: Delete alone, once however long it is held, as each repeat
+ * would delete the row the focus moved to. */
+export function deletesRow(keys: Pick<KeyboardEvent, "key" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey" | "repeat">): boolean {
+  const { key, ctrlKey, shiftKey, altKey, metaKey, repeat } = keys;
+  return key === "Delete" && !ctrlKey && !shiftKey && !altKey && !metaKey && !repeat;
 }
 
 /** Note R7: the notes chosen after Ctrl on `id`, added or taken out; with none chosen yet, the choice starts from the

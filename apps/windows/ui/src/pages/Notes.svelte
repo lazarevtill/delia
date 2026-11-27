@@ -17,7 +17,7 @@
   import SetupSummary from "../components/SetupSummary.svelte";
   import NoteList from "../components/NoteList.svelte";
   import NoteSearch from "../components/NoteSearch.svelte";
-  import NoteDetail from "../components/NoteDetail.svelte";
+  import NoteDetail, { showOnOpen } from "../components/NoteDetail.svelte";
   import { noteDeletes } from "../components/DeleteNotice.svelte";
   import { markQueue } from "../lib/marks.ts";
   import { editQueue, editsSaved } from "../lib/edits.ts";
@@ -145,8 +145,9 @@
 
   // Note R7, R17: Delete, on the note's page, in a row's menu, by the Delete key or for the notes chosen, asks nothing:
   // the notes leave the list with an Undo notice, the page shows the next note in the list as the user sees it when the
-  // shown one goes, and Undo shows that one again while the page still shows the next.
-  function remove(ids: string[]) {
+  // shown one goes, and Undo shows that one again while the page still shows the next. The note page's Delete goes with
+  // its note, so the next note's title takes the focus once it shows (`fromPage`); the list puts it on a row itself.
+  function remove(ids: string[], fromPage = false) {
     const shown = noteOf(new URL(location.href));
     const next = afterTrash(listed, ids, shown);
     noteDeletes.remove(ids, () => {
@@ -156,6 +157,9 @@
     });
     if (next !== null) {
       pick(next);
+      if (fromPage) {
+        showOnOpen({ note: next, ms: null });
+      }
     }
   }
 </script>
@@ -192,7 +196,7 @@
       bind:error
       {act}
       onexport={exportNote}
-      ondelete={(id) => remove([id])}
+      ondelete={(id) => remove([id], true)}
       {onAction}
       {onSelect}
     />

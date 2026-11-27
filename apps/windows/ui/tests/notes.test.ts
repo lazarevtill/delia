@@ -9,6 +9,7 @@ import {
   atBottom,
   byDay,
   canTrash,
+  deletesRow,
   clock,
   errorLabel,
   jumpToLive,
@@ -325,11 +326,24 @@ test("a note goes to the Recycle Bin unless it records or is transcribed, and th
 // spec: note R7
 test("Shift chooses the rows between two, in the list's order", () => {
   const list = [{ id: "4" }, { id: "3" }, { id: "2" }, { id: "1" }];
-  assert.deepEqual(rowsBetween(list, "3", "1"), ["3", "2", "1"]);
-  assert.deepEqual(rowsBetween(list, "1", "3"), ["3", "2", "1"], "upwards too");
-  assert.deepEqual(rowsBetween(list, "2", "2"), ["2"]);
-  assert.deepEqual(rowsBetween(list, "9", "2"), ["2"], "from a row not listed: the row alone");
-  assert.deepEqual(rowsBetween(list, "2", "9"), [], "to a row not listed: none");
+  assert.deepEqual(rowsBetween(list, ["3"], "1"), ["3", "2", "1"]);
+  assert.deepEqual(rowsBetween(list, ["1"], "3"), ["3", "2", "1"], "upwards too");
+  assert.deepEqual(rowsBetween(list, ["2"], "2"), ["2"]);
+  assert.deepEqual(rowsBetween(list, ["9"], "2"), ["2"], "from a row not listed: the row alone");
+  assert.deepEqual(rowsBetween(list, ["9", undefined, "4"], "2"), ["4", "3", "2"], "from the first of them listed");
+  assert.deepEqual(rowsBetween(list, ["2"], "9"), [], "to a row not listed: none");
+});
+
+// spec: note R7, R17
+test("Delete alone on a row deletes, once however long it is held", () => {
+  const press = { key: "Delete", ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, repeat: false };
+  assert.equal(deletesRow(press), true);
+  assert.equal(deletesRow({ ...press, repeat: true }), false, "a held key's repeats delete no row after it");
+  assert.equal(deletesRow({ ...press, ctrlKey: true }), false);
+  assert.equal(deletesRow({ ...press, shiftKey: true }), false);
+  assert.equal(deletesRow({ ...press, altKey: true }), false);
+  assert.equal(deletesRow({ ...press, metaKey: true }), false);
+  assert.equal(deletesRow({ ...press, key: "Backspace" }), false);
 });
 
 // spec: note R7

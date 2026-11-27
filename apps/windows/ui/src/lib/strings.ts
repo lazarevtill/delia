@@ -3399,6 +3399,12 @@ export const S = {
     const es = "Deshacer";
     return pick(en, ru, es);
   },
+  notesNoticeRestored(): string {
+    const en = "Delete undone";
+    const ru = "Удаление отменено";
+    const es = "Eliminación deshecha";
+    return pick(en, ru, es);
+  },
   notesNoticeClose(): string {
     const en = "Close";
     const ru = "Закрыть";

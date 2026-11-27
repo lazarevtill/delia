@@ -648,10 +648,16 @@ pub async fn notes_trash(
         return Err(s::note_recycle_failed());
     }
     let notes = Arc::clone(&state.notes);
+    // Windows' question before it would delete instead belongs to Delia's window.
+    let owner = app
+        .get_webview_window("main")
+        .and_then(|window| window.hwnd().ok())
+        .map(|hwnd| hwnd.0 as isize)
+        .unwrap_or(0);
     let moved = tauri::async_runtime::spawn_blocking(move || {
-        let Some(moved) =
-            crate::summary_run::unless_running(&id, || notes.trash(&id, crate::recycle::recycle))
-        else {
+        let Some(moved) = crate::summary_run::unless_running(&id, || {
+            notes.trash(&id, |folder| crate::recycle::recycle(folder, owner))
+        }) else {
             return Err(s::note_recycle_summary());
         };
         moved.map_err(|e| match e {

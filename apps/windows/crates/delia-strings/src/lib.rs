@@ -4006,6 +4006,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn notes_notice_restored() -> String {
+        let en = "Delete undone";
+        let ru = "Удаление отменено";
+        let es = "Eliminación deshecha";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn notes_notice_close() -> String {
         let en = "Close";
         let ru = "Закрыть";

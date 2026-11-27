@@ -92,16 +92,26 @@ test("a close of the window or a quit during the notice moves nothing, and no de
 });
 
 // spec: note R17
-test("a new delete ends the notice before it at once, and a note already deleted is not deleted again", async () => {
+test("a delete while the notice shows joins it: its time starts again and one Undo puts them all back", async () => {
   const h = harness();
-  h.window.remove(["a"]);
+  const backs: string[] = [];
+  h.window.remove(["a"], () => backs.push("a"));
   h.window.remove(["a"]);
   assert.equal(h.started(), 1, "the same note again changes nothing");
-  h.window.remove(["b", "a"]);
+  h.window.remove(["b", "a"], () => backs.push("b"));
+  assert.deepEqual(h.view().notice, ["a", "b"], "one notice for both");
+  assert.equal(h.started(), 2, "the whole time again");
+  assert.equal(h.running(), 1, "one timer");
   await moved();
-  assert.deepEqual(h.trashed, ["a"], "the first notice ended");
-  assert.deepEqual(h.view().notice, ["b"]);
-  assert.equal(h.running(), 1, "one timer, the new notice's");
+  assert.deepEqual(h.trashed, [], "nothing moved");
+  assert.deepEqual(h.window.undo(), ["a", "b"]);
+  assert.deepEqual([...h.view().hidden], []);
+  assert.deepEqual(backs, ["b", "a"], "each delete's way back, the last first");
+  h.window.remove(["c"]);
+  h.window.remove(["d"]);
+  h.fire();
+  await moved();
+  assert.deepEqual(h.trashed, ["c", "d"], "all of the notice when it ends");
 });
 
 // spec: note R17
@@ -122,13 +132,13 @@ test("the notice stays while the pointer or the focus is on it, and its time sta
 });
 
 // spec: note R17
-test("a move that fails puts its note back and says why, until Close or the next delete", async () => {
+test("a move that fails puts its note and the ones after it back, and says why, until Close or the next delete", async () => {
   const h = harness(["b"]);
-  h.window.remove(["a", "b"]);
+  h.window.remove(["a", "b", "e"]);
   h.fire();
   await moved();
-  assert.deepEqual(h.trashed, ["a"]);
-  assert.deepEqual([...h.view().hidden], ["a"], "b is back in the list");
+  assert.deepEqual(h.trashed, ["a"], "none after the one that failed moves");
+  assert.deepEqual([...h.view().hidden], ["a"], "b and e are back in the list");
   assert.deepEqual(h.view().failed, { id: "b", text: "could not move b" });
   h.window.dismiss();
   assert.equal(h.view().failed, null);

@@ -11,17 +11,17 @@ export type DeletesView = {
   hidden: ReadonlySet<string>;
   /** The notes of the notice shown, in the order deleted; null while no notice shows. */
   notice: readonly string[] | null;
-  /** The last move that failed, its note back in the list, until Close or the next delete. */
+  /** The last move that failed, its note and the notice's after it back in the list, until Close or the next delete. */
   failed: { id: string; text: string } | null;
 };
 
 /**
- * R17: the window's deletes. `remove` shows a notice for the notes not deleted yet, ending the one before at once; its
- * end, after `ms`, moves each note in turn with `trash`, and a move that fails puts its note back. `undo` ends it with
- * nothing moved and runs the `back` its delete gave. `hold` keeps it while the pointer or the focus is on it, its whole
- * time starting again on release. `drop`, when the window's close begins, ends it with nothing moved and refuses every
- * later delete. The one timer (`start`, which gives its cancel) runs only while a notice shows. `changed` hears each
- * new view.
+ * R17: the window's deletes. `remove` shows a notice for the notes not deleted yet, or adds them to the one showing,
+ * whose whole time starts again; its end, after `ms`, moves each note in turn with `trash`, and a move that fails puts
+ * its note and the ones after it back, moving none of them. `undo` ends it with nothing moved and runs the `back` each
+ * of its deletes gave, the last first. `hold` keeps it while the pointer or the focus is on it, its whole time starting
+ * again on release. `drop`, when the window's close begins, ends it with nothing moved and refuses every later delete.
+ * The one timer (`start`, which gives its cancel) runs only while a notice shows. `changed` hears each new view.
  */
 export function deletes(options: {
   ms: number;
@@ -36,7 +36,7 @@ export function deletes(options: {
   let held = false;
   let dropped = false;
 
-  const tell = () => options.changed({ hidden: new Set(hidden), notice: notice?.ids ?? null, failed });
+  const tell = () => options.changed({ hidden: new Set(hidden), notice: notice && [...notice.ids], failed });
   const stop = () => {
     cancel?.();
     cancel = null;
@@ -58,13 +58,15 @@ export function deletes(options: {
   async function end() {
     const ids = take()?.ids ?? [];
     tell();
-    for (const id of ids) {
+    for (const [i, id] of ids.entries()) {
       try {
         await options.trash(id);
       } catch (e) {
-        hidden.delete(id);
+        // A No to Windows' question for one asks no more for the rest.
+        ids.slice(i).forEach((left) => hidden.delete(left));
         failed = { id, text: String(e) };
         tell();
+        return;
       }
     }
   }
@@ -75,11 +77,17 @@ export function deletes(options: {
       if (dropped || fresh.length === 0) {
         return;
       }
-      if (notice !== null) {
-        void end();
-      }
       fresh.forEach((id) => hidden.add(id));
-      notice = { ids: fresh, back };
+      if (notice === null) {
+        notice = { ids: fresh, back };
+      } else {
+        const before = notice.back;
+        notice.ids.push(...fresh);
+        notice.back = () => {
+          back();
+          before();
+        };
+      }
       failed = null;
       time();
       tell();

@@ -35,13 +35,29 @@
   let { titleOf }: { titleOf: (id: string) => string } = $props();
 
   const uid = $props.id();
-  const said = $derived(
+  const words = $derived(
     deleting.notice === null
       ? ""
       : deleting.notice.length === 1
         ? S.notesNoticeDeleted()
         : S.notesNoticeDeletedMany(String(deleting.notice.length)),
   );
+  // What the status region reads: the notice's words, a delete joining it changing them, then "Delete undone" after
+  // Undo until the next notice.
+  let restored = $state(false);
+  const said = $derived(deleting.notice !== null ? words : restored ? S.notesNoticeRestored() : "");
+  $effect(() => {
+    if (deleting.notice !== null) {
+      restored = false;
+    }
+  });
+
+  /** Undo, its notes given back. */
+  function undo(): string[] {
+    const back = noteDeletes.undo();
+    restored = back.length > 0;
+    return back;
+  }
 
   // The notice stays while the pointer is over it or the focus in it.
   let pointer = false;
@@ -62,13 +78,13 @@
     }
   }
 
-  // Shortcuts R7: Ctrl+Z while the notice shows, except in a text field, where it undoes typing.
+  // Shortcuts R7: Ctrl+Z while the notice shows, except in a text field, where it undoes typing: editable text, not a
+  // check box, a switch or a list, which have no undo of their own.
   function onKey(event: KeyboardEvent) {
-    const target = event.target instanceof HTMLElement ? event.target : null;
-    const typing = target !== null && (target.isContentEditable || target.matches("input, textarea, select"));
+    const typing = event.target instanceof HTMLElement && event.target.matches(":read-write");
     if (deleting.notice !== null && undoKey(event, typing)) {
       event.preventDefault();
-      noteDeletes.undo();
+      undo();
     }
   }
 </script>
@@ -91,13 +107,13 @@
     }}
   >
     {#if deleting.notice !== null}
-      <span id="{uid}-text" aria-hidden="true">{said}</span>
+      <span id="{uid}-text" aria-hidden="true">{words}</span>
       <button
         type="button"
         title={UNDO.text}
         aria-keyshortcuts={UNDO.aria}
         aria-describedby="{uid}-text"
-        onclick={() => toRow(noteDeletes.undo()[0])}
+        onclick={() => toRow(undo()[0])}
       >
         {S.notesNoticeUndo()}
       </button>
