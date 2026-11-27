@@ -889,17 +889,18 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(ask.answers[brief]?.cites == false && sources(brief).isEmpty)
     }
 
-    // spec: ask R3 R7: the line names the calls a question across calls carries by their titles and starts, in the request's
-    // order, apart from Delia's own sentence, wherever they go
+    // spec: ask R3 R7: the line names the calls a question across calls carries by their titles and starts, one to a line, in
+    // the request's order, apart from Delia's own sentence, wherever they go
     @MainActor @Test func theLineNamesTheCallsByTheirTitlesAndStarts() {
-        var plan = AskPlan(ids: ["2000", "1000"], titles: ["Planning", "Sync"], left: 1, user: "", target: .onThisMac, blocked: nil, engine: nil,
-                           starts: ["2026-11-18 09:00", "2026-11-17 10:30"])
-        #expect(askNames(plan) == "Planning (" + startShown("2026-11-18 09:00") + "), Sync (" + startShown("2026-11-17 10:30") + ")")
-        #expect(askLine(plan, scope: .calls) == [S.askStaysMac("2"), S.askLeftMac("1")])
+        var plan = AskPlan(ids: ["3000", "2000", "1000"], titles: ["Planning", "Sync, weekly", "Review"], left: 1, user: "", target: .onThisMac,
+                           blocked: nil, engine: nil, starts: ["2026-11-18 09:00", "2026-11-17 10:30", "2026-11-16 15:00"])
+        #expect(askNames(plan) == "Planning (" + startShown("2026-11-18 09:00") + ")\nSync, weekly (" + startShown("2026-11-17 10:30") + ")\nReview ("
+                + startShown("2026-11-16 15:00") + ")")
+        #expect(askLine(plan, scope: .calls) == [S.askStaysMac("3"), S.askLeftMac("1")])
         plan.target = .thisMacServer
-        #expect(askLine(plan, scope: .calls) == [S.askSendsThisMacMac("2"), S.askLeftMac("1")])
+        #expect(askLine(plan, scope: .calls) == [S.askSendsThisMacMac("3"), S.askLeftMac("1")])
         plan.target = .named("Claude")
-        #expect(askLine(plan, scope: .calls) == [S.askSendsChosen("2", "Claude"), S.askLeftMac("1")])
+        #expect(askLine(plan, scope: .calls) == [S.askSendsChosen("3", "Claude"), S.askLeftMac("1")])
     }
 
     // spec: ask R8: a source opens its call on the Notes page, at the line of its time in the transcript when its sentence gives
