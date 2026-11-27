@@ -746,3 +746,58 @@ private func report(_ id: String, _ stage: PipelineStage, _ completed: Int = 0, 
     let labels = readCallLabels(), export = ExportSnapshot(StoredNote(header: NoteHeader(id: "1", title: "", startMs: 0, startLocal: ""))).labels
     #expect(labels == ExportLabels(transcript: export.transcript, minutes: export.minutes, myNotes: export.myNotes, summary: export.summary))
 }
+
+private let nameLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAgendaChars: 2000)
+/// A ready note Record named itself.
+@MainActor private func ownNote(_ store: NoteStore) async throws -> StoredNote {
+    var note = try await store.create(startMs: 1, title: "Call · 11-25 10:01", startLocal: "2026-11-25 10:01", ownTitle: true)
+    note.header.status = .ready
+    return try await store.save(note)
+}
+
+// spec: summary R27: Delia's name queued behind a held save in the one chain writes nothing once its gate closed meanwhile
+@MainActor @Test(.timeLimit(.minutes(1))) func aQueuedNameBehindAHeldSaveWritesNothingOnceItsGateCloses() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144), saver = NoteSaver(store: store, delayMs: 5)
+    let note = try await ownNote(store), hold = AsyncGate(), run = RunGate()
+    let held = saver.change { await hold.wait(); return try await store.update(note.header.id) { $0.body.myNotes = "typed" } }
+    let naming = saver.name(note.header.id, from: note.header.title, to: "Release planning", limits: nameLimits, gate: run)
+    run.close()
+    await hold.open()
+    let wrote = await held.value, named = await naming.value
+    #expect(wrote != nil && !named)
+    let saved = try await store.load(note.header.id)
+    #expect(saved.header.title == note.header.title && saved.header.titleOwn == true && saved.body.myNotes == "typed")
+}
+
+// spec: summary R27: a title the user typed, still saving when Delia's name is queued, lands first and Delia's loses
+@MainActor @Test(.timeLimit(.minutes(1))) func deliasNameLandsAfterATypedTitleStillSavingAndLoses() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144), saver = NoteSaver(store: store, delayMs: 5)
+    let note = try await ownNote(store), hold = AsyncGate()
+    let typed = saver.change { await hold.wait(); return try await store.rename(note.header.id, to: "Budget") }
+    let naming = saver.name(note.header.id, from: note.header.title, to: "Release planning", limits: nameLimits, gate: RunGate())
+    await hold.open()
+    let typedTitle = await typed.value?.header.title, named = await naming.value
+    #expect(typedTitle == "Budget" && !named)
+    let saved = try await store.load(note.header.id)
+    #expect(saved.header.title == "Budget" && saved.header.titleOwn == nil)
+}
+
+// spec: summary R27: Delia's name is published as a typed title's is, through `saved` and `edited`, and is not counted by Quit
+@MainActor @Test(.timeLimit(.minutes(1))) func deliasNameIsPublishedAsARename() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    let note = try await ownNote(store)
+    await runtime.library.reload()
+    var saved: [String] = [], edited: [String] = []
+    let wiredSaved = runtime.saver.saved, wiredEdited = runtime.saver.edited
+    runtime.saver.saved = { saved.append($0.header.title); wiredSaved($0) }
+    runtime.saver.edited = { edited.append($0.header.title); wiredEdited($0) }
+    let naming = runtime.saver.name(note.header.id, from: note.header.title, to: "Release planning", limits: nameLimits, gate: RunGate())
+    #expect(!runtime.saver.hasPending)
+    #expect(await naming.value && saved == ["Release planning"] && edited == ["Release planning"])
+    #expect(runtime.library.rows.first { $0.id == note.header.id }?.header.title == "Release planning")
+    let named = try await store.load(note.header.id)
+    #expect(named.header.titleOwn == nil && named.body.edited == nil)
+}

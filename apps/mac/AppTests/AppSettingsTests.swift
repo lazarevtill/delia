@@ -522,3 +522,66 @@ private func savedSwitch(_ dir: DataDir) -> Bool? {
         #expect(!FileManager.default.fileExists(atPath: file.path + ".bad"), "\(odd)")
     }
 }
+
+/// Engine `id`'s switch as the settings read it, as a value a test compares.
+private func auto(_ settings: MacSettings, _ id: String) -> AutoChoice? { settings.autoChoice(id).map { AutoChoice(host: $0.host, on: $0.on) } }
+/// `summaryAuto` as `settings.json` in `dir` holds it, parsed.
+private func savedAuto(_ dir: DataDir) throws -> NSDictionary? {
+    (try JSONSerialization.jsonObject(with: Data(contentsOf: dir.root.appending(path: "settings.json"))) as? NSDictionary)?["summaryAuto"] as? NSDictionary
+}
+
+// spec: summary R25: each engine's switch is saved by its id with the host it was set for, null for Apple's model, and read
+// back as saved
+@MainActor @Test func theSwitchIsSavedByEngineAndReadBack() async throws {
+    let dir = try launchedBefore(tempDir()); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let settings = AppSettings(dir: dir)
+    #expect(settings.value.summaryAuto.isEmpty && settings.value.autoChoice("apple") == nil)
+    try await settings.update { $0.setAuto("apple", AutoChoice(host: nil, on: false)); $0.setAuto("openai", AutoChoice(host: "api.openai.com", on: true)) }
+    let again = AppSettings(dir: dir).value
+    #expect(again == settings.value)
+    #expect(auto(again, "apple") == AutoChoice(host: nil, on: false) && auto(again, "openai") == AutoChoice(host: "api.openai.com", on: true))
+    #expect(try savedAuto(dir) == ["apple": ["host": NSNull(), "on": false], "openai": ["host": "api.openai.com", "on": true]] as NSDictionary)
+}
+
+// spec: summary R25: an entry of another shape is kept as the value it parsed to through a save of something else and a
+// relaunch, and the valid entries beside it stay, an off among them
+@MainActor @Test func aMixedDictionaryKeepsItsValidOffAndItsUnknownEntryThroughAnUnrelatedSaveAndARelaunch() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let file = dir.root.appending(path: "settings.json")
+    let entries = #"{"apple": {"host": null, "on": false}, "ollama": {"on": "yes", "host": 7, "later": [1, 2.5, null, {"x": true}, "é"]}, "lmstudio": 3}"#
+    try Data(#"{"version": 1, "launchAtLoginRegistered": false, "mcpServer": true, "summaryAuto": \#(entries)}"#.utf8).write(to: file)
+    let settings = AppSettings(dir: dir)
+    #expect(auto(settings.value, "apple") == AutoChoice(host: nil, on: false))
+    try await settings.update { $0.hideFillers = false }
+    let relaunched = AppSettings(dir: dir)
+    #expect(relaunched.value == settings.value && !relaunched.value.hideFillers)
+    try await relaunched.update { $0.welcomed = true }
+    let expected = try JSONSerialization.jsonObject(with: Data(entries.utf8)) as? NSDictionary
+    #expect(try savedAuto(dir) == expected && auto(relaunched.value, "apple") == AutoChoice(host: nil, on: false))
+    #expect(!FileManager.default.fileExists(atPath: file.path + ".bad"))
+}
+
+// spec: summary R25: the switch set for an engine whose entry has another shape replaces it with a valid one
+@MainActor @Test func theSwitchReplacesAnEntryOfAnotherShape() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    try Data(#"{"version": 1, "launchAtLoginRegistered": false, "mcpServer": true, "summaryAuto": {"ollama": {"on": 1}}}"#.utf8)
+        .write(to: dir.root.appending(path: "settings.json"))
+    let settings = AppSettings(dir: dir)
+    #expect(auto(settings.value, "ollama") == AutoChoice(host: nil, on: false))
+    try await settings.update { $0.setAuto("ollama", AutoChoice(host: "localhost", on: true)) }
+    #expect(auto(settings.value, "ollama") == AutoChoice(host: "localhost", on: true))
+    #expect(try savedAuto(dir) == ["ollama": ["host": "localhost", "on": true]] as NSDictionary)
+    #expect(AppSettings(dir: dir).value == settings.value)
+}
+
+// spec: summary R25: an entry that cannot be read counts as off for its engine, never as on, Apple's model too
+@MainActor @Test func anEntryThatCannotBeReadCountsAsOff() async throws {
+    for odd in [#"{"on": "true"}"#, #"{"host": null}"#, #"{"host": null, "on": true, "x": 1}"#, #"{"host": 3, "on": true}"#, "null", "true", "[]"] {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        try Data(#"{"version": 1, "launchAtLoginRegistered": false, "mcpServer": true, "summaryAuto": {"apple": \#(odd)}}"#.utf8)
+            .write(to: dir.root.appending(path: "settings.json"))
+        let settings = AppSettings(dir: dir).value
+        #expect(auto(settings, "apple") == AutoChoice(host: nil, on: false), "\(odd)")
+        #expect(!autoOn(onThisMac: true, host: nil, chosen: settings.autoChoice("apple")), "\(odd)")
+    }
+}

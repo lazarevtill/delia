@@ -44,11 +44,24 @@ struct MacSettings: Codable, Equatable, Sendable {
     var summaryTemplate: String?
     /// "Let AI apps read my calls", which the helper for AI apps reads (mcp R1, R2); on until turned off (owner, 2026-11-19).
     var mcpServer = true
+    /// Whether each engine writes a ready note's summary by itself, by its id, Apple's model as `apple`, with the host its
+    /// address had when it was set (summary R25); an engine with no entry takes the default of `autoOn`.
+    private(set) var summaryAuto: [String: AutoChoice] = [:]
+    /// The entries of `summaryAuto` this version cannot read, as the JSON they parsed to: written back with that value through
+    /// every save and off for their engine, until `setAuto` replaces one.
+    private(set) var summaryAutoHeld: [String: HeldJSON] = [:]
     init() {}
+    /// R25: engine `id`'s entry: its host and switch, off for an entry this version cannot read, nil for none.
+    func autoChoice(_ id: String) -> (host: String?, on: Bool)? {
+        if let choice = summaryAuto[id] { return (choice.host, choice.on) }
+        return summaryAutoHeld[id] == nil ? nil : (nil, false)
+    }
+    /// R25: engine `id`'s entry set, replacing one of another shape.
+    mutating func setAuto(_ id: String, _ choice: AutoChoice) { summaryAuto[id] = choice; summaryAutoHeld[id] = nil }
     private enum CodingKeys: String, CodingKey {
         case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
         case detectMeetings, recordMeetings, hideFillers, audioBudgetGb, keepAudioDays, retentionUnknown, webhookFormat
-        case summaryEngine, summaryEngines, summaryTemplate, mcpServer
+        case summaryEngine, summaryEngines, summaryTemplate, mcpServer, summaryAuto
     }
     // A file from before a key existed keeps its other values and takes that key's default.
     init(from decoder: any Decoder) throws {
@@ -76,6 +89,10 @@ struct MacSettings: Codable, Equatable, Sendable {
         summaryTemplate = (try? c.decodeIfPresent(String.self, forKey: .summaryTemplate)) ?? nil
         // On when the file has none; anything but true or false is off, never a file set aside, as the helper reads it.
         mcpServer = c.contains(.mcpServer) ? (try? c.decode(Bool.self, forKey: .mcpServer)) ?? false : true
+        // Entry by entry: one of another shape is held as it parsed, never read as on; a value that is no object is none.
+        for (id, value) in (try? c.decodeIfPresent([String: HeldJSON].self, forKey: .summaryAuto)) ?? [:] {
+            if let choice = AutoChoice(value) { summaryAuto[id] = choice } else { summaryAutoHeld[id] = value }
+        }
     }
     // Automatic is written as `"microphone": null`.
     func encode(to encoder: any Encoder) throws {
@@ -99,6 +116,53 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encode(summaryEngines, forKey: .summaryEngines)
         try c.encode(summaryTemplate, forKey: .summaryTemplate)
         try c.encode(mcpServer, forKey: .mcpServer)
+        try c.encode(summaryAutoHeld.merging(summaryAuto.mapValues(\.json)) { $1 }, forKey: .summaryAuto)
+    }
+}
+
+/// R25: whether an engine writes a ready note's summary by itself, and the host its saved address had when that was set;
+/// written as `{"host": <string or null>, "on": <bool>}`.
+struct AutoChoice: Codable, Equatable, Sendable {
+    var host: String?
+    var on: Bool
+    init(host: String?, on: Bool) { self.host = host; self.on = on }
+    /// The entry `value` is, when it has exactly that shape.
+    init?(_ value: HeldJSON) {
+        guard case .object(let fields) = value, Set(fields.keys) == ["host", "on"], case .bool(let on)? = fields["on"] else { return nil }
+        switch fields["host"] {
+        case .string(let host)?: self.host = host
+        case .null?: host = nil
+        default: return nil
+        }
+        self.on = on
+    }
+    var json: HeldJSON { .object(["host": host.map(HeldJSON.string) ?? .null, "on": .bool(on)]) }
+}
+
+/// A JSON value as it parsed, so a setting this version cannot read is written back meaning the same.
+enum HeldJSON: Codable, Equatable, Sendable {
+    case null, bool(Bool), int(Int64), number(Double), string(String), list([HeldJSON]), object([String: HeldJSON])
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let value = try? c.decode(Bool.self) { self = .bool(value) }
+        else if let value = try? c.decode(Int64.self) { self = .int(value) }
+        else if let value = try? c.decode(Double.self) { self = .number(value) }
+        else if let value = try? c.decode(String.self) { self = .string(value) }
+        else if let value = try? c.decode([HeldJSON].self) { self = .list(value) }
+        else { self = .object(try c.decode([String: HeldJSON].self)) }
+    }
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let value): try c.encode(value)
+        case .int(let value): try c.encode(value)
+        case .number(let value): try c.encode(value)
+        case .string(let value): try c.encode(value)
+        case .list(let value): try c.encode(value)
+        case .object(let value): try c.encode(value)
+        }
     }
 }
 

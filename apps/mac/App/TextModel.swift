@@ -29,7 +29,10 @@ struct SummaryMacConfig: Decodable, Sendable {
         let settingsPath: String
     }
     struct Labels: Decodable, Sendable { let notesPart: String }
+    /// The automatic summary's activity, named by `activityReason` (summary R24, ruling 4).
+    struct Auto: Decodable, Sendable { let activityReason: String }
     let apple: Apple
+    let auto: Auto
     let mergeRounds: Int
     let labels: Labels
     /// The page where a person gets a key, by engine: Claude's and ChatGPT's, opened only on a click (summary R12).

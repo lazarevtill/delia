@@ -1,6 +1,7 @@
 // My notes autosave (docs/specs/note.md R11, R12): versioned per-note buffers, one save at a time, only a successful
 // write acknowledges its revision, a failed one stays pending and is shown. Nothing runs when nothing is pending. The
-// user's one-click changes, a title, a speaker's name or a line's words (R18 to R20), go through the same chain.
+// user's one-click changes, a title, a speaker's name or a line's words (R18 to R20), and the title Delia gives a note
+// (summary R27), go through the same chain.
 
 import DeliaCore
 import DeliaStore
@@ -29,8 +30,9 @@ struct AppTimings: Decodable { let uiAutosaveMs: Int }
     /// Counts each change typed into a note's My notes, never reset: a summary run takes the count at its click and saves
     /// only while it holds (summary R14).
     let gate = EditGate()
+    private let store: NoteStore
     init(store: NoteStore, delayMs: Int) {
-        self.delayMs = delayMs
+        self.delayMs = delayMs; self.store = store
         write = { id, text in try await store.update(id) { $0.body.myNotes = text } }
     }
 
@@ -95,6 +97,22 @@ struct AppTimings: Decodable { let uiAutosaveMs: Int }
             await previous?.value
             do { let written = try await write(); saved(written); edited(written); return written }
             catch { appLog.error("note-change-failed \((error as NSError).code, privacy: .public)"); return nil }
+        }
+        saving = Task { _ = await task.value }
+        return task
+    }
+    /// Summary R27: Delia's name for note `id`, a link of the one chain, so it lands after every change asked for before it;
+    /// written only while `gate` is open, the note still has the title `from` it was read with and the mark of one Delia gave
+    /// (`NoteStore.renameIf`), and published as a rename is. Quit does not count it; a failure is logged by its code, never
+    /// said on the page. True when it renamed the note.
+    @discardableResult func name(_ id: String, from: String, to: String, limits: MeetingLimits, gate: RunGate) -> Task<Bool, Never> {
+        let previous = saving, store = store
+        let task = Task { () -> Bool in
+            await previous?.value
+            do {
+                guard let written = try await store.renameIf(id, from: from, to: to, limits: limits, gate: gate) else { return false }
+                saved(written); edited(written); return true
+            } catch { appLog.error("note-name-failed \((error as NSError).code, privacy: .public)"); return false }
         }
         saving = Task { _ = await task.value }
         return task

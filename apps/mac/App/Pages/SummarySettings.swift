@@ -1,10 +1,12 @@
 // Spec: docs/specs/summary.md
-// Settings' Summaries (R12, R13, R16): who writes summaries, Apple Intelligence on this Mac first, then Claude and ChatGPT,
+// Settings' Summaries (R12, R13, R16, R25, R26): who writes summaries, Apple Intelligence on this Mac first, then Claude and ChatGPT,
 // then the user's own AI servers; for Apple's model, that nothing is sent and its state when it is not ready; for another,
 // what it gets and when, its address and AI under Advanced, closed for Claude and ChatGPT, its key, which is never shown
 // back, with one Save, Get a key for Claude and ChatGPT, and Remove key; and Test, with what it sends, whether it works or
 // why not, and the service's own message folded under it. The address, the AI's name, the endpoint and the service's
-// message are external text (`external.`).
+// message are external text (`external.`). Under "Written by", that whoever is chosen also writes each new call's summary by
+// itself; for an engine elsewhere, what goes by itself and to whom, from the saved engine, never from what is typed; under
+// Test, the switch, and while automatic runs are paused, why.
 
 import AppKit
 import DeliaCore
@@ -48,6 +50,7 @@ struct SummariesSection: View {
                 }
             }
             .disabled(engines.busy)
+            Text(S.summaryAutoChoiceMac()).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if chosen.onDevice {
                 // While Apple's model cannot write, why, in Settings' own words, in place of what it does.
                 switch apple {
@@ -89,6 +92,19 @@ struct SummariesSection: View {
                         .accessibilityIdentifier("external.check-detail")
                 }
             }
+            // R25: the saved engine's switch, under Test and its answer, saved alone; off and disabled for a server with no usable saved address.
+            Toggle(S.summaryAutoMac(), isOn: Binding(get: { engines.auto(engines.chosen) }, set: { on in
+                let id = engines.chosen.id
+                runtime.settingsWork.run { _ = await engines.setAuto(id, on: on) }
+            }))
+            .disabled(engines.busy || !(chosen.onDevice || chosen.host != nil))
+            .accessibilityLabel(S.summaryAutoMac())
+            // R26: why automatic runs are paused, and that they go on once it is fixed.
+            if let paused = runtime.auto.paused {
+                Text(paused.problem.words(engineName(paused.writer.engine), onThisMac: paused.writer.onThisMac).text)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(S.summaryAutoPausedMac()).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .task(id: chosen.onDevice) {
             // Apple's model's state, followed only while Settings shows Apple Intelligence.
@@ -112,8 +128,15 @@ struct SummariesSection: View {
         let engines = runtime.engines, shown = fields(engine), preview = engines.view(engine.id, base: shown.base, model: shown.model)
         let typed = whiteSpaceTrimmed(drafts.keys[engine.id] ?? "")
         Group {
-            Text(preview.onThisMac ? S.summarySettingsDetailThisMacMac() : S.summarySettingsDetailNamedMac(engineTarget(preview)))
-                .fixedSize(horizontal: false, vertical: true)
+            // R25: what goes by itself, and to whom, or only on a click, both from the saved engine, never from what is typed.
+            if engines.auto(engine) {
+                Text(engine.onThisMac ? S.summaryAutoSendsThisMacMac() : S.summaryAutoSendsMac(engines.autoTarget(engine.id)))
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(engine.onThisMac ? S.summarySettingsDetailThisMacMac() : S.summarySettingsDetailNamedMac(engineTarget(engine)))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let unsaved = unsaved(engine, typed: shown.base) { Text(unsaved).fixedSize(horizontal: false, vertical: true) }
             // Open for a server the user runs, and around an address or AI its latest Test or run went wrong on.
             let open = advanced ?? (engine.ownServer || engines.addressFailed.contains(engine.id))
             Unfold(title: S.summaryAdvancedMac(), open: open) { advanced = !open }
@@ -167,6 +190,18 @@ struct SummariesSection: View {
             }
         }
         .disabled(engines.busy)
+    }
+    /// R25: while an address of another host is typed and not saved, where calls still go: the saved host, the server on this
+    /// Mac, or nowhere by itself when no usable address is saved.
+    private func unsaved(_ engine: EngineView, typed base: String) -> String? {
+        let sameHost = switch (engineHost(base), engine.host) {
+        case (nil, nil): true
+        case (let typed?, let saved?): typed.unicodeScalars.elementsEqual(saved.unicodeScalars)
+        default: false
+        }
+        guard whiteSpaceTrimmed(base) != engine.base, !sameHost else { return nil }
+        guard let host = engine.host else { return S.summaryAutoUnsavedNoneMac() }
+        return engine.onThisMac ? S.summaryAutoUnsavedThisMacMac() : S.summaryAutoUnsavedMac(host)
     }
     /// The address and AI the page shows for `engine`: as typed for it, else as saved.
     private func fields(_ engine: EngineView) -> (base: String, model: String) {

@@ -94,3 +94,22 @@ private struct HeardHello: SpeechEngine {
     let chunkPlan = ChunkPlan(maxSamples: 16000, quietWindow: 160, search: 1600)
     func decode(_ audio: [Float], at offset: Double) async -> [TimedWord]? { [TimedWord(text: "hello", start: offset, end: offset + 0.2)] }
 }
+
+// spec: summary R27: an imported file's note has no mark of a title Delia gave, even when its name reads as one
+@MainActor @Test(.timeLimit(.minutes(1))) func anImportIsNeverMarked() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let files = dir.root.appending(path: "files")
+    try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false)
+    await runtime.library.reload()
+    let sound = files.appending(path: "Call · 11-25 10:01.wav")
+    let file = try AVAudioFile(forWriting: sound, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1,
+                                                           AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true])
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 8000)); buffer.frameLength = 8000
+    try file.write(from: buffer); file.close()
+    runtime.importer.add([sound])
+    try await waitUntil { runtime.importer.importing == nil && runtime.importer.waiting == 0 && !runtime.library.rows.isEmpty }
+    let row = try #require(runtime.library.rows.first)
+    let note = try await runtime.recording.store.load(row.id)
+    #expect(row.header.title == "Call · 11-25 10:01" && note.header.titleOwn == nil && note.header.schemaVersion == 2)
+}

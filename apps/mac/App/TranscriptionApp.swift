@@ -36,6 +36,8 @@ struct TransferSettings:Decodable {
     private var bridge:SetupModelBridge?
     /// Each note the transcription saves, and each change to whether a note keeps its audio, for the notes list.
     var noteSaved:(StoredNote)->Void = {_ in}
+    /// Told of a note right before a run saves it ready, as the automatic summary takes its consent then (summary R25).
+    var beforeReady:(String)->Void = {_ in}
     var availabilityChanged:(String,Bool)->Void = {_,_ in}
     // Per note, so a selection restores it; `progress` keeps each note's current run and its last progress.
     /// The notes waiting for their engine; the list and the sidebar show no progress for them (note R24).
@@ -71,6 +73,7 @@ struct TransferSettings:Decodable {
             saved:{relay.owner?.receive($0)},progress:{relay.owner?.receive($0)},retained:{relay.owner?.retention($0.availability);relay.owner?.retentionFailures=$0.failures.map(\.code)},
             modelState:{set,generation,state in relay.owner?.bridge?.changed(set,generation:generation,state:state)})
         relay.owner=self
+        coordinator.beforeReady={[weak self] in self?.beforeReady($0)}
         bridge=SetupModelBridge(steps:steps,request:{[weak self] in self?.coordinator.retryModels($0)},event:{[weak setup] in setup?.modelEvent($0)},
             availability:{[weak setup] set,state in setup?.modelAvailability(set,state:state)})
         setup.modelStart={[weak self] in self?.bridge?.start($0) ?? false}

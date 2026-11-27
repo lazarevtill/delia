@@ -22,6 +22,13 @@ enum QuitChoice { case retry, quitAnyway }
     return runtime.recording.state != .idle || !runtime.settingsWork.isEmpty || runtime.saver.hasPending
 }
 
+/// Quit's first step (summary R24): admission of automatic summaries closes at once and the run going on stops, also on the
+/// path that terminates at once; then whether Quit has anything to wait for.
+@MainActor func closeThenMustWait(_ runtime: AppRuntime) -> Bool {
+    runtime.auto.close()
+    return quitMustWait(runtime)
+}
+
 /// Quit's wait: a recording stops and ends, the settings changes are saved and applied, then My notes are saved
 /// (`flushBeforeQuit`). True when the app may terminate.
 @MainActor func settleBeforeQuit(runtime: AppRuntime, ask: () -> QuitChoice) async -> Bool {

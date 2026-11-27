@@ -16,3 +16,13 @@ public final class EditGate: Sendable {
         try counts.withLock { counts -> T? in counts[id, default: 0] == expected ? try body() : nil }
     }
 }
+
+/// An automatic run's gate (R24): open until closed, never open again. Its writes read it in the store's turn that writes, so
+/// a write queued behind another writes nothing once the run was stopped.
+public final class RunGate: Sendable {
+    private let closed = Atomic(false)
+    public init() {}
+    public var isOpen: Bool { !closed.load(ordering: .acquiring) }
+    /// Closing twice is closing once.
+    public func close() { closed.store(true, ordering: .releasing) }
+}

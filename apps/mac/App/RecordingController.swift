@@ -175,9 +175,11 @@ import os
             // The calendar meeting's title, cut to the Mac's limit; one the note's header still cannot hold gives way to `given`,
             // so the call is recorded all the same (calendar R10).
             recordingTitle = event?.title ?? given
+            // Summary R27: whether the title proposed is Record's own `given`, the fallback from a meeting's too long included.
+            var own = event == nil
             func titled<Note>(_ save: () async throws -> Note) async throws -> Note {
                 do { return try await save() } catch NoteFileError.tooLarge where recordingTitle != given {
-                    recordingTitle = given
+                    recordingTitle = given; own = true
                     return try await save()
                 }
             }
@@ -187,10 +189,10 @@ import os
                 guard current(token) else { return }
                 attached = existing.header
                 saved = try await titled {
-                    try await store.attachCapture(draft, startMs: startMs, startLocal: local, title: recordingTitle, untitled: S.noteNew(), generation: token)
+                    try await store.attachCapture(draft, startMs: startMs, startLocal: local, title: recordingTitle, untitled: S.noteNew(), generation: token, ownTitle: own)
                 }
             } else {
-                let created = try await titled { try await store.create(startMs: startMs, title: recordingTitle, startLocal: local) }
+                let created = try await titled { try await store.create(startMs: startMs, title: recordingTitle, startLocal: local, ownTitle: own) }
                 guard current(token) else { return }
                 saved = try await store.beginCapture(created.header.id, generation: token)
             }

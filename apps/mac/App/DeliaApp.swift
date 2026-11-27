@@ -68,6 +68,10 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let engines: SummaryEngines
     let templates: NoteTemplates
     let summaries: SummaryRunner
+    /// A ready note's summary and title written by itself, one at a time (docs/specs/summary.md R24 to R27).
+    let auto: SummaryAuto
+    /// The launch's reads of the templates and the collections, which the automatic summary waits for (ruling 13).
+    let launchReads: [Task<Bool, Never>]
     /// Ask about the calls on Home and about one call on its page (docs/specs/ask.md).
     let ask: AskRunner
     /// Settings › AI apps: the switch and each app's Connect and Copy; a check launch's runs, opens and copies nothing
@@ -89,8 +93,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                  appSettings: AppSettings, shortcuts: ShortcutsConfig, retention: RetentionChoices, microphones: MicrophoneList, login: LaunchAtLogin,
                  detection: MeetingDetection, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, markLimits: MarkLimits,
                  settingsWork: SettingsWork, collections: NoteCollections, vocabulary: VocabularySettings, importer: Importer,
-                 engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, ask: AskRunner, aiApps: AiApps, people: NotePeople,
-                 calendar: CalendarWatch, synthetic: Bool) {
+                 engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, auto: SummaryAuto, launchReads: [Task<Bool, Never>],
+                 ask: AskRunner, aiApps: AiApps, people: NotePeople, calendar: CalendarWatch, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.search = search; self.webhook = webhook; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
@@ -99,6 +103,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         self.markLimits = markLimits; self.settingsWork = settingsWork; self.collections = collections
         self.vocabulary = vocabulary; self.importer = importer; self.synthetic = synthetic
         self.engines = engines; self.templates = templates; self.summaries = summaries; self.ask = ask; self.aiApps = aiApps; self.people = people
+        self.auto = auto; self.launchReads = launchReads
         self.calendar = calendar
     }
     /// Keeps an observation bridge for the life of the app.
@@ -200,16 +205,16 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                                                microphone: MicrophoneLine(list: microphones, settings: appSettings))) })
             island.levels = { try await recording.readLevels() }
             let collections = NoteCollections(store: CollectionsStore(dir: dir, limits: collectionLimits), limits: collectionLimits, work: settingsWork)
-            collections.load()
+            let collectionsRead = collections.load()
             // A check launch writes with a stand-in model, keeps keys in memory and sends nothing: the UI check answers its
             // sends itself.
             let checkLaunch = candidate != nil || synthetic
             let followUps = (summaryConfig.prompt.followUps + [summaryConfig.prompt.speakers].compactMap { $0 }).map { ($0.id, $0.instructions) }
             let checkSystem = summaryConfig.check.system
-            let askSystem = askConfig.system
+            let askSystem = askConfig.system, titleSystem = summaryConfig.title.system.components(separatedBy: "{0}")[0]
             let textModel: any TextModel = checkLaunch
                 ? FakeTextModel(reply: { system, _ in
-                    .success(checkLaunchAnswer(system == checkSystem ? "check" : system == askSystem ? "ask"
+                    .success(checkLaunchAnswer(system == checkSystem ? "check" : system == askSystem ? "ask" : system.hasPrefix(titleSystem) ? "title"
                                                : followUps.first { system.hasSuffix($0.1) }?.0 ?? "summary"))
                 })
                 : AppleTextModel(limits: summaryMac.apple)
@@ -222,8 +227,15 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 appleSettingsURL: summaryMac.apple.settingsUrl, keyPages: summaryMac.keyPages, work: settingsWork, keys: { summaryKeys(engine: $0, identifier: app.identifier, synthetic: checkLaunch) }, send: send)
             let templates = NoteTemplates(store: TemplatesStore(dir: dir, limits: summaryConfig.customTemplates), limits: summaryConfig.customTemplates,
                                           prompt: summaryConfig.prompt, settings: appSettings, work: settingsWork)
-            templates.load()
+            let templatesRead = templates.load()
             let summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, people: people, config: summaryConfig, mac: summaryMac)
+            // R24 to R27: the consent taken before each ready save, Settings' moves, and a check launch keeping nothing until the
+            // UI check's own step asks for it.
+            let auto = SummaryAuto(runner: summaries, engines: engines, templates: templates, collections: collections, store: store,
+                                   recording: recording, retries: summaryConfig.autoRetries, keeps: !isCheckLaunch(ProcessInfo.processInfo.arguments))
+            engines.moved = { [weak auto] in auto?.settingsMoved(stops: $0) }
+            templates.changed = { [weak engines] in engines?.pauseMoved() }
+            transcription.beforeReady = { [weak auto] in auto?.ticket($0) }
             let ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, config: askConfig, limits: peopleLimits)
             let root = dir.root
             let aiApps = AiApps(settings: appSettings, config: aiAppsConfig, work: settingsWork, launch: ProcessInfo.processInfo.arguments,
@@ -231,7 +243,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             search.follow { summaries.saved }
             search.followPeople { people.saved }
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                         island: island, collections: collections, summaries: summaries, people: people)
+                         island: island, collections: collections, summaries: summaries, people: people, auto: auto)
             // A check launch opens no real audio device unless it opts in (docs/development/hardware-tests.md).
             let realAudio = launchUsesRealAudio(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment,
                                                 hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
@@ -259,8 +271,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                               markLimits: markLimits, settingsWork: settingsWork, collections: collections, vocabulary: vocabulary,
                               importer: Importer(store: store, library: library, coordinator: transcription.coordinator,
                                                  publish: { transcription.noteSaved($0) }, config: importConfig),
-                              engines: engines, templates: templates, summaries: summaries, ask: ask, aiApps: aiApps, people: people, calendar: calendar,
-                              synthetic: synthetic)
+                              engines: engines, templates: templates, summaries: summaries, auto: auto, launchReads: [templatesRead, collectionsRead],
+                              ask: ask, aiApps: aiApps, people: people, calendar: calendar, synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -401,8 +413,9 @@ private struct TrayLabel: View {
                 let alert = NSAlert(); alert.messageText = S.appName(); alert.informativeText = S.errorStartFailed()
                 alert.runModal(); NSApp.terminate(nil); return
             }
-            // One listing, after recovery saved its notes.
-            await runtime.library.reload()
+            // One listing, after recovery saved its notes; the automatic summary goes once it and the templates' and the
+            // collections' reads have ended (summary R24).
+            await openAfterLaunchReads(runtime.auto, listing: { await runtime.library.reload() }, reads: runtime.launchReads)
             #if DEBUG || DELIA_UI_CHECK
             if synthetic, let file = UserDefaults.standard.string(forKey: "DeliaUICheck") {
                 let outcome = await UIRunCheck.run(runtime: runtime, report: URL(filePath: file), scale: UserDefaults.standard.bool(forKey: "DeliaUIScale"),
@@ -508,7 +521,7 @@ private struct TrayLabel: View {
     /// that still fails asks Retry or Quit Anyway.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let runtime = AppRuntime.shared
-        guard quitMustWait(runtime) else { return .terminateNow }
+        guard closeThenMustWait(runtime) else { return .terminateNow }
         Task { NSApp.reply(toApplicationShouldTerminate: await settleBeforeQuit(runtime: runtime, ask: askAboutUnsavedNotes)) }
         return .terminateLater
     }
@@ -520,14 +533,15 @@ private func trayImage(_ name: String) -> NSImage {
     image.size = NSSize(width: 18, height: 18); image.isTemplate = true; return image
 }
 
-/// A check launch's stand-in answers (docs/platforms/mac.md, The UI check): Check's one word, and a summary, a task list and
-/// an email of two sentences each, with tasks and transcript times where the note page shows them.
+/// A check launch's stand-in answers (docs/platforms/mac.md, The UI check): Check's one word, a note's title, and a summary, a
+/// task list and an email of two sentences each, with tasks and transcript times where the note page shows them.
 private func checkLaunchAnswer(_ kind: String) -> String {
     switch kind {
     case "check": "OK"
     case "actions": "Two tasks came up. Both are due this week.\n\n- [ ] Book the venue (0:01)\n- [ ] Send the draft (0:02)"
     case "email": "Subject: Next steps\n\nThanks for today. We ship on Friday."
     case "ask": "The calls say we ship on Friday (0:01)."
+    case "title": "Friday release"
     case "speakers": automaticSpeakerName("p2") + ": Ana Ruiz"
     default: "We ship on Friday. Anna books the venue.\n\n## Action items\n\n- [ ] Book the venue (0:01)\n- [x] Send the draft (0:00)"
     }
