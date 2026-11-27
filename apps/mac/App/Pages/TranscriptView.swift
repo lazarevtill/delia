@@ -119,7 +119,7 @@ struct TranscriptView: View {
         .onScrollGeometryChange(for: CGRect.self) { unobscured($0.visibleRect, top: $0.contentInsets.top) } action: { _, rect in
             scroller.seen(rect.minY)
             guard current else { return }
-            viewport.scroll = scroller.request // the view reporting geometry is the one on screen
+            viewport.scroll = scroller.request; viewport.dropScrolls = scroller.cancel // the view reporting geometry is the one on screen
             if let target = scroller.target, abs(rect.minY - target) <= 1 { viewport.applied(at: rect.minY); scroller.target = nil }
             viewport.viewport(rect, contentHeight: viewport.contentHeight); publishAnchor()
         }
@@ -158,7 +158,7 @@ struct TranscriptView: View {
         // A view made again, as the transcript moving between the inspector and the page, keeps the reader's place: it shows a
         // match only for a find no view has shown yet (note R26).
         .onAppear {
-            shown = true; viewport.scroll = scroller.request; viewport.open(noteID, lines: lines)
+            shown = true; viewport.scroll = scroller.request; viewport.dropScrolls = scroller.cancel; viewport.open(noteID, lines: lines)
             DispatchQueue.main.async { if find.revealRequests != find.servedReveal { revealMatch() } }
         }
         // After the layout this change brings, as the find bar showing, so the view's geometry is the one the reader sees.
@@ -207,7 +207,8 @@ struct TranscriptView: View {
         // none, so its first placement is its last.
         let drawn = editingLine != match.line && !(find.marks[match.line]?.marks(over: words).isEmpty ?? true)
         if (revealing.measured && text != nil) || !drawn { revealing.line = nil }
-        if let place, visible.height > 0, place.y >= visible.minY, place.y + place.height <= visible.maxY { return }
+        // In view already: a restore still under way, as one to the match before, is over (its scroll queued does nothing).
+        if let place, visible.height > 0, place.y >= visible.minY, place.y + place.height <= visible.maxY { viewport.cancel(); return }
         // Before the view's first geometry, as when Find… shows the transcript, the transcript's own height stands in.
         let height = visible.height > 0 ? visible.height : CGFloat(runtime.ui.transcriptHeight)
         let offset = place.map { $0.y + $0.height / 2 - (frame?.minY ?? 0) } ?? 0
@@ -282,11 +283,16 @@ struct TranscriptView: View {
         /// the two coordinate spaces.
         private var inset: CGFloat = 0
         func seen(_ visibleY: CGFloat) { if let clip = view?.contentView { inset = clip.bounds.minY - visibleY } }
+        /// Each request numbered: a scroll queued runs only while it is still the newest one asked and not dropped.
+        private var asked = 0
         /// Scrolls to `y` once the layout that asked for it is done, so the content has its new height.
         func request(_ y: CGFloat) {
             target = y == .greatestFiniteMagnitude ? nil : y
-            DispatchQueue.main.async { [weak self] in self?.scroll(to: y) }
+            asked += 1
+            DispatchQueue.main.async { [weak self, number = asked] in if self?.asked == number { self?.scroll(to: y) } }
         }
+        /// The scrolls asked that have not run yet do nothing.
+        func cancel() { asked += 1; target = nil }
         /// Scrolls so the visible rect starts at `y` in the content's own space, kept within the content.
         private func scroll(to y: CGFloat) {
             guard let view else { return }

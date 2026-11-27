@@ -367,6 +367,30 @@ import Testing
     #expect(v.pending == nil && v.requestedY == nil && asked.last == 400, "asked \(asked)")
 }
 
+// spec: recording R34 note R26: a scroll asked, then superseded by another before it ran, does nothing, so the view goes to the
+// newest y only; a restore ended before its scroll ran leaves that scroll doing nothing too
+@MainActor @Test func aSupersededScrollDoesNothing() async {
+    final class Clip: NSClipView {
+        var went: [CGFloat] = []
+        override func scroll(to point: NSPoint) { went.append(point.y); super.scroll(to: point) }
+    }
+    let view = NSScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 100)), clip = Clip()
+    view.contentView = clip
+    view.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 2000))
+    let scroller = TranscriptView.Scroller(), viewport = TranscriptViewport()
+    scroller.view = view; viewport.scroll = scroller.request; viewport.dropScrolls = scroller.cancel
+    clip.went = []
+    scroller.request(500); scroller.request(800)
+    await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } // after the queued scrolls
+    #expect(clip.went == [800], "went \(clip.went)")
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    viewport.open("n", lines: lines)
+    viewport.restore(.anchor(lineID: "l8", offset: 0), lines: lines) // no frame: a scroll asked by estimate
+    viewport.cancel()
+    await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
+    #expect(clip.went == [800] && viewport.pending == nil && viewport.requestedY == nil, "went \(clip.went)")
+}
+
 // spec: recording R34: the lazy stack can report a new row first where it only passes through, then where it is: the
 // restore follows the anchored row's newest measurement
 @MainActor @Test func aRestoreFollowsTheAnchoredRowsNewestMeasurement() {

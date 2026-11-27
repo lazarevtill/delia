@@ -27,6 +27,8 @@ import Observation
     /// The shown view's scroller, told of every requested y as it is asked, the same one again included, so a scroll
     /// the view never made is asked for again and no view update has to carry it; the bottom is the greatest y.
     @ObservationIgnored var scroll: (CGFloat) -> Void = { _ in }
+    /// The shown view's scroller lets the scrolls asked of it that have not run yet do nothing.
+    @ObservationIgnored var dropScrolls: () -> Void = {}
     private var awaitingLayout: String?
     /// Bumped by every anchor restore: the rows measure again even when their frame is unchanged, and a pending
     /// restore completes only from a frame measured in the current generation, never from a stale one.
@@ -57,6 +59,9 @@ import Observation
     func close() {
         noteID = nil; pending = nil; awaitingLayout = nil; requestedY = nil; requestedBottom = false
     }
+    /// Note R26: the restore under way is over, as a find's match already in view supersedes it: nothing more is asked for it,
+    /// and a scroll it asked that has not run yet does nothing.
+    func cancel() { pending = nil; awaitingLayout = nil; requestedY = nil; dropScrolls() }
     /// Lines came or went throughout the transcript, as filler words shown or hidden (fillers R2): every frame may be from the
     /// layout before, so they are dropped, a restore goes by estimate, and the open generation makes every row drawn measure
     /// again, also rows whose frame did not change and a restore to the bottom, which bumps no restore generation.

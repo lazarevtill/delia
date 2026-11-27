@@ -374,6 +374,32 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
                 "the reader's place: \(viewport.visible.minY), not \(read): \(findState(runtime))")
     }
 
+    // spec: note R26: a match already in view that becomes current while the restore to a far match is still under way, as the
+    // next keystroke's can, ends that restore: nothing is left asking for the far match, and the view stays on the match in view
+    @Test func aMatchInViewEndsTheRestoreToAFarOneStillUnderWay() async throws {
+        let (runtime, window, id, dir) = try await transcriptWindow([8: "needle near", 250: "needle far"], width: 600)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport, find = runtime.ui.find
+        // The view's own geometry first, as a reader's scroll gives it, so the match near the start is seen in view.
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let scroll = try #require(window.contentView.flatMap { scrolls($0).first })
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: scroll.contentView.bounds.minY + 1))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await until { viewport.visible.height > 0 && viewport.frames["l8"].map { viewport.visible.contains($0) } == true }
+        find.start(id); find.type("needle")
+        try await until({ find.current?.line == "l8" && findMatchShown(runtime) }, { findState(runtime) })
+        try await turns(10)
+        // The scrolls the restore to the far match asks are held back, as ones queued that have not run yet.
+        var held: [CGFloat] = []
+        viewport.scroll = { held.append($0) }
+        find.go(1)
+        try await until({ if case .anchor(lineID: "l250", offset: _)? = viewport.pending { return true } else { return false } }, { findState(runtime) })
+        find.go(1) // back to the match in view, the far restore not done
+        try await until { find.current?.line == "l8" && find.servedReveal == find.revealRequests }
+        try await turns(10)
+        #expect(!held.isEmpty && viewport.pending == nil && viewport.requestedY == nil && findMatchShown(runtime), "\(findState(runtime))")
+    }
+
     // spec: note R26: a transcript made again, as when it moves between the inspector and the page, keeps the reader's place;
     // a find made while no transcript showed is brought into view once one appears
     @Test func aTranscriptMadeAgainKeepsTheReadersPlace() async throws {
