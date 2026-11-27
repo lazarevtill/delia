@@ -284,6 +284,8 @@ impl Setup {
             crate::login::setup_complete(app);
             // Summary R30: the file the engine on this PC writes with downloads by itself, after the speech sets.
             crate::local_download::start(app);
+            // Speech R12: so does the speech set that replaces an installed one.
+            self.update_engine(app);
         }
         view
     }
@@ -372,75 +374,93 @@ impl Setup {
     }
 }
 
-/// Speech R12: after an update that changed the engine's set, at launch, the new set downloads in the background,
-/// one set at a time with setup's (R17), only while the connection is not metered, by summary R30's look at its cost,
-/// while notes use the one it replaces and setup stays complete. Its share shows on the engine's done step; once it is
-/// in place, the replaced set goes. One that fails, or stops as the connection turns metered, goes on at the next
-/// launch, from its `.part` (models R5).
-pub(crate) fn update_engine(app: &AppHandle) {
-    let setup = app.state::<Setup>();
-    let models = models_dir(setup.dir.root());
-    let state = setup
-        .lock()
-        .states()
-        .into_iter()
-        .find(|(id, _)| id == engine_step())
-        .map(|(_, state)| state);
-    let free = free_bytes(setup.dir.root()).ok();
-    let installed = |set: &str| set_installed(&models, set);
-    if !updates_engine(
-        state.as_ref(),
-        installed,
-        free,
-        crate::local_download::metered,
-    ) {
-        return;
-    }
-    let set = delia_speech::model_set();
-    setup.downloads.enqueue(set);
-    let worker = app.clone();
-    let started = std::thread::Builder::new()
-        .name("delia-speech-update".into())
-        .spawn(move || {
-            let setup = worker.state::<Setup>();
-            let (stop, mut watch) = (
-                AtomicBool::new(false),
-                crate::local_download::CostWatch::new(),
-            );
-            let installed = {
-                let _turn = setup.downloads.take_turn(set);
-                install_model(&models, set, &stop, &mut |share| {
-                    if watch.turned_metered() {
-                        stop.store(true, Ordering::SeqCst);
-                    }
-                    setup.report_update(&worker, Some(share))
-                })
-            };
-            match installed {
-                Ok(()) => remove_replaced(&models),
-                Err(_) => log(
-                    "the speech model set did not download; the next launch tries again",
-                    &[],
-                ),
+impl Setup {
+    /// Speech R12: after an update that changed the engine's set, once setup is complete, at launch or when it
+    /// completes, as the file of the engine on this PC (summary R30), the new set downloads in the background, one set
+    /// at a time with setup's (R17), only while the connection is not metered, by summary R30's look at its cost,
+    /// while notes use the one it replaces. Its share shows on the engine's done step; once it is in place, the
+    /// replaced set goes. It is looked at again when its turn comes. One that fails, or stops as the connection turns
+    /// metered, goes on at the next launch, from its `.part` (models R5).
+    fn update_engine(&self, app: &AppHandle) {
+        let models = models_dir(self.dir.root());
+        {
+            let runner = self.lock();
+            if self.update().is_some() || !self.may_update(&runner, &models) {
+                return;
             }
-            setup.report_update(&worker, None);
-        });
-    if started.is_err() {
-        setup.downloads.dequeue(set);
-        log("could not start the speech model set's download", &[]);
+            // In flight from here, so a second start finds it, and the step shows it while it waits for its turn.
+            *self.update() = Some(0.0);
+            self.send(app, &runner.states());
+        }
+        let set = delia_speech::model_set();
+        self.downloads.enqueue(set);
+        let worker = app.clone();
+        let started = std::thread::Builder::new()
+            .name("delia-speech-update".into())
+            .spawn(move || {
+                let setup = worker.state::<Setup>();
+                let (stop, mut watch) = (
+                    AtomicBool::new(false),
+                    crate::local_download::CostWatch::new(),
+                );
+                let installed = {
+                    let _turn = setup.downloads.take_turn(set);
+                    // The connection or setup may have changed while it waited.
+                    let allowed = setup.may_update(&setup.lock(), &models);
+                    allowed.then(|| {
+                        install_model(&models, set, &stop, &mut |share| {
+                            if watch.turned_metered() {
+                                stop.store(true, Ordering::SeqCst);
+                            }
+                            setup.report_update(&worker, Some(share))
+                        })
+                    })
+                };
+                match installed {
+                    Some(Ok(())) => remove_replaced(&models),
+                    _ => log(
+                        "the speech model set did not download; it goes on at the next launch",
+                        &[],
+                    ),
+                }
+                setup.report_update(&worker, None);
+            });
+        if started.is_err() {
+            self.downloads.dequeue(set);
+            self.report_update(app, None);
+            log("could not start the speech model set's download", &[]);
+        }
+    }
+
+    /// Speech R12: `updates_engine` now, with the runner its caller holds.
+    fn may_update(&self, runner: &SetupRunner, models: &Path) -> bool {
+        let step = runner
+            .states()
+            .into_iter()
+            .find(|(id, _)| id == engine_step())
+            .map(|(_, state)| state);
+        updates_engine(
+            runner.is_complete(),
+            step.as_ref(),
+            |set| set_installed(models, set),
+            free_bytes(self.dir.root()).ok(),
+            crate::local_download::metered,
+        )
     }
 }
 
-/// Speech R12: the engine's set downloads by itself when its step is done, the set is not installed but one it
-/// replaces is, the data folder's volume has the free space setup's `disk-space` step asks (R12), and Windows says
-/// the connection is not metered (summary R30).
+/// Speech R12: the engine's set downloads by itself when setup is complete with its step done, the set is not
+/// installed but one it replaces is, the data folder's volume has the free space setup's `disk-space` step asks (R12),
+/// and Windows says the connection is not metered (summary R30).
 fn updates_engine(
+    complete: bool,
     engine_step: Option<&StepState>,
     installed: impl Fn(&str) -> bool,
     free: Option<u64>,
     metered: impl FnOnce() -> Option<bool>,
 ) -> bool {
-    engine_step == Some(&StepState::Done)
+    complete
+        && engine_step == Some(&StepState::Done)
         && !installed(delia_speech::model_set())
         && delia_speech::engine_installed(&installed)
         && free.is_some_and(|free| enough_disk(free, CONFIG.min_free_disk_bytes))
@@ -1152,30 +1172,32 @@ pub(crate) mod tests {
 
     // spec: speech R12
     #[test]
-    fn the_engines_set_downloads_by_itself_only_after_an_update_with_setups_room_unmetered() {
+    fn the_engines_set_downloads_by_itself_only_once_setup_is_complete_with_room_unmetered() {
         // spec: summary R30's connection rule: only a connection Windows says is not metered.
         let done = Some(&StepState::Done);
         let room = Some(CONFIG.min_free_disk_bytes);
         let free = || Some(false);
-        assert!(updates_engine(done, earlier_sets, room, free));
+        assert!(updates_engine(true, done, earlier_sets, room, free));
         let all = |set: &str| earlier_sets(set) || set == delia_speech::model_set();
         assert!(
-            !updates_engine(done, all, room, free),
+            !updates_engine(true, done, all, room, free),
             "it is in place already"
         );
         assert!(
-            !updates_engine(Some(&StepState::Running), earlier_sets, room, free),
+            !updates_engine(true, Some(&StepState::Running), earlier_sets, room, free),
             "setup downloads it"
         );
         assert!(!updates_engine(
+            true,
             Some(&StepState::Skipped),
             earlier_sets,
             room,
             free
         ));
-        assert!(!updates_engine(None, earlier_sets, room, free));
+        assert!(!updates_engine(true, None, earlier_sets, room, free));
         assert!(
             !updates_engine(
+                true,
                 done,
                 earlier_sets,
                 Some(CONFIG.min_free_disk_bytes - 1),
@@ -1184,16 +1206,20 @@ pub(crate) mod tests {
             "less free space than setup's disk-space step asks"
         );
         assert!(
-            !updates_engine(done, earlier_sets, None, free),
+            !updates_engine(true, done, earlier_sets, None, free),
             "free space Windows does not tell"
         );
         assert!(
-            !updates_engine(done, earlier_sets, room, || Some(true)),
+            !updates_engine(true, done, earlier_sets, room, || Some(true)),
             "a metered connection"
         );
         assert!(
-            !updates_engine(done, earlier_sets, room, || None),
+            !updates_engine(true, done, earlier_sets, room, || None),
             "a cost Windows does not tell, or no connection"
+        );
+        assert!(
+            !updates_engine(false, done, earlier_sets, room, free),
+            "setup is not complete, as with a check that failed"
         );
     }
 }

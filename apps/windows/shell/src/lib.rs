@@ -293,8 +293,6 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
         show_main(app.handle());
     }
     app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
-    // Speech R12: after an update that changed the engine's set, the new one downloads in the background.
-    setup::update_engine(app.handle());
     Ok(())
 }
 
