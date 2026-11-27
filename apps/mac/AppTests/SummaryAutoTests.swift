@@ -704,6 +704,24 @@ private final class QuietModel: TextModel {
         #expect(await saving.value)
     }
 
+    // spec: summary R9 R24: a key replaced for the same host, whose new key could not be added once the old one went, is a key
+    // removed: the run going on stops, and nothing more is sent
+    @Test(.timeLimit(.minutes(1))) func aKeyReplacementThatLostTheOldKeyStopsTheRun() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), failing = Shared(false)
+        defer { engine.release() }
+        let (runtime, auto, id) = try await heldOllamaRun(dir, engine, key: "k-1", keys: { _ in MemoryKeychain().keys { step in
+            if step == "add", failing.value { throw POSIXError(.EIO) }
+        } })
+        let stops = runtime.engines.stops, chosen = runtime.engines.chosen
+        failing.value = true
+        #expect(await !runtime.engines.saveKey("ollama", "k-2", base: chosen.base, model: chosen.model))
+        #expect(runtime.engines.problem == .keychain && runtime.engines.stops == stops + 1)
+        try await waitUntil { auto.current == nil && runtime.summaries.running[id] == nil }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(engine.sent.count == 1)
+    }
+
     // spec: summary R25: an autosave of My notes published while the note is still transcribed keeps the ticket taken before the
     // ready save, so the note is summarised
     @Test(.timeLimit(.minutes(1))) func aProcessingPublicationAfterTheTicketKeepsIt() async throws {

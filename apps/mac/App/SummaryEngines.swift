@@ -222,7 +222,8 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         guard let host = view(id).host else { failed(.url(.invalid), id); return false }
         do { try await keychain(id) { try saveSummaryKey($0, typed, host: host) } }
         catch {
-            if case WebhookKeys.Failure.lost = error { keyHosts[id] = nil } // the delete went through
+            // The delete went through: the old key is gone, as Remove key would have it.
+            if case WebhookKeys.Failure.lost = error { keyHosts[id] = nil; changes(stops: true, consent: false) }
             failed(.keychain, id); return false
         }
         keyHosts[id] = whiteSpaceTrimmed(typed).isEmpty ? nil : host
