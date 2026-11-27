@@ -102,7 +102,7 @@
 
 ### 9. Settings and the app
 
-- [ ] Theme (follow Windows, light, dark) and the app's language in Settings, defaulting to Windows' own. **Mac**
+- [ ] *(in progress: `windows/theme-language`)* Theme (follow Windows, light, dark) and the app's language in Settings, defaulting to Windows' own (setup R24). **Mac**
 - [ ] Updates: check daily, download in the background, "Restart to update" (after the update flow is read). **Mac**
 
 ## Not taken

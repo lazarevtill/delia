@@ -3264,6 +3264,86 @@
         "windows"
       ]
     },
+    "settings.appearance": {
+      "en": "Appearance",
+      "ru": "Оформление",
+      "es": "Apariencia",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.theme": {
+      "en": "Theme",
+      "ru": "Тема",
+      "es": "Tema",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.theme.windows": {
+      "en": "Use Windows' setting",
+      "ru": "Как в Windows",
+      "es": "Usar la configuración de Windows",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.theme.light": {
+      "en": "Light",
+      "ru": "Светлая",
+      "es": "Claro",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.theme.dark": {
+      "en": "Dark",
+      "ru": "Тёмная",
+      "es": "Oscuro",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.language": {
+      "en": "Language",
+      "ru": "Язык",
+      "es": "Idioma",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.language.windows": {
+      "en": "Use Windows' language",
+      "ru": "Язык Windows",
+      "es": "Usar el idioma de Windows",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.language.english": {
+      "en": "English",
+      "ru": "English",
+      "es": "English",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.language.russian": {
+      "en": "Русский",
+      "ru": "Русский",
+      "es": "Русский",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.language.spanish": {
+      "en": "Español",
+      "ru": "Español",
+      "es": "Español",
+      "platforms": [
+        "windows"
+      ]
+    },
     "settings.troubleshooting": {
       "en": "Troubleshooting",
       "ru": "Если что-то не работает",
