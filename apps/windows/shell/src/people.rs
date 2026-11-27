@@ -8,8 +8,10 @@ use delia_core::calendar::Event;
 use delia_core::log::log;
 use delia_notes::Notes;
 use delia_store::meeting_file::{FromEvent, LIMITS, MeetingFile, with_event};
+use delia_store::notes::NoteStore;
 use delia_store::summary_file::Loaded;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, State};
 
@@ -56,6 +58,28 @@ pub fn notes_meeting(state: State<NotesState>, id: String) -> Result<MeetingView
         .load_meeting(&id)
         .map_err(|e| s::error_unexpected(&e.to_string()))?;
     Ok(view(loaded))
+}
+
+/// Note R7: every call's people by note id, for the list's rows, read as a reader that changes nothing reads them
+/// (R2); a note with none, or whose meeting file cannot be read, is left out.
+// shortcut: reads every note's meeting file on each call, as the search's person list does; keep them in memory when
+// that grows slow.
+#[tauri::command(async)]
+pub fn notes_attendees(state: State<NotesState>) -> HashMap<String, Vec<String>> {
+    let ids = state.notes.list().0.into_iter().map(|header| header.id);
+    attendees_of(state.notes.store(), ids)
+}
+
+fn attendees_of(
+    store: &NoteStore,
+    ids: impl IntoIterator<Item = String>,
+) -> HashMap<String, Vec<String>> {
+    ids.into_iter()
+        .filter_map(|id| match store.read_meeting(&id) {
+            Ok(Some(meeting)) if !meeting.attendees.is_empty() => Some((id, meeting.attendees)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// R3: saves the call's people, taken by R1's rules, and keeps the rest of its meeting file.
@@ -143,8 +167,45 @@ fn attendees_from(names: Vec<String>) -> Result<Vec<String>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::attendees_from;
-    use delia_store::meeting_file::LIMITS;
+    use super::{attendees_from, attendees_of};
+    use delia_store::meeting_file::{LIMITS, MeetingFile};
+    use delia_store::notes::NoteStore;
+    use std::collections::HashMap;
+    use std::fs;
+
+    // spec: people R2
+    // spec: note R7
+    #[test]
+    fn the_list_reads_each_calls_people_and_changes_no_file() {
+        let root = std::env::temp_dir().join(format!("delia-people-list-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let store = NoteStore::at(root.clone()).unwrap();
+        let ids: Vec<String> = (0..4)
+            .map(|_| store.create(1_763_380_000_000).unwrap())
+            .collect();
+        let file = |i: usize| root.join(&ids[i]).join("meeting.json");
+        let people = MeetingFile {
+            attendees: vec!["Ana Ruiz".into()],
+            ..MeetingFile::default()
+        };
+        store.save_meeting(&ids[0], &people).unwrap();
+        let newer = br#"{"version":2,"attendees":["Bo"]}"#;
+        fs::write(file(1), newer).unwrap();
+        let broken = b"{ not json";
+        fs::write(file(2), broken).unwrap();
+        // The fourth note has no meeting file.
+        assert_eq!(
+            attendees_of(&store, ids.clone()),
+            HashMap::from([(ids[0].clone(), vec!["Ana Ruiz".to_string()])])
+        );
+        assert_eq!(fs::read(file(1)).unwrap(), newer);
+        assert_eq!(fs::read(file(2)).unwrap(), broken);
+        for id in &ids {
+            assert!(!root.join(id).join("meeting.json.bad").exists());
+        }
+        assert!(!file(3).exists());
+        let _ = fs::remove_dir_all(&root);
+    }
 
     // spec: people R3
     #[test]

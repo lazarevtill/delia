@@ -1,8 +1,8 @@
 // Spec: docs/specs/search.md
 // Replays shared/fixtures/search/search.json through the search's match and snippets (R1) and the Notes page's
-// filters (R2).
+// filters (R2), and the ranks of shared/fixtures/search/sidebar.json through the sidebar's order (R3).
 
-use delia_core::search::{Filter, found, passes, words};
+use delia_core::search::{Filter, found, passes, rank, words};
 use serde_json::Value;
 
 fn fixture() -> Value {
@@ -70,6 +70,36 @@ fn the_filters_pass_a_call_by_its_day_and_its_people() {
         assert_eq!(
             passes(case["startLocal"].as_str().unwrap(), &people, &filter),
             case["passes"].as_bool().unwrap(),
+            "{}",
+            case["name"]
+        );
+    }
+}
+
+// spec: search R3
+#[test]
+fn a_title_match_ranks_first_then_people_and_the_collection_then_the_rest() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../shared/fixtures/search/sidebar.json"
+    ))
+    .unwrap();
+    let cases = fixture["ranks"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let people: Vec<String> = case["people"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p.as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            u64::from(rank(
+                case["title"].as_str().unwrap(),
+                &people,
+                case["collection"].as_str(),
+                &words(case["query"].as_str().unwrap()),
+            )),
+            case["rank"].as_u64().unwrap(),
             "{}",
             case["name"]
         );

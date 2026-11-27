@@ -168,7 +168,7 @@ struct NotePage: View {
                     Text(S.noteWaitingSetup())
                 }
             } else if note.header.status == .processing {
-                ProgressLine(progress: runtime.transcription.progress, recorded: note.header.recorded)
+                ProgressLine(transcription: runtime.transcription, recorded: note.header.recorded)
             } else if note.header.status == .failed, let failure = note.body.error {
                 let shown = failureText(failure.code)
                 Text(shown.text)
@@ -368,23 +368,64 @@ func actionFailureText(_ error: any Error) -> String {
 /// Export is offered for a ready note that was recorded: a draft has nothing but My notes yet.
 func canExport(_ header: NoteHeader) -> Bool { header.status == .ready && !header.isDraft }
 
+/// The run's progress in words over its bar (note R24); none while a recording holds the queue, as its run stopped.
 struct ProgressLine: View {
-    let progress: ProgressModel
+    let transcription: TranscriptionApp
     let recorded: [CaptureSource]
-    var body: some View { Text(progressText(progress.value, recorded: recorded)) }
+    var body: some View {
+        let value = transcription.heldByRecording ? nil : transcription.progress.value
+        let text = progressText(value, recorded: recorded)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(text)
+            if let value { ProgressBar(value: value).accessibilityLabel(text).frame(maxWidth: 320) }
+        }
+    }
 }
 
-/// The run's progress in words. `NoteRunner` numbers only the note's recorded sources, in `CaptureSource` order, so the
-/// source being transcribed is named from them: with the microphone off, source 0 is the computer's sound.
+/// Note R24: a report's bar: a counting one is a progress bar, a still one is full, muted and skipped by screen readers.
+struct ProgressBar: View {
+    let value: RunProgress
+    var body: some View {
+        let bar = progressBar(value)
+        ProgressView(value: bar.value, total: bar.total).tint(bar.still ? Color.secondary : nil).accessibilityHidden(bar.still)
+    }
+}
+
+/// Note R24: a source's transcribed parts of all its parts, as the runner counts them; for a stage that counts nothing, a
+/// still, full bar.
+func progressBar(_ value: RunProgress) -> (value: Double, total: Double, still: Bool) {
+    guard case .transcribing = value.stage, value.total > 0 else { return (1, 1, true) }
+    return (Double(min(max(value.completed, 0), value.total)), Double(value.total), false)
+}
+
+/// `NoteRunner` numbers only the note's recorded sources, in `CaptureSource` order, so the source being transcribed is
+/// named from them: with the microphone off, source 0 is the computer's sound.
+private func transcribed(_ index: Int, recorded: [CaptureSource]) -> CaptureSource {
+    let sources = CaptureSource.allCases.filter(recorded.contains)
+    return sources.indices.contains(index) ? sources[index] : .microphone
+}
+
+/// The run's progress in words.
 func progressText(_ value: RunProgress?, recorded: [CaptureSource]) -> String {
     guard let value else { return S.notesStatusProcessing() }
     switch value.stage {
     case .transcribing(let index, _):
-        let sources = CaptureSource.allCases.filter(recorded.contains), completed = String(value.completed), total = String(value.total)
-        return sources.indices.contains(index) && sources[index] == .system ? S.notesStageSystem(completed, total) : S.notesStageMicrophone(completed, total)
+        let completed = String(value.completed), total = String(value.total)
+        return transcribed(index, recorded: recorded) == .system ? S.notesStageSystem(completed, total) : S.notesStageMicrophone(completed, total)
     case .diarizing: return S.notesStageSpeakers()
     case .saving: return S.notesStageSaving()
     default: return S.notesStatusProcessing()
+    }
+}
+
+/// Note R24: a stage's words with no count, so a line that shows them changes only when the stage does; nil before the
+/// first stage.
+func stageShort(_ value: RunProgress, recorded: [CaptureSource]) -> String? {
+    switch value.stage {
+    case .transcribing(let index, _): transcribed(index, recorded: recorded) == .system ? S.notesStageSystemShort() : S.notesStageMicrophoneShort()
+    case .diarizing: S.notesStageSpeakers()
+    case .saving: S.notesStageSaving()
+    default: nil
     }
 }
 
