@@ -729,6 +729,22 @@ private func report(_ id: String, _ stage: PipelineStage, _ completed: Int = 0, 
     #expect(rowStatus(progressHeader("2", .ready), recording: nil, running: nil) == S.notesStatusReady())
 }
 
+// spec: note R7: a row says its start, then its call's length, in hours from an hour on, then its status; a note with no end,
+// a recording or a draft, says no length
+@MainActor @Test func aRowSaysItsStartThenItsLengthThenItsStatus() {
+    var ready = progressHeader("1", .ready)
+    let start = startShown(ready.startLocal, day: false), status = S.notesStatusReady()
+    ready.endMs = ready.startMs + 42 * 60_000
+    #expect(rowLine(ready, day: false, recording: nil, running: nil) == start + " · " + S.notesLengthMinutes("42") + " · " + status)
+    ready.endMs = ready.startMs + 65 * 60_000
+    #expect(rowLine(ready, day: true, recording: nil, running: nil)
+            == startShown(ready.startLocal) + " · " + S.notesLengthHours("1", "5") + " · " + status)
+    var recording = NoteHeader(id: "2", title: "Call 2", startMs: 1, startLocal: "2026-11-06 09:00")
+    #expect(rowLine(recording, day: false, recording: "2", running: nil) == start + " · " + S.notesStatusRecording())
+    recording.status = .ready // never recorded: a draft
+    #expect(recording.isDraft && rowLine(recording, day: false, recording: nil, running: nil) == start + " · " + S.notesStatusDraft())
+}
+
 // spec: note R24: the sidebar's line names the note transcribed now, else the first processing note listed, by its stage or
 // status, and how many more wait; none while no note is processing
 @MainActor @Test func theSidebarLineNamesTheNoteTranscribedAndHowManyWait() {

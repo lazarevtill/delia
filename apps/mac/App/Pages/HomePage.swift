@@ -199,7 +199,8 @@ private struct ReadyLineView: View {
     }
 }
 
-/// The five newest notes as plain rows, each with its status or the stage it is transcribed at (note R24), and All notes.
+/// The five newest notes as plain rows, each with its start, length and status or the stage it is transcribed at (note R7, R24),
+/// and All notes.
 private struct RecentNotes: View {
     let library: NotesLibrary
     /// The recording in progress (`statusText`).
@@ -224,7 +225,7 @@ private struct RecentNotes: View {
                         Spacer(minLength: 12)
                         let running = runningProgress(row.header, transcription.progress.last, waiting: transcription.pendingByNote,
                                                       recording: transcription.heldByRecording)
-                        Text(startShown(row.header.startLocal) + " · " + rowStatus(row.header, recording: recording, running: running))
+                        Text(rowLine(row.header, day: true, recording: recording, running: running))
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 8).contentShape(Rectangle())

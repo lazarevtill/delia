@@ -2294,7 +2294,8 @@
       "ru": "{0} ч {1} мин",
       "es": "{0} h {1} min",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.length.hours-even": {
@@ -2302,7 +2303,8 @@
       "ru": "{0} ч",
       "es": "{0} h",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.length.minutes": {
@@ -2310,7 +2312,8 @@
       "ru": "{0} мин",
       "es": "{0} min",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.meta": {
