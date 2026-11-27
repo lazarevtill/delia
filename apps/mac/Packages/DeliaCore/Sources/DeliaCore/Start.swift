@@ -47,14 +47,14 @@ public func startLocale(language: String, system: Locale) -> Locale {
 /// first. Today is `now`'s day on the Gregorian calendar the starts are written in, in `calendar`'s time zone; a day not of R21's
 /// form is its start as it is.
 public func dayHeader(_ day: String, now: Date, calendar: Calendar, locale: Locale, today: String, yesterday: String) -> String {
-    guard let midnight = startInstant(day + " 00:00") else { return String(day.dropFirst()) }
+    guard let midnight = startInstant(day + " 00:00") else { return day.hasPrefix("?") ? String(day.dropFirst()) : day }
     var local = Calendar(identifier: .gregorian); local.timeZone = calendar.timeZone
     var utc = Calendar(identifier: .gregorian); utc.timeZone = .gmt
     let clock = local.dateComponents([.year, .month, .day], from: now)
     guard let ago = utc.date(from: clock).flatMap({ utc.dateComponents([.day], from: midnight, to: $0).day }) else { return day }
     if ago == 0 { return today }
     if ago == 1 { return yesterday }
-    var style = Date.FormatStyle(locale: locale, timeZone: .gmt)
+    var style = Date.FormatStyle(locale: locale, calendar: utc, timeZone: .gmt)
     style = (2...6).contains(ago) ? style.weekday(.wide) : clock.year == Int(day.prefix(4)) ? style.month(.wide).day() : style.month(.wide).day().year()
     let text = midnight.formatted(style)
     return text.prefix(1).uppercased(with: locale) + text.dropFirst()
