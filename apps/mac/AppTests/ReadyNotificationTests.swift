@@ -134,16 +134,17 @@ import Testing
     }
 
     // spec: recording R44: a click on a notification, forwarded as the notification centre's delegate forwards it, opens its note
-    // through the library and shows the window, as the island's Open note does; one that launched Delia opens it once the notes
+    // through the library and shows the window through the binding the app delegate makes (`connectReadyClicks`), as the
+    // island's Open note does; one that launched Delia opens it once the notes
     // are listed, never before; one for a note that is gone or moved out of the notes opens nothing; another action opens nothing;
     // macOS's completion handler is called once for each
     @Test(.timeLimit(.minutes(1))) func aClickOpensItsNoteOnceTheNotesAreListed() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime), store = runtime.recording.store
-        var shows = 0, done = 0
-        runtime.ready.show = { shows += 1 }
+        var done = 0
+        var shows: Int { runtime.windowShows }
         func click(_ id: String, default isDefault: Bool = true) {
-            forwardClick(id: id, isDefaultAction: isDefault, to: { notifier.clicked($0) }, done: { done += 1 })
+            forwardClick(id: id, isDefaultAction: isDefault, to: notifier, done: { done += 1 })
         }
         let first = try await store.create(startMs: 1000, title: "First", startLocal: "2026-11-27 09:00", status: .ready).header.id
         let second = try await store.create(startMs: 2000, title: "Second", startLocal: "2026-11-27 09:10", status: .ready).header.id
@@ -170,6 +171,47 @@ import Testing
         click("gone"); click(moved); click(first)
         try await waitUntil { runtime.library.selected?.header.id == first }
         #expect(shows == 3 && done == 6 && runtime.library.loadFailed == nil)
+    }
+
+    // spec: recording R44: a click that launched Delia when the launch's listing failed still opens its note, as it is read by
+    // its id
+    @Test(.timeLimit(.minutes(1))) func aClickOpensItsNoteWhenTheListingFailed() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, list: { _ in throw CocoaError(.fileReadUnknown) }, reconcileModels: false), notifier = try held(runtime)
+        let id = try await runtime.recording.store.create(startMs: 1000, title: "Kept", startLocal: "2026-11-27 09:00", status: .ready).header.id
+        forwardClick(id: id, isDefaultAction: true, to: notifier, done: {})
+        try await waitUntil { runtime.ready.waiting == id }
+        await runtime.library.reload()
+        #expect(runtime.library.listFailed)
+        runtime.ready.notesListed()
+        try await waitUntil { runtime.library.selected?.header.id == id }
+        #expect(runtime.windowShows == 1)
+    }
+
+    // spec: recording R44: macOS is asked only for a note still due right before the request: a Record, or the switch saved off,
+    // after the run scheduled the question and before the question reads its note's state, means no question and nothing posted
+    @Test(.timeLimit(.minutes(1))) func noQuestionForANoteNoLongerDue() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime), recorded = StartHold()
+        notifier.holdAsk = { await recorded.hold() }
+        soundingRecording(runtime)
+        let note = Task { try await madeReady(runtime, "Before Record") }
+        try await waitUntil { recorded.entered }
+        runtime.recording.record()
+        recorded.release()
+        _ = try await note.value
+        #expect(notifier.asks == 0 && notifier.posts.isEmpty)
+        try await waitUntil { runtime.recording.state == .recording }
+        runtime.recording.stop()
+        try await waitUntil { runtime.recording.state == .idle }
+        let switched = StartHold()
+        notifier.holdAsk = { await switched.hold() }
+        let other = Task { try await madeReady(runtime, "Before the switch") }
+        try await waitUntil { switched.entered }
+        try await runtime.appSettings.update { $0.readyNotification = false }
+        switched.release()
+        _ = try await other.value
+        #expect(notifier.asks == 0 && notifier.posts.isEmpty)
     }
 
     // spec: recording R44: while macOS's status is read, and while its question is open, the switch saved off means no question
@@ -201,12 +243,13 @@ import Testing
     // Allow
     @Test(.timeLimit(.minutes(1))) func oneQuestionWhileItIsOpenAndOnlyNotesStillDuePost() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-        let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime), answer = StartHold()
+        // A gate any number of asks wait at, so a second question fails the count rather than hanging the run.
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime), answer = AsyncGate()
         var reads = 0
         notifier.holdStatus = { reads += 1 }
-        notifier.holdAnswer = { await answer.hold() }
+        notifier.holdAnswer = { await answer.wait() }
         let before = Task { try await madeReady(runtime, "Before the recording") }
-        try await waitUntil { answer.entered }
+        try await waitUntil { notifier.asks == 1 }
         soundingRecording(runtime)
         runtime.recording.record()
         try await waitUntil { runtime.recording.state == .recording }
@@ -214,7 +257,7 @@ import Testing
         try await waitUntil { runtime.recording.state == .idle }
         let after = Task { try await madeReady(runtime, "After the recording") }
         try await waitUntil { reads == 2 } // its status read, nil, so it takes the open question
-        answer.release() // Allow
+        await answer.open() // Allow
         _ = try await before.value
         let id = try await after.value
         #expect(notifier.asks == 1 && notifier.posts.map(\.id) == [id])

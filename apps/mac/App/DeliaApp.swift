@@ -371,7 +371,7 @@ private struct TrayLabel: View {
         runtime.install(Observed { runtime.calendar.windowOnScreen = runtime.ui.windowOnScreen })
         // The island follows the recording feed; showing the same summary again changes nothing.
         runtime.island.actions.open = { [weak self] in self?.openNote($0) }
-        runtime.ready.show = { [weak self] in self?.showWindow() } // a click on the ready notification (recording R44)
+        connectReadyClicks(runtime.ready) { [weak self] in self?.showWindow() } // a click on the ready notification (recording R44)
         // Home's own Record; a failed start shows the window, where Home says why (recording R42).
         runtime.island.actions.record = { [weak self] in
             recordFromIsland(runtime.recording, library: runtime.library) { self?.showWindow() }

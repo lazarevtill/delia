@@ -16,11 +16,12 @@ import SwiftUI
 struct ReadyPost: Equatable, Sendable { let id: String, title: String, body: String }
 
 /// macOS's notifications for Delia.
-@MainActor protocol Notifier: AnyObject {
+@MainActor protocol Notifier: AnyObject, Sendable {
     /// Whether macOS shows Delia's notifications: nil while Delia was never asked.
     func allowed() async -> Bool?
-    /// Asks macOS; `allowed()` then reads its answer, or nil when the request failed.
-    func ask() async
+    /// Asks macOS while `due` still holds, read right before the request with no wait between; `allowed()` then reads its
+    /// answer, or nil when the request failed or was not made.
+    func ask(if due: () -> Bool) async
     func post(_ post: ReadyPost)
     /// Told the note id of a notification the user clicked.
     var clicked: @MainActor (String) -> Void { get set }
@@ -32,14 +33,17 @@ struct ReadyPost: Equatable, Sendable { let id: String, title: String, body: Str
     var answer: Bool?
     var grants = true
     var fails = false
-    /// Held by a test: the status read and the ask wait for them before they answer.
+    /// Held by a test: the status read, the ask's entry (before it reads `due`) and its answer wait for them.
     var holdStatus: @MainActor () async -> Void = {}
+    var holdAsk: @MainActor () async -> Void = {}
     var holdAnswer: @MainActor () async -> Void = {}
     private(set) var asks = 0
     private(set) var posts: [ReadyPost] = []
     var clicked: @MainActor (String) -> Void = { _ in }
     func allowed() async -> Bool? { await holdStatus(); return answer }
-    func ask() async {
+    func ask(if due: () -> Bool) async {
+        await holdAsk()
+        guard due() else { return }
         asks += 1; await holdAnswer()
         if !fails { answer = grants }
     }
@@ -52,13 +56,17 @@ struct ReadyPost: Equatable, Sendable { let id: String, title: String, body: Str
     checkData || synthetic || isCheckLaunch(launch) ? HeldNotifier() : real()
 }
 
-/// Recording R44: a response macOS hands the notification centre's delegate, on a queue of its own: a click on the notification
-/// itself hands its identifier, the note's id, to `clicked` on the main actor; `done`, macOS's completion handler, is called
-/// once, at once.
-func forwardClick(id: String, isDefaultAction: Bool, to clicked: @escaping @MainActor @Sendable (String) -> Void, done: () -> Void) {
-    if isDefaultAction { Task { @MainActor in clicked(id) } }
+/// Recording R44: a response macOS hands the notification centre's delegate, on a queue of its own, as the delegate read it: a
+/// click on the notification itself hands its identifier, the note's id, to `notifier.clicked` on the main actor; `done`,
+/// macOS's completion handler, is called once, at once. The delegate's whole body is one call of it.
+func forwardClick(id: String, isDefaultAction: Bool, to notifier: any Notifier, done: () -> Void) {
+    if isDefaultAction { Task { @MainActor in notifier.clicked(id) } }
     done()
 }
+
+/// Recording R44: a click on a ready notification shows the window on its note; `show` is the window's own showing. The app
+/// delegate and the test runtime both connect it here.
+@MainActor func connectReadyClicks(_ ready: ReadyNotification, show: @escaping @MainActor () -> Void) { ready.show = show }
 
 @MainActor @Observable final class ReadyNotification {
     /// macOS keeps Delia's notifications off, as last read: Settings says so, with the way to its settings.
@@ -72,8 +80,9 @@ func forwardClick(id: String, isDefaultAction: Bool, to clicked: @escaping @Main
     @ObservationIgnored private(set) var posting: Task<Void, Never>?
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private let recording: RecordingController
-    /// macOS's one question this launch: every note due while macOS has no answer takes it, so it is asked once.
-    @ObservationIgnored private var asking: Task<Void, Never>?
+    /// The notes waiting for macOS's open question, nil while none is open: a note due while it is open takes it, so it is
+    /// asked once.
+    @ObservationIgnored private var waitingForAnswer: [CheckedContinuation<Void, Never>]?
     /// Whether the launch's listing ended; a click before it waits in `waiting`.
     @ObservationIgnored private var listed = false
     @ObservationIgnored private(set) var waiting: String?
@@ -95,18 +104,22 @@ func forwardClick(id: String, isDefaultAction: Bool, to clicked: @escaping @Main
         let post = ReadyPost(id: note.header.id, title: S.islandNotesReady(), body: note.header.title)
         posting = Task { if await allows(while: due), due() { notifier.post(post) } }
     }
-    /// Whether macOS shows Delia's notifications, asking it, while the note is still `due`, when it was never asked; the notes
-    /// due while the question is open take the same one. Its answer is kept for Settings.
+    /// Whether macOS shows Delia's notifications, asking it when it was never asked, only while the note is still `due`, which
+    /// the notifier reads right before the request; the notes due while the question is open wait for the same one. Its
+    /// answer is kept for Settings.
     private func allows(while due: () -> Bool) async -> Bool {
         var allowed = await notifier.allowed()
-        if allowed == nil {
-            guard due() else { return false }
-            let ask = asking ?? Task { await notifier.ask() }
-            asking = ask
-            await ask.value
-            // macOS's answer, not the request's: one that failed leaves it unasked, which is no refusal, and the next note asks.
+        if allowed == nil, due() {
+            if waitingForAnswer != nil {
+                await withCheckedContinuation { waitingForAnswer?.append($0) }
+            } else {
+                waitingForAnswer = []
+                await notifier.ask(if: due)
+                waitingForAnswer?.forEach { $0.resume() }; waitingForAnswer = nil
+            }
+            // macOS's answer, not the request's: one that failed or was not made leaves it unasked, which is no refusal, and the
+            // next note due asks.
             allowed = await notifier.allowed()
-            if allowed == nil { asking = nil }
         }
         refused = allowed == false
         return allowed == true
@@ -121,9 +134,9 @@ func forwardClick(id: String, isDefaultAction: Bool, to clicked: @escaping @Main
         if let id = waiting { waiting = nil; open(id) }
     }
     /// The window shows on note `id`, as the island's Open note shows it; a note no longer listed, gone or moved to the Trash,
-    /// opens nothing.
+    /// opens nothing. After a listing that failed, the list is unknown, so the note is read by its id.
     private func open(_ id: String) {
-        guard library.rows.contains(where: { $0.id == id }) else { return }
+        guard library.listFailed || library.rows.contains(where: { $0.id == id }) else { return }
         show()
         Task { await library.select(id) }
     }

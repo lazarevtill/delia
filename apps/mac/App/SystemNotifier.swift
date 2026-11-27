@@ -20,16 +20,21 @@ import UserNotifications
         default: true // authorized, provisional or ephemeral
         }
     }
-    func ask() async { await Self.request() }
+    /// The request starts in the same turn as `due`'s read, with no wait between.
+    func ask(if due: () -> Bool) async {
+        await withCheckedContinuation { (asked: CheckedContinuation<Void, Never>) in
+            guard due() else { asked.resume(); return }
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, error in
+                if let error { appLog.error("notification-ask-failed \((error as NSError).code, privacy: .public)") }
+                asked.resume()
+            }
+        }
+    }
     /// No sound is named, so macOS plays its default one, which its settings for Delia can turn off.
     func post(_ post: ReadyPost) { Self.add(post) }
 
     nonisolated private static func status() async -> UNAuthorizationStatus {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-    }
-    nonisolated private static func request() async {
-        do { _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
-        catch { appLog.error("notification-ask-failed \((error as NSError).code, privacy: .public)") }
     }
     nonisolated private static func add(_ post: ReadyPost) {
         let content = UNMutableNotificationContent()
@@ -49,6 +54,6 @@ import UserNotifications
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
         forwardClick(id: response.notification.request.identifier, isDefaultAction: response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-                     to: { [weak self] in self?.clicked($0) }, done: completionHandler)
+                     to: self, done: completionHandler)
     }
 }

@@ -54,6 +54,8 @@ import SwiftUI
     let calendarNotices = FakeNotices()
     /// The ready notification over the stand-in notifier, which asks macOS nothing and shows nothing (recording R44).
     let ready: ReadyNotification
+    /// How often a click on a ready notification showed the window, which the host has none of.
+    private(set) var windowShows = 0
     var calendarSource: FakeCalendarSource { calendar.source as! FakeCalendarSource }
     /// The note page's summary file, which reads through the store unless a test holds `reader`; it opens no link and leaves
     /// the pasteboard alone, keeping what it was given for a test to read.
@@ -170,5 +172,6 @@ import SwiftUI
         connectHeadsUp(island, calendar: calendar, recording: recording)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)
+        connectReadyClicks(ready) { [weak self] in self?.windowShows += 1 }
     }
 }
