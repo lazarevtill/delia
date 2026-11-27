@@ -346,105 +346,66 @@ test("a note's start shows in the UI language, the year only when it is not the 
   }
 });
 
-// The headers of a list, as [header, ids].
-const days = (notes: { id: string; startLocal: string }[], now: Date, lang = "en") =>
-  byDay(notes, now, lang).map((day) => [plain(day.label), day.notes.map((n) => n.id)]);
-const at = (id: string, startLocal: string) => ({ id, startLocal });
+// Note R7, R21: the day headers replayed from shared/fixtures/note-days/days.json.
+interface DayCase {
+  name: string;
+  now: string;
+  lang: string;
+  notes: [string, string][];
+  days?: [string, string[]][];
+  keys?: string[];
+  uniqueKeys?: boolean;
+  zones?: string[];
+}
+const dayCases = (
+  JSON.parse(readFileSync(new URL("../../../../shared/fixtures/note-days/days.json", import.meta.url), "utf8")) as {
+    cases: DayCase[];
+  }
+).cases;
+const header = (label: string) =>
+  label === "{today}" ? S.notesDayToday() : label === "{yesterday}" ? S.notesDayYesterday() : label;
+const localTime = (text: string) => {
+  const [day, time] = text.split("T");
+  const [y, mo, d] = day.split("-").map(Number);
+  const [h, mi, s] = time.split(":").map(Number);
+  return new Date(y, mo - 1, d, h, mi, s ?? 0);
+};
 
 // spec: note R7 R21
-test("the list's notes go under day headers in the list's order: Today, Yesterday, the weekday, then the date", () => {
-  // Wednesday 5 November 2025, 10:00 on the computer's clock.
-  const now = new Date(2025, 10, 5, 10, 0);
-  const list = [
-    at("1", "2025-11-05 09:00"),
-    at("2", "2025-11-05 08:00"),
-    at("3", "2025-11-04 23:59"),
-    at("4", "2025-11-03 12:00"),
-    at("5", "2025-10-30 12:00"),
-    at("6", "2025-10-29 12:00"),
-    at("7", "2024-12-31 12:00"),
-  ];
-  assert.deepEqual(days(list, now), [
-    [S.notesDayToday(), ["1", "2"]],
-    [S.notesDayYesterday(), ["3"]],
-    ["Monday", ["4"]],
-    ["Thursday", ["5"]],
-    ["October 29", ["6"]],
-    ["December 31, 2024", ["7"]],
-  ]);
-  // The weekday and the date in the UI language, each header starting with a capital.
-  assert.deepEqual(days(list.slice(3), now, "ru"), [["Понедельник", ["4"]], ["Четверг", ["5"]], ["29 октября", ["6"]], ["31 декабря 2024 г.", ["7"]]]);
-  assert.deepEqual(days(list.slice(3), now, "es"), [["Lunes", ["4"]], ["Jueves", ["5"]], ["29 de octubre", ["6"]], ["31 de diciembre de 2024", ["7"]]]);
-  // The list's order is kept as it is: a recording put first without a sort, or a clock moved back, repeats a day
-  // rather than moving a note.
-  assert.deepEqual(days([at("a", "2025-11-04 10:00"), at("b", "2025-11-05 09:00"), at("c", "2025-11-04 09:00")], now), [
-    [S.notesDayYesterday(), ["a"]],
-    [S.notesDayToday(), ["b"]],
-    [S.notesDayYesterday(), ["c"]],
-  ]);
-  // A day after today, as after a clock moved back, is a date.
-  assert.deepEqual(days([at("f", "2025-11-06 09:00")], now), [["November 6", ["f"]]]);
-  // A start not of R21's form is its own header, as it is.
-  assert.deepEqual(days([at("x", "soon"), at("y", "soon"), at("z", "2025-02-30 10:00")], now), [
-    ["soon", ["x", "y"]],
-    ["2025-02-30 10:00", ["z"]],
-  ]);
-  assert.deepEqual(byDay([], now, "en"), []);
-  // A group's key is its day, so a note added to it keeps the group, and a day that comes again is counted.
-  assert.deepEqual(
-    byDay([at("a", "2025-11-04 10:00"), at("b", "2025-11-05 09:00"), at("c", "2025-11-04 09:00")], now, "en").map((d) => d.key),
-    ['["2025-11-04",1]', '["2025-11-05",1]', '["2025-11-04",2]'],
-  );
-  assert.deepEqual(
-    byDay([at("x", "2025-11-04"), at("y", "2025-11-04 10:00")], now, "en").map((d) => d.key),
-    ['["?2025-11-04",1]', '["2025-11-04",1]'],
-    "a start not of R21's form never shares a day's key",
-  );
-  // No start, however written, takes the key of another day counted again: the list's keys stay unique.
-  const keys = byDay([at("p", "soon"), at("q", "soon 2"), at("r", "soon")], now, "en").map((d) => d.key);
-  assert.equal(new Set(keys).size, 3, keys.join(" | "));
-});
-
-// spec: note R7 R21
-test("a day changes at the computer's midnight and across a new year", () => {
-  const list = [at("1", "2025-11-03 00:00"), at("2", "2025-11-02 23:59")];
-  assert.deepEqual(days(list, new Date(2025, 10, 2, 23, 59, 59)), [
-    ["November 3", ["1"]],
-    [S.notesDayToday(), ["2"]],
-  ]);
-  assert.deepEqual(days(list, new Date(2025, 10, 3, 0, 0, 0)), [
-    [S.notesDayToday(), ["1"]],
-    [S.notesDayYesterday(), ["2"]],
-  ]);
-  // 1 January 2026, a Thursday: the last days of December are Yesterday and weekdays, then dates with their year.
-  const newYear = new Date(2026, 0, 1, 0, 5);
-  assert.deepEqual(
-    days([at("1", "2026-01-01 00:01"), at("2", "2025-12-31 23:50"), at("3", "2025-12-26 09:00"), at("4", "2025-12-25 09:00")], newYear),
-    [
-      [S.notesDayToday(), ["1"]],
-      [S.notesDayYesterday(), ["2"]],
-      ["Friday", ["3"]],
-      ["December 25, 2025", ["4"]],
-    ],
-  );
-});
-
-// spec: note R7 R21
-test("a note's day is the one its local start names, whatever the time zone", () => {
+test("the list's notes go under day headers in the list's order, as the shared cases say", () => {
   const before = process.env.TZ;
   try {
-    for (const zone of ["Pacific/Kiritimati", "Pacific/Pago_Pago", "UTC"]) {
-      process.env.TZ = zone;
-      // Ten past midnight on 3 November where the computer is: in UTC+14 still 2 November, in UTC-11 already 3 November.
-      const now = new Date(2025, 10, 3, 0, 10);
-      assert.deepEqual(
-        days([at("1", "2025-11-03 00:05"), at("2", "2025-11-02 23:55")], now),
-        [
-          [S.notesDayToday(), ["1"]],
-          [S.notesDayYesterday(), ["2"]],
-        ],
-        zone,
-      );
+    for (const c of dayCases) {
+      for (const zone of c.zones ?? [before]) {
+        if (zone === undefined) {
+          delete process.env.TZ;
+        } else {
+          process.env.TZ = zone;
+        }
+        const groups = byDay(
+          c.notes.map(([id, startLocal]) => ({ id, startLocal })),
+          localTime(c.now),
+          c.lang,
+        );
+        const where = `${c.name}${zone ? ` (${zone})` : ""}`;
+        if (c.days !== undefined) {
+          assert.deepEqual(
+            groups.map((g) => [plain(g.label), g.notes.map((n) => n.id)]),
+            c.days.map(([label, ids]) => [header(label), ids]),
+            where,
+          );
+        }
+        if (c.keys !== undefined) {
+          assert.deepEqual(
+            groups.map((g) => g.key),
+            c.keys,
+            where,
+          );
+        }
+        if (c.uniqueKeys) {
+          assert.equal(new Set(groups.map((g) => g.key)).size, groups.length, where);
+        }
+      }
     }
   } finally {
     if (before === undefined) {

@@ -91,7 +91,7 @@ A spec with no `## Rules` section has no rules to check.
 
 ## The fixtures check
 
-Each folder directly inside `shared/fixtures` is a fixture area. For each area not marked pending, at least one Rust test file under `apps/windows` and at least one Swift test file under `apps/mac` must hold `fixtures/<area>` inside a string literal, such as `"../../../../shared/fixtures/note"` or a Rust raw string `r#"…"#`. A mention in a comment does not count. A matching literal does not prove that every fixture is executed. A test file is one the rules check reads, with the suffix `.rs` or `.swift`. The area name must end there: `fixtures/note-v2` does not read `note`.
+Each folder directly inside `shared/fixtures` is a fixture area. For each area not marked pending, at least one Rust test file or front-end test file (in `apps/windows/ui/tests`, the path in double quotes) under `apps/windows` and at least one Swift test file under `apps/mac` must hold `fixtures/<area>` inside a string literal, such as `"../../../../shared/fixtures/note"` or a Rust raw string `r#"…"#`. A mention in a comment does not count. A matching literal does not prove that every fixture is executed. A test file is one the rules check reads, with the suffix `.rs` or `.swift`. The area name must end there: `fixtures/note-v2` does not read `note`.
 
 `shared/fixtures/pending.json` lists, per area, the platforms whose suite does not read it yet: `{"mac-note": ["windows"]}`. The platforms are `windows` and `mac`. The file may be missing; that means nothing is pending. It reports:
 
