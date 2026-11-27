@@ -57,15 +57,15 @@ enum SidebarOption {
     var collection: String?
     /// R3: the sidebar field's words, and whether the field has the cursor; while it has it and they hold a word, each change
     /// searches every listed note `delayMs` later, with no filter.
-    var sidebarQuery = "" { didSet { if scalars(sidebarQuery) != scalars(oldValue) { answered(false); scheduleSidebar(); refreshSidebar() } } }
+    var sidebarQuery = "" { didSet { if scalars(sidebarQuery) != scalars(oldValue) { answered(nil); scheduleSidebar(); refreshSidebar() } } }
     var sidebarFocused = false { didSet { if sidebarFocused != oldValue { scheduleSidebar(); refreshSidebar() } } }
     /// R3: the sidebar's list shows: its field has the cursor and holds a word.
     var sidebarOpen: Bool { sidebarFocused && !Search.words(sidebarQuery).isEmpty }
     /// R3: the sidebar's words are longer than `queryMaxChars` Unicode scalars, so they are not run, and its list says so.
     var sidebarTooLong: Bool { sidebarQuery.unicodeScalars.count > limits.queryMaxChars }
-    /// R3: the newest answer of the sidebar's search and the words it answered: each note found with its people and its first
-    /// line with a word.
-    private(set) var sidebarFound: (query: String, hits: [String: (people: [String], line: SearchLine?)])?
+    /// R3: the newest answer of the sidebar's search, the words it answered and the search it came from: each note found with its
+    /// people and its first line with a word.
+    private(set) var sidebarFound: (query: String, generation: Int, hits: [String: (people: [String], line: SearchLine?)])?
     /// R3: the sidebar's options, worked out when its words, its answer, the list or the collections change, never per redraw or
     /// key: Ask about this where `Search.askPlace` puts it, only while a call is ready, as Home has Ask only then (ask R3), and the
     /// notes of the answer for these very words, ranked.
@@ -102,9 +102,9 @@ enum SidebarOption {
     /// Each listed note's collection, as `followCollections` reads it.
     @ObservationIgnored private var membership: [String: NoteCollection] = [:]
     @ObservationIgnored private var collectionsSeen: Observed?
-    /// R3: Returns pressed before the answer came, each told once the newest search for the words shown answers, or that it never
-    /// will as the words changed or the list closed.
-    @ObservationIgnored private var answerWaits: [CheckedContinuation<Bool, Never>] = []
+    /// R3: Returns pressed before the answer came, each told the search whose answer came for the words shown, or nil as the words
+    /// changed or the list closed first.
+    @ObservationIgnored private var answerWaits: [CheckedContinuation<Int?, Never>] = []
     /// For tests: the sidebar's searches scheduled or run, and its rankings.
     @ObservationIgnored private(set) var sidebarSearches = 0
     @ObservationIgnored private(set) var sidebarRankings = 0
@@ -234,7 +234,7 @@ enum SidebarOption {
     private func scheduleSidebar() {
         sidebarTask?.cancel(); sidebarGeneration += 1
         guard !suspended, sidebarOpen, !sidebarTooLong else {
-            sidebarFound = nil; sidebarRanked = []; answered(false)
+            sidebarFound = nil; sidebarRanked = []; answered(nil)
             if !sidebarOpen, Search.words(query).isEmpty { release() }
             return
         }
@@ -254,23 +254,47 @@ enum SidebarOption {
         let mine = sidebarGeneration, text = sidebarQuery
         let found = await scan(library.rows.map(\.id), words: Search.words(text), person: nil)
         guard mine == sidebarGeneration else { return }
-        sidebarFound = (text, Dictionary(uniqueKeysWithValues: found.matches.map { ($0, (found.people[$0] ?? [], found.snippets[$0])) }))
-        rankSidebar(); refreshSidebar(); answered(true)
+        sidebarFound = (text, mine, Dictionary(uniqueKeysWithValues: found.matches.map { ($0, (found.people[$0] ?? [], found.snippets[$0])) }))
+        rankSidebar(); refreshSidebar(); answered(mine)
     }
-    /// R3: the newest answer is for the words the field holds.
+    /// R3: the newest answer is for the words the field holds: the list shows its notes.
     var sidebarAnswered: Bool { sidebarFound.map { scalars($0.query) == scalars(sidebarQuery) } ?? false }
-    /// R3: Return pressed before the answer for the words shown: true once the newest search for them answers, run now in place of
-    /// the one waiting; false when the words change or the list closes first. A search a change overtook answers nothing.
-    func sidebarAnswerNow() async -> Bool {
-        if sidebarAnswered { return true }
-        guard !suspended, sidebarOpen, !sidebarTooLong else { return false }
+    /// R3: that answer is also of the newest search: no change since started another, so Return may act on it.
+    var sidebarCurrent: Bool { sidebarAnswered && sidebarFound?.generation == sidebarGeneration }
+    /// R3: which answer the list shows, a new one with each search that answers, for VoiceOver to hear each.
+    var sidebarAnswerID: Int? { sidebarFound?.generation }
+    /// R3: Return in the field: the option shown as chosen, `active` clamped to the list, of the current answer for the words shown,
+    /// waiting for it while it is on its way; nil when, right before it would open, the words changed, the list closed or a newer
+    /// search began than the one whose answer it waited for. Words too long are never searched, so their Return takes what shows.
+    func sidebarReturn(active: @MainActor () -> Int) async -> SidebarOption? {
+        guard sidebarOpen else { return nil }
+        let words = scalars(sidebarQuery)
+        var answer = sidebarCurrent ? sidebarFound?.generation : nil
+        if !sidebarTooLong, answer == nil {
+            answer = await sidebarWait()
+            guard answer != nil else { return nil }
+        }
+        guard sidebarOpen, scalars(sidebarQuery) == words, sidebarTooLong || (sidebarCurrent && sidebarFound?.generation == answer) else { return nil }
+        return sidebarChosen(sidebarOptions, active: active())
+    }
+    /// R3: true once the newest search for the words shown answers; false when the words change or the list closes first.
+    func sidebarAnswerNow() async -> Bool { sidebarCurrent ? true : await sidebarWait() != nil }
+    /// For tests: the Returns waiting for an answer.
+    var sidebarReturnsWaiting: Int { answerWaits.count }
+    /// The search whose answer came for the words shown, run now in place of the one waiting, unless a Return already waits, for
+    /// which a search is under way or due; nil when the words change or the list closes first. A search a change overtook answers
+    /// nothing, as it is never the newest.
+    private func sidebarWait() async -> Int? {
+        guard !suspended, sidebarOpen, !sidebarTooLong else { return nil }
         return await withCheckedContinuation { continuation in
+            let due = !answerWaits.isEmpty
             answerWaits.append(continuation)
-            sidebarTask?.cancel(); sidebarSearches += 1
+            guard !due else { return }
+            sidebarTask?.cancel(); sidebarGeneration += 1; sidebarSearches += 1
             sidebarTask = Task { [weak self] in await self?.runSidebar() }
         }
     }
-    private func answered(_ answer: Bool) {
+    private func answered(_ answer: Int?) {
         let waits = answerWaits; answerWaits = []
         for wait in waits { wait.resume(returning: answer) }
     }

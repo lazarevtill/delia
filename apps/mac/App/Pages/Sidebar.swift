@@ -65,8 +65,8 @@ struct Sidebar: View {
         .onChange(of: search.sidebarAnswered) { if $1, search.sidebarOpen { AccessibilityNotification.Announcement(sidebarAnnouncement(search.sidebarOptions)).post() } }
     }
     /// R3: a key the field's editor took: Up and Down move through the options, around at either end, and VoiceOver says the
-    /// one reached; Return opens the active one, or, while the answer for the words is on its way, searches at once and opens
-    /// it once it comes; Escape empties the field and leaves it. False leaves the key to the field.
+    /// one reached; Return opens the active one of the current answer, or, while it is on its way, searches at once and opens it
+    /// once it comes (`NoteSearch.sidebarReturn`); Escape empties the field and leaves it. False leaves the key to the field.
     private func key(_ key: SidebarKey) -> Bool {
         // The field emptied first, so the end of its editing hands back no words.
         if key == .escape { ui.sidebarField?.stringValue = ""; search.sidebarQuery = ""; leaveField(); return true }
@@ -79,16 +79,9 @@ struct Sidebar: View {
             let said = optionWords(options[active], words: whiteSpaceTrimmed(search.sidebarQuery))
             AccessibilityNotification.Announcement(said.label + ", " + said.value).post()
         case .enter:
+            // Only the current answer for these words opens anything, waited for while on its way; the search checks right before.
             entered?.cancel()
-            if search.sidebarAnswered || search.sidebarTooLong {
-                if let option = sidebarChosen(options, active: active) { open(option) }
-            } else {
-                // Only the answer of the newest search for these words opens anything; a change of the words drops it.
-                entered = Task {
-                    guard await search.sidebarAnswerNow(), !Task.isCancelled, let option = sidebarChosen(search.sidebarOptions, active: active) else { return }
-                    open(option)
-                }
-            }
+            entered = Task { if let option = await search.sidebarReturn(active: { active }), !Task.isCancelled { open(option) } }
         case .escape: break
         }
         return true

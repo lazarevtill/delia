@@ -577,6 +577,49 @@ private final class Gate: Sendable {
     closed.open()
 }
 
+// spec: search R3: a note's change starts a new search for the words shown, and the answer before it no longer counts: a Return
+// pressed then opens nothing until the new answer comes, and then its first row; through the same Return, a place chosen past
+// the list's end opens its last row
+@MainActor @Test(.timeLimit(.minutes(1))) func aReturnWaitsForTheSearchANoteChangeStarted() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, listed) = try await library(dir, [("Weekly", "2026-11-16 09:00", "what we said"), ("Kickoff", "2026-11-17 10:00", "")])
+    try await calls(store, listed, ["1", "2"])
+    let gates = Shared<Gate?>(nil)
+    let search = NoteSearch(library: listed, limits: limits, read: { try store.read($0) },
+                            meeting: { _ in if let gate = gates.value { await gate.pass() }; return [] })
+    search.sidebarFocused = true; search.sidebarQuery = "what budget"
+    #expect(await search.sidebarAnswerNow())
+    #expect(keys(search) == ["ask"], "no note holds both words yet")
+    let gate = Gate(); gates.value = gate
+    listed.noteChanged(try await store.update("2") { $0.header.title = "What budget" }) // a new search for the same words
+    let opened = Task { await search.sidebarReturn(active: { 0 }) }
+    try await eventually { search.sidebarReturnsWaiting == 1 && gate.entered > 0 }
+    #expect(search.sidebarReturnsWaiting == 1, "nothing opens before the new answer")
+    gate.open()
+    #expect(await opened.value?.id == "2", "the new answer's first row")
+    #expect(await search.sidebarReturn(active: { 9 })?.id == "ask", "a place past the end opens the last row")
+}
+
+// spec: search R3: a Return that waited checks, right before it opens anything, that its words, the open list and the answer are
+// still those it waited for: words changed after the answer came open nothing
+@MainActor @Test(.timeLimit(.minutes(1))) func aWaitingReturnOpensNothingOnceItsWordsChange() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, listed) = try await library(dir, [("Budget review", "2026-11-16 09:00", "")])
+    try await calls(store, listed, ["1"])
+    let gate = Gate()
+    let search = NoteSearch(library: listed, limits: manual, read: { try store.read($0) }, meeting: { _ in await gate.pass(); return [] })
+    search.sidebarFocused = true; search.sidebarQuery = "budget"
+    // Waiting first, so it goes on first once the answer comes: it changes the words to a question, whose Ask about this shows at once.
+    let changer = Task { if await search.sidebarAnswerNow() { search.sidebarQuery = "what now?" } }
+    try await eventually { gate.entered > 0 }
+    let opened = Task { await search.sidebarReturn(active: { 0 }) }
+    try await eventually { search.sidebarReturnsWaiting == 2 }
+    gate.open()
+    await changer.value
+    #expect(search.sidebarOptions.map(\.id) == ["ask"])
+    #expect(await opened.value == nil, "its words changed after the answer came, before it went on")
+}
+
 // spec: search R3: Return opens the row shown as chosen, also once the list shrank under the place chosen
 @MainActor @Test func returnOpensTheRowShownAsChosen() {
     let row = ListedNote(header: NoteHeader(id: "1", title: "Budget review", startMs: 1, startLocal: "2026-11-16 09:00"), audioKept: false)
