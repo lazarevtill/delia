@@ -200,6 +200,9 @@ struct Inner {
     /// R30: the notes waiting for the engine, in the order they began to wait. Memory only: at launch R22 runs each
     /// again, and it waits again while the engine is missing.
     waiting: Mutex<Vec<String>>,
+    /// R45: whether a call is on, as the app says, with `call_over` to wait for its end.
+    call: Mutex<bool>,
+    call_over: Condvar,
 }
 
 impl Inner {
@@ -368,6 +371,18 @@ impl Inner {
         };
         *self.last_progress.lock().unwrap() = Some(progress.clone());
         (self.emit)(NotesEvent::Progress(progress));
+    }
+
+    /// R45: while a call is on, the run waits here, its progress paused where `stage` is at `done_ms` of `total_ms`,
+    /// and goes on from there once the call ends.
+    fn wait_for_call(&self, id: &str, stage: &ProgressStage, done_ms: u64, total_ms: u64) {
+        if !*self.call.lock().unwrap() {
+            return;
+        }
+        self.progress(id, ProgressStage::Paused, done_ms, total_ms);
+        let call = self.call.lock().unwrap();
+        drop(self.call_over.wait_while(call, |on| *on).unwrap());
+        self.progress(id, stage.clone(), done_ms, total_ms);
     }
 
     /// The engine's decoder: the one in use if any, else a newly loaded one, kept while someone holds it.
@@ -776,6 +791,8 @@ impl Notes {
             monitors: AtomicU64::new(0),
             decoder: Mutex::new(None),
             waiting: Mutex::new(Vec::new()),
+            call: Mutex::new(false),
+            call_over: Condvar::new(),
         });
         std::thread::Builder::new()
             .name("delia-notes".into())
@@ -1579,6 +1596,12 @@ impl Notes {
             (self.inner.emit)(NotesEvent::Changed(id.clone()));
             self.inner.queue(runner::Job::Stop(id));
         }
+    }
+
+    /// R45: a call started or ended; the run waits before its next chunk while one is on.
+    pub fn set_call(&self, on: bool) {
+        *self.inner.call.lock().unwrap() = on;
+        self.inner.call_over.notify_all();
     }
 
     /// The runner's last progress report, for the note being transcribed.

@@ -1,9 +1,10 @@
 // Spec: docs/specs/summary.md
 //! R30: the file the program on this PC writes with, downloaded by itself once setup is complete, with no decision
 //! asked: through the model download path (models R1 to R6), only while the connection is not metered unless the user
-//! clicks Download anyway, and not on a PC that cannot run it. When it is in place and no engine was ever chosen, or a
-//! Download and use waits for it, the engine on this PC becomes the engine, once, and the notes saved ready meanwhile
-//! for it run. Remove ends the program, deletes the file and its `.part`, and is remembered until Download.
+//! clicks Download anyway, never during a call (recording R45), and not on a PC that cannot run it. When it is in place
+//! and no engine was ever chosen, or a Download and use waits for it, the engine on this PC becomes the engine, once,
+//! and the notes saved ready meanwhile for it run. Remove ends the program, deletes the file and its `.part`, and is
+//! remembered until Download.
 
 use crate::notes::NotesState;
 use crate::setup::Setup;
@@ -50,8 +51,13 @@ static HTTP: LazyLock<Http> = LazyLock::new(Http::new);
 #[derive(Clone, Debug, PartialEq)]
 enum Phase {
     Idle,
-    Running { done: u64, total: u64 },
+    Running {
+        done: u64,
+        total: u64,
+    },
     Metered,
+    /// Recording R45: held, or stopped, by a call, until it ends; whether it is a Download anyway.
+    Call(bool),
     Failed(String),
 }
 
@@ -64,9 +70,10 @@ static DRIVER: Mutex<Driver> = Mutex::new(Driver {
     phase: Phase::Idle,
     thread: None,
 });
-/// Remove, or a metered connection, stops the download; its bytes so far stay (models R5).
+/// Remove, a metered connection or a call stops the download; its bytes so far stay (models R5).
 static STOP: AtomicBool = AtomicBool::new(false);
 static METERED: AtomicBool = AtomicBool::new(false);
+static CALLED: AtomicBool = AtomicBool::new(false);
 
 /// Why this PC gets no download.
 #[derive(Debug, PartialEq, Eq)]
@@ -169,6 +176,7 @@ fn view(
             anyway: Some(size(total)),
             ..shown(s::summary_local_metered(&size(total)), true, false)
         },
+        (Phase::Call(_), _) => shown(s::summary_local_call(&size(total)), true, false),
         (_, Some(why)) => {
             let space = matches!(why, Unfit::Space { .. });
             LocalView {
@@ -231,12 +239,13 @@ pub(crate) fn downloading() -> bool {
 }
 
 /// What a start does: the file is in place, so the default (R30); nothing, as it was removed, this PC cannot run it or
-/// a download runs; wait for a connection that is not metered, also when Windows does not say, unless the user clicked
-/// Download anyway (`anyway`); or download.
+/// a download runs; wait for the end of a `call`, a click's too (recording R45); wait for a connection that is not
+/// metered, also when Windows does not say, unless the user clicked Download anyway (`anyway`); or download.
 #[derive(Debug, PartialEq, Eq)]
 enum Begin {
     Default,
     Nothing,
+    Call,
     Metered,
     Download,
 }
@@ -247,12 +256,15 @@ fn begin(
     unfit: bool,
     running: bool,
     anyway: bool,
+    call: bool,
     metered: impl FnOnce() -> Option<bool>,
 ) -> Begin {
     if installed {
         Begin::Default
     } else if removed || unfit || running {
         Begin::Nothing
+    } else if call {
+        Begin::Call
     } else if stops_for_cost(anyway, metered) {
         Begin::Metered
     } else {
@@ -391,17 +403,32 @@ fn begin_download(app: &AppHandle, anyway: bool) {
     {
         // Under the driver's lock, which Remove takes to leave its mark: a start never begins after it.
         let mut driver = DRIVER.lock().unwrap();
-        let running = driver.thread.as_ref().is_some_and(|t| !t.is_finished());
-        match begin(installed, removed(&data), unfit, running, anyway, metered) {
+        // The download a call stopped starts again from its own thread as it ends, when the call ended first.
+        let running = driver
+            .thread
+            .as_ref()
+            .is_some_and(|t| !t.is_finished() && t.thread().id() != std::thread::current().id());
+        let call = crate::call::on();
+        match begin(
+            installed,
+            removed(&data),
+            unfit,
+            running,
+            anyway,
+            call,
+            metered,
+        ) {
             Begin::Default => {
                 drop(driver);
                 arrived(app);
             }
             Begin::Nothing => {}
+            Begin::Call => driver.phase = Phase::Call(anyway),
             Begin::Metered => driver.phase = Phase::Metered,
             Begin::Download => {
                 STOP.store(false, Ordering::SeqCst);
                 METERED.store(false, Ordering::SeqCst);
+                CALLED.store(false, Ordering::SeqCst);
                 driver.phase = Phase::Running {
                     done: 0,
                     total: total(),
@@ -447,11 +474,16 @@ impl CostWatch {
 }
 
 /// The download, its progress at most every `progressIntervalMs`, and a look at the connection's cost every
-/// `costCheckSeconds`, which stops it when it turned metered, unless it is a Download anyway (`anyway`).
+/// `costCheckSeconds`, which stops it when it turned metered, unless it is a Download anyway (`anyway`); a call that
+/// starts stops it too, and it starts again, as it was, once the call ends (recording R45).
 fn run(app: &AppHandle, models: &Path, anyway: bool) {
     let every = crate::setup::progress_interval();
     let (mut shown, mut watch) = (Instant::now(), CostWatch::new());
     let mut report = |done: u64, total: u64| {
+        if crate::call::on() {
+            CALLED.store(true, Ordering::SeqCst);
+            STOP.store(true, Ordering::SeqCst);
+        }
         if !anyway && watch.turned_metered() {
             METERED.store(true, Ordering::SeqCst);
             STOP.store(true, Ordering::SeqCst);
@@ -463,16 +495,45 @@ fn run(app: &AppHandle, models: &Path, anyway: bool) {
         }
     };
     let result = install_set_until(&HTTP, models, set(), &mut report, &STOP);
-    DRIVER.lock().unwrap().phase = match &result {
-        Ok(()) => Phase::Idle,
-        Err(NetError::Stopped) if METERED.load(Ordering::SeqCst) => Phase::Metered,
-        Err(NetError::Stopped) => Phase::Idle,
-        Err(e) => Phase::Failed(crate::setup::download_failed(e)),
-    };
+    let called = CALLED.load(Ordering::SeqCst);
+    DRIVER.lock().unwrap().phase = after(&result, called, METERED.load(Ordering::SeqCst), anyway);
     if result.is_ok() {
         arrived(app);
     }
     emit(app);
+    // Recording R45: a call that ended while this download stopped found it still running.
+    if called && !crate::call::on() {
+        call_ended(app);
+    }
+}
+
+/// What a download that ended leaves: one a call stopped waits for its end, as a Download anyway when it was one
+/// (recording R45); one a metered connection stopped waits for a connection that is not; Remove's stop and the file in
+/// place leave nothing to do.
+fn after(result: &Result<(), NetError>, called: bool, metered: bool, anyway: bool) -> Phase {
+    match result {
+        Ok(()) => Phase::Idle,
+        Err(NetError::Stopped) if called => Phase::Call(anyway),
+        Err(NetError::Stopped) if metered => Phase::Metered,
+        Err(NetError::Stopped) => Phase::Idle,
+        Err(e) => Phase::Failed(crate::setup::download_failed(e)),
+    }
+}
+
+/// Recording R45: whether a download waits for a call to end, and whether it is a Download anyway.
+fn resumes(phase: &Phase) -> Option<bool> {
+    match phase {
+        Phase::Call(anyway) => Some(*anyway),
+        _ => None,
+    }
+}
+
+/// Recording R45: the call ended: a download it held or stopped starts again as it was.
+pub(crate) fn call_ended(app: &AppHandle) {
+    let resumed = resumes(&DRIVER.lock().unwrap().phase);
+    if let Some(anyway) = resumed {
+        begin_download(app, anyway);
+    }
 }
 
 /// Settings › Summaries and the note's summary area: what the download is doing.
@@ -687,7 +748,8 @@ pub(crate) mod tests {
         assert_eq!((waiting.remove, waiting.download), (false, false));
         let failed = view(false, false, true, &Phase::Failed("no".into()), None, total);
         assert_eq!((failed.sentence.as_str(), failed.download), ("no", true));
-        for shown in [ready, running, removed, arm, metered, waiting, failed] {
+        let call = view(false, false, true, &Phase::Call(false), None, total);
+        for shown in [ready, running, removed, arm, metered, waiting, failed, call] {
             let words = shown.sentence.to_lowercase();
             for plain in ["model", "disk", "device"] {
                 assert!(!words.contains(plain), "{words}");
@@ -728,7 +790,7 @@ pub(crate) mod tests {
     #[test]
     fn a_start_downloads_only_when_nothing_holds_it_back() {
         let go = |installed, removed, unfit, running, metered| {
-            begin(installed, removed, unfit, running, false, || metered)
+            begin(installed, removed, unfit, running, false, false, || metered)
         };
         assert_eq!(go(false, false, false, false, Some(false)), Begin::Download);
         assert_eq!(go(true, false, false, false, Some(false)), Begin::Default);
@@ -755,6 +817,70 @@ pub(crate) mod tests {
         );
     }
 
+    // spec: summary R30 recording R45
+    #[test]
+    fn a_call_holds_the_download_a_click_too_and_settings_says_it_goes_on_once_the_call_ends() {
+        let call = |installed, removed, anyway| {
+            begin(installed, removed, false, false, anyway, true, || {
+                Some(false)
+            })
+        };
+        assert_eq!(call(false, false, false), Begin::Call);
+        assert_eq!(
+            call(false, false, true),
+            Begin::Call,
+            "Download anyway waits too"
+        );
+        assert_eq!(
+            begin(false, false, false, false, false, true, || Some(true)),
+            Begin::Call,
+            "the cost is looked at once the call ends"
+        );
+        assert_eq!(
+            call(true, false, false),
+            Begin::Default,
+            "the file in place"
+        );
+        assert_eq!(call(false, true, false), Begin::Nothing, "removed");
+        let total = 5 * GB;
+        let shown = view(false, false, true, &Phase::Call(true), None, total);
+        assert_eq!(shown.sentence, s::summary_local_call(&size(total)));
+        assert_eq!(
+            (shown.remove, shown.download, shown.anyway, shown.percent),
+            (true, false, None, None)
+        );
+        assert!(!shown.ready && !shown.unfit);
+    }
+
+    // spec: summary R30 recording R45
+    #[test]
+    fn a_download_a_call_stopped_waits_for_its_end_and_starts_again_as_it_was() {
+        let stopped = Err(NetError::Stopped);
+        assert_eq!(
+            after(&stopped, true, false, true),
+            Phase::Call(true),
+            "a Download anyway stays one"
+        );
+        assert_eq!(
+            after(&stopped, true, true, false),
+            Phase::Call(false),
+            "the cost is looked at again once the call ends"
+        );
+        assert_eq!(after(&stopped, false, true, false), Phase::Metered);
+        assert_eq!(after(&stopped, false, false, false), Phase::Idle, "Remove");
+        assert_eq!(after(&Ok(()), true, false, false), Phase::Idle);
+        assert_eq!(resumes(&Phase::Call(true)), Some(true));
+        assert_eq!(resumes(&Phase::Call(false)), Some(false));
+        for phase in [
+            Phase::Idle,
+            Phase::Metered,
+            Phase::Running { done: 1, total: 2 },
+            Phase::Failed("no".into()),
+        ] {
+            assert_eq!(resumes(&phase), None, "{phase:?}");
+        }
+    }
+
     // spec: summary R30
     #[test]
     fn remove_stops_first_then_deletes_and_is_remembered_until_download() {
@@ -771,7 +897,9 @@ pub(crate) mod tests {
         assert!(data.join(REMOVED).exists(), "the removal is remembered");
         assert!(!set_dir.exists(), "the file and its part are gone");
         assert_eq!(
-            begin(false, removed(&data), false, false, false, || Some(false)),
+            begin(false, removed(&data), false, false, false, false, || Some(
+                false
+            )),
             Begin::Nothing
         );
         forget_removal(&data).unwrap();
@@ -802,24 +930,24 @@ pub(crate) mod tests {
     // spec: summary R30
     #[test]
     fn download_anyway_starts_on_a_metered_or_unknown_cost_connection_and_no_cost_stops_it() {
-        let anyway = |metered| begin(false, false, false, false, true, || metered);
+        let anyway = |metered| begin(false, false, false, false, true, false, || metered);
         assert_eq!(anyway(Some(true)), Begin::Download);
         assert_eq!(anyway(None), Begin::Download, "an unknown cost, or offline");
         // Never past the file in place, a removal, a PC that cannot run it or a download that runs.
         assert_eq!(
-            begin(true, false, false, false, true, || Some(true)),
+            begin(true, false, false, false, true, false, || Some(true)),
             Begin::Default
         );
         assert_eq!(
-            begin(false, true, false, false, true, || Some(true)),
+            begin(false, true, false, false, true, false, || Some(true)),
             Begin::Nothing
         );
         assert_eq!(
-            begin(false, false, true, false, true, || Some(true)),
+            begin(false, false, true, false, true, false, || Some(true)),
             Begin::Nothing
         );
         assert_eq!(
-            begin(false, false, false, true, true, || Some(true)),
+            begin(false, false, false, true, true, false, || Some(true)),
             Begin::Nothing
         );
         // The look at the cost while it runs: the automatic one stops on a metered or unknown cost, Download anyway never.

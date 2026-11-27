@@ -57,10 +57,9 @@ pub fn open(
             let _ = handle.emit("recorder-status", &status_view(&handle, &status));
             crate::island::recorder(&handle, &status);
             crate::detection::recorder(&status);
-            // Summary R24: the notes saved ready during a recording wait until it stops.
-            let recording = status.recording.is_some();
             crate::tray::recorder(&handle, status);
-            crate::summary_auto::recorder_changed(&handle, recording);
+            // Recording R45: a recording that started or ended may start or end a call.
+            crate::call::changed(&handle);
         }
         NotesEvent::Ready(id) => {
             crate::toast::ready(&handle, &id);
@@ -175,6 +174,7 @@ fn progress_view(progress: &Progress) -> ProgressView {
             delia_notes::ProgressStage::System => "system".into(),
             delia_notes::ProgressStage::Speakers => "speakers".into(),
             delia_notes::ProgressStage::Saving => "saving".into(),
+            delia_notes::ProgressStage::Paused => "paused".into(),
         },
         done_ms: progress.done_ms,
         total_ms: progress.total_ms,
@@ -203,12 +203,8 @@ fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
                     .collect(),
             })
             .collect(),
-        progress: status
-            .recording
-            .is_none()
-            .then(|| state.notes.progress())
-            .flatten()
-            .map(|p| progress_view(&p)),
+        // Also during a recording: a run paused for its call (recording R45) reported before the window opened.
+        progress: state.notes.progress().map(|p| progress_view(&p)),
     }
 }
 
@@ -512,11 +508,11 @@ fn started(
     taken: Option<Event>,
 ) -> Result<String, String> {
     let notes = Arc::clone(&app.state::<NotesState>().notes);
-    // Summary R24: a start that fails reports no recorder, so the notes that waited for it are let run here.
+    // Recording R45: a start that fails reports no recorder, so what waited for it is let go on here.
     let id = notes
         .start(title, stamp, into)
         .map_err(start_error)
-        .inspect_err(|_| crate::summary_auto::recorder_changed(app, false))?;
+        .inspect_err(|_| crate::call::changed(app))?;
     if let Some(event) = taken {
         crate::people::take_event(&notes, &id, &event);
         // A note page open on the draft shows the people the event brought before it takes another change.
@@ -850,6 +846,14 @@ mod tests {
             serde_json::to_value(progress).unwrap(),
             fixture["notes-progress"]
         );
+        // Recording R45, note R24: a run waiting for a call to end.
+        let paused = progress_view(&Progress {
+            id: id.into(),
+            stage: ProgressStage::Paused,
+            done_ms: 28000,
+            total_ms: 60000,
+        });
+        assert_eq!(paused.stage, "paused");
         let status = StatusView {
             seq: 7,
             recording: Some(id.into()),

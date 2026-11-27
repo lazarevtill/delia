@@ -5,8 +5,9 @@
 //! own folder, at below-normal priority, its output to nothing, in a job object that ends it with Delia, which it joins
 //! before it runs; the last lease ends it. Requests go one at a time through one slot, as the program has one, and
 //! only while the listener on its port is the child's and, at its start, `/health` answered 200. A failed request
-//! ends its own start, a Cancel ends the program only while its run's request holds the slot, and a recording that
-//! starts ends it. A start that fails on the graphics chip starts again on the processor, for the rest of the launch.
+//! ends its own start, a Cancel ends the program only while its run's request holds the slot, and a call that starts
+//! ends it (recording R45). A start that fails on the graphics chip starts again on the processor, for the rest of the
+//! launch.
 
 use crate::strings::s;
 use delia_core::log::log;
@@ -211,7 +212,8 @@ impl Drop for Lease {
     }
 }
 
-/// A recording that starts: the program ends now, whoever's request it serves; the next request starts it again.
+/// A call that starts (recording R45): the program ends now, whoever's request it serves; the next request starts it
+/// again.
 pub(crate) fn kill() {
     let ended = owner().running.take();
     drop(ended);
@@ -345,7 +347,7 @@ impl Lease {
                 .is_some_and(|r| matches!(r.child.try_wait(), Ok(None)));
             if !alive {
                 drop(owner.running.take());
-                // A Cancel or a recording since the slot was taken: no child starts for the stopped run.
+                // A Cancel or a call since the slot was taken: no child starts for the stopped run.
                 if RUN.with(|run| {
                     run.borrow()
                         .as_ref()

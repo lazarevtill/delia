@@ -104,6 +104,12 @@ fn publish(generation: u64, apps: &[&str]) {
     }
 }
 
+/// Recording R45: whether a listed app holds the microphone at the running runner's last read.
+pub(crate) fn holds() -> bool {
+    let holding = HOLDING.lock().unwrap();
+    holding.0 == GENERATION.load(Ordering::SeqCst) && !holding.1.is_empty()
+}
+
 /// Calendar R2, R10: what a recording knows of its call: the meeting app `meeting` names, or with none the first one
 /// holding the microphone at detection's last read, with the hosts of its links and the titles of its windows, read
 /// now and kept nowhere; nothing when no app is known.
@@ -251,8 +257,11 @@ pub(crate) fn follow(app: &AppHandle) {
             let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
             match std::thread::Builder::new()
                 .name("meeting detection".into())
-                .spawn(move || run(&handle, &receiver, waker, generation))
-            {
+                .spawn(move || {
+                    run(&handle, &receiver, waker, generation);
+                    // Recording R45: a runner that ended, as when detection was turned off, holds no call.
+                    crate::call::changed(&handle);
+                }) {
                 Ok(_) => *runner = Some(sender),
                 Err(e) => log("meeting detection could not start", &[("error", &e)]),
             }
@@ -364,6 +373,8 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             .record_meetings;
         let apps = holding(&rules, &processes);
         publish(generation, &apps);
+        // Recording R45: this read may start or end a call.
+        crate::call::changed(app);
         let action = detector.step(
             &rules,
             now,
@@ -537,8 +548,8 @@ fn save(
 #[cfg(test)]
 mod tests {
     use super::{
-        GENERATION, HOLDING, RUNNER, Wake, call, config, current, on_clock, prompt_ms, publish,
-        refused, rereads, rules, whole, window_titles,
+        GENERATION, HOLDING, RUNNER, Wake, call, config, current, holds, on_clock, prompt_ms,
+        publish, refused, rereads, rules, whole, window_titles,
     };
     use std::sync::atomic::Ordering;
     use std::sync::mpsc::{RecvTimeoutError, channel};
@@ -577,7 +588,7 @@ mod tests {
         assert_eq!(on_clock(started, 0), started);
     }
 
-    // spec: detection R6
+    // spec: detection R6 recording R45
     #[test]
     fn a_runner_turned_off_does_nothing_more_and_clears_only_its_own_registration() {
         // A runner started, detection turned off, and on again: the first runner's generation is no longer current.
@@ -595,12 +606,21 @@ mod tests {
         publish(newer, &["Zoom"]);
         publish(first, &["Teams"]);
         assert_eq!(*HOLDING.lock().unwrap(), (newer, vec!["Zoom".to_string()]));
+        // Recording R45: the running runner's read is a call; once detection is off or started again, it is none.
+        assert!(holds());
+        GENERATION.fetch_add(1, Ordering::SeqCst);
+        assert!(!holds());
+        GENERATION.fetch_sub(1, Ordering::SeqCst);
         // The first runner's watch fails late: the newer runner keeps its registration.
         refused(&windows::core::Error::empty(), first);
         assert!(RUNNER.lock().unwrap().is_some());
         // The newer runner's own failure clears it.
         refused(&windows::core::Error::empty(), newer);
         assert!(RUNNER.lock().unwrap().is_none());
+        assert!(
+            !holds(),
+            "nothing holds the microphone for a runner that failed"
+        );
     }
 
     // spec: detection R1 R4

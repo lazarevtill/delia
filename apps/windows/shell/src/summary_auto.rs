@@ -1,8 +1,8 @@
 // Spec: docs/specs/summary.md
 //! A ready note's summary and title written without a click (R24 to R27): each note saved ready in this process waits in
-//! memory, one run at a time and none while a recording runs; the engine writes by itself as its host's switch says
-//! (R25); a failure that would fail again for every call pauses it (R26); and a saved summary names a note that still
-//! has the title Delia gave it (R27).
+//! memory, one run at a time and none while a call is on (recording R45); the engine writes by itself as its host's
+//! switch says (R25); a failure that would fail again for every call pauses it (R26); and a saved summary names a note
+//! that still has the title Delia gave it (R27).
 
 use crate::credentials::Saved;
 use crate::notes::NotesState;
@@ -81,9 +81,9 @@ impl Queue {
         true
     }
 
-    /// R24: the next note to try, while no run goes on and no recording runs.
-    fn next(&mut self, recording: bool) -> Option<String> {
-        if self.running.is_some() || recording {
+    /// R24: the next note to try, while no run goes on and no call is on (recording R45).
+    fn next(&mut self, call: bool) -> Option<String> {
+        if self.running.is_some() || call {
             return None;
         }
         self.waiting.pop_front()
@@ -103,7 +103,7 @@ impl Queue {
     }
 
     /// R24: the run of `id` ended. R30: a note released for the file of the engine on this PC stays so while it waits
-    /// again, as after a recording stopped its run or the note changed during it.
+    /// again, as after a call stopped its run or the note changed during it.
     fn ended(&mut self, id: &str) {
         if self.running.as_deref() == Some(id) {
             self.running = None;
@@ -288,40 +288,40 @@ pub(crate) fn notes_opened(app: &AppHandle) {
     }
 }
 
-/// R28: whether the recorder's last report was of a recording.
-static RECORDING: AtomicBool = AtomicBool::new(false);
+/// R28: whether the call last told was on.
+static CALL: AtomicBool = AtomicBool::new(false);
 
-/// R24: the recorder reported, or a recording's start failed.
-pub(crate) fn recorder_changed(app: &AppHandle, recording: bool) {
+/// R24: a call started or ended (recording R45).
+pub(crate) fn call_changed(app: &AppHandle, on: bool) {
     if app.try_state::<NotesState>().is_some() {
-        recorder(app, recording);
+        turned(app, on);
     }
 }
 
-/// R24: a recording that runs stops the automatic run going on, so no engine on this computer competes with the live
-/// transcript, and its note waits again, first; one that stopped or failed to start lets the waiting notes run.
-fn recorder<H: Host>(host: &H, recording: bool) {
-    if !recording {
-        RECORDING.store(false, Ordering::SeqCst);
+/// R24: a call that starts stops the automatic run going on, so no engine on this computer competes with the call, and
+/// its note waits again, first; one that ended lets the waiting notes run.
+fn turned<H: Host>(host: &H, on: bool) {
+    if !on {
+        CALL.store(false, Ordering::SeqCst);
         pump(host);
         return;
     }
-    // Only a run the recording itself stops waits again: one the user cancelled, or a change of Settings stopped,
-    // before the recording started stays stopped.
+    // Only a run the call itself stops waits again: one the user cancelled, or a change of Settings stopped, before the
+    // call started stays stopped.
     let running = QUEUE.lock().unwrap().running.clone();
     if let Some(id) = running
-        && summary_run::cancel_auto(&id, Stop::Recording)
+        && summary_run::cancel_auto(&id, Stop::Call)
     {
         wait_again(&id);
     }
-    // R28: then a recording that starts ends the program on this PC, so it never competes with the live transcript;
-    // the run it stopped ends as stopped, not as a failure, and waits again.
-    if !RECORDING.swap(true, Ordering::SeqCst) {
+    // R28: then a call that starts ends the program on this PC, so it never competes with the call; the run it stopped
+    // ends as stopped, not as a failure, and waits again.
+    if !CALL.swap(true, Ordering::SeqCst) {
         crate::local_engine::kill();
     }
 }
 
-/// R24: a recording started as the note's run was admitted: it waits again, first.
+/// R24: a call started as the note's run was admitted: it waits again, first.
 pub(crate) fn wait_again(id: &str) {
     let mut queue = QUEUE.lock().unwrap();
     if !queue.waiting.iter().any(|waiting| waiting == id) {
@@ -360,15 +360,15 @@ fn enqueue<H: Host>(host: &H, id: &str, here: bool) {
     pump(host);
 }
 
-/// R24: starts the next note's run while none goes on and no recording runs; a note that may not run now, as one with a
+/// R24: starts the next note's run while none goes on and no call is on; a note that may not run now, as one with a
 /// summary or with the switch off, is dropped from the queue.
 fn pump<H: Host>(host: &H) {
     loop {
-        let recording = host.recording();
+        let call = host.call();
         // The note is taken as the one running before the queue is let go, so no other note starts meanwhile.
         let (id, here) = {
             let mut queue = QUEUE.lock().unwrap();
-            let Some(id) = queue.next(recording) else {
+            let Some(id) = queue.next(call) else {
                 return;
             };
             queue.running = Some(id.clone());
@@ -472,9 +472,9 @@ fn title<H: Host>(
         .map_or("English", String::as_str);
     let system = config.system.replace("{0}", name);
     let labels: Vec<&str> = config.labels.iter().map(String::as_str).collect();
-    // Right before it is sent: a Cancel or a change of Settings meanwhile, or a recording that started, also while the
+    // Right before it is sent: a Cancel or a change of Settings meanwhile, or a call that started, also while the
     // summary was being saved, when no Cancel is taken, stops it.
-    if cancel.load(Ordering::SeqCst) || !still_writes(host, engine) || host.recording() {
+    if cancel.load(Ordering::SeqCst) || !still_writes(host, engine) || host.call() {
         return;
     }
     let titled = summary::ask_within(engine, key, &system, summary, config.request_seconds)
@@ -600,7 +600,7 @@ pub(crate) mod testing {
             Ok(None)
         }
         fn changed(&self, _: &str) {}
-        fn recording(&self) -> bool {
+        fn call(&self) -> bool {
             let read = self.0.reads.fetch_add(1, Ordering::SeqCst) + 1;
             self.0.recording.load(Ordering::SeqCst)
                 || read >= self.0.recording_from.load(Ordering::SeqCst)
@@ -864,19 +864,23 @@ mod tests {
     use super::testing::{
         SUMMARY, app, fake, held, idle, ready, saved, serial, settled, title, waiting,
     };
-    use super::{Queue, own, paused, pauses, recorder, release, resume};
+    use super::{Queue, own, paused, pauses, release, resume, turned};
     use crate::strings::s;
     use crate::summary_run::Host;
     use delia_store::summary_file::{Summary, SummaryFile};
 
-    // spec: summary R24
+    // spec: summary R24 recording R45
     #[test]
-    fn a_ready_note_waits_once_one_run_goes_at_a_time_and_none_while_a_recording_runs() {
+    fn a_ready_note_waits_once_one_run_goes_at_a_time_and_none_while_a_call_is_on() {
         let mut queue = Queue::default();
         assert!(!queue.ready("a"));
         assert!(!queue.ready("b"));
         assert!(!queue.ready("a"), "a note waits once");
-        assert_eq!(queue.next(true), None, "while a recording runs");
+        assert_eq!(
+            queue.next(true),
+            None,
+            "while a call is on, recorded or not"
+        );
         assert_eq!(queue.next(false).as_deref(), Some("a"));
         queue.running = Some("a".into());
         assert_eq!(queue.next(false), None, "one run at a time");
@@ -1037,7 +1041,7 @@ mod tests {
         resume(&host);
         assert_eq!(paused(), None);
         host.set_recording(false);
-        recorder(&host, false);
+        turned(&host, false);
         idle();
         assert_eq!(saved(&host, &ids[4]), None);
         assert_eq!(engine.sent.try_iter().count(), 0, "paused");
@@ -1075,7 +1079,7 @@ mod tests {
         assert!(engine.sent.try_recv().is_err(), "nothing sent");
         // The recording stopped, or its start failed: the note runs now.
         host.set_recording(false);
-        recorder(&host, false);
+        turned(&host, false);
         idle();
         assert_eq!(
             saved(&host, &ids[0]),
@@ -1092,14 +1096,14 @@ mod tests {
         ready(&host, &ids[1]);
         engine.next();
         host.set_recording(true);
-        recorder(&host, true);
+        turned(&host, true);
         *engine.hold.lock().unwrap() = None;
         engine.release.send(()).unwrap();
         settled();
         assert_eq!(saved(&host, &ids[1]), None, "nothing saved");
         assert_eq!(waiting(), [ids[1].clone()]);
         host.set_recording(false);
-        recorder(&host, false);
+        turned(&host, false);
         idle();
         assert_eq!(
             saved(&host, &ids[1]),
@@ -1110,7 +1114,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    // spec: summary R24 R28
+    // spec: summary R24 R28 recording R45
     #[test]
     fn a_recording_marks_a_run_on_this_pc_stopped_then_ends_the_program_and_the_note_waits_again() {
         let _one = crate::local_engine::tests::one();
@@ -1121,11 +1125,11 @@ mod tests {
             &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
         );
         host.notes_state().settings.lock().unwrap().summary_engine = Some("delia".into());
-        recorder(&host, false);
+        turned(&host, false);
         ready(&host, &ids[0]);
         crate::local_engine::tests::wait_until_sending();
         host.set_recording(true);
-        recorder(&host, true);
+        turned(&host, true);
         assert!(
             !crate::local_engine::tests::running(),
             "the recording ended the program"
@@ -1143,7 +1147,7 @@ mod tests {
             "no failure shown"
         );
         *super::QUEUE.lock().unwrap() = super::Queue::default();
-        super::RECORDING.store(false, std::sync::atomic::Ordering::SeqCst);
+        super::CALL.store(false, std::sync::atomic::Ordering::SeqCst);
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1206,7 +1210,7 @@ mod tests {
         assert!(engine.sent.try_recv().is_err(), "nothing sent");
         assert_eq!(waiting(), [ids[0].clone()], "it waits again");
         host.record_from_read(usize::MAX);
-        recorder(&host, false);
+        turned(&host, false);
         idle();
         assert_eq!(
             saved(&host, &ids[0]),
@@ -1232,7 +1236,7 @@ mod tests {
         crate::summary_run::notes_summary_cancel(ids[0].clone());
         // A recording starts while the cancelled request still waits for its answer.
         host.set_recording(true);
-        recorder(&host, true);
+        turned(&host, true);
         *engine.hold.lock().unwrap() = None;
         engine.release.send(()).unwrap();
         settled();
@@ -1241,7 +1245,7 @@ mod tests {
             "a run the user cancelled waits for nothing"
         );
         host.set_recording(false);
-        recorder(&host, false);
+        turned(&host, false);
         idle();
         assert_eq!(saved(&host, &ids[0]), None);
         assert!(engine.sent.try_recv().is_err(), "nothing sent again");
@@ -1581,7 +1585,7 @@ mod tests {
         // Another engine is chosen before its run starts: it gets nothing, and nothing fails or pauses.
         crate::summary::choose_engine(&host, Some("anthropic".into())).unwrap();
         host.set_recording(false);
-        recorder(&host, false);
+        turned(&host, false);
         settled();
         assert_eq!(waiting(), Vec::<String>::new());
         assert_eq!(crate::summary_run::failure(&ids[0]), None);
@@ -1602,14 +1606,14 @@ mod tests {
             &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
         );
         host.notes_state().settings.lock().unwrap().summary_engine = Some("delia".into());
-        recorder(&host, false);
+        turned(&host, false);
         host.set_local_file(false);
         ready(&host, &ids[0]);
         host.set_local_file(true);
         release(&host);
         crate::local_engine::tests::wait_until_sending();
         host.set_recording(true);
-        recorder(&host, true);
+        turned(&host, true);
         settled();
         assert_eq!(
             waiting(),
@@ -1619,7 +1623,7 @@ mod tests {
         // Another engine is chosen during the recording: once it stops, the note gets nothing from it.
         crate::summary::choose_engine(&host, Some("anthropic".into())).unwrap();
         host.set_recording(false);
-        recorder(&host, false);
+        turned(&host, false);
         settled();
         assert_eq!(waiting(), Vec::<String>::new());
         assert_eq!(crate::summary_run::failure(&ids[0]), None);
@@ -1751,7 +1755,7 @@ mod tests {
             summary_default_pending: true,
             ..delia_store::settings::Settings::default()
         };
-        recorder(&host, false);
+        turned(&host, false);
         host.set_local_file(false);
         ready(&host, &ids[0]);
         assert_eq!(held(), [ids[0].clone()]);

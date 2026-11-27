@@ -611,6 +611,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn notes_stage_paused() -> String {
+        let en = "Paused during the call";
+        let ru = "Пауза на время звонка";
+        let es = "En pausa durante la llamada";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn notes_stage_microphone_short() -> String {
         let en = "Transcribing your microphone";
         let ru = "Расшифровка микрофона";
@@ -1266,6 +1273,13 @@ pub mod s {
         let en = "Delia waits for a connection that is not metered to download what it needs to write summaries on this PC, {0}. It tries again at its next start.";
         let ru = "Delia ждёт безлимитного подключения, чтобы скачать то, что нужно для резюме на этом компьютере, {0}. Она попробует снова при следующем запуске.";
         let es = "Delia espera una conexión sin límite de datos para descargar lo que necesita para escribir resúmenes en este PC, {0}. Lo intentará de nuevo la próxima vez que se abra.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn summary_local_call(a0: &str) -> String {
+        let en = "Delia downloads what it needs to write summaries on this PC, {0}, once the call ends.";
+        let ru = "Delia скачает то, что нужно для резюме на этом компьютере, {0}, когда звонок закончится.";
+        let es = "Delia descargará lo que necesita para escribir resúmenes en este PC, {0}, cuando termine la llamada.";
         fill(pick(en, ru, es), &[a0])
     }
 

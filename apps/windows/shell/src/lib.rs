@@ -4,6 +4,7 @@
 mod appearance;
 mod ask;
 mod calendar;
+mod call;
 mod collections;
 mod credentials;
 mod detection;
