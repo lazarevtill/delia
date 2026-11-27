@@ -15,6 +15,10 @@ thread_local! {
     static BUILT: Cell<usize> = const { Cell::new(0) };
     /// The times this thread's reads looked for an occurrence among its event's exceptions.
     static LOOKED: Cell<usize> = const { Cell::new(0) };
+    /// The parts of a zone this thread's reads looked at.
+    static VISITED: Cell<usize> = const { Cell::new(0) };
+    /// The values of a rule this thread's reads compared a day with.
+    static COMPARED: Cell<usize> = const { Cell::new(0) };
 }
 
 /// A wall-clock date and time as a calendar file writes it, in no zone yet.
@@ -113,6 +117,9 @@ pub fn meetings(file: &[u8], read: &Read) -> Result<Vec<Event>, Unread> {
     // The occurrences an event with a RECURRENCE-ID replaces, by UID, as UTC seconds.
     let mut moved: HashMap<&str, HashSet<i64>> = HashMap::new();
     for e in &events {
+        if zones.budget.over.get() {
+            break;
+        }
         if let (Some(uid), Some(at)) = (uid(e), e.first("RECURRENCE-ID").and_then(when)) {
             moved
                 .entry(uid)
@@ -128,6 +135,9 @@ pub fn meetings(file: &[u8], read: &Read) -> Result<Vec<Event>, Unread> {
     let mut ids: HashSet<String> = HashSet::new();
     let mut shown: Vec<Meeting> = Vec::new();
     for e in &events {
+        if zones.budget.over.get() {
+            break;
+        }
         let Some(uid) = uid(e) else { continue };
         let Some(meeting) = meeting(e, user.as_deref(), read.limits, &zones.budget) else {
             continue;
@@ -176,6 +186,10 @@ pub fn meetings(file: &[u8], read: &Read) -> Result<Vec<Event>, Unread> {
                         match parse_when(value.trim(), line.param("TZID")) {
                             Some(When::Date(day)) => {
                                 days.insert(day);
+                            }
+                            // A UTC meeting's exception that names no zone is in UTC too.
+                            Some(When::Wall(at, None)) if zone.is_none() => {
+                                times.insert(at);
                             }
                             Some(at) => times.extend(zones.instant(at, zone)),
                             None => {}
@@ -536,8 +550,22 @@ struct Part {
     to: i64,
 }
 
-/// A `VTIMEZONE`'s id and parts; none without an id or a part.
-fn zone(component: &Component) -> Option<(&str, Vec<Part>)> {
+/// A zone of the file: its parts, and the offset before every one of them, the earliest part's `TZOFFSETFROM`, worked
+/// out once.
+struct Zone {
+    parts: Vec<Part>,
+    before: i64,
+}
+
+impl Zone {
+    fn new(parts: Vec<Part>) -> Zone {
+        let before = parts.iter().min_by_key(|p| p.start).map_or(0, |p| p.from);
+        Zone { parts, before }
+    }
+}
+
+/// A `VTIMEZONE`'s id and zone; none without an id or a part.
+fn zone(component: &Component) -> Option<(&str, Zone)> {
     let id = component.first("TZID")?.value.trim();
     let offset = |part: &Component, name: &str| -> Option<i64> {
         let value = part.first(name)?.value.trim().as_bytes();
@@ -568,7 +596,7 @@ fn zone(component: &Component) -> Option<(&str, Vec<Part>)> {
             })
         })
         .collect();
-    (!parts.is_empty()).then_some((id, parts))
+    (!parts.is_empty()).then(|| (id, Zone::new(parts)))
 }
 
 /// R15: the steps a read may still spend: one per period and per day a repeat looks at, and one per time read in a
@@ -596,7 +624,7 @@ impl Budget {
 
 /// The file's zones by id, the caller's zone for the others, and the read's budget.
 struct Zones<'a> {
-    file: HashMap<&'a str, Vec<Part>>,
+    file: HashMap<&'a str, Zone>,
     os: &'a dyn Fn(Option<&str>, Civil) -> Option<i64>,
     budget: Budget,
 }
@@ -605,8 +633,11 @@ impl Zones<'_> {
     /// The UTC second of the wall-clock second `wall` in `zone`, or with none in the computer's; a zone neither the
     /// file nor the caller knows is read as the computer's. None once the budget is spent.
     fn utc(&self, wall: i64, zone: Option<&str>) -> Option<i64> {
-        if let Some(parts) = zone.and_then(|z| self.file.get(z)) {
-            let offset = self.offset(parts, wall);
+        if self.budget.over.get() {
+            return None;
+        }
+        if let Some(file_zone) = zone.and_then(|z| self.file.get(z)) {
+            let offset = self.offset(file_zone, wall);
             return (!self.budget.over.get()).then_some(wall - offset);
         }
         let civil = Civil::of(wall);
@@ -631,12 +662,16 @@ impl Zones<'_> {
     }
 
     /// R15: the offset at `wall` of a zone of the file: the `TZOFFSETTO` of the part with the latest start not after
-    /// it, else, before every start, the earliest part's `TZOFFSETFROM`. Each part looked at spends a step.
-    fn offset(&self, parts: &[Part], wall: i64) -> i64 {
-        let latest = parts
+    /// it, but its `TZOFFSETFROM` for a wall-clock time the change to it skips; else, before every start, the earliest
+    /// part's `TZOFFSETFROM`. Each part looked at spends a step, and none is looked at once they are spent.
+    fn offset(&self, zone: &Zone, wall: i64) -> i64 {
+        let latest = zone
+            .parts
             .iter()
             .take_while(|_| self.budget.spend())
             .filter_map(|part| {
+                #[cfg(test)]
+                VISITED.with(|n| n.set(n.get() + 1));
                 // A yearly change happens once in any 400 days before `end`.
                 let last = |end: i64| {
                     let rule = part.rule.as_ref()?;
@@ -662,12 +697,15 @@ impl Zones<'_> {
                         (end < wall).then(|| last(end)).flatten()
                     }),
                 };
-                onset.map(|onset| (onset, part.to))
+                onset.map(|onset| (onset, part.from, part.to))
             })
-            .max_by_key(|(onset, _)| *onset);
+            .max_by_key(|(onset, _, _)| *onset);
         match latest {
-            Some((_, to)) => to,
-            None => parts.iter().min_by_key(|p| p.start).map_or(0, |p| p.from),
+            // A change forward skips the wall-clock times from its start to its new offset: RFC 5545 reads those with
+            // the offset before it.
+            Some((onset, from, to)) if to > from && wall < onset + (to - from) => from,
+            Some((_, _, to)) => to,
+            None => zone.before,
         }
     }
 }
@@ -769,6 +807,13 @@ fn rule(text: &str) -> Option<Rule> {
         }
     }
     rule.freq = freq?;
+    // Each value once, so a rule that repeats one costs no more than one that names it.
+    rule.by_day.sort_unstable();
+    rule.by_day.dedup();
+    rule.by_month_day.sort_unstable();
+    rule.by_month_day.dedup();
+    rule.by_month.sort_unstable();
+    rule.by_month.dedup();
     // An ordinal weekday is read within a month only.
     let ordinal = rule.by_day.iter().any(|(n, _)| *n != 0);
     let month_less = match rule.freq {
@@ -780,8 +825,9 @@ fn rule(text: &str) -> Option<Rule> {
 }
 
 /// R15: the wall-clock seconds of `rule`'s occurrences from `start`, its first, that fall in `low..=high`, ascending.
-/// `utc` gives an occurrence's UTC second, for an `UNTIL` in UTC. Each period and each day looked at spends a step of
-/// `budget`; with none left the repeat ends, and the read is too much.
+/// `utc` gives an occurrence's UTC second, for an `UNTIL` in UTC. Each period, each month and each day looked at
+/// spends a step of `budget`, each month before its days are worked out; with none left the repeat ends, and the read
+/// is too much.
 fn expand(
     rule: &Rule,
     start: i64,
@@ -847,6 +893,9 @@ fn expand(
                     (first_month + n).div_euclid(12),
                     (first_month + n).rem_euclid(12) + 1,
                 );
+                if !budget.spend() {
+                    return found;
+                }
                 (days_from_civil(y, m, 1), month_days(rule, y, m, day))
             }
             Freq::Yearly => {
@@ -859,10 +908,13 @@ fn expand(
                     (true, false) => (1..=12).collect(),
                     (true, true) => vec![month],
                 };
-                let days = months
-                    .iter()
-                    .flat_map(|m| month_days(rule, y, *m, day))
-                    .collect();
+                let mut days = Vec::new();
+                for m in months {
+                    if !budget.spend() {
+                        return found;
+                    }
+                    days.extend(month_days(rule, y, m, day));
+                }
                 (days_from_civil(y, 1, 1), days)
             }
         };
@@ -924,9 +976,11 @@ fn month_days(rule: &Rule, year: i64, month: i64, day: i64) -> Vec<i64> {
     let days: Vec<i64> = if !rule.by_month_day.is_empty() {
         (1..=length)
             .filter(|d| {
-                rule.by_month_day
-                    .iter()
-                    .any(|n| n == d || *n == d - length - 1)
+                rule.by_month_day.iter().any(|n| {
+                    #[cfg(test)]
+                    COMPARED.with(|c| c.set(c.get() + 1));
+                    n == d || *n == d - length - 1
+                })
             })
             .filter(|d| rule.by_day.is_empty() || on_weekday(*d))
             .collect()
@@ -1275,6 +1329,73 @@ mod tests {
 
     // spec: calendar R15
     #[test]
+    fn a_rule_reads_each_of_its_values_once() {
+        let rule = rule("FREQ=YEARLY;BYMONTH=1,1,3,1;BYMONTHDAY=31,31,-1;BYDAY=MO,MO,1TU").unwrap();
+        assert_eq!(rule.by_month, [1, 3]);
+        assert_eq!(rule.by_month_day, [-1, 31]);
+        assert_eq!(rule.by_day, [(0, 0), (1, 1)]);
+        // 2,000 Januaries and 1,300 31sts in one rule cost no more than one of each.
+        let months = vec!["1"; 2_000].join(",");
+        let days = vec!["31"; 1_300].join(",");
+        let file = format!(
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nDTSTART:20200131T120000Z\nDTEND:20200131T130000Z\nRRULE:FREQ=YEARLY;COUNT=999999;BYMONTH={months};BYMONTHDAY={days}\nSUMMARY:Once a year\nEND:VEVENT\nEND:VCALENDAR\n"
+        );
+        COMPARED.with(|n| n.set(0));
+        assert_eq!(titles(file.as_bytes(), 1_000_000), Ok(vec![]));
+        let compared = COMPARED.with(Cell::get);
+        assert!(compared < 10_000, "{compared} comparisons");
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn a_spent_budget_stops_every_zone_scan() {
+        let parts: String = (0..10_000)
+            .map(|n| {
+                let (y, m, d) = civil_from_days(days_from_civil(1900, 1, 1) + n);
+                format!("BEGIN:STANDARD\nDTSTART:{y:04}{m:02}{d:02}T000000\nTZOFFSETFROM:+0000\nTZOFFSETTO:+0000\nEND:STANDARD\n")
+            })
+            .collect();
+        let events: String = (0..200)
+            .map(|n| format!("BEGIN:VEVENT\nUID:{n}\nDTSTART;TZID=Z:20261126T120000\nDTEND;TZID=Z:20261126T130000\nSUMMARY:Zoned\nEND:VEVENT\n"))
+            .collect();
+        let file = format!(
+            "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:Z\n{parts}END:VTIMEZONE\n{events}END:VCALENDAR\n"
+        );
+        VISITED.with(|n| n.set(0));
+        assert_eq!(titles(file.as_bytes(), 1_000), Err(Unread::TooComplex));
+        let visited = VISITED.with(Cell::get);
+        assert!(
+            visited <= 1_000,
+            "{visited} parts looked at with 1,000 steps"
+        );
+    }
+
+    // spec: calendar R15
+    #[test]
+    fn an_exception_with_no_zone_on_a_utc_meeting_is_in_utc() {
+        let hosts = Vec::new();
+        let limits = EventLimits {
+            conference_hosts: &hosts,
+            max_attendees: 30,
+            max_agenda_chars: 2_000,
+        };
+        // The computer an hour ahead of UTC: a floating time on it is not the meeting's.
+        let local = |zone: Option<&str>, at: Civil| Some(utc_zone(zone, at)? - 3_600_000);
+        let read = Read {
+            from_ms: 1_795_651_200_000,
+            to_ms: 1_795_737_600_000,
+            max: 50,
+            limits: &limits,
+            max_value_chars: 8_192,
+            max_steps: 1_000,
+            zone: &local,
+        };
+        let file = b"BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nDTSTART:20261120T120000Z\nDTEND:20261120T130000Z\nRRULE:FREQ=DAILY\nEXDATE:20261126T120000\nSUMMARY:Daily\nEND:VEVENT\nEND:VCALENDAR\n";
+        assert_eq!(meetings(file, &read).map(|found| found.len()), Ok(0));
+    }
+
+    // spec: calendar R15
+    #[test]
     fn only_the_meetings_a_read_keeps_get_a_copy_of_their_words() {
         // A daily meeting since 2000 that lasts a century: thousands of its occurrences are under way at once.
         let summary = "S".repeat(1_024);
@@ -1391,7 +1512,7 @@ mod tests {
                 to: 10_800,
             },
         ];
-        let zones = zones(1_000);
+        let (zones, parts) = (zones(1_000), Zone::new(parts));
         let at = |y: i64, m: i64, d: i64| zones.offset(&parts, days_from_civil(y, m, d) * DAY);
         assert_eq!(at(2010, 12, 1), 10_800, "winter time while the rules ran");
         assert_eq!(
@@ -1533,7 +1654,7 @@ END:VCALENDAR
                 to: 3_600,
             },
         ];
-        let zones = zones(1_000);
+        let (zones, parts) = (zones(1_000), Zone::new(parts));
         let at = |y: i64, m: i64, d: i64, h: i64| {
             zones.offset(&parts, days_from_civil(y, m, d) * DAY + h * 3_600)
         };
@@ -1543,6 +1664,12 @@ END:VCALENDAR
             "before the change to summer time"
         );
         assert_eq!(at(2026, 3, 29, 3), 7_200, "after it");
+        let gap = days_from_civil(2026, 3, 29) * DAY + 2 * 3_600 + 30 * 60;
+        assert_eq!(
+            zones.offset(&parts, gap),
+            3_600,
+            "02:30 never comes that night, and is read with the offset before the change"
+        );
         assert_eq!(
             at(2026, 10, 25, 2),
             7_200,

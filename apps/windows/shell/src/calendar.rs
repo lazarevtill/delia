@@ -1503,6 +1503,12 @@ mod tests {
             zone_ms(Some("Europe/Berlin"), back),
             Some(1_792_888_200_000)
         );
+        // 02:30 never comes on 2026-03-29: it is read with the offset before the change, 01:30Z, as a zone of the
+        // file reads it.
+        assert_eq!(
+            zone_ms(Some("Europe/Berlin"), minute(2, 30)),
+            Some(1_774_747_800_000)
+        );
         assert_eq!(
             zone_ms(Some("Europe/Berlin"), minute(3, 30)),
             Some(1_774_744_200_000 + 3_600_000)
