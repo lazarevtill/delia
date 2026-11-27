@@ -32,9 +32,16 @@
   const heading = $props.id();
 </script>
 
-<h1>{S.pageHome()}</h1>
+<div class="home">
+<!-- Record beside the heading, a card of its own only while it has more to show, as in the Notes toolbar. -->
+<div class="head">
+  <h1>{S.pageHome()}</h1>
+  <RecordControl {status} {micDenied} compact bind:pending bind:error />
+</div>
+{#if error}
+  <p class="error" role="alert">{error}</p>
+{/if}
 <SetupSummary {steps} />
-<RecordControl {status} {micDenied} bind:pending bind:error />
 <UpcomingMeetings {status} bind:pending bind:error />
 {#if list.notes.length > 0}
   <section class="recent" aria-labelledby={heading}>
@@ -52,8 +59,24 @@
   </section>
 {/if}
 <Ask {onopen} fill={question} />
+</div>
 
 <style>
+  /* A reading column, so a wide window keeps lines short. */
+  .home {
+    max-width: 860px;
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .head h1 {
+    margin: 0;
+  }
   .recent {
     margin: 16px 0 24px;
   }
