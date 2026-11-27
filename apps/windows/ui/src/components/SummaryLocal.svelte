@@ -1,12 +1,16 @@
 <script lang="ts">
   // Settings > Summaries (docs/specs/summary.md R30): what Delia downloads by itself to write summaries on this PC,
   // in one sentence from the shell with the download's progress; Use On this PC, or Download and use it, while another
-  // engine or none writes; Download anyway while the connection's cost holds it back; and Remove or Download.
+  // engine or none writes; Download anyway while the connection's cost holds it back; and Remove or Download. `compact`,
+  // in a note, Ask or a Brief while On this PC is the engine and its file is not there: the sentence, Download anyway
+  // and Download only.
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { S } from "../lib/strings.ts";
   import { type LocalView, latestRead } from "../lib/summary.ts";
+
+  let { compact = false }: { compact?: boolean } = $props();
 
   let view = $state<LocalView | null>(null);
   let error = $state<string | null>(null);
@@ -53,15 +57,17 @@
   });
 </script>
 
-<h3>{S.summaryLocalTitle()}</h3>
+{#if !compact}
+  <h3>{S.summaryLocalTitle()}</h3>
+{/if}
 {#if view !== null}
   <p class="detail" role="status">{view.sentence}</p>
   {#if view.percent !== null}
     <progress max="100" value={view.percent} aria-label={S.summaryLocalTitle()}></progress>
   {/if}
-  {#if view.remove || view.download || view.anyway !== null || view.offer !== null}
+  {#if view.download || view.anyway !== null || (!compact && (view.remove || view.offer !== null))}
     <div class="row">
-      {#if view.offer !== null}
+      {#if view.offer !== null && !compact}
         <button type="button" class="primary" onclick={() => act("summary_local_use")} aria-disabled={busy}>
           {view.offer === "use" ? S.summaryLocalUse() : S.summaryLocalDownloadAndUse()}
         </button>
@@ -76,7 +82,7 @@
           {S.summaryLocalDownload()}
         </button>
       {/if}
-      {#if view.remove}
+      {#if view.remove && !compact}
         <button type="button" onclick={() => act("summary_local_remove")} aria-disabled={busy}>
           {S.summaryLocalRemove()}
         </button>

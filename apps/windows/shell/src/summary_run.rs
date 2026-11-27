@@ -314,24 +314,25 @@ pub fn notes_summary(state: State<NotesState>, id: String) -> Result<SummaryView
 /// R14: writes the note's summary with the template `template`.
 #[tauri::command(async)]
 pub fn notes_summarize(app: AppHandle, id: String, template: String) -> Result<(), String> {
-    start(&app, id, Kind::Summary(template), false)
+    start(&app, id, Kind::Summary(template), false, false)
 }
 
 /// R15: writes the follow-up `kind` of the note.
 #[tauri::command(async)]
 pub fn notes_follow_up(app: AppHandle, id: String, kind: String) -> Result<(), String> {
-    start(&app, id, Kind::FollowUp(kind), false)
+    start(&app, id, Kind::FollowUp(kind), false, false)
 }
 
 /// R24: starts a ready note's automatic summary with the template its picker would start at (collections R4), while
 /// the engine writes by itself for its host now and nothing paused it (R25, R26), the note has no summary and no run of
-/// it goes on; refused otherwise.
-pub(crate) fn start_auto<H: Host>(host: &H, id: &str) -> Result<(), String> {
+/// it goes on, and, for a note released for the file of the engine on this PC (`here`), only on that engine (R30);
+/// refused otherwise.
+pub(crate) fn start_auto<H: Host>(host: &H, id: &str, here: bool) -> Result<(), String> {
     let state = host.notes_state();
     let chosen = state.settings.lock().unwrap().summary_template.clone();
     let collection = crate::collections::template_of(&state.data_dir, id);
     let template = templates::start(&state.data_dir, chosen.as_deref(), collection.as_deref());
-    start(host, id.to_string(), Kind::Summary(template), true)
+    start(host, id.to_string(), Kind::Summary(template), true, here)
 }
 
 /// R14: stops the note's run after the request it is waiting for; that answer and every later one are not saved. A run
@@ -386,8 +387,8 @@ fn carried(kind: &Kind, saved: Option<String>) -> Option<String> {
 
 /// R14, R15, R24: checks everything a run needs, takes the note's slot and starts the run; the page hears
 /// `summary-changed` when it ends. An automatic run (`auto`) also needs the engine to write by itself now, and the note
-/// to have no summary.
-fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), String> {
+/// to have no summary; one released for the file of the engine on this PC (`here`) needs that engine (R30).
+fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool, here: bool) -> Result<(), String> {
     // R26: taken before the settings, so a change after it never lets an old failure pause.
     let generation = crate::summary_auto::generation();
     let state = host.notes_state();
@@ -396,7 +397,9 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool) -> Result<(), St
         return Err(s::summary_error_no_engine());
     };
     let engine = summary::engine(&settings, &engine_id)?;
-    if auto && !crate::summary_auto::writes(&settings, &engine) {
+    // R30: from the same read of the settings, so a choice made after it stops the run as R25 says.
+    if (auto && !crate::summary_auto::writes(&settings, &engine)) || (here && !engine.on_this_pc())
+    {
         return Err(s::summary_error_no_engine());
     }
     // R30: an automatic run on this PC never starts without its file, so it neither fails nor pauses: it waits for it.
@@ -1211,6 +1214,7 @@ mod tests {
                 &host,
                 ids[0].clone(),
                 Kind::FollowUp("actions".into()),
+                false,
                 false
             ),
             Err(crate::strings::s::summary_error_running()),

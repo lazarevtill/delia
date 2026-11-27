@@ -10,8 +10,9 @@
   import { S } from "../lib/strings.ts";
   import { startText } from "../lib/notes.ts";
   import { cites } from "../lib/sources.ts";
-  import { type EnginesView, type LocalView, hostOf, latestRead, whereLine } from "../lib/summary.ts";
+  import { type EnginesView, type LocalView, hostOf, latestRead, sendsLine, whereLine } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
+  import SummaryLocal from "./SummaryLocal.svelte";
   import { myNotes } from "./MyNotes.svelte";
   import { peopleQueue } from "./People.svelte";
   import { editsSaved } from "../lib/edits.ts";
@@ -65,7 +66,7 @@
       host = hostOf(engine?.endpoint ?? null);
       local = download;
       line = whereLine(engine, download);
-      if (line === "progress" || line === "choose") {
+      if (line === "progress" || line === "missing" || line === "choose") {
         plan = null;
         return;
       }
@@ -224,6 +225,8 @@
   <svelte:element this={only ? "h3" : "h2"} class="heading">{only ? S.askCallHeading() : S.askHeading()}</svelte:element>
   {#if line === "progress" && local !== null}
     <p class="detail" role="status">{S.summaryLocalPreparing(String(local.percent))}</p>
+  {:else if line === "missing"}
+    <SummaryLocal compact />
   {:else if line === "choose" || host === null}
     <p class="detail">{S.askChooseEngine()}</p>
   {:else}
@@ -249,11 +252,9 @@
         <p class="detail">{only ? S.askCallNone() : S.askNone()}</p>
       {:else}
         <p class="detail">
-          {#if line === "here"}
-            {only ? S.askCallOnThisPc() : `${S.askOnThisPcChosen(String(plan.taken))} ${named(plan.calls)}`}
-          {:else}
-            {only ? S.askCallSends(host) : `${S.askSendsChosen(String(plan.taken), host)} ${named(plan.calls)}`}
-          {/if}
+          {only
+            ? sendsLine(line === "here" ? "here" : "host", host, { kind: "askCall" })
+            : `${sendsLine(line === "here" ? "here" : "host", host, { kind: "ask", calls: plan.taken })} ${named(plan.calls)}`}
         </p>
         {#if plan.left > 0 && !only}
           <p class="detail">{S.askLeft(String(plan.left))}</p>

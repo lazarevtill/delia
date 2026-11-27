@@ -13,8 +13,17 @@
   import type { StatusView } from "../lib/note-file.ts";
   import { S } from "../lib/strings.ts";
   import { startText, windowDateLocale } from "../lib/notes.ts";
-  import { type EnginesView, type LocalView, hostOf, latestRead, whereLine } from "../lib/summary.ts";
+  import {
+    type EngineView,
+    type EnginesView,
+    type LocalView,
+    hostOf,
+    latestRead,
+    sendsLine,
+    whereLine,
+  } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
+  import SummaryLocal from "./SummaryLocal.svelte";
 
   type AskPlan = { taken: number; left: number; calls: { id: string }[] };
   type AskAnswer = { text: string; calls: { id: string; title: string; start: string }[] };
@@ -64,9 +73,11 @@
   let briefing = $state<string | null>(null);
   let plan = $state<AskPlan | null>(null);
   let host = $state<string | null>(null);
-  // Summary R29, R30: On this PC named as staying on this PC, and its download's progress while it runs for it.
-  let line = $state<ReturnType<typeof whereLine>>("choose");
+  // Summary R29, R30: On this PC named as staying on this PC, its download's progress while it runs for it, and why its
+  // file is not there while none runs.
+  let engine = $state<EngineView | undefined>(undefined);
   let local = $state<LocalView | null>(null);
+  const line = $derived(whereLine(engine, local));
   let answer = $state<AskAnswer | null>(null);
   let briefError = $state<string | null>(null);
   let sending = $state(false);
@@ -84,11 +95,10 @@
         invoke<LocalView>("summary_local").catch(() => null),
       ]);
       if (briefing === id && read === reads) {
-        const engine = engines.engines.find((e) => e.id === engines.chosen);
         plan = next;
+        engine = engines.engines.find((e) => e.id === engines.chosen);
         host = hostOf(engine?.endpoint ?? null);
         local = download;
-        line = whereLine(engine, download);
       }
     } catch (e) {
       if (briefing === id && read === reads) {
@@ -112,6 +122,28 @@
         void planBrief(id);
       }
     }, askConfig.planDelayMs);
+  }
+
+  // Summary R29, R30: the engine and the download of On this PC, read at once on each of the download's changes, which
+  // come faster than `planDelayMs`, so the open Brief's progress and engine follow without reading its plan again.
+  async function readWhere() {
+    if (briefing === null) {
+      return;
+    }
+    const id = briefing;
+    try {
+      const [engines, download] = await Promise.all([
+        invoke<EnginesView>("summary_engines"),
+        invoke<LocalView>("summary_local").catch(() => null),
+      ]);
+      if (briefing === id) {
+        engine = engines.engines.find((e) => e.id === engines.chosen);
+        host = hostOf(engine?.endpoint ?? null);
+        local = download;
+      }
+    } catch {
+      // The line stays as it was; Send still sends only the calls the plan named.
+    }
   }
 
   let ready = "";
@@ -221,7 +253,7 @@
       listen("summary-changed", replan),
       // Summary R30: an engine chosen by itself, or the file On this PC in place or removed, changes the brief's host.
       listen("summary-auto-changed", replan),
-      listen("summary-local-changed", replan),
+      listen("summary-local-changed", () => void readWhere()),
     ];
     return () => {
       gone = true;
@@ -280,14 +312,14 @@
               {#if plan !== null && answer === null}
                 {#if line === "progress" && local !== null}
                   <p class="detail" role="status">{S.summaryLocalPreparing(String(local.percent))}</p>
+                {:else if line === "missing"}
+                  <SummaryLocal compact />
                 {:else if plan.taken === 0 && plan.left === 0}
                   <p class="detail">{S.briefNone()}</p>
-                {:else if plan.taken > 0 && line === "here"}
-                  <p class="detail">{S.briefOnThisPc(String(plan.taken))}</p>
-                {:else if plan.taken > 0 && line === "host" && host !== null}
-                  <p class="detail">{S.briefSends(String(plan.taken), host)}</p>
+                {:else if plan.taken > 0 && (line === "here" || line === "host") && host !== null}
+                  <p class="detail">{sendsLine(line, host, { kind: "brief", calls: plan.taken })}</p>
                 {/if}
-                {#if plan.left > 0 && line !== "progress"}
+                {#if plan.left > 0 && line !== "progress" && line !== "missing"}
                   <p class="detail">{S.askLeft(String(plan.left))}</p>
                 {/if}
                 {#if plan.taken > 0 && (line === "here" || line === "host")}

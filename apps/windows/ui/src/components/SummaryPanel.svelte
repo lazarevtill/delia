@@ -18,10 +18,12 @@
     latestRead,
     localLine,
     pickTemplate,
+    sendsLine,
     templateName,
     whereLine,
   } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
+  import SummaryLocal from "./SummaryLocal.svelte";
   import { mailDraft } from "../lib/mailto.ts";
   import { myNotes } from "./MyNotes.svelte";
   import { peopleQueue } from "./People.svelte";
@@ -171,6 +173,8 @@
   // PC once the file is there, or why this PC cannot run it.
   let local = $state<LocalView | null>(null);
   const line = $derived(localLine(local, engine));
+  // R30: On this PC chosen while its file is not there and no download runs: why, and nothing to send.
+  const missing = $derived(whereLine(engine, local) === "missing");
   async function loadLocal() {
     try {
       local = await invoke<LocalView>("summary_local");
@@ -217,7 +221,7 @@
 <section class="summary" aria-label={S.summaryHeading()}>
   <h3>{S.summaryHeading()}</h3>
   {#if view !== null}
-    {@const sendable = host !== null && !view.newer}
+    {@const sendable = host !== null && !view.newer && !missing}
     <!-- The summary first, what a ready note is opened for; writing it again, and where it goes, under it. -->
     {#if view.summary}
       {@const { text, createdMs } = view.summary}
@@ -233,6 +237,8 @@
     {:else}
       {#if line === "progress" && local !== null}
         <p class="detail" role="status">{S.summaryLocalPreparing(String(local.percent))}</p>
+      {:else if missing}
+        <SummaryLocal compact />
       {:else if host === null}
         <div class="row">
           <span class="detail">{line === "unfit" && local !== null ? local.sentence : S.summaryChooseEngine()}</span>
@@ -262,15 +268,21 @@
             <span class="detail" role="status">{S.summaryWriting()}</span>
             <button type="button" onclick={() => invoke("notes_summary_cancel", { id })}>{S.summaryCancel()}</button>
           {:else}
-            <button type="button" class="primary" onclick={() => start("notes_summarize", { template })}>
+            <button
+              type="button"
+              class="primary"
+              onclick={() => start("notes_summarize", { template })}
+              aria-disabled={missing}
+              disabled={missing}
+            >
               {view.summary ? S.summaryRewrite() : S.summaryWrite()}
             </button>
           {/if}
         </div>
       {/if}
-      {#if host !== null}
+      {#if host !== null && !missing}
         <!-- R29: On this PC sends nothing anywhere, so its loopback address is never named as where the call goes. -->
-        <p class="detail">{whereLine(engine, null) === "here" ? S.summaryOnThisPc() : S.summarySends(host)}</p>
+        <p class="detail">{sendsLine(engine?.onThisPc ? "here" : "host", host, { kind: "summary" })}</p>
       {/if}
     {/if}
     {#if view.failure}

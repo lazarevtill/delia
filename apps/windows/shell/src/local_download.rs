@@ -118,7 +118,7 @@ pub enum Offer {
 
 /// What Settings › Summaries and the note's summary area show: one sentence, the share downloaded while it runs,
 /// whether Remove and Download are offered, Download anyway with the download's size while the connection's cost holds
-/// it back, the offer to use it, and whether the sentence is why this PC cannot run it.
+/// it back, the offer to use it, whether the sentence is why this PC cannot run it, and whether the file is in place.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalView {
@@ -129,6 +129,7 @@ pub struct LocalView {
     anyway: Option<String>,
     offer: Option<Offer>,
     unfit: bool,
+    ready: bool,
 }
 
 fn view(
@@ -147,9 +148,13 @@ fn view(
         anyway: None,
         offer: None,
         unfit: false,
+        ready: false,
     };
     if installed {
-        return shown(s::summary_local_ready(&size(total)), true, false);
+        return LocalView {
+            ready: true,
+            ..shown(s::summary_local_ready(&size(total)), true, false)
+        };
     }
     if removed {
         return shown(s::summary_local_removed(&size(total)), false, true);
@@ -192,6 +197,26 @@ fn offer(installed: bool, unfit: bool, coming: bool) -> Option<Offer> {
     } else {
         Some(Offer::DownloadAndUse)
     }
+}
+
+/// R30: a choice of On this PC, or Use On this PC, is refused with the reason while this PC cannot run it (`why`) and
+/// its file is not in place.
+fn refusal(installed: bool, why: Option<&Unfit>) -> Result<(), String> {
+    match why {
+        Some(why) if !installed => Err(unfit_words(why)),
+        _ => Ok(()),
+    }
+}
+
+/// R30: what Use On this PC does: with its file in place it is chosen at once, else Download and use it, refused as
+/// the choice is.
+fn on_use(installed: bool, why: Option<&Unfit>) -> Result<Offer, String> {
+    refusal(installed, why)?;
+    Ok(if installed {
+        Offer::Use
+    } else {
+        Offer::DownloadAndUse
+    })
 }
 
 /// R30: whether a Download and use waits for the file.
@@ -530,14 +555,16 @@ pub fn summary_local_download(app: AppHandle, anyway: bool) -> Result<(), String
 /// place, also when it landed just now, applies a Download and use waiting for it.
 pub(crate) fn fetch(app: &AppHandle) -> Result<(), String> {
     let data = data(app).ok_or_else(|| s::error_unexpected("no notes"))?;
-    if !set_installed(&data.join("models"), set())
-        && let Some(why) = unfit_now(&data)
-    {
-        return Err(unfit_words(&why));
-    }
+    let installed = set_installed(&data.join("models"), set());
+    refusal(installed, unfit_unless(installed, &data).as_ref())?;
     forget_removal(&data).map_err(|e| s::error_unexpected(&e.to_string()))?;
     start(app);
     Ok(())
+}
+
+/// Why this PC cannot run it, looked at only while the file is not in place.
+fn unfit_unless(installed: bool, data: &Path) -> Option<Unfit> {
+    if installed { None } else { unfit_now(data) }
 }
 
 /// R30: Use On this PC: with its file in place, it becomes the engine as choosing it in the list does; without, Download
@@ -546,16 +573,17 @@ pub(crate) fn fetch(app: &AppHandle) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn summary_local_use(app: AppHandle) -> Result<(), String> {
     let data = data(&app).ok_or_else(|| s::error_unexpected("no notes"))?;
-    if set_installed(&data.join("models"), set()) {
-        crate::summary::choose_engine(&app, Some(crate::summary::on_this_pc_id().into()))?;
-        // No list made this choice: an open Settings hears it to show the engine.
-        app.auto_changed();
-    } else {
-        if let Some(why) = unfit_now(&data) {
-            return Err(unfit_words(&why));
+    let installed = set_installed(&data.join("models"), set());
+    match on_use(installed, unfit_unless(installed, &data).as_ref())? {
+        Offer::Use => {
+            crate::summary::choose_engine(&app, Some(crate::summary::on_this_pc_id().into()))?;
+            // No list made this choice: an open Settings hears it to show the engine.
+            app.auto_changed();
         }
-        fs::write(data.join(USE), b"").map_err(|e| s::error_unexpected(&e.to_string()))?;
-        fetch(&app)?;
+        Offer::DownloadAndUse => {
+            fs::write(data.join(USE), b"").map_err(|e| s::error_unexpected(&e.to_string()))?;
+            fetch(&app)?;
+        }
     }
     emit(&app);
     Ok(())
@@ -715,10 +743,12 @@ pub(crate) mod tests {
         let set_dir = data.join("models").join(set());
         fs::create_dir_all(&set_dir).unwrap();
         fs::write(set_dir.join("part.bin"), b"x").unwrap();
+        fs::write(data.join(USE), b"").unwrap();
         STOP.store(false, Ordering::SeqCst);
         remove_now(&data).unwrap();
         assert!(STOP.load(Ordering::SeqCst), "the download was told to stop");
         assert!(data.join(REMOVED).exists(), "the removal is remembered");
+        assert!(!use_waits(&data), "a Download and use waits no more");
         assert!(!set_dir.exists(), "the file and its part are gone");
         assert_eq!(
             begin(false, removed(&data), false, false, false, || Some(false)),
@@ -901,5 +931,55 @@ pub(crate) mod tests {
         DRIVER.lock().unwrap().phase = Phase::Metered;
         assert!(!downloading());
         DRIVER.lock().unwrap().phase = Phase::Idle;
+    }
+
+    // spec: summary R30
+    #[test]
+    fn choosing_or_using_on_this_pc_is_refused_with_why_while_it_cannot_run_and_has_no_file() {
+        let space = Unfit::Space {
+            needs: 6 * GB,
+            has: GB,
+        };
+        // The engine list's choice.
+        assert_eq!(
+            refusal(false, Some(&Unfit::Arm)),
+            Err(unfit_words(&Unfit::Arm))
+        );
+        assert_eq!(refusal(false, Some(&space)), Err(unfit_words(&space)));
+        assert_eq!(refusal(false, None), Ok(()));
+        assert_eq!(
+            refusal(true, Some(&Unfit::Arm)),
+            Ok(()),
+            "in place all the same"
+        );
+        // Use On this PC: chosen at once with its file in place, else Download and use it, refused as the choice is.
+        assert_eq!(on_use(true, Some(&Unfit::Arm)), Ok(Offer::Use));
+        assert_eq!(on_use(true, None), Ok(Offer::Use));
+        assert_eq!(on_use(false, None), Ok(Offer::DownloadAndUse));
+        assert_eq!(on_use(false, Some(&space)), Err(unfit_words(&space)));
+    }
+
+    // spec: summary R30
+    #[test]
+    fn the_view_says_whether_the_file_is_in_place() {
+        let total = 5 * GB;
+        assert!(view(true, false, true, &Phase::Idle, None, total).ready);
+        for shown in [
+            view(false, false, true, &Phase::Idle, None, total),
+            view(false, true, true, &Phase::Idle, None, total),
+            view(false, false, true, &Phase::Metered, None, total),
+            view(
+                false,
+                false,
+                true,
+                &Phase::Running { done: GB, total },
+                None,
+                total,
+            ),
+            view(false, false, true, &Phase::Failed("no".into()), None, total),
+            view(false, false, true, &Phase::Idle, Some(Unfit::Arm), total),
+        ] {
+            assert!(!shown.ready, "{}", shown.sentence);
+        }
     }
 }

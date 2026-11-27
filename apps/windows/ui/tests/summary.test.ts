@@ -9,6 +9,7 @@ import {
   latestRead,
   type LocalView,
   localLine,
+  sendsLine,
   whereLine,
   pickTemplate,
   startTemplate,
@@ -156,6 +157,7 @@ test("with no engine the note offers Use On this PC once its file is in place, i
     anyway: null,
     offer: null,
     unfit: false,
+    ready: false,
     ...over,
   });
   const here = { ...engine("delia", "http://127.0.0.1/v1", true), onThisPc: true };
@@ -175,7 +177,7 @@ test("with no engine the note offers Use On this PC once its file is in place, i
 
 // spec: summary R29 R30, ask R3 R6
 test("a click's line names On this PC as staying on this PC, its download while it runs, else the host or a choice", () => {
-  const local = (percent: number | null): LocalView => ({
+  const local = (percent: number | null, ready = percent === null): LocalView => ({
     sentence: "s",
     percent,
     remove: percent !== null,
@@ -183,6 +185,7 @@ test("a click's line names On this PC as staying on this PC, its download while 
     anyway: null,
     offer: null,
     unfit: false,
+    ready,
   });
   const here = { ...engine("delia", "http://127.0.0.1/v1", true), onThisPc: true };
   const other = engine("ollama", "http://localhost:11434/v1", true);
@@ -196,13 +199,33 @@ test("a click's line names On this PC as staying on this PC, its download while 
   assert.equal(whereLine(other, local(40)), "host", "another engine writes meanwhile");
   assert.equal(whereLine(other, null), "host");
   assert.equal(whereLine(noAddress, null), "choose");
+  // On this PC chosen while its file is not there and no download runs (it waits for the cost, failed, was removed or
+  // cannot fit): the page says why, as Settings does, and sends nothing.
+  assert.equal(whereLine(here, local(null, false)), "missing");
+  assert.equal(whereLine(other, local(null, false)), "host", "another engine writes all the same");
+  assert.equal(whereLine(undefined, local(null, false)), "choose");
 });
 
 // spec: summary R29, ask R3 R5 R6
-test("On this PC's lines say it stays on this PC and name no host, the brief's too", () => {
-  for (const words of [S.summaryOnThisPc(), S.askOnThisPcChosen("3"), S.askCallOnThisPc(), S.briefOnThisPc("3")]) {
+test("the note, Ask and Brief name On this PC as staying on this PC, never its address, and another engine's host", () => {
+  const kinds = [
+    { kind: "summary" },
+    { kind: "ask", calls: 3 },
+    { kind: "askCall" },
+    { kind: "brief", calls: 3 },
+  ] as const;
+  const here = [S.summaryOnThisPc(), S.askOnThisPcChosen("3"), S.askCallOnThisPc(), S.briefOnThisPc("3")];
+  const there = [
+    S.summarySends("llm.example.org"),
+    S.askSendsChosen("3", "llm.example.org"),
+    S.askCallSends("llm.example.org"),
+    S.briefSends("3", "llm.example.org"),
+  ];
+  kinds.forEach((destination, i) => {
+    const words = sendsLine("here", "127.0.0.1", destination);
+    assert.equal(words, here[i]);
     assert.ok(!words.includes("127.0.0.1"), words);
-    assert.match(words, /this PC/);
     assert.match(words, /nothing (about your calls )?is sent anywhere/);
-  }
+    assert.equal(sendsLine("host", "llm.example.org", destination), there[i]);
+  });
 });
