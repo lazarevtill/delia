@@ -75,9 +75,9 @@ public struct MeetingDetector: Sendable {
     private var owner: Owner?
     public init() {}
 
-    /// The detector at `now` in ms: the apps holding the microphone, the recording running (its id and whether it is
-    /// paused), and whether `recordMeetings` is on.
-    public mutating func step(_ rules: MeetingRules, now: Int, holding: [String], recording: (id: String, paused: Bool)?,
+    /// The detector at `now` in ms: the apps holding the microphone, the recording running (its id, whether it is paused, and
+    /// whether the user ever paused it), and whether `recordMeetings` is on.
+    public mutating func step(_ rules: MeetingRules, now: Int, holding: [String], recording: (id: String, paused: Bool, pausedOnce: Bool)?,
                               automatic: Bool) -> MeetingAction? {
         // R2: let go for `graceMs`, the episode is over, also when the moment passed unseen and the app holds the
         // microphone again now, which is then a new episode.
@@ -87,14 +87,15 @@ public struct MeetingDetector: Sendable {
         for (app, episode) in episodes where episode.left == nil && !holding.contains(app) { episodes[app]?.left = now }
         // R3: an episode that sees a recording counts as offered, also one that starts in the step that stops it.
         if recording != nil { for app in episodes.keys { episodes[app]?.offered = true } }
-        // R5: the owned recording stops with its app's episode, unless paused; one that ended, or another running, is
-        // no one's.
+        // R5: the owned recording stops with its app's episode, unless paused, only while no other listed app holds the
+        // microphone, and on the Mac never once the user paused it; one that ended, or another running, is no one's, and so
+        // is the owned one from that end on.
         if let current = owner {
             if let recording, recording.id == current.recording {
                 owner?.seen = true
                 if ended.contains(current.app) {
                     owner = nil
-                    if !recording.paused { return .stop(current.recording) }
+                    if !recording.paused, !recording.pausedOnce, !holding.contains(where: { $0 != current.app }) { return .stop(current.recording) }
                 }
             } else if recording != nil || current.seen {
                 owner = nil

@@ -53,9 +53,12 @@ import Synchronization
     /// The calendar over the stand-in source and notifications the test posts, on the real clock; a test starts it.
     let calendar: CalendarWatch
     let calendarNotices = FakeNotices()
-    /// Detection with the shipped apps, off until a test turns it on, over a microphone's watch the test tells (detection R1).
+    /// Detection with the shipped apps, off until a test turns it on, over a microphone's watch the test tells (detection R1), on
+    /// the test's clock and a timer's sleep the test wakes; wired to the recording and the island as the app wires it.
     let detection: MeetingDetection
     let microphoneWatch: HostMicrophoneWatch
+    let detectionClock: HostClock
+    let detectionSleeper: TestSleeper
     /// The ready notification over the stand-in notifier, which asks macOS nothing and shows nothing (recording R44).
     let ready: ReadyNotification
     /// How often a click on a ready notification showed the window, which the host has none of.
@@ -165,10 +168,10 @@ import Synchronization
                                  dayEnd: localDayEnd)
         // The shipped apps, over the test's microphone watch: a recording's call is the app it names, or the one detection last saw
         // on the microphone (calendar R2), as the app wires it.
-        let watch = HostMicrophoneWatch()
+        let watch = HostMicrophoneWatch(), clock = HostClock(), sleeper = TestSleeper()
         let detection = MeetingDetection(rules: try (json("config/detection.json") as DetectionConfig).macRules(),
-                                         watch: { told in watch.start(told) })
-        self.detection = detection; microphoneWatch = watch
+                                         watch: { told in watch.start(told) }, now: { clock.ms }, sleep: { try await sleeper.sleep($0) })
+        self.detection = detection; microphoneWatch = watch; detectionClock = clock; detectionSleeper = sleeper
         connectCalendar(calendar, recording: recording, library: library, people: people, linkHosts: { detection.linkHosts(of: $0) }, showWindow: {})
         ask.meetings = { [calendar] in calendar.events }
         let art = mascot.art, colours = mascot.colours, settings = appSettings
@@ -182,11 +185,16 @@ import Synchronization
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                      island: island, collections: collections, summaries: summaries, people: people, auto: auto, ready: ready)
         connectHeadsUp(island, calendar: calendar, recording: recording)
+        connectDetection(detection, recording: recording, library: library, failed: {})
+        connectStopByItself(detection, recording: recording, island: island)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)
         connectReadyClicks(ready) { [weak self] in self?.windowShows += 1 }
     }
 }
+
+/// The test runtime's detection clock, in ms, which a test moves.
+@MainActor final class HostClock { var ms = 0 }
 
 /// The test runtime's microphone watch: it tells detection what the test says, as the audio server would, and a fresh read
 /// (detection R5) answers at once with what it last told, unless a test holds the answers (`holds`) to give them itself.

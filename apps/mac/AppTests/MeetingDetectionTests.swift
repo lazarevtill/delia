@@ -29,11 +29,15 @@ private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     func answer(_ read: FreshRead) { if !asked.isEmpty { asked.removeFirst()(read) } }
 }
 
-/// The recorder, held by the test: Record runs at once with the next id, Stop ends it.
+/// The recorder, held by the test: Record runs at once with the next id, the stop at a call's end ends it, unless `endsAtStop` is
+/// off, as a stop still under way.
 @MainActor @Observable private final class FakeRecorder {
     var now: RunningRecording?
     var starts: [String] = []
     var stops = 0
+    /// The recordings each stop at a call's end was for.
+    var stopped: [String] = []
+    var endsAtStop = true
     func connect(_ detection: MeetingDetection) {
         // Weak: the detection can outlive the test's rig, and a late event then finds no recorder.
         detection.running = { [weak self] in self?.now }
@@ -42,7 +46,11 @@ private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
             starts.append(app)
             let id = "r\(starts.count)"; now = RunningRecording(id: id, paused: false); return id
         }
-        detection.stop = { [weak self] in self?.stops += 1; self?.now = nil }
+        detection.stopAtCallEnd = { [weak self] id in
+            guard let self else { return }
+            stops += 1; stopped.append(id)
+            if endsAtStop { now = nil }
+        }
     }
 }
 
@@ -424,8 +432,8 @@ extension HeadsUpIslandTests {
     #expect(rig.recorder.starts == ["Zoom"] && island.prompt == nil && rig.detection.offer == nil, "Chrome's offer goes with the recording")
     gate.release()
     #expect(island.prompt == nil)
-    // Zoom's episode ends: its recording stops.
-    try await rig.holding(["com.google.Chrome.helper"], at: 12000)
+    // Zoom's episode ends, with no other app on the microphone: its recording stops.
+    try await rig.holding([], at: 12000)
     try await rig.timer(at: 32000)
     #expect(rig.recorder.stops == 1)
 }
@@ -452,8 +460,10 @@ private func recordingConfig() throws -> CaptureConfig {
     let controller = RecordingController(store: store, config: config, name: "test")
     controller.allowed = { [.microphone] }
     controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source, sounding: true) } }
-    let rig = Rig(), detection = rig.detection
+    let rig = Rig(), detection = rig.detection, (island, _) = try promptIsland()
+    defer { island.hide() }
     connectDetection(detection, recording: controller, library: NotesLibrary(store: store, load: { try await store.load($0) })) {}
+    connectStopByItself(detection, recording: controller, island: island)
     detection.follow(true)
     try await rig.holding(["us.zoom.xos"], at: 0)
     try await rig.timer(at: 5000)
@@ -464,7 +474,9 @@ private func recordingConfig() throws -> CaptureConfig {
     try await rig.holding([], at: 6000)
     try await rig.timer(at: 26000)
     try await until { controller.state == .idle }
-    #expect(try await store.load(id).header.status == .processing)
+    #expect(try await store.load(id).header.status == .processing && store.readStop(id) == .callEnded)
+    #expect(island.prompt?.kind == .stopped)
+    island.endPrompt()
     // The next call's recording, paused when the call ends, keeps recording.
     try await rig.holding(["us.zoom.xos"], at: 30000)
     try await rig.timer(at: 35000)
@@ -537,17 +549,18 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(detection.offer == nil && detection.wakeAt == nil && rig.recorder.starts == ["Zoom"] && rig.recorder.stops == 0)
 }
 
-// Another listed app on the microphone cancels the stop; the recording, no longer the app's, runs on, and that app's end later,
-// with nothing on the microphone, stops nothing.
+// Another listed app on the microphone in the fresh read, one the watch has not told of, cancels the stop; the recording, no
+// longer the app's, runs on, and that app's episode ending later, with nothing on the microphone, stops nothing.
 // spec: detection R5
 @MainActor @Test func anotherAppOnTheMicrophoneVetoesTheStopAndNothingStopsItLater() async throws {
     let rig = try await freshReadRig()
-    try await rig.holding(["com.google.Chrome.helper"], at: 6000)
+    try await rig.holding([], at: 6000)
     try await rig.timer(at: 26000)
     rig.watch.answer(.holding(["com.google.Chrome.helper"])); try await rig.settled()
     #expect(rig.recorder.stops == 0 && rig.vetoes == ["stop-vetoed-held"])
-    try await rig.holding([], at: 30000)
-    try await rig.timer(at: 50000)
+    try await rig.holding(["com.google.Chrome.helper"], at: 30000)
+    try await rig.holding([], at: 31000)
+    try await rig.timer(at: 51000)
     #expect(rig.recorder.stops == 0 && rig.recorder.now?.id == "r1" && rig.watch.asked.isEmpty)
 }
 
@@ -630,4 +643,96 @@ private func recordingConfig() throws -> CaptureConfig {
     try await rig.holding([], at: 6000)
     try await rig.timer(at: 26000)
     #expect(rig.recorder.stops == 1 && rig.recorder.now == nil && rig.vetoes.isEmpty)
+}
+
+// MARK: Stop by itself, turned on (R3, R5)
+
+// A recording detection started stops at its app's episode end once the fresh read finds no listed app on the microphone, as
+// the recording's own stop at a call's end, for that recording.
+// spec: detection R3 R5
+@MainActor @Test func aRecordingDetectionStartedStopsAtItsEpisodesEndAfterAFreshRead() async throws {
+    let rig = try await freshReadRig()
+    try await rig.holding([], at: 6000)
+    try await rig.timer(at: 26000)
+    #expect(rig.watch.asked.count == 1 && rig.recorder.stops == 0)
+    rig.watch.answer(.holding(["com.apple.Music"])); try await rig.settled()
+    #expect(rig.recorder.stopped == ["r1"] && rig.recorder.now == nil && rig.vetoes.isEmpty)
+}
+
+// A recording started by hand belongs to no app: a call's end during it asks for no read and stops nothing.
+// spec: detection R3 R5
+@MainActor @Test func aRecordingByHandStaysRecordingThroughACallsEnd() async throws {
+    let rig = Rig()
+    rig.watch.reads = true; rig.automatic = true
+    rig.detection.follow(true)
+    rig.recorder.now = RunningRecording(id: "by-hand", paused: false); try await rig.settled()
+    try await rig.holding(["us.zoom.xos"], at: 0)
+    try await rig.holding([], at: 200_000)
+    try await rig.timer(at: 220_000)
+    #expect(rig.watch.asked.isEmpty && rig.recorder.stops == 0 && rig.recorder.now?.id == "by-hand" && rig.recorder.starts.isEmpty)
+}
+
+// A calendar heads-up's Record goes to the calendar, never to detection: its recording belongs to no app and the call's end
+// during it stops nothing.
+// spec: detection R3 R5
+@MainActor @Test(.timeLimit(.minutes(1))) func aHeadsUpsRecordingIsNeverStopped() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let (island, _) = try promptIsland()
+    defer { island.hide() }
+    let rig = Rig(), detection = rig.detection
+    rig.watch.reads = true; rig.automatic = true
+    island.actions.recordMeeting = { if case .meeting = $0 { rig.recorder.now = RunningRecording(id: "heads-up", paused: false) } }
+    connectPrompt(island, detection: detection)
+    detection.follow(true)
+    try await rig.holding(["us.zoom.xos"], at: 0)
+    island.showPrompt(.meeting(MeetingHeadsUp(events: ["sync:1"], title: "Sync", startMs: island.now() + 120_000, id: 1)))
+    island.answerPrompt(record: true)
+    try await rig.settled()
+    #expect(rig.recorder.now?.id == "heads-up" && rig.recorder.starts.isEmpty)
+    try await rig.timer(at: 5000)
+    try await rig.holding([], at: 6000)
+    try await rig.timer(at: 26000)
+    #expect(rig.watch.asked.isEmpty && rig.recorder.stops == 0 && rig.recorder.now?.id == "heads-up")
+}
+
+// A user's Stop still pending when the episode ends, the app back on the microphone before the recorder reports the end, with
+// "Record meetings automatically" on: no new offer and no new recording, as today; the late answer stops nothing.
+// spec: detection R3 R5
+@MainActor @Test func aUsersStopPendingAtTheEpisodesEndLeadsToNoNewOfferOrRecording() async throws {
+    let rig = try await freshReadRig(), detection = rig.detection
+    try await rig.holding([], at: 6000)
+    try await rig.timer(at: 26000) // the user's Stop is pending: the recorder still reports r1
+    try await rig.holding(["us.zoom.xos"], at: 26500)
+    rig.recorder.now = nil; try await rig.settled() // the user's Stop ends it
+    rig.watch.answer(.holding([])); try await rig.settled()
+    try await rig.timer(at: 40000)
+    #expect(detection.offer == nil && rig.recorder.starts == ["Zoom"] && rig.recorder.stops == 0 && detection.wakeAt == nil)
+}
+
+// The stop at a call's end still under way, the app back on the microphone, then the user's Stop: the recording ends and nothing
+// is offered or started.
+// spec: detection R3 R5
+@MainActor @Test func aUsersStopAfterTheStopByItselfStartsNothing() async throws {
+    let rig = try await freshReadRig(), detection = rig.detection
+    rig.recorder.endsAtStop = false
+    try await rig.holding([], at: 6000)
+    try await rig.timer(at: 26000)
+    rig.watch.answer(.holding([])); try await rig.settled()
+    #expect(rig.recorder.stopped == ["r1"] && rig.recorder.now?.id == "r1", "under way")
+    try await rig.holding(["us.zoom.xos"], at: 27000)
+    rig.recorder.now = nil; try await rig.settled() // the user's Stop, and the recording's end
+    try await rig.timer(at: 40000)
+    #expect(detection.offer == nil && rig.recorder.starts == ["Zoom"] && rig.recorder.stopped == ["r1"])
+}
+
+// A Pause and a Resume between the ask and the answer make the recording the user's: the answer stops nothing.
+// spec: detection R5
+@MainActor @Test func aPauseAndResumeBeforeTheAnswerStopNothing() async throws {
+    let rig = try await freshReadRig()
+    try await rig.holding([], at: 6000)
+    try await rig.timer(at: 26000)
+    rig.recorder.now = RunningRecording(id: "r1", paused: true, pausedOnce: true); try await rig.settled()
+    rig.recorder.now = RunningRecording(id: "r1", paused: false, pausedOnce: true); try await rig.settled()
+    rig.watch.answer(.holding([])); try await rig.settled()
+    #expect(rig.recorder.stops == 0 && rig.recorder.now?.id == "r1")
 }
