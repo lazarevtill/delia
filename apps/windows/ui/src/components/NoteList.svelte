@@ -125,12 +125,10 @@
     }
   }
 
-  // Collections R5: the move is saved at once; the rows show it once `collections-changed` comes.
+  // Collections R5: the move is saved at once, the one checked too, as None for a note no collection holds yet keeps
+  // the rules from sorting it after; the rows show it once `collections-changed` comes.
   async function move(note: string, collection: string | null) {
     closeMenu(true);
-    if ((collectionOf(collections, note)?.id ?? null) === collection) {
-      return;
-    }
     error = null;
     try {
       await invoke("collections_change", { change: { kind: "move", note, collection } });
@@ -141,8 +139,9 @@
 </script>
 
 <!-- The rows scroll on their own beside the note; a turn of the wheel over them closes a row's menu, which would stay
-     where it was. A scroll the focus makes, as a row focused at the list's edge, leaves it open. -->
-<section class="list" onwheel={() => menu !== null && closeMenu(false)}>
+     where it was. A scroll the focus makes, as a row focused at the list's edge, or the wheel over the menu, which
+     scrolls a menu taller than the window, leaves it open. -->
+<section class="list" onwheel={(event) => menu !== null && !menuBox?.contains(event.target as Node) && closeMenu(false)}>
   {#if list.notes.length === 0}
     <p class="empty">{S.notesEmpty()}</p>
     <!-- Import R1: a file can be dropped on the window, said where there is nothing yet. -->
@@ -370,12 +369,15 @@
     color: var(--delia-muted);
   }
   /* R7: a row's menu, as Windows draws a menu: a raised surface with the overlay's corners and shadow, its items as
-     tall as a control, the chosen collection checked in Windows' icon font. */
+     tall as a control, the chosen collection checked in Windows' icon font; within the window's height, scrolling. */
   .menu {
     position: fixed;
     z-index: 10;
     min-width: 200px;
     max-width: 320px;
+    max-height: 100vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     box-sizing: border-box;
     padding: 4px 0;
     border: 1px solid var(--stroke-control);
