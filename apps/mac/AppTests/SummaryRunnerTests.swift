@@ -235,7 +235,7 @@ private func appleConfig() throws -> SummaryMacConfig.Apple {
     let requests = model.requests, parts = requests.dropLast(), apple = try appleConfig()
     #expect(parts.count > 1 && parts.allSatisfy { $0.system == apple.partSystem } && asked.value == Array(repeating: apple.notePoints, count: parts.count))
     for (i, part) in parts.enumerated() { #expect(part.user.contains("Transcript, part \(i + 1) of \(parts.count):")) }
-    #expect(requests.last?.system == prompt.system + "\n\n" + runtime.templates.instructions("general")!, "the last request is R2's")
+    #expect(requests.last?.system == prompt.systemText(runtime.templates.instructions("general")!), "the last request is R2's")
     #expect(requests.last?.user.contains("Part \(parts.count) of \(parts.count):\n- Ship on Friday. (0:05)\n- Anna owns the beta. (0:09)") == true)
     let summary = try await file(runtime, id)?.summary?.text
     #expect(runner.saved[id] == 1 && runner.problems[id] == nil && summary == "Summary.")
@@ -344,7 +344,7 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     }
     let rounds = sent.filter { $0.user.contains("Notes on the transcript, part 1 of") }
     #expect(sent.count > 3 && rounds.count == 1 && sent.dropLast().allSatisfy { $0.system == prompt.partSystem })
-    #expect(sent.last?.system == prompt.system + "\n\n" + runtime.templates.instructions("general")!)
+    #expect(sent.last?.system == prompt.systemText(runtime.templates.instructions("general")!))
     #expect(runner.saved[id] == 1 && runner.problems[id] == nil)
 }
 
@@ -383,7 +383,7 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     #expect(runner.followUp(id, speakers.id) == nil)
     await finished(runtime, id)
     let actions = model.requests[1], asked = try #require(model.requests.last)
-    #expect(model.requests.count == 3 && asked.system == prompt.system + "\n\n" + speakers.instructions && asked.user == actions.user)
+    #expect(model.requests.count == 3 && asked.system == prompt.systemText(speakers.instructions) && asked.user == actions.user)
     let saved = try #require(try await file(runtime, id))
     #expect(saved.followUps[speakers.id]?.text == "Person 2: Ana Ruiz" && saved.followUps["actions"]?.text == "- [ ] Ship")
     #expect(saved.summary?.text == "The summary." && runner.problems[id] == nil && runner.saved[id] == 3)
