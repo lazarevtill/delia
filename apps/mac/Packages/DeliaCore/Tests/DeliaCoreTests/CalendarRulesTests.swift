@@ -113,6 +113,9 @@ private let minute: Int64 = 60_000
     #expect(!takes("https://notvideo.example.com/j/1"))
     #expect(!takes("video.example.com/j/1, call.example.org"))
     #expect(!takes("https://example.com/?u=https:/video.example.com"))
+    // It cannot fail first: the host was read whole since the rule came; these pin both sides of a look-alike host.
+    #expect(!takes("https://video.example.com.evil.example/j/1"), "a listed host followed by another")
+    #expect(!takes("https://video.example.com@evil.example/j/1"), "a listed host as the user")
 }
 
 // spec: calendar R2: a window names a meeting by its title in whole words, in any case, of any script
@@ -218,7 +221,7 @@ private let minute: Int64 = 60_000
 // MARK: A meeting from macOS Calendar (the Mac's R1)
 
 private let config = CalendarConfig(leadMinutes: 10, overrunMinutes: 60, headsUpMinutes: 2, windowHours: 24, maxEvents: 3, maxAttendees: 4,
-                                    conferenceHosts: ["meet.google.com", "zoom.us", "teams.microsoft.com"])
+                                    conferenceHosts: ["meet.google.com", "zoom.us", "teams.microsoft.com"], link: .init(maxValueChars: 1000))
 private let me = RawAttendee(name: "Me", address: "mailto:me@example.com", isUser: true, isRoom: false, declined: false)
 private func person(_ name: String?, _ address: String? = nil, room: Bool = false) -> RawAttendee {
     RawAttendee(name: name, address: address, isUser: false, isRoom: room, declined: false)
@@ -357,8 +360,45 @@ private func meeting(_ event: RawEvent, agendaChars: Int = 500, titleChars: Int 
 // spec: calendar R1
 @Test func eventsComeByStartAndAtMostTheLimit() {
     let events = calendarEvents([raw("b", startMs: 2000, endMs: 9000), raw("late", startMs: 5000, endMs: 9000), raw("a", startMs: 2000, endMs: 9000),
-                                 raw("gone", allDay: true), raw("first", startMs: 1000, endMs: 9000)], config: config, agendaChars: 500, titleChars: 200)
+                                 raw("gone", allDay: true), raw("first", startMs: 1000, endMs: 9000)], config: config, agendaChars: 500, titleChars: 200,
+                                nowMs: 0)
     #expect(events.map(\.id) == ["first:1000", "a:2000", "b:2000"])
+}
+
+// spec: calendar R1 R11: the meetings read back that ended before the read take none of the `maxEvents` places of those Home
+// shows, and are kept to `maxEvents` themselves
+@Test func meetingsEndedBeforeTheReadTakeNoneOfHomesPlaces() {
+    let ended = (1...4).map { raw("ended\($0)", startMs: Int64($0) * 1000, endMs: Int64($0) * 1000 + 500) }
+    let ahead = (1...4).map { raw("ahead\($0)", startMs: Int64($0) * 1000 + 100, endMs: 60_000) }
+    let events = calendarEvents(ended + ahead, config: config, agendaChars: 500, titleChars: 200, nowMs: 10_000)
+    #expect(events.map(\.id) == ["ended1:1000", "ahead1:1100", "ended2:2000", "ahead2:2100", "ended3:3000", "ahead3:3100"])
+}
+
+// spec: calendar R1 R2: each of a meeting's URL, location and notes is read to the first `link.maxValueChars` characters, as
+// Windows reads a value, so a link beyond the bound is not one of its links
+@Test func aLinkBeyondTheReadsBoundIsNotRead() {
+    let notes = "Join https://us02web.zoom.us/j/1 " + String(repeating: "agenda ", count: 300) + "https://teams.microsoft.com/l/meetup-join/1"
+    #expect(notes.unicodeScalars.count > 2000)
+    let events = calendarEvents([raw("both", startMs: 0, endMs: 3_600_000, notes: notes),
+                                 raw("near", startMs: 60_000, endMs: 3_600_000, url: "https://meet.google.com/abc-defg-hij")],
+                                config: config, agendaChars: 500, titleChars: 200, nowMs: 120_000)
+    #expect(events.first { $0.id.hasPrefix("both") }?.links.first?.unicodeScalars.count == 1000)
+    #expect(CalendarRules.choose(events, nowMs: 120_000, leadMs: 0, call: CalendarCall(hosts: ["zoom.us"]))?.id.hasPrefix("both") == true, "inside")
+    #expect(CalendarRules.choose(events, nowMs: 120_000, leadMs: 0, call: CalendarCall(hosts: ["teams.microsoft.com"]))?.id.hasPrefix("near") == true,
+            "beyond")
+}
+
+// spec: calendar R2: with no call known, no host and no window title, the choice reads none of the meetings' links: it takes
+// the conference link and the times alone, at once, however long their notes
+@Test func aChoiceWithNoCallKnownReadsNoLinks() {
+    let notes = String(repeating: "Join https://us02web.zoom.us/j/1 and more words ", count: 2000)
+    let wide = CalendarConfig(leadMinutes: 10, overrunMinutes: 60, headsUpMinutes: 2, windowHours: 24, maxEvents: 50, maxAttendees: 4,
+                              conferenceHosts: ["zoom.us"], link: .init(maxValueChars: 8192))
+    let events = calendarEvents((0..<20).map { raw("m\($0)", startMs: Int64($0) * 1000, endMs: 3_600_000, notes: notes) }, config: wide,
+                                agendaChars: 500, titleChars: 200, nowMs: 30_000)
+    let clock = ContinuousClock(), start = clock.now
+    for _ in 0..<10 { #expect(CalendarRules.choose(events, nowMs: 30_000, leadMs: 0)?.id == "m19:19000") }
+    #expect(clock.now - start < .milliseconds(50), "ten choices over twenty meetings with long notes")
 }
 
 /// The next local midnight after `ms` in `zone`.

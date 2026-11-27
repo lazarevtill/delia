@@ -14,11 +14,36 @@ public struct CalendarEvent: Sendable, Equatable, Identifiable {
     public var conference: Bool
     public var attendees: [String]
     public var agenda: String
+    /// What a recording matches its call against (R2), prepared once from its links when it is made, off the main actor.
+    var matching: CallKeys
     /// Where its call may be, as read: its URL, its location and its notes, the ones that are not blank (R1, R2).
-    public var links: [String]
+    public var links: [String] { matching.texts.map { String(decoding: $0, as: UTF8.self) } }
     public init(id: String, title: String, startMs: Int64, endMs: Int64, conference: Bool, attendees: [String], agenda: String, links: [String] = []) {
         self.id = id; self.title = title; self.startMs = startMs; self.endMs = endMs; self.conference = conference
-        self.attendees = attendees; self.agenda = agenda; self.links = links
+        self.attendees = attendees; self.agenda = agenda; matching = CallKeys(links)
+    }
+    /// The event as a recording keeps it once taken: without its links, which only the choice reads (R10).
+    public var withoutLinks: CalendarEvent { var event = self; event.matching = CallKeys([]); return event }
+}
+
+/// An event's side of R2, prepared once from its links: each link's UTF-8, where a window's Meet code is looked for, and the
+/// hosts of their `http` and `https` links, read as Windows reads a link: in ASCII lower case, after a user and before a port, up
+/// to white space or one of `/?#<>"')],`.
+struct CallKeys: Sendable, Equatable {
+    let texts: [[UInt8]]
+    let hosts: [[Unicode.Scalar]]
+    init(_ links: [String]) {
+        texts = links.map { Array($0.utf8) }
+        let stops = Set("/?#<>\"')],".unicodeScalars)
+        hosts = links.flatMap { link in
+            let t = asciiLowercased(link)
+            return t.indices.filter { t[$0...].starts(with: "http".unicodeScalars) }.compactMap { at -> [Unicode.Scalar]? in
+                guard let scheme = ["https://", "http://"].first(where: { t[at...].starts(with: $0.unicodeScalars) }) else { return nil }
+                let authority = t[at...].dropFirst(scheme.unicodeScalars.count).prefix { !$0.properties.isWhitespace && !stops.contains($0) }
+                return Array((authority.split(separator: "@", omittingEmptySubsequences: false).last ?? [])
+                    .split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).first ?? [])
+            }
+        }
     }
 }
 
@@ -33,11 +58,19 @@ public struct CalendarCall: Sendable {
 
 /// The keys of `shared/config/calendar.json` the Mac reads; the others are Windows' and are not decoded.
 public struct CalendarConfig: Sendable, Decodable {
+    /// `link` of `shared/config/calendar.json`: how many characters of each value a read takes, the Mac's of a meeting's URL,
+    /// location and notes for its links (R2).
+    public struct Link: Sendable, Decodable {
+        public var maxValueChars: Int
+        public init(maxValueChars: Int) { self.maxValueChars = maxValueChars }
+    }
     public var leadMinutes, overrunMinutes, headsUpMinutes, windowHours, maxEvents, maxAttendees: Int
     public var conferenceHosts: [String]
-    public init(leadMinutes: Int, overrunMinutes: Int, headsUpMinutes: Int, windowHours: Int, maxEvents: Int, maxAttendees: Int, conferenceHosts: [String]) {
+    public var link: Link
+    public init(leadMinutes: Int, overrunMinutes: Int, headsUpMinutes: Int, windowHours: Int, maxEvents: Int, maxAttendees: Int, conferenceHosts: [String],
+                link: Link) {
         self.leadMinutes = leadMinutes; self.overrunMinutes = overrunMinutes; self.headsUpMinutes = headsUpMinutes; self.windowHours = windowHours
-        self.maxEvents = maxEvents; self.maxAttendees = maxAttendees; self.conferenceHosts = conferenceHosts
+        self.maxEvents = maxEvents; self.maxAttendees = maxAttendees; self.conferenceHosts = conferenceHosts; self.link = link
     }
 }
 
@@ -47,18 +80,10 @@ public enum CalendarRules {
     /// names first, by a Meet code in its link, then by its title, then one with a link on the call's hosts, then one with a
     /// conference link, then the start closest to now, then the earlier start.
     public static func choose(_ events: [CalendarEvent], nowMs: Int64, leadMs: Int64, call: CalendarCall = CalendarCall()) -> CalendarEvent? {
-        events.filter { e in
-            (e.startMs - leadMs <= nowMs && nowMs < e.endMs) || (e.endMs <= nowMs && nowMs < e.endMs + call.overrunMs && namedBy(e, call.titles) < 2)
-        }.min { key($0, nowMs, call) < key($1, nowMs, call) }
-    }
-    private static func key(_ e: CalendarEvent, _ nowMs: Int64, _ call: CalendarCall) -> (Int, Int, Int, Int64, Int64) {
-        (namedBy(e, call.titles), e.links.contains { linksTo($0, call.hosts) } ? 0 : 1, e.conference ? 0 : 1, abs(e.startMs - nowMs), e.startMs)
-    }
-    /// R2: how the windows' `titles` name `event`: 0 by a Meet code its link holds, 1 by its title, 2 not at all.
-    private static func namedBy(_ event: CalendarEvent, _ titles: [String]) -> Int {
-        let links = event.links.map { Array($0.utf8) }
-        if titles.contains(where: { meetCodes($0).contains { code in links.contains { holds($0, code) } } }) { return 0 }
-        return titles.contains { inWords($0, event.title) } ? 1 : 2
+        let window = PreparedCall(call)
+        return events.filter { e in
+            (e.startMs - leadMs <= nowMs && nowMs < e.endMs) || (e.endMs <= nowMs && nowMs < e.endMs + call.overrunMs && window.names(e) < 2)
+        }.min { window.key($0, nowMs) < window.key($1, nowMs) }
     }
 
     /// R3: the events that get a heads-up at `nowMs`: those starting within `aheadMs`, `start − ahead ≤ now < start`, not warned
@@ -116,6 +141,35 @@ public enum CalendarRules {
 /// Two texts the same as Windows compares them: scalar by scalar, so a composed and a decomposed letter differ.
 func same(_ a: String, _ b: String) -> Bool { a.unicodeScalars.elementsEqual(b.unicodeScalars) }
 
+/// The call's side of R2, prepared once a choice: its windows' Meet codes and titles in lower case, and its hosts in ASCII lower
+/// case. With no title and no host, nothing of an event's links is read.
+private struct PreparedCall {
+    let codes: [ArraySlice<UInt8>], titles: [[Unicode.Scalar]], hosts: [[Unicode.Scalar]]
+    init(_ call: CalendarCall) {
+        codes = call.titles.flatMap(meetCodes); titles = call.titles.map { Array($0.lowercased().unicodeScalars) }; hosts = call.hosts.map(asciiLowercased)
+    }
+    /// How the windows name `event`: 0 by a Meet code its link holds, 1 by its title, 2 not at all.
+    func names(_ event: CalendarEvent) -> Int {
+        if codes.contains(where: { code in event.matching.texts.contains { holds($0, code) } }) { return 0 }
+        guard !titles.isEmpty else { return 2 }
+        let title = Array(event.title.lowercased().unicodeScalars)
+        return titles.contains { inWords($0, title) } ? 1 : 2
+    }
+    /// Whether one of `event`'s links goes to one of the hosts or a host under one.
+    func links(_ event: CalendarEvent) -> Bool {
+        hosts.contains { h in
+            event.matching.hosts.contains { host in host == h || (host.count > h.count && host.suffix(h.count).elementsEqual(h) && host[host.count - h.count - 1] == ".") }
+        }
+    }
+    func key(_ e: CalendarEvent, _ nowMs: Int64) -> (Int, Int, Int, Int64, Int64) {
+        (names(e), links(e) ? 0 : 1, e.conference ? 0 : 1, abs(e.startMs - nowMs), e.startMs)
+    }
+}
+
+/// `text` with A to Z in lower case, as Rust's `to_ascii_lowercase`.
+private func asciiLowercased(_ text: String) -> [Unicode.Scalar] {
+    text.unicodeScalars.map { (0x41...0x5A).contains($0.value) ? Unicode.Scalar($0.value + 32)! : $0 }
+}
 /// R2: the Meet codes in `text`, three, four and three lowercase letters joined by `-`, each a whole word, as UTF-8.
 private func meetCodes(_ text: String) -> [ArraySlice<UInt8>] {
     let shape = Array("aaa-aaaa-aaa".utf8), b = Array(text.utf8)
@@ -131,10 +185,9 @@ private func holds(_ text: [UInt8], _ part: ArraySlice<UInt8>) -> Bool {
     guard text.count >= part.count else { return false }
     return (0...(text.count - part.count)).contains { text[$0..<$0 + part.count].elementsEqual(part) }
 }
-/// R2: whether `words` stand in `text` as whole words, in any case: each match, from the left and not overlapping, as Windows
+/// R2: whether `w` stands in `t` as whole words, both in lower case: each match, from the left and not overlapping, as Windows
 /// finds them, with no letter or digit before or after it.
-private func inWords(_ text: String, _ words: String) -> Bool {
-    let t = Array(text.lowercased().unicodeScalars), w = Array(words.lowercased().unicodeScalars)
+private func inWords(_ t: [Unicode.Scalar], _ w: [Unicode.Scalar]) -> Bool {
     let numbers: Set<Unicode.GeneralCategory> = [.decimalNumber, .letterNumber, .otherNumber]
     let word = { (at: Int) in t.indices.contains(at) && (t[at].properties.isAlphabetic || numbers.contains(t[at].properties.generalCategory)) }
     guard !w.isEmpty else { return false }
@@ -146,25 +199,6 @@ private func inWords(_ text: String, _ words: String) -> Bool {
     }
     return false
 }
-/// R2: whether `text` holds an `http` or `https` link whose host is one of `hosts` or under one, read as Windows reads it: in
-/// ASCII lower case, the host after a user and before a port, up to white space or one of `/?#<>"')],`.
-private func linksTo(_ text: String, _ hosts: [String]) -> Bool {
-    func ascii(_ s: String) -> [Unicode.Scalar] { s.unicodeScalars.map { (0x41...0x5A).contains($0.value) ? Unicode.Scalar($0.value + 32)! : $0 } }
-    let t = ascii(text), stops = Set("/?#<>\"')],".unicodeScalars)
-    let wanted = hosts.map(ascii)
-    for at in t.indices where t[at...].starts(with: "http".unicodeScalars) {
-        let rest = t[at...]
-        guard let scheme = ["https://", "http://"].first(where: { rest.starts(with: $0.unicodeScalars) }) else { continue }
-        let authority = rest.dropFirst(scheme.unicodeScalars.count).prefix { !$0.properties.isWhitespace && !stops.contains($0) }
-        let host = Array((authority.split(separator: "@", omittingEmptySubsequences: false).last ?? [])
-            .split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).first ?? [])
-        if wanted.contains(where: { h in host == h || (host.count > h.count && host.suffix(h.count).elementsEqual(h) && host[host.count - h.count - 1] == ".") }) {
-            return true
-        }
-    }
-    return false
-}
-
 /// What the Mac's calendar gives of an event, copied field by field (the Mac's R1).
 public struct RawEvent: Sendable, Equatable {
     public var identifier: String?, title: String?
@@ -212,12 +246,11 @@ private func meeting(_ raw: RawEvent, config: CalendarConfig, agendaChars: Int, 
         if let name = personName(person), !people.contains(where: { sameName($0, name) }) { people.append(name) }
     }
     var agenda = String.UnicodeScalarView(); agenda.append(contentsOf: (raw.notes ?? "").unicodeScalars.prefix(agendaChars))
+    // Each read to its first `link.maxValueChars` characters, as Windows reads a value, and only as far.
+    let read = [raw.url, raw.location, raw.notes].compactMap { $0 }.map { String($0.unicodeScalars.prefix(config.link.maxValueChars)) }
     let hosts = config.conferenceHosts.map { $0.lowercased() }
-    let conference = [raw.url, raw.location, raw.notes].contains { text in
-        links(text ?? "", detector).contains { host in hosts.contains { host == $0 || host.hasSuffix("." + $0) } }
-    }
-    // shortcut: the notes are kept whole for R2, as macOS gives them; cut them if a calendar's notes ever grow large.
-    let found = [raw.url, raw.location, raw.notes].compactMap { $0 }.filter { !whiteSpaceTrimmed($0).isEmpty }
+    let conference = read.contains { text in links(text, detector).contains { host in hosts.contains { host == $0 || host.hasSuffix("." + $0) } } }
+    let found = read.filter { !whiteSpaceTrimmed($0).isEmpty }
     return CalendarEvent(id: identifier + ":" + String(raw.startMs), title: title, startMs: raw.startMs, endMs: raw.endMs, conference: conference,
                          attendees: Array(people.prefix(config.maxAttendees)), agenda: String(agenda), links: found)
 }
@@ -236,13 +269,18 @@ private func oneLine(_ text: String, _ limit: Int) -> String {
     return whiteSpaceTrimmed(String(line))
 }
 
-/// The Mac's R1: the meetings of a read, by start, then by id, the first `maxEvents`.
-public func calendarEvents(_ raw: [RawEvent], config: CalendarConfig, agendaChars: Int, titleChars: Int) -> [CalendarEvent] {
+/// The Mac's R1: the meetings of a read at `nowMs`, by start, then by id: the first `maxEvents` that have not ended, and of those
+/// read back that ended before it (R2), the first `maxEvents` too, so they take none of the places of the meetings Home shows.
+public func calendarEvents(_ raw: [RawEvent], config: CalendarConfig, agendaChars: Int, titleChars: Int, nowMs: Int64) -> [CalendarEvent] {
     let detector = linkDetector() // one for the read
     let kept = raw.compactMap { meeting($0, config: config, agendaChars: agendaChars, titleChars: titleChars, links: detector) }.sorted {
         $0.startMs != $1.startMs ? $0.startMs < $1.startMs : $0.id.unicodeScalars.lexicographicallyPrecedes($1.id.unicodeScalars)
     }
-    return Array(kept.prefix(config.maxEvents))
+    var ended = 0, ahead = 0
+    return kept.filter { event in
+        if event.endMs <= nowMs { ended += 1; return ended <= config.maxEvents }
+        ahead += 1; return ahead <= config.maxEvents
+    }
 }
 
 /// A person's name: its own, unless blank or the address itself, else its address before the `@`; none for an address that is

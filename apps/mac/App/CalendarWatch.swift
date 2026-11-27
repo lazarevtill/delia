@@ -185,9 +185,9 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     @ObservationIgnored private let sleep: @Sendable (Int) async throws -> Void
     @ObservationIgnored private let dayEnd: (Int64) -> Int64
     @ObservationIgnored private let log: @MainActor (String) -> Void
-    /// What turns a read's events into meetings; a test wraps it to see where it runs.
-    @ObservationIgnored var meetings: @Sendable ([RawEvent], CalendarConfig, CalendarMacConfig) -> [CalendarEvent] = {
-        calendarEvents($0, config: $1, agendaChars: $2.agendaChars, titleChars: $2.titleChars)
+    /// What turns a read's events at a moment into meetings; a test wraps it to see where it runs.
+    @ObservationIgnored var meetings: @Sendable ([RawEvent], Int64, CalendarConfig, CalendarMacConfig) -> [CalendarEvent] = {
+        calendarEvents($0, config: $2, agendaChars: $3.agendaChars, titleChars: $3.titleChars, nowMs: $1)
     }
     /// Records the meeting of this id, as the island's Record does (`connectCalendar`).
     @ObservationIgnored var recordMeeting: @MainActor (String) -> Void = { _ in }
@@ -304,7 +304,7 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
                                        marginMinutes: max(config.leadMinutes, config.headsUpMinutes))
         reading = Task {
             let result = await Task.detached(priority: .utility) { () -> Result<[CalendarEvent], any Error> in
-                do { return .success(meetings(try await source.events(fromMs: from, toMs: to), config, mac)) } catch { return .failure(error) }
+                do { return .success(meetings(try await source.events(fromMs: from, toMs: to), at, config, mac)) } catch { return .failure(error) }
             }.value
             finished(result, mine)
         }

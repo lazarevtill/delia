@@ -174,7 +174,7 @@ final class FakeNotices: Sendable {
     @Test(.timeLimit(.minutes(1))) func eventsBecomeMeetingsOffTheMainActor() async throws {
         let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: calendarDay + 10 * calendarHour, end: calendarDay + 11 * calendarHour)])
         let onMain = Shared<[Bool]>([]), made = rig.watch.meetings
-        rig.watch.meetings = { raw, config, mac in onMain.value.append(Thread.isMainThread); return made(raw, config, mac) }
+        rig.watch.meetings = { raw, at, config, mac in onMain.value.append(Thread.isMainThread); return made(raw, at, config, mac) }
         try await rig.start()
         #expect(onMain.value == [false] && rig.watch.events.map(\.title) == ["Sync"])
     }
