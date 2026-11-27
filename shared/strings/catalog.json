@@ -6905,6 +6905,46 @@
         "mac",
         "windows"
       ]
+    },
+    "notes.day.today": {
+      "en": "Today",
+      "ru": "Сегодня",
+      "es": "Hoy",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.day.yesterday": {
+      "en": "Yesterday",
+      "ru": "Вчера",
+      "es": "Ayer",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.row.people-two": {
+      "en": "{0}, {1}",
+      "ru": "{0}, {1}",
+      "es": "{0}, {1}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.row.people-more": {
+      "en": "{0}, {1} +{2}",
+      "ru": "{0}, {1} +{2}",
+      "es": "{0}, {1} +{2}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.menu.move": {
+      "en": "Move to collection",
+      "ru": "Переместить в коллекцию",
+      "es": "Mover a la colección",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }
