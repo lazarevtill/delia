@@ -12,6 +12,8 @@ struct NotePage: View {
     let library: NotesLibrary
     @State private var text = ""
     @State private var hydratedID: String?
+    /// The shown note's stop file as last read (note R25), by the note it was read for.
+    @State private var stopped: (id: String, read: StopRead)?
     /// This page, as the player's owner: a page going away lets go only of the recording it loaded.
     @State private var playerOwner = UUID()
     @FocusState private var editing: Bool
@@ -99,6 +101,12 @@ struct NotePage: View {
             .task(id: note.header.id) { await runtime.marks.open(note.header.id) }
             // The note's people, read again for each note the page shows; Add person waits for them (people R3).
             .task(id: note.header.id) { await runtime.people.open(note.header.id) }
+            // Why its recording stopped by itself, read again for each note and status the page shows, off the main actor (note R25).
+            .task(id: [note.header.id, "\(note.header.status)"]) {
+                let store = runtime.recording.store, id = note.header.id
+                let read = await Task.detached { store.readStop(id) }.value
+                stopped = (id, read)
+            }
             // The player over the note's kept recording, loaded while the page shows a ready note whose audio is kept, and let go,
             // paused first, when another note shows, the audio goes or the page does (playback R2).
             .task(id: playerKey(note)) {
@@ -158,6 +166,9 @@ struct NotePage: View {
             CaptureControls(runtime: runtime, library: library, visible: runtime.ui.windowOnScreen)
         } else {
             ForEach(noteWarnings(note.header.sources), id: \.self) { Text($0).font(.caption) }
+            if let stopped, stopped.id == note.header.id, let line = stopLine(stopped.read, endMs: note.header.endMs) {
+                Text(line).font(.caption).foregroundStyle(.secondary)
+            }
         }
         if let summary = runtime.feed.summary, summary.noteID == note.header.id, summary.liveWarning != nil {
             Text(S.noteLiveStopped()).font(.caption).foregroundStyle(.secondary)

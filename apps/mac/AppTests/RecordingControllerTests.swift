@@ -5,6 +5,7 @@ import DeliaCore
 @testable import DeliaNotes
 import DeliaStore
 import Foundation
+import Synchronization
 import Testing
 
 private func controllerConfig(retentionBudget: Int64? = nil, deviceAnswerMs: Int? = nil, probeSeconds: Double = 0.01,
@@ -1634,4 +1635,182 @@ func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async
     let untitled = try await store.create(startMs: 2, title: S.noteNew(), startLocal: "2026-11-06 09:01", status: .ready)
     let given = try await recorded(controller, into: untitled.header.id)
     #expect(given.header.title != S.noteNew() && given.header.titleOwn == true)
+}
+
+// MARK: The stop at a call's end (detection R5, note R25)
+
+/// A controller recording both sources of stand-in devices that sound as they start, over a store whose note writes go through
+/// `write`; each note its stop at a call's end told, and the order of what it saved.
+@MainActor private final class CallEndRig {
+    let controller: RecordingController, store: NoteStore
+    var told: [StoredNote] = []
+    init(_ dir: DataDir, write: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) }, sounding: Bool = true) throws {
+        let config = try controllerConfig(monitorIntervalMs: 60000), gate = SourceOpenGate()
+        store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, atomicWrite: write)
+        controller = RecordingController(store: store, config: config, name: "test")
+        controller.allowed = { Set(CaptureSource.allCases) }
+        controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source, sounding: sounding) } }
+        controller.stoppedByItself = { [unowned self] in told.append($0) }
+    }
+    /// Record, until it records; its note's id.
+    func record() async throws -> String {
+        controller.record(); try await waitFor { controller.state == .recording }
+        return try #require(controller.lastID)
+    }
+    func idle() async throws { try await waitFor { controller.state == .idle } }
+}
+/// The order of the writes a store made: `stop` for a stop file, the status of each note it saved.
+private final class Writes: Sendable {
+    private let all = Mutex<[String]>([])
+    var list: [String] { all.withLock { $0 } }
+    /// Notes a write; with `failStop`, a stop file's write fails, and with `failProcessing` a processing save's.
+    func write(failStop: Bool = false, failProcessing: Bool = false) -> @Sendable (Data, URL) throws -> Void {
+        { [self] data, url in
+            let text = String(decoding: data, as: UTF8.self)
+            let name = url.lastPathComponent == "stop.json" ? "stop"
+                : ["recording", "processing", "failed", "ready"].first { text.contains(#""status":"\#($0)""#) } ?? "note"
+            all.withLock { $0.append(name) }
+            if failStop, name == "stop" { throw CocoaError(.fileWriteNoPermission) }
+            if failProcessing, name == "processing" { throw CocoaError(.fileWriteNoPermission) }
+            try writeAtomic(data, to: url)
+        }
+    }
+}
+
+// spec: detection R5, spec: recording R13 R35: a stop at a call's end is Stop's own: both WAVs end at its instant, the note at its
+// time, and every live line stays
+@MainActor @Test(.timeLimit(.minutes(1))) func aStopAtACallsEndKeepsEverythingUpToTheStop() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let rig = try CallEndRig(dir), controller = rig.controller, store = rig.store
+    let id = try await rig.record()
+    let lines = (0..<3).map { NoteLine(id: "live-microphone-\($0)", speaker: "me", startMs: Int64($0) * 10, endMs: Int64($0) * 10 + 5, text: "line \($0)") }
+    let me = NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)
+    #expect(try await store.replaceLive(id, captureGeneration: controller.generation, languageRevision: 0, sequence: 1, source: .microphone,
+                                        lines: lines, speakers: [me]) != nil)
+    controller.stopAtCallEnd(id: controller.generation)
+    try await rig.idle()
+    let note = try await store.load(id), samples = try #require(note.header.stopSamples)
+    #expect(note.header.status == .processing && note.header.recorded.count == 2)
+    for source in note.header.recorded {
+        #expect(try recordedSampleCount(store.folder(id).appending(path: source.file)) == samples, "\(source)")
+    }
+    #expect(note.header.endMs == note.header.startMs + (Int64(samples) * 1000 + Int64(sampleRate) - 1) / Int64(sampleRate))
+    #expect(note.body.lines.map(\.id) == lines.map(\.id), "no live line is dropped")
+    #expect(rig.told.map(\.header.id) == [id] && store.readStop(id) == .callEnded)
+}
+
+// spec: note R25: the stop at a call's end writes `stop.json` once the recording has stopped, before the save that makes the note
+// processing, so that save's publication reads it; a Stop by hand writes none, nor one after a start that failed through its
+// own exits
+@MainActor @Test(.timeLimit(.minutes(1))) func itWritesStopJsonBeforeTheProcessingSaveAndAStopByHandWritesNone() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let writes = Writes(), rig = try CallEndRig(dir, write: writes.write()), controller = rig.controller, store = rig.store
+    var published: [StopRead] = []
+    controller.noteChanged = { if $0.header.status == .processing { published.append(store.readStop($0.header.id)) } }
+    let id = try await rig.record()
+    controller.stopAtCallEnd(id: controller.generation)
+    try await rig.idle()
+    let order = writes.list.drop { $0 == "recording" }
+    #expect(order.first == "stop" && order.dropFirst().first == "processing" && writes.list.filter { $0 == "stop" }.count == 1, "\(writes.list)")
+    #expect(published == [.callEnded] && store.readStop(id) == .callEnded)
+    // A Stop by hand.
+    let byHand = try await rig.record()
+    controller.stop(); try await rig.idle()
+    #expect(store.readStop(byHand) == .none && rig.told.map(\.header.id) == [id])
+    // A start whose sources never start fails through its own exit; a Stop by hand after it writes none either.
+    controller.startSession = { _ in false }
+    controller.record(); try await waitFor { controller.state == .idle }
+    controller.startSession = { await $0.start() }
+    let after = try await rig.record()
+    controller.stop(); try await rig.idle()
+    #expect(controller.lastID == after && store.readStop(after) == .none)
+    #expect(writes.list.filter { $0 == "stop" }.count == 1 && rig.told.count == 1)
+}
+
+// spec: note R25: a stop file the store cannot save holds nothing back: the note is saved processing and queued, the island's
+// line still comes, from the note's end, and the notice is a successful Stop's, with no failure
+@MainActor @Test(.timeLimit(.minutes(1))) func aStopFileThatCannotBeSavedStillLeavesTheNoteProcessingAndShowsTheLine() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let writes = Writes(), rig = try CallEndRig(dir, write: writes.write(failStop: true)), controller = rig.controller, store = rig.store
+    let id = try await rig.record()
+    controller.stopAtCallEnd(id: controller.generation)
+    try await rig.idle()
+    let note = try await store.load(id)
+    #expect(writes.list.contains("stop") && store.readStop(id) == .none)
+    #expect(note.header.status == .processing && controller.pending.map(\.id) == [id])
+    #expect(rig.told.map(\.header.id) == [id] && rig.told.first?.header.endMs == note.header.endMs)
+    #expect(controller.notice == .pending)
+}
+
+// spec: note R25: no line when the note became a draft again, as no source gave sound, or its stop or the save after it failed
+@MainActor @Test(.timeLimit(.minutes(1))) func noLineWhenTheNoteBecameADraftAgainOrTheStopOrItsSaveFailed() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let silent = try CallEndRig(dir, sounding: false)
+    let draft = try await silent.record()
+    silent.controller.stopAtCallEnd(id: silent.controller.generation)
+    try await silent.idle()
+    #expect(try await silent.store.load(draft).header.isDraft && silent.store.readStop(draft) == .none && silent.told.isEmpty)
+    // The stop's own save, which ends the WAVs' bookkeeping, and the processing save after it share one failure: no line.
+    let other = try tempDir(); defer { try? FileManager.default.removeItem(at: other.root) }
+    let writes = Writes(), failing = try CallEndRig(other, write: writes.write(failProcessing: true))
+    _ = try await failing.record()
+    failing.controller.stopAtCallEnd(id: failing.controller.generation)
+    try await failing.idle()
+    #expect(writes.list.contains("processing") && failing.told.isEmpty && failing.controller.notice == .saveFailed)
+}
+
+// spec: detection R5, spec: note R25: a user's Stop already pending wins, so the stop at the call's end marks nothing; a user's Stop
+// while that stop is still pending clears its mark; once it is under way, Stop changes nothing, as today
+@MainActor @Test(.timeLimit(.minutes(1))) func aUsersStopAlreadyPendingWinsAndOneAfterItClearsTheMark() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let rig = try CallEndRig(dir), controller = rig.controller, store = rig.store
+    controller.record()
+    let first = controller.generation
+    controller.stop() // pending: the session does not exist yet
+    controller.stopAtCallEnd(id: first)
+    #expect(controller.stopsAtCallEnd == nil)
+    try await rig.idle()
+    controller.record()
+    let second = controller.generation
+    controller.stopAtCallEnd(id: second)
+    #expect(controller.stopsAtCallEnd == second)
+    controller.stop()
+    #expect(controller.stopsAtCallEnd == nil)
+    try await rig.idle()
+    #expect(rig.told.isEmpty)
+    // Under way, with sound: the user's Stop after it changes nothing, and the stop is the call's end.
+    let hold = ReplyGate()
+    controller.startSession = { session in let opened = await session.start(); await hold.hold(); return opened }
+    controller.record()
+    try await waitFor { await hold.entered }
+    let id = try #require(controller.lastID)
+    controller.stopAtCallEnd(id: controller.generation)
+    controller.stop()
+    await hold.release()
+    try await rig.idle()
+    #expect(store.readStop(id) == .callEnded && rig.told.map(\.header.id) == [id])
+}
+
+// spec: detection R5: the stop at a call's end leaves alone another recording's id and a recording paused now or ever; Pause marks
+// the recording paused once until it ends, and a new one starts unmarked
+@MainActor @Test(.timeLimit(.minutes(1))) func anotherRecordingOrOnePausedNowOrOnceIsLeftAlone() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let rig = try CallEndRig(dir), controller = rig.controller
+    _ = try await rig.record()
+    #expect(!controller.pausedOnce)
+    controller.stopAtCallEnd(id: "another")
+    #expect(controller.state == .recording)
+    await controller.pauseForCheck()
+    #expect(controller.pausedOnce && controller.paused)
+    controller.stopAtCallEnd(id: controller.generation)
+    #expect(controller.state == .recording)
+    try await controller.resumeForCheck()
+    #expect(controller.pausedOnce && !controller.paused)
+    controller.stopAtCallEnd(id: controller.generation)
+    #expect(controller.state == .recording && controller.stopsAtCallEnd == nil)
+    controller.stop(); try await rig.idle()
+    #expect(!controller.pausedOnce && rig.told.isEmpty)
+    _ = try await rig.record()
+    #expect(!controller.pausedOnce)
+    controller.stop(); try await rig.idle()
 }

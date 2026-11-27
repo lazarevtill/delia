@@ -13,7 +13,7 @@ import os
     private(set) var state: State = .idle {
         didSet {
             guard state == .idle && oldValue != .idle else { return }
-            pauseState = .running; explicitlyPaused = false; pendingPauses = []; taken = nil
+            pauseState = .running; explicitlyPaused = false; pendingPauses = []; taken = nil; pausedOnce = false; stopsAtCallEnd = nil
             didBecomeIdle?(); transcription?.captureEnded()
         }
     }
@@ -22,6 +22,15 @@ import os
     enum PauseState: Equatable { case running, paused, resuming }
     private(set) var pauseState: PauseState = .running
     var paused: Bool { pauseState != .running }
+    /// Whether the user paused this recording even once (R36): detection never stops it by itself then (detection R5). Pause
+    /// sets it; a recording starting or ending clears it.
+    private(set) var pausedOnce = false
+    /// The generation whose stop is the one at its call's end (detection R5), which keeps why in `stop.json` (note R25). Any end
+    /// of that recording clears it, and so does a user's Stop while that stop is still pending.
+    private(set) var stopsAtCallEnd: String?
+    /// Told once a recording stopped at its call's end is stopped and idle, with the note its last save returned (note R25);
+    /// never when that note became a draft again, its stop failed or that save failed.
+    var stoppedByItself: ((StoredNote) -> Void)?
     /// One number per Pause or Resume: a Resume whose number is no longer the latest touches no device and changes nothing.
     private var pauseOperation = 0
     /// The last Pause or Resume asked for. Each waits for the one before it, so they reach the session in the order
@@ -150,7 +159,7 @@ import os
     func record(into draft: String? = nil, meeting: String? = nil, event: String? = nil) {
         guard state == .idle else { return }
         let clock = CaptureClock(), startMs = nowMs(), token = UUID().uuidString
-        generation = token; sequence = 0; note = nil; snapshots = []; attached = nil; pendingPauses = []
+        generation = token; sequence = 0; note = nil; snapshots = []; attached = nil; pendingPauses = []; pausedOnce = false; stopsAtCallEnd = nil
         state = .starting; notice = nil; stopTick = nil; explicitlyPaused = false
         // Its links matter only to the choice, so the invitation's text is not kept beyond it (calendar R10).
         let chosen = takeEvent(event, meeting, startMs)?.withoutLinks
@@ -279,9 +288,17 @@ import os
     func stop() {
         let tick = mach_continuous_time() // spec: recording R13: before any wait
         guard state == .starting || state == .recording else { return }
+        stopsAtCallEnd = nil // the user's Stop, also over a stop at the call's end still pending
         transcription?.stopAccepting()
         stopTick = tick
         if session != nil { state = .stopping; Task { await finish(at: tick) } }
+    }
+    /// Detection R5: the stop at a call's end, for the recording `id` only, while it starts or records, is not paused now and
+    /// never was, and no Stop is under way or pending; it stops as Stop does, marked so its note keeps why (note R25).
+    func stopAtCallEnd(id: String) {
+        guard id == generation, state == .starting || state == .recording, !paused, !pausedOnce, stopTick == nil else { return }
+        stop()
+        stopsAtCallEnd = generation
     }
     private func stopCapture(_ capture: CaptureSession, at tick: UInt64, pausedAt pause: UInt64? = nil) async throws -> CaptureResult {
         // Keep the retry owner even if Stop throws or a late open still owns its source lease.
@@ -299,6 +316,7 @@ import os
         do { noteChanged(try await store.update(id) { $0.header.stopSamples = samples; $0.header.endMs = end }) }
         catch { if current(token, id: id) { notice = .saveFailed } }
         guard current(token, id: id) else { return }
+        var stopped: StoredNote?
         do {
             let result = try await stopCapture(capture, at: tick, pausedAt: pendingPauses.first)
             guard current(token, id: id) else { return }
@@ -316,6 +334,12 @@ import os
                 notice = undone ? reason : .rollbackFailed; return
             }
             commitMeeting(token, id)
+            // Note R25: why it stopped, once the recording has stopped and before the save that makes it processing or failed, so
+            // that save's publication finds it; a failure is logged and holds nothing back.
+            if stopsAtCallEnd == token {
+                do { try await store.saveStop(id) } catch { log.error("stop-file-failed") }
+                guard current(token, id: id) else { return }
+            }
             let folder = try store.folder(id)
             let complete = result.isComplete && recorded.allSatisfy { (try? recordedSampleCount(folder.appending(path: $0.file))) == result.samples }
             let saved = try await store.update(id) { saved in
@@ -325,7 +349,7 @@ import os
                 if !complete { saved.body.error = NoteFailure(code: "audio-unreadable") }
             }
             guard current(token, id: id) else { return }
-            note = saved; lastID = saved.header.id; noteChanged(saved)
+            note = saved; lastID = saved.header.id; noteChanged(saved); stopped = saved
             if saved.header.status == .processing {
                 let candidate = ResumeCandidate(id: id, endMs: end)
                 pending.append(candidate); transcription?.captureFinished(candidate)
@@ -333,7 +357,9 @@ import os
             notice = complete ? .pending : .saveFailed
         } catch { if current(token, id: id) { notice = .saveFailed } }
         guard current(token, id: id) else { return }
+        let byItself = stopsAtCallEnd == token
         session = nil; state = .idle
+        if byItself, let stopped { stoppedByItself?(stopped) }
     }
     func permissionsChanged(_ sources: Set<CaptureSource>) {
         guard let session else { return }
@@ -423,7 +449,7 @@ import os
     func pause() {
         let tick = mach_continuous_time() // spec: recording R36: the Pause's instant, before any wait
         guard state == .recording, pauseState != .paused, let capture = session else { return }
-        pauseState = .paused; explicitlyPaused = true; transcription?.capturePaused(true); pendingPauses.append(tick)
+        pauseState = .paused; explicitlyPaused = true; pausedOnce = true; transcription?.capturePaused(true); pendingPauses.append(tick)
         pauseOperation += 1
         let token = generation, pauseSession = pauseSession
         command { [self] in

@@ -512,6 +512,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func notesStoppedCallEnded(_ a0: String) -> String {
+        let en = "Stopped by itself: the call ended at {0}."
+        let ru = "Запись остановилась сама: звонок закончился в {0}."
+        let es = "La grabación se detuvo sola: la llamada terminó a las {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func notesWarningBothInterruptedMac() -> String {
         let en = "Microphone and computer sound: the sound was interrupted, so a little may be missing."
         let ru = "Микрофон и звук компьютера: звук прерывался, часть могла пропасть."
