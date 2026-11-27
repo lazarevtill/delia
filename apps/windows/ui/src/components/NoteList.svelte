@@ -384,6 +384,8 @@
     border-radius: var(--radius-overlay);
     background: var(--delia-surface);
     box-shadow: 0 8px 16px #00000042;
+    /* A menu answers its click at once: the shortest fade. */
+    animation: fade-in var(--motion-fast) var(--motion-ease);
   }
   .menu .label {
     margin: 0;

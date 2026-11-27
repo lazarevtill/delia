@@ -95,6 +95,7 @@
   /* Windows' selector bar: the tabs as text, the selected one in the text colour with a 16 by 3 px coral indicator
      under it, as the navigation pane's current page has one beside it. */
   .tabs {
+    position: relative;
     display: flex;
     gap: 4px;
     margin: 12px 0 4px;
@@ -105,7 +106,6 @@
     display: none;
   }
   [role="tab"] {
-    position: relative;
     padding: 5px 12px 9px;
     border: none;
     background: transparent;
@@ -125,21 +125,29 @@
     color: var(--delia-muted);
   }
   [role="tab"][aria-selected="true"] {
+    anchor-name: --selected-tab;
     color: var(--delia-text);
   }
-  [role="tab"][aria-selected="true"]::after {
+  /* One indicator for the bar, under the selected tab, which slides to the tab selected next. */
+  .tabs::after {
     content: "";
     position: absolute;
-    left: 50%;
+    position-anchor: --selected-tab;
+    left: anchor(center);
     bottom: 1px;
     width: 16px;
     height: 3px;
     border-radius: 2px;
     background: var(--delia-coral);
     translate: -50% 0;
+    transition: left var(--motion-slow) var(--motion-ease);
+  }
+  /* A panel shown fades in. */
+  [role="tabpanel"] {
+    animation: fade-in var(--motion-normal) var(--motion-ease);
   }
   @media (forced-colors: active) {
-    [role="tab"][aria-selected="true"]::after {
+    .tabs::after {
       background: Highlight;
     }
   }

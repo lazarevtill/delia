@@ -26,10 +26,10 @@
 
 ### 2. Quiet actions
 
-- [ ] Delete with an Undo notice for a few seconds instead of a question. The move to the Recycle Bin happens when the notice ends; a quit during it deletes nothing (note R17). **Mac**
+- [ ] Delete with an Undo notice for a few seconds instead of a question. The move to the Recycle Bin happens when the notice ends; a quit during it deletes nothing (note R17). The notice slides up with the motion tokens of `app.css`. **Mac**
 - [x] Find in the transcript, Ctrl+F: next, previous and a counter (note R26, shortcuts R7; #173). **Mac**
 - [x] The notes list grouped by day (Today, Yesterday, the weekday, then dates), with people and the collection in each row; a right-click menu with Move to collection and Delete (note R7, R21; #182).
-- [ ] Motion: three duration tokens and one curve in `app.css` with Windows' own values (167 ms, 250 ms). Tab panels and flyouts fade; the tab indicator slides. All of it is off under reduced motion (`docs/brand/motion.md`).
+- [x] Motion: three duration tokens and one curve in `app.css` with Windows' own values (83, 167 and 250 ms). Tab panels, flyouts and menus fade; the tab indicator and the pane's indicator slide. All of it is off under reduced motion (`docs/brand/motion.md`; #TBD).
 - [ ] A skeleton for the summary while it is written; everything else keeps the progress bars.
 - [ ] A "Let everyone know you are recording" line on the pill, once per new recording, on by default with a switch (recording R40). **Mac**
 - [ ] Delete only a note's audio, from the player's "…", and keep the note (recording R31). **Mac**

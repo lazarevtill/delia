@@ -406,6 +406,7 @@
   }
   /* Windows 11's navigation view: the pane on the window's base, the page on a raised layer with a rounded corner. */
   nav {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -420,7 +421,6 @@
   }
   /* NavigationViewItem: a 16 px glyph and the name, 12 px apart. */
   nav a {
-    position: relative;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -503,6 +503,7 @@
     margin: 0;
   }
   nav a[aria-current="page"] {
+    anchor-name: --current-page;
     background: var(--fill-subtle-hover);
   }
   /* Note R24: a quiet line in Caption type, as wide as the pane and wrapping, at its foot. */
@@ -523,17 +524,21 @@
   .activity:active {
     background: var(--fill-subtle-pressed);
   }
-  /* The selection indicator: a 3 by 16 pill at the item's start. */
-  nav a[aria-current="page"]::before {
+  /* The selection indicator: a 3 by 16 pill at the current item's start, one for the pane, which slides to the item
+     current next. It follows its item as the collections scroll, and hides while its item is scrolled out of view. */
+  nav:has(a[aria-current="page"])::after {
     content: "";
     position: absolute;
-    left: 0;
-    top: 50%;
+    position-anchor: --current-page;
+    position-visibility: anchors-visible;
+    left: anchor(left);
+    top: anchor(center);
     width: 3px;
     height: 16px;
     border-radius: 2px;
     background: var(--delia-coral);
     translate: 0 -50%;
+    transition: top var(--motion-slow) var(--motion-ease);
   }
   main {
     flex: 1;
@@ -556,7 +561,7 @@
   }
   /* In a Windows contrast theme the indicator and the page's edge take the system colours. */
   @media (forced-colors: active) {
-    nav a[aria-current="page"]::before {
+    nav:has(a[aria-current="page"])::after {
       background: Highlight;
     }
     main {
