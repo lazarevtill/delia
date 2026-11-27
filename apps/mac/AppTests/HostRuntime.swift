@@ -159,7 +159,7 @@ import SwiftUI
                                  dayEnd: localDayEnd)
         // The shipped apps, with no microphone watch in the host: a recording's call is the app it names (calendar R2).
         let detection = MeetingDetection(rules: try (json("config/detection.json") as DetectionConfig).macRules(), watch: { _ in {} })
-        connectCalendar(calendar, recording: recording, library: library, people: people, linkHosts: { detection.linkHosts(of: $0) }, failed: {})
+        connectCalendar(calendar, recording: recording, library: library, people: people, linkHosts: { detection.linkHosts(of: $0) }, showWindow: {})
         ask.meetings = { [calendar] in calendar.events }
         let art = mascot.art, colours = mascot.colours, settings = appSettings
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host

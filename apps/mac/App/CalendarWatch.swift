@@ -19,9 +19,10 @@ struct CalendarMacConfig: Decodable {
     let titleChars: Int
 }
 
-/// A calendar meeting about to start, as the island offers it (R12): its meeting's id, title and start, and the offer's own
-/// number, so a title read again updates the offer shown and an answer to an offer gone does nothing.
-struct MeetingHeadsUp: Equatable, Sendable { let event: String; let title: String; let startMs: Int64; let id: Int }
+/// The calendar meetings about to start, as the island offers them in one heads-up (R12): their ids by start, their titles joined
+/// by commas, the first one's start, and the offer's own number, so a title read again updates the offer shown and an answer to
+/// an offer gone does nothing.
+struct MeetingHeadsUp: Equatable, Sendable { let events: [String]; let title: String; let startMs: Int64; let id: Int }
 
 /// What macOS allows Delia of the calendar: not asked yet, allowed (full access), refused (denied or write-only), which the user
 /// can change in System Settings, or restricted, which this Mac's settings decide.
@@ -190,6 +191,8 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     }
     /// Records the meeting of this id, as the island's Record does (`connectCalendar`).
     @ObservationIgnored var recordMeeting: @MainActor (String) -> Void = { _ in }
+    /// Shows the window on Home, where each meeting has its Record (`connectCalendar`).
+    @ObservationIgnored var openHome: @MainActor () -> Void = {}
     /// Whether something records or starts, when a heads-up is due: it is spent and nothing shows (R12).
     @ObservationIgnored var busy: @MainActor () -> Bool = { false }
     /// The meetings warned of this launch, each once (R12), and the heads-ups given, each its own number.
@@ -250,10 +253,11 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     /// Home's and the heads-up's Record (R10): that meeting, while it is among the last read's, else as a Record with none.
     func record(_ event: CalendarEvent) { recordMeeting(event.id) }
     /// The heads-up's Record (R12): its meeting, looked up again at the click (R10), so one gone meanwhile records as with none,
-    /// as the click is the user's choice; the offer goes while it is still the one open.
+    /// as the click is the user's choice; with several, which Record cannot tell apart, its Open Delia: the window on Home, where
+    /// each has its Record. The offer goes while it is still the one open.
     func record(_ offered: MeetingHeadsUp) {
         if headsUp?.id == offered.id { headsUp = nil }
-        recordMeeting(offered.event)
+        if offered.events.count > 1 { openHome() } else if let event = offered.events.first { recordMeeting(event) }
     }
     /// The heads-up's Not now, also its meeting's start, only for the offer still open.
     func dismiss(_ offered: MeetingHeadsUp) { if headsUp?.id == offered.id { headsUp = nil } }
@@ -336,24 +340,25 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         aim(at)
     }
     private var aheadMs: Int64 { Int64(config.headsUpMinutes) * 60_000 }
-    /// R12: the heads-up due now, by R3: the soonest is offered and the others spent; with something recording or starting,
-    /// every one is spent and nothing shows.
+    /// R12: the heads-up due now, naming every meeting starting within `headsUpMinutes`, those warned of too, every one due spent;
+    /// with something recording or starting, every one is spent and nothing shows.
     private func giveHeadsUp(_ at: Int64) {
-        guard let due = CalendarRules.spendHeadsUp(events, nowMs: at, aheadMs: aheadMs, warned: &warned) else { return }
+        let due = CalendarRules.headsUpTogether(events, nowMs: at, aheadMs: aheadMs, warned: &warned)
+        guard let first = due.first else { return }
         guard !busy() else { return log("calendar-heads-up-spent") }
         offers += 1
-        headsUp = MeetingHeadsUp(event: due.id, title: due.title, startMs: due.startMs, id: offers)
+        headsUp = MeetingHeadsUp(events: due.map(\.id), title: due.map(\.title).joined(separator: ", "), startMs: first.startMs, id: offers)
         log("calendar-heads-up")
     }
-    /// The heads-up shown, against the events read: its meeting gone, moved to another start (another id) or started ends it at
-    /// once; still due, it takes its title as last read.
+    /// The heads-up shown, against the events read: its first meeting started, or every one gone or moved to another start
+    /// (another id), ends it at once; one of several gone leaves the others; still due, they take their titles as last read.
     private func settle(_ at: Int64) {
         guard let shown = headsUp else { return }
-        guard let event = events.first(where: { $0.id.unicodeScalars.elementsEqual(shown.event.unicodeScalars) }), at < event.startMs else {
-            headsUp = nil; return
-        }
-        if !event.title.unicodeScalars.elementsEqual(shown.title.unicodeScalars) {
-            headsUp = MeetingHeadsUp(event: shown.event, title: event.title, startMs: shown.startMs, id: shown.id)
+        let still = shown.events.compactMap { id in events.first { $0.id.unicodeScalars.elementsEqual(id.unicodeScalars) } }
+        guard at < shown.startMs, !still.isEmpty else { headsUp = nil; return }
+        let title = still.map(\.title).joined(separator: ", ")
+        if still.count != shown.events.count || !title.unicodeScalars.elementsEqual(shown.title.unicodeScalars) {
+            headsUp = MeetingHeadsUp(events: still.map(\.id), title: title, startMs: shown.startMs, id: shown.id)
         }
     }
     /// The one timer, aimed at the nearest of the next heads-up still to give among the events read and, only while the window
@@ -379,10 +384,10 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
 /// Calendar R2, R10, people R4: a recording takes its meeting from the last read's events while macOS allows the calendar, in the
 /// click's own turn, by what it knows of its call: the link hosts of its app (`linkHosts`, detection's), and no window's title,
 /// as macOS gives another app's window titles only with Screen Recording, which Delia never asks for; its note's meeting file is
-/// filled through the people's chain; a Record of a meeting records it as the island's Record does, `failed` showing the window
-/// on Home, where a failed start says why.
+/// filled through the people's chain; a Record of a meeting records it as the island's Record does, showing the window on Home
+/// (`showWindow`) when its start fails, where it says why; a heads-up's Open Delia shows the window on Home too.
 @MainActor func connectCalendar(_ calendar: CalendarWatch, recording: RecordingController, library: NotesLibrary, people: NotePeople,
-                                linkHosts: @escaping @MainActor (_ app: String?) -> [String], failed: @escaping @MainActor () -> Void) {
+                                linkHosts: @escaping @MainActor (_ app: String?) -> [String], showWindow: @escaping @MainActor () -> Void) {
     let lead = Int64(calendar.config.leadMinutes) * 60_000, overrun = Int64(calendar.config.overrunMinutes) * 60_000
     recording.takeEvent = { named, app, nowMs in
         guard calendar.allowed else { return nil }
@@ -390,7 +395,8 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         return CalendarRules.taken(calendar.events, named: named, nowMs: nowMs, leadMs: lead, call: call)
     }
     recording.tookEvent = { id, event in people.take(id, event: event) }
-    calendar.recordMeeting = { id in recordFromIsland(recording, library: library, event: id, failed: failed) }
+    calendar.recordMeeting = { id in recordFromIsland(recording, library: library, event: id, failed: showWindow) }
+    calendar.openHome = { library.selection = .page(.home); showWindow() }
     calendar.busy = { recording.state != .idle }
 }
 

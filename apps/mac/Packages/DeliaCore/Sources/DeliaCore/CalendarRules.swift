@@ -73,6 +73,12 @@ public enum CalendarRules {
         warned += due.map(\.id)
         return due.first
     }
+    /// R12: the heads-up due at `nowMs`, which names every event starting within `aheadMs`, by start, those warned of already
+    /// too, so meetings starting close together come as one; none while no event is due by R3. Every event due is spent into
+    /// `warned`.
+    public static func headsUpTogether(_ events: [CalendarEvent], nowMs: Int64, aheadMs: Int64, warned: inout [String]) -> [CalendarEvent] {
+        spendHeadsUp(events, nowMs: nowMs, aheadMs: aheadMs, warned: &warned) == nil ? [] : headsUp(events, nowMs: nowMs, aheadMs: aheadMs, warned: [])
+    }
     /// R12: when the next heads-up is due after `nowMs`: the earliest `start − ahead` after it of an event not warned of.
     public static func nextHeadsUp(_ events: [CalendarEvent], nowMs: Int64, aheadMs: Int64, warned: [String]) -> Int64? {
         events.filter { !contains(warned, $0.id) }.map { $0.startMs - aheadMs }.filter { $0 > nowMs }.min()

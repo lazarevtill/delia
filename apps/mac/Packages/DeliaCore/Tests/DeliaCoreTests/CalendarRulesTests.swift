@@ -70,6 +70,10 @@ private struct OverlapHomeFixture: Decodable {
     struct Ahead: Decodable { let name: String; let nowMs, dayEndMs, headsUpMinutes: Int64; let events: [ListedEvent]; let ids: [String] }
     let cases: [Case]; let ahead: [Ahead]
 }
+private struct TogetherFixture: Decodable {
+    struct Case: Decodable { let name: String; let nowMs: Int64; let warned, named, warnedAfter: [String] }
+    let headsUpMinutes: Int64; let events: [TitledEvent]; let cases: [Case]
+}
 private let minute: Int64 = 60_000
 
 // spec: calendar R2
@@ -195,6 +199,19 @@ private let minute: Int64 = 60_000
         #expect(CalendarRules.spendHeadsUp(events, nowMs: c.nowMs, aheadMs: ahead, warned: &warned)?.id == c.offered, "\(c.name)")
         #expect(warned == c.warnedAfter, "\(c.name)")
         #expect(CalendarRules.nextHeadsUp(events, nowMs: c.nowMs, aheadMs: ahead, warned: warned) == c.next, "\(c.name)")
+    }
+}
+
+// spec: calendar R12: one heads-up names every meeting starting within `headsUpMinutes`, by start, those warned of too, and
+// spends every one due
+@Test func overlapHeadsUpFixturesMatch() throws {
+    let fixture: TogetherFixture = try overlapFixture("heads-up.json")
+    #expect(fixture.cases.count >= 5)
+    let events = fixture.events.map(\.event), ahead = fixture.headsUpMinutes * minute
+    for c in fixture.cases {
+        var warned = c.warned
+        #expect(CalendarRules.headsUpTogether(events, nowMs: c.nowMs, aheadMs: ahead, warned: &warned).map(\.id) == c.named, "\(c.name)")
+        #expect(warned == c.warnedAfter, "\(c.name)")
     }
 }
 

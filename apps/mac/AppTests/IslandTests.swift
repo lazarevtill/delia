@@ -766,7 +766,7 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
     func asleep(_ ms: [Int]) async throws { try await waitUntil { sleeper.asleep == ms } }
     /// A meeting starting `ms` from now, offered as number `id`.
     func heads(_ id: Int, _ title: String = "Sync", in ms: Int64) -> MeetingHeadsUp {
-        MeetingHeadsUp(event: "e\(id):\(clock + ms)", title: title, startMs: clock + ms, id: id)
+        MeetingHeadsUp(events: ["e\(id):\(clock + ms)"], title: title, startMs: clock + ms, id: id)
     }
 }
 
@@ -798,6 +798,27 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
         island.showPrompt(.meeting(rig.heads(2, in: 60_000)))
         island.answerPrompt(record: false)
         #expect(rig.answers == ["record " + text, "dismiss " + S.calendarHeadsUp("Sync")] && island.prompt == nil && !island.scheduled)
+    }
+
+    // spec: calendar R12: a heads-up naming several meetings, which Record cannot tell apart, offers Open Delia in place of Record,
+    // with Not now; its answer is the calendar's, as Record's
+    @Test(.timeLimit(.minutes(1))) func aHeadsUpOfSeveralOffersOpenDeliaInPlaceOfRecord() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let rig = try HeadsUpRig(view: true), island = rig.island
+        defer { island.hide() }
+        let start = rig.clock + 120_000, text = S.calendarHeadsUp("Design review, Client call")
+        island.showPrompt(.meeting(MeetingHeadsUp(events: ["a:\(start)", "b:\(start)"], title: "Design review, Client call", startMs: start, id: 1)))
+        let panel = try #require(NSApp.windows.first { $0 is IslandPanel && $0.isVisible && $0.contentView != nil && $0.title == text })
+        NSApp.finishLaunching(); askOwnAccessibility()
+        func shown() -> Bool {
+            let all = accessibilityNodes(panel), buttons = all.filter { $0.role == "AXButton" }.map(\.label)
+            return all.contains { $0.identifier == "external.heads-up" && $0.value == text }
+                && buttons.contains(S.trayOpen()) && buttons.contains(S.detectionDismiss()) && !buttons.contains(S.recordStart())
+        }
+        try await until(shown)
+        #expect(shown())
+        island.answerPrompt(record: true)
+        #expect(rig.answers == ["record " + text] && island.prompt == nil)
     }
 
     // spec: calendar R12: with the window closed and nothing read or told, the island's own time ends the heads-up at its
@@ -903,12 +924,12 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
         island.showPrompt(.meeting(sync))
         try await rig.asleep([120_000])
         let closings = island.closings, screen = island.screen
-        let renamed = MeetingHeadsUp(event: sync.event, title: "Sync in room 4", startMs: sync.startMs, id: sync.id)
+        let renamed = MeetingHeadsUp(events: sync.events, title: "Sync in room 4", startMs: sync.startMs, id: sync.id)
         island.updatePrompt(.meeting(renamed))
         #expect(island.prompt == .meeting(renamed) && island.closings == closings && island.screen == screen)
         #expect(rig.announced == [S.calendarHeadsUp("Sync")] && rig.sleeper.started == 1 && rig.sleeper.asleep == [120_000])
         #expect(NSApp.windows.contains { $0 is IslandPanel && $0.isVisible && $0.title == S.calendarHeadsUp("Sync in room 4") })
-        island.updatePrompt(.meeting(MeetingHeadsUp(event: "other", title: "Other", startMs: sync.startMs, id: 9)))
+        island.updatePrompt(.meeting(MeetingHeadsUp(events: ["other"], title: "Other", startMs: sync.startMs, id: 9)))
         island.updatePrompt(.app(MeetingOffer(app: "Zoom", id: 1)))
         #expect(island.prompt == .meeting(renamed))
     }

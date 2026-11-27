@@ -354,7 +354,7 @@ extension HeadsUpIslandTests {
         try await waitUntil { detection.offer?.app == "Zoom" && !gate.held.isEmpty }
         gate.release()
         #expect(island.prompt?.app == "Zoom")
-        let soon = MeetingHeadsUp(event: "sync:1", title: "Sync", startMs: island.now() + 120_000, id: 1)
+        let soon = MeetingHeadsUp(events: ["sync:1"], title: "Sync", startMs: island.now() + 120_000, id: 1)
         island.showPrompt(.meeting(soon))
         #expect(island.prompt == .meeting(soon) && detection.offer?.app == "Zoom")
         detection.follow(false)

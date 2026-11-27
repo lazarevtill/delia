@@ -705,8 +705,13 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     island.endPrompt()
     // A calendar meeting about to start (calendar R12), with a title long enough to be cut to one line.
     let title = language == "-ru" ? "Еженедельная встреча команды запуска и страницы цен" : "Weekly sync with the launch team on the pricing page"
-    island.showPrompt(.meeting(MeetingHeadsUp(event: "sync", title: title, startMs: nowMs() + 600_000, id: 1)))
+    island.showPrompt(.meeting(MeetingHeadsUp(events: ["sync"], title: title, startMs: nowMs() + 600_000, id: 1)))
     try await shoot("heads-up")
+    island.endPrompt()
+    // Two meetings starting together: one heads-up naming both, with Open Delia in place of Record.
+    let two = language == "-ru" ? "Обзор дизайна, Звонок клиенту" : "Design review, Client call"
+    island.showPrompt(.meeting(MeetingHeadsUp(events: ["design", "client"], title: two, startMs: nowMs() + 600_000, id: 2)))
+    try await shoot("heads-up-several")
     island.endPrompt()
     island.showRecording(RecordingSummary(noteID: "r", startMs: start, newestLine: line))
     island.visibilityChanged(true)
