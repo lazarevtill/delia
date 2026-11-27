@@ -77,8 +77,9 @@ import Observation
             // scroll geometry reached it (`applied`) or already matches (`viewport`).
             awaitingLayout = nil
             let y = frame.minY + CGFloat(offset)
-            // Already there (the row re-measured in place, or the last known y was right): complete without a scroll.
-            if abs(visible.minY - y) <= 1 { pending = nil; requestedY = nil } else { requestedY = y }
+            // Already there (the row re-measured in place, or the last known y was right), or asked above the content's start
+            // with the view at it: complete without a scroll.
+            if abs(visible.minY - y) <= 1 || atStart(y, visible) { pending = nil; requestedY = nil } else { requestedY = y }
         } else { reviseEstimate() }
     }
     /// While a restore waits for a row that has no frame, every new measurement and content height revises its
@@ -123,16 +124,19 @@ import Observation
         let first = topRow(rect)
         firstVisibleID = first?.key
         // A pending restore completes from a geometry pass only with the row's frame of this generation, never a stale
-        // one: no scroll when the position already matches (or the view is at its end and cannot go further), else
+        // one: no scroll when the position already matches (or the view is at its end or start and cannot go further), else
         // the exact y. An unchanged row (a live line appended below the reader) still re-measures, so it never stays pending.
         if case .anchor(let id, let offset)? = pending, let frame = frames[id], measured[id] == restoreGeneration {
             let y = frame.minY + CGFloat(offset)
-            if abs(rect.minY - y) <= 1 || (y > rect.minY && contentHeight <= rect.maxY + 1) { pending = nil; awaitingLayout = nil; requestedY = nil }
+            if abs(rect.minY - y) <= 1 || (y > rect.minY && contentHeight <= rect.maxY + 1) || atStart(y, rect) { pending = nil; awaitingLayout = nil; requestedY = nil }
             else { requestedY = y }
         }
         // The saved anchor stays until a restoration has completed.
         if pending == nil, let first, let id = noteID { anchors[id] = ViewportAnchor(timeMs: times[first.key] ?? 0, offset: Double(rect.minY - first.value.minY)) }
     }
+    /// A restore asked above the content's start, as a find's match in the first lines brought to the middle (note R26), with
+    /// the view at its start, which it cannot go above.
+    private func atStart(_ y: CGFloat, _ rect: CGRect) -> Bool { y < rect.minY && rect.minY <= 1 }
     /// The row at the top edge: the lowest top at or above it, so a row still holding a taller measurement from a narrower
     /// layout never takes the edge from the row really there; else the first row below the edge.
     private func topRow(_ rect: CGRect) -> (key: String, value: CGRect)? {

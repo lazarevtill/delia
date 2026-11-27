@@ -305,6 +305,27 @@ import Testing
     v.restore(.bottom, lines: lines); #expect(asked.last == .greatestFiniteMagnitude)
 }
 
+// spec: recording R34 note R26: a restore asked above the content's start, as a find's match in the first lines brought to
+// the middle, completes at the top, where the view cannot go further, and the reader's place is kept from there again
+@MainActor @Test func aRestoreAboveTheStartCompletesAtTheTop() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(16 + i * 40), width: 300, height: 40)) }
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 200), contentHeight: 432)
+    v.restore(.anchor(lineID: "l1", offset: -100), lines: lines)
+    v.rowFrame("l1", CGRect(x: 0, y: 56, width: 300, height: 40)) // re-measured in place: its y, -44, is above the start
+    #expect(v.pending == nil && v.requestedY == nil, "at the top already")
+    v.viewport(CGRect(x: 0, y: 200, width: 300, height: 200), contentHeight: 432)
+    v.restore(.anchor(lineID: "l1", offset: -100), lines: lines)
+    v.rowFrame("l1", CGRect(x: 0, y: 56, width: 300, height: 40)) // the row measured again for this restore, before the view moved
+    #expect(v.requestedY == -44 && v.pending != nil)
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 200), contentHeight: 432) // the view stops at its start
+    #expect(v.pending == nil && v.requestedY == nil)
+    v.viewport(CGRect(x: 0, y: 50, width: 300, height: 200), contentHeight: 432)
+    #expect(v.anchor == ViewportAnchor(timeMs: 0, offset: 34))
+}
+
 // spec: recording R34: the lazy stack can report a new row first where it only passes through, then where it is: the
 // restore follows the anchored row's newest measurement
 @MainActor @Test func aRestoreFollowsTheAnchoredRowsNewestMeasurement() {
