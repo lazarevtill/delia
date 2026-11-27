@@ -7,14 +7,18 @@ import Foundation
 import Synchronization
 import Testing
 
-/// Each engine's keys in memory, its delete failing while `failDelete` says so.
+/// Each engine's keys in memory, its delete failing while `failDelete` says so, and its add waiting for `release` while
+/// `holdAdd` says so, `addHeld` once it does.
 private final class Keychains: Sendable {
-    let failDelete = Shared(false)
+    let failDelete = Shared(false), holdAdd = Shared(false), addHeld = Shared(false), release = DispatchSemaphore(value: 0)
     private let items = Mutex<[String: MemoryKeychain]>([:])
     func keys(_ id: String) -> WebhookKeys {
         let keychain = items.withLock { $0[id, default: MemoryKeychain()] }
         items.withLock { $0[id] = keychain }
-        return keychain.keys { [failDelete] step in if step == "delete" && failDelete.value { throw POSIXError(.EIO) } }
+        return keychain.keys { [failDelete, holdAdd, addHeld, release] step in
+            if step == "delete" && failDelete.value { throw POSIXError(.EIO) }
+            if step == "add" && holdAdd.value { holdAdd.value = false; addHeld.value = true; release.wait() }
+        }
     }
 }
 @MainActor private func engines(_ dir: DataDir, _ engine: FakeEngine = FakeEngine(), keychains: Keychains = Keychains()) throws -> AppRuntime {
@@ -353,7 +357,7 @@ private final class Keychains: Sendable {
     }
 
     // spec: summary R25 R26: a change moves the counts once, and only when it took effect: nothing changed, a refusal and a save
-    // that failed move nothing; an address and a key saved at once move them once
+    // that failed move nothing; an address and a key saved at once move them twice, the address once it is saved
     @Test(.timeLimit(.minutes(1))) func everyChangeMovesOnceAndOnlyWhenItTookEffect() async throws {
         let dir = try launchedBefore(tempDir()); defer { try? FileManager.default.removeItem(at: dir.root) }
         let failing = Shared(false)
@@ -379,7 +383,24 @@ private final class Keychains: Sendable {
         #expect(counts(engines) == plus(start, [1, 1, 1]))
         failing.value = false
         #expect(await engines.saveKey("openai", "sk-2", base: "https://gpu.example.com/v1", model: "gpt-5"))
-        #expect(counts(engines) == plus(start, [2, 2, 2]) && moved == [true, true])
+        #expect(counts(engines) == plus(start, [3, 3, 2]) && moved == [true, true, true])
+    }
+
+    // spec: summary R24 R25: Save key with another address stops runs to the old one once the address is saved, while the key's
+    // Keychain write is still out; the key moves the runs' count again once it is in
+    @Test(.timeLimit(.minutes(1))) func saveKeyWithAnotherAddressMovesTheCountsBeforeTheKeyIsWritten() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let keychains = Keychains(), engines = try engines(dir, keychains: keychains).engines
+        var moved: [Bool] = []
+        engines.moved = { moved.append($0) }
+        let start = counts(engines)
+        keychains.holdAdd.value = true
+        let saving = Task { await engines.saveKey("openai", "sk-2", base: "https://gpu.example.com/v1", model: "gpt-5") }
+        try await waitUntil { keychains.addHeld.value }
+        #expect(counts(engines) == plus(start, [1, 1, 1]) && moved == [true])
+        keychains.release.signal()
+        #expect(await saving.value)
+        #expect(counts(engines) == plus(start, [2, 2, 1]) && moved == [true, true])
     }
 
     // spec: summary R25: "on this Mac" is one rule for the words, the failures and the automatic runs: a server reached

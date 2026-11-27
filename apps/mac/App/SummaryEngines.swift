@@ -88,7 +88,8 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     private(set) var consents = 0
     /// Told once for each change that moved `moves`, with whether it moved `stops` too, after the counts moved.
     @ObservationIgnored var moved: ((_ stops: Bool) -> Void)?
-    /// What the action holding the turn changed so far, counted once when it gives the turn back.
+    /// What the action holding the turn changed and has not published yet: published when it gives the turn back, or earlier
+    /// by Test and Save key once a changed address is saved.
     @ObservationIgnored private var changing: (stops: Bool, consent: Bool)?
     @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
     /// The host each engine's key was saved for, as last read; the key itself is never kept here.
@@ -222,6 +223,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         await turn(); defer { done() }
         clear()
         guard await edit(id, base: base, model: model) else { return false }
+        publish() // a changed address saved takes effect now, so a run to the old one stops while the key is written
         guard let host = view(id).host else { failed(.url(.invalid), id); return false }
         do { try await keychain(id) { try saveSummaryKey($0, typed, host: host) } }
         catch {
