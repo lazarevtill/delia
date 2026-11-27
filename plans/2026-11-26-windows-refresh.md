@@ -68,7 +68,7 @@
 - [ ] The call's window gone as a second end signal for Zoom and Teams. It is checked only while a recording runs, and it fails towards not stopping (detection R5, R7). **Mac**
 - [ ] A microphone release counts as a call's end only after both tracks were also quiet for a while, so a muted call is not stopped (detection R5). **Mac** *Needs two decisions first: the cut moves to the end of the computer's sound's newest line, and quiet counts only once the live transcript has decoded the audio after that line (it can lag a stretch or more).*
 - [ ] Browser calls are offered only when the window title names a call service or the calendar event under way has a meeting link. The title is read once per episode, never polled or logged (detection R1, R3). **Mac**
-- [x] More meeting apps in `shared/config/detection.json`: WhatsApp, Opera, Opera GX, Vivaldi, and Webex's `webexhost` and `atmgr` (detection R1; #TBD). *Arc is left out: its maker ends it on 2026-12-22.* **Mac**
+- [x] More meeting apps in `shared/config/detection.json`: WhatsApp, Opera, Opera GX, Vivaldi, and Webex's `webexhost` and `atmgr` (detection R1; #205). *Arc is left out: its maker ends it on 2026-12-22.* **Mac**
 - [ ] Resume recording into a ready note, as the undo for a wrong automatic stop (recording R1 to R12, R36; a note schema step). **Mac**
 - [ ] A microphone picker on Windows: Automatic plus each device, kept across launches, and a line when the chosen one is missing (recording R15, R16, R41).
 - [ ] Live lines on the pill: hovering the recording pill shows the last lines (recording R40).
