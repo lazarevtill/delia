@@ -1146,6 +1146,31 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
         #expect(island.phase == .ready(noteID: "n2"))
     }
 
+    // spec: note R25: a recording starting discards the notes-ready waiting behind the stop's line: Record's own turn ends the line,
+    // through the app's wiring, and no notes-ready shows while the start is held before the feed shows the recording
+    @Test(.timeLimit(.minutes(1))) func aRecordingStartingDiscardsTheWaitingNotesReady() async throws {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), island = runtime.island, hold = StartHold()
+        island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -7344, y: 950, width: 200, height: 32),
+                                       builtin: true)] }
+        island.pointer = { nil }; island.announce = { _ in } // off screen, and nothing is announced
+        defer { island.hide() }
+        island.showStopped(call); island.showReady(noteID: "n2")
+        #expect(island.prompt == .stopped(call))
+        soundingRecording(runtime)
+        runtime.recording.noteChanged = { _ in } // the feed stays empty
+        runtime.recording.startSession = { session in let opened = await session.start(); await hold.hold(); return opened }
+        runtime.recording.record()
+        #expect(island.prompt == nil && island.phase != .ready(noteID: "n2"), "gone in Record's own turn, and the waiting notes-ready with it")
+        try await waitUntil { hold.entered }
+        #expect(island.phase != .ready(noteID: "n2"))
+        hold.release()
+        try await waitUntil { runtime.recording.state == .recording }
+        runtime.recording.stop()
+        try await waitUntil { runtime.recording.state == .idle }
+    }
+
     // spec: note R25: a newer stop's line, a recording, or a newer offer or heads-up replacing the line clears the pending notes-ready
     @Test(.timeLimit(.minutes(1))) func aNewerStopOrARecordingClearsThePendingNotesReady() async throws {
         _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)

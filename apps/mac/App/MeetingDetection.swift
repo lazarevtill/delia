@@ -215,9 +215,13 @@ func continuousMilliseconds() -> @Sendable () -> Int {
 }
 
 /// R5, note R25: the app's wiring of the stop at a call's end: detection's stop is the recording's own `stopAtCallEnd`, and the
-/// note it leaves, stopped and saved, is told on the island with its end. `DeliaApp.swift` and the test host both call it.
+/// note it leaves, stopped and saved, is told on the island with its end. A recording starting drops the notes-ready waiting
+/// behind that line first, in Record's own turn, before the earlier work (`connectHeadsUp`) ends the line. `DeliaApp.swift` and
+/// the test host both call it, after `connectHeadsUp`.
 @MainActor func connectStopByItself(_ detection: MeetingDetection, recording: RecordingController, island: IslandController) {
     detection.stopAtCallEnd = { recording.stopAtCallEnd(id: $0) }
+    let starting = recording.willStart
+    recording.willStart = { island.dropWaitingReady(); starting?() }
     recording.stoppedByItself = { note in
         if let end = note.header.endMs { island.showStopped(StoppedCall(noteID: note.header.id, endMs: end)) }
     }

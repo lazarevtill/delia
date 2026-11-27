@@ -198,7 +198,7 @@ enum IslandOffer: Equatable, Sendable {
             guard (try? await sleep(wait)) != nil, !Task.isCancelled, let self else { return }
             promptTask = nil
             if case .meeting(let meeting)? = prompt, now() < meeting.startMs { return timePrompt() }
-            if hovering, prompt?.kind != .meeting { promptTimeUp = true } else { answerPrompt(record: false) }
+            if hovering, let kind = prompt?.kind, kind != .meeting { promptTimeUp = true } else { answerPrompt(record: false) }
         }
     }
     /// The prompt's Record or Not now, also when its time is up, for the offer it shows: detection takes it, and the
@@ -221,6 +221,8 @@ enum IslandOffer: Equatable, Sendable {
         }
         showPrompt(.stopped(call))
     }
+    /// A recording starting (note R25): the notes-ready waiting behind a stop's line goes, before the line ends.
+    func dropWaitingReady() { pendingReady = nil }
     /// The stop's line's Open note, for the line it was drawn with: opens its note and ends the line; the note's notes-ready
     /// waiting behind it goes with it.
     func openStopped(_ shown: IslandOffer) {

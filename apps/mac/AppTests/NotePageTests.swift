@@ -893,3 +893,25 @@ private let nameLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAg
     try await store.saveStop(id)
     #expect(stopLine(store.readStop(id), endMs: 60_000) != nil && stopLine(store.readStop(id), endMs: nil) == nil)
 }
+
+/// The page's stop reads, held until the test answers each, by its note.
+@MainActor private final class HeldStopReads {
+    private var waiting: [String: CheckedContinuation<StopRead, Never>] = [:]
+    var asked: Set<String> { Set(waiting.keys) }
+    func read(_ id: String) async -> StopRead { await withCheckedContinuation { waiting[id] = $0 } }
+    func answer(_ id: String, _ read: StopRead) { waiting.removeValue(forKey: id)?.resume(returning: read) }
+}
+
+// spec: note R25: a read the page moved on from changes nothing: note A's read, its task cancelled as B shows, ends after B's, and
+// B's line stays
+@MainActor @Test(.timeLimit(.minutes(1))) func aReadThePageMovedOnFromLeavesTheShownNotesLine() async throws {
+    let stops = StopLines(), held = HeldStopReads()
+    let a = Task { await stops.load("A") { await held.read($0) } }
+    try await waitUntil { held.asked == ["A"] }
+    a.cancel() // the page shows note B now
+    let b = Task { await stops.load("B") { await held.read($0) } }
+    try await waitUntil { held.asked == ["A", "B"] }
+    held.answer("B", .callEnded); await b.value
+    held.answer("A", .none); await a.value
+    #expect(stops.last?.id == "B" && stops.last?.read == .callEnded)
+}
