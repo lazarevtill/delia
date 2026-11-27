@@ -4,6 +4,7 @@
 // macOS asked once, its refusal kept and said in Settings › General; a click opens its note, one that launched Delia once the
 // notes are listed. Settings shows in a window of the test process, driven through its own controls' accessibility presses.
 import AppKit
+import AVFoundation
 import DeliaCore
 import DeliaStore
 import Foundation
@@ -132,20 +133,143 @@ import Testing
         try await waitUntil { !runtime.appSettings.value.readyNotification && !UIRunCheckRules.shows(accessibilityNodes(window), S.settingsReadyNotificationOffMac()) }
     }
 
-    // spec: recording R44: a click on a notification opens its note, as the island's Open note does; one that launched Delia
-    // opens it once the notes are listed, never before
-    @Test(.timeLimit(.minutes(1))) func aClickOpensItsNote() async throws {
+    // spec: recording R44: a click on a notification, forwarded as the notification centre's delegate forwards it, opens its note
+    // through the library and shows the window, as the island's Open note does; one that launched Delia opens it once the notes
+    // are listed, never before; one for a note that is gone or moved out of the notes opens nothing; another action opens nothing;
+    // macOS's completion handler is called once for each
+    @Test(.timeLimit(.minutes(1))) func aClickOpensItsNoteOnceTheNotesAreListed() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-        let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime)
-        var opened: [String] = []
-        runtime.ready.open = { opened.append($0) }
-        notifier.clicked("launched") // the click that launched Delia, before the listing
-        #expect(opened.isEmpty)
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime), store = runtime.recording.store
+        var shows = 0, done = 0
+        runtime.ready.show = { shows += 1 }
+        func click(_ id: String, default isDefault: Bool = true) {
+            forwardClick(id: id, isDefaultAction: isDefault, to: { notifier.clicked($0) }, done: { done += 1 })
+        }
+        let first = try await store.create(startMs: 1000, title: "First", startLocal: "2026-11-27 09:00", status: .ready).header.id
+        let second = try await store.create(startMs: 2000, title: "Second", startLocal: "2026-11-27 09:10", status: .ready).header.id
+        let moved = try await store.create(startMs: 3000, title: "Moved", startLocal: "2026-11-27 09:20", status: .ready).header.id
+        click(first) // the click that launched Delia, before the listing
+        #expect(done == 1)
+        try await waitUntil { runtime.ready.waiting == first }
+        #expect(runtime.library.selection == nil && shows == 0)
         await runtime.library.reload()
         runtime.ready.notesListed()
-        #expect(opened == ["launched"])
-        notifier.clicked("running")
-        #expect(opened == ["launched", "running"])
+        try await waitUntil { runtime.library.selected?.header.id == first }
+        #expect(shows == 1)
+        click(second) // while running
+        try await waitUntil { runtime.library.selected?.header.id == second }
+        #expect(shows == 2 && done == 2)
+        click(first, default: false) // a close, or another action
+        #expect(done == 3)
+        // Gone: an id never saved, and a note moved out of the notes folder, as the Trash does. The click after them opens its
+        // note, so theirs have run by then.
+        let bin = dir.root.appending(path: "bin", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: try await store.folder(moved), to: bin.appending(path: moved))
+        runtime.library.noteRemoved(moved)
+        click("gone"); click(moved); click(first)
+        try await waitUntil { runtime.library.selected?.header.id == first }
+        #expect(shows == 3 && done == 6 && runtime.library.loadFailed == nil)
+    }
+
+    // spec: recording R44: while macOS's status is read, and while its question is open, the switch saved off means no question
+    // and no notification, also once macOS answers Allow
+    @Test(.timeLimit(.minutes(1))) func theSwitchSavedOffDuringTheWaitPostsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime)
+        let status = StartHold()
+        notifier.holdStatus = { await status.hold() }
+        let note = Task { try await madeReady(runtime, "Status read") }
+        try await waitUntil { status.entered }
+        try await runtime.appSettings.update { $0.readyNotification = false }
+        status.release()
+        _ = try await note.value
+        #expect(notifier.asks == 0 && notifier.posts.isEmpty)
+        try await runtime.appSettings.update { $0.readyNotification = true }
+        let answer = StartHold()
+        notifier.holdAnswer = { await answer.hold() }
+        let asked = Task { try await madeReady(runtime, "Question open") }
+        try await waitUntil { answer.entered }
+        try await runtime.appSettings.update { $0.readyNotification = false }
+        answer.release() // Allow
+        _ = try await asked.value
+        #expect(notifier.asks == 1 && notifier.answer == true && notifier.posts.isEmpty)
+    }
+
+    // spec: recording R44: macOS's question is asked once while it is open: a note made ready before a recording, which started
+    // and ended while the question was open, posts nothing; one made ready after it waits for the same question and posts after
+    // Allow
+    @Test(.timeLimit(.minutes(1))) func oneQuestionWhileItIsOpenAndOnlyNotesStillDuePost() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime), answer = StartHold()
+        var reads = 0
+        notifier.holdStatus = { reads += 1 }
+        notifier.holdAnswer = { await answer.hold() }
+        let before = Task { try await madeReady(runtime, "Before the recording") }
+        try await waitUntil { answer.entered }
+        soundingRecording(runtime)
+        runtime.recording.record()
+        try await waitUntil { runtime.recording.state == .recording }
+        runtime.recording.stop()
+        try await waitUntil { runtime.recording.state == .idle }
+        let after = Task { try await madeReady(runtime, "After the recording") }
+        try await waitUntil { reads == 2 } // its status read, nil, so it takes the open question
+        answer.release() // Allow
+        _ = try await before.value
+        let id = try await after.value
+        #expect(notifier.asks == 1 && notifier.posts.map(\.id) == [id])
+    }
+
+    // spec: recording R44: a request that fails is no refusal: macOS stays unasked, Settings says nothing of it, nothing posts,
+    // and the next note due asks again
+    @Test(.timeLimit(.minutes(1))) func aFailedRequestIsNoRefusal() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime)
+        notifier.fails = true
+        try await madeReady(runtime, "Failed")
+        #expect(notifier.asks == 1 && notifier.posts.isEmpty && !runtime.ready.refused)
+        notifier.fails = false
+        let id = try await madeReady(runtime, "Asked again")
+        #expect(notifier.asks == 2 && notifier.posts.map(\.id) == [id] && !runtime.ready.refused)
+    }
+
+    // spec: recording R44: a file imported is saved processing and published, so its run's ready save posts one notification,
+    // with the file's name as the title
+    @Test(.timeLimit(.minutes(1))) func anImportMadeReadyPostsOneNotification() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let files = dir.root.appending(path: "files")
+        try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), notifier = try held(runtime)
+        await runtime.library.reload()
+        let sound = files.appending(path: "Weekly sync.wav")
+        let file = try AVAudioFile(forWriting: sound, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1,
+                                                               AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true])
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 8000)); buffer.frameLength = 8000
+        try file.write(from: buffer); file.close()
+        runtime.importer.add([sound])
+        try await waitUntil { runtime.importer.importing == nil && runtime.importer.waiting == 0 && !runtime.library.rows.isEmpty }
+        let row = try #require(runtime.library.rows.first)
+        #expect(row.header.status == .processing && notifier.posts.isEmpty)
+        // Its run's ready save, as the transcription publishes it; no engine runs in the host.
+        runtime.transcription.noteSaved(try await runtime.recording.store.update(row.id) { $0.header.status = .ready })
+        await runtime.ready.posting?.value
+        #expect(notifier.posts == [ReadyPost(id: row.id, title: S.islandNotesReady(), body: "Weekly sync")])
+    }
+
+    // spec: recording R44: a check data folder, from an argument or from saved defaults, the UI check's runtime and any check
+    // launch hold the stand-in; only a launch that is none of them makes macOS's notifier
+    @Test func aCheckDataFolderNeverGetsMacOSNotifications() {
+        var made = 0
+        let real = HeldNotifier()
+        func chosen(checkData: Bool, synthetic: Bool, launch: [String]) -> any Notifier {
+            readyNotifier(checkData: checkData, synthetic: synthetic, launch: launch) { made += 1; return real }
+        }
+        #expect(chosen(checkData: true, synthetic: false, launch: ["Delia"]) !== real, "a check data folder from saved defaults")
+        #expect(chosen(checkData: false, synthetic: true, launch: ["Delia"]) !== real)
+        #expect(chosen(checkData: true, synthetic: true, launch: ["Delia", "-DeliaUICheck", "/tmp/u"]) !== real)
+        #expect(chosen(checkData: false, synthetic: false, launch: ["Delia", "-DeliaRunCheck", "/tmp/r"]) !== real)
+        #expect(made == 0)
+        #expect(chosen(checkData: false, synthetic: false, launch: ["Delia"]) === real && made == 1)
     }
 }
 

@@ -20,16 +20,16 @@ import UserNotifications
         default: true // authorized, provisional or ephemeral
         }
     }
-    func ask() async -> Bool { await Self.request() }
+    func ask() async { await Self.request() }
     /// No sound is named, so macOS plays its default one, which its settings for Delia can turn off.
     func post(_ post: ReadyPost) { Self.add(post) }
 
     nonisolated private static func status() async -> UNAuthorizationStatus {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
-    nonisolated private static func request() async -> Bool {
-        do { return try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
-        catch { appLog.error("notification-ask-failed \((error as NSError).code, privacy: .public)"); return false }
+    nonisolated private static func request() async {
+        do { _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+        catch { appLog.error("notification-ask-failed \((error as NSError).code, privacy: .public)") }
     }
     nonisolated private static func add(_ post: ReadyPost) {
         let content = UNMutableNotificationContent()
@@ -45,11 +45,10 @@ import UserNotifications
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .list, .sound])
     }
-    /// A click on it: its identifier is the note's id.
+    /// A response to it, forwarded by `forwardClick`: its identifier is the note's id.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
-        let id = response.notification.request.identifier
-        if response.actionIdentifier == UNNotificationDefaultActionIdentifier { Task { @MainActor in self.clicked(id) } }
-        completionHandler()
+        forwardClick(id: response.notification.request.identifier, isDefaultAction: response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+                     to: { [weak self] in self?.clicked($0) }, done: completionHandler)
     }
 }

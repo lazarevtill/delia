@@ -163,7 +163,7 @@ import SwiftUI
         island = IslandController(presence: mascot.presence, actions: IslandActions(),
                                   makeView: { AnyView(IslandView(island: $0, art: art, colours: colours,
                                                                  microphone: MicrophoneLine(list: microphones, settings: settings))) })
-        ready = ReadyNotification(notifier: HeldNotifier(), settings: appSettings, recording: recording,
+        ready = ReadyNotification(notifier: HeldNotifier(), settings: appSettings, recording: recording, library: library,
                                   settingsURL: URL(string: config.mac.notificationSettings + "test"))
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                      island: island, collections: collections, summaries: summaries, people: people, auto: auto, ready: ready)

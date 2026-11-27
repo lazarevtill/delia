@@ -246,9 +246,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                                 helperReads: { mcpServerOn(root: root) })
             search.follow { summaries.saved }
             search.followPeople { people.saved }
-            // Any check launch holds the stand-in, so no check asks macOS or posts a notification.
-            let ready = ReadyNotification(notifier: isCheckLaunch(ProcessInfo.processInfo.arguments) ? HeldNotifier() as any Notifier : SystemNotifier(),
-                                          settings: appSettings, recording: recording,
+            // A check data folder, the UI check and any check launch hold the stand-in, so no check asks macOS or posts.
+            let notifier = readyNotifier(checkData: candidate != nil, synthetic: synthetic, launch: ProcessInfo.processInfo.arguments) { SystemNotifier() }
+            let ready = ReadyNotification(notifier: notifier, settings: appSettings, recording: recording, library: library,
                                           settingsURL: URL(string: config.mac.notificationSettings + app.identifier))
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                          island: island, collections: collections, summaries: summaries, people: people, auto: auto, ready: ready)
@@ -371,7 +371,7 @@ private struct TrayLabel: View {
         runtime.install(Observed { runtime.calendar.windowOnScreen = runtime.ui.windowOnScreen })
         // The island follows the recording feed; showing the same summary again changes nothing.
         runtime.island.actions.open = { [weak self] in self?.openNote($0) }
-        runtime.ready.open = { [weak self] in self?.openNote($0) } // a click on the ready notification (recording R44)
+        runtime.ready.show = { [weak self] in self?.showWindow() } // a click on the ready notification (recording R44)
         // Home's own Record; a failed start shows the window, where Home says why (recording R42).
         runtime.island.actions.record = { [weak self] in
             recordFromIsland(runtime.recording, library: runtime.library) { self?.showWindow() }
