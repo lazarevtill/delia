@@ -15,7 +15,8 @@
       "ru": "ru",
       "es": "es",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "page.home": {
@@ -772,12 +773,28 @@
         "windows"
       ]
     },
+    "notes.warning.both.interrupted-mac": {
+      "en": "Microphone and computer sound: the sound was interrupted, so a little may be missing.",
+      "ru": "Микрофон и звук компьютера: звук прерывался, часть могла пропасть.",
+      "es": "Micrófono y sonido de la computadora: el sonido se interrumpió, así que puede faltar un poco.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "notes.warning.both.disconnected": {
       "en": "Microphone and computer sound: both devices disconnected or changed.",
       "ru": "Микрофон и звук компьютера: оба устройства отключились или сменились.",
       "es": "Micrófono y sonido de la computadora: los dos dispositivos se desconectaron o cambiaron.",
       "platforms": [
         "windows"
+      ]
+    },
+    "notes.warning.both.disconnected-mac": {
+      "en": "Microphone and computer sound: both changed or were unplugged, so there may be a short gap.",
+      "ru": "Микрофон и звук компьютера: оба подключения сменились или пропали, в записи может быть короткий пропуск.",
+      "es": "Micrófono y sonido de la computadora: los dos cambiaron o se desconectaron, así que puede haber un breve corte.",
+      "platforms": [
+        "mac"
       ]
     },
     "notes.warning.both.unavailable": {
@@ -788,6 +805,14 @@
         "windows"
       ]
     },
+    "notes.warning.both.unavailable-mac": {
+      "en": "Delia couldn't open the microphone or the computer's sound, so nothing was recorded.",
+      "ru": "Delia не удалось открыть ни микрофон, ни звук компьютера, поэтому ничего не записано.",
+      "es": "Delia no pudo abrir ni el micrófono ni el sonido de la computadora, así que no se grabó nada.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "notes.warning.both.overrun": {
       "en": "Microphone and computer sound: recording fell behind; some audio was lost.",
       "ru": "Микрофон и звук компьютера: запись не успевала, часть звука потеряна.",
@@ -796,12 +821,28 @@
         "windows"
       ]
     },
+    "notes.warning.both.overrun-mac": {
+      "en": "Microphone and computer sound: the Mac was too busy, so a little sound was lost.",
+      "ru": "Микрофон и звук компьютера: Mac был слишком занят, поэтому немного звука потерялось.",
+      "es": "Micrófono y sonido de la computadora: la Mac estaba demasiado ocupada, así que se perdió un poco de sonido.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "notes.warning.both.write-failed": {
       "en": "Microphone and computer sound: the audio could not be written to disk.",
       "ru": "Микрофон и звук компьютера: не удалось записать звук на диск.",
       "es": "Micrófono y sonido de la computadora: no se pudo escribir el audio en el disco.",
       "platforms": [
         "windows"
+      ]
+    },
+    "notes.warning.both.write-failed-mac": {
+      "en": "Microphone and computer sound: Delia couldn't save some of the sound; check that the Mac has free space.",
+      "ru": "Микрофон и звук компьютера: Delia не удалось сохранить часть звука; проверьте, есть ли на Mac свободное место.",
+      "es": "Micrófono y sonido de la computadora: Delia no pudo guardar parte del sonido; revisa que la Mac tenga espacio libre.",
+      "platforms": [
+        "mac"
       ]
     },
     "export.transcript": {
@@ -5772,6 +5813,14 @@
         "windows"
       ]
     },
+    "settings.collections-delete-ask-mac": {
+      "en": "Delete “{0}” and leave its notes in no collection?",
+      "ru": "Удалить коллекцию «{0}» и оставить её заметки без коллекции?",
+      "es": "¿Eliminar “{0}” y dejar sus notas sin colección?",
+      "platforms": [
+        "mac"
+      ]
+    },
     "settings.collections-template": {
       "en": "Summary template",
       "ru": "Шаблон резюме",
@@ -6636,6 +6685,7 @@
       "ru": "Предложить имена спикеров",
       "es": "Sugerir nombres de hablantes",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -6644,6 +6694,7 @@
       "ru": "Предложенные имена стоят рядом со спикерами в расшифровке; клик присваивает имя.",
       "es": "Los nombres que sugiere están junto a los hablantes en la transcripción; un clic asigna uno.",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -6652,6 +6703,7 @@
       "ru": "Имён для оставшихся спикеров не предложено.",
       "es": "No sugirió ningún nombre para los hablantes que faltan.",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -6660,6 +6712,7 @@
       "ru": "{0}?",
       "es": "¿{0}?",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -6668,6 +6721,7 @@
       "ru": "Назвать {1}: {0}",
       "es": "Llamar {0} a {1}",
       "platforms": [
+        "mac",
         "windows"
       ]
     }

@@ -164,7 +164,7 @@ struct UICheckConfig: Decodable {
         step = "notes"
         let store = runtime.recording.store, me = [NoteSpeaker(id: "me", name: "Synthetic", color: 0, isMe: true)]
         func save(_ startMs: Int64, _ title: String, lines: Int, _ change: (inout StoredNote) -> Void = { _ in }) async throws {
-            var note = try await store.create(startMs: startMs, title: title, startLocal: "2026-11-06 10:00", status: .ready)
+            var note = try await store.create(startMs: startMs, title: title, startLocal: UIRunCheckRules.sampleStart(now: .now, calendar: .current), status: .ready)
             note.body.speakers = me; note.body.lines = self.lines(lines)
             note.header.endMs = startMs + ms(lines)
             change(&note)
@@ -172,7 +172,7 @@ struct UICheckConfig: Decodable {
         }
         try await save(1, "Synthetic warnings", lines: 3) {
             $0.header.recorded = [.microphone, .system]
-            $0.header.sources[0].warnings = [.interrupted]; $0.header.sources[1].warnings = [.disconnected]
+            $0.header.sources[0].warnings = [.interrupted]; $0.header.sources[1].warnings = [.interrupted, .disconnected]
         }
         try await save(2, "Synthetic failed", lines: 0) {
             $0.header.status = .failed; $0.header.recorded = [.microphone]; $0.body.error = NoteFailure(code: "decode-failed")
@@ -305,7 +305,9 @@ struct UICheckConfig: Decodable {
 
     private func warnings() async throws {
         let microphone = S.recordSourceMicrophone()
-        try await page("1", "warnings", [warningText(.interrupted, source: .microphone), warningText(.disconnected, source: .system)])
+        // One line for the warning both sources have (note R23), then the computer sound's own.
+        try await page("1", "warnings", [bothWarningText(.interrupted), warningText(.disconnected, source: .system)])
+        try require(!UIRunCheckRules.shows(nodes(), warningText(.interrupted, source: .microphone)), "warnings-both")
         // The live transcript stopped on a failure while this note records: one sentence, never the code.
         guard var recording = runtime.library.selected else { throw UICheckFailure.step("live-note") }
         recording.header.status = .recording
@@ -778,10 +780,11 @@ struct UICheckConfig: Decodable {
 
     // MARK: Summary
 
-    /// Summary under My notes, against the stand-in model (summary R14 to R18, R21, R22): the renamed note, given a kept
+    /// Summary under My notes, against the stand-in model (summary R14 to R18, R21 to R23): the renamed note, given a kept
     /// recording of silence so its page has the player as most notes do, with Write summary, its answer on screen, a task
     /// ticked through its own checkbox, with the line that Write again replaces it, Write a task list, Write a follow-up email
-    /// with Open in Mail, each Copy labelled with what it takes, and a time that shows its line; then the newest note with
+    /// with Open in Mail, each Copy labelled with what it takes, a time that shows its line, and Suggest speaker names, whose
+    /// name for Person 2 a click on its line gives; then the newest note with
     /// Apple Intelligence turned off, whose run waits, saying so, with the card of that state and Cancel. Every
     /// own text passes the plain-words rule; the answers, of two sentences each, are external. Drawn in light and dark.
     /// Nothing is sent or heard, and no link is opened.
@@ -789,7 +792,11 @@ struct UICheckConfig: Decodable {
         let id = String((count - 1) * 1000), waiting = String(count * 1000), store = runtime.recording.store
         guard let model = runtime.engines.model as? FakeTextModel else { throw UICheckFailure.step("summary-fake-model") }
         runtime.player.start = { _ in } // nothing is heard
-        let kept = try await store.update(id) { $0.header.recorded = [.microphone] }
+        let kept = try await store.update(id) {
+            $0.header.recorded = [.microphone]
+            // A second speaker with the name Delia gave it, from the line at 0:01, so Suggest speaker names is offered (R23).
+            $0.body.speakers.append(NoteSpeaker(id: "p2", name: automaticSpeakerName("p2"), color: 1, isMe: false)); $0.body.lines[2].speaker = "p2"
+        }
         try (wavHeader(4 * sampleRate) + Data(count: 8 * sampleRate)).write(to: store.folder(id).appending(path: CaptureSource.microphone.file))
         runtime.library.noteChanged(kept)
         show()
@@ -816,8 +823,29 @@ struct UICheckConfig: Decodable {
         try await until("summary-email-written") { UIRunCheckRules.shows(nodes(), S.summaryOpenMailMac()) }
         let copies = nodes().filter { $0.role == "AXButton" && $0.label.hasPrefix(S.summaryCopy()) }.map(\.label)
         try require(Set(copies) == [S.summaryCopySummaryMac(), S.summaryCopyActionsMac(), S.summaryCopyEmailMac()], "summary-copy-labels")
+        // Suggest speaker names: its answer saved, and its name beside Person 2's first line, there as the line's VoiceOver
+        // action, which gives it. The line under the follow-ups is scrolled out of the answers' lazy card by the email's reveal,
+        // so the App tests pin it.
+        let asked = runtime.summaries.saved[id, default: 0], suggest = S.noteSpeakerSuggest("Ana Ruiz", automaticSpeakerName("p2"))
+        try require(pressAccessibilityElement(w, label: S.summarySpeakers()), "summary-speakers")
+        try await until("summary-speakers-saved") { runtime.summaries.saved[id, default: 0] > asked && runtime.summaries.running[id] == nil }
+        try require(await file()?.followUps["speakers"] != nil, "summary-speakers-answer")
+        func suggested() -> Bool {
+            var found = false
+            _ = accessibilityNodes(w, stop: { node, object in
+                found = node.label.hasPrefix(clockText(ms(2)) + ",")
+                    && (object.value(forKey: "accessibilityCustomActions") as? [NSAccessibilityCustomAction])?.contains { $0.name == suggest } == true
+                return found
+            })
+            return found
+        }
+        try await until("summary-speakers-suggested") { suggested() }
         try accessibilityTree(w).write(to: report.appending(path: "summary-tree.txt"), atomically: true, encoding: .utf8)
         try await images(w, "summary")
+        try require(performAccessibilityAction(w, label: clockText(ms(2)), action: suggest), "summary-speakers-name")
+        try await until("summary-speakers-named") {
+            runtime.transcription.transcript.speakers.contains { $0.id == "p2" && $0.name == "Ana Ruiz" } && !UIRunCheckRules.shows(nodes(), S.summarySpeakers())
+        }
         // Apple Intelligence turned off: the run waits, with the card of that state and Cancel, and writes nothing.
         model.set(.off)
         await runtime.library.select(waiting)

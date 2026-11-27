@@ -43,6 +43,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func appLanguage() -> String {
+        let en = "en"
+        let ru = "ru"
+        let es = "es"
+        return pick(en, ru, es)
+    }
+
     static func pageHome() -> String {
         let en = "Home"
         let ru = "Главная"
@@ -481,6 +488,41 @@ enum S {
         let en = "Delia couldn't save My notes, but your text stays here and is saved with your next change."
         let ru = "Delia не удалось сохранить «Мои заметки», но текст остаётся здесь и сохранится при следующем изменении."
         let es = "Delia no pudo guardar Mis notas, pero tu texto sigue aquí y se guardará con tu próximo cambio."
+        return pick(en, ru, es)
+    }
+
+    static func notesWarningBothInterruptedMac() -> String {
+        let en = "Microphone and computer sound: the sound was interrupted, so a little may be missing."
+        let ru = "Микрофон и звук компьютера: звук прерывался, часть могла пропасть."
+        let es = "Micrófono y sonido de la computadora: el sonido se interrumpió, así que puede faltar un poco."
+        return pick(en, ru, es)
+    }
+
+    static func notesWarningBothDisconnectedMac() -> String {
+        let en = "Microphone and computer sound: both changed or were unplugged, so there may be a short gap."
+        let ru = "Микрофон и звук компьютера: оба подключения сменились или пропали, в записи может быть короткий пропуск."
+        let es = "Micrófono y sonido de la computadora: los dos cambiaron o se desconectaron, así que puede haber un breve corte."
+        return pick(en, ru, es)
+    }
+
+    static func notesWarningBothUnavailableMac() -> String {
+        let en = "Delia couldn't open the microphone or the computer's sound, so nothing was recorded."
+        let ru = "Delia не удалось открыть ни микрофон, ни звук компьютера, поэтому ничего не записано."
+        let es = "Delia no pudo abrir ni el micrófono ni el sonido de la computadora, así que no se grabó nada."
+        return pick(en, ru, es)
+    }
+
+    static func notesWarningBothOverrunMac() -> String {
+        let en = "Microphone and computer sound: the Mac was too busy, so a little sound was lost."
+        let ru = "Микрофон и звук компьютера: Mac был слишком занят, поэтому немного звука потерялось."
+        let es = "Micrófono y sonido de la computadora: la Mac estaba demasiado ocupada, así que se perdió un poco de sonido."
+        return pick(en, ru, es)
+    }
+
+    static func notesWarningBothWriteFailedMac() -> String {
+        let en = "Microphone and computer sound: Delia couldn't save some of the sound; check that the Mac has free space."
+        let ru = "Микрофон и звук компьютера: Delia не удалось сохранить часть звука; проверьте, есть ли на Mac свободное место."
+        let es = "Micrófono y sonido de la computadora: Delia no pudo guardar parte del sonido; revisa que la Mac tenga espacio libre."
         return pick(en, ru, es)
     }
 
@@ -3368,6 +3410,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func settingsCollectionsDeleteAskMac(_ a0: String) -> String {
+        let en = "Delete “{0}” and leave its notes in no collection?"
+        let ru = "Удалить коллекцию «{0}» и оставить её заметки без коллекции?"
+        let es = "¿Eliminar “{0}” y dejar sus notas sin colección?"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func settingsCollectionsTemplateMac() -> String {
         let en = "Summary template"
         let ru = "Шаблон итогов"
@@ -4045,5 +4094,40 @@ enum S {
         let ru = "Delia не удалось прочитать выделения этой заметки, поэтому их файл остался как есть."
         let es = "Delia no pudo leer los destacados de esta nota, así que dejó su archivo tal como está."
         return pick(en, ru, es)
+    }
+
+    static func summarySpeakers() -> String {
+        let en = "Suggest speaker names"
+        let ru = "Предложить имена спикеров"
+        let es = "Sugerir nombres de hablantes"
+        return pick(en, ru, es)
+    }
+
+    static func summarySpeakersShown() -> String {
+        let en = "The names it suggests are next to the speakers in the transcript; a click gives one."
+        let ru = "Предложенные имена стоят рядом со спикерами в расшифровке; клик присваивает имя."
+        let es = "Los nombres que sugiere están junto a los hablantes en la transcripción; un clic asigna uno."
+        return pick(en, ru, es)
+    }
+
+    static func summarySpeakersNone() -> String {
+        let en = "It suggested no name for the speakers left to name."
+        let ru = "Имён для оставшихся спикеров не предложено."
+        let es = "No sugirió ningún nombre para los hablantes que faltan."
+        return pick(en, ru, es)
+    }
+
+    static func noteSpeakerSuggestion(_ a0: String) -> String {
+        let en = "{0}?"
+        let ru = "{0}?"
+        let es = "¿{0}?"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func noteSpeakerSuggest(_ a0: String, _ a1: String) -> String {
+        let en = "Name {1} {0}"
+        let ru = "Назвать {1}: {0}"
+        let es = "Llamar {0} a {1}"
+        return fill(pick(en, ru, es), [a0, a1])
     }
 }
