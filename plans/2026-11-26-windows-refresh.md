@@ -62,6 +62,7 @@
 ### 5. Recording and detection
 
 - [x] Stop by itself at the call's end and cut the note back to it; adopt hand-started calls when corroborated (detection R5, note R25; #170). **Mac**
+- [x] Pause what no one clicked while a call is on, recorded or not: the final transcription, automatic summaries and titles, and the downloads of the file On this PC writes with and of the speech set that replaces an installed one, each going on once the call ends (recording R45; summary R24, R28, R30; speech R12; note R24; #TBD). **Mac**
 - [ ] Stop after long quiet: only audio the live transcript examined and found empty counts; no cut (recording R34). **Mac**
 - [ ] Continue into a new note when another call starts while recording (detection R3, R4). **Mac**
 - [ ] A switch between two calls of the same app during one recording: while a recording runs, and only then, follow the name changes of that app's windows (`SetWinEventHook`, `EVENT_OBJECT_NAMECHANGE`, out of context, no polling and no repeating timer, so it adds no idle CPU); when a window's Meet code or title names another calendar event under way and still does `sustainSeconds` later, looked at once at that moment as the detector's next moment is (detection R7), stop the note there, uncut, and record on in a new note that takes that event. A title naming no event, or a flicker, changes nothing (calendar R2, R10; detection R3, R5). **Mac**
