@@ -61,8 +61,8 @@ struct Sidebar: View {
         }
         .onChange(of: search.sidebarQuery) { active = 0; entered?.cancel() }
         .onChange(of: search.sidebarOpen) { if !$1 { entered?.cancel() } }
-        // VoiceOver hears the answer as it comes, the cursor staying in the field.
-        .onChange(of: search.sidebarAnswered) { if $1, search.sidebarOpen { AccessibilityNotification.Announcement(sidebarAnnouncement(search.sidebarOptions)).post() } }
+        // VoiceOver hears each answer as it comes, also one a note's change brought for the same words, the cursor staying in the field.
+        .onChange(of: search.sidebarAnswerID) { if $1 != nil, search.sidebarOpen, search.sidebarAnswered { ui.announce(sidebarAnnouncement(search.sidebarOptions)) } }
     }
     /// R3: a key the field's editor took: Up and Down move through the options, around at either end, and VoiceOver says the
     /// one reached; Return opens the active one of the current answer, or, while it is on its way, searches at once and opens it
@@ -77,7 +77,7 @@ struct Sidebar: View {
             guard let at = sidebarChosenIndex(options.count, active: active) else { return true }
             active = (at + (key == .down ? 1 : -1) + options.count) % options.count
             let said = optionWords(options[active], words: whiteSpaceTrimmed(search.sidebarQuery))
-            AccessibilityNotification.Announcement(said.label + ", " + said.value).post()
+            ui.announce(said.label + ", " + said.value)
         case .enter:
             // Only the current answer for these words opens anything, waited for while on its way; the search checks right before.
             entered?.cancel()

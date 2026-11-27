@@ -47,6 +47,8 @@ import SwiftUI
     @ObservationIgnored var sidebarSearchAsked = false
     /// Search R3: the words Ask about this takes to Home's Ask, until its field takes them.
     var askFill: String?
+    /// What VoiceOver hears without moving, as an answer comes or Up and Down reach an option (search R3); the UI tests hold it.
+    @ObservationIgnored var announce: @MainActor (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
     /// The split view's columns: the sidebar shown or hidden, by its toggle or by ⌘K (shortcuts R7).
     var sidebarColumns = NavigationSplitViewVisibility.automatic
 }

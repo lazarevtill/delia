@@ -723,6 +723,22 @@ private final class Gate: Sendable {
         #expect(ui.sidebarField?.currentEditor()?.selectedRange == NSRange(location: 0, length: 6))
     }
 
+    // spec: search R3: VoiceOver hears every answer as it comes, also one that a note's change brought for the same words
+    @Test(.timeLimit(.minutes(1))) func everyAnswerIsAnnounced() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        var note = try await store.create(startMs: 1, title: "Budget review", startLocal: "2026-11-18 09:00", status: .ready)
+        note.header.endMs = 2; try await store.save(note)
+        await runtime.library.reload()
+        let said = Shared<[String]>([])
+        runtime.ui.announce = { said.value.append($0) }
+        let w = try await window(runtime); defer { w.close() }
+        #expect(typeIntoField(w, label: S.searchSidebar(), "budget"))
+        try await waitUntil { said.value == [S.settingsCollectionsItem(S.searchSidebar(), "1")] }
+        runtime.library.noteChanged(try await store.update("1") { $0.header.title = "Budget weekly" })
+        try await waitUntil { said.value.count == 2 }
+    }
+
     // spec: collections R5: a collection that holds no note shows 0, as the count beside its name and to VoiceOver
     @Test(.timeLimit(.minutes(1))) func anEmptyCollectionShowsZero() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
