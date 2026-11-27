@@ -139,6 +139,8 @@ import Observation
     /// Counts each saved change of a note's title, a line's words or a speaker's name, never a live line's, so Ask's line, whose
     /// size they change, is read again (ask R3).
     private(set) var edits: [String: Int] = [:]
+    /// Counts each change of a note published, or its going, so Ask knows what it keeps of a call is still the call's (ask R7).
+    @ObservationIgnored private(set) var versions: [String: Int] = [:]
     private func publish(_ change: Change) {
         duringListing?.append(change)
         let listed: (String, Bool)?
@@ -149,6 +151,7 @@ import Observation
         case .removed(let id): listed = (id, true)
         case .audio: listed = nil
         }
+        if let listed { versions[listed.0, default: 0] += 1 }
         if apply(change) { regroup() }
         if let listed { changed(listed.0, listed.1) }
     }

@@ -8,9 +8,12 @@ import Foundation
 /// `shared/config/ask.json`; `sourcesSystem` is a question across calls' system text (R8).
 public struct AskConfig: Sendable, Decodable {
     public var system: String, sourcesSystem: String, share: Double, maxQuestionChars: Int, planDelayMs: Int, labels: AskLabels, dates: AskDates
-    public init(system: String, sourcesSystem: String, share: Double, maxQuestionChars: Int, planDelayMs: Int, labels: AskLabels, dates: AskDates) {
+    /// R7, the Mac's own: the most UTF-8 a question's ranking keeps of the calls it read, between plans.
+    public var rankCacheBytes: Int
+    public init(system: String, sourcesSystem: String, share: Double, maxQuestionChars: Int, planDelayMs: Int, labels: AskLabels, dates: AskDates,
+                rankCacheBytes: Int) {
         self.system = system; self.sourcesSystem = sourcesSystem; self.share = share; self.maxQuestionChars = maxQuestionChars
-        self.planDelayMs = planDelayMs; self.labels = labels; self.dates = dates
+        self.planDelayMs = planDelayMs; self.labels = labels; self.dates = dates; self.rankCacheBytes = rankCacheBytes
     }
 }
 
