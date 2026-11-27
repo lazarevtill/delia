@@ -152,8 +152,9 @@ impl Detector {
                 })
                 .left = None;
         }
-        for episode in self.episodes.values_mut() {
-            if episode.left.is_none() && now >= episode.since + rules.sustain_ms {
+        // Recording R45: held now, at its sustain moment or after it, as an offer waits for (R3).
+        for (app, episode) in &mut self.episodes {
+            if holding.contains(&app.as_str()) && now >= episode.since + rules.sustain_ms {
                 episode.sustained = true;
             }
         }

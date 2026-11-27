@@ -276,13 +276,19 @@ fn begin(
     }
 }
 
+/// Recording R45: whether a start is a Download anyway: its own click's, or one a call held, which a start that comes
+/// before the call's end is told keeps.
+fn anyway_now(before: &Phase, anyway: bool) -> bool {
+    anyway || resumes(before) == Some(true)
+}
+
 /// Recording R45: the wait for a call a start leaves: a start during the call waits, keeping a Download anyway clicked
 /// before (`anyway` is this start's); a start that downloads nothing, as once the call ended this PC lacks the room,
 /// ends the wait, so its reason shows instead.
 fn waits(before: &Phase, begun: &Begin, anyway: bool) -> Option<Phase> {
     let waiting = resumes(before);
     match begun {
-        Begin::Call => Some(Phase::Call(anyway || waiting == Some(true))),
+        Begin::Call => Some(Phase::Call(anyway_now(before, anyway))),
         Begin::Default | Begin::Nothing if waiting.is_some() => Some(Phase::Idle),
         _ => None,
     }
@@ -420,6 +426,7 @@ fn begin_download(app: &AppHandle, anyway: bool) {
         // Under the driver's lock, which Remove takes to leave its mark: a start never begins after it.
         let mut driver = DRIVER.lock().unwrap();
         let call = crate::call::on();
+        let anyway = anyway_now(&driver.phase, anyway);
         let begun = begin(
             installed,
             removed(&data),
@@ -894,6 +901,21 @@ pub(crate) mod tests {
             (true, false, None, None)
         );
         assert!(!shown.ready && !shown.unfit);
+    }
+
+    // spec: summary R30 recording R45
+    #[test]
+    fn a_start_that_comes_before_the_calls_end_is_told_keeps_download_anyway() {
+        let anyway = anyway_now(&Phase::Call(true), false);
+        assert!(anyway);
+        assert_eq!(
+            begin(false, false, false, false, anyway, false, || Some(true)),
+            Begin::Download,
+            "no connection cost stops it"
+        );
+        assert!(!anyway_now(&Phase::Call(false), false));
+        assert!(!anyway_now(&Phase::Metered, false));
+        assert!(anyway_now(&Phase::Idle, true));
     }
 
     // spec: summary R30 recording R45

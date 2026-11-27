@@ -270,6 +270,14 @@ fn a_call_is_on_once_an_episode_held_for_sustain_and_a_short_let_go_keeps_it() {
         rules.sustain_ms - 1 + rules.grace_ms,
         &[]
     ));
+    // A probe whose let-go the step at its sustain moment is the first to see: no call either.
+    assert!(!step(&mut detector, 50_000, &["Zoom"]));
+    assert!(!step(&mut detector, 50_000 + rules.sustain_ms, &[]));
+    assert!(!step(
+        &mut detector,
+        50_000 + rules.sustain_ms + rules.grace_ms,
+        &[]
+    ));
     // Held for `sustainSeconds`, at the moment `call_next` wakes for, even with its offer made already: a call.
     let start = 100_000;
     assert!(!step(&mut detector, start, &["Zoom"]));
