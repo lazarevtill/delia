@@ -36,12 +36,21 @@
 
   const uid = $props.id();
   let tab = $state(untrack(() => openTab(status, chosen.get(id))));
+  // A remembered choice the note does not show now gives way for good, so it never takes the page back later.
+  untrack(() => {
+    if (chosen.has(id)) {
+      chosen.set(id, tab);
+    }
+  });
   // The tabs the note's status shows; a tab it no longer shows, as Summary of a note transcribed again or any of a
   // note made a draft again, gives way to the one it would open on (R23).
   const tabs = $derived(noteTabs(status));
   $effect.pre(() => {
     if (!tabs.includes(tab)) {
       tab = openTab(status, undefined);
+      if (chosen.has(id)) {
+        chosen.set(id, tab);
+      }
     }
   });
   const shown = $derived(tabs.includes(tab) ? tab : openTab(status, undefined));
