@@ -96,7 +96,8 @@ import SwiftUI
         guard let resources = Bundle(url: bundle) else { throw CocoaError(.fileNoSuchFile) }
         mascot = try MascotResources.load(resources)
         let config: CaptureConfig = try json("config/recording.json")
-        let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, atomicWrite: noteWrite, removeRetainedFile: removeRetainedFile)
+        let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, atomicWrite: noteWrite, removeRetainedFile: removeRetainedFile,
+                                  trashItem: checkTrash(dir.root)) // never the user's Trash
         shortcuts = try json("config/shortcuts.json")
         fillerWords = try (json("config/fillers.json") as FillerWords).words
         insightLimits = try json("config/insights.json")

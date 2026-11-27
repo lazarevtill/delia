@@ -22,7 +22,7 @@ swift_test apps/mac/Packages/DeliaKit
 python3 apps/mac/scripts/check-audio-rt.py --self-test
 # The tests that time the main actor or catch an animation frame run alone, after the rest: beside them, the other tests hold
 # the main actor and they miss their moment. Both passes use one build.
-timing='leavingOrCoveringTheIslandWhileItSpringsOpenEndsItsWork|theRestingIslandTakesOnlyThePointerOverItsShape|settingsSavesRunOffTheMainActorInOrder|theRestingCardsMicrophoneReadEndsWithTheCard|aPlanAcrossThreeHundredCallsIsTimed'
+timing='leavingOrCoveringTheIslandWhileItSpringsOpenEndsItsWork|theRestingIslandTakesOnlyThePointerOverItsShape|settingsSavesRunOffTheMainActorInOrder|theRestingCardsMicrophoneReadEndsWithTheCard|aPlanAcrossThreeHundredCallsIsTimed|searchingALargeLibraryNeverHoldsTheMainActor'
 # A test process that ends early, also with status 0, prints no run summary, so each pass's summary is required too.
 passed=$(python3 apps/mac/scripts/check-capture-controller.py --skip "$timing" --then --filter "$timing" 2>&1 | tee /dev/stderr \
     | grep -cE "Test run with [1-9][0-9]* tests? .*passed" || true)

@@ -308,6 +308,51 @@ import Testing
         #expect(runtime.library.selected?.header.title == "New title" && !runtime.saver.hasPending)
     }
 
+    // spec: note R18: the title's page going away while the title has the cursor, as the window leaving the note for Home, ends
+    // its edit as clicking away does: what was typed is saved, and no edit stays open whose field is gone, which Quit would end
+    // and the UI check's rename step would take for the next title's. Typed through the field's own editor in a window of the
+    // test process; no desktop input is sent.
+    @Test(.timeLimit(.minutes(1))) func aTitleBeingTypedIsSavedWhenItsPageGoes() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        let note = try await store.create(startMs: 1000, title: "Old", startLocal: "2026-11-06 10:00", status: .ready)
+        await runtime.library.reload()
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1000, height: 600)
+        defer { window.close() }
+        runtime.library.rename(note.header.id)
+        try await until { window.firstResponder is NSTextView && runtime.ui.openEdits["title"] != nil }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.selectAll(nil); editor.insertText("Left with its page", replacementRange: NSRange(location: NSNotFound, length: 0))
+        runtime.library.selection = .page(.home) // the page goes with the cursor still in the title
+        try await until { runtime.ui.openEdits["title"] == nil && runtime.library.rows.first?.header.title == "Left with its page" }
+        #expect(runtime.ui.openEdits["title"] == nil)
+        #expect(try await store.load(note.header.id).header.title == "Left with its page")
+    }
+
+    // spec: note R17 R18: a note moved to the Trash while its title is typed, which its row's VoiceOver action, its right-click
+    // menu and the page's More menu do with the cursor still in the field: the edit ends and nothing of it is saved, so no
+    // rename is asked of a note that is gone and no page says a change could not be saved. A change held at the head of the
+    // saver's chain keeps a rename asked for counted until the check.
+    @Test(.timeLimit(.minutes(1))) func aTitleTypedInANoteMovedToTheTrashIsDropped() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store, gate = AsyncGate()
+        let next = try await store.create(startMs: 500, title: "Next", startLocal: "2026-11-06 09:00", status: .ready)
+        let note = try await store.create(startMs: 1000, title: "Old", startLocal: "2026-11-06 10:00", status: .ready)
+        await runtime.library.reload()
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1000, height: 600)
+        defer { window.close() }
+        runtime.library.rename(note.header.id)
+        try await until { window.firstResponder is NSTextView && runtime.ui.openEdits["title"] != nil }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.selectAll(nil); editor.insertText("Typed before the Trash", replacementRange: NSRange(location: NSNotFound, length: 0))
+        runtime.saver.change { await gate.wait(); throw CancellationError() }
+        await runtime.library.trash(note.header.id)
+        try await until { runtime.ui.openEdits["title"] == nil && runtime.library.selected?.header.id == next.header.id }
+        #expect(runtime.ui.openEdits["title"] == nil && runtime.saver.changes == 1, "no rename asked of the note in the Trash")
+        await gate.open(); await runtime.saver.flush()
+        #expect(runtime.ui.noteMessage.isEmpty)
+    }
+
     // spec: note R20 recording R34: a wrapping line in the middle of a two-hour note, which starts at the same time as the line
     // after it, reached by the app's own scroll and edited through its own Edit text action at once, before the rows around
     // it have settled: the note is saved once, the reader stays on that line at the same offset, and only a few rows' bodies

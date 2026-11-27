@@ -79,7 +79,8 @@ private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars:
 }
 
 // A large library is searched off the main actor: the first search reads every note, later ones use the folded text kept
-// in memory. `DELIA_SEARCH_NOTES=<count>` measures a larger one and prints the times (docs/platforms/mac.md).
+// in memory. `DELIA_SEARCH_NOTES=<count>` measures a larger one and prints the times (docs/platforms/mac.md). It runs in
+// check-all's timing pass: beside the other tests, their main-actor work counts too.
 // spec: search R1
 @MainActor @Test(.timeLimit(.minutes(10))) func searchingALargeLibraryNeverHoldsTheMainActor() async throws {
     let count = Int(ProcessInfo.processInfo.environment["DELIA_SEARCH_NOTES"] ?? "") ?? 100
