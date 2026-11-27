@@ -1506,6 +1506,69 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func noteFind() -> String {
+        let en = "Find in transcript"
+        let ru = "Найти в расшифровке"
+        let es = "Buscar en la transcripción"
+        return pick(en, ru, es)
+    }
+
+    static func noteFindCount(_ a0: String, _ a1: String) -> String {
+        let en = "{0} of {1}"
+        let ru = "{0} из {1}"
+        let es = "{0} de {1}"
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
+    static func noteFindNone() -> String {
+        let en = "No results"
+        let ru = "Нет совпадений"
+        let es = "Sin resultados"
+        return pick(en, ru, es)
+    }
+
+    static func noteFindPrevious() -> String {
+        let en = "Previous match"
+        let ru = "Предыдущее совпадение"
+        let es = "Coincidencia anterior"
+        return pick(en, ru, es)
+    }
+
+    static func noteFindNext() -> String {
+        let en = "Next match"
+        let ru = "Следующее совпадение"
+        let es = "Siguiente coincidencia"
+        return pick(en, ru, es)
+    }
+
+    static func noteFindClose() -> String {
+        let en = "Close find"
+        let ru = "Закрыть поиск"
+        let es = "Cerrar búsqueda"
+        return pick(en, ru, es)
+    }
+
+    static func noteFindMac() -> String {
+        let en = "Find…"
+        let ru = "Найти…"
+        let es = "Buscar…"
+        return pick(en, ru, es)
+    }
+
+    static func noteFindNextMac() -> String {
+        let en = "Find Next"
+        let ru = "Найти далее"
+        let es = "Buscar siguiente"
+        return pick(en, ru, es)
+    }
+
+    static func noteFindPreviousMac() -> String {
+        let en = "Find Previous"
+        let ru = "Найти ранее"
+        let es = "Buscar anterior"
+        return pick(en, ru, es)
+    }
+
     static func noteRename() -> String {
         let en = "Rename"
         let ru = "Переименовать"

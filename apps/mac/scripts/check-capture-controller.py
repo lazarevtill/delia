@@ -38,6 +38,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      # The note page: My notes, the transcript, export and the app commands.
                      'apps/mac/App/NoteSaver.swift', 'apps/mac/App/LiveVisibility.swift', 'apps/mac/App/Export.swift',
                      'apps/mac/App/TranscriptViewport.swift', 'apps/mac/App/QuitFlow.swift', 'apps/mac/App/AppCommands.swift',
+                     'apps/mac/App/TranscriptFind.swift', 'apps/mac/AppTests/TranscriptFindTests.swift',
                      'apps/mac/App/Pages/TranscriptView.swift', 'apps/mac/App/Pages/SpeakerInsightsView.swift', 'apps/mac/AppTests/NotePageTests.swift',
                      # The words the helper for AI apps reads a call in, the export's own.
                      'apps/mac/McpHelper/Labels.swift',

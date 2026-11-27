@@ -322,6 +322,12 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         try await settle(20)
         return []
     })
+    // The find bar (note R26), as Find… opens it, with a word found twice typed: the counter and the marks, the current one apart.
+    try await shoot(window(rest), "11o-note-find", to: folder, before: { rest.ui.find.start(first.id); rest.ui.find.type("plan") }, act: { _ in
+        try await settle(20) // the field takes the cursor a turn after the bar shows
+        return []
+    })
+    rest.ui.find.close()
     // Send to webhook's question (webhook R4), with an address the test runtime keeps in memory, never the Keychain.
     #expect(await rest.webhook.save("https://hooks.zapier.com/hooks/catch/1/abc/"))
     try await shoot(window(rest), "11g-note-webhook", to: folder, before: { rest.webhook.asked = first.id }, act: { w in

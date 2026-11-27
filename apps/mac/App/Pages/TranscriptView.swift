@@ -3,6 +3,8 @@
 // note the user names a speaker and fixes a line's words in place (note R19, R20), gives a speaker a name a summary engine
 // suggested with a click (summary R23), and highlights a line (marks R2). While Hide filler words is on, each line
 // is shown without its filler words and a line of nothing else is left out (fillers R2); an edit takes the saved words.
+// While the find bar is open, its matches are marked in the words shown, the current one apart, and the current one is
+// brought into view (note R26).
 
 import AppKit
 import DeliaCore
@@ -73,6 +75,10 @@ struct TranscriptView: View {
         // The lines highlighted, by id and start; none while the marks are not read, so no star shows (marks R2).
         let starred = markable ? runtime.marks.starred(noteID) : nil
         let suggestions = editable ? firstLineSuggestions(lines) : [:]
+        // The find bar's matches in this note's words, none while it is closed (note R26).
+        let find = runtime.ui.find, found = find.noteID == noteID ? find.marks : [:]
+        let brand = runtime.mascot.colours.tokens.brand
+        let tint = FindTint(match: hexColor(brand.peach), current: hexColor(brand.coral), text: hexColor(brand.eyes))
         ScrollView {
             // The named space is the content's own, so row frames do not move with the scroll offset.
             LazyVStack(alignment: .leading, spacing: 8) {
@@ -81,7 +87,7 @@ struct TranscriptView: View {
                     LineRow(line: line, fillers: fillers, speaker: speaker, colour: speakerColour(speaker?.color ?? 0), editable: editable,
                             editing: editingLine == line.id, naming: naming == line.id, playable: playable, heard: heard == line.id,
                             chosen: chosen.contains(line.id), marked: starred.map { $0.contains(markKey(line.id, line.startMs)) },
-                            suggestion: suggestions[line.id], field: field, outline: outline, actions: actions)
+                            suggestion: suggestions[line.id], found: found[line.id] ?? [], tint: tint, field: field, outline: outline, actions: actions)
                         .equatable()
                         .id(line.id)
                         .onGeometryChange(for: RowMeasure.self) { RowMeasure(frame: $0.frame(in: .named("transcript")), generation: generation, opened: openGeneration) } action: {
@@ -136,7 +142,8 @@ struct TranscriptView: View {
                 Button(S.notesJumpToLive()) { viewport.restore(.bottom, lines: lines) }.padding(8)
             }
         }
-        .onAppear { shown = true; viewport.scroll = scroller.request; viewport.open(noteID, lines: lines) }
+        .onAppear { shown = true; viewport.scroll = scroller.request; viewport.open(noteID, lines: lines); revealMatch() }
+        .onChange(of: find.revealRequests) { revealMatch() }
         .onDisappear { shown = false; runtime.ui.openEdits["line " + noteID] = nil }
         .onChange(of: noteID) { old, _ in
             runtime.ui.openEdits["line " + old] = nil; naming = nil; editingLine = nil; held.place = nil; viewport.open(noteID, lines: lines)
@@ -147,6 +154,24 @@ struct TranscriptView: View {
         }
         // Transcribe Again or a new run takes the transcript: an edit still open goes unsaved, as the store would refuse it.
         .onChange(of: editable) { if !editable { naming = nil; editingLine = nil } }
+    }
+    /// Note R26: the current match brought to the middle of the transcript when the bars over it or the view's edge hide it,
+    /// through the viewport's own restore; the focus stays where it is. shortcut: the match's height in its row is its share
+    /// of the row's words, not the text's own layout; measure the words' layout if a long line ever leaves its match hidden.
+    private func revealMatch() {
+        let find = runtime.ui.find, lines = shownLines(fillers)
+        guard current, find.open, find.noteID == noteID, let match = find.current, let line = lines.first(where: { $0.id == match.line }) else { return }
+        let words = fillers.map { withoutFillers(line.text, fillers: $0) } ?? line.text
+        let share = CGFloat(match.range.lowerBound) / CGFloat(max(1, words.unicodeScalars.count))
+        let visible = viewport.visible, frame = viewport.frames[match.line]
+        if let frame, visible.height > 0 {
+            let y = frame.minY + frame.height * share
+            let seen = frame.height <= visible.height ? frame.minY >= visible.minY && frame.maxY <= visible.maxY : visible.minY...visible.maxY ~= y
+            if seen { return }
+        }
+        // Before the view's first geometry, as when Find… shows the transcript, the transcript's own height stands in.
+        let height = visible.height > 0 ? visible.height : CGFloat(runtime.ui.transcriptHeight)
+        viewport.restore(.anchor(lineID: match.line, offset: Double((frame?.height ?? 0) * share - height / 2)), lines: lines)
     }
     /// Summary R23: by line id, the name suggested for a speaker, on the first of `lines` that speaker says.
     private func firstLineSuggestions(_ lines: [NoteLine]) -> [String: String] {
@@ -309,6 +334,9 @@ private struct LineRow: View, Equatable {
     let marked: Bool?
     /// Summary R23: the name suggested for this line's speaker, shown on its first line only, given only by a click.
     let suggestion: String?
+    /// Note R26: the find bar's matches in the words shown, and their colours.
+    let found: [Find.Mark]
+    let tint: FindTint
     /// The field's surface and outline, as My notes has.
     let field: Color, outline: Color
     let actions: LineActions
@@ -319,7 +347,7 @@ private struct LineRow: View, Equatable {
     nonisolated static func == (a: LineRow, b: LineRow) -> Bool {
         a.line == b.line && a.fillers == b.fillers && a.speaker == b.speaker && a.colour == b.colour && a.editable == b.editable
             && a.editing == b.editing && a.naming == b.naming && a.playable == b.playable && a.heard == b.heard && a.chosen == b.chosen
-            && a.marked == b.marked && a.suggestion == b.suggestion
+            && a.marked == b.marked && a.suggestion == b.suggestion && a.found == b.found && a.tint == b.tint
             && a.field == b.field && a.outline == b.outline
     }
     var body: some View {
@@ -411,11 +439,29 @@ private struct LineRow: View, Equatable {
                 .onSubmit { focused = false }
                 .onExitCommand { hadFocus = false; actions.end(line, line.text) }
                 .onAppear { focused = true }
-        } else {
+        } else if found.isEmpty {
             Text(shown).textSelection(.enabled)
+        } else {
+            Text(marked(shown)).textSelection(.enabled)
+        }
+    }
+    /// Note R26: the words with each match on the brand's peach and the current one on its coral, underlined, so it is told
+    /// apart also without its colour; both in the mascot's dark ink, which keeps its contrast on either.
+    private func marked(_ shown: String) -> AttributedString {
+        Find.pieces(shown, found).reduce(into: AttributedString()) { out, piece in
+            var part = AttributedString(piece.text)
+            if let mark = piece.mark {
+                part.backgroundColor = mark == .current ? tint.current : tint.match
+                part.foregroundColor = tint.text
+                if mark == .current { part.underlineStyle = .single }
+            }
+            out += part
         }
     }
 }
+
+/// Note R26: the colours of the find bar's marks.
+struct FindTint: Equatable { let match: Color, current: Color, text: Color }
 
 /// A ready note's line menu: Highlight this line or Remove the highlight, Edit text, and Rename speaker when the line has
 /// one. Elsewhere the row has no menu of its own, so the words keep the text's own.
@@ -493,5 +539,54 @@ func automaticSpeakerName(_ id: String) -> String {
     case "me": S.notesSpeakerMe()
     case "others": S.notesSpeakerOthers()
     default: id.first == "p" ? Int(id.dropFirst()).map { S.notesSpeakerPerson(String($0)) } ?? id : id
+    }
+}
+
+/// Note R26: the find bar at the top of the transcript: the field, which takes the focus as the bar opens and again, its text
+/// selected, at each Find…; the counter; Previous, Next and Close. Return and Shift-Return in the field go to the next match
+/// and the one before; Escape closes the bar. The field asks for no correction.
+struct FindBar: View {
+    let find: TranscriptFind
+    @FocusState private var focused: Bool
+    /// The window the bar is in, for the field's editor.
+    @State private var probe = WindowProbe.Box()
+    var body: some View {
+        HStack(spacing: 6) {
+            TextField(S.noteFind(), text: Binding(get: { find.query }, set: { find.type($0) }))
+                .textFieldStyle(.roundedBorder).autocorrectionDisabled().focused($focused)
+                .onSubmit { find.go(NSApp?.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1) }
+                .accessibilityLabel(S.noteFind())
+            Text(find.counter).font(.callout).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize()
+            Group {
+                Button(S.noteFindPrevious(), systemImage: "chevron.up") { find.go(-1) }.help(S.noteFindPrevious())
+                Button(S.noteFindNext(), systemImage: "chevron.down") { find.go(1) }.help(S.noteFindNext())
+            }
+            .disabled(find.found.isEmpty)
+            Button(S.noteFindClose(), systemImage: "xmark.circle.fill") { find.close() }.help(S.noteFindClose())
+        }
+        .labelStyle(.iconOnly).buttonStyle(.borderless)
+        .padding(.horizontal).padding(.vertical, 8)
+        .background(Color(nsColor: .windowBackgroundColor)) // the inspector's own, as Speaker insights' bar has
+        .background(WindowProbe(box: probe))
+        .onExitCommand { find.close() }
+        // A turn later, once the field is in its window. With the cursor in it already, its text is selected again, as a
+        // field taking the focus selects it.
+        .onChange(of: find.focusRequests, initial: true) {
+            Task {
+                if focused, let editor = probe.window?.firstResponder as? NSTextView, editor.isFieldEditor { editor.selectAll(nil) } else { focused = true }
+            }
+        }
+    }
+}
+
+/// An empty view that keeps the window it is in.
+struct WindowProbe: NSViewRepresentable {
+    @MainActor final class Box { weak var window: NSWindow? }
+    let box: Box
+    func makeNSView(context: Context) -> Probe { let probe = Probe(); probe.box = box; return probe }
+    func updateNSView(_ probe: Probe, context: Context) { probe.box = box; box.window = probe.window }
+    final class Probe: NSView {
+        weak var box: Box?
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); box?.window = window }
     }
 }

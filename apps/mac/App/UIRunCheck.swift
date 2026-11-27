@@ -25,7 +25,7 @@ struct UICheckConfig: Decodable {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
                     settings: @escaping @MainActor (OpenSettingsAction) -> Void) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries ai-apps rename trash highlight people summary ask ask-call search calendar heads-up brief\n" }) {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries ai-apps rename trash find highlight people summary ask ask-call search calendar heads-up brief\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
             catch {
@@ -101,6 +101,7 @@ struct UICheckConfig: Decodable {
         try await failedStep()
         try await island(String(count * 1000))
         try await edit(count: count)
+        try await find(count: count)
         try await highlight(count: count)
         try await people(count: count)
         try await summary(count: count)
@@ -720,6 +721,47 @@ struct UICheckConfig: Decodable {
         try require((try? NoteCodec.decode(Data(contentsOf: bin)))?.header.title == gone, "trash-folder")
     }
 
+    // MARK: Find in the transcript
+
+    /// Note R26 on the renamed note: Edit ▸ Find…, chosen through the menu's own action, opens the bar over the transcript
+    /// with the cursor in its field; the field's own editor takes “line 7” through its text input, as the keyboard's typing
+    /// does, and the counter says 1 of 11 (lines 7 and 70 to 79), never finding the speaker's name; Next, pressed through its own
+    /// accessibility action, and Find Next, chosen through the menu's own action, go on; Close, pressed through its own action,
+    /// takes the bar and its marks away. No key or mouse event is sent.
+    private func find(count: Int) async throws {
+        let id = String((count - 1) * 1000), query = "line 7", find = runtime.ui.find
+        show()
+        await runtime.library.select(id)
+        try await until("find-note") { model.noteID == id && !model.lines.isEmpty }
+        guard let w = window() else { throw UICheckFailure.step("find-window") }
+        func item(_ title: String) -> NSMenuItem? {
+            for menu in [NSApp.mainMenu].compactMap({ $0 }) + menuItems(NSApp.mainMenu).compactMap(\.submenu) { menu.delegate?.menuNeedsUpdate?(menu) }
+            NSApp.mainMenu?.update()
+            return menuItems(NSApp.mainMenu).first { $0.title == title }
+        }
+        func choose(_ title: String) throws {
+            guard let found = item(title), found.isEnabled, let menu = found.menu else { throw UICheckFailure.step("find-menu " + title) }
+            menu.performActionForItem(at: menu.index(of: found))
+        }
+        func field() -> Bool { nodes().contains { $0.role == "AXTextField" && $0.label == S.noteFind() } }
+        try await until("find-item") { item(S.noteFindMac()).map { $0.isEnabled && $0.keyEquivalent == "f" } ?? false }
+        try choose(S.noteFindMac())
+        try await until("find-open") { find.open && field() && (w.firstResponder as? NSTextView)?.isFieldEditor == true }
+        guard let editor = w.firstResponder as? NSTextView, editor.isFieldEditor else { throw UICheckFailure.step("find-editor") }
+        editor.insertText(query, replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await until("find-count") { UIRunCheckRules.shows(nodes(), S.noteFindCount("1", "11")) && find.marks.count == 11 }
+        try require(pressAccessibilityElement(w, label: S.noteFindNext()), "find-next")
+        try await until("find-next-count") { UIRunCheckRules.shows(nodes(), S.noteFindCount("2", "11")) }
+        try await until("find-next-item") { item(S.noteFindNextMac()).map { $0.isEnabled && $0.keyEquivalent == "g" } ?? false }
+        try choose(S.noteFindNextMac())
+        try await until("find-next-menu") { UIRunCheckRules.shows(nodes(), S.noteFindCount("3", "11")) && w.firstResponder === editor }
+        await frame()
+        try accessibilityTree(w).write(to: report.appending(path: "find-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "find.png"))
+        try require(pressAccessibilityElement(w, label: S.noteFindClose()), "find-close")
+        try await until("find-closed") { !find.open && find.marks.isEmpty && !field() }
+    }
+
     // MARK: Highlights
 
     /// The renamed note's first line is highlighted through its row's own VoiceOver action, once the note's marks are read:
@@ -1157,14 +1199,21 @@ struct UICheckConfig: Decodable {
         let lines = all.map { $0.title + (($0.keyEquivalent.isEmpty) ? "" : " ⌘" + $0.keyEquivalent) + ($0.isEnabled ? "" : " (disabled)") }
         try (lines.joined(separator: "\n") + "\n").write(to: report.appending(path: "menu.txt"), atomically: true, encoding: .utf8)
         let commands: [(String, String, NSEvent.ModifierFlags)] = [(S.noteNew(), "n", [.command]), (S.recordStart(), "r", [.command]),
-            (S.noteExport(), "e", [.command]), (S.noteTrash(), "\u{8}", [.command]), (S.noteTranscriptShow(), "t", [.command, .option])]
+            (S.noteExport(), "e", [.command]), (S.noteTrash(), "\u{8}", [.command]), (S.noteTranscriptShow(), "t", [.command, .option]),
+            (S.noteFindMac(), "f", [.command]), (S.noteFindNextMac(), "g", [.command]), (S.noteFindPreviousMac(), "g", [.command, .shift])]
+        // A capital key stands for the key with Shift, as AppKit reads a menu item's key.
+        func keys(_ item: NSMenuItem) -> (String, NSEvent.ModifierFlags) {
+            let key = item.keyEquivalent, mask = item.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask)
+            return key == key.lowercased() ? (key, mask) : (key.lowercased(), mask.union(.shift))
+        }
         for (title, key, modifiers) in commands {
-            try require(all.contains { $0.title == title && $0.keyEquivalent == key && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == modifiers },
+            try require(all.contains { $0.title == title && keys($0).0 == key && keys($0).1 == modifiers },
                         "menu " + title)
         }
         try require(all.contains { $0.title == S.appAbout() }, "menu about")
         try require(all.contains { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == [.command] }, "menu settings")
-        for title in [S.noteNew(), S.recordStart(), S.noteExport(), S.noteTrash(), S.noteTranscriptShow(), S.appAbout()] { check(title) }
+        for title in [S.noteNew(), S.recordStart(), S.noteExport(), S.noteTrash(), S.noteTranscriptShow(), S.noteFindMac(), S.noteFindNextMac(),
+                      S.noteFindPreviousMac(), S.appAbout()] { check(title) }
     }
 
     // MARK: Reading and waiting
