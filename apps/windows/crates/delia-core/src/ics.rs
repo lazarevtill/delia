@@ -260,6 +260,7 @@ pub fn meetings(file: &[u8], read: &Read) -> Result<Vec<Event>, Unread> {
                 conference: meeting.conference,
                 attendees: meeting.people.clone(),
                 agenda: meeting.agenda.clone(),
+                links: meeting.links.clone(),
             }
         });
     Ok(found.collect())
@@ -1003,6 +1004,7 @@ struct Meeting {
     people: Vec<String>,
     conference: bool,
     agenda: String,
+    links: Vec<String>,
 }
 
 /// A text value with its escapes read: `\n` (or `\N`) a line break, and `\,`, `\;` and `\\` the character.
@@ -1105,10 +1107,14 @@ fn meeting(
             add(person);
         }
     }
-    let conference = ["URL", "LOCATION", "DESCRIPTION", "X-GOOGLE-CONFERENCE"]
+    // R2: where its call may be, for a recording to find it by.
+    let links: Vec<String> = ["URL", "LOCATION", "DESCRIPTION", "X-GOOGLE-CONFERENCE"]
         .iter()
         .filter_map(|name| e.first(name))
-        .any(|l| links_to(&text(&l.value), limits.conference_hosts));
+        .map(|l| text(&l.value))
+        .filter(|t| !t.trim().is_empty())
+        .collect();
+    let conference = links.iter().any(|t| links_to(t, limits.conference_hosts));
     let agenda = e
         .first("DESCRIPTION")
         .map(|l| {
@@ -1123,11 +1129,12 @@ fn meeting(
         people,
         conference,
         agenda,
+        links,
     })
 }
 
 /// Whether `text` holds an `http` or `https` link whose host is one of `hosts` or under one.
-fn links_to(text: &str, hosts: &[String]) -> bool {
+pub(crate) fn links_to(text: &str, hosts: &[String]) -> bool {
     let text = text.to_ascii_lowercase();
     text.match_indices("http").any(|(at, _)| {
         let rest = &text[at..];
@@ -1617,6 +1624,53 @@ END:VCALENDAR
         assert_eq!(line.param("CN"), Some("Moss, Ari: PM"));
         assert_eq!(line.param("ROLE"), Some("REQ-PARTICIPANT"));
         assert_eq!(address(&line), Some("ari@example.com"));
+    }
+
+    // spec: calendar R2 R15
+    #[test]
+    fn a_meetings_links_are_its_url_location_description_and_conference_values() {
+        let file = [
+            "BEGIN:VCALENDAR",
+            "BEGIN:VEVENT",
+            "UID:a",
+            "DTSTART:20261126T120000Z",
+            "DTEND:20261126T130000Z",
+            "SUMMARY:Sync",
+            r"LOCATION:Room 4\, https://eu1.video.example.com/j/1",
+            "URL:https://example.com/e/1",
+            "DESCRIPTION: ",
+            "X-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij",
+            "END:VEVENT",
+            "END:VCALENDAR",
+            "",
+        ]
+        .join("\r\n");
+        let hosts = vec!["video.example.com".to_string()];
+        let limits = EventLimits {
+            conference_hosts: &hosts,
+            max_attendees: 30,
+            max_agenda_chars: 2_000,
+        };
+        let read = Read {
+            from_ms: 1_795_651_200_000,
+            to_ms: 1_795_737_600_000,
+            max: 50,
+            limits: &limits,
+            max_value_chars: 8_192,
+            max_steps: 1_000,
+            zone: &utc_zone,
+        };
+        let events = meetings(file.as_bytes(), &read).unwrap();
+        assert_eq!(
+            events[0].links,
+            [
+                "https://example.com/e/1",
+                "Room 4, https://eu1.video.example.com/j/1",
+                "https://meet.google.com/abc-defg-hij",
+            ],
+            "a blank one is none"
+        );
+        assert!(events[0].conference);
     }
 
     // spec: calendar R15

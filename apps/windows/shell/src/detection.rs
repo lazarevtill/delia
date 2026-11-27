@@ -19,6 +19,11 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
+use windows::Win32::Foundation::{HWND, LPARAM};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+};
+use windows::core::BOOL;
 
 /// `shared/config/detection.json`.
 #[derive(Deserialize)]
@@ -43,6 +48,9 @@ struct App {
     #[serde(rename = "mac")]
     _mac: Vec<String>,
     browser: bool,
+    /// The hosts of its calls' links, by which a recording of its call takes its calendar event (calendar R2).
+    #[serde(rename = "linkHosts")]
+    link_hosts: Vec<String>,
 }
 
 fn config() -> &'static Config {
@@ -82,6 +90,96 @@ pub(crate) fn app_names() -> Vec<&'static str> {
 /// R4: how long the prompt shows with nothing holding the pill open.
 pub(crate) fn prompt_ms() -> u32 {
     config().prompt_seconds * 1000
+}
+
+/// The listed apps holding the microphone at a runner's last read, in the file's order, with that runner's
+/// generation: only the running one's count.
+static HOLDING: Mutex<(u64, Vec<String>)> = Mutex::new((0, Vec::new()));
+
+/// Calendar R2: runner `generation`'s read of the listed apps holding the microphone, kept only while it is the
+/// running one, so a runner turned off or started again never overwrites a newer runner's read.
+fn publish(generation: u64, apps: &[&str]) {
+    if let Some(_fence) = current(generation) {
+        *HOLDING.lock().unwrap() = (generation, apps.iter().map(|app| app.to_string()).collect());
+    }
+}
+
+/// Calendar R2, R10: what a recording knows of its call: the meeting app `meeting` names, or with none the first one
+/// holding the microphone at detection's last read, with the hosts of its links and the titles of its windows, read
+/// now and kept nowhere; nothing when no app is known.
+pub(crate) fn call(meeting: Option<&str>) -> (Vec<String>, Vec<String>) {
+    let name = match meeting {
+        Some(name) => Some(name.to_string()),
+        None => {
+            let holding = HOLDING.lock().unwrap();
+            (holding.0 == GENERATION.load(Ordering::SeqCst))
+                .then(|| holding.1.first().cloned())
+                .flatten()
+        }
+    };
+    match name.and_then(|name| config().apps.iter().find(|app| app.name == name)) {
+        Some(app) => (app.link_hosts.clone(), window_titles(&app.windows)),
+        None => Default::default(),
+    }
+}
+
+/// Calendar R2: the titles of the visible top-level windows whose process is one of `executables`, compared without
+/// regard to case (R1). Read only: no window is focused, sent anything or changed.
+fn window_titles(executables: &[String]) -> Vec<String> {
+    struct Found<'a> {
+        executables: &'a [String],
+        titles: Vec<String>,
+    }
+    unsafe extern "system" fn each(hwnd: HWND, found: LPARAM) -> BOOL {
+        // SAFETY: `found` is the `Found` below, alive for the whole enumeration, on this thread only.
+        let found = unsafe { &mut *(found.0 as *mut Found) };
+        let mut pid = 0;
+        // SAFETY: a window Windows enumerates now; `pid` is an out value.
+        let visible = unsafe {
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            IsWindowVisible(hwnd).as_bool()
+        };
+        // Delia's own windows are never a call's, and their titles would be asked of the main thread.
+        if !visible || pid == std::process::id() {
+            return true.into();
+        }
+        // SAFETY: as above; another process's caption is read without a message, at most the buffer's length.
+        let text = whole(|buffer| unsafe { GetWindowTextW(hwnd, buffer) });
+        let ours = !text.is_empty()
+            && delia_audio::process_name(pid).is_some_and(|name| {
+                found
+                    .executables
+                    .iter()
+                    .any(|e| e.eq_ignore_ascii_case(&name))
+            });
+        if ours {
+            found.titles.push(String::from_utf16_lossy(&text));
+        }
+        true.into()
+    }
+    let mut found = Found {
+        executables,
+        titles: Vec::new(),
+    };
+    if !executables.is_empty() {
+        // SAFETY: the callback reads `found` only during the call; a failure leaves the titles read so far.
+        let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut found as *mut Found as isize)) };
+    }
+    found.titles
+}
+
+/// The whole of a text `read` copies as GetWindowTextW does, at most a buffer's length less its closing nul: read
+/// again into a buffer twice as long while it comes back full, so no caption is cut.
+fn whole(mut read: impl FnMut(&mut [u16]) -> i32) -> Vec<u16> {
+    let mut buffer = vec![0u16; 256];
+    loop {
+        let length = read(&mut buffer).max(0) as usize;
+        if length + 1 < buffer.len() {
+            buffer.truncate(length);
+            return buffer;
+        }
+        buffer = vec![0u16; buffer.len() * 2];
+    }
 }
 
 /// What wakes the runner.
@@ -265,6 +363,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             .unwrap()
             .record_meetings;
         let apps = holding(&rules, &processes);
+        publish(generation, &apps);
         let action = detector.step(
             &rules,
             now,
@@ -337,6 +436,7 @@ fn refused(error: &windows::core::Error, generation: u64) {
     );
     if let Some(_fence) = current(generation) {
         RUNNER.lock().unwrap().take();
+        HOLDING.lock().unwrap().1.clear();
     }
 }
 
@@ -437,7 +537,8 @@ fn save(
 #[cfg(test)]
 mod tests {
     use super::{
-        GENERATION, RUNNER, Wake, config, current, on_clock, prompt_ms, refused, rereads, rules,
+        GENERATION, HOLDING, RUNNER, Wake, call, config, current, on_clock, prompt_ms, publish,
+        refused, rereads, rules, whole, window_titles,
     };
     use std::sync::atomic::Ordering;
     use std::sync::mpsc::{RecvTimeoutError, channel};
@@ -490,6 +591,10 @@ mod tests {
             "the first runner's effects are fenced off"
         );
         assert!(current(newer).is_some());
+        // Calendar R2: the first runner's late read leaves the newer runner's snapshot of the microphone's apps.
+        publish(newer, &["Zoom"]);
+        publish(first, &["Teams"]);
+        assert_eq!(*HOLDING.lock().unwrap(), (newer, vec!["Zoom".to_string()]));
         // The first runner's watch fails late: the newer runner keeps its registration.
         refused(&windows::core::Error::empty(), first);
         assert!(RUNNER.lock().unwrap().is_some());
@@ -530,5 +635,70 @@ mod tests {
                 );
             }
         }
+    }
+
+    // spec: calendar R2
+    #[test]
+    fn each_apps_link_hosts_are_bare_hosts() {
+        let config = config();
+        assert!(
+            config
+                .apps
+                .iter()
+                .any(|app| !app.browser && !app.link_hosts.is_empty())
+        );
+        assert!(
+            config
+                .apps
+                .iter()
+                .any(|app| app.browser && !app.link_hosts.is_empty())
+        );
+        for host in config.apps.iter().flat_map(|app| &app.link_hosts) {
+            assert!(
+                host.contains('.')
+                    && *host == host.to_lowercase()
+                    && !host.contains(['/', ':', ' ']),
+                "{host}"
+            );
+        }
+        let hosts = |name: &str| {
+            &config
+                .apps
+                .iter()
+                .find(|app| app.name == name)
+                .unwrap()
+                .link_hosts
+        };
+        assert_eq!(hosts("Zoom"), &["zoom.us"]);
+        // A browser can hold any web meeting, so its host alone prefers none: its window's title decides.
+        for browser in config.apps.iter().filter(|app| app.browser) {
+            for host in ["Teams", "Zoom", "Webex"].into_iter().flat_map(hosts) {
+                assert!(browser.link_hosts.contains(host), "{} {host}", browser.name);
+            }
+            assert!(browser.link_hosts.iter().any(|h| h == "meet.google.com"));
+        }
+    }
+
+    // spec: calendar R2
+    #[test]
+    fn no_call_is_known_for_an_app_not_listed() {
+        assert_eq!(call(Some("an app not listed")), (Vec::new(), Vec::new()));
+        // Every window on this desktop is looked at, and read only; none is of a process that does not exist.
+        assert!(window_titles(&["delia-no-such-process".into()]).is_empty());
+        assert!(window_titles(&[]).is_empty());
+    }
+
+    // spec: calendar R2
+    #[test]
+    fn a_window_caption_is_read_whole_however_long() {
+        let caption: Vec<u16> = "abc-defg-hij ".repeat(100).encode_utf16().collect();
+        // As GetWindowTextW: copies what fits with room for the closing nul, and returns how many it copied.
+        let read = |buffer: &mut [u16]| {
+            let n = caption.len().min(buffer.len().saturating_sub(1));
+            buffer[..n].copy_from_slice(&caption[..n]);
+            n as i32
+        };
+        assert_eq!(whole(read), caption);
+        assert!(whole(|_: &mut [u16]| 0).is_empty());
     }
 }

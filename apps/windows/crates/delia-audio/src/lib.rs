@@ -26,7 +26,7 @@ pub use device::default_device;
 pub use import::{ImportError, import_file};
 pub use probe::{Probe, probe};
 pub use resample::Resampler;
-pub use sessions::{SessionWatch, Waker};
+pub use sessions::{SessionWatch, Waker, process_name};
 pub use track::{Track, TrackStatus};
 pub use watch::DeviceWatch;
 pub use wav::{WavWriter, read_wav, read_wav_range, wav_len};
