@@ -54,6 +54,7 @@
   "window": [
     {"name": "Ctrl+R", "keys": {"keyCode": 82, "ctrlKey": true}, "command": "record"},
     {"name": "Ctrl+E", "keys": {"keyCode": 69, "ctrlKey": true}, "command": "export"},
+    {"name": "Ctrl+F", "keys": {"keyCode": 70, "ctrlKey": true}, "command": "find"},
     {"name": "Ctrl+,", "keys": {"keyCode": 188, "ctrlKey": true}, "command": "settings"},
     {"name": "R alone types", "keys": {"keyCode": 82}, "command": null},
     {"name": "Ctrl+Shift+R", "keys": {"keyCode": 82, "ctrlKey": true, "shiftKey": true}, "command": null},
@@ -63,6 +64,7 @@
     {"name": "a held Ctrl+R repeating", "keys": {"keyCode": 82, "ctrlKey": true, "repeat": true}, "command": null},
     {"name": "Ctrl+E while an input method composes", "keys": {"keyCode": 69, "ctrlKey": true, "isComposing": true}, "command": null},
     {"name": "Ctrl+C", "keys": {"keyCode": 67, "ctrlKey": true}, "command": null},
+    {"name": "Ctrl+Shift+F", "keys": {"keyCode": 70, "ctrlKey": true, "shiftKey": true}, "command": null},
     {"name": "Ctrl alone", "keys": {"keyCode": 17, "ctrlKey": true}, "command": null}
   ]
 }
