@@ -215,10 +215,12 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let prompt = summaryConfig.prompt
             let followUps = (prompt.followUps + [prompt.speakers].compactMap { $0 }).map { ($0.id, prompt.systemText($0.instructions)) }
             let checkSystem = summaryConfig.check.system
-            let askSystem = askConfig.system, titleSystem = summaryConfig.title.system.components(separatedBy: "{0}")[0]
+            let askSystem = askConfig.system, sourcesSystem = askConfig.sourcesSystem
+            let titleSystem = summaryConfig.title.system.components(separatedBy: "{0}")[0]
             let textModel: any TextModel = checkLaunch
                 ? FakeTextModel(reply: { system, _ in
-                    .success(checkLaunchAnswer(system == checkSystem ? "check" : system == askSystem ? "ask" : system.hasPrefix(titleSystem) ? "title"
+                    .success(checkLaunchAnswer(system == checkSystem ? "check" : system == askSystem ? "ask" : system == sourcesSystem ? "ask-sources"
+                                               : system.hasPrefix(titleSystem) ? "title"
                                                : followUps.first { system.hasSuffix($0.1) }?.0 ?? "summary"))
                 })
                 : AppleTextModel(limits: summaryMac.apple)
@@ -240,7 +242,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             engines.moved = { [weak auto] in auto?.settingsMoved(stops: $0) }
             templates.changed = { [weak engines] in engines?.pauseMoved() }
             transcription.beforeReady = { [weak auto] in auto?.ticket($0) }
-            let ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, config: askConfig, limits: peopleLimits)
+            let ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, collections: collections,
+                                config: askConfig, limits: peopleLimits)
             let root = dir.root
             let aiApps = AiApps(settings: appSettings, config: aiAppsConfig, work: settingsWork, launch: ProcessInfo.processInfo.arguments,
                                 helperReads: { mcpServerOn(root: root) })
@@ -551,6 +554,7 @@ private func checkLaunchAnswer(_ kind: String) -> String {
     case "actions": "Two tasks came up. Both are due this week.\n\n- [ ] Book the venue (0:01)\n- [ ] Send the draft (0:02)"
     case "email": "Subject: Next steps\n\nThanks for today. We ship on Friday."
     case "ask": "The calls say we ship on Friday (0:01)."
+    case "ask-sources": "The calls say we ship on Friday (0:01) [1]."
     case "title": "Friday release"
     case "speakers": automaticSpeakerName("p2") + ": Ana Ruiz"
     default: "We ship on Friday. Anna books the venue.\n\n## Action items\n\n- [ ] Book the venue (0:01)\n- [x] Send the draft (0:00)"

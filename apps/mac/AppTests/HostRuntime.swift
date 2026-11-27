@@ -146,8 +146,8 @@ import SwiftUI
         engines.moved = { [weak auto] in auto?.settingsMoved(stops: $0) }
         templates.changed = { [weak engines] in engines?.pauseMoved() }
         transcription.beforeReady = { [weak auto] in auto?.ticket($0) }
-        ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, config: try json("config/ask.json"),
-                        limits: people.limits)
+        ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, collections: collections,
+                        config: try json("config/ask.json"), limits: people.limits)
         search.follow { [summaries] in summaries.saved }
         search.followPeople { [people] in people.saved }
         let root = dir.root

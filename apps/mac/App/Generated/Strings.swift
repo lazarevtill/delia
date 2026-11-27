@@ -1163,10 +1163,10 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func askSends(_ a0: String, _ a1: String) -> String {
-        let en = "Sends your question and the notes on your newest calls ({0}) to {1}."
-        let ru = "Отправит ваш вопрос и записи о последних звонках ({0}) на {1}."
-        let es = "Envía tu pregunta y las notas de tus llamadas más recientes ({0}) a {1}."
+    static func askSendsChosen(_ a0: String, _ a1: String) -> String {
+        let en = "Sends your question and the notes on these calls ({0}) to {1}:"
+        let ru = "Отправит ваш вопрос и записи об этих звонках ({0}) на {1}:"
+        let es = "Envía tu pregunta y las notas de estas llamadas ({0}) a {1}:"
         return fill(pick(en, ru, es), [a0, a1])
     }
 
@@ -1182,6 +1182,20 @@ enum S {
         let ru = "По звонкам: {0}"
         let es = "Según las llamadas: {0}"
         return fill(pick(en, ru, es), [a0])
+    }
+
+    static func askSource(_ a0: String, _ a1: String, _ a2: String) -> String {
+        let en = "{0}: open “{1}”, {2}"
+        let ru = "{0}: открыть «{1}», {2}"
+        let es = "{0}: abrir «{1}», {2}"
+        return fill(pick(en, ru, es), [a0, a1, a2])
+    }
+
+    static func askSourceTime(_ a0: String, _ a1: String, _ a2: String, _ a3: String) -> String {
+        let en = "{0}: open “{1}”, {2}, at {3}"
+        let ru = "{0}: открыть «{1}», {2}, на {3}"
+        let es = "{0}: abrir «{1}», {2}, en {3}"
+        return fill(pick(en, ru, es), [a0, a1, a2, a3])
     }
 
     static func askCopy() -> String {
@@ -3600,16 +3614,16 @@ enum S {
     }
 
     static func askStaysMac(_ a0: String) -> String {
-        let en = "Apple Intelligence answers on this Mac from your newest calls: {0}."
-        let ru = "Apple Intelligence ответит на этом Mac по вашим последним звонкам: {0}."
-        let es = "Apple Intelligence responde en este Mac a partir de tus llamadas más recientes: {0}."
+        let en = "Apple Intelligence answers on this Mac from these calls ({0}):"
+        let ru = "Apple Intelligence ответит на этом Mac по этим звонкам ({0}):"
+        let es = "Apple Intelligence responde en este Mac a partir de estas llamadas ({0}):"
         return fill(pick(en, ru, es), [a0])
     }
 
     static func askSendsThisMacMac(_ a0: String) -> String {
-        let en = "Sends your question and your newest calls to the AI server on this Mac: {0}."
-        let ru = "Отправит ваш вопрос и последние звонки на сервер ИИ на этом Mac: {0}."
-        let es = "Envía tu pregunta y tus llamadas más recientes al servidor de IA de este Mac: {0}."
+        let en = "Sends your question and the notes on these calls ({0}) to the AI server on this Mac:"
+        let ru = "Отправит ваш вопрос и записи об этих звонках ({0}) на сервер ИИ на этом Mac:"
+        let es = "Envía tu pregunta y las notas de estas llamadas ({0}) al servidor de IA de este Mac:"
         return fill(pick(en, ru, es), [a0])
     }
 

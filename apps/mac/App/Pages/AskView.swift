@@ -1,8 +1,9 @@
 // Spec: docs/specs/ask.md
 // Ask about your calls on Home and Ask about this call on a note's page (R3, R6): a field that asks on Return, and Ask, which
-// is Cancel while it answers; before any click, the plan's one line, where the question goes and what goes with it, or why
-// nothing can, with its one button; then the answer with the calls it was asked with and Copy, or why there is none in one
-// card. A meeting's brief (R5) is the same row with no field, Send in place of Ask and Close. The plan is read again only when
+// is Cancel while it answers; before any click, the plan's one line, where the question goes and what goes with it, across
+// calls each call by its title and start (R7), or why nothing can, with its one button; then the answer, across calls with its
+// sources, each opening its call (R8), or else with the calls it was asked with, and Copy, or why there is none in one card. A
+// meeting's brief (R5) is the same row with no field, Send in place of Ask and Close. The plan is read again only when
 // something it reads changes, and never while the window is closed (Ruling 12).
 
 import AppKit
@@ -39,14 +40,15 @@ struct AskPlanKey: Equatable {
 }
 
 /// R3, R5, R6: the line under the field, before any click: where the question goes and what goes with it, and how many calls
-/// stay out; one call is named as a whole, with that its transcript stays out when it goes by its summary alone; a brief names
-/// the earlier calls with the meeting's people as a whole, never a list of their parts.
+/// stay out; across calls the calls follow it by their titles and starts (`askNames`); one call is named as a whole, with that
+/// its transcript stays out when it goes by its summary alone; a brief names the earlier calls with the meeting's people as a
+/// whole, never a list of their parts.
 func askLine(_ plan: AskPlan, scope: AskScope) -> [String] {
     let count = String(plan.ids.count)
     let sends = switch (scope, plan.target) {
     case (.calls, .onThisMac): S.askStaysMac(count)
     case (.calls, .thisMacServer): S.askSendsThisMacMac(count)
-    case (.calls, .named(let name)): S.askSends(count, name)
+    case (.calls, .named(let name)): S.askSendsChosen(count, name)
     case (.call, .onThisMac): plan.withoutTranscript ? S.askCallStaysNoTranscriptMac() : S.askCallStaysMac()
     case (.call, .thisMacServer): plan.withoutTranscript ? S.askCallSendsThisMacNoTranscriptMac() : S.askCallSendsThisMacMac()
     case (.call, .named(let name)): plan.withoutTranscript ? S.askCallSendsNoTranscriptMac(name) : S.askCallSendsMac(name)
@@ -97,11 +99,15 @@ struct AskView: View {
             if let problem { noteCard(runtime, scheme: scheme, strong: contrast == .increased, problem.text, icon: "exclamationmark.circle", button: button(problem.fix),
                                    identifier: ask.problems[scope]?.title == nil ? "" : "external.ask-title") }
             if let answer = ask.answers[scope] {
+                let sources = answerSources(answer)
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(answer.rows) { AnswerRowView(row: $0, tick: nil, time: time).padding(.vertical, 3) }
+                    ForEach(answer.rows) { AnswerRowView(row: $0, tick: nil, time: time, source: sources).padding(.vertical, 3) }
                 }
-                Text(S.askFrom(answer.titles.joined(separator: ", "))).font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("external.ask-from")
+                // R8: an answer that shows its sources needs no list of the calls it was asked with.
+                if !answer.cites {
+                    Text(S.askFrom(answer.titles.joined(separator: ", "))).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("external.ask-from")
+                }
                 let done = copied == answer.text
                 Button(done ? S.askCopied() : S.askCopy()) {
                     runtime.noteSummary.copy(answer.text); copied = answer.text
@@ -132,9 +138,27 @@ struct AskView: View {
                 .font(.caption).foregroundStyle(.secondary)
             }
         } else {
-            ForEach(askLine(plan, scope: scope), id: \.self) { Text($0) }
+            let sentences = askLine(plan, scope: scope)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(sentences[0])
+                // The calls' titles are the user's words, not Delia's.
+                if scope == .calls { Text(askNames(plan)).accessibilityIdentifier("external.ask-calls") }
+            }
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ForEach(sentences.dropFirst(), id: \.self) { Text($0) }
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// R8: an answer's sources, each named by its call and time and opening that call; nil for an answer that shows none.
+    private func answerSources(_ answer: AskAnswer) -> AnswerSources? {
+        guard answer.cites else { return nil }
+        let runtime = runtime
+        return AnswerSources(name: { askSourceName($0, title: answer.titles[$0.call - 1], start: answer.starts[$0.call - 1]) },
+                             open: { source in
+                                 let id = answer.ids[source.call - 1]
+                                 Task { await openSource(id, at: source.ms, runtime: runtime) }
+                             })
     }
 
     /// A sentence's one button: Apple Intelligence's settings, or Settings, which holds Summaries.

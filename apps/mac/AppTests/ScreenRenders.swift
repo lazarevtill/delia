@@ -494,8 +494,13 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
     let answer = ru ? "Бета уходит в **четверг** первым сорока людям (Weekly planning with Anna, 0:07).\n\n- Анна пишет приветственное письмо (0:21)"
                     : "The beta goes out on **Thursday** to the first forty people (Weekly planning with Anna, 0:07).\n\n- Anna drafts the welcome email (0:21)"
-    let model = FakeTextModel(reply: { _, _ in .success(answer) })
+    // A question across calls asks for its sources (ask R8), and its answer marks them.
+    let cited = ru ? "Бета уходит в **четверг** первым сорока людям (0:07) [1].\n\n- Анна пишет приветственное письмо (0:21) [1]"
+                   : "The beta goes out on **Thursday** to the first forty people (0:07) [1].\n\n- Anna drafts the welcome email (0:21) [1]"
+    let sourcesSystem = Shared("")
+    let model = FakeTextModel(reply: { system, _ in .success(system == sourcesSystem.value ? cited : answer) })
     let rest = try await runtime(root, "ask", textModel: model), ask = rest.ask, store = rest.recording.store
+    sourcesSystem.value = ask.config.sourcesSystem
     rest.ui.windowOpen = true // the plan is read only while the window is open
     func window() -> MainWindow { MainWindow(runtime: rest, library: rest.library) }
     func tall(_ w: NSWindow) {
@@ -518,7 +523,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         try #require(typeIntoField(w, label: placeholder, question))
         try await planned(scope, question, .onThisMac)
         try #require(pressAccessibilityElement(w, label: S.askButton()))
-        try await waitUntil { ask.answers[scope]?.text == answer }
+        try await waitUntil { ask.answers[scope]?.text == (scope == .calls ? cited : answer) }
         w.makeFirstResponder(nil)
     }
     let question = ru ? "Когда выходит бета?" : "When does the beta go out?"
