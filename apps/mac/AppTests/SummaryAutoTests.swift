@@ -11,9 +11,10 @@ import Testing
 
 /// The queue over `runtime`, wired as the app wires it: Settings' moves, a template's change, and the recording's start and
 /// end; open unless `open` is false, as after the launch's reads.
-@MainActor func autoQueue(_ runtime: AppRuntime, keeps: Bool = true, open: Bool = true, templates: NoteTemplates? = nil) -> SummaryAuto {
+@MainActor func autoQueue(_ runtime: AppRuntime, keeps: Bool = true, open: Bool = true, templates: NoteTemplates? = nil,
+                          collections: NoteCollections? = nil) -> SummaryAuto {
     let auto = SummaryAuto(runner: runtime.summaries, engines: runtime.engines, templates: templates ?? runtime.templates,
-                           collections: runtime.collections, store: runtime.recording.store, recording: runtime.recording,
+                           collections: collections ?? runtime.collections, store: runtime.recording.store, recording: runtime.recording,
                            retries: runtime.engines.config.autoRetries, keeps: keeps)
     runtime.engines.moved = { [weak auto] in auto?.settingsMoved(stops: $0) }
     runtime.templates.changed = { [engines = runtime.engines] in engines.pauseMoved() }
@@ -46,14 +47,19 @@ func heldSorting(_ gate: AsyncGate) -> Task<Bool, Never> { Task { await gate.wai
 @MainActor private func named(_ runtime: AppRuntime, _ text: String, own: Bool = true) async throws -> StoredNote {
     try await autoNote(runtime, own: own, lines: [text])
 }
-/// Apple's model whose `states` give only the state read first, as a model that changed while Delia was not in front.
+/// Apple's model whose `states` give only the state read first, as a model that changed while Delia was not in front, and
+/// count how far a reader got: `consumed` once it took that first state, `waits` once it asked for the next.
 private final class QuietModel: TextModel {
-    let inner = FakeTextModel()
+    let inner = FakeTextModel(), consumed = Shared(0), waits = Shared(0)
     var state: TextModelState { inner.state }
     var states: AsyncStream<TextModelState> {
-        let (stream, sink) = AsyncStream.makeStream(of: TextModelState.self)
-        sink.yield(inner.state)
-        return stream
+        let first = Shared(true), inner = inner, consumed = consumed, waits = waits
+        return AsyncStream(unfolding: {
+            if first.value { first.value = false; consumed.value += 1; return inner.state }
+            waits.value += 1
+            try? await Task.sleep(for: .seconds(3600)) // until the reader is cancelled
+            return nil
+        })
     }
     var maxRequestChars: Int { inner.maxRequestChars }
     func answer(system: String, user: String) async -> Result<String, TextModelFailure> { await inner.answer(system: system, user: user) }
@@ -110,36 +116,51 @@ private final class QuietModel: TextModel {
         #expect(summaries.count == 3 && zip(summaries, ["First", "Second", "Third"]).allSatisfy { $0.contains($1) })
     }
 
-    // spec: summary R24: a note that was ready before is never queued: nothing runs at launch
+    // spec: summary R24: a note that was ready before is never queued, on the host's own queue as the app wires it: not by the
+    // listing, not by the queue opening, and not by a later publication of it that is no run's ready save
     @Test(.timeLimit(.minutes(1))) func aNoteReadyAtLaunchIsNeverQueued() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-        let model = titling(), runtime = try summaryRuntime(dir, model: model)
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = runtime.auto
         let id = try await autoNote(runtime).header.id
         await runtime.library.reload()
-        let auto = autoQueue(runtime)
+        auto.begin(); auto.open()
+        runtime.saver.typed(id: id, text: "typed after the launch") // a ready note published again, by its My notes' save
+        await runtime.saver.flush()
         auto.recordingEnded()
+        for _ in 0..<200 { await Task.yield() }
         #expect(auto.current == nil && auto.waiting.isEmpty && model.requests.isEmpty && runtime.summaries.running[id] == nil)
     }
 
-    // spec: summary R24 R20: a note ready while the launch still reads waits for the reads and takes the template saved
+    // spec: summary R24 R20 collections R4: in the launch's own order (`openAfterLaunchReads`), a note made ready while the notes'
+    // listing, the templates' read and the collections' read are each still held waits for all three, then takes the template its
+    // saved collection names, a template of the user's
     @Test(.timeLimit(.minutes(1))) func aNoteReadyDuringTheLaunchsReadsWaitsForThemAndTakesTheSavedTemplate() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-        let model = titling(), runtime = try summaryRuntime(dir, model: model)
-        #expect(await runtime.templates.change(.add(name: "Deals", instructions: "List the deal's next steps.")).value)
-        let custom = try #require(runtime.templates.mine.first).id
-        await runtime.templates.chooseDefault(custom)
-        // As a launch: the templates not read yet, the queue not open.
-        let config = runtime.engines.config
-        let unread = NoteTemplates(store: TemplatesStore(dir: dir, limits: config.customTemplates), limits: config.customTemplates,
-                                   prompt: config.prompt, settings: runtime.appSettings, work: runtime.settingsWork)
-        let auto = autoQueue(runtime, open: false, templates: unread)
-        let note = try await autoNote(runtime), id = note.header.id
+        let listing = AsyncGate(), templatesHeld = AsyncGate(), collectionsHeld = AsyncGate(), model = titling()
+        let runtime = try AppRuntime(dir: dir, list: { store in await listing.wait(); return try await store.list() }, reconcileModels: false,
+                                     textModel: model)
+        let note = try await autoNote(runtime), id = note.header.id, config = runtime.engines.config
+        // What an earlier launch saved: a template of the user's, and a collection that names it and holds the note.
+        let custom = TemplatesStore(dir: dir, limits: config.customTemplates)
+        _ = try await custom.change(.add(name: "Deals", instructions: "List the deal's next steps."))
+        let limits = runtime.collections.limits, saved = CollectionsStore(dir: dir, limits: limits)
+        _ = try await saved.change(.add(name: "Deals"))
+        _ = try await saved.change(.template(id: "collection-1", template: "custom-1"))
+        _ = try await saved.change(.move(note: id, collection: "collection-1"))
+        // This launch's reads of them, each held; the runner and the queue share the templates, as in the app.
+        let templatesRead = Task { await templatesHeld.wait(); return await runtime.templates.load().value }
+        let collectionsRead = Task { await collectionsHeld.wait(); return await runtime.collections.load().value }
+        let auto = autoQueue(runtime, open: false)
+        let opening = Task { await openAfterLaunchReads(auto, listing: { await runtime.library.reload() }, reads: [templatesRead, collectionsRead]) }
         madeReady(auto, note)
-        #expect(auto.waiting == [id] && auto.current == nil && model.requests.isEmpty)
-        await unread.load().value
-        auto.open()
+        for gate in [listing, templatesHeld, collectionsHeld] {
+            for _ in 0..<100 { await Task.yield() }
+            #expect(auto.current == nil && model.requests.isEmpty, "a read is still held")
+            await gate.open()
+        }
+        await opening.value
         try await waitUntil { runtime.summaries.saved[id] == 1 }
-        #expect(try await summary(runtime, id)?.template == custom)
+        #expect(try await summary(runtime, id)?.template == "custom-1")
     }
 
     // spec: summary R24: nothing starts while a recording runs with an engine on this Mac, and the queue goes on at its end
@@ -843,8 +864,10 @@ private final class QuietModel: TextModel {
         let runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model), auto = autoQueue(runtime)
         let note = try await autoNote(runtime)
         madeReady(auto, note)
-        model.inner.set(.ready) // unheard: the model's readings say nothing, and nothing else admits it in this turn
-        #expect(auto.waiting == [note.header.id] && auto.listening != nil)
+        try await waitUntil { model.consumed.value == 1 && model.waits.value == 1 } // the listener took the state off and waits on
+        model.inner.set(.ready) // unheard: the model's readings say nothing
+        for _ in 0..<200 { await Task.yield() }
+        #expect(auto.waiting == [note.header.id] && model.inner.requests.isEmpty)
         NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
         try await waitUntil { runtime.summaries.saved[note.header.id] == 1 }
     }

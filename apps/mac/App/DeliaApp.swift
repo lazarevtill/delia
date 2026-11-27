@@ -415,9 +415,7 @@ private struct TrayLabel: View {
             }
             // One listing, after recovery saved its notes; the automatic summary goes once it and the templates' and the
             // collections' reads have ended (summary R24).
-            await runtime.library.reload()
-            for read in runtime.launchReads { _ = await read.value }
-            runtime.auto.open()
+            await openAfterLaunchReads(runtime.auto, listing: { await runtime.library.reload() }, reads: runtime.launchReads)
             #if DEBUG || DELIA_UI_CHECK
             if synthetic, let file = UserDefaults.standard.string(forKey: "DeliaUICheck") {
                 let outcome = await UIRunCheck.run(runtime: runtime, report: URL(filePath: file), scale: UserDefaults.standard.bool(forKey: "DeliaUIScale"),

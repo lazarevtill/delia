@@ -817,6 +817,8 @@ func titling(_ title: @escaping @Sendable () -> Result<String, TextModelFailure>
             try writeAtomic(data, to: url)
         }, textModel: model)
         let runner = runtime.summaries, store = runtime.recording.store
+        var writing: [(id: String, title: Bool)] = []
+        runner.willWrite = { writing.append(($0, $1)) }
         // During a request.
         let asked = try await autoNote(runtime)
         model.hold()
@@ -837,8 +839,7 @@ func titling(_ title: @escaping @Sendable () -> Result<String, TextModelFailure>
         let busy = Task { try await store.update(other.header.id) { $0.body.myNotes = "held" } }
         try await waitUntil { held.value }
         model.release()
-        // The save waits behind the held write, or has not reached the store yet: either way Cancel comes before its turn, and
-        // the store's own test pins the gate read in that turn (aClosedGateSavesNoSummary).
+        try await waitUntil { writing.contains { $0.id == saving.header.id && !$0.title } } // its save is queued behind the held write
         runner.cancel(saving.header.id)
         holding.value = false; release.signal()
         _ = try await busy.value
@@ -852,9 +853,7 @@ func titling(_ title: @escaping @Sendable () -> Result<String, TextModelFailure>
         try await waitUntil { model.requests.count == 3 }
         let change = runtime.saver.change { await hold.wait(); return try await store.load(other.header.id) }
         model.release()
-        try await waitUntil { model.requests.count == 4 }
-        // The rename is queued behind the held change, or not yet asked for: either way it writes nothing once Cancel closed the
-        // gate (aQueuedNameBehindAHeldSaveWritesNothingOnceItsGateCloses pins the queued case).
+        try await waitUntil { writing.contains { $0.id == naming.header.id && $0.title } } // its rename is queued behind the change
         runner.cancel(naming.header.id)
         await hold.open(); _ = await change.value
         #expect(await third.value == .written(titled: false))

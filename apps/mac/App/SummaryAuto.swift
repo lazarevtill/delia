@@ -11,6 +11,14 @@ import DeliaStore
 import Foundation
 import Observation
 
+/// Ruling 13: the launch's order: the queue opens only once the notes' listing and the templates' and the collections' reads
+/// have ended, so a note made ready meanwhile waits for them and takes the template they hold.
+@MainActor func openAfterLaunchReads(_ auto: SummaryAuto, listing: () async -> Void, reads: [Task<Bool, Never>]) async {
+    await listing()
+    for read in reads { _ = await read.value }
+    auto.open()
+}
+
 /// R25 on the Mac: the consent in effect when a note was saved ready: the engine chosen then with its saved address and AI,
 /// or none when nothing wrote by itself, and the count of consent changes then (`SummaryEngines.consents`).
 struct AutoTicket: Equatable {
