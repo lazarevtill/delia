@@ -296,11 +296,20 @@ private func binStore(_ dir: DataDir, refusing: Set<String> = []) throws -> (Not
     return (store, bin)
 }
 
-/// The notice's waits, each held until the test lets it end.
+/// The notice's waits, each held until the test lets it end; `reached` returns once that many were asked for.
 private actor HeldWaits {
     private(set) var asked: [Int] = []
     private var held: [CheckedContinuation<Void, Never>?] = []
-    func wait(_ ms: Int) async { await withCheckedContinuation { asked.append(ms); held.append($0) } }
+    private var watching: [(count: Int, go: CheckedContinuation<Void, Never>)] = []
+    func wait(_ ms: Int) async {
+        await withCheckedContinuation {
+            asked.append(ms); held.append($0)
+            let due = watching.filter { $0.count <= asked.count }
+            watching.removeAll { $0.count <= asked.count }
+            due.forEach { $0.go.resume() }
+        }
+    }
+    func reached(_ count: Int) async { if asked.count < count { await withCheckedContinuation { watching.append((count, $0)) } } }
     func end(_ index: Int) { held[index]?.resume(); held[index] = nil }
     func endAll() { for index in held.indices { end(index) } }
 }
@@ -403,8 +412,9 @@ private actor HeldWaits {
     library.undoMs = config.deleteUndoMs; library.wait = { await waits.wait($0) }
     defer { Task { await waits.endAll() } }
     await library.reload()
+    // The test's time limit bounds each wait for the timer's ask.
     func asked(_ count: Int) async throws {
-        for _ in 0..<2000 where await waits.asked.count < count { try await Task.sleep(for: .milliseconds(1)) }
+        await waits.reached(count)
         #expect(await waits.asked == Array(repeating: config.deleteUndoMs, count: count))
     }
     library.trash(["1"])
