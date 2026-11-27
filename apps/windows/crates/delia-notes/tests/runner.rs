@@ -211,7 +211,7 @@ fn open_with_budget(store: NoteStore, engines: Arc<FakeEngines>, retention_bytes
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
-            call: "Call · {0}".into(),
+            call: vec!["Call · {0}".into()],
         },
         retention_bytes,
         Arc::new(|_| ()),
@@ -230,7 +230,7 @@ fn open_hearing_needs(store: NoteStore, engines: Arc<FakeEngines>) -> (Notes, Ar
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
-            call: "Call · {0}".into(),
+            call: vec!["Call · {0}".into()],
         },
         u64::MAX,
         Arc::new(move |event| {
@@ -1228,7 +1228,7 @@ fn a_new_language_names_a_speaker_saved_empty_from_then_on() {
         me: "Yo".into(),
         person: "Persona {0}".into(),
         others: "Otros".into(),
-        call: "Llamada · {0}".into(),
+        call: vec!["Llamada · {0}".into()],
     });
     notes.rename_speaker(&id, "p2", String::new()).unwrap();
     notes.rename_speaker(&id, "me", " ".into()).unwrap();
@@ -1674,7 +1674,7 @@ fn a_sweep_after_a_run_tells_the_app_which_note_lost_its_audio() {
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
-            call: "Call · {0}".into(),
+            call: vec!["Call · {0}".into()],
         },
         budget,
         Arc::new(move |event| {
@@ -1713,7 +1713,7 @@ fn the_ready_note_is_on_disk_before_its_audio_is_swept() {
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
-            call: "Call · {0}".into(),
+            call: vec!["Call · {0}".into()],
         },
         1, // one byte: the note's audio goes as soon as the note is ready
         Arc::new(move |event| {
@@ -2001,7 +2001,7 @@ fn a_note_saved_ready_is_heard_once_as_ready() {
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
-            call: "Call · {0}".into(),
+            call: vec!["Call · {0}".into()],
         },
         u64::MAX,
         Arc::new(move |event| {
@@ -2107,7 +2107,7 @@ fn a_note_saved_ready_is_written_by_the_users_vocabulary() {
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
-            call: "Call · {0}".into(),
+            call: vec!["Call · {0}".into()],
         },
         u64::MAX,
         vec![("HELLO".into(), "Hallo".into())],

@@ -94,13 +94,13 @@ pub fn open(
     }
 }
 
-/// The names Delia gives speakers and an unnamed note, in the language it shows now (setup R24).
+/// The names Delia gives speakers, in the language it shows now, and an unnamed note, in each language (setup R24).
 pub(crate) fn labels() -> Labels {
     Labels {
         me: s::notes_speaker_me(),
         person: s::notes_speaker_person("{0}"),
         others: s::notes_speaker_others(),
-        call: s::notes_title_default("{0}"),
+        call: s::each(|| s::notes_title_default("{0}")).into(),
     }
 }
 

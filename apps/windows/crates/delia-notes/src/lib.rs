@@ -36,14 +36,15 @@ pub use runner::Progress;
 pub use runner::ProgressStage;
 
 /// The speaker names of a note: `person` holds `{0}` for the number; `others` names the computer's sound in the live
-/// transcript (R34). `call` is the title of a note no one named, `{0}` for its local start's `MM-DD HH:MM`, which a
-/// draft records into with its own name only once the user typed one (note R14).
+/// transcript (R34). `call` is the title of a note no one named, `{0}` for its local start's `MM-DD HH:MM`, in each
+/// language Delia may have given it in (setup R24), which a draft records into with its own name only once the user
+/// typed one (note R14).
 #[derive(Clone, Debug)]
 pub struct Labels {
     pub me: String,
     pub person: String,
     pub others: String,
-    pub call: String,
+    pub call: Vec<String>,
 }
 
 /// What the recorder reports while it runs: the note, the elapsed time on its timeline, which counts a pause (R36),
@@ -555,12 +556,14 @@ fn pin_stop(note: &mut Note, end_ms: i64, sources: Vec<SourceInfo>) -> bool {
 /// Note R14: Record on a draft records into it: the draft takes the recording's start, and its title unless the user
 /// named the draft, and keeps its id and My notes.
 fn attach(note: &mut Note, recording: &Note, labels: &Labels) -> bool {
-    // Calendar R4: the recording's title only while the draft still has the title it was made with.
-    let given = labels.call.replace(
-        "{0}",
-        note.start_local.get(5..).unwrap_or(&note.start_local),
-    );
-    if let Some(title) = titled(&note.title, &given, &recording.title) {
+    // Calendar R4: the recording's title only while the draft still has the title it was made with, in any language
+    // Delia may have made it in (setup R24).
+    let start = note.start_local.get(5..).unwrap_or(&note.start_local);
+    if let Some(title) = labels
+        .call
+        .iter()
+        .find_map(|call| titled(&note.title, &call.replace("{0}", start), &recording.title))
+    {
         note.title = title.to_string();
     }
     note.start_ms = recording.start_ms;
@@ -1714,7 +1717,7 @@ mod tests {
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
-            call: "Call · {0}".into(),
+            call: vec!["Call · {0}".into()],
         };
         let line = |id: &str, speaker: &str, start_ms: u64| Line {
             id: id.into(),
@@ -1777,7 +1780,7 @@ mod tests {
             me: "Me".into(),
             person: "Person {0}".into(),
             others: "Others".into(),
-            call: "Call · {0}".into(),
+            call: vec!["Call · {0}".into()],
         };
         let notes = Notes::open(
             NoteStore::at(root.join("notes")).unwrap(),
@@ -1890,7 +1893,7 @@ mod tests {
                 me: "Me".into(),
                 person: "Person {0}".into(),
                 others: "Others".into(),
-                call: "Call · {0}".into(),
+                call: vec!["Call · {0}".into(), "Llamada · {0}".into()],
             },
             Opening {
                 retention_bytes: u64::MAX,
@@ -2582,6 +2585,22 @@ mod tests {
         let undone = on_disk(&root, &draft);
         assert_eq!(undone.status, NoteStatus::Draft);
         assert_eq!(undone.title, "Typed meanwhile", "an undone start keeps it");
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: note R14 calendar R4 setup R24
+    #[test]
+    fn a_draft_with_the_title_it_was_made_with_in_another_language_takes_the_recordings() {
+        let (root, notes) = notes_at(
+            "attach-language",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+        );
+        let draft = notes
+            .draft("Llamada · 11-06 09:00".into(), "2026-11-06 09:00".into())
+            .unwrap();
+        notes.inner.begin(recording(9_000), Some(&draft)).unwrap();
+        assert_eq!(on_disk(&root, &draft).title, "Call · 11-06 10:30");
         drop(notes);
         let _ = std::fs::remove_dir_all(root);
     }
