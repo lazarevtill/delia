@@ -12,8 +12,8 @@
 
 ### 1. The note page (UI)
 
-- [ ] Three tabs: Summary, My notes, Transcript. A ready note opens on Summary, a recording on Transcript, and a draft on My notes alone (note R23).
-- [ ] Summary tab: the summary first and alone. Template, Rewrite, the follow-ups and Suggest speaker names sit in a quiet row or a "…" under it.
+- [x] Three tabs: Summary, My notes, Transcript. A ready note opens on Summary, a recording on Transcript, and a draft on My notes alone (note R23; #TBD).
+- [x] Summary tab: the summary first and alone. Template, Rewrite, the follow-ups and Suggest speaker names sit in a quiet row under it (#TBD).
 - [ ] Header: a large title; People and Collection as compact buttons that open flyouts (people R3, collections R5); a date button once a note can be linked to an event.
 - [ ] Command bar:
   - a **Copy** split button: summary, My notes, transcript, Export as Markdown;

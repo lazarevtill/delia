@@ -1486,9 +1486,15 @@ export const S = {
     return pick(en, ru, es);
   },
   noteTabNotes(): string {
-    const en = "Notes";
-    const ru = "Заметки";
-    const es = "Notas";
+    const en = "My notes";
+    const ru = "Мои заметки";
+    const es = "Mis notas";
+    return pick(en, ru, es);
+  },
+  noteTabSummary(): string {
+    const en = "Summary";
+    const ru = "Резюме";
+    const es = "Resumen";
     return pick(en, ru, es);
   },
   noteTabTranscript(): string {

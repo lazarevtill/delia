@@ -19,6 +19,7 @@ import {
   lengthText,
   minutes,
   NOTE_TABS,
+  noteTabs,
   newerStatus,
   openTab,
   tabAfterKey,
@@ -220,17 +221,24 @@ test("a draft opens with the cursor in My notes, a note with a recording does no
 });
 
 // spec: note R23 setup R13 recording R34
-test("a note opens on the tab the user chose for it, else Transcript while it records and Notes otherwise", () => {
-  assert.deepEqual(NOTE_TABS, ["notes", "transcript"]);
+test("a note opens on the tab the user chose for it, else Transcript while it records, Summary when ready and My notes otherwise", () => {
+  assert.deepEqual(NOTE_TABS, ["summary", "notes", "transcript"]);
+  assert.deepEqual(noteTabs("ready"), ["summary", "notes", "transcript"], "a ready note has its summary");
+  for (const status of ["recording", "processing", "failed"] as const) {
+    assert.deepEqual(noteTabs(status), ["notes", "transcript"], `${status}: no summary yet`);
+  }
+  assert.deepEqual(noteTabs("draft"), ["notes"], "a draft has My notes alone");
   assert.equal(openTab("recording", undefined), "transcript", "the live lines");
-  for (const status of ["draft", "processing", "ready", "failed"] as const) {
+  assert.equal(openTab("ready", undefined), "summary", "what a ready note is opened for");
+  for (const status of ["draft", "processing", "failed"] as const) {
     assert.equal(openTab(status, undefined), "notes", status);
   }
   for (const status of ["recording", "processing", "ready", "failed"] as const) {
-    for (const chosen of NOTE_TABS) {
+    for (const chosen of noteTabs(status)) {
       assert.equal(openTab(status, chosen), chosen, `${status}, ${chosen} chosen`);
     }
   }
+  assert.equal(openTab("processing", "summary"), "notes", "Summary chosen while ready, the note transcribed again");
   for (const chosen of NOTE_TABS) {
     assert.equal(openTab("draft", chosen), "notes", `a draft, back from a recording that never opened, ${chosen} chosen`);
   }
@@ -249,7 +257,8 @@ test("Left, Right, Home and End move between the tabs and wrap at the ends; othe
     assert.equal(tabAfterKey(key, tabs, "b"), null, key);
   }
   assert.equal(tabAfterKey("ArrowRight", NOTE_TABS, "notes"), "transcript");
-  assert.equal(tabAfterKey("ArrowLeft", NOTE_TABS, "notes"), "transcript");
+  assert.equal(tabAfterKey("ArrowLeft", NOTE_TABS, "summary"), "transcript");
+  assert.equal(tabAfterKey("ArrowLeft", noteTabs("processing"), "notes"), "transcript", "only the tabs shown");
 });
 
 // spec: note R7

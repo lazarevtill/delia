@@ -2718,9 +2718,17 @@
       ]
     },
     "note.tab.notes": {
-      "en": "Notes",
-      "ru": "Заметки",
-      "es": "Notas",
+      "en": "My notes",
+      "ru": "Мои заметки",
+      "es": "Mis notas",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.tab.summary": {
+      "en": "Summary",
+      "ru": "Резюме",
+      "es": "Resumen",
       "platforms": [
         "windows"
       ]
