@@ -2055,6 +2055,9 @@ mod tests {
             .unwrap()
             .recorder
             .origin;
+        // The wall clock of the origin, read once: the note's end is pinned to it, not to how long this test took.
+        let origin_ms =
+            delia_store::now_ms() - Instant::now().duration_since(origin).as_millis() as i64;
         let line = |n: u32, start_ms: u64| Line {
             id: format!("live-{n}"),
             speaker: "others".into(),
@@ -2077,7 +2080,6 @@ mod tests {
             .set_my_notes(&id, "typed after the call".into())
             .unwrap();
         std::thread::sleep(Duration::from_millis(900));
-        let asked_ms = delia_store::now_ms();
         assert_eq!(
             notes.stop_running_at(
                 &id,
@@ -2095,11 +2097,8 @@ mod tests {
             "the live lines after the cut and across it are gone"
         );
         assert_eq!(note.my_notes, "typed after the call", "My notes stay");
-        let before = asked_ms - note.end_ms.unwrap();
-        assert!(
-            (450..=900).contains(&before),
-            "the note ends {before} ms before the stop, at the cut"
-        );
+        let off = note.end_ms.unwrap() - (origin_ms + 300);
+        assert!(off.abs() <= 50, "the note ends at the cut, {off} ms off");
         let wav = wav_ms(&notes, &id);
         assert!((250..=350).contains(&wav), "the WAV runs {wav} ms");
         assert_eq!(
