@@ -4,6 +4,7 @@
   "share": 0.9,
   "maxQuestionChars": 2000,
   "planDelayMs": 300,
+  "rankCacheBytes": 33554432,
   "labels": {
     "question": "Question",
     "call": "Call {0}",

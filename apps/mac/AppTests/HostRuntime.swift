@@ -155,7 +155,7 @@ import Synchronization
         templates.changed = { [weak engines] in engines?.pauseMoved() }
         transcription.beforeReady = { [weak auto] in auto?.ticket($0) }
         ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, collections: collections,
-                        config: try json("config/ask.json"), limits: people.limits)
+                        summaries: summaries, config: try json("config/ask.json"), limits: people.limits)
         search.follow { [summaries] in summaries.saved }
         search.followPeople { [people] in people.saved }
         search.followCollections { [collections] in collections.membership }

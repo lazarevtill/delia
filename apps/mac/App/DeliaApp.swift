@@ -144,7 +144,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 summaryConfig = try bundled("summary"); summaryMac = try bundled("summary-mac"); net = try bundled("net")
                 guard summaryMac.apple.contextTokens > 0, summaryConfig.partShare > 0, summaryConfig.partShare <= 1 else { throw CocoaError(.fileReadCorruptFile) }
                 askConfig = try bundled("ask")
-                guard askConfig.share > 0, askConfig.share <= 1, askConfig.maxQuestionChars > 0, askConfig.planDelayMs >= 0 else { throw CocoaError(.fileReadCorruptFile) }
+                guard askConfig.share > 0, askConfig.share <= 1, askConfig.maxQuestionChars > 0, askConfig.planDelayMs >= 0,
+                      askConfig.rankCacheBytes >= 0 else { throw CocoaError(.fileReadCorruptFile) }
                 fillers = try bundled("fillers"); insightLimits = try bundled("insights"); playback = try bundled("playback"); try playback.validate()
                 markLimits = try bundled("marks"); collectionLimits = try bundled("collections")
                 vocabularyLimits = try bundled("vocabulary"); importConfig = try bundled("import"); peopleLimits = try bundled("people")
@@ -243,7 +244,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             templates.changed = { [weak engines] in engines?.pauseMoved() }
             transcription.beforeReady = { [weak auto] in auto?.ticket($0) }
             let ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, collections: collections,
-                                config: askConfig, limits: peopleLimits)
+                                summaries: summaries, config: askConfig, limits: peopleLimits)
             let root = dir.root
             let aiApps = AiApps(settings: appSettings, config: aiAppsConfig, work: settingsWork, launch: ProcessInfo.processInfo.arguments,
                                 helperReads: { mcpServerOn(root: root) })

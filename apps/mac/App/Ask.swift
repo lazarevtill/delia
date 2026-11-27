@@ -117,14 +117,22 @@ extension AskProblem {
     /// The question's task, which Cancel cancels and a test awaits.
     @ObservationIgnored private(set) var task: Task<Void, Never>?
     @ObservationIgnored private var token: UUID?
+    /// R7: what ranking read of each ready call, with the call's version then (`version`), kept between plans within
+    /// `rankCacheBytes`, so a later plan reads to rank only the calls that changed or did not fit; the window's close lets it go.
+    @ObservationIgnored private var rankTexts: [String: (version: [Int], text: AskRanking.Text)] = [:]
+    /// Counts each time the window's close lets the kept texts go, so a plan that read before it keeps nothing.
+    @ObservationIgnored private var rankReleases = 0
     let config: AskConfig
     private let engines: SummaryEngines, library: NotesLibrary, saver: NoteSaver, people: NotePeople, collections: NoteCollections
+    private let summaries: SummaryRunner
     /// Where a question's duration or code goes: the app's log, or a test's record.
     @ObservationIgnored var log: @MainActor (String) -> Void
 
     init(engines: SummaryEngines, library: NotesLibrary, store: NoteStore, saver: NoteSaver, people: NotePeople, collections: NoteCollections,
-         config: AskConfig, limits: MeetingLimits, log: @escaping @MainActor (String) -> Void = { appLog.info("\($0, privacy: .public)") }) {
+         summaries: SummaryRunner, config: AskConfig, limits: MeetingLimits,
+         log: @escaping @MainActor (String) -> Void = { appLog.info("\($0, privacy: .public)") }) {
         self.engines = engines; self.library = library; self.saver = saver; self.people = people; self.collections = collections
+        self.summaries = summaries
         self.config = config; self.log = log
         readCall = { id in await Task.detached { store.readAskCall(id, limits: limits) }.value }
         readPeople = { id in
@@ -155,15 +163,16 @@ extension AskProblem {
     }
 
     /// The page of `scope` is left: its question ends as Cancel ends it, so no other page waits on a Cancel it cannot see, and
-    /// nothing of the page stays in memory: its plan, its answer and its problem go, so a row opened again starts clean.
+    /// its plan, its answer and its problem go, so a row opened again starts clean. What ranking kept of the calls (R7) stays
+    /// until the window closes (`leaveAll`), so Home shown again ranks without reading them.
     func leave(_ scope: AskScope) {
         if asking == scope { cancel() }
         answers[scope] = nil; plans[scope] = nil; problems[scope] = nil
     }
-    /// The window closed: every page is left.
+    /// The window closed: every page is left, and what ranking kept goes too.
     func leaveAll() {
         if asking != nil { cancel() }
-        answers = [:]; plans = [:]; problems = [:]
+        answers = [:]; plans = [:]; problems = [:]; rankTexts = [:]; rankReleases += 1
     }
 
     private func run(_ scope: AskScope, _ question: String, _ named: AskPlan, _ mine: UUID) async {
@@ -320,23 +329,43 @@ extension AskProblem {
     }
 
     /// R7: the ready calls `ids`, newest first, in the order `question` gives them, with each call's collection as last read; a
-    /// question with no word and no day keeps them newest first and reads none, as their order could not change.
+    /// question with no word and no day keeps them newest first and reads none, as their order could not change. What ranking
+    /// kept of a call counts while the call's version is the same; then it is kept again, with what this plan read that fits.
     private func ranked(_ question: String, _ ids: [String], names: [String?], today: String) async -> [String] {
         let ranking = AskRanking(question: question, dates: config.dates, today: today)
         guard ranking.ranks else { return ids }
-        return await Self.rank(ids, names: names, ranking: ranking, read: readCall)
+        // Taken before any read: a change saved meanwhile counts after its save, so a text read then is kept under the version
+        // before it and read again at the next plan.
+        let versions = ids.map { version($0) }
+        let known = zip(ids, versions).map { id, version in rankTexts[id].flatMap { $0.version == version ? $0.text : nil } }
+        let room = config.rankCacheBytes - known.reduce(0) { $0 + ($1?.bytes ?? 0) }, releases = rankReleases
+        let (order, read) = await Self.rank(ids, names: names, known: known, room: room, ranking: ranking, read: readCall)
+        guard releases == rankReleases else { return order } // the window closed while it read: nothing is kept
+        var kept: [String: (version: [Int], text: AskRanking.Text)] = [:]
+        for (index, id) in ids.enumerated() { if let text = read[id] ?? known[index] { kept[id] = (versions[index], text) } }
+        rankTexts = kept
+        return order
     }
-    /// R7: each call read off the main actor to be ranked and let go, so no more calls are held than R2 holds; one that cannot
-    /// be read now goes last, newest first. A cancelled read stops between calls, and its partial order is dropped with its plan
-    /// (`aNewKeystrokeStopsTheReadBetweenCalls`).
-    @concurrent private nonisolated static func rank(_ ids: [String], names: [String?], ranking: AskRanking,
-                                                    read: @escaping @Sendable (String) async -> AskCall?) async -> [String] {
-        var ranking = ranking, kept: [String] = [], unread: [String] = []
-        for (id, name) in zip(ids, names) {
+    /// R7: a call's version: its note's changes published, its summary's saves and its people's.
+    private func version(_ id: String) -> [Int] { [library.versions[id] ?? 0, summaries.saved[id] ?? 0, people.saved[id] ?? 0] }
+    /// R7: each call ranked by what was `known` of it, or else read off the main actor, ranked and let go unless it fits `room`,
+    /// what the texts known leave of the budget, newest first; one that cannot be read now goes last, newest first. A cancelled
+    /// read stops between calls, and its partial order is dropped with its plan (`aNewKeystrokeStopsTheReadBetweenCalls`); what
+    /// it read and kept stays kept.
+    @concurrent private nonisolated static func rank(_ ids: [String], names: [String?], known: [AskRanking.Text?], room: Int,
+                                                    ranking: AskRanking, read: @escaping @Sendable (String) async -> AskCall?)
+        async -> (order: [String], read: [String: AskRanking.Text]) {
+        var ranking = ranking, ranked: [String] = [], unread: [String] = [], kept: [String: AskRanking.Text] = [:], room = room
+        for (index, id) in ids.enumerated() {
             guard !Task.isCancelled else { break }
-            if let call = await read(id) { ranking.add(call, collection: name); kept.append(id) } else { unread.append(id) }
+            let text: AskRanking.Text
+            if let known = known[index] { text = known } else if let call = await read(id) {
+                text = AskRanking.Text(call)
+                if text.bytes <= room { kept[id] = text; room -= text.bytes }
+            } else { unread.append(id); continue }
+            ranking.add(text, collection: names[index]); ranked.append(id)
         }
-        return ranking.order().map { kept[$0] } + unread
+        return (ranking.order().map { ranked[$0] } + unread, kept)
     }
 
     /// Where a request to `snapshot` goes, as the page names it.
