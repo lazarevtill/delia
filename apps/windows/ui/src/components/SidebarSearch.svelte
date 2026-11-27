@@ -122,8 +122,9 @@
     } else if (event.key === "Enter" && shown && current >= 0) {
       event.preventDefault();
       choose(options[current]);
-    } else if (event.key === "Escape" && shown) {
-      // Only closes: a search box's own Esc, which empties it, comes with the next press.
+    } else if (event.key === "Escape" && open) {
+      // Only closes, also while the first answer is on its way, and drops an Enter that waits for it: a search box's
+      // own Esc, which empties it, comes with the next press.
       event.preventDefault();
       close();
     }
