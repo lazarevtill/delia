@@ -48,8 +48,13 @@
     }
   }
 
+  // Note R7: the empty Notes page's Record starts here too, so one path starts a recording.
+  export function start() {
+    return run("notes_start", { into });
+  }
+
   function recordOrStop() {
-    void (recording ? run("notes_stop") : run("notes_start", { into }));
+    void (recording ? run("notes_stop") : start());
   }
 
   // Shortcuts R7: Ctrl+R is this button, with its rules: into the draft shown, and nothing while an action runs.

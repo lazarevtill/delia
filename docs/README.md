@@ -61,5 +61,5 @@ Every doc in this repository, one line each: its title and what it covers.
 
 - [Brand colours](brand/colours.md) — Use the shared light and dark palette and check text contrast. Start in `shared/brand/tokens/delia-colours.json`.
 - [Brand identity](brand/identity.md) — Choose the mascot, icon, or wordmark asset for the surface you are designing. Start in `shared/brand/mascot/`.
-- [Mascot motion](brand/motion.md) — Use the mascot's motion references without losing reduced-motion behavior. Start in `shared/brand/mascot/`.
+- [Motion](brand/motion.md) — Use the mascot's motion references and the Windows window's motion tokens without losing reduced-motion behavior. Start in `shared/brand/mascot/` and `apps/windows/ui/src/app.css`.
 - [Sounds](brand/sounds.md) — Read the sound recipes and distinguish the design from shipped audio. Start in `shared/brand/tokens/delia-sounds.json`.
