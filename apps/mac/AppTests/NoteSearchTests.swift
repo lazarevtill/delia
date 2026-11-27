@@ -538,6 +538,23 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     #expect(search.sidebarQuery.isEmpty && !search.sidebarFocused)
 }
 
+// spec: search R2 R3: the Notes page's search and the sidebar's, started together on notes larger than the budget, never hold
+// more than `cacheBytes` together while they read
+@MainActor @Test(.timeLimit(.minutes(1))) func twoScansStartedTogetherNeverHoldMoreThanTheBudget() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, (0..<8).map { ("Budget \($0)", "2026-11-16 09:00", String(repeating: "budget line ", count: 400)) })
+    let bytes = Search.Text(Search.fields(try store.read("1"), summary: nil)).bytes, budget = bytes * 3 + bytes / 2
+    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 600_000, snippetChars: 160, queryMaxChars: 200, cacheBytes: budget,
+                                                                   flyoutResults: 8, questionWords: []), read: { try store.read($0) })
+    search.query = "budget"; search.sidebarFocused = true; search.sidebarQuery = "budget"
+    async let page: Void = search.run()
+    async let side: Void = search.runSidebar()
+    _ = await (page, side)
+    #expect(search.matches?.count == 8 && search.sidebarAnswered)
+    #expect(search.heldPeak > 0 && search.heldPeak <= budget, "held \(search.heldPeak) of \(budget)")
+    #expect(search.cachedBytes <= budget)
+}
+
 /// The main window as the app shows it, with the sidebar, off screen and with no input (search R3).
 @MainActor @Suite(.serialized) struct SidebarWindowTests {
     /// The window on Home, once the sidebar's search field is in it.

@@ -91,6 +91,10 @@ enum SidebarOption {
     /// The sidebar's own: only its newest search shows (R3).
     @ObservationIgnored private var sidebarGeneration = 0
     @ObservationIgnored private var sidebarTask: Task<Void, Never>?
+    /// What is left of `cacheBytes` for every scan and the kept text together (R2, R3).
+    @ObservationIgnored private let room: Room
+    /// For tests: the most bytes the scans and the kept text held at once.
+    var heldPeak: Int { room.peak }
     /// The counts of each note's summary saves last seen, and what follows them.
     @ObservationIgnored private var savedCounts: [String: Int] = [:]
     @ObservationIgnored private var summaries: Observed?
@@ -112,6 +116,7 @@ enum SidebarOption {
     init(library: NotesLibrary, limits: SearchLimits, read: @escaping @Sendable (String) throws -> StoredNote,
          summary: @escaping @Sendable (String) -> String? = { _ in nil }, meeting: @escaping @Sendable (String) async -> [String] = { _ in [] }) {
         self.library = library; self.limits = limits; self.read = read; self.summary = summary; self.meeting = meeting
+        room = Room(limits.cacheBytes)
         library.changed = { [weak self] id, listed in self?.changed(id, listed: listed) }
     }
     /// R2: a note's summary saved or ticked, as `saved` counts them by note (`SummaryRunner.saved`), drops its kept text and
@@ -148,13 +153,13 @@ enum SidebarOption {
     }
     /// The window opened: a search that is set runs again, and a person picked is read again with the list.
     func resume() { suspended = false; if isSet { schedule() }; if person != nil { readPeople() } }
-    private func release() { texts = [:]; cachedBytes = 0; epoch += 1 }
+    private func release() { room.give(cachedBytes); texts = [:]; cachedBytes = 0; epoch += 1 }
 
     /// A note's text may have changed (`id`), or the list did: the note's kept text goes, and a search that is set runs
     /// again, overtaking one still running, when a note is added or goes, is renamed, changes status or has its words or
     /// a speaker's name changed by the user; never for a My notes save or a live line alone (R2).
     private func changed(_ id: String?, listed: Bool) {
-        if let id, let text = texts.removeValue(forKey: id) { cachedBytes -= text.bytes }
+        if let id, let text = texts.removeValue(forKey: id) { cachedBytes -= text.bytes; room.give(text.bytes) }
         if let id { versions[id, default: 0] += 1 }
         if listed, isSet { schedule() }
         if listed, sidebarOpen { scheduleSidebar() }
@@ -255,16 +260,16 @@ enum SidebarOption {
         }
     }
 
-    /// One scan over `ids` with the kept text: what it read stays, within `cacheBytes`, unless its note changed or the text was
-    /// let go meanwhile.
+    /// One scan over `ids` with the kept text: what it read stays, within the room every scan shares, unless its note changed or the
+    /// text was let go meanwhile.
     private func scan(_ ids: [String], words: [String], person: String?) async -> Found {
         let seen = versions, kept = epoch
         let found = await Self.find(ids, words: words, person: person, kept: texts, read: read, summary: summary, meeting: meeting,
-                                    maxChars: limits.snippetChars, room: Room(max(0, limits.cacheBytes - cachedBytes)))
+                                    maxChars: limits.snippetChars, room: room)
         lastScanBytes = found.read.values.reduce(0) { $0 + $1.bytes }
-        for (id, text) in found.read where kept == epoch && versions[id] == seen[id] && texts[id] == nil
-            && cachedBytes + text.bytes <= limits.cacheBytes {
-            texts[id] = text; cachedBytes += text.bytes
+        // Each text read holds its share of the room: kept, it holds it until let go; not kept, it gives it back now.
+        for (id, text) in found.read {
+            if kept == epoch && versions[id] == seen[id] && texts[id] == nil { texts[id] = text; cachedBytes += text.bytes } else { room.give(text.bytes) }
         }
         return found
     }
@@ -278,12 +283,18 @@ enum SidebarOption {
     private struct Found: Sendable {
         var matches: Set<String> = []; var snippets: [String: SearchLine] = [:]; var people: [String: [String]] = [:]; var read: [String: Kept] = [:]
     }
-    /// What is left of `cacheBytes` for one scan, shared by its parts: a part keeps a text it read only while it fits, so a
-    /// scan never holds more than the budget, and a text that does not fit goes once it is matched.
+    /// What is left of `cacheBytes` for every scan and the kept text together, shared by the scans' parts, the Notes page's and
+    /// the sidebar's: a part keeps a text it read only while it fits, holding its share until the text is let go, or not kept,
+    /// so the searches together never hold more than the budget, and a text that does not fit goes once it is matched.
     private final class Room: Sendable {
-        private let left: Mutex<Int>
-        init(_ bytes: Int) { left = Mutex(bytes) }
-        func take(_ bytes: Int) -> Bool { left.withLock { guard $0 >= bytes else { return false }; $0 -= bytes; return true } }
+        private let state: Mutex<(left: Int, peak: Int)>
+        private let size: Int
+        init(_ bytes: Int) { size = bytes; state = Mutex((bytes, 0)) }
+        func take(_ bytes: Int) -> Bool {
+            state.withLock { guard $0.left >= bytes else { return false }; $0.left -= bytes; $0.peak = max($0.peak, size - $0.left); return true }
+        }
+        func give(_ bytes: Int) { state.withLock { $0.left += bytes } }
+        var peak: Int { state.withLock { $0.peak } }
     }
     /// Off the main actor, the notes shared out over the processor's cores: each note's text as kept, else read from its
     /// file; a note that cannot be read now is left out, as the list leaves it. Each part yields after each note, so a long
