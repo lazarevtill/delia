@@ -636,6 +636,52 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(reads.value == 8 && model.requests.count == 1 && ask.problems[.calls] == .changed)
     }
 
+    // spec: ask R3 R7: a click for another question than the line's ranks the calls again
+    @MainActor @Test(.timeLimit(.minutes(1))) func theClickRanksAgainForAnotherQuestion() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime), reads = Shared(0)
+        for (i, title) in ["Budget", "Retro", "Standup"].enumerated() { try await call(runtime, title, at: Int64(i + 1) * 1000, summary: "Notes on \(title).") }
+        let read = ask.readCall
+        ask.readCall = { reads.value += 1; return await read($0) }
+        let named = await ask.plan(.calls, question: "budget?")
+        reads.value = 0
+        await ask.send(.calls, question: "budget now?", named: named)
+        #expect(reads.value == 6 && model.requests.count == 1)
+    }
+
+    // spec: ask R3 R7: a click after Settings chose another engine than the line's ranks the calls again, and sends nothing
+    @MainActor @Test(.timeLimit(.minutes(1))) func theClickRanksAgainForAnotherEngine() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), engine = FakeEngine(), runtime = try summaryRuntime(dir, model: model, engine: engine)
+        let ask = runner(runtime), reads = Shared(0)
+        for (i, title) in ["Budget", "Retro", "Standup"].enumerated() { try await call(runtime, title, at: Int64(i + 1) * 1000, summary: "Notes on \(title).") }
+        let read = ask.readCall
+        ask.readCall = { reads.value += 1; return await read($0) }
+        let named = await ask.plan(.calls, question: "budget?")
+        #expect(await runtime.engines.choose("ollama"))
+        reads.value = 0
+        await ask.send(.calls, question: "budget?", named: named)
+        #expect(reads.value == 6 && model.requests.isEmpty && engine.sent.isEmpty && ask.problems[.calls] == .changed)
+    }
+
+    // spec: ask R3: Ask and Return act on the plan the page drew them with: drawn while the line was still being read, they send
+    // nothing although a plan was published since, and the page says the line is still being read; an empty field then says
+    // nothing; once the page shows the line, a click sends the calls it names
+    @MainActor @Test(.timeLimit(.minutes(1))) func askSendsOnlyThePlanThePageShowed() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runtime.ask
+        try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
+        ask.plans[.calls] = await ask.plan(.calls, question: "When?") // published after the page drew Ask and Return
+        for _ in 0..<2 { await askClick(runtime, .calls, question: "When?", shown: nil)?.value } // Ask's action, then Return's
+        #expect(model.requests.isEmpty && ask.asking == nil && ask.answers[.calls] == nil && ask.problems[.calls] == .planning)
+        ask.problems[.calls] = nil
+        await askClick(runtime, .calls, question: " ", shown: nil)?.value
+        #expect(model.requests.isEmpty && ask.problems[.calls] == nil)
+        let shown = try #require(ask.plans[.calls]) // drawn again, the page shows the line
+        await askClick(runtime, .calls, question: "When?", shown: shown)?.value
+        #expect(model.requests.count == 1 && model.requests.first?.user == shown.user && ask.answers[.calls] != nil)
+    }
+
     // spec: ask R7: the local day a question's today and yesterday name is written as a note's start is, in the Mac's zone
     @MainActor @Test func theLocalDayIsWrittenAsANotesStartIs() throws {
         let instant = Date(timeIntervalSince1970: 1_772_323_200) // 2026-03-01 00:00 UTC

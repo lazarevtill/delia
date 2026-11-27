@@ -918,6 +918,7 @@ struct UICheckConfig: Decodable {
             try require(typeIntoField(w, label: placeholder, question), name + "-type")
             try await until(name + "-planned") { ask.plans[scope]?.user.hasPrefix(ask.config.labels.question + ": " + question) == true }
             let plan = try planned(scope, name)
+            await frame(w) // Ask acts on the plan the page was drawn with, so the line read is drawn first
             try require(pressAccessibilityElement(w, label: S.askButton()), name + "-press")
             let from = S.askFrom(plan.titles.joined(separator: ", "))
             try await until(name + "-answered") {

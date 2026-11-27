@@ -158,6 +158,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         try #require(pressAccessibilityElement(w, label: S.briefLabel(title)))
         let id = try scope(title)
         try await waitUntil { briefing.ask.plans[id] != nil }
+        try await settle(4) // Send acts on the plan the row was drawn with, so the line read is drawn first
     }
     let home = { MainWindow(runtime: briefing, library: briefing.library) }
     try await shoot(home(), "17-home-brief", to: folder, act: { w in try await open(w, titles[0]); return [] })
@@ -516,6 +517,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
             guard let plan = ask.plans[scope] else { return false }
             return plan.target == target && plan.blocked == blocked && (blocked != nil || plan.user.hasPrefix(line))
         }
+        try await settle(4) // Ask acts on the plan the page was drawn with, so the line read is drawn first
     }
     /// `question` typed into the field labelled `placeholder` through its own editor, Ask pressed once the line for it is read,
     /// and the stand-in model's answer shown.

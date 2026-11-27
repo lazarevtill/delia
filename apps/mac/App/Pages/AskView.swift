@@ -83,7 +83,8 @@ struct AskView: View {
             if calls { Text(S.askHeading()).font(.headline).accessibilityAddTraits(.isHeader) }
             HStack(spacing: 10) {
                 if !brief {
-                    TextField(placeholder, text: $question).textFieldStyle(.roundedBorder).accessibilityLabel(placeholder).onSubmit(click).disabled(asking)
+                    TextField(placeholder, text: $question).textFieldStyle(.roundedBorder).accessibilityLabel(placeholder)
+                        .onSubmit { _ = askClick(runtime, scope, question: question, shown: plan) }.disabled(asking)
                 }
                 if asking {
                     ProgressView().controlSize(.small).accessibilityHidden(true)
@@ -92,7 +93,8 @@ struct AskView: View {
                 } else {
                     // Held while the plan says nothing can go, and a brief's Send while its plan is read, so a click sends only what the
                     // page named; a question's Ask says the line is still being read.
-                    Button(brief ? S.briefSend() : S.askButton(), action: click).buttonStyle(.borderedProminent)
+                    Button(brief ? S.briefSend() : S.askButton()) { _ = askClick(runtime, scope, question: question, shown: plan) }
+                        .buttonStyle(.borderedProminent)
                         .disabled(plan?.blocked != nil || brief && plan == nil)
                 }
                 if let close { Button(S.briefClose(), action: close) }
@@ -174,17 +176,8 @@ struct AskView: View {
     }
     private var chosenWriter: RunWriter { RunWriter(engine: runtime.engines.chosen.id, onThisMac: runtime.engines.chosen.onThisMac) }
 
-    /// Ask, or Return in the field: the plan the page shows, with the question as typed; a blank question says so, and so does
-    /// a line still being read, sending nothing.
-    private func click() {
-        guard runtime.ask.asking != scope else { return }
-        guard let plan = runtime.ask.plans[scope] else { if !scope.isBrief { runtime.ask.problems[scope] = .planning }; return }
-        guard plan.blocked == nil || (!scope.isBrief && whiteSpaceTrimmed(question).isEmpty) else { return }
-        let question = question
-        Task { await runtime.ask.send(scope, question: question, named: plan) }
-    }
-
-    /// Ruling 12: `planDelayMs` after the last change, once for changes close together; the line is empty and Ask held meanwhile.
+    /// Ruling 12: `planDelayMs` after the last change, once for changes close together; the line is empty meanwhile, and Ask says
+    /// so.
     private func read() async {
         // The window closed: nothing is read, and the plan goes, as nothing of a page nobody sees stays.
         guard askPlanKey(runtime, scope, question: question, model: model) != nil else { runtime.ask.plans[scope] = nil; return }
@@ -197,4 +190,16 @@ struct AskView: View {
         runtime.ask.plans[scope] = plan
         if runtime.ask.problems[scope] == .planning { runtime.ask.problems[scope] = nil } // the line it waited for is read
     }
+}
+
+/// Ask, or Return in the field, with the question as typed: `shown` is the plan the page rendered them with. A blank question
+/// says so; a line still being read sends nothing and says so, also when a plan was published since; an empty field then says
+/// nothing.
+@MainActor @discardableResult func askClick(_ runtime: AppRuntime, _ scope: AskScope, question: String, shown: AskPlan?) -> Task<Void, Never>? {
+    let ask = runtime.ask
+    guard ask.asking != scope else { return nil }
+    let blank = !scope.isBrief && whiteSpaceTrimmed(question).isEmpty
+    guard let plan = shown else { if !scope.isBrief && !blank { ask.problems[scope] = .planning }; return nil }
+    guard plan.blocked == nil || blank else { return nil }
+    return Task { await ask.send(scope, question: question, named: plan) }
 }
