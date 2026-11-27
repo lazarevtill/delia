@@ -2045,21 +2045,13 @@
         "mac"
       ]
     },
-    "ask.sends": {
-      "en": "Sends your question and the notes on your newest calls ({0}) to {1}.",
-      "ru": "Отправит ваш вопрос и записи о последних звонках ({0}) на {1}.",
-      "es": "Envía tu pregunta y las notas de tus llamadas más recientes ({0}) a {1}.",
-      "platforms": [
-        "windows",
-        "mac"
-      ]
-    },
     "ask.sends-chosen": {
       "en": "Sends your question and the notes on these calls ({0}) to {1}:",
       "ru": "Отправит ваш вопрос и записи об этих звонках ({0}) на {1}:",
       "es": "Envía tu pregunta y las notas de estas llamadas ({0}) a {1}:",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.left": {
@@ -2101,7 +2093,8 @@
       "ru": "{0}: открыть «{1}», {2}",
       "es": "{0}: abrir «{1}», {2}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.source-time": {
@@ -2109,7 +2102,8 @@
       "ru": "{0}: открыть «{1}», {2}, на {3}",
       "es": "{0}: abrir «{1}», {2}, en {3}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.copy": {
@@ -6279,17 +6273,17 @@
       ]
     },
     "ask.stays-mac": {
-      "en": "Apple Intelligence answers on this Mac from your newest calls: {0}.",
-      "ru": "Apple Intelligence ответит на этом Mac по вашим последним звонкам: {0}.",
-      "es": "Apple Intelligence responde en este Mac a partir de tus llamadas más recientes: {0}.",
+      "en": "Apple Intelligence answers on this Mac from these calls ({0}):",
+      "ru": "Apple Intelligence ответит на этом Mac по этим звонкам ({0}):",
+      "es": "Apple Intelligence responde en este Mac a partir de estas llamadas ({0}):",
       "platforms": [
         "mac"
       ]
     },
     "ask.sends-this-mac-mac": {
-      "en": "Sends your question and your newest calls to the AI server on this Mac: {0}.",
-      "ru": "Отправит ваш вопрос и последние звонки на сервер ИИ на этом Mac: {0}.",
-      "es": "Envía tu pregunta y tus llamadas más recientes al servidor de IA de este Mac: {0}.",
+      "en": "Sends your question and the notes on these calls ({0}) to the AI server on this Mac:",
+      "ru": "Отправит ваш вопрос и записи об этих звонках ({0}) на сервер ИИ на этом Mac:",
+      "es": "Envía tu pregunta y las notas de estas llamadas ({0}) al servidor de IA de este Mac:",
       "platforms": [
         "mac"
       ]
@@ -6386,6 +6380,14 @@
       "en": "Delia is answering another question, so wait for it or click Cancel.",
       "ru": "Delia отвечает на другой вопрос, поэтому подождите или нажмите «Отменить».",
       "es": "Delia está respondiendo otra pregunta, así que espera o haz clic en Cancelar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.planning-mac": {
+      "en": "Delia is still reading what goes with your question, so ask again in a moment.",
+      "ru": "Delia ещё читает, что пойдёт с вашим вопросом, поэтому спросите ещё раз через мгновение.",
+      "es": "Delia todavía está leyendo lo que va con tu pregunta, así que pregunta de nuevo en un momento.",
       "platforms": [
         "mac"
       ]

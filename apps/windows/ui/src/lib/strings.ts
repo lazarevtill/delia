@@ -1233,12 +1233,6 @@ export const S = {
     const es = "Preguntando…";
     return pick(en, ru, es);
   },
-  askSends(a0: string, a1: string): string {
-    const en = "Sends your question and the notes on your newest calls ({0}) to {1}.";
-    const ru = "Отправит ваш вопрос и записи о последних звонках ({0}) на {1}.";
-    const es = "Envía tu pregunta y las notas de tus llamadas más recientes ({0}) a {1}.";
-    return fill(pick(en, ru, es), [a0, a1]);
-  },
   askSendsChosen(a0: string, a1: string): string {
     const en = "Sends your question and the notes on these calls ({0}) to {1}:";
     const ru = "Отправит ваш вопрос и записи об этих звонках ({0}) на {1}:";

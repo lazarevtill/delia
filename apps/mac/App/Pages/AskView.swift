@@ -1,8 +1,9 @@
 // Spec: docs/specs/ask.md
 // Ask about your calls on Home and Ask about this call on a note's page (R3, R6): a field that asks on Return, and Ask, which
-// is Cancel while it answers; before any click, the plan's one line, where the question goes and what goes with it, or why
-// nothing can, with its one button; then the answer with the calls it was asked with and Copy, or why there is none in one
-// card. A meeting's brief (R5) is the same row with no field, Send in place of Ask and Close. The plan is read again only when
+// is Cancel while it answers; before any click, the plan's one line, where the question goes and what goes with it, across
+// calls each call by its title and start (R7), or why nothing can, with its one button; then the answer, across calls with its
+// sources, each opening its call (R8), or else with the calls it was asked with, and Copy, or why there is none in one card. A
+// meeting's brief (R5) is the same row with no field, Send in place of Ask and Close. The plan is read again only when
 // something it reads changes, and never while the window is closed (Ruling 12).
 
 import AppKit
@@ -11,7 +12,8 @@ import SwiftUI
 
 /// Ruling 12: what the plan is read again for: the question, the engine and Apple's model's state, the ready calls by id and
 /// title, so a rename reads it too, a summary or people saved, a line's words or a speaker's name saved, and for one call its
-/// saved My notes; never a recording's changes. Nil while the window is closed; a window
+/// saved My notes; across calls also each ready call's collection's name and the local day, which the ranking reads (R7);
+/// never a recording's changes. Nil while the window is closed; a window
 /// covered, or a locked screen, still reads it on a change, as nothing runs between changes.
 struct AskPlanKey: Equatable {
     let question: String, engine: EngineView, model: TextModelState?, calls: [[String]], summaries: [String: Int], people: [String: Int]
@@ -20,6 +22,8 @@ struct AskPlanKey: Equatable {
     /// A brief's meeting as last read, nil once it is gone, and whether its Send is under way, so the plan is read again once it
     /// ends with no answer, after Cancel or a failure (R5).
     var meeting: CalendarEvent? = nil, sending = false
+    /// R7: across calls, the ready calls' collections' names and the local day.
+    var collections: [String?] = [], day = ""
 }
 @MainActor func askPlanKey(_ runtime: AppRuntime, _ scope: AskScope, question: String, model: TextModelState?) -> AskPlanKey? {
     guard runtime.ui.windowOpen else { return nil }
@@ -27,7 +31,8 @@ struct AskPlanKey: Equatable {
     let saved = runtime.summaries.saved, people = runtime.people.saved, edits = runtime.library.edits
     switch scope {
     case .calls:
-        return AskPlanKey(question: question, engine: engine, model: model, calls: calls, summaries: saved, people: people, edits: edits, notes: nil)
+        return AskPlanKey(question: question, engine: engine, model: model, calls: calls, summaries: saved, people: people, edits: edits, notes: nil,
+                          collections: runtime.library.calls.map { runtime.collections.of($0.id)?.name }, day: localDay(.now))
     case .brief(let event):
         return AskPlanKey(question: question, engine: engine, model: model, calls: calls, summaries: saved, people: people, edits: edits, notes: nil,
                           meeting: runtime.calendar.events.first { $0.id == event }, sending: runtime.ask.asking == scope)
@@ -39,14 +44,15 @@ struct AskPlanKey: Equatable {
 }
 
 /// R3, R5, R6: the line under the field, before any click: where the question goes and what goes with it, and how many calls
-/// stay out; one call is named as a whole, with that its transcript stays out when it goes by its summary alone; a brief names
-/// the earlier calls with the meeting's people as a whole, never a list of their parts.
+/// stay out; across calls the calls follow it by their titles and starts (`askNames`); one call is named as a whole, with that
+/// its transcript stays out when it goes by its summary alone; a brief names the earlier calls with the meeting's people as a
+/// whole, never a list of their parts.
 func askLine(_ plan: AskPlan, scope: AskScope) -> [String] {
     let count = String(plan.ids.count)
     let sends = switch (scope, plan.target) {
     case (.calls, .onThisMac): S.askStaysMac(count)
     case (.calls, .thisMacServer): S.askSendsThisMacMac(count)
-    case (.calls, .named(let name)): S.askSends(count, name)
+    case (.calls, .named(let name)): S.askSendsChosen(count, name)
     case (.call, .onThisMac): plan.withoutTranscript ? S.askCallStaysNoTranscriptMac() : S.askCallStaysMac()
     case (.call, .thisMacServer): plan.withoutTranscript ? S.askCallSendsThisMacNoTranscriptMac() : S.askCallSendsThisMacMac()
     case (.call, .named(let name)): plan.withoutTranscript ? S.askCallSendsNoTranscriptMac(name) : S.askCallSendsMac(name)
@@ -81,15 +87,19 @@ struct AskView: View {
             if calls { Text(S.askHeading()).font(.headline).accessibilityAddTraits(.isHeader) }
             HStack(spacing: 10) {
                 if !brief {
-                    TextField(placeholder, text: $question).textFieldStyle(.roundedBorder).accessibilityLabel(placeholder).onSubmit(click).disabled(asking)
+                    TextField(placeholder, text: $question).textFieldStyle(.roundedBorder).accessibilityLabel(placeholder)
+                        .onSubmit { _ = askClick(runtime, scope, question: question, shown: plan) }.disabled(asking)
                 }
                 if asking {
                     ProgressView().controlSize(.small).accessibilityHidden(true)
                     Text(S.askAsking()).foregroundStyle(.secondary)
                     Button(S.summaryCancel()) { ask.cancel() }
                 } else {
-                    // Held while the plan is read or says nothing can go, so a click sends only what the page named.
-                    Button(brief ? S.briefSend() : S.askButton(), action: click).buttonStyle(.borderedProminent).disabled(plan == nil || plan?.blocked != nil)
+                    // Held while the plan says nothing can go, and a brief's Send while its plan is read, so a click sends only what the
+                    // page named; a question's Ask says the line is still being read.
+                    Button(brief ? S.briefSend() : S.askButton()) { _ = askClick(runtime, scope, question: question, shown: plan) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(plan?.blocked != nil || brief && plan == nil)
                 }
                 if let close { Button(S.briefClose(), action: close) }
             }
@@ -97,11 +107,15 @@ struct AskView: View {
             if let problem { noteCard(runtime, scheme: scheme, strong: contrast == .increased, problem.text, icon: "exclamationmark.circle", button: button(problem.fix),
                                    identifier: ask.problems[scope]?.title == nil ? "" : "external.ask-title") }
             if let answer = ask.answers[scope] {
+                let sources = answerSources(answer)
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(answer.rows) { AnswerRowView(row: $0, tick: nil, time: time).padding(.vertical, 3) }
+                    ForEach(answer.rows) { AnswerRowView(row: $0, tick: nil, time: time, source: sources).padding(.vertical, 3) }
                 }
-                Text(S.askFrom(answer.titles.joined(separator: ", "))).font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("external.ask-from")
+                // R8: an answer that shows its sources needs no list of the calls it was asked with.
+                if !answer.cites {
+                    Text(S.askFrom(answer.titles.joined(separator: ", "))).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("external.ask-from")
+                }
                 let done = copied == answer.text
                 Button(done ? S.askCopied() : S.askCopy()) {
                     runtime.noteSummary.copy(answer.text); copied = answer.text
@@ -132,9 +146,27 @@ struct AskView: View {
                 .font(.caption).foregroundStyle(.secondary)
             }
         } else {
-            ForEach(askLine(plan, scope: scope), id: \.self) { Text($0) }
+            let sentences = askLine(plan, scope: scope)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(sentences[0])
+                // The calls' titles are the user's words, not Delia's.
+                if scope == .calls { Text(askNames(plan)).accessibilityIdentifier("external.ask-calls") }
+            }
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ForEach(sentences.dropFirst(), id: \.self) { Text($0) }
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// R8: an answer's sources, each named by its call and time and opening that call; nil for an answer that shows none.
+    private func answerSources(_ answer: AskAnswer) -> AnswerSources? {
+        guard answer.cites else { return nil }
+        let runtime = runtime
+        return AnswerSources(name: { askSourceName($0, title: answer.titles[$0.call - 1], start: answer.starts[$0.call - 1]) },
+                             open: { source in
+                                 let id = answer.ids[source.call - 1]
+                                 Task { await openSource(id, at: source.ms, runtime: runtime) }
+                             })
     }
 
     /// A sentence's one button: Apple Intelligence's settings, or Settings, which holds Summaries.
@@ -148,15 +180,8 @@ struct AskView: View {
     }
     private var chosenWriter: RunWriter { RunWriter(engine: runtime.engines.chosen.id, onThisMac: runtime.engines.chosen.onThisMac) }
 
-    /// Ask, or Return in the field: the plan the page shows, with the question as typed; a blank question says so.
-    private func click() {
-        guard runtime.ask.asking != scope, let plan = runtime.ask.plans[scope],
-              plan.blocked == nil || (!scope.isBrief && whiteSpaceTrimmed(question).isEmpty) else { return }
-        let question = question
-        Task { await runtime.ask.send(scope, question: question, named: plan) }
-    }
-
-    /// Ruling 12: `planDelayMs` after the last change, once for changes close together; the line is empty and Ask held meanwhile.
+    /// Ruling 12: `planDelayMs` after the last change, once for changes close together; the line is empty meanwhile, and Ask says
+    /// so.
     private func read() async {
         // The window closed: nothing is read, and the plan goes, as nothing of a page nobody sees stays.
         guard askPlanKey(runtime, scope, question: question, model: model) != nil else { runtime.ask.plans[scope] = nil; return }
@@ -165,6 +190,20 @@ struct AskView: View {
         runtime.ask.plans[scope] = nil
         do { try await Task.sleep(for: .milliseconds(runtime.ask.config.planDelayMs)) } catch { return }
         let plan = await runtime.ask.plan(scope, question: question)
-        if !Task.isCancelled { runtime.ask.plans[scope] = plan }
+        guard !Task.isCancelled else { return }
+        runtime.ask.plans[scope] = plan
+        if runtime.ask.problems[scope] == .planning { runtime.ask.problems[scope] = nil } // the line it waited for is read
     }
+}
+
+/// Ask, or Return in the field, with the question as typed: `shown` is the plan the page rendered them with. A blank question
+/// says so; a line still being read sends nothing and says so, also when a plan was published since; an empty field then says
+/// nothing.
+@MainActor @discardableResult func askClick(_ runtime: AppRuntime, _ scope: AskScope, question: String, shown: AskPlan?) -> Task<Void, Never>? {
+    let ask = runtime.ask
+    guard ask.asking != scope else { return nil }
+    let blank = !scope.isBrief && whiteSpaceTrimmed(question).isEmpty
+    guard let plan = shown else { if !scope.isBrief && !blank { ask.problems[scope] = .planning }; return nil }
+    guard plan.blocked == nil || blank else { return nil }
+    return Task { await ask.send(scope, question: question, named: plan) }
 }

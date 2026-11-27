@@ -937,3 +937,25 @@ extension FocusedPageTests {
         #expect(runtime.opened.count == 1)
     }
 }
+
+// spec: ask R8: a source's link is its place among its row's sources, as the row draws it, and a click on it, through the
+// handler the row installs, opens that source's call at its time; a time's, a web or a file link opens no source
+@MainActor @Test func aSourcesLinkOpensItsOwnCallAtItsTime() throws {
+    let link = try #require(sourceLink(1))
+    #expect(sourceIndex(link) == 1)
+    let others = ["delia-time:42000", "https://example.com/delia-source:0", "file:///tmp/delia-source:1"].compactMap(URL.init(string:))
+    #expect(others.count == 3 && others.allSatisfy { sourceIndex($0) == nil })
+    let first = AskSource(call: 2, time: "0:07", ms: 7000), second = AskSource(call: 1, time: "1:05", ms: 65000)
+    let runs = [SummaryRun("Ship "), SummaryRun("2", source: first), SummaryRun(" and pay "), SummaryRun("1", source: second), SummaryRun(".")]
+    let opened = Shared<[AskSource]>([])
+    let row = AnswerRowView(row: AnswerRow(id: 0, kind: .paragraph(runs)), tick: nil, time: nil,
+                            source: AnswerSources(name: { _ in "" }, open: { opened.value.append($0) }))
+    let text = row.shown(runs, links: false)
+    #expect(String(text.characters) == "Ship [2] and pay [1].")
+    let links = text.runs.compactMap(\.link)
+    #expect(links == [sourceLink(0), sourceLink(1)].compactMap { $0 })
+    for url in links { _ = row.follow(url, in: runs) }
+    #expect(opened.value == [first, second])
+    for url in others { _ = row.follow(url, in: runs) }
+    #expect(opened.value == [first, second])
+}
