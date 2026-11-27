@@ -2975,6 +2975,20 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn search_sidebar() -> String {
+        let en = "Search or ask";
+        let ru = "Поиск или вопрос";
+        let es = "Buscar o preguntar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn search_ask() -> String {
+        let en = "Ask about this";
+        let ru = "Спросить об этом";
+        let es = "Preguntar sobre esto";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn notes_filters() -> String {
         let en = "Filters";
         let ru = "Фильтры";
@@ -3484,6 +3498,13 @@ pub mod s {
         let ru = "Группируйте звонки. Готовый звонок попадает в первую коллекцию, правилу которой он подходит; любой звонок можно перенести вручную на его странице.";
         let es = "Agrupa tus llamadas. Una llamada lista va a la primera colección con una regla que cumpla; puedes mover cualquier llamada tú mismo desde su página.";
         pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_item(a0: &str, a1: &str) -> String {
+        let en = "{0}, notes: {1}";
+        let ru = "{0}, заметок: {1}";
+        let es = "{0}, notas: {1}";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn settings_collections_none() -> String {

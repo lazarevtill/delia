@@ -2510,6 +2510,18 @@ export const S = {
     const es = "La búsqueda es demasiado larga: como máximo {0} caracteres.";
     return fill(pick(en, ru, es), [a0]);
   },
+  searchSidebar(): string {
+    const en = "Search or ask";
+    const ru = "Поиск или вопрос";
+    const es = "Buscar o preguntar";
+    return pick(en, ru, es);
+  },
+  searchAsk(): string {
+    const en = "Ask about this";
+    const ru = "Спросить об этом";
+    const es = "Preguntar sobre esto";
+    return pick(en, ru, es);
+  },
   notesFilters(): string {
     const en = "Filters";
     const ru = "Фильтры";
@@ -2947,6 +2959,12 @@ export const S = {
     const ru = "Группируйте звонки. Готовый звонок попадает в первую коллекцию, правилу которой он подходит; любой звонок можно перенести вручную на его странице.";
     const es = "Agrupa tus llamadas. Una llamada lista va a la primera colección con una regla que cumpla; puedes mover cualquier llamada tú mismo desde su página.";
     return pick(en, ru, es);
+  },
+  settingsCollectionsItem(a0: string, a1: string): string {
+    const en = "{0}, notes: {1}";
+    const ru = "{0}, заметок: {1}";
+    const es = "{0}, notas: {1}";
+    return fill(pick(en, ru, es), [a0, a1]);
   },
   settingsCollectionsNone(): string {
     const en = "No collections yet.";

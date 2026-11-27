@@ -5026,6 +5026,22 @@
         "mac"
       ]
     },
+    "search.sidebar": {
+      "en": "Search or ask",
+      "ru": "Поиск или вопрос",
+      "es": "Buscar o preguntar",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "search.ask": {
+      "en": "Ask about this",
+      "ru": "Спросить об этом",
+      "es": "Preguntar sobre esto",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.filters": {
       "en": "Filters",
       "ru": "Фильтры",
@@ -5889,6 +5905,14 @@
       "es": "Una llamada lista va a la primera colección con una regla que cumpla, y puedes mover cualquier llamada tú mismo desde su página.",
       "platforms": [
         "mac"
+      ]
+    },
+    "settings.collections-item": {
+      "en": "{0}, notes: {1}",
+      "ru": "{0}, заметок: {1}",
+      "es": "{0}, notas: {1}",
+      "platforms": [
+        "windows"
       ]
     },
     "settings.collections-none": {
