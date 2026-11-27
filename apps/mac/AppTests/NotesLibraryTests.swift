@@ -340,7 +340,7 @@ private actor HeldWaits {
     let folder = try store.folder("2")
     #expect(library.rows.map(\.id) == ["3", "1"] && FileManager.default.fileExists(atPath: folder.path))
     await library.endNotice()
-    #expect(library.pending.notes.isEmpty && !library.trashFailed && library.isTrashed("2"))
+    #expect(library.pending.notes.isEmpty && library.trashProblem == nil && library.isTrashed("2"))
     #expect(!saver.hasPending && saver.failed.isEmpty)
     await saver.flush()
     let moved = try JSONSerialization.jsonObject(with: Data(contentsOf: bin.appending(path: "2/note.json"))) as? [String: Any]
@@ -361,7 +361,7 @@ private actor HeldWaits {
     library.noteChanged(recording)
     #expect(library.trashRefusal(recording.header) == S.noteTrashRecording())
     library.trash([recording.header.id])
-    #expect(library.trashFailed && library.rows.map(\.id) == [recording.header.id] && library.pending.notes.isEmpty)
+    #expect(library.trashProblem == S.noteTrashFailed() && library.rows.map(\.id) == [recording.header.id] && library.pending.notes.isEmpty)
     #expect(try await store.load(recording.header.id) == recording)
 }
 
@@ -434,18 +434,60 @@ private actor HeldWaits {
     #expect(try FileManager.default.contentsOfDirectory(atPath: bin.path).sorted() == ["1", "2"])
 }
 
-// spec: note R17: a move that fails at the notice's end puts its note back in the list and says so; the others go
-@MainActor @Test(.timeLimit(.minutes(1))) func aMoveThatFailsPutsItsNoteBack() async throws {
+// spec: note R17: a move that fails at the notice's end puts its note back in the list; the others still go, and once they all
+// ended one message names the notes that stay, by their titles, and says whether the others went. Each note is checked again
+// right before its move: one whose failed Stop holds its files meanwhile stays
+@MainActor @Test(.timeLimit(.minutes(1))) func aMoveThatFailsPutsItsNoteBackAndSaysWhich() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let (store, bin) = try binStore(dir, refusing: ["2"])
-    for ms in 1...3 { _ = try await store.create(startMs: Int64(ms), title: "n\(ms)", startLocal: "2026-11-11 10:00", status: .ready) }
+    let (store, bin) = try binStore(dir, refusing: ["2", "4", "5"])
+    for ms in 1...6 { _ = try await store.create(startMs: Int64(ms), title: "n\(ms)", startLocal: "2026-11-11 10:00", status: .ready) }
     let library = NotesLibrary(store: store, load: { try await store.load($0) })
     await library.reload()
     library.trash(["3", "2", "1"])
-    #expect(library.rows.isEmpty)
+    #expect(library.rows.map(\.id) == ["6", "5", "4"])
     await library.endNotice()
-    #expect(library.trashFailed && library.rows.map(\.id) == ["2"] && !library.isTrashed("2"))
+    #expect(library.rows.map(\.id) == ["6", "5", "4", "2"] && !library.isTrashed("2"))
+    #expect(library.trashProblem == S.noteTrashFailedOneRestMac(S.noteTrashQuotedMac("n2")))
     #expect(try FileManager.default.contentsOfDirectory(atPath: bin.path).sorted() == ["1", "3"])
+    library.trashProblem = nil // the alert's OK
+    library.trash(["5", "4"])
+    await library.endNotice()
+    #expect(library.trashProblem == S.noteTrashFailedManyMac(S.noteTrashQuotedMac("n5") + ", " + S.noteTrashQuotedMac("n4")))
+    #expect(trashFailedText(["n2"], othersWent: false) == S.noteTrashFailedOneMac(S.noteTrashQuotedMac("n2")))
+    #expect(trashFailedText(["n2", "n4"], othersWent: true) == S.noteTrashFailedManyRestMac(S.noteTrashQuotedMac("n2") + ", " + S.noteTrashQuotedMac("n4")))
+    library.trashProblem = nil
+    // Checked again right before the move: a failed Stop holds this note's files meanwhile, so it stays.
+    library.trash(["6"])
+    library.captureRetained = { $0 == "6" }
+    await library.endNotice()
+    #expect(library.rows.map(\.id) == ["6", "5", "4", "2"] && library.trashProblem == S.noteTrashFailedOneMac(S.noteTrashQuotedMac("n6")))
+    #expect(try FileManager.default.contentsOfDirectory(atPath: bin.path).sorted() == ["1", "3"])
+}
+
+// spec: note R17: a waiting note opened again by its id, as an Ask source or the island's Open note opens it, shows what is saved
+// of it meanwhile; when the notice's end moves it, its page goes to the next note in the list, else the one before, else Notes
+@MainActor @Test(.timeLimit(.minutes(1))) func aWaitingNoteOpenedByItsIdLeavesThePageWhenItGoes() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, bin) = try binStore(dir)
+    for ms in 1...3 { _ = try await store.create(startMs: Int64(ms), title: "n\(ms)", startLocal: "2026-11-11 10:00", status: .ready) }
+    let library = NotesLibrary(store: store, load: { try await store.load($0) })
+    await library.reload()
+    library.selection = .page(.home)
+    library.trash(["2"])
+    await library.select("2")
+    #expect(library.selected?.header.id == "2" && library.rows.map(\.id) == ["3", "1"])
+    var renamed = try await store.load("2"); renamed.header.title = "kept"; try await store.save(renamed)
+    library.noteChanged(renamed)
+    #expect(library.selected?.header.title == "kept" && library.rows.map(\.id) == ["3", "1"])
+    await library.endNotice()
+    #expect(library.selection == .note("1") && library.selected?.header.id != "2" && library.lastNoteID != "2")
+    #expect(FileManager.default.fileExists(atPath: bin.appending(path: "2/note.json").path))
+    // The last note left: Notes.
+    await library.select("1")
+    library.trash(["3", "1"])
+    await library.select("3")
+    await library.endNotice()
+    #expect(library.selection == .page(.notes) && library.selected == nil)
 }
 
 // spec: note R7 R17: notes chosen several at once: a row's Move to Trash takes them all when it is one of them, else its note;
@@ -477,6 +519,27 @@ private actor HeldWaits {
     library.chosen = ["2"]
     library.selection = .page(.home)
     #expect(library.chosen.isEmpty, "another page clears the choice")
+}
+
+// spec: note R17: the Mac going to sleep during the notice moves nothing: the app's own hook puts the notes back before the
+// notice's time ends, so its end has nothing to move. The sleep notice is posted to the runtime's own center, never the Mac's
+@MainActor @Test(.timeLimit(.minutes(1))) func sleepDuringTheTrashNoticeMovesNothing() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store, waits = HeldWaits()
+    let note = try await store.create(startMs: 1, title: "t", startLocal: "2026-11-11 10:00", status: .ready)
+    await runtime.library.reload()
+    runtime.library.undoMs = 6000; runtime.library.wait = { await waits.wait($0) }
+    defer { Task { await waits.endAll() } }
+    runtime.library.trash([note.header.id])
+    let timer = try #require(runtime.library.noticeTimer)
+    await waits.reached(1)
+    runtime.workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
+    // The time limit bounds this wait; the hook puts the note back at once.
+    while runtime.library.rows.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    await waits.end(0); await timer.value
+    #expect(runtime.library.rows.map(\.id) == [note.header.id] && runtime.library.pending.notes.isEmpty)
+    #expect(FileManager.default.fileExists(atPath: try store.folder(note.header.id).appending(path: "note.json").path))
+    #expect(!FileManager.default.fileExists(atPath: dir.root.appending(path: "check-trash/\(note.header.id)").path))
 }
 
 // spec: note R17: Quit during the notice moves nothing: its first step puts the notes back, and its end has nothing to move

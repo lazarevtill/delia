@@ -257,7 +257,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let ready = ReadyNotification(notifier: notifier, settings: appSettings, recording: recording, library: library,
                                           settingsURL: URL(string: config.mac.notificationSettings + app.identifier))
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                         island: island, collections: collections, summaries: summaries, people: people, auto: auto, ready: ready)
+                         island: island, collections: collections, summaries: summaries, people: people, auto: auto, ready: ready,
+                         workspace: NSWorkspace.shared.notificationCenter)
             // A check launch opens no real audio device unless it opts in (docs/development/hardware-tests.md).
             let realAudio = launchUsesRealAudio(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment,
                                                 hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
@@ -414,8 +415,7 @@ private struct TrayLabel: View {
         }
         let workspace = NSWorkspace.shared.notificationCenter
         observers.append(workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
-            // Sleep during the Trash notice moves nothing: the notes stay (note R17).
-            Task { @MainActor in runtime.recording.willSleep(); runtime.library.dropTrash() }
+            Task { @MainActor in runtime.recording.willSleep() }
         })
         observers.append(workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in runtime.recording.didWake() }

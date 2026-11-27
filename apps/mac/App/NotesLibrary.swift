@@ -1,6 +1,7 @@
 // The notes list, headers only (Mac design 6): one listing at launch, then one changed note at a time; the body is
 // read only for the selected note.
 
+import AppKit
 import DeliaCore
 import DeliaStore
 import Foundation
@@ -53,8 +54,9 @@ import Observation
     @ObservationIgnored private(set) var noticeTimer: Task<Void, Never>?
     /// The notes chosen in Notes, several at once (note R7): any page shown clears the choice, and a note leaving the list leaves it.
     var chosen: Set<String> = []
-    /// A move to the Trash failed or was refused; the window says so and the alert clears it.
-    var trashFailed = false
+    /// Why notes did not go to the Trash, refused at the click or failed at the notice's end; the window says it and the alert
+    /// clears it (note R17).
+    var trashProblem: String?
     /// The notes the Notes list shows, as its search and filters leave them: only these can be chosen (note R7).
     private(set) var listShown: Set<String> = []
     /// The Notes list shows `ids`: a chosen note it no longer shows leaves the choice at once (note R7).
@@ -181,8 +183,13 @@ import Observation
         switch change {
         case .changed(let note):
             guard !trashed.contains(note.header.id) else { return false }
-            // A note waiting under the Trash notice stays out of the list; Undo puts it back as it is then (note R17).
-            if let row = waiting[note.header.id] { waiting[note.header.id] = ListedNote(header: note.header, audioKept: row.audioKept); return false }
+            // A note waiting under the Trash notice stays out of the list; Undo puts it back as it is then, and a page that opened
+            // it again by its id shows it (note R17).
+            if let row = waiting[note.header.id] {
+                waiting[note.header.id] = ListedNote(header: note.header, audioKept: row.audioKept)
+                if selected?.header.id == note.header.id { selected = note }
+                return false
+            }
             if selected?.header.id == note.header.id { selected = note }
             else if selected == nil, selection == .note(note.header.id) {
                 // The note's read is still running and may have taken it before this save: the save wins and the read
@@ -233,7 +240,7 @@ import Observation
     func trash(_ ids: [String]) {
         let listed = ids.compactMap { id in rows.first { $0.id == id } }
         // The store refuses what records or is written; the app alone knows a failed Stop still holds the files.
-        if listed.contains(where: { trashRefusal($0.header) != nil }) { trashFailed = true }
+        if listed.contains(where: { trashRefusal($0.header) != nil }) { trashProblem = S.noteTrashFailed() }
         let going = Set(listed.filter { trashRefusal($0.header) == nil }.map(\.id))
         guard !going.isEmpty else { return }
         let shown = selection ?? .page(.home)
@@ -270,18 +277,27 @@ import Observation
     func holdNotice(_ on: Bool) {
         if pending.hold(on) { time() } else if on { noticeTimer?.cancel(); noticeTimer = nil }
     }
-    /// Note R17: the notice ends, and its notes go to the Trash, each checked again: the store moves the folder and refuses a
-    /// note that records or is written. What was not saved yet of it is dropped, and a save of it that lands later never brings
-    /// its row back. A note that cannot go comes back to the list, and the window says so.
+    /// Note R17: the notice ends, and its notes go to the Trash in turn, each checked again: the store moves the folder and
+    /// refuses a note that records or is written. What was not saved yet of it is dropped, a save of it that lands later never
+    /// brings its row back, and a page that opened it again by its id goes to the next note. A note that cannot go comes back to
+    /// the list, the others still go, and once all ended the window names the notes that stayed.
     func endNotice() async {
         noticeTimer?.cancel(); noticeTimer = nil
+        var stayed: [String] = [], moved = 0
         for id in pending.take() {
             guard let row = waiting[id] else { continue } // gone meanwhile, as in Finder
-            guard trashRefusal(row.header) == nil else { putBack([id]); trashFailed = true; continue }
+            guard trashRefusal(row.header) == nil else { putBack([id]); stayed.append(row.header.title); continue }
             do { try await store.trash(id) }
-            catch { putBack([id]); trashFailed = true; appLog.error("note-trash-failed \((error as NSError).code, privacy: .public)"); continue }
-            waiting[id] = nil; trashed.insert(id); didTrash(id)
+            catch {
+                putBack([id]); stayed.append(row.header.title)
+                appLog.error("note-trash-failed \((error as NSError).code, privacy: .public)"); continue
+            }
+            moved += 1; trashed.insert(id); didTrash(id)
+            let at = rows.firstIndex { NoteStore.listedFirst(row.header, $0.header) } ?? rows.count, shown = selection == .note(id)
+            publish(.removed(id)) // a read of it still running is dropped, and a listing that began before the move leaves it out
+            if shown { selection = (rows.indices.contains(at) ? rows[at] : rows.last).map { .note($0.id) } ?? .page(.notes) }
         }
+        if !stayed.isEmpty { trashProblem = trashFailedText(stayed, othersWent: moved > 0) }
     }
     /// The notice's time, while it runs: its end moves the notes, unless it started again or stopped meanwhile.
     private func time() {
@@ -316,6 +332,18 @@ import Observation
     var lastCallID: String? { rows.first { !$0.header.isDraft }?.id }
 }
 
+/// Note R17: what the window says once the notice's moves ended and some failed: the notes that stayed, by their titles, and
+/// whether the others went.
+func trashFailedText(_ titles: [String], othersWent: Bool) -> String {
+    let named = titles.map(S.noteTrashQuotedMac).joined(separator: ", ")
+    switch (titles.count == 1, othersWent) {
+    case (true, false): return S.noteTrashFailedOneMac(named)
+    case (false, false): return S.noteTrashFailedManyMac(named)
+    case (true, true): return S.noteTrashFailedOneRestMac(named)
+    case (false, true): return S.noteTrashFailedManyRestMac(named)
+    }
+}
+
 /// The app's composition of the notes list: each durable change the recording controller, the transcription or the
 /// My notes saver publishes reaches the list and the recording feed, which also names the recording note for live
 /// visibility and keeps the live transcript's warning; the end of a recording ends the feed, and the note the page
@@ -327,7 +355,8 @@ import Observation
 /// `DeliaApp.swift` and the controller host's runtime both call it.
 @MainActor func connectNotes(recording: RecordingController, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
                              saver: NoteSaver, live: LiveVisibility, island: IslandController, collections: NoteCollections,
-                             summaries: SummaryRunner, people: NotePeople, auto: SummaryAuto?, ready: ReadyNotification) {
+                             summaries: SummaryRunner, people: NotePeople, auto: SummaryAuto?, ready: ReadyNotification,
+                             workspace: NotificationCenter) {
     var statuses: [String: NoteStatus] = [:]
     // `fromRecording`: the recording controller's own publication, the only one that may start the recording feed.
     let publish: (StoredNote, Bool) -> Void = { note, fromRecording in
@@ -352,6 +381,10 @@ import Observation
         } else if note.header.status != .ready {
             auto?.notReady(id, status: note.header.status)
         }
+    }
+    // Note R17: the Mac going to sleep during the Trash notice moves nothing; the notes stay. The center is the workspace's.
+    _ = workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
+        MainActor.assumeIsolated { library.dropTrash() }
     }
     island.hoverCardChanged = { live.hoverCard($0) }
     library.didSelect = { transcription.select($0) }

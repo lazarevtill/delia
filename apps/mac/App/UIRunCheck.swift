@@ -790,7 +790,7 @@ struct UICheckConfig: Decodable {
         }
         try accessibilityTree(w).write(to: report.appending(path: "edit-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "edit.png"))
-        try require(runtime.library.rows.count == count + 3 && !runtime.library.trashFailed, "trash-rows")
+        try require(runtime.library.rows.count == count + 3 && runtime.library.trashProblem == nil, "trash-rows")
         // The check's own Trash, in its data folder, holds the whole note; the user's Trash is never touched.
         let bin = folder.deletingLastPathComponent().deletingLastPathComponent().appending(path: "check-trash/\(trashed)/note.json")
         try require((try? NoteCodec.decode(Data(contentsOf: bin)))?.header.title == gone, "trash-folder")

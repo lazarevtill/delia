@@ -42,7 +42,9 @@ struct MainWindow: View {
         .tint(hexColor(mode.accent))
         // ⌘N works on every page, so a New note that could not be saved says so whichever screen started it.
         .alert(S.appName(), isPresented: $library.newNoteFailed) {} message: { Text(S.noteNewFailed()) }
-        .alert(S.appName(), isPresented: $library.trashFailed) {} message: { Text(S.noteTrashFailed()) }
+        .alert(S.appName(), isPresented: Binding(get: { library.trashProblem != nil }, set: { if !$0 { library.trashProblem = nil } })) {} message: {
+            Text(library.trashProblem ?? "")
+        }
         .onAppear {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate()

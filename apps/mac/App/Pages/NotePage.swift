@@ -322,8 +322,9 @@ private struct TitleField: View {
         guard !title.isEmpty, title != before || edited else { if id == header.id { draft = header.title }; return }
         if id == header.id { draft = title }
         let store = runtime.recording.store, ui = runtime.ui
-        let saving = runtime.saver.change { try await store.rename(id, to: title) }
-        Task { if await saving.value == nil { ui.noteMessage = S.noteChangeFailed() } }
+        let saving = runtime.saver.change(of: id) { try await store.rename(id, to: title) }
+        // A note that went to the Trash meanwhile failed nothing (note R17).
+        Task { if await saving.value == nil, !library.isTrashed(id) { ui.noteMessage = S.noteChangeFailed() } }
     }
 }
 

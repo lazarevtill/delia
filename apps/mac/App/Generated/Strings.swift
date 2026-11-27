@@ -1548,6 +1548,41 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func noteTrashQuotedMac(_ a0: String) -> String {
+        let en = "“{0}”"
+        let ru = "«{0}»"
+        let es = "“{0}”"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func noteTrashFailedOneMac(_ a0: String) -> String {
+        let en = "Delia couldn't move {0} to the Trash, so it's still in your notes."
+        let ru = "Delia не смогла переместить {0} в Корзину, поэтому заметка осталась в списке."
+        let es = "Delia no pudo mover {0} a la Papelera, así que sigue en tus notas."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func noteTrashFailedManyMac(_ a0: String) -> String {
+        let en = "Delia couldn't move {0} to the Trash, so they're still in your notes."
+        let ru = "Delia не смогла переместить {0} в Корзину, поэтому эти заметки остались в списке."
+        let es = "Delia no pudo mover {0} a la Papelera, así que siguen en tus notas."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func noteTrashFailedOneRestMac(_ a0: String) -> String {
+        let en = "The other notes went to the Trash, but Delia couldn't move {0}, so it's still in your notes."
+        let ru = "Остальные заметки перемещены в Корзину, но Delia не смогла переместить {0}, поэтому эта заметка осталась в списке."
+        let es = "Las demás notas se movieron a la Papelera, pero Delia no pudo mover {0}, así que sigue en tus notas."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func noteTrashFailedManyRestMac(_ a0: String) -> String {
+        let en = "The other notes went to the Trash, but Delia couldn't move {0}, so they're still in your notes."
+        let ru = "Остальные заметки перемещены в Корзину, но Delia не смогла переместить {0}, поэтому эти заметки остались в списке."
+        let es = "Las demás notas se movieron a la Papelera, pero Delia no pudo mover {0}, así que siguen en tus notas."
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func noteCancel() -> String {
         let en = "Cancel"
         let ru = "Отменить"

@@ -495,6 +495,33 @@ private func noon(_ day: Int) -> Date {
         #expect((try? NoteCodec.decode(Data(contentsOf: moved)))?.header.title == "Typed before the Trash" && runtime.ui.noteMessage.isEmpty)
     }
 
+    // spec: note R17 R18: a title typed in a note moved to the Trash, its rename queued behind an earlier change that holds the
+    // saver's chain, and the notice ending before the chain goes on: the queued rename of the note that went is dropped, nothing
+    // is written for it, and the page shown next says nothing failed.
+    @Test(.timeLimit(.minutes(1))) func aChangeQueuedForANoteThatWentToTheTrashIsDroppedQuietly() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store, gate = AsyncGate()
+        let next = try await store.create(startMs: 500, title: "Next", startLocal: "2026-11-06 09:00", status: .ready)
+        let note = try await store.create(startMs: 1000, title: "Old", startLocal: "2026-11-06 10:00", status: .ready)
+        await runtime.library.reload()
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1000, height: 600)
+        defer { window.close() }
+        runtime.library.rename(note.header.id)
+        try await until { window.firstResponder is NSTextView && runtime.ui.openEdits["title"] != nil }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.selectAll(nil); editor.insertText("Typed before the Trash", replacementRange: NSRange(location: NSNotFound, length: 0))
+        let held = runtime.saver.change { await gate.wait(); return try await store.load(next.header.id) }
+        runtime.library.trash([note.header.id])
+        try await until { runtime.ui.openEdits["title"] == nil && runtime.library.selected?.header.id == next.header.id }
+        #expect(runtime.saver.changes == 2, "the rename is queued behind the held change")
+        await runtime.library.endNotice() // the note goes while the chain still waits
+        await gate.open(); _ = await held.value; await runtime.saver.flush()
+        try await settle() // a bounded wait for a message that must not come
+        #expect(runtime.ui.noteMessage.isEmpty && runtime.saver.changes == 0)
+        let moved = dir.root.appending(path: "check-trash/\(note.header.id)/note.json")
+        #expect((try? NoteCodec.decode(Data(contentsOf: moved)))?.header.title == "Old", "nothing written for the note that went")
+    }
+
     // spec: note R20 recording R34: a wrapping line in the middle of a two-hour note, which starts at the same time as the line
     // after it, reached by the app's own scroll and edited through its own Edit text action at once, before the rows around
     // it have settled: the note is saved once, the reader stays on that line at the same offset, and only a few rows' bodies

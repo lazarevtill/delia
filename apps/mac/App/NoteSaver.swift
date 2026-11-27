@@ -88,13 +88,15 @@ struct AppTimings: Decodable { let uiAutosaveMs: Int }
     }
     /// A change the user made in one go (note R18 to R20), queued at once, so Quit counts it from the moment it is asked
     /// for: saved after every save before it in the one chain, so two changes of one note never land out of order, and
-    /// published as written. The task gives the note as written, or nil when the save failed; the log keeps why.
-    @discardableResult func change(_ write: @escaping @MainActor () async throws -> StoredNote) -> Task<StoredNote?, Never> {
+    /// published as written. A change of note `id` still queued when that note went to the Trash is dropped, never written
+    /// (note R17). The task gives the note as written, or nil when the save failed or was dropped; the log keeps why.
+    @discardableResult func change(of id: String? = nil, _ write: @escaping @MainActor () async throws -> StoredNote) -> Task<StoredNote?, Never> {
         let previous = saving
         changes += 1
         let task = Task { () -> StoredNote? in
             defer { changes -= 1 }
             await previous?.value
+            if let id, gone.contains(id) { return nil }
             do { let written = try await write(); saved(written); edited(written); return written }
             catch { appLog.error("note-change-failed \((error as NSError).code, privacy: .public)"); return nil }
         }
@@ -117,7 +119,9 @@ struct AppTimings: Decodable { let uiAutosaveMs: Int }
         saving = Task { _ = await task.value }
         return task
     }
-    /// The note went to the Trash (note R17): what was not saved yet of it is dropped, never written, and nothing says its
-    /// save failed.
-    func forget(_ id: String) { buffers[id] = nil; failed.remove(id) }
+    /// The notes that went to the Trash: a change of one still queued is dropped (note R17).
+    private var gone: Set<String> = []
+    /// The note went to the Trash (note R17): what was not saved yet of it, My notes or a change still queued, is dropped, never
+    /// written, and nothing says its save failed.
+    func forget(_ id: String) { buffers[id] = nil; failed.remove(id); gone.insert(id) }
 }
