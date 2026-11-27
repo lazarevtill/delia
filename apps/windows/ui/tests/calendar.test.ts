@@ -50,3 +50,15 @@ test("each listed meeting names the listed meetings it overlaps", () => {
     );
   }
 });
+
+// spec: calendar R11 R12
+test("the meetings starting within the heads-up are listed after midnight too", () => {
+  for (const c of overlap.ahead) {
+    const events = c.events.map((e) => ({ ...e, conference: false, attendees: [], agenda: "" }));
+    assert.deepEqual(
+      todaysMeetings(events, c.nowMs, c.dayEndMs, c.headsUpMinutes * 60_000).map((e) => e.id),
+      c.ids,
+      c.name,
+    );
+  }
+});

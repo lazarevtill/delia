@@ -106,5 +106,52 @@
         }
       ]
     }
+  ],
+  "ahead": [
+    {
+      "name": "at 23:59, the meetings of a heads-up after midnight are listed too, so its Open Delia finds them",
+      "nowMs": 86340000,
+      "dayEndMs": 86400000,
+      "headsUpMinutes": 2,
+      "events": [
+        {
+          "id": "a",
+          "title": "Design review",
+          "startMs": 86460000,
+          "endMs": 90000000
+        },
+        {
+          "id": "b",
+          "title": "Client call",
+          "startMs": 86460000,
+          "endMs": 90000000
+        },
+        {
+          "id": "c",
+          "title": "Later",
+          "startMs": 86520000,
+          "endMs": 90000000
+        }
+      ],
+      "ids": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "name": "before their heads-up, they are not",
+      "nowMs": 86339999,
+      "dayEndMs": 86400000,
+      "headsUpMinutes": 2,
+      "events": [
+        {
+          "id": "a",
+          "title": "Design review",
+          "startMs": 86460000,
+          "endMs": 90000000
+        }
+      ],
+      "ids": []
+    }
   ]
 }

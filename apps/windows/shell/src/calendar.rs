@@ -835,10 +835,10 @@ fn read(
         Err(words) => return Err(Failure::Key(words)),
     };
     let config = config();
-    let now = now_ms();
+    let (from_ms, to_ms) = read_window(now_ms());
     let window = Window {
-        from_ms: now,
-        to_ms: now + config.window_hours * 3_600_000,
+        from_ms,
+        to_ms,
         max: config.max_events,
         max_pages: config.max_pages,
     };
@@ -856,6 +856,16 @@ fn read(
         log("a calendar read failed", &[("code", &e.code())]);
         Failure::Flow(e)
     })
+}
+
+/// R8, R15: the window a read at `now_ms` asks for, in ms: from `overrunMinutes` back, so a meeting that overruns
+/// stays among the events for R2, to `windowHours` ahead.
+fn read_window(now_ms: i64) -> (i64, i64) {
+    let config = config();
+    (
+        now_ms - config.overrun_minutes * 60_000,
+        now_ms + config.window_hours * 3_600_000,
+    )
 }
 
 /// R14, R15: one read of the link, conditional on its last answer `kept`: its meetings in the next `windowHours`, the
@@ -882,11 +892,11 @@ fn read_link(url: &str, kept: Option<Arc<Kept>>) -> Result<(Fetched, Arc<Kept>),
         (Answer::Same, Some(kept)) => kept,
         (Answer::Same, None) => return Err(failed(LinkError::Status(304))),
     };
-    let now = now_ms();
+    let (from_ms, to_ms) = read_window(now_ms());
     let limits = event_limits();
     let read = ics::Read {
-        from_ms: now,
-        to_ms: now + config.window_hours * 3_600_000,
+        from_ms,
+        to_ms,
         max: config.max_events as usize,
         limits: &limits,
         max_value_chars: config.link.max_value_chars,
@@ -1106,6 +1116,19 @@ mod tests {
         assert!(
             link.max_value_chars >= config.max_agenda_chars,
             "a whole agenda fits in a value"
+        );
+    }
+
+    // spec: calendar R2 R8 R15
+    #[test]
+    fn a_read_reaches_back_overrun_minutes_so_a_meeting_that_overruns_stays_read() {
+        let now = 1_795_694_400_000;
+        assert_eq!(
+            read_window(now),
+            (
+                now - config().overrun_minutes * 60_000,
+                now + config().window_hours * 3_600_000
+            )
         );
     }
 

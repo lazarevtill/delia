@@ -9,6 +9,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import askConfig from "../../../../../shared/config/ask.json" with { type: "json" };
+  import calendarConfig from "../../../../../shared/config/calendar.json" with { type: "json" };
   import { type CalendarView, nextChange, nextMidnight, overlapsOf, todaysMeetings } from "../lib/calendar.ts";
   import type { StatusView } from "../lib/note-file.ts";
   import { S } from "../lib/strings.ts";
@@ -27,7 +28,9 @@
 
   let view = $state<CalendarView | null>(null);
   let now = $state(Date.now());
-  const meetings = $derived(view?.connected ? todaysMeetings(view.events, now, nextMidnight(now)) : []);
+  // A heads-up's meetings are listed also when they start after midnight, as its Open Delia comes here (R12).
+  const ahead = calendarConfig.headsUpMinutes * 60_000;
+  const meetings = $derived(view?.connected ? todaysMeetings(view.events, now, nextMidnight(now), ahead) : []);
   const recording = $derived(status.recording !== null);
   // Note R21: in the locale of the window's other dates.
   const time = new Intl.DateTimeFormat(windowDateLocale(), { hour: "2-digit", minute: "2-digit" });
@@ -210,6 +213,8 @@
       void load();
     });
     const others = [
+      // Calendar R12: a heads-up's Open Delia lists its meetings as of now.
+      listen("open-home", () => (now = Date.now())),
       listen("notes-changed", () => void noteChanged()),
       listen("summary-changed", replan),
       // Summary R30: an engine chosen by itself, or the file On this PC in place or removed, changes the brief's host.
