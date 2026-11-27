@@ -237,8 +237,9 @@ fn memory() -> u64 {
 }
 
 /// Windows' connection cost: a fixed or variable cost, roaming, or over its data limit is metered; none when Windows
-/// does not say, as with no connection, which waits as a metered one does, until the next launch.
-fn metered() -> Option<bool> {
+/// does not say, as with no connection, which waits as a metered one does, until the next launch. The speech set that
+/// replaces an installed one waits the same way (speech R12).
+pub(crate) fn metered() -> Option<bool> {
     use windows::Networking::Connectivity::NetworkInformation;
     let cost = NetworkInformation::GetInternetConnectionProfile()
         .and_then(|p| p.GetConnectionCost())
@@ -319,19 +320,34 @@ pub(crate) fn start(app: &AppHandle) {
     emit(app);
 }
 
+/// A look at the connection's cost every `costCheckSeconds` of a download, as its progress comes in: here and for the
+/// speech set that replaces an installed one (speech R12).
+pub(crate) struct CostWatch(Instant);
+
+impl CostWatch {
+    pub(crate) fn new() -> CostWatch {
+        CostWatch(Instant::now())
+    }
+
+    /// True once the connection is metered, or Windows no longer says, which stops the download.
+    pub(crate) fn turned_metered(&mut self) -> bool {
+        if self.0.elapsed() < Duration::from_secs(CONFIG.cost_check_seconds) {
+            return false;
+        }
+        self.0 = Instant::now();
+        metered().unwrap_or(true)
+    }
+}
+
 /// The download, its progress at most every `progressIntervalMs`, and a look at the connection's cost every
 /// `costCheckSeconds`, which stops it when it turned metered.
 fn run(app: &AppHandle, models: &Path) {
     let every = crate::setup::progress_interval();
-    let look = Duration::from_secs(CONFIG.cost_check_seconds);
-    let (mut shown, mut looked) = (Instant::now(), Instant::now());
+    let (mut shown, mut watch) = (Instant::now(), CostWatch::new());
     let mut report = |done: u64, total: u64| {
-        if looked.elapsed() >= look {
-            looked = Instant::now();
-            if metered().unwrap_or(true) {
-                METERED.store(true, Ordering::SeqCst);
-                STOP.store(true, Ordering::SeqCst);
-            }
+        if watch.turned_metered() {
+            METERED.store(true, Ordering::SeqCst);
+            STOP.store(true, Ordering::SeqCst);
         }
         if shown.elapsed() >= every {
             shown = Instant::now();
