@@ -72,6 +72,42 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 
 ## Models
 
+### parakeet-tdt-0.6b-ultra-int8/encoder.int8.onnx
+
+- URL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/402e1190ce85b9793118ee223db21fb0d12f52db/encoder.int8.onnx
+- SHA-256: b43072e1b721f18a3df03fcfeb763ff7c4debdf29843598a3aba2f703e2780a3
+- Size: 652282345 bytes
+- License: CC-BY-4.0
+- Original model: Parakeet Ultra by moondream, https://huggingface.co/moondream/parakeet-ultra, a full-precision post-training of parakeet-tdt-0.6b-v3 by NVIDIA, converted to ONNX and quantized to int8 for sherpa-onnx
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### parakeet-tdt-0.6b-ultra-int8/decoder.int8.onnx
+
+- URL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/402e1190ce85b9793118ee223db21fb0d12f52db/decoder.int8.onnx
+- SHA-256: 1fab98fe6c12aded87d2da66272cc9e148d0a0044ce3850a12fe56302ec4a922
+- Size: 11845274 bytes
+- License: CC-BY-4.0
+- Original model: Parakeet Ultra by moondream, https://huggingface.co/moondream/parakeet-ultra, a full-precision post-training of parakeet-tdt-0.6b-v3 by NVIDIA, converted to ONNX and quantized to int8 for sherpa-onnx
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### parakeet-tdt-0.6b-ultra-int8/joiner.int8.onnx
+
+- URL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/402e1190ce85b9793118ee223db21fb0d12f52db/joiner.int8.onnx
+- SHA-256: 8a71aaccfdba3d451775507a889afd2257d2e754463fd81095a8c8f290f924c2
+- Size: 6355277 bytes
+- License: CC-BY-4.0
+- Original model: Parakeet Ultra by moondream, https://huggingface.co/moondream/parakeet-ultra, a full-precision post-training of parakeet-tdt-0.6b-v3 by NVIDIA, converted to ONNX and quantized to int8 for sherpa-onnx
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### parakeet-tdt-0.6b-ultra-int8/tokens.txt
+
+- URL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/402e1190ce85b9793118ee223db21fb0d12f52db/tokens.txt
+- SHA-256: d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d
+- Size: 93939 bytes
+- License: CC-BY-4.0
+- Original model: Parakeet Ultra by moondream, https://huggingface.co/moondream/parakeet-ultra, a full-precision post-training of parakeet-tdt-0.6b-v3 by NVIDIA, converted to ONNX and quantized to int8 for sherpa-onnx
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
 ### parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx
 
 - URL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/encoder.int8.onnx
