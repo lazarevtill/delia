@@ -18,6 +18,8 @@ import Observation
     private(set) var loadFailed: String?
     /// The last listing failed, so the list is unknown, which is not an empty library.
     private(set) var listFailed = false
+    /// A listing has succeeded: before it, no note listed is not an empty library either (note R7).
+    private(set) var listed = false
     /// The last New note could not be saved; the main window says so and the alert clears it.
     var newNoteFailed = false
     /// The note whose My notes take the cursor when its page shows it: a new draft (note R16). The editor clears
@@ -101,7 +103,7 @@ import Observation
         do { listing = try await list() }
         catch { duringListing = nil; listFailed = true; appLog.error("notes-list-failed"); return }
         let changes = duringListing ?? []; duringListing = nil
-        rows = listing.notes; unreadable = listing.unreadable; listFailed = false
+        rows = listing.notes; unreadable = listing.unreadable; listFailed = false; listed = true
         for change in changes { _ = apply(change) }
         regroup()
         changed(nil, true)

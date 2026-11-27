@@ -73,9 +73,9 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     return HALDevice(testSource: source, format: f, ring: try PacketRing(slots: 64, frames: 16, format: f, number: 1))
 }
 
-/// A runtime over its own folder: Get started clicked, setup as saved, and a few notes over two days.
+/// A runtime over its own folder: Get started clicked, setup as saved, and a few notes over two days, or none when `empty`.
 @MainActor private func runtime(_ root: URL, _ name: String, welcomed: Bool = true, setup: [(String, StepState)]? = nil,
-                                 textModel: FakeTextModel = FakeTextModel()) async throws -> AppRuntime {
+                                 textModel: FakeTextModel = FakeTextModel(), empty: Bool = false) async throws -> AppRuntime {
     let dir = try DataDir.at(root.appending(path: name))
     let all = ["os-version", "disk-space", "mic-test", "system-audio-test", "model-parakeet", "load-parakeet", "model-diarizer", "load-diarizer"]
     try saveSetupState(dir, setup ?? all.map { ($0, .done) })
@@ -90,7 +90,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     let notes: [(String, String, NoteStatus)] = [("Weekly planning with Anna", "2026-11-08 09:30", .ready), ("Design review", "2026-11-08 11:00", .ready),
         ("Call with the bakery", "2026-11-07 16:15", .ready), ("Interview: product designer", "2026-11-07 10:00", .ready),
         ("1:1 with Sam", "2026-11-06 14:00", .ready), ("Kickoff", "2026-11-06 09:00", .ready)]
-    for (index, (title, local, status)) in notes.enumerated() {
+    for (index, (title, local, status)) in notes.enumerated() where !empty {
         var note = try await store.create(startMs: Int64(10_000 - index * 1000), title: title, startLocal: local, status: status)
         note.header.recorded = [.microphone, .system]; note.header.endMs = note.header.startMs + 1_860_000
         note.body.speakers = [me, anna]
@@ -266,6 +266,10 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     await days.library.reload()
     days.library.selection = .page(.notes)
     try await shoot(window(days), "10e-notes-day-headers", to: folder)
+    // Notes with no note at all (note R7): the mascot, the line, Record and New note.
+    let blank = try await runtime(root, "empty", empty: true)
+    blank.library.selection = .page(.notes)
+    try await shoot(window(blank), "10f-notes-empty", to: folder)
     // Search (search R1, R2): a word found in a transcript and My notes, a day set, and the day filter's popover, opened
     // through its button's own accessibility press.
     rest.search.query = "pricing"; rest.search.from = "2026-11-07"

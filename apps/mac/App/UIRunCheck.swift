@@ -152,6 +152,12 @@ struct UICheckConfig: Decodable {
             try accessibilityTree(w).write(to: report.appending(path: "home-tree.txt"), atomically: true, encoding: .utf8)
             try windowImage(w).write(to: report.appending(path: "home.png"))
         }
+        // The new folder's Notes, with no note at all (note R7): the line and Record, which nothing presses.
+        runtime.library.selection = .page(.notes)
+        try await until("notes-empty") {
+            let all = nodes()
+            return UIRunCheckRules.shows(all, S.notesEmpty()) && all.contains { $0.role == "AXButton" && $0.label == S.recordStart() }
+        }
         window()?.performClose(nil)
         try await until("home-close") { window() == nil }
     }

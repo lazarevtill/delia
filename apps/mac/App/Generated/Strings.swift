@@ -253,6 +253,13 @@ enum S {
         return fill(pick(en, ru, es), [a0, a1])
     }
 
+    static func notesEmpty() -> String {
+        let en = "Your calls will show up here."
+        let ru = "Здесь появятся ваши звонки."
+        let es = "Aquí aparecerán tus llamadas."
+        return pick(en, ru, es)
+    }
+
     static func trayOpen() -> String {
         let en = "Open Delia"
         let ru = "Открыть Delia"
