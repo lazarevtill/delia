@@ -102,14 +102,17 @@ struct UICheckConfig: Decodable {
         try await failedStep()
         try await island(String(count * 1000))
         try await edit(count: count)
+        try await find(count: count)
         try await highlight(count: count)
         try await people(count: count)
         try await summary(count: count)
         try await ask(count: count)
         try await search()
+        try await sidebarSearch()
         try await calendar(count: count)
         try await headsUp()
         try await brief()
+        try await notification()
         try menu()
         try await auto() // last, so no step before it sees an automatic run
         if !unplain.isEmpty {
@@ -183,6 +186,10 @@ struct UICheckConfig: Decodable {
             $0.header.status = .failed; $0.header.recorded = [.microphone]; $0.body.error = NoteFailure(code: "audio-missing")
         }
         try await save(4, "Synthetic draft", lines: 0) { $0.body.speakers = []; $0.header.endMs = nil }
+        // Why a recording stopped by itself (note R25): the warnings' note stopped at its call's end, and the gone one has a file a
+        // newer Delia wrote, which shows no line.
+        try await store.saveStop("1")
+        try UIRunCheckRules.newerStop.write(to: store.folder("3").appending(path: "stop.json"))
         for index in 1...count {
             try await save(Int64(index) * 1000, "Synthetic \(index)", lines: index == count && scale ? config.scaleLines : config.uiLines)
         }
@@ -306,9 +313,11 @@ struct UICheckConfig: Decodable {
     // MARK: What the pages say
 
     private func warnings() async throws {
-        let microphone = S.recordSourceMicrophone()
-        // One line for the warning both sources have (note R23), then the computer sound's own.
-        try await page("1", "warnings", [bothWarningText(.interrupted), warningText(.disconnected, source: .system)])
+        let microphone = S.recordSourceMicrophone(), store = runtime.recording.store
+        // One line for the warning both sources have (note R23), then the computer sound's own, then why it stopped (note R25).
+        guard let stopped = stopLine(.callEnded, endMs: try await store.load("1").header.endMs),
+              let newer = stopLine(.callEnded, endMs: try await store.load("3").header.endMs) else { throw UICheckFailure.step("stop-line") }
+        try await page("1", "warnings", [bothWarningText(.interrupted), warningText(.disconnected, source: .system), stopped])
         try require(!UIRunCheckRules.shows(nodes(), warningText(.interrupted, source: .microphone)), "warnings-both")
         // The live transcript stopped on a failure while this note records: one sentence, never the code.
         guard var recording = runtime.library.selected else { throw UICheckFailure.step("live-note") }
@@ -320,6 +329,8 @@ struct UICheckConfig: Decodable {
         try await page("2", "failed", [S.noteFailedRetry(), S.notesActionRetry()])
         try require(!UIRunCheckRules.shows(nodes(), "decode-failed"), "failed-code")
         try await page("3", "gone", [S.notesErrorAudioMissing()])
+        // Read at once, before the page's own read may have landed: `noLineForNoFileAnotherReasonOrANewerFile` covers the rule.
+        try require(!UIRunCheckRules.shows(nodes(), newer), "stop-line-newer")
         try await page("4", "draft", [S.recordStart(), S.captureSourceState(microphone, ""), S.notesMyNotes()])
     }
     /// Note R24, from a stand-in report, so nothing is transcribed: “Synthetic failed” is transcribed for a while, its stage on
@@ -360,12 +371,12 @@ struct UICheckConfig: Decodable {
         let texts = [S.settingsRecording(), S.recordSourceMicrophone(), S.settingsCallSound(), S.settingsDetectMeetings(), S.settingsDetectMeetingsDetail(),
                      S.settingsRecordMeetings(), S.settingsRecordMeetingsDetail(), S.settingsShortcutSection(), S.settingsShortcut(),
                      runtime.recordShortcut.display, S.settingsShortcutDetail(), S.settingsShortcutHint(), S.settingsGeneral(), S.settingsLaunchAtLogin(),
-                     S.settingsLaunchAtLoginStatus(loginStatusText(runtime.login.status)), S.settingsTroubleshooting()]
+                     S.settingsLaunchAtLoginStatus(loginStatusText(runtime.login.status)), S.settingsReadyNotification(), S.settingsTroubleshooting()]
         try await until("settings") { let all = read(accessibilityNodes(settings)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
         let all = read(accessibilityNodes(settings))
         try require(!UIRunCheckRules.shows(all, S.setupStepOsVersion()) && !UIRunCheckRules.shows(all, S.setupActionSkip()), "settings-closed")
         // Each control has the label VoiceOver reads.
-        let controls = [("AXCheckBox", S.settingsLaunchAtLogin()), ("AXCheckBox", S.settingsCallSound()), ("AXCheckBox", S.settingsDetectMeetings()),
+        let controls = [("AXCheckBox", S.settingsLaunchAtLogin()), ("AXCheckBox", S.settingsReadyNotification()), ("AXCheckBox", S.settingsCallSound()), ("AXCheckBox", S.settingsDetectMeetings()),
                         ("AXCheckBox", S.settingsRecordMeetings()), ("AXPopUpButton", S.recordSourceMicrophone()),
                         ("AXTextField", S.settingsShortcut())]
         try require(controls.allSatisfy { role, label in all.contains { $0.role == role && $0.label == label } }, "settings-labels")
@@ -681,6 +692,25 @@ struct UICheckConfig: Decodable {
         try windowImage(prompt).write(to: report.appending(path: "island-prompt.png"))
         island.endPrompt()
         try require(island.phase == .rest && !island.scheduled, "island-prompt-gone")
+        // The line of a recording that stopped by itself (note R25): open on its own, its panel named after it, Open note and Not now
+        // buttons. Neither is pressed; the line is taken away, and the island rests with nothing running.
+        let call = StoppedCall(noteID: last, endMs: nowMs())
+        guard let line = stopLine(.callEnded, endMs: call.endMs) else { throw UICheckFailure.step("island-stopped-line") }
+        island.showStopped(call)
+        try await until("island-stopped") { island.visibilityChanged(true); return island.prompt == .stopped(call) }
+        guard let stopped = islandPanel() else { throw UICheckFailure.step("island-stopped-panel") }
+        try await sprung(stopped)
+        try await until("island-stopped-texts") {
+            let all = read(accessibilityNodes(stopped))
+            return UIRunCheckRules.shows(all, line) && [S.islandOpen(), S.detectionDismiss()].allSatisfy { label in
+                all.contains { $0.role == "AXButton" && $0.label == label }
+            }
+        }
+        try require(stopped.title == line && island.form == .openPrompt, "island-stopped-named")
+        try accessibilityTree(stopped).write(to: report.appending(path: "island-stopped-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(stopped).write(to: report.appending(path: "island-stopped.png"))
+        island.endPrompt()
+        try require(island.phase == .rest && !island.scheduled, "island-stopped-gone")
     }
 
     /// The island's panel on screen; a dismissed one stays in the app's windows, empty, until it is released.
@@ -744,6 +774,47 @@ struct UICheckConfig: Decodable {
         // The check's own Trash, in its data folder, holds the whole note; the user's Trash is never touched.
         let bin = folder.deletingLastPathComponent().deletingLastPathComponent().appending(path: "check-trash/\(trashed)/note.json")
         try require((try? NoteCodec.decode(Data(contentsOf: bin)))?.header.title == gone, "trash-folder")
+    }
+
+    // MARK: Find in the transcript
+
+    /// Note R26 on the renamed note: Edit ▸ Find…, chosen through the menu's own action, opens the bar over the transcript
+    /// with the cursor in its field; the field's own editor takes “line 7” through its text input, as the keyboard's typing
+    /// does, and the counter says 1 of 11 (lines 7 and 70 to 79), never finding the speaker's name; Next, pressed through its own
+    /// accessibility action, and Find Next, chosen through the menu's own action, go on; Close, pressed through its own action,
+    /// takes the bar and its marks away. No key or mouse event is sent.
+    private func find(count: Int) async throws {
+        let id = String((count - 1) * 1000), query = "line 7", find = runtime.ui.find
+        show()
+        await runtime.library.select(id)
+        try await until("find-note") { model.noteID == id && !model.lines.isEmpty }
+        guard let w = window() else { throw UICheckFailure.step("find-window") }
+        func item(_ title: String) -> NSMenuItem? { currentMenuItems().first { $0.title == title } }
+        func choose(_ title: String) throws {
+            guard let found = item(title), found.isEnabled, let menu = found.menu else { throw UICheckFailure.step("find-menu " + title) }
+            menu.performActionForItem(at: menu.index(of: found))
+        }
+        func field() -> Bool { nodes().contains { $0.role == "AXTextField" && $0.label == S.noteFind() } }
+        try await until("find-item") { item(S.noteFindMac()).map { $0.isEnabled && $0.keyEquivalent == "f" } ?? false }
+        try choose(S.noteFindMac())
+        try await until("find-open") { find.open && field() && (w.firstResponder as? NSTextView)?.isFieldEditor == true }
+        guard let editor = w.firstResponder as? NSTextView, editor.isFieldEditor else { throw UICheckFailure.step("find-editor") }
+        editor.insertText(query, replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await until("find-count") { UIRunCheckRules.shows(nodes(), S.noteFindCount("1", "11")) && find.marks.count == 11 }
+        try require(pressAccessibilityElement(w, label: S.noteFindNext()), "find-next")
+        try await until("find-next-count") { UIRunCheckRules.shows(nodes(), S.noteFindCount("2", "11")) }
+        try await until("find-next-item") { item(S.noteFindNextMac()).map { $0.isEnabled && $0.keyEquivalent == "g" } ?? false }
+        try choose(S.noteFindNextMac())
+        try await until("find-next-menu") { UIRunCheckRules.shows(nodes(), S.noteFindCount("3", "11")) && w.firstResponder === editor }
+        await frame()
+        try accessibilityTree(w).write(to: report.appending(path: "find-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "find.png"))
+        try require(pressAccessibilityElement(w, label: S.noteFindClose()), "find-close")
+        try await until("find-closed") { !find.open && find.marks.isEmpty && !field() }
+        // The page kept the place the find left it at; the steps after it read the note from its first line.
+        let first = model.lines[0]
+        viewport.restore(.anchor(lineID: first.id, offset: 0), lines: model.lines)
+        try await until("find-top") { nodes().contains { $0.label.hasPrefix(clockText(first.startMs) + ",") } }
     }
 
     // MARK: Highlights
@@ -900,10 +971,11 @@ struct UICheckConfig: Decodable {
     // MARK: Ask
 
     /// Ask about your calls on Home, then Ask about this call on the renamed note's page, against the stand-in model (ask R3,
-    /// R4, R6): with nothing typed, the line names Apple Intelligence and how many calls go; a question set into the field
-    /// through its own editor and Ask pressed through its own action shows the answer with the calls it was asked with and
-    /// Copy; the model got that question with exactly the calls the line named, and a server nothing. Every own text passes
-    /// the plain-words rule.
+    /// R4, R6 to R8): with nothing typed, the line names Apple Intelligence, how many calls go and which; a question set into the
+    /// field through its own editor and Ask pressed through its own action shows the answer, on Home with its source and not the
+    /// calls under it, about one call with the calls it was asked with, and Copy; the model got that question with exactly the
+    /// calls the line named, on Home asking for its sources, and a server nothing; the source, through its text's own action,
+    /// opens its call at its moment. Every own text passes the plain-words rule.
     private func ask(count: Int) async throws {
         guard let model = runtime.engines.model as? FakeTextModel else { throw UICheckFailure.step("ask-fake-model") }
         let ask = runtime.ask
@@ -911,14 +983,21 @@ struct UICheckConfig: Decodable {
         func shows(_ texts: String...) -> Bool { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
         /// The question typed into the field labelled `placeholder`, Ask pressed once the plan of that question is read, and
         /// the answer shown: what the model got is that plan's text, and the image shows the field and the answer.
-        func asked(_ w: NSWindow, _ scope: AskScope, _ placeholder: String, _ name: String) async throws {
+        func asked(_ w: NSWindow, _ scope: AskScope, _ placeholder: String, _ name: String) async throws -> AskPlan {
             let question = "When do we ship?", before = model.requests.count
             try require(typeIntoField(w, label: placeholder, question), name + "-type")
             try await until(name + "-planned") { ask.plans[scope]?.user.hasPrefix(ask.config.labels.question + ": " + question) == true }
             let plan = try planned(scope, name)
+            await frame(w) // Ask acts on the plan the page was drawn with, so the line read is drawn first
             try require(pressAccessibilityElement(w, label: S.askButton()), name + "-press")
-            try await until(name + "-answered") { ask.answers[scope] != nil && shows(S.askCopy(), S.askFrom(plan.titles.joined(separator: ", "))) }
-            try require(model.requests.count == before + 1 && model.requests.last?.system == ask.config.system && model.requests.last?.user == plan.user,
+            let from = S.askFrom(plan.titles.joined(separator: ", "))
+            try await until(name + "-answered") {
+                guard let answer = ask.answers[scope] else { return false }
+                // An answer's rows are drawn lazily, so the row may show only once the page scrolls to it, below.
+                return scope == .calls ? answer.cites && shows(S.askCopy()) && !shows(from) : shows(S.askCopy(), from)
+            }
+            let system = scope == .calls ? ask.config.sourcesSystem : ask.config.system
+            try require(model.requests.count == before + 1 && model.requests.last?.system == system && model.requests.last?.user == plan.user,
                         name + "-request")
             try require(askSends == 0, name + "-sent-nothing")
             w.makeFirstResponder(nil)
@@ -929,6 +1008,7 @@ struct UICheckConfig: Decodable {
             await frame(w)
             try accessibilityTree(w).write(to: report.appending(path: name == "ask" ? "home-ask-tree.txt" : "note-ask-tree.txt"), atomically: true, encoding: .utf8)
             try windowImage(w).write(to: report.appending(path: name == "ask" ? "home-ask.png" : "note-ask.png"))
+            return plan
         }
         /// The plan the page shows for `scope`: Apple Intelligence's, with calls to go.
         func planned(_ scope: AskScope, _ name: String) throws -> AskPlan {
@@ -940,8 +1020,16 @@ struct UICheckConfig: Decodable {
         guard let w = window() else { throw UICheckFailure.step("ask-window") }
         try await until("ask") { ask.plans[.calls] != nil && shows(S.askHeading()) }
         let plan = try planned(.calls, "ask")
-        try await until("ask-line") { shows(S.askStaysMac(String(plan.ids.count))) && (plan.left == 0 || shows(S.askLeftMac(String(plan.left)))) }
-        try await asked(w, .calls, S.askPlaceholder(), "ask")
+        try await until("ask-line") {
+            shows(S.askStaysMac(String(plan.ids.count)), askNames(plan)) && (plan.left == 0 || shows(S.askLeftMac(String(plan.left))))
+        }
+        let named = try await asked(w, .calls, S.askPlaceholder(), "ask")
+        // The source of the stand-in's answer, “… (0:01) [1].”, through its text's own action, as VoiceOver's Actions menu runs it.
+        guard let answer = ask.answers[.calls] else { throw UICheckFailure.step("ask-source-answer") }
+        let source = AskSource(call: 1, time: "0:01", ms: 1000)
+        let action = askSourceName(source, title: named.titles[0], start: named.starts[0])
+        try await until("ask-source") { performAccessibilityAction(w, label: answer.text, action: action) } // once its row is drawn
+        try await until("ask-source-shown") { runtime.library.selection == .note(named.ids[0]) && runtime.ui.shownLine?.note == named.ids[0] }
         // The renamed note's Ask about this call, opened through its own press.
         let id = String((count - 1) * 1000)
         await runtime.library.select(id)
@@ -949,7 +1037,7 @@ struct UICheckConfig: Decodable {
         try require(pressAccessibilityElement(w, label: S.askCallHeading()), "ask-call-open")
         try await until("ask-call") { runtime.library.askOpen == id && ask.plans[.call(id)] != nil && shows(S.askCallStaysMac()) }
         _ = try planned(.call(id), "ask-call")
-        try await asked(w, .call(id), S.askCallPlaceholder(), "ask-call")
+        _ = try await asked(w, .call(id), S.askCallPlaceholder(), "ask-call")
         try require(pressAccessibilityElement(w, label: S.askCallHeading()), "ask-call-close")
         try await until("ask-call-closed") { runtime.library.askOpen == nil && ask.answers[.call(id)] == nil }
     }
@@ -991,6 +1079,91 @@ struct UICheckConfig: Decodable {
         runtime.search.filterShown = false
         runtime.search.clear()
         try await until("search-person-clear") { runtime.search.matches == nil && UIRunCheckRules.shows(nodes(), other) }
+    }
+
+    // MARK: The sidebar's search and collections
+
+    /// The sidebar's field and collections (search R3, collections R5, shortcuts R7), with no event posted: the window opens
+    /// with the cursor out of the field and ⌘K's own menu item puts it there; words typed through the field's own editor list
+    /// the notes they find, the title's first though a newer note holds them in its My notes, and with a question word first,
+    /// Ask about this after them; the editor's own Down, Up and Return reach it and open Home's Ask with the words, nothing sent;
+    /// a note pressed through its own action opens; ⌘K from Home with the sidebar hidden shows it and selects the words kept;
+    /// Escape empties the field and leaves it; and a collection shows how many notes it holds, 0 too, with Add collection.
+    private func sidebarSearch() async throws {
+        let store = runtime.recording.store, search = runtime.search, ui = runtime.ui, ask = runtime.ask
+        let title = "Synthetic warnings", other = "Synthetic failed", question = "how warnings"
+        guard let model = runtime.engines.model as? FakeTextModel else { throw UICheckFailure.step("sidebar-search-fake-model") }
+        // Both words in both notes, as R1 asks of a match, the title's word in the oldest note's title alone.
+        runtime.library.noteChanged(try await store.update("1") { $0.body.myNotes = "how warnings show" })
+        runtime.library.noteChanged(try await store.update("2") { $0.body.myNotes = "how warnings follow up" })
+        window()?.performClose(nil) // Ask's answers go with the window
+        try await until("sidebar-search-close") { window() == nil }
+        show()
+        runtime.library.selection = .page(.notes)
+        guard let w = window() else { throw UICheckFailure.step("sidebar-search-window") }
+        try await until("sidebar-search-field") { ui.sidebarField?.window === w }
+        await frame(w)
+        try require(ui.sidebarField?.currentEditor() == nil && !search.sidebarFocused, "sidebar-search-no-cursor")
+        /// Search or ask's own menu item performed, as its key ⌘K would.
+        func searchKey() throws {
+            guard let item = menuItems(NSApp.mainMenu).first(where: { $0.title == S.searchSidebar() }), let menu = item.menu else {
+                throw UICheckFailure.step("sidebar-search-menu-item")
+            }
+            menu.performActionForItem(at: menu.index(of: item))
+        }
+        /// The field shows: in the window, not hidden and not squeezed out by a hidden sidebar.
+        func fieldShown() -> Bool { ui.sidebarField.map { $0.window === w && !$0.isHiddenOrHasHiddenAncestor && $0.visibleRect.width > 20 } ?? false }
+        try searchKey()
+        try await until("sidebar-search-key") { ui.sidebarField?.currentEditor() != nil && search.sidebarFocused }
+        let requests = model.requests.count
+        func rows() -> [String] { nodes().filter { $0.identifier == "external.sidebar-note" || $0.label == S.searchAsk() }.map(\.label) }
+        func editor() throws -> NSTextView {
+            guard let editor = w.firstResponder as? NSTextView, editor.isFieldEditor, editor.delegate === ui.sidebarField else {
+                throw UICheckFailure.step("sidebar-search-editor")
+            }
+            return editor
+        }
+        try require(typeIntoField(w, label: S.searchSidebar(), question), "sidebar-search-type")
+        try await until("sidebar-search-list") { rows() == [title, other, S.searchAsk()] }
+        try accessibilityTree(w).write(to: report.appending(path: "sidebar-search-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "sidebar-search.png"))
+        // Down past the end comes round to the first, and Up from it to Ask about this, which Return opens.
+        let keys = [#selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveDown(_:)),
+                    #selector(NSResponder.moveUp(_:)), #selector(NSResponder.insertNewline(_:))]
+        for key in keys { try editor().doCommand(by: key) }
+        try await until("sidebar-search-ask") {
+            runtime.library.selection == .page(.home) && !search.sidebarOpen
+                && nodes().contains { $0.role == "AXTextField" && $0.label == S.askPlaceholder() && $0.value == question }
+        }
+        try require(ask.asking == nil && ask.answers[.calls] == nil && model.requests.count == requests && askSends == 0, "sidebar-search-sent-nothing")
+        try require(typeIntoField(w, label: S.searchSidebar(), "warnings"), "sidebar-search-retype")
+        try await until("sidebar-search-notes") { rows() == [title, other] }
+        try require(pressAccessibilityElement(w, label: other), "sidebar-search-press")
+        try await until("sidebar-search-open") { runtime.library.selection == .note("2") && !search.sidebarOpen }
+        // ⌘K from Home with the sidebar hidden and the words kept: the sidebar shows, and the field takes the cursor, its words selected.
+        runtime.library.selection = .page(.home)
+        ui.sidebarColumns = .detailOnly
+        try await until("sidebar-search-hidden") { !fieldShown() }
+        try searchKey()
+        try await until("sidebar-search-shown") {
+            ui.sidebarColumns == .all && fieldShown() && ui.sidebarField?.currentEditor()?.selectedRange == NSRange(location: 0, length: ("warnings" as NSString).length)
+        }
+        try await until("sidebar-search-again") { rows() == [title, other] }
+        try editor().doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        try await until("sidebar-search-escape") { search.sidebarQuery.isEmpty && !search.sidebarFocused && ui.sidebarField?.currentEditor() == nil }
+        // A collection with the warnings note: its row says how many of the listed notes it holds.
+        let collections = runtime.collections, name = "Synthetic team"
+        try require(await collections.change(.add(name: name)).value, "sidebar-collection-add")
+        guard let id = collections.list.first(where: { $0.name == name })?.id else { throw UICheckFailure.step("sidebar-collection") }
+        try await until("sidebar-collection-empty") { read(accessibilityNodes(w)).contains { $0.label == S.settingsCollectionsItem(name, "0") && $0.value == "0" } }
+        try require(await collections.change(.move(note: "1", collection: id)).value, "sidebar-collection-move")
+        runtime.library.selection = .page(.home)
+        try await until("sidebar-collection-count") {
+            let all = read(accessibilityNodes(w))
+            return all.contains { $0.label == S.settingsCollectionsItem(name, "1") && $0.value == "1" } && UIRunCheckRules.shows(all, S.settingsCollectionsAdd())
+        }
+        try windowImage(w).write(to: report.appending(path: "sidebar-collections.png"))
+        try require(await collections.change(.delete(id: id)).value, "sidebar-collection-delete")
     }
 
     // MARK: The calendar
@@ -1173,6 +1346,26 @@ struct UICheckConfig: Decodable {
         try await until("brief-closed") { ask.answers[scope] == nil && ask.plans[scope] == nil && !shows(S.briefSend()) }
     }
 
+    // MARK: The ready notification
+
+    /// Recording R44, through the check launch's stand-in, which asks macOS nothing and shows nothing: the notes listed ready at
+    /// launch posted none, and a synthetic note completed as a run does, saved processing, then ready, each published, posts one,
+    /// "Notes ready" over its title under its id, after one ask. No recording is made here, as no check launch records; the App
+    /// tests hold Record's start for that.
+    private func notification() async throws {
+        step = "notification"
+        guard let notifier = runtime.ready.notifier as? HeldNotifier else { throw UICheckFailure.step("notification-stand-in") }
+        try require(notifier.posts.isEmpty && notifier.asks == 0, "notification-none-at-launch")
+        let store = runtime.recording.store
+        let note = try await store.create(startMs: nowMs(), title: "Synthetic ready", startLocal: UIRunCheckRules.sampleStart(now: .now, calendar: .current),
+                                          status: .processing)
+        runtime.transcription.noteSaved(note)
+        runtime.transcription.noteSaved(try await store.update(note.header.id) { $0.header.status = .ready })
+        try await until("notification-posted") { !notifier.posts.isEmpty }
+        try require(notifier.posts == [ReadyPost(id: note.header.id, title: S.islandNotesReady(), body: "Synthetic ready")] && notifier.asks == 1,
+                    "notification")
+    }
+
     // MARK: The automatic summary and title
 
     /// R24 to R27, last, so no step before it sees an automatic run: the queue begun, and a synthetic run's completion done as
@@ -1247,24 +1440,38 @@ struct UICheckConfig: Decodable {
     /// The app's commands are in the menu bar with their keys (Mac design 6), read from the app's own menu.
     private func menu() throws {
         step = "menu"
-        NSApp.mainMenu?.update()
-        let all = menuItems(NSApp.mainMenu)
+        let all = currentMenuItems()
         let lines = all.map { $0.title + (($0.keyEquivalent.isEmpty) ? "" : " ⌘" + $0.keyEquivalent) + ($0.isEnabled ? "" : " (disabled)") }
         try (lines.joined(separator: "\n") + "\n").write(to: report.appending(path: "menu.txt"), atomically: true, encoding: .utf8)
         let commands: [(String, String, NSEvent.ModifierFlags)] = [(S.noteNew(), "n", [.command]), (S.recordStart(), "r", [.command]),
-            (S.noteExport(), "e", [.command]), (S.noteTrash(), "\u{8}", [.command]), (S.noteTranscriptShow(), "t", [.command, .option])]
+            (S.noteExport(), "e", [.command]), (S.noteTrash(), "\u{8}", [.command]), (S.noteTranscriptShow(), "t", [.command, .option]),
+            (S.noteFindMac(), "f", [.command]), (S.noteFindNextMac(), "g", [.command]), (S.noteFindPreviousMac(), "g", [.command, .shift]),
+            (S.searchSidebar(), "k", [.command])]
+        // A capital key stands for the key with Shift, as AppKit reads a menu item's key.
+        func keys(_ item: NSMenuItem) -> (String, NSEvent.ModifierFlags) {
+            let key = item.keyEquivalent, mask = item.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask)
+            return key == key.lowercased() ? (key, mask) : (key.lowercased(), mask.union(.shift))
+        }
         for (title, key, modifiers) in commands {
-            try require(all.contains { $0.title == title && $0.keyEquivalent == key && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == modifiers },
+            try require(all.contains { $0.title == title && keys($0).0 == key && keys($0).1 == modifiers },
                         "menu " + title)
         }
         try require(all.contains { $0.title == S.appAbout() }, "menu about")
         try require(all.contains { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == [.command] }, "menu settings")
-        for title in [S.noteNew(), S.recordStart(), S.noteExport(), S.noteTrash(), S.noteTranscriptShow(), S.appAbout()] { check(title) }
+        for title in [S.noteNew(), S.recordStart(), S.noteExport(), S.noteTrash(), S.noteTranscriptShow(), S.noteFindMac(), S.noteFindNextMac(),
+                      S.noteFindPreviousMac(), S.searchSidebar(), S.appAbout()] { check(title) }
     }
 
     // MARK: Reading and waiting
 
     private func menuItems(_ menu: NSMenu?) -> [NSMenuItem] { (menu?.items ?? []).flatMap { [$0] + menuItems($0.submenu) } }
+    /// The app's menu items brought up to date as AppKit does before a menu opens or matches a key: each menu's delegate's
+    /// update, then validation; without it an item shows the state of the last read that did.
+    private func currentMenuItems() -> [NSMenuItem] {
+        for menu in [NSApp.mainMenu].compactMap({ $0 }) + menuItems(NSApp.mainMenu).compactMap(\.submenu) { menu.delegate?.menuNeedsUpdate?(menu) }
+        NSApp.mainMenu?.update()
+        return menuItems(NSApp.mainMenu)
+    }
 
     /// The window's nodes, with each text checked for plain words.
     private func nodes() -> [AccessibilityNode] { read(window().map { accessibilityNodes($0, descend: descend) } ?? []) }

@@ -174,7 +174,7 @@ final class FakeNotices: Sendable {
     @Test(.timeLimit(.minutes(1))) func eventsBecomeMeetingsOffTheMainActor() async throws {
         let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: calendarDay + 10 * calendarHour, end: calendarDay + 11 * calendarHour)])
         let onMain = Shared<[Bool]>([]), made = rig.watch.meetings
-        rig.watch.meetings = { raw, config, mac in onMain.value.append(Thread.isMainThread); return made(raw, config, mac) }
+        rig.watch.meetings = { raw, at, config, mac in onMain.value.append(Thread.isMainThread); return made(raw, at, config, mac) }
         try await rig.start()
         #expect(onMain.value == [false] && rig.watch.events.map(\.title) == ["Sync"])
     }
@@ -271,10 +271,33 @@ final class FakeNotices: Sendable {
         rig.at(calendarDay)
         try await rig.start()
         let read = try #require(rig.source.reads.first)
-        #expect(read.fromMs == calendarDay && read.toMs == tomorrow + 10 * calendarMinute)
+        #expect(read.fromMs == calendarDay - 60 * calendarMinute && read.toMs == tomorrow + 10 * calendarMinute)
         #expect(rig.watch.events.map(\.title) == ["Early call"] && rig.watch.wakeAt == tomorrow - calendarMinute)
         try await rig.fire()
         #expect(rig.watch.headsUp?.title == "Early call" && rig.watch.headsUp?.startMs == tomorrow + calendarMinute && rig.source.reads.count == 1)
+    }
+
+    // spec: calendar R1 R2: a read reaches back `overrunMinutes`, so a meeting that overruns is still among the events a recording
+    // chooses from; one that ended longer ago is not read, and neither shows on Home
+    @Test(.timeLimit(.minutes(1))) func aReadReachesBackOverrunMinutes() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("over", "Planning", start: now - 2 * calendarHour, end: now - 30 * calendarMinute),
+                                           calendarMeeting("long", "Long ago", start: now - 3 * calendarHour, end: now - 61 * calendarMinute)])
+        try await rig.start()
+        #expect(rig.source.reads.first?.fromMs == now - Int64(try shippedCalendarConfig().overrunMinutes) * calendarMinute)
+        #expect(rig.watch.events.map(\.title) == ["Planning"] && rig.watch.today.isEmpty)
+    }
+
+    // spec: calendar R11 R12: at 23:59, Home lists the meetings of the heads-up just given, starting after midnight, so its Open
+    // Delia finds them there; one starting later tomorrow is not listed yet
+    @Test(.timeLimit(.minutes(1))) func homeListsAHeadsUpsMeetingsAfterMidnight() async throws {
+        let tomorrow = calendarDay + 86_400_000
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Design review", start: tomorrow + calendarMinute, end: tomorrow + calendarHour),
+                                           calendarMeeting("b", "Client call", start: tomorrow + calendarMinute, end: tomorrow + calendarHour),
+                                           calendarMeeting("c", "Later", start: tomorrow + 2 * calendarMinute, end: tomorrow + calendarHour)])
+        rig.at(tomorrow - calendarMinute)
+        try await rig.start()
+        #expect(rig.watch.today.map(\.title) == ["Design review", "Client call"])
     }
 
     // spec: calendar R12 R11: a meeting's start or end counts for the timer only while the window is on screen
@@ -421,7 +444,7 @@ final class FakeNotices: Sendable {
         let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + calendarMinute, end: now + 30 * calendarMinute)])
         try await rig.start()
         let offered = try #require(rig.watch.headsUp)
-        #expect(offered.title == "Sync" && offered.startMs == now + calendarMinute && offered.event == "a:\(now + calendarMinute)")
+        #expect(offered.title == "Sync" && offered.startMs == now + calendarMinute && offered.events == ["a:\(now + calendarMinute)"])
         rig.watch.dismiss(offered)
         #expect(rig.watch.headsUp == nil)
         rig.source.change()
@@ -433,18 +456,117 @@ final class FakeNotices: Sendable {
         #expect(rig.watch.headsUp == nil && rig.given == 1)
     }
 
-    // spec: calendar R12: two meetings due together: the soonest is offered and both are spent
-    @Test(.timeLimit(.minutes(1))) func twoDueTogetherOfferTheSoonestAndSpendBoth() async throws {
+    // spec: calendar R12: two meetings due together come as one heads-up naming both, by start, until the first one's start, and
+    // both are spent
+    @Test(.timeLimit(.minutes(1))) func twoDueTogetherComeAsOneHeadsUpNamingBoth() async throws {
         let now = calendarDay + 9 * calendarHour
         let rig = try CalendarRig(events: [calendarMeeting("b", "Later one", start: now + 90_000, end: now + 30 * calendarMinute),
                                            calendarMeeting("a", "Sooner one", start: now + calendarMinute, end: now + 30 * calendarMinute)])
         try await rig.start()
         let offered = try #require(rig.watch.headsUp)
-        #expect(offered.title == "Sooner one" && rig.watch.wakeAt == nil, "both spent: nothing left to aim at")
+        #expect(offered.title == "Sooner one, Later one" && offered.events == ["a:\(now + calendarMinute)", "b:\(now + 90_000)"])
+        #expect(offered.startMs == now + calendarMinute && rig.watch.wakeAt == nil, "both spent: nothing left to aim at")
         rig.watch.dismiss(offered)
         rig.source.change()
         try await waitUntil { rig.published == 2 }
         #expect(rig.watch.headsUp == nil && rig.given == 1)
+    }
+
+    // spec: calendar R12: a meeting coming due while an earlier one's heads-up shows gives a new heads-up naming both, as the
+    // earlier one is still to start
+    @Test(.timeLimit(.minutes(1))) func aLaterHeadsUpNamesTheEarlierMeetingsStillToStart() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Design review", start: now + 3 * calendarMinute, end: now + calendarHour),
+                                           calendarMeeting("c", "Standup", start: now + 4 * calendarMinute, end: now + calendarHour)])
+        try await rig.start()
+        #expect(rig.watch.wakeAt == now + calendarMinute)
+        try await rig.fire()
+        let first = try #require(rig.watch.headsUp)
+        #expect(first.title == "Design review" && rig.watch.wakeAt == now + 2 * calendarMinute)
+        try await rig.fire()
+        let both = try #require(rig.watch.headsUp)
+        #expect(both.title == "Design review, Standup" && both.id != first.id && both.startMs == now + 3 * calendarMinute && rig.given == 2)
+    }
+
+    // spec: calendar R12: a meeting of a heads-up naming several deleted while it shows: the heads-up names the others, and its
+    // Record records the one left
+    @Test(.timeLimit(.minutes(1))) func aMeetingOfSeveralGoneLeavesTheOthersInTheHeadsUp() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let a = calendarMeeting("a", "Design review", start: now + calendarMinute, end: now + calendarHour)
+        let rig = try CalendarRig(events: [a, calendarMeeting("b", "Client call", start: now + calendarMinute, end: now + calendarHour)])
+        var recorded: [String] = []
+        rig.watch.recordMeeting = { recorded.append($0) }
+        try await rig.start()
+        let shown = try #require(rig.watch.headsUp)
+        #expect(shown.title == "Design review, Client call")
+        rig.source.set(events: [a]); rig.source.change()
+        try await waitUntil { rig.published == 2 }
+        let left = try #require(rig.watch.headsUp)
+        #expect(left.title == "Design review" && left.events == ["a:\(now + calendarMinute)"] && left.id == shown.id && left.startMs == shown.startMs)
+        rig.watch.record(left)
+        #expect(recorded == ["a:\(now + calendarMinute)"] && rig.watch.headsUp == nil)
+    }
+
+    // spec: calendar R12: a heads-up naming several: its button is Open Delia, which takes it away and opens the window on Home,
+    // where each has its Record, and records nothing
+    @Test(.timeLimit(.minutes(1))) func openDeliaOnAHeadsUpOfSeveralOpensHomeAndRecordsNothing() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Design review", start: now + calendarMinute, end: now + calendarHour),
+                                           calendarMeeting("b", "Client call", start: now + calendarMinute, end: now + calendarHour)])
+        var recorded: [String] = [], opened = 0
+        rig.watch.recordMeeting = { recorded.append($0) }
+        rig.watch.openHome = { opened += 1 }
+        let island = try rig.island()
+        defer { island.hide() }
+        try await rig.start()
+        try await waitUntil { island.prompt?.kind == .meeting }
+        #expect(island.prompt?.text == S.calendarHeadsUp("Design review, Client call"))
+        island.answerPrompt(record: true)
+        #expect(opened == 1 && recorded.isEmpty && rig.watch.headsUp == nil && island.prompt == nil)
+    }
+
+    // spec: calendar R12: a button acts on the offer it was drawn with: Open Delia, drawn for A and B, pressed once B is gone and
+    // the offer names A alone, records nothing; A's own Record, drawn for the offer now shown, records A
+    @Test(.timeLimit(.minutes(1))) func aButtonDrawnForAnOfferSinceChangedRecordsNothing() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let a = calendarMeeting("a", "Design review", start: now + calendarMinute, end: now + calendarHour)
+        let rig = try CalendarRig(events: [a, calendarMeeting("b", "Client call", start: now + calendarMinute, end: now + calendarHour)])
+        var recorded: [String] = []
+        rig.watch.recordMeeting = { recorded.append($0) }
+        let island = try rig.island()
+        defer { island.hide() }
+        try await rig.start()
+        try await waitUntil { island.prompt?.kind == .meeting }
+        let drawn = try #require(island.prompt) // Open Delia
+        rig.source.set(events: [a]); rig.source.change()
+        try await waitUntil { rig.published == 2 && island.prompt != drawn }
+        island.answerPrompt(record: true, shown: drawn)
+        #expect(recorded.isEmpty && island.prompt != nil, "the old Open Delia records nothing")
+        island.answerPrompt(record: true, shown: try #require(island.prompt))
+        #expect(recorded == ["a:\(now + calendarMinute)"] && island.prompt == nil)
+    }
+
+    // spec: calendar R12: a heads-up of several whose first meeting is deleted is timed to the next one's start
+    @Test(.timeLimit(.minutes(1))) func aHeadsUpOfSeveralWhoseFirstWentEndsAtTheNextStart() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let b = calendarMeeting("b", "Client call", start: now + 2 * calendarMinute, end: now + calendarHour)
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Design review", start: now + calendarMinute, end: now + calendarHour), b])
+        try await rig.start()
+        let shown = try #require(rig.watch.headsUp)
+        #expect(shown.title == "Design review, Client call" && shown.startMs == now + calendarMinute)
+        rig.source.set(events: [b]); rig.source.change()
+        try await waitUntil { rig.published == 2 }
+        let left = try #require(rig.watch.headsUp)
+        #expect(left.title == "Client call" && left.id == shown.id && left.startMs == now + 2 * calendarMinute)
+    }
+
+    // spec: calendar R12: the app's Open Delia of a heads-up naming several shows the window on Home, whatever page it showed
+    @Test(.timeLimit(.minutes(1))) func openDeliaOfSeveralShowsHome() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), start = calendarDay + 9 * calendarHour
+        runtime.library.selection = .page(.notes)
+        runtime.calendar.record(MeetingHeadsUp(events: ["a:\(start)", "b:\(start)"], title: "Design review, Client call", startMs: start, id: 1))
+        #expect(runtime.library.selection == .page(.home))
     }
 
     // spec: calendar R12: while something records or starts at the heads-up's moment, the meeting is spent and nothing shows,

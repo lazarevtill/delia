@@ -45,6 +45,8 @@ import Observation
     var trashFailed = false
     /// Notes moved to the Trash in this launch: a save of one that lands after its move never brings its row back.
     private var trashed: Set<String> = []
+    /// Note `id` was moved to the Trash in this launch: a change of it still being typed is dropped, never saved.
+    func isTrashed(_ id: String) -> Bool { trashed.contains(id) }
     /// Set by the app: what was not saved yet of a note moved to the Trash is dropped.
     var didTrash: (String) -> Void = { _ in }
     /// Set by the app: a failed Stop still holds this note's capture files (`RecordingController.retainsCapture`).
@@ -137,6 +139,8 @@ import Observation
     /// Counts each saved change of a note's title, a line's words or a speaker's name, never a live line's, so Ask's line, whose
     /// size they change, is read again (ask R3).
     private(set) var edits: [String: Int] = [:]
+    /// Counts each change of a note published, or its going, so Ask knows what it keeps of a call is still the call's (ask R7).
+    @ObservationIgnored private(set) var versions: [String: Int] = [:]
     private func publish(_ change: Change) {
         duringListing?.append(change)
         let listed: (String, Bool)?
@@ -147,6 +151,7 @@ import Observation
         case .removed(let id): listed = (id, true)
         case .audio: listed = nil
         }
+        if let listed { versions[listed.0, default: 0] += 1 }
         if apply(change) { regroup() }
         if let listed { changed(listed.0, listed.1) }
     }
@@ -226,14 +231,14 @@ import Observation
 /// My notes saver publishes reaches the list and the recording feed, which also names the recording note for live
 /// visibility and keeps the live transcript's warning; the end of a recording ends the feed, and the note the page
 /// shows is handed to the transcription. A publication that moves a note from processing to ready shows notes-ready on
-/// the island: the status before is the one last published, or processing for a note queued by launch recovery, which
-/// is known before its run is scheduled, and goes to the collections to be sorted once by its title and people, read without
-/// setting anything aside (collections R3, people R2). The island's hover
+/// the island and posts the ready notification (recording R44): the status before is the one last published, or processing
+/// for a note queued by launch recovery, which is known before its run is scheduled, and goes to the collections to be sorted
+/// once by its title and people, read without setting anything aside (collections R3, people R2). The island's hover
 /// card is live demand.
 /// `DeliaApp.swift` and the controller host's runtime both call it.
 @MainActor func connectNotes(recording: RecordingController, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
                              saver: NoteSaver, live: LiveVisibility, island: IslandController, collections: NoteCollections,
-                             summaries: SummaryRunner, people: NotePeople, auto: SummaryAuto?) {
+                             summaries: SummaryRunner, people: NotePeople, auto: SummaryAuto?, ready: ReadyNotification) {
     var statuses: [String: NoteStatus] = [:]
     // `fromRecording`: the recording controller's own publication, the only one that may start the recording feed.
     let publish: (StoredNote, Bool) -> Void = { note, fromRecording in
@@ -245,6 +250,7 @@ import Observation
         if live.recordingNoteID != feed.summary?.noteID { live.recordingNoteID = feed.summary?.noteID }
         if previous == .processing, note.header.status == .ready {
             island.showReady(noteID: id)
+            ready.noteReady(note)
             let store = recording.store, limits = people.limits
             let sorted = collections.sort(note) {
                 switch store.readMeeting(id, limits: limits) {

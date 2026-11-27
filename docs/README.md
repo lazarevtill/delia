@@ -18,7 +18,7 @@ Every doc in this repository, one line each: its title and what it covers.
 - [People and the meeting](specs/people.md) — Track attendees, agenda, and calendar details without confusing them with speaker labels. Start in `apps/windows/crates/delia-store/src/meeting_file.rs`.
 - [Playback](specs/playback.md) — Play retained audio, seek from transcript lines, and save a clip. Start in `apps/windows/crates/delia-core/src/playback.rs`.
 - [Recording and transcription](specs/recording.md) — Follow captured audio through the recorder, transcription queue, and ready note. Start in `apps/windows/crates/delia-audio/` and `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/`.
-- [Search](specs/search.md) — Find notes by words, people, dates, or collections and clear the filters. Start in `apps/windows/crates/delia-core/src/search.rs`.
+- [Search](specs/search.md) — Find notes by words, people, dates, or collections and clear the filters. Start in `apps/windows/crates/delia-core/src/search.rs` and `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Search.swift`.
 - [Guided setup](specs/setup.md) — Complete the first-run checks without losing access to the rest of the app. Start in `apps/windows/crates/delia-core/src/setup.rs`.
 - [Shortcuts](specs/shortcuts.md) — Use and change recording shortcuts, and troubleshoot key conflicts. Start in `apps/windows/crates/delia-core/src/shortcut.rs`.
 - [Speech to text](specs/speech.md) — Find the local speech engine, its inputs, timestamps, and known limits. Start in `shared/config/speech.json`.

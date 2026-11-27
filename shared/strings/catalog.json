@@ -765,7 +765,8 @@
       "ru": "Запись остановилась сама: звонок закончился в {0}.",
       "es": "La grabación se detuvo sola: la llamada terminó a las {0}.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.warning.both.interrupted": {
@@ -950,7 +951,16 @@
       "ru": "Показывать уведомление, когда заметки готовы",
       "es": "Mostrar una notificación cuando las notas estén listas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "settings.ready-notification-off-mac": {
+      "en": "macOS keeps Delia's notifications off; to see them, allow notifications for Delia in System Settings › Notifications.",
+      "ru": "macOS не показывает уведомления Delia; чтобы видеть их, разрешите уведомления для Delia в Системных настройках › Уведомления.",
+      "es": "macOS no muestra las notificaciones de Delia; para verlas, permite las notificaciones de Delia en Configuración del Sistema › Notificaciones.",
+      "platforms": [
+        "mac"
       ]
     },
     "settings.detect-meetings": {
@@ -2036,21 +2046,13 @@
         "mac"
       ]
     },
-    "ask.sends": {
-      "en": "Sends your question and the notes on your newest calls ({0}) to {1}.",
-      "ru": "Отправит ваш вопрос и записи о последних звонках ({0}) на {1}.",
-      "es": "Envía tu pregunta y las notas de tus llamadas más recientes ({0}) a {1}.",
-      "platforms": [
-        "windows",
-        "mac"
-      ]
-    },
     "ask.sends-chosen": {
       "en": "Sends your question and the notes on these calls ({0}) to {1}:",
       "ru": "Отправит ваш вопрос и записи об этих звонках ({0}) на {1}:",
       "es": "Envía tu pregunta y las notas de estas llamadas ({0}) a {1}:",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.left": {
@@ -2092,7 +2094,8 @@
       "ru": "{0}: открыть «{1}», {2}",
       "es": "{0}: abrir «{1}», {2}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.source-time": {
@@ -2100,7 +2103,8 @@
       "ru": "{0}: открыть «{1}», {2}, на {3}",
       "es": "{0}: abrir «{1}», {2}, en {3}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.copy": {
@@ -2670,7 +2674,8 @@
       "ru": "Найти в расшифровке",
       "es": "Buscar en la transcripción",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.find.count": {
@@ -2678,7 +2683,8 @@
       "ru": "{0} из {1}",
       "es": "{0} de {1}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.find.none": {
@@ -2686,7 +2692,8 @@
       "ru": "Нет совпадений",
       "es": "Sin resultados",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.find.previous": {
@@ -2694,7 +2701,8 @@
       "ru": "Предыдущее совпадение",
       "es": "Coincidencia anterior",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.find.next": {
@@ -2702,7 +2710,8 @@
       "ru": "Следующее совпадение",
       "es": "Siguiente coincidencia",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.find.close": {
@@ -2710,7 +2719,32 @@
       "ru": "Закрыть поиск",
       "es": "Cerrar búsqueda",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "note.find-mac": {
+      "en": "Find…",
+      "ru": "Найти…",
+      "es": "Buscar…",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.find.next-mac": {
+      "en": "Find Next",
+      "ru": "Найти далее",
+      "es": "Buscar siguiente",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.find.previous-mac": {
+      "en": "Find Previous",
+      "ru": "Найти предыдущее",
+      "es": "Buscar anterior",
+      "platforms": [
+        "mac"
       ]
     },
     "note.rename": {
@@ -4495,7 +4529,8 @@
       "ru": "Пересекается с: {0}",
       "es": "Se solapa con {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meeting-record": {
@@ -5183,7 +5218,8 @@
       "ru": "Поиск или вопрос",
       "es": "Buscar o preguntar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "search.ask": {
@@ -5191,7 +5227,8 @@
       "ru": "Спросить об этом",
       "es": "Preguntar sobre esto",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.filters": {
@@ -6064,7 +6101,8 @@
       "ru": "{0}, заметок: {1}",
       "es": "{0}, notas: {1}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.collections-none": {
@@ -6269,17 +6307,17 @@
       ]
     },
     "ask.stays-mac": {
-      "en": "Apple Intelligence answers on this Mac from your newest calls: {0}.",
-      "ru": "Apple Intelligence ответит на этом Mac по вашим последним звонкам: {0}.",
-      "es": "Apple Intelligence responde en este Mac a partir de tus llamadas más recientes: {0}.",
+      "en": "Apple Intelligence answers on this Mac from these calls ({0}):",
+      "ru": "Apple Intelligence ответит на этом Mac по этим звонкам ({0}):",
+      "es": "Apple Intelligence responde en este Mac a partir de estas llamadas ({0}):",
       "platforms": [
         "mac"
       ]
     },
     "ask.sends-this-mac-mac": {
-      "en": "Sends your question and your newest calls to the AI server on this Mac: {0}.",
-      "ru": "Отправит ваш вопрос и последние звонки на сервер ИИ на этом Mac: {0}.",
-      "es": "Envía tu pregunta y tus llamadas más recientes al servidor de IA de este Mac: {0}.",
+      "en": "Sends your question and the notes on these calls ({0}) to the AI server on this Mac:",
+      "ru": "Отправит ваш вопрос и записи об этих звонках ({0}) на сервер ИИ на этом Mac:",
+      "es": "Envía tu pregunta y las notas de estas llamadas ({0}) al servidor de IA de este Mac:",
       "platforms": [
         "mac"
       ]
@@ -6376,6 +6414,14 @@
       "en": "Delia is answering another question, so wait for it or click Cancel.",
       "ru": "Delia отвечает на другой вопрос, поэтому подождите или нажмите «Отменить».",
       "es": "Delia está respondiendo otra pregunta, así que espera o haz clic en Cancelar.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.planning-mac": {
+      "en": "Delia is still reading what goes with your question, so ask again in a moment.",
+      "ru": "Delia ещё читает, что пойдёт с вашим вопросом, поэтому спросите ещё раз через мгновение.",
+      "es": "Delia todavía está leyendo lo que va con tu pregunta, así que pregunta de nuevo en un momento.",
       "platforms": [
         "mac"
       ]

@@ -9,6 +9,7 @@ import DeliaStore
 import Foundation
 import ServiceManagement
 import SwiftUI
+import Synchronization
 
 @MainActor final class AppRuntime {
     let setup: SetupController
@@ -52,6 +53,16 @@ import SwiftUI
     /// The calendar over the stand-in source and notifications the test posts, on the real clock; a test starts it.
     let calendar: CalendarWatch
     let calendarNotices = FakeNotices()
+    /// Detection with the shipped apps, off until a test turns it on, over a microphone's watch the test tells (detection R1), on
+    /// the test's clock and a timer's sleep the test wakes; wired to the recording and the island as the app wires it.
+    let detection: MeetingDetection
+    let microphoneWatch: HostMicrophoneWatch
+    let detectionClock: HostClock
+    let detectionSleeper: TestSleeper
+    /// The ready notification over the stand-in notifier, which asks macOS nothing and shows nothing (recording R44).
+    let ready: ReadyNotification
+    /// How often a click on a ready notification showed the window, which the host has none of.
+    private(set) var windowShows = 0
     var calendarSource: FakeCalendarSource { calendar.source as! FakeCalendarSource }
     /// The note page's summary file, which reads through the store unless a test holds `reader`; it opens no link and leaves
     /// the pasteboard alone, keeping what it was given for a test to read.
@@ -89,7 +100,8 @@ import SwiftUI
         guard let resources = Bundle(url: bundle) else { throw CocoaError(.fileNoSuchFile) }
         mascot = try MascotResources.load(resources)
         let config: CaptureConfig = try json("config/recording.json")
-        let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, atomicWrite: noteWrite, removeRetainedFile: removeRetainedFile)
+        let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, atomicWrite: noteWrite, removeRetainedFile: removeRetainedFile,
+                                  trashItem: checkTrash(dir.root)) // never the user's Trash
         shortcuts = try json("config/shortcuts.json")
         fillerWords = try (json("config/fillers.json") as FillerWords).words
         insightLimits = try json("config/insights.json")
@@ -142,10 +154,11 @@ import SwiftUI
         engines.moved = { [weak auto] in auto?.settingsMoved(stops: $0) }
         templates.changed = { [weak engines] in engines?.pauseMoved() }
         transcription.beforeReady = { [weak auto] in auto?.ticket($0) }
-        ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, config: try json("config/ask.json"),
-                        limits: people.limits)
+        ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, collections: collections,
+                        summaries: summaries, config: try json("config/ask.json"), limits: people.limits)
         search.follow { [summaries] in summaries.saved }
         search.followPeople { [people] in people.saved }
+        search.followCollections { [collections] in collections.membership }
         let root = dir.root
         aiApps = AiApps(settings: appSettings, config: try json("config/mcp-mac.json"), work: work, launch: [], helperReads: { mcpServerOn(root: root) })
         aiApps.hold()
@@ -153,7 +166,13 @@ import SwiftUI
         calendar = CalendarWatch(source: FakeCalendarSource(), config: try json("config/calendar.json"), mac: calendarMac,
                                  notifications: calendarNotices.notifications, now: { nowMs() }, sleep: { try await Task.sleep(for: .milliseconds($0)) },
                                  dayEnd: localDayEnd)
-        connectCalendar(calendar, recording: recording, library: library, people: people, failed: {})
+        // The shipped apps, over the test's microphone watch: a recording's call is the app it names, or the one detection last saw
+        // on the microphone (calendar R2), as the app wires it.
+        let watch = HostMicrophoneWatch(), clock = HostClock(), sleeper = TestSleeper()
+        let detection = MeetingDetection(rules: try (json("config/detection.json") as DetectionConfig).macRules(),
+                                         watch: { told in watch.start(told) }, now: { clock.ms }, sleep: { try await sleeper.sleep($0) })
+        self.detection = detection; microphoneWatch = watch; detectionClock = clock; detectionSleeper = sleeper
+        connectCalendar(calendar, recording: recording, library: library, people: people, linkHosts: { detection.linkHosts(of: $0) }, showWindow: {})
         ask.meetings = { [calendar] in calendar.events }
         let art = mascot.art, colours = mascot.colours, settings = appSettings
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
@@ -161,10 +180,38 @@ import SwiftUI
         island = IslandController(presence: mascot.presence, actions: IslandActions(),
                                   makeView: { AnyView(IslandView(island: $0, art: art, colours: colours,
                                                                  microphone: MicrophoneLine(list: microphones, settings: settings))) })
+        ready = ReadyNotification(notifier: HeldNotifier(), settings: appSettings, recording: recording, library: library,
+                                  settingsURL: URL(string: config.mac.notificationSettings + "test"))
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                     island: island, collections: collections, summaries: summaries, people: people, auto: auto)
+                     island: island, collections: collections, summaries: summaries, people: people, auto: auto, ready: ready)
         connectHeadsUp(island, calendar: calendar, recording: recording)
+        connectDetection(detection, recording: recording, library: library, failed: {})
+        connectStopByItself(detection, recording: recording, island: island)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)
+        connectReadyClicks(ready) { [weak self] in self?.windowShows += 1 }
     }
+}
+
+/// The test runtime's detection clock, in ms, which a test moves.
+@MainActor final class HostClock { var ms = 0 }
+
+/// The test runtime's microphone watch: it tells detection what the test says, as the audio server would, and a fresh read
+/// (detection R5) answers at once with what it last told, unless a test holds the answers (`holds`) to give them itself.
+@MainActor final class HostMicrophoneWatch {
+    var tell: (@Sendable ([String]?) -> Void)?
+    var holds = false
+    /// The fresh reads a held watch still owes, oldest first.
+    private(set) var asked: [@Sendable (FreshRead) -> Void] = []
+    private nonisolated let last = Mutex<[String]>([])
+    func start(_ told: @escaping @Sendable ([String]?) -> Void) -> (stop: @MainActor () -> Void, recheck: FreshReadAsk?) {
+        tell = { [weak self] ids in self?.last.withLock { $0 = ids ?? [] }; told(ids) }
+        let recheck: FreshReadAsk = { [weak self] answer in
+            guard let self else { return }
+            if holds { asked.append(answer) } else { answer(.holding(last.withLock { $0 })) }
+        }
+        return (stop: {}, recheck: recheck)
+    }
+    /// The oldest fresh read still owed answers.
+    func answer(_ read: FreshRead) { if !asked.isEmpty { asked.removeFirst()(read) } }
 }

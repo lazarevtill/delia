@@ -1,8 +1,8 @@
 // Spec: docs/specs/calendar.md
-// Home's meetings (R11): today's meetings of macOS Calendar that have not ended, only while macOS allows the calendar. The list
-// is the watch's, worked out again at each read, each firing of its one timer and each return of the window; the view runs no
-// timer of its own. A meeting's title and people are not Delia's words. Each has Brief, whose row opens under it, one at a
-// time (ask R5).
+// Home's meetings (R11): today's meetings of macOS Calendar that have not ended, and a heads-up's after midnight, only while macOS
+// allows the calendar. The list is the watch's, worked out again at each read, each firing of its one timer and each return of
+// the window; the view runs no timer of its own. A meeting's title and people are not Delia's words, nor are the titles of the
+// listed meetings it overlaps. Each has Brief, whose row opens under it, one at a time (ask R5).
 
 import DeliaCore
 import SwiftUI
@@ -23,8 +23,8 @@ struct MeetingsView: View {
                 }
                 ForEach(Array(calendar.today.enumerated()), id: \.element.id) { index, meeting in
                     if index > 0 { Divider() }
-                    MeetingRow(meeting: meeting, started: meeting.startMs <= calendar.listedMs, held: held, record: { calendar.record(meeting) },
-                               brief: { briefing = briefing == meeting.id ? nil : meeting.id })
+                    MeetingRow(meeting: meeting, overlaps: CalendarRules.overlaps(meeting, in: calendar.today), started: meeting.startMs <= calendar.listedMs,
+                               held: held, record: { calendar.record(meeting) }, brief: { briefing = briefing == meeting.id ? nil : meeting.id })
                     if briefing == meeting.id {
                         AskView(runtime: runtime, scope: .brief(meeting.id), close: { briefing = nil }).padding(.bottom, 10)
                     }
@@ -36,9 +36,12 @@ struct MeetingsView: View {
     }
 }
 
-/// One meeting: its time, Now once it has started, Video call with a link, its title and people, Brief and Record.
+/// One meeting: its time, Now once it has started, Video call with a link, its title and people, the listed meetings it overlaps,
+/// Brief and Record.
 private struct MeetingRow: View {
     let meeting: CalendarEvent
+    /// The titles of the listed meetings that share some of its time.
+    let overlaps: [String]
     let started: Bool
     let held: Bool
     let record: () -> Void
@@ -57,6 +60,10 @@ private struct MeetingRow: View {
                 if !meeting.attendees.isEmpty {
                     Text(meeting.attendees.joined(separator: ", ")).font(.callout).foregroundStyle(.secondary).lineLimit(1)
                         .accessibilityIdentifier("external.meeting-people")
+                }
+                if !overlaps.isEmpty {
+                    Text(S.calendarMeetingOverlaps(overlaps.joined(separator: ", "))).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        .accessibilityIdentifier("external.meeting-overlaps")
                 }
             }
             Spacer(minLength: 12)

@@ -512,6 +512,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func notesStoppedCallEnded(_ a0: String) -> String {
+        let en = "Stopped by itself: the call ended at {0}."
+        let ru = "Запись остановилась сама: звонок закончился в {0}."
+        let es = "La grabación se detuvo sola: la llamada terminó a las {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func notesWarningBothInterruptedMac() -> String {
         let en = "Microphone and computer sound: the sound was interrupted, so a little may be missing."
         let ru = "Микрофон и звук компьютера: звук прерывался, часть могла пропасть."
@@ -600,6 +607,20 @@ enum S {
         let en = "Start Delia when you sign in"
         let ru = "Запускать Delia при входе в систему"
         let es = "Abrir Delia al iniciar sesión"
+        return pick(en, ru, es)
+    }
+
+    static func settingsReadyNotification() -> String {
+        let en = "Show a notification when notes are ready"
+        let ru = "Показывать уведомление, когда заметки готовы"
+        let es = "Mostrar una notificación cuando las notas estén listas"
+        return pick(en, ru, es)
+    }
+
+    static func settingsReadyNotificationOffMac() -> String {
+        let en = "macOS keeps Delia's notifications off; to see them, allow notifications for Delia in System Settings › Notifications."
+        let ru = "macOS не показывает уведомления Delia; чтобы видеть их, разрешите уведомления для Delia в Системных настройках › Уведомления."
+        let es = "macOS no muestra las notificaciones de Delia; para verlas, permite las notificaciones de Delia en Configuración del Sistema › Notificaciones."
         return pick(en, ru, es)
     }
 
@@ -1149,10 +1170,10 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func askSends(_ a0: String, _ a1: String) -> String {
-        let en = "Sends your question and the notes on your newest calls ({0}) to {1}."
-        let ru = "Отправит ваш вопрос и записи о последних звонках ({0}) на {1}."
-        let es = "Envía tu pregunta y las notas de tus llamadas más recientes ({0}) a {1}."
+    static func askSendsChosen(_ a0: String, _ a1: String) -> String {
+        let en = "Sends your question and the notes on these calls ({0}) to {1}:"
+        let ru = "Отправит ваш вопрос и записи об этих звонках ({0}) на {1}:"
+        let es = "Envía tu pregunta y las notas de estas llamadas ({0}) a {1}:"
         return fill(pick(en, ru, es), [a0, a1])
     }
 
@@ -1168,6 +1189,20 @@ enum S {
         let ru = "По звонкам: {0}"
         let es = "Según las llamadas: {0}"
         return fill(pick(en, ru, es), [a0])
+    }
+
+    static func askSource(_ a0: String, _ a1: String, _ a2: String) -> String {
+        let en = "{0}: open “{1}”, {2}"
+        let ru = "{0}: открыть «{1}», {2}"
+        let es = "{0}: abrir «{1}», {2}"
+        return fill(pick(en, ru, es), [a0, a1, a2])
+    }
+
+    static func askSourceTime(_ a0: String, _ a1: String, _ a2: String, _ a3: String) -> String {
+        let en = "{0}: open “{1}”, {2}, at {3}"
+        let ru = "{0}: открыть «{1}», {2}, на {3}"
+        let es = "{0}: abrir «{1}», {2}, en {3}"
+        return fill(pick(en, ru, es), [a0, a1, a2, a3])
     }
 
     static func askCopy() -> String {
@@ -1524,6 +1559,69 @@ enum S {
         let en = "Cancel"
         let ru = "Отменить"
         let es = "Cancelar"
+        return pick(en, ru, es)
+    }
+
+    static func noteFind() -> String {
+        let en = "Find in transcript"
+        let ru = "Найти в расшифровке"
+        let es = "Buscar en la transcripción"
+        return pick(en, ru, es)
+    }
+
+    static func noteFindCount(_ a0: String, _ a1: String) -> String {
+        let en = "{0} of {1}"
+        let ru = "{0} из {1}"
+        let es = "{0} de {1}"
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
+    static func noteFindNone() -> String {
+        let en = "No results"
+        let ru = "Нет совпадений"
+        let es = "Sin resultados"
+        return pick(en, ru, es)
+    }
+
+    static func noteFindPrevious() -> String {
+        let en = "Previous match"
+        let ru = "Предыдущее совпадение"
+        let es = "Coincidencia anterior"
+        return pick(en, ru, es)
+    }
+
+    static func noteFindNext() -> String {
+        let en = "Next match"
+        let ru = "Следующее совпадение"
+        let es = "Siguiente coincidencia"
+        return pick(en, ru, es)
+    }
+
+    static func noteFindClose() -> String {
+        let en = "Close find"
+        let ru = "Закрыть поиск"
+        let es = "Cerrar búsqueda"
+        return pick(en, ru, es)
+    }
+
+    static func noteFindMac() -> String {
+        let en = "Find…"
+        let ru = "Найти…"
+        let es = "Buscar…"
+        return pick(en, ru, es)
+    }
+
+    static func noteFindNextMac() -> String {
+        let en = "Find Next"
+        let ru = "Найти далее"
+        let es = "Buscar siguiente"
+        return pick(en, ru, es)
+    }
+
+    static func noteFindPreviousMac() -> String {
+        let en = "Find Previous"
+        let ru = "Найти предыдущее"
+        let es = "Buscar anterior"
         return pick(en, ru, es)
     }
 
@@ -2451,6 +2549,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func calendarMeetingOverlaps(_ a0: String) -> String {
+        let en = "Overlaps {0}"
+        let ru = "Пересекается с: {0}"
+        let es = "Se solapa con {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func calendarMeetingRecord(_ a0: String) -> String {
         let en = "Record {0}"
         let ru = "Записать «{0}»"
@@ -2904,6 +3009,20 @@ enum S {
         let ru = "Запрос слишком длинный: не больше {0} символов."
         let es = "La búsqueda es demasiado larga: como máximo {0} caracteres."
         return fill(pick(en, ru, es), [a0])
+    }
+
+    static func searchSidebar() -> String {
+        let en = "Search or ask"
+        let ru = "Поиск или вопрос"
+        let es = "Buscar o preguntar"
+        return pick(en, ru, es)
+    }
+
+    static func searchAsk() -> String {
+        let en = "Ask about this"
+        let ru = "Спросить об этом"
+        let es = "Preguntar sobre esto"
+        return pick(en, ru, es)
     }
 
     static func notesSearchFilterMac() -> String {
@@ -3452,6 +3571,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func settingsCollectionsItem(_ a0: String, _ a1: String) -> String {
+        let en = "{0}, notes: {1}"
+        let ru = "{0}, заметок: {1}"
+        let es = "{0}, notas: {1}"
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
     static func settingsCollectionsNone() -> String {
         let en = "No collections yet."
         let ru = "Коллекций пока нет."
@@ -3586,16 +3712,16 @@ enum S {
     }
 
     static func askStaysMac(_ a0: String) -> String {
-        let en = "Apple Intelligence answers on this Mac from your newest calls: {0}."
-        let ru = "Apple Intelligence ответит на этом Mac по вашим последним звонкам: {0}."
-        let es = "Apple Intelligence responde en este Mac a partir de tus llamadas más recientes: {0}."
+        let en = "Apple Intelligence answers on this Mac from these calls ({0}):"
+        let ru = "Apple Intelligence ответит на этом Mac по этим звонкам ({0}):"
+        let es = "Apple Intelligence responde en este Mac a partir de estas llamadas ({0}):"
         return fill(pick(en, ru, es), [a0])
     }
 
     static func askSendsThisMacMac(_ a0: String) -> String {
-        let en = "Sends your question and your newest calls to the AI server on this Mac: {0}."
-        let ru = "Отправит ваш вопрос и последние звонки на сервер ИИ на этом Mac: {0}."
-        let es = "Envía tu pregunta y tus llamadas más recientes al servidor de IA de este Mac: {0}."
+        let en = "Sends your question and the notes on these calls ({0}) to the AI server on this Mac:"
+        let ru = "Отправит ваш вопрос и записи об этих звонках ({0}) на сервер ИИ на этом Mac:"
+        let es = "Envía tu pregunta y las notas de estas llamadas ({0}) al servidor de IA de este Mac:"
         return fill(pick(en, ru, es), [a0])
     }
 
@@ -3680,6 +3806,13 @@ enum S {
         let en = "Delia is answering another question, so wait for it or click Cancel."
         let ru = "Delia отвечает на другой вопрос, поэтому подождите или нажмите «Отменить»."
         let es = "Delia está respondiendo otra pregunta, así que espera o haz clic en Cancelar."
+        return pick(en, ru, es)
+    }
+
+    static func askPlanningMac() -> String {
+        let en = "Delia is still reading what goes with your question, so ask again in a moment."
+        let ru = "Delia ещё читает, что пойдёт с вашим вопросом, поэтому спросите ещё раз через мгновение."
+        let es = "Delia todavía está leyendo lo que va con tu pregunta, así que pregunta de nuevo en un momento."
         return pick(en, ru, es)
     }
 

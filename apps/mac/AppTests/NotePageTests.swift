@@ -305,6 +305,92 @@ import Testing
     v.restore(.bottom, lines: lines); #expect(asked.last == .greatestFiniteMagnitude)
 }
 
+// spec: recording R34 note R26: a restore asked above the content's start, as a find's match in the first lines brought to
+// the middle, completes at the top, where the view cannot go further, and the reader's place is kept from there again
+@MainActor @Test func aRestoreAboveTheStartCompletesAtTheTop() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(16 + i * 40), width: 300, height: 40)) }
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 200), contentHeight: 432)
+    v.restore(.anchor(lineID: "l1", offset: -100), lines: lines)
+    v.rowFrame("l1", CGRect(x: 0, y: 56, width: 300, height: 40)) // re-measured in place: its y, -44, is above the start
+    #expect(v.pending == nil && v.requestedY == nil, "at the top already")
+    v.viewport(CGRect(x: 0, y: 200, width: 300, height: 200), contentHeight: 432)
+    v.restore(.anchor(lineID: "l1", offset: -100), lines: lines)
+    v.rowFrame("l1", CGRect(x: 0, y: 56, width: 300, height: 40)) // the row measured again for this restore, before the view moved
+    #expect(v.requestedY == -44 && v.pending != nil)
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 200), contentHeight: 432) // the view stops at its start
+    #expect(v.pending == nil && v.requestedY == nil)
+    v.viewport(CGRect(x: 0, y: 50, width: 300, height: 200), contentHeight: 432)
+    #expect(v.anchor == ViewportAnchor(timeMs: 0, offset: 34))
+}
+
+// spec: recording R34 note R26: the lazy stack lays out again by estimate the rows it does not show, so a row's frame from
+// before a restore can be stale: a row measured in the restore drops the older frames out of order with it, and the row the
+// restore waits for, its frame dropped, is reached by an estimate between the measured rows on either side of it
+@MainActor @Test func aRestoreGoesByTheRowsMeasuredInItNotByOlderFramesOutOfOrderWithThem() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(i * 50), width: 300, height: 40)) }
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 500)
+    v.restore(.anchor(lineID: "l8", offset: 0), lines: lines)
+    #expect(v.requestedY == 400 && v.pending != nil) // the row's last known y
+    // There, the rows laid out 200 points lower than before: l2 where l6 was, l3 where l7 was, l4 where l8 was.
+    v.rowFrame("l2", CGRect(x: 0, y: 300, width: 300, height: 40))
+    v.rowFrame("l3", CGRect(x: 0, y: 350, width: 300, height: 40))
+    #expect(v.frames["l5"] == nil && v.frames["l6"] == nil && v.frames["l7"] == nil && v.frames["l8"] != nil && v.requestedY == 400)
+    v.rowFrame("l4", CGRect(x: 0, y: 400, width: 300, height: 40))
+    // Its share of the space between l4 and l9's frame, still in order with every row measured.
+    #expect(v.frames["l8"] == nil && v.frames["l0"] != nil && v.frames["l9"] != nil && v.requestedY == 440 && v.pending != nil)
+    v.rowFrame("l8", CGRect(x: 0, y: 600, width: 300, height: 40))
+    #expect(v.requestedY == 600 && v.pending != nil)
+    v.viewport(CGRect(x: 0, y: 600, width: 300, height: 100), contentHeight: 700)
+    #expect(v.pending == nil && v.requestedY == nil)
+}
+
+// spec: recording R34: a restore that completes where the view already is, while a y it asked for meanwhile, as an estimate,
+// may still be on its way to the view, asks for its own y last, so that scroll never ends the view
+@MainActor @Test func aRestoreCompletedWhereTheViewIsAsksForItsYLast() {
+    let v = TranscriptViewport()
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(i * 50), width: 300, height: 40)) }
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 500)
+    v.restore(.anchor(lineID: "l8", offset: 0), lines: lines) // its last known y, 400
+    v.viewport(CGRect(x: 0, y: 400, width: 300, height: 100), contentHeight: 500) // the view there, the row not measured again yet
+    v.rowFrame("l3", CGRect(x: 0, y: 400, width: 300, height: 40)) // a row reported where it only passes through: an estimate asked
+    v.rowFrame("l8", CGRect(x: 0, y: 400, width: 300, height: 40)) // then the row, where the view is
+    #expect(v.pending == nil && v.requestedY == nil && asked.last == 400, "asked \(asked)")
+}
+
+// spec: recording R34 note R26: a scroll asked, then superseded by another before it ran, does nothing, so the view goes to the
+// newest y only; a restore ended before its scroll ran leaves that scroll doing nothing too
+@MainActor @Test func aSupersededScrollDoesNothing() async {
+    final class Clip: NSClipView {
+        var went: [CGFloat] = []
+        override func scroll(to point: NSPoint) { went.append(point.y); super.scroll(to: point) }
+    }
+    let view = NSScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 100)), clip = Clip()
+    view.contentView = clip
+    view.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 2000))
+    let scroller = TranscriptView.Scroller(), viewport = TranscriptViewport()
+    scroller.view = view; viewport.scroll = scroller.request; viewport.dropScrolls = scroller.cancel
+    clip.went = []
+    scroller.request(500); scroller.request(800)
+    await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } // after the queued scrolls
+    #expect(clip.went == [800], "went \(clip.went)")
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    viewport.open("n", lines: lines)
+    viewport.restore(.anchor(lineID: "l8", offset: 0), lines: lines) // no frame: a scroll asked by estimate
+    viewport.cancel()
+    await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
+    #expect(clip.went == [800] && viewport.pending == nil && viewport.requestedY == nil, "went \(clip.went)")
+}
+
 // spec: recording R34: the lazy stack can report a new row first where it only passes through, then where it is: the
 // restore follows the anchored row's newest measurement
 @MainActor @Test func aRestoreFollowsTheAnchoredRowsNewestMeasurement() {
@@ -779,4 +865,53 @@ private let nameLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAg
     #expect(runtime.library.rows.first { $0.id == note.header.id }?.header.title == "Release planning")
     let named = try await store.load(note.header.id)
     #expect(named.header.titleOwn == nil && named.body.edited == nil)
+}
+
+// spec: note R25: the note's line says its end, the stop's own time, in local `HH:mm`
+@MainActor @Test func theStopLineIsTheNotesEndInLocalTime() throws {
+    var local = Calendar(identifier: .gregorian); local.timeZone = .current
+    let end = try #require(local.date(from: DateComponents(year: 2026, month: 11, day: 27, hour: 11, minute: 42, second: 30)))
+    let endMs = Int64(end.timeIntervalSince1970 * 1000)
+    #expect(stopLine(.callEnded, endMs: endMs) == S.notesStoppedCallEnded("11:42"))
+    let evening = try #require(local.date(from: DateComponents(year: 2026, month: 11, day: 27, hour: 21, minute: 5)))
+    #expect(stopLine(.callEnded, endMs: Int64(evening.timeIntervalSince1970 * 1000)) == S.notesStoppedCallEnded("21:05"))
+}
+
+// spec: note R25: no line for no file, a file this version cannot read, as one with another reason, a newer file, or a note
+// with no end; read from the store as the page reads it
+@MainActor @Test func noLineForNoFileAnotherReasonOrANewerFile() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let note = try await store.create(startMs: 1, title: "t", startLocal: "2026-11-27 11:00"), id = note.header.id
+    let file = try store.folder(id).appending(path: "stop.json")
+    #expect(stopLine(store.readStop(id), endMs: 60_000) == nil)
+    try Data(#"{"version": 1, "reason": "quiet"}"#.utf8).write(to: file)
+    #expect(stopLine(store.readStop(id), endMs: 60_000) == nil)
+    try Data(#"{"version": 2, "reason": "call-ended"}"#.utf8).write(to: file)
+    #expect(stopLine(store.readStop(id), endMs: 60_000) == nil)
+    try FileManager.default.removeItem(at: file)
+    try await store.saveStop(id)
+    #expect(stopLine(store.readStop(id), endMs: 60_000) != nil && stopLine(store.readStop(id), endMs: nil) == nil)
+}
+
+/// The page's stop reads, held until the test answers each, by its note.
+@MainActor private final class HeldStopReads {
+    private var waiting: [String: CheckedContinuation<StopRead, Never>] = [:]
+    var asked: Set<String> { Set(waiting.keys) }
+    func read(_ id: String) async -> StopRead { await withCheckedContinuation { waiting[id] = $0 } }
+    func answer(_ id: String, _ read: StopRead) { waiting.removeValue(forKey: id)?.resume(returning: read) }
+}
+
+// spec: note R25: a read the page moved on from changes nothing: note A's read, its task cancelled as B shows, ends after B's, and
+// B's line stays
+@MainActor @Test(.timeLimit(.minutes(1))) func aReadThePageMovedOnFromLeavesTheShownNotesLine() async throws {
+    let stops = StopLines(), held = HeldStopReads()
+    let a = Task { await stops.load("A") { await held.read($0) } }
+    try await waitUntil { held.asked == ["A"] }
+    a.cancel() // the page shows note B now
+    let b = Task { await stops.load("B") { await held.read($0) } }
+    try await waitUntil { held.asked == ["A", "B"] }
+    held.answer("B", .callEnded); await b.value
+    held.answer("A", .none); await a.value
+    #expect(stops.last?.id == "B" && stops.last?.read == .callEnded)
 }

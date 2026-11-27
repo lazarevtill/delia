@@ -1,7 +1,8 @@
-// Which processes hold the microphone, for meeting detection (docs/specs/detection.md R1, R7): the audio server's
+// Which processes hold the microphone, for meeting detection (docs/specs/detection.md R1, R5, R7): the audio server's
 // process objects and, on each, whether it runs input, named by its bundle id. Event-driven: one listener on the process
-// list and one on each process's input, and nothing runs between their notifications. Every call to the audio server
-// runs on the watch's own serial queue, never on the caller's thread; nothing here opens a device or reads audio.
+// list and one on each process's input, and nothing runs between their notifications; a fresh read of its own is made only
+// when asked, for a stop at a call's end (R5). Every call to the audio server runs on the watch's own serial queue, never on
+// the caller's thread; nothing here opens a device or reads audio.
 
 import CoreAudio
 import Darwin
@@ -29,8 +30,9 @@ private func listenerWoke(_ object: AudioObjectID, _ count: UInt32, _ addresses:
 public protocol ProcessAudio: Sendable {
     /// `kAudioHardwarePropertyProcessObjectList`.
     func processes() throws -> [AudioObjectID]
-    /// The process's bundle id and pid, nil when the server will not give them.
-    func identity(_ process: AudioObjectID) -> (bundleID: String, pid: pid_t)?
+    /// The process's bundle id and pid, nil for one with no bundle id; a read the server refuses throws, with
+    /// `kAudioHardwareBadObjectError` for a process that vanished.
+    func identity(_ process: AudioObjectID) throws -> (bundleID: String, pid: pid_t)?
     /// `kAudioProcessPropertyIsRunningInput`; a process that vanished throws `kAudioHardwareBadObjectError`.
     func runsInput(_ process: AudioObjectID) throws -> Bool
     /// Fires `listener` each time `selector` of `object` changes, until `unlisten` with the same listener.
@@ -45,10 +47,10 @@ public struct HALProcesses: ProcessAudio {
     public func processes() throws -> [AudioObjectID] {
         try halArray(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList, scope: kAudioObjectPropertyScopeGlobal)
     }
-    public func identity(_ process: AudioObjectID) -> (bundleID: String, pid: pid_t)? {
-        guard let pid = try? halRead(process, kAudioProcessPropertyPID, initial: pid_t(-1)),
-              let id: CFString = try? halRead(process, kAudioProcessPropertyBundleID, initial: "" as CFString) else { return nil }
-        return (id as String, pid)
+    public func identity(_ process: AudioObjectID) throws -> (bundleID: String, pid: pid_t)? {
+        let pid = try halRead(process, kAudioProcessPropertyPID, initial: pid_t(-1))
+        let id: CFString = try halRead(process, kAudioProcessPropertyBundleID, initial: "" as CFString)
+        return (id as String).isEmpty ? nil : (id as String, pid)
     }
     public func runsInput(_ process: AudioObjectID) throws -> Bool {
         try halRead(process, kAudioProcessPropertyIsRunningInput, initial: UInt32(0)) != 0
@@ -63,8 +65,11 @@ public struct HALProcesses: ProcessAudio {
     }
 }
 
+/// What a fresh read found (detection R5): the bundle ids of the processes running input now, sorted, or a read that failed.
+public enum FreshRead: Sendable, Equatable { case holding([String]), failed }
+
 /// Watches which processes run input and tells `changed` their bundle ids, sorted, at the start and at each change;
-/// Delia's own process (`own`) never counts, nor one that will not say who it is (R1). A process that vanished holds
+/// Delia's own process (`own`) never counts, nor one that will not say who it is, or whose identity cannot be read (R1). A process that vanished holds
 /// nothing. A watch the audio server refuses, or any other failure to read or listen, is logged and told as nil once,
 /// and then it watches nothing; it never reads as the microphone let go. After the server restarts, it listens again
 /// from the start. `stop` ends it; nothing is told after.
@@ -94,6 +99,26 @@ public final class MicrophoneWatch: @unchecked Sendable {
         queue.async { self.start() }
     }
     public func stop() { queue.async { self.end() } }
+    /// R5: a read of its own, on the watch's queue: the process list, each process's identity and its input, read now, and
+    /// answered once. It touches none of the watch's state, adds no listener and tells `changed` nothing, so the watch's
+    /// reports stay as they are. A process that vanished meanwhile is left out, as is Delia's own and one with no bundle
+    /// id; any other failed read fails the answer.
+    public func recheck(_ answer: @escaping @Sendable (FreshRead) -> Void) {
+        queue.async { [audio, own] in answer(Self.read(audio, own: own)) }
+    }
+    private static func read(_ audio: any ProcessAudio, own: pid_t) -> FreshRead {
+        let vanished = { (error: Error) in halStatus(error) == kAudioHardwareBadObjectError }
+        do {
+            var holding: [String] = []
+            for process in try audio.processes() {
+                do {
+                    guard let identity = try audio.identity(process), identity.pid != own, !identity.bundleID.isEmpty else { continue }
+                    if try audio.runsInput(process) { holding.append(identity.bundleID) }
+                } catch where vanished(error) { continue }
+            }
+            return .holding(holding.sorted())
+        } catch { return .failed }
+    }
 
     private func start() {
         guard !stopped else { return }
@@ -131,7 +156,7 @@ public final class MicrophoneWatch: @unchecked Sendable {
         }
         unnamed.formIntersection(current)
         for process in now where named[process] == nil && !unnamed.contains(process) {
-            guard let identity = audio.identity(process), identity.pid != own, !identity.bundleID.isEmpty else { unnamed.insert(process); continue }
+            guard let identity = try? audio.identity(process), identity.pid != own, !identity.bundleID.isEmpty else { unnamed.insert(process); continue }
             do { try audio.listen(process, kAudioProcessPropertyIsRunningInput, inputChanged) }
             catch where vanished(error) { continue } // the next list leaves it out
             catch { return refused(error) }

@@ -34,6 +34,12 @@ import Observation
     }
     /// The collections, in Settings' order; none while they cannot be read or were written by a newer Delia.
     var list: [NoteCollection] { if case .collections(let c)? = read { c.collections } else { [] } }
+    /// R5: each note's collection, by note id, for the sidebar's counts and order (search R3).
+    var membership: [String: NoteCollection] {
+        guard case .collections(let c)? = read else { return [:] }
+        let byID = Dictionary(c.collections.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return c.notes.compactMapValues { $0.flatMap { byID[$0] } }
+    }
     /// R5: the collection of note `id`, when it is in one that is there.
     func of(_ id: String) -> NoteCollection? { if case .collections(let c)? = read { c.of(id) } else { nil } }
 
