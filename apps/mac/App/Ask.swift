@@ -163,7 +163,8 @@ extension AskProblem {
     }
 
     /// The page of `scope` is left: its question ends as Cancel ends it, so no other page waits on a Cancel it cannot see, and
-    /// nothing of the page stays in memory: its plan, its answer and its problem go, so a row opened again starts clean.
+    /// its plan, its answer and its problem go, so a row opened again starts clean. What ranking kept of the calls (R7) stays
+    /// until the window closes (`leaveAll`), so Home shown again ranks without reading them.
     func leave(_ scope: AskScope) {
         if asking == scope { cancel() }
         answers[scope] = nil; plans[scope] = nil; problems[scope] = nil
