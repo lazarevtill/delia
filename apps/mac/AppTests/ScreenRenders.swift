@@ -421,6 +421,10 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         return [w.attachedSheet].compactMap { $0 }
     })
     rest.collections.deleteAsked = nil
+    // General alone with macOS keeping Delia's notifications off (recording R44): the switch, its sentence and Open System Settings.
+    try #require(rest.ready.notifier as? HeldNotifier).answer = false
+    try await shoot(Form { LaunchAtLoginSection(login: rest.login, work: rest.settingsWork, ready: ReadyNotificationRows(runtime: rest)) }
+        .formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true), "12o-settings-notifications-off", to: folder, settings: true)
     // Summaries and Templates (summary R12, R13, R19, R20) alone: Apple Intelligence, then turned off, then Claude with a key
     // saved and Test answered, then refused with the service's message folded, and the user's own template with the default.
     func summaries() -> some View {

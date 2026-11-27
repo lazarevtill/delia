@@ -110,6 +110,7 @@ struct UICheckConfig: Decodable {
         try await calendar(count: count)
         try await headsUp()
         try await brief()
+        try await notification()
         try menu()
         try await auto() // last, so no step before it sees an automatic run
         if !unplain.isEmpty {
@@ -360,12 +361,12 @@ struct UICheckConfig: Decodable {
         let texts = [S.settingsRecording(), S.recordSourceMicrophone(), S.settingsCallSound(), S.settingsDetectMeetings(), S.settingsDetectMeetingsDetail(),
                      S.settingsRecordMeetings(), S.settingsRecordMeetingsDetail(), S.settingsShortcutSection(), S.settingsShortcut(),
                      runtime.recordShortcut.display, S.settingsShortcutDetail(), S.settingsShortcutHint(), S.settingsGeneral(), S.settingsLaunchAtLogin(),
-                     S.settingsLaunchAtLoginStatus(loginStatusText(runtime.login.status)), S.settingsTroubleshooting()]
+                     S.settingsLaunchAtLoginStatus(loginStatusText(runtime.login.status)), S.settingsReadyNotification(), S.settingsTroubleshooting()]
         try await until("settings") { let all = read(accessibilityNodes(settings)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
         let all = read(accessibilityNodes(settings))
         try require(!UIRunCheckRules.shows(all, S.setupStepOsVersion()) && !UIRunCheckRules.shows(all, S.setupActionSkip()), "settings-closed")
         // Each control has the label VoiceOver reads.
-        let controls = [("AXCheckBox", S.settingsLaunchAtLogin()), ("AXCheckBox", S.settingsCallSound()), ("AXCheckBox", S.settingsDetectMeetings()),
+        let controls = [("AXCheckBox", S.settingsLaunchAtLogin()), ("AXCheckBox", S.settingsReadyNotification()), ("AXCheckBox", S.settingsCallSound()), ("AXCheckBox", S.settingsDetectMeetings()),
                         ("AXCheckBox", S.settingsRecordMeetings()), ("AXPopUpButton", S.recordSourceMicrophone()),
                         ("AXTextField", S.settingsShortcut())]
         try require(controls.allSatisfy { role, label in all.contains { $0.role == role && $0.label == label } }, "settings-labels")
@@ -1171,6 +1172,26 @@ struct UICheckConfig: Decodable {
         try windowImage(w).write(to: report.appending(path: "home-brief.png"))
         try require(pressAccessibilityElement(w, label: S.briefClose()), "brief-close")
         try await until("brief-closed") { ask.answers[scope] == nil && ask.plans[scope] == nil && !shows(S.briefSend()) }
+    }
+
+    // MARK: The ready notification
+
+    /// Recording R44, through the check launch's stand-in, which asks macOS nothing and shows nothing: the notes listed ready at
+    /// launch posted none, and a synthetic note completed as a run does, saved processing, then ready, each published, posts one,
+    /// "Notes ready" over its title under its id, after one ask. No recording is made here, as no check launch records; the App
+    /// tests hold Record's start for that.
+    private func notification() async throws {
+        step = "notification"
+        guard let notifier = runtime.ready.notifier as? HeldNotifier else { throw UICheckFailure.step("notification-stand-in") }
+        try require(notifier.posts.isEmpty && notifier.asks == 0, "notification-none-at-launch")
+        let store = runtime.recording.store
+        let note = try await store.create(startMs: nowMs(), title: "Synthetic ready", startLocal: UIRunCheckRules.sampleStart(now: .now, calendar: .current),
+                                          status: .processing)
+        runtime.transcription.noteSaved(note)
+        runtime.transcription.noteSaved(try await store.update(note.header.id) { $0.header.status = .ready })
+        try await until("notification-posted") { !notifier.posts.isEmpty }
+        try require(notifier.posts == [ReadyPost(id: note.header.id, title: S.islandNotesReady(), body: "Synthetic ready")] && notifier.asks == 1,
+                    "notification")
     }
 
     // MARK: The automatic summary and title
