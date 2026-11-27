@@ -313,7 +313,8 @@ private final class Keychains: Sendable {
         let before = counts(engines)
         await engines.check("ollama", base: "http://127.0.0.1:11434/v1", model: "llama3").value
         #expect(engines.answer == "OK" && engines.chosen.base == "http://127.0.0.1:11434/v1")
-        #expect(counts(engines) == plus(before, [1, 1, 1]) && moved == [true])
+        // The save stops runs and is consent at once, before Test's request; its answer then moves the pause on its own.
+        #expect(counts(engines) == plus(before, [2, 1, 1]) && moved == [true, false])
     }
 
     // spec: summary R26: a template saved or the default chosen moves the pause alone, once each

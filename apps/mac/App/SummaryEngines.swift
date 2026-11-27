@@ -252,6 +252,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
             let edited = id == Self.apple ? true : await edit(id, base: base, model: model)
             saving.finish()
             guard edited else { return }
+            publish() // a changed address saved takes effect now, so a run to the old one stops while Test's request is out
             await sendCheck(id)
         }
     }
@@ -352,12 +353,15 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         await withCheckedContinuation { waiting.append($0) }
     }
     private func done() {
-        if let change = changing {
-            changing = nil
-            moves += 1; if change.stops { stops += 1 }; if change.consent { consents += 1 }
-            moved?(change.stops)
-        }
+        publish()
         if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() }
+    }
+    /// What the action holding the turn changed so far, counted and told now.
+    private func publish() {
+        guard let change = changing else { return }
+        changing = nil
+        moves += 1; if change.stops { stops += 1 }; if change.consent { consents += 1 }
+        moved?(change.stops)
     }
     /// Engine `id`'s Keychain service, opened once.
     func keys(_ id: String) -> WebhookKeys {

@@ -52,6 +52,7 @@ struct AutoTicket: Equatable {
          recording: RecordingController, retries: Int, keeps: Bool) {
         self.runner = runner; self.engines = engines; self.templates = templates; self.collections = collections; self.store = store
         self.recording = recording; self.retries = retries; self.keeps = keeps
+        runner.autoStopped = { [weak self] id, reason in self?.stopped(id, reason) }
     }
 
     private var keeping: Bool { (keeps || begun) && !closed }
@@ -74,10 +75,11 @@ struct AutoTicket: Equatable {
         }
         event()
     }
-    /// A note published not ready: its ticket goes and its run stops, as Transcribe Again does; it is considered again when
-    /// it becomes ready.
-    func notReady(_ id: String) {
-        tickets[id] = nil
+    /// A note published not ready: its run stops, as Transcribe Again does, and it is considered again when it becomes ready. Its
+    /// ticket stays while it is processing, as when My notes are saved during the transcription, after the hook took it; any
+    /// other status forgets it. A stale ticket dies by `consents`, and the next hook replaces it.
+    func notReady(_ id: String, status: NoteStatus) {
+        if status != .processing { tickets[id] = nil }
         drop(id); stop(id, .notReady); pump()
     }
     /// Note R17: a note gone to the Trash leaves the queue, and its run stops, also while it is being sorted.
@@ -124,12 +126,18 @@ struct AutoTicket: Equatable {
     private func drop(_ id: String) {
         entries[id] = nil; waiting.removeAll { $0 == id }; busy.remove(id)
     }
-    /// Note `id`'s run stops for `reason`, while it is sorted or written.
+    /// Note `id`'s run stops for `reason`, while it is sorted or written; a run stopped already keeps its first reason, so only a
+    /// run the recording stopped first goes back.
     private func stop(_ id: String, _ reason: AutoStop) {
         guard active?.id == id else { return }
-        active?.stop = reason
-        active?.gate.close()
+        stopped(id, reason)
         runner.stopAuto(id, reason)
+    }
+    /// The runner stopped note `id`'s run, as Cancel and the Trash do, or the queue did.
+    private func stopped(_ id: String, _ reason: AutoStop) {
+        guard active?.id == id else { return }
+        if active?.stop == nil { active?.stop = reason }
+        active?.gate.close()
     }
     /// Whether `ticket` is the consent in effect now and its engine writes by itself (ruling 6).
     private func holds(_ ticket: AutoTicket) -> Bool {
@@ -176,7 +184,7 @@ struct AutoTicket: Equatable {
             guard !self.closed, self.paused == nil, self.holds(entry.ticket), case .success(let snapshot) = self.engines.snapshot() else {
                 return self.ended(id, entry, .skipped, snapshot: nil)
             }
-            if self.recordingOn && snapshot.onThisMac { self.active?.stop = .recording; return self.ended(id, entry, .stopped, snapshot: nil) }
+            if self.recordingOn && snapshot.onThisMac { self.stopped(id, .recording); return self.ended(id, entry, .stopped, snapshot: nil) }
             let template = self.templates.start(saved: nil, collection: self.collections.of(id)?.template)
             let end = await self.runner.writeAuto(id, template: template, snapshot: snapshot, gate: gate)?.value ?? .skipped
             self.ended(id, entry, end, snapshot: snapshot)
@@ -196,8 +204,10 @@ struct AutoTicket: Equatable {
         case .stopped: if done.stop == .recording { back(true, entry.tries) }
         case .again(.changed):
             if entry.tries > 0 { back(false, entry.tries - 1) } else if let snapshot { runner.failed(id, .changed, by: snapshot.writer) }
-        case .again(.model(.busy)): back(true, entry.tries); busy.insert(id)
-        case .again: back(true, entry.tries)
+        case .again:
+            // A model that answered busy, off or getting ready while its state reads ready waits for a later event, never a loop.
+            back(true, entry.tries)
+            if case .apple(let model)? = snapshot, model.state == .ready { busy.insert(id) }
         case .failed(let problem):
             if let snapshot, Self.pauses(problem), done.moves == engines.moves { pauseFor(problem, by: snapshot.writer, moves: done.moves) }
         }

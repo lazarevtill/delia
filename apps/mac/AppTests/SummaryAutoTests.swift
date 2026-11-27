@@ -234,7 +234,7 @@ private final class QuietModel: TextModel {
         model.hold()
         madeReady(auto, note)
         try await waitUntil { model.requests.count == 1 }
-        auto.notReady(id)
+        auto.notReady(id, status: .processing)
         try await settled(auto)
         #expect(runtime.summaries.running[id] == nil && auto.waiting.isEmpty)
         model.release()
@@ -489,7 +489,127 @@ private final class QuietModel: TextModel {
         #expect(try await title(runtime, note.header.id) == note.header.title)
     }
 
+    // spec: summary R24: a run the user cancelled, its save waiting behind another write, is not put back by a recording that
+    // starts before that save returns
+    @Test(.timeLimit(.minutes(1))) func aCancelledRunIsNotRevivedByARecordingThatStartsBeforeItEnds() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let holding = Shared(false), held = Shared(false), release = DispatchSemaphore(value: 0), model = titling()
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
+            if holding.value, url.lastPathComponent == "note.json" { holding.value = false; held.value = true; release.wait() }
+            try writeAtomic(data, to: url)
+        }, textModel: model)
+        let auto = autoQueue(runtime), note = try await autoNote(runtime), other = try await autoNote(runtime, own: false), id = note.header.id
+        var writing: [String] = []
+        runtime.summaries.willWrite = { id, _ in writing.append(id) }
+        model.hold()
+        madeReady(auto, note)
+        try await waitUntil { model.requests.count == 1 }
+        holding.value = true
+        let busy = Task { try await runtime.recording.store.update(other.header.id) { $0.body.myNotes = "held" } }
+        try await waitUntil { held.value }
+        model.release()
+        try await waitUntil { writing == [id] } // its save is queued behind the held write
+        runtime.summaries.cancel(id)
+        soundingRecording(runtime)
+        runtime.recording.record()
+        release.signal(); _ = try await busy.value
+        try await waitUntil { runtime.recording.state == .recording && auto.current == nil }
+        runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(auto.waiting.isEmpty && auto.current == nil && model.requests.count == 1)
+    }
+
+    // spec: summary R24 note R17: a note moved to the Trash, then a recording started in the same turn, is not queued again
+    @Test(.timeLimit(.minutes(1))) func aTrashedNoteIsNotRevivedByARecordingStartedRightAfter() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let note = try await autoNote(runtime), id = note.header.id
+        model.hold()
+        madeReady(auto, note)
+        try await waitUntil { model.requests.count == 1 }
+        soundingRecording(runtime)
+        runtime.summaries.forget(id); auto.trashed(id) // as the library's Trash does
+        runtime.recording.record()
+        try await waitUntil { runtime.recording.state == .recording && auto.current == nil }
+        model.release()
+        runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(auto.waiting.isEmpty && auto.current == nil && model.requests.count == 1)
+    }
+
+    // spec: summary R24 R25: a key saved while the note is sorted stops its admission; a recording that starts before the sorting
+    // ends does not make it a recording's stop, so the note is not put back
+    @Test(.timeLimit(.minutes(1))) func aKeyChangeDuringTheSortingIsNotTakenForARecordingsStop() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), auto = autoQueue(runtime), sorting = AsyncGate()
+        await runtime.engines.choose("ollama")
+        madeReady(auto, try await autoNote(runtime), sorted: heldSorting(sorting))
+        #expect(await runtime.engines.saveKey("ollama", "k-1", base: "http://localhost:11434/v1", model: ""))
+        soundingRecording(runtime)
+        runtime.recording.record(); try await waitUntil { runtime.recording.state == .recording }
+        await sorting.open()
+        try await waitUntil { auto.current == nil }
+        runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(auto.waiting.isEmpty && engine.sent.isEmpty)
+    }
+
+    // spec: summary R26: Apple's model answering off or getting ready while its state still reads ready is asked once for each
+    // later admission event, never in a loop
+    @Test(.timeLimit(.minutes(1))) func aModelAnsweringOffWhileItReadsReadyIsAskedOncePerEvent() async throws {
+        for failure in [TextModelFailure.off, .downloading] {
+            let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+            let model = titling(summary: { .failure(failure) }), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+            defer { auto.close() }
+            madeReady(auto, try await autoNote(runtime))
+            try await waitUntil { model.requests.count >= 1 && auto.current == nil }
+            for _ in 0..<200 { await Task.yield() }
+            #expect(model.requests.count == 1, "\(failure)")
+            auto.recordingEnded()
+            try await waitUntil { model.requests.count >= 2 && auto.current == nil }
+            for _ in 0..<200 { await Task.yield() }
+            #expect(model.requests.count == 2, "\(failure)")
+        }
+    }
+
     // MARK: R25
+
+    // spec: summary R25: a Test that saves another address stops the run going to the old one at once, while Test's own request
+    // is still out: the consent moves, the run stops, and nothing more goes to the old address
+    @Test(.timeLimit(.minutes(1))) func aTestOfAnotherAddressStopsTheOldRunBeforeItsRequestEnds() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), auto = autoQueue(runtime)
+        await runtime.engines.choose("ollama")
+        let id = try await autoNote(runtime).header.id, consents = runtime.engines.consents
+        engine.hold()
+        madeReady(auto, try await runtime.recording.store.load(id))
+        try await waitUntil { engine.sent.count == 1 }
+        let testing = runtime.engines.check("ollama", base: "http://192.168.1.7:11434/v1", model: "")
+        try await waitUntil { engine.sent.count == 2 } // Test's request, held
+        #expect(engine.sent[1].url.host() == "192.168.1.7" && runtime.engines.consents == consents + 1)
+        try await waitUntil { auto.current == nil && runtime.summaries.running[id] == nil }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(engine.sent.count == 2 && engine.sent.filter { $0.url.host() == "localhost" }.count == 1)
+        engine.release(); await testing.value
+    }
+
+    // spec: summary R25: an autosave of My notes published while the note is still transcribed keeps the ticket taken before the
+    // ready save, so the note is summarised
+    @Test(.timeLimit(.minutes(1))) func aProcessingPublicationAfterTheTicketKeepsIt() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), store = runtime.recording.store
+        runtime.auto.begin()
+        var note = try await store.create(startMs: 7, title: "Call · 11-25 10:01", startLocal: "2026-11-25 10:01", status: .processing, ownTitle: true)
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        note.body.lines = [NoteLine(id: "l0", speaker: "me", startMs: 0, endMs: 900, text: "We ship on Friday.")]
+        note = try await store.save(note)
+        runtime.transcription.noteSaved(note) // the run's start
+        await runtime.transcription.coordinator.beforeReady(note.header.id)
+        runtime.transcription.noteSaved(try await store.update(note.header.id) { $0.body.myNotes = "typed" }) // the autosave, processing
+        runtime.transcription.noteSaved(try await store.update(note.header.id) { $0.header.status = .ready })
+        try await waitUntil { runtime.summaries.saved[note.header.id] == 1 }
+    }
+
 
     // spec: summary R25: a note ready while the switch is off is never queued, and turning it on later writes nothing
     @Test(.timeLimit(.minutes(1))) func aNoteReadyWhileTheSwitchIsOffIsNeverQueuedAndTurningItOnWritesNothing() async throws {

@@ -25,6 +25,8 @@ enum AutoEnd: Equatable { case written(titled: Bool), skipped, stopped, again(Su
 /// Who stopped an automatic run (ruling 10): Cancel on the page, the Trash, Settings, a recording, the note no longer ready,
 /// Quit.
 enum AutoStop { case user, trash, settings, recording, notReady, quit }
+/// One automatic run's own state: why it was stopped first, kept with the run alone, so nothing of it outlives the run.
+@MainActor final class AutoRun { var stop: AutoStop? }
 
 @MainActor @Observable final class SummaryRunner {
     /// The runs going on, by note.
@@ -50,10 +52,9 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
     /// The ticks of each note being saved; a note gone to the Trash drops them, so one that ends after it changes nothing.
     @ObservationIgnored private var ticking: [String: Set<UUID>] = [:]
     /// The automatic runs going on, by note: their gate and task, which a stop closes and cancels (ruling 10).
-    @ObservationIgnored private var autos: [String: (gate: RunGate, task: Task<AutoEnd, Never>)] = [:]
-    /// Why each note's automatic run was stopped, until its next one starts: a summary the Trash's stop found committing is
-    /// not counted.
-    @ObservationIgnored private var autoStops: [String: AutoStop] = [:]
+    @ObservationIgnored private var autos: [String: (gate: RunGate, task: Task<AutoEnd, Never>, run: AutoRun)] = [:]
+    /// Told when an automatic run stops, with the first stop's reason, so the queue never takes a later stop for its cause.
+    @ObservationIgnored var autoStopped: (_ id: String, _ reason: AutoStop) -> Void = { _, _ in }
     /// Begins an automatic run's activity and gives what ends it (ruling 4); a test counts them.
     @ObservationIgnored var beginActivity: (String) -> () -> Void = { reason in
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: reason)
@@ -62,6 +63,9 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
     /// Where an automatic run's durations and its title's failure codes go: the app's log, or a test's record; never a title
     /// or a host.
     @ObservationIgnored var autoLog: @MainActor (String) -> Void = { appLog.info("\($0, privacy: .public)") }
+    /// Told right before an automatic run hands its summary (`title` false) or its title to be written, so a test can stop the
+    /// run once that write is queued.
+    @ObservationIgnored var willWrite: @MainActor (_ id: String, _ title: Bool) -> Void = { _, _ in }
     /// The bound of the title request to Apple's model, `title.requestSeconds` (ruling 12); a test holds or ends it.
     @ObservationIgnored var titleBound: @Sendable (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
     private let engines: SummaryEngines, templates: NoteTemplates, store: NoteStore, saver: NoteSaver, people: NotePeople
@@ -122,12 +126,12 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
     /// model are `again`; it never brings its answer into view. One activity spans it, its title included (ruling 4).
     func writeAuto(_ id: String, template: String, snapshot: EngineSnapshot, gate: RunGate) -> Task<AutoEnd, Never>? {
         guard running[id] == nil else { return nil }
-        problems[id] = nil; writers[id] = nil; autoStops[id] = nil
+        problems[id] = nil; writers[id] = nil
         let instructions = templates.instructions(template), edits = saver.gate.count(id), token = UUID(), begun = ContinuousClock.now
         running[id] = (.summary(template: template), .writing(part: 1, of: 1)); tokens[id] = token; taken[id] = snapshot
-        let ended = beginActivity(mac.auto.activityReason)
+        let ended = beginActivity(mac.auto.activityReason), run = AutoRun()
         let task = Task { () -> AutoEnd in
-            let end = await self.auto(id, template, instructions, snapshot, gate, edits: edits, token)
+            let end = await self.auto(id, template, instructions, snapshot, gate, edits: edits, token, run)
             ended()
             if self.autos[id]?.gate === gate { self.autos[id] = nil }
             if self.tokens[id] == token {
@@ -142,7 +146,7 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
             self.autoLog("summary-auto-ms \(took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000)")
             return end
         }
-        autos[id] = (gate, task)
+        autos[id] = (gate, task, run)
         runs[id] = Task { _ = await task.value }
         return task
     }
@@ -150,15 +154,17 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
     /// so a request being held ends now. Its page shows no run from then on.
     func stopAuto(_ id: String, _ reason: AutoStop) {
         guard let auto = autos.removeValue(forKey: id) else { return }
-        auto.gate.close(); auto.task.cancel(); autoStops[id] = reason
+        auto.run.stop = reason
+        auto.gate.close(); auto.task.cancel()
         runs[id] = nil; tokens[id] = nil; running[id] = nil; taken[id] = nil
+        autoStopped(id, reason)
     }
 
     /// R24, R27: the automatic run: the meeting file's veto first, a note with a summary or a newer file skipped before
     /// anything is sent, R1 to R3's requests with the gate and the typed count checked before each, the summary saved only
     /// while the note has none and the gate is open, then the title while the note still has the name Record gave it.
     private func auto(_ id: String, _ template: String, _ instructions: String?, _ snapshot: EngineSnapshot, _ gate: RunGate, edits: Int,
-                      _ token: UUID) async -> AutoEnd {
+                      _ token: UUID, _ run: AutoRun) async -> AutoEnd {
         guard case .success(let chosen) = engines.snapshot(), sameEngine(chosen, snapshot) else { return .skipped }
         guard let instructions else { return .failed(.template) }
         // Ruling 11: before the summary's own read can set a broken meeting file aside.
@@ -203,6 +209,7 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
         guard saver.gate.count(id) == edits else { return .again(.changed) }
         let (preset, model) = snapshot.saved
         let answer = SummaryAnswer(text: text, template: template, preset: preset, model: model, createdMs: Int64(Date().timeIntervalSince1970 * 1000))
+        willWrite(id, false)
         do {
             _ = try await store.saveAnswer(id, slot: .summary, answer: answer, readWith: note, people: meeting.attendees, agenda: meeting.agenda,
                                            limits: limits, edits: edits, gate: saver.gate, onlyIfNone: true, gate: gate)
@@ -212,7 +219,7 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
         catch SummaryStoreError.changed { return .again(.changed) }
         catch { return (try? await store.load(id)) == nil ? .skipped : .failed(.notSaved) }
         // Committed: the page reads the file again, also when a stop came meanwhile, unless the note went to the Trash.
-        if autoStops[id] != .trash { saved[id, default: 0] += 1 }
+        if run.stop != .trash { saved[id, default: 0] += 1 }
         guard gate.isOpen, !Task.isCancelled, !veto, note.header.titleOwn == true else { return .written(titled: false) }
         return .written(titled: await title(id, note, summary: text, snapshot, key, gate))
     }
@@ -252,7 +259,9 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
             autoLog("summary-title-failed empty"); return false
         }
         guard gate.isOpen, !Task.isCancelled else { return false }
-        return await saver.name(id, from: note.header.title, to: title, limits: people.limits, gate: gate).value
+        let naming = saver.name(id, from: note.header.title, to: title, limits: people.limits, gate: gate)
+        willWrite(id, true)
+        return await naming.value
     }
     /// Whether two snapshots are the same engine: Apple's model, or the same server at the same address with the same AI.
     private func sameEngine(_ a: EngineSnapshot, _ b: EngineSnapshot) -> Bool {

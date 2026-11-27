@@ -255,7 +255,7 @@ import Observation
             }
             auto?.ready(note, sorted: sorted)
         } else if note.header.status != .ready {
-            auto?.notReady(id)
+            auto?.notReady(id, status: note.header.status)
         }
     }
     island.hoverCardChanged = { live.hoverCard($0) }
