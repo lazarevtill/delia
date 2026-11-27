@@ -171,9 +171,9 @@ import Testing
     #expect(started == 0 && !ui.transcriptClosed.contains(id), "Cancel starts nothing; the transcript opens once the first request ends")
 }
 
-// spec: note R17: while text has the cursor the menu's Move to Trash is off and has no ⌘⌫, so the key goes to the text,
+// spec: note R7 R17: while text has the cursor the menu's Move to Trash is off and has no ⌘⌫, so the key goes to the text,
 // and the notice's Undo has no ⌘Z, which stays the text's undo; the menu item itself moves the note to the Trash, asking
-// nothing, and never edits text. In a window of the test process; no input is sent.
+// nothing, and never edits text. On Notes, it takes the notes chosen. In a window of the test process; no input is sent.
 @MainActor @Test(.timeLimit(.minutes(1))) func moveToTrashInTheMenuNeverEditsText() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
@@ -195,6 +195,16 @@ import Testing
     trashCommand(runtime)
     #expect(text.string == "keep me" && runtime.library.pending.notes == [note.header.id])
     #expect(undoTrashShortcut(textFocused: true) == nil && undoTrashShortcut(textFocused: false) == KeyboardShortcut("z"))
+    runtime.library.undoTrash()
+    // On Notes, the notes chosen, while each can go.
+    let other = try await store.create(startMs: 2, title: "u", startLocal: "2026-11-06 09:00", status: .ready)
+    runtime.library.noteChanged(other)
+    runtime.library.selection = .page(.notes)
+    #expect(!trashCommandEnabled(runtime, textFocused: false), "nothing chosen, nothing shown")
+    runtime.library.chosen = [note.header.id, other.header.id]
+    #expect(trashCommandEnabled(runtime, textFocused: false) && !trashCommandEnabled(runtime, textFocused: true))
+    trashCommand(runtime)
+    #expect(runtime.library.pending.notes == [other.header.id, note.header.id] && runtime.library.rows.isEmpty)
     _ = focus
 }
 

@@ -7,7 +7,8 @@ import SwiftUI
 /// and its person and day filter narrow it to the notes that match, each with the first line a word was found in (search R1, R2), and its
 /// Collection filter, while the user has collections, to the notes of one (collections R5). Its Import Audio or Video… adds a
 /// file to the imports, whose progress and last failure head the list (import R1, R5). With no note at all, once listed, it shows
-/// the mascot, Record and New note (note R7).
+/// the mascot, Record and New note (note R7). ⌘-click, ⇧-click and ⌘A choose several notes, which a bar at the list's foot
+/// counts and moves to a collection or to the Trash; Esc clears the choice (note R7, R17).
 struct NotesPage: View {
     /// The mascot and Record of an empty library's page (note R7).
     let runtime: AppRuntime
@@ -36,7 +37,13 @@ struct NotesPage: View {
             (matches?.contains($0.id) ?? true) && (filter == nil || collections.of($0.id)?.id == filter)
         }.map { ($0.id, $0.header.startLocal) })
         let today = now ?? clock()
-        List(selection: Binding<String?>(get: { nil }, set: { if let id = $0 { library.selection = .note(id) } })) {
+        let shownIDs = days.flatMap(\.ids)
+        List(selection: Binding<Set<String>>(get: { library.chosen }, set: { picked in
+            switch listPick(picked, modifiers: NSEvent.modifierFlags) {
+            case .open(let id): library.selection = .note(id)
+            case .choose(let ids): library.chosen = ids
+            }
+        })) {
             if let importing = importer.importing {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -69,12 +76,22 @@ struct NotesPage: View {
                         }
                         .accessibilityElement(children: .combine)
                         .padding(.vertical, 3).tag(row.id).noteActions(row, library: library)
+                        // VoiceOver chooses several through the row's own action (note R7).
+                        .accessibilityAction(named: library.chosen.contains(row.id) ? S.notesRowUnchooseMac() : S.notesRowChooseMac()) {
+                            if library.chosen.remove(row.id) == nil { library.chosen.insert(row.id) }
+                        }
                     }
                 }
             }
             if library.unreadable > 0 { Text(S.noteUnreadable(String(library.unreadable))).foregroundStyle(.secondary) }
         }
         .listStyle(.inset)
+        .onExitCommand { library.chosen = [] }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !library.chosen.isEmpty { ChoiceBar(library: library, collections: collections) }
+        }
+        // A note the list no longer shows leaves the choice (note R7).
+        .onChange(of: shownIDs) { _, shown in library.chosen.formIntersection(shown) }
         .overlay { if library.listed && !library.listFailed && library.rows.isEmpty { EmptyNotes(runtime: runtime, library: library) } }
         .task {
             now = clock()
@@ -106,6 +123,53 @@ struct NotesPage: View {
     }
     /// What the list shows: a new one is a new list.
     private struct Shown: Hashable { let matches: Set<String>?; let filter: String? }
+}
+
+/// Note R7: what a change of the list's selection does. A plain click or an arrow, which leaves one row selected, opens its note,
+/// and the page that shows it clears the choice; with ⌘ or ⇧, as a ⌘-click, a ⇧-click or ⌘A, or several rows, it is the choice.
+enum ListPick: Equatable { case open(String), choose(Set<String>) }
+func listPick(_ picked: Set<String>, modifiers: NSEvent.ModifierFlags) -> ListPick {
+    if picked.count == 1, modifiers.isDisjoint(with: [.command, .shift]), let id = picked.first { return .open(id) }
+    return .choose(picked)
+}
+
+/// Note R7: the notes chosen, how many, with Move to collection, while the user has collections, and Move to Trash, which moves
+/// them all under one notice (note R17); Esc clears the choice.
+private struct ChoiceBar: View {
+    let library: NotesLibrary
+    let collections: NoteCollections
+    /// The last Move to collection ran into this.
+    @State private var failure: String?
+    var body: some View {
+        let picked = library.rows.filter { library.chosen.contains($0.id) }
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(S.notesSelectionCount(String(picked.count)))
+                if let failure { Text(failure).font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            if !collections.list.isEmpty {
+                Menu(S.notesMenuMove()) {
+                    Button(S.notesCollectionNone()) { move(picked, to: nil) }
+                    ForEach(collections.list) { collection in Button(collection.name) { move(picked, to: collection.id) } }
+                }
+                .fixedSize()
+            }
+            TrashButton(library: library, headers: picked.map(\.header)).labelStyle(.titleAndIcon)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background(.bar)
+        .onExitCommand { library.chosen = [] }
+    }
+    /// Each chosen note to `collection`, in turn, as the page's Collection moves one (collections R5).
+    private func move(_ notes: [ListedNote], to collection: String?) {
+        let moves = notes.map { collections.change(.move(note: $0.id, collection: collection)) }
+        Task {
+            var saved = true
+            for move in moves { if await !move.value { saved = false } }
+            failure = saved ? nil : collections.message ?? S.noteChangeFailed()
+        }
+    }
 }
 
 /// Notes with no note at all (note R7): the mascot at rest, which VoiceOver skips, the line, Home's Record and New note.

@@ -1,4 +1,5 @@
 @testable import DeliaAudio
+import AppKit
 import DeliaCore
 import DeliaStore
 import Foundation
@@ -435,6 +436,31 @@ private actor HeldWaits {
     await library.endNotice()
     #expect(library.trashFailed && library.rows.map(\.id) == ["2"] && !library.isTrashed("2"))
     #expect(try FileManager.default.contentsOfDirectory(atPath: bin.path).sorted() == ["1", "3"])
+}
+
+// spec: note R7 R17: notes chosen several at once: a row's Move to Trash takes them all when it is one of them, else its note;
+// they go under one notice and leave the choice, which a note leaving the list and any page shown clear too. A plain click on
+// one row opens it; ⌘ or ⇧, or several rows, choose
+@MainActor @Test(.timeLimit(.minutes(1))) func severalNotesChosenGoUnderOneNotice() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, _) = try binStore(dir)
+    for ms in 1...4 { _ = try await store.create(startMs: Int64(ms), title: "n\(ms)", startLocal: "2026-11-11 10:00", status: .ready) }
+    let library = NotesLibrary(store: store, load: { try await store.load($0) })
+    await library.reload()
+    library.selection = .page(.notes)
+    #expect(listPick(["2"], modifiers: []) == .open("2") && listPick(["2"], modifiers: [.command]) == .choose(["2"]))
+    #expect(listPick(["2"], modifiers: [.shift, .option]) == .choose(["2"]) && listPick(["1", "2"], modifiers: []) == .choose(["1", "2"]))
+    library.chosen = ["1", "3", "4"]
+    let rows = Dictionary(uniqueKeysWithValues: library.rows.map { ($0.id, $0) })
+    #expect(library.trashTargets(try #require(rows["3"])).map(\.id) == ["4", "3", "1"], "the list's order")
+    #expect(library.trashTargets(try #require(rows["2"])).map(\.id) == ["2"], "a row not chosen: its note alone")
+    library.noteRemoved("4")
+    #expect(library.chosen == ["1", "3"])
+    library.trash(library.trashTargets(try #require(rows["1"])).map(\.id))
+    #expect(library.pending.notes == ["3", "1"] && library.chosen.isEmpty && library.rows.map(\.id) == ["2"])
+    library.chosen = ["2"]
+    library.selection = .page(.home)
+    #expect(library.chosen.isEmpty, "another page clears the choice")
 }
 
 // spec: note R17: Quit during the notice moves nothing: its first step puts the notes back, and its end has nothing to move

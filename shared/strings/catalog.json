@@ -7174,7 +7174,8 @@
       "ru": "Переместить в коллекцию",
       "es": "Mover a la colección",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.notice.deleted": {
@@ -7247,7 +7248,8 @@
       "ru": "Выбрано: {0}",
       "es": "Seleccionadas: {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.row.selected": {
@@ -7256,6 +7258,22 @@
       "es": "Seleccionada",
       "platforms": [
         "windows"
+      ]
+    },
+    "notes.row.choose-mac": {
+      "en": "Select",
+      "ru": "Выбрать",
+      "es": "Seleccionar",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "notes.row.unchoose-mac": {
+      "en": "Deselect",
+      "ru": "Снять выбор",
+      "es": "Quitar la selección",
+      "platforms": [
+        "mac"
       ]
     }
   }

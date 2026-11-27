@@ -266,6 +266,12 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     await days.library.reload()
     days.library.selection = .page(.notes)
     try await shoot(window(days), "10e-notes-day-headers", to: folder)
+    // Three notes chosen, with the bar at the list's foot (note R7), then moved to the Trash under one notice (note R17).
+    await days.collections.change(.add(name: ru ? "Клиенты" : "Clients")).value
+    let chosen = days.library.rows.prefix(3).map(\.id)
+    try await shoot(window(days), "10g-notes-chosen", to: folder, before: { days.library.chosen = Set(chosen) })
+    try await shoot(window(days), "10h-notes-trashed", to: folder, before: { days.library.undoTrash(); days.library.trash(chosen) })
+    days.library.undoTrash()
     // Notes with no note at all (note R7): the mascot, the line, Record and New note.
     let blank = try await runtime(root, "empty", empty: true)
     blank.library.selection = .page(.notes)

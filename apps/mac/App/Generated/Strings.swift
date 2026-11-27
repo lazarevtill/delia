@@ -4348,6 +4348,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func notesMenuMove() -> String {
+        let en = "Move to collection"
+        let ru = "Переместить в коллекцию"
+        let es = "Mover a la colección"
+        return pick(en, ru, es)
+    }
+
     static func notesNoticeUndo() -> String {
         let en = "Undo"
         let ru = "Отменить"
@@ -4373,6 +4380,27 @@ enum S {
         let en = "Undo Move to Trash"
         let ru = "Отменить перемещение в Корзину"
         let es = "Deshacer el traslado a la Papelera"
+        return pick(en, ru, es)
+    }
+
+    static func notesSelectionCount(_ a0: String) -> String {
+        let en = "{0} selected"
+        let ru = "Выбрано: {0}"
+        let es = "Seleccionadas: {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func notesRowChooseMac() -> String {
+        let en = "Select"
+        let ru = "Выбрать"
+        let es = "Seleccionar"
+        return pick(en, ru, es)
+    }
+
+    static func notesRowUnchooseMac() -> String {
+        let en = "Deselect"
+        let ru = "Снять выбор"
+        let es = "Quitar la selección"
         return pick(en, ru, es)
     }
 }

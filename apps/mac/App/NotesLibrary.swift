@@ -51,8 +51,12 @@ import Observation
     @ObservationIgnored var wait: @Sendable (Int) async -> Void = { try? await Task.sleep(for: .milliseconds($0)) }
     /// The notice's one timer, running only while the notice's time runs.
     @ObservationIgnored private(set) var noticeTimer: Task<Void, Never>?
+    /// The notes chosen in Notes, several at once (note R7): any page shown clears the choice, and a note leaving the list leaves it.
+    var chosen: Set<String> = []
     /// A move to the Trash failed or was refused; the window says so and the alert clears it.
     var trashFailed = false
+    /// What a row's Move to Trash takes: the notes chosen, in the list's order, when the row is one of them, else its note (note R7).
+    func trashTargets(_ row: ListedNote) -> [ListedNote] { chosen.contains(row.id) ? rows.filter { chosen.contains($0.id) } : [row] }
     /// Notes moved to the Trash in this launch: a save of one that lands after its move never brings its row back.
     private var trashed: Set<String> = []
     /// Note `id` was moved to the Trash in this launch: a change of it still being typed is dropped, never saved.
@@ -75,7 +79,7 @@ import Observation
         didSet {
             guard selection != oldValue else { return }
             loadToken = UUID() // every navigation invalidates an outstanding read
-            askOpen = nil
+            askOpen = nil; chosen = []
             if selection != focusMyNotes.map(Selection.note) { focusMyNotes = nil }
             if selection != focusTitle.map(Selection.note) { focusTitle = nil }
             switch selection {
@@ -189,7 +193,7 @@ import Observation
             if previous.startMs != note.header.startMs { rows.sort { $0.header.startMs > $1.header.startMs } }
             return true
         case .removed(let id):
-            rows.removeAll { $0.id == id }; waiting[id] = nil
+            rows.removeAll { $0.id == id }; waiting[id] = nil; chosen.remove(id)
             if selection == .note(id) { loadToken = UUID(); selected = nil; loadFailed = id }
             if lastNoteID == id { lastNoteID = nil }
             if focusMyNotes == id { focusMyNotes = nil }
@@ -234,7 +238,7 @@ import Observation
         }
         _ = pending.add(listed.map(\.id).filter(going.contains), from: to == nil ? nil : shown, to: to)
         for row in listed where going.contains(row.id) {
-            rows.removeAll { $0.id == row.id }; waiting[row.id] = row
+            rows.removeAll { $0.id == row.id }; waiting[row.id] = row; chosen.remove(row.id)
             if focusMyNotes == row.id { focusMyNotes = nil }
             if focusTitle == row.id { focusTitle = nil }
         }

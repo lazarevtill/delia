@@ -4,7 +4,7 @@ import DeliaStore
 import SwiftUI
 
 /// The app's commands (Mac design 6): ⌘N New note, Import Audio or Video… (import R1), ⌘R Record or Stop, ⌘E Export, ⌘⌫ Move to Trash for the open note
-/// and ⌘Z its Undo while the notice shows (note R17),
+/// or the notes chosen in Notes, and ⌘Z its Undo while the notice shows (note R7, R17),
 /// ⌘F Find…, ⌘G Find Next and ⇧⌘G Find Previous in its transcript (note R26), ⌥⌘T the transcript, ⌘K the sidebar's search
 /// (search R3), and About with the wordmark; ⌘, Settings is the system's own item for the Settings window.
 struct AppCommands: Commands {
@@ -60,21 +60,25 @@ struct AppCommands: Commands {
     }
 }
 
-/// File → Move to Trash for the note shown (note R17). While text has the cursor it is off and has no ⌘⌫, so the key deletes to the start of the line there, as in every Mac text field: an item that is off but
+/// File → Move to Trash for the note shown, or on Notes for the notes chosen (note R7, R17). While text has the cursor it is
+/// off and has no ⌘⌫, so the key deletes to the start of the line there, as in every Mac text field: an item that is off but
 /// keeps its key takes the key and only beeps.
 @MainActor func trashCommandEnabled(_ runtime: AppRuntime, textFocused: Bool) -> Bool {
     let going = trashCommandTargets(runtime.library)
     return !textFocused && !going.isEmpty && going.allSatisfy { runtime.library.trashRefusal($0) == nil }
 }
 func trashShortcut(textFocused: Bool) -> KeyboardShortcut? { textFocused ? nil : KeyboardShortcut(.delete) }
-/// The item's action moves the note shown to the Trash, asking nothing; it never edits text.
+/// The item's action moves the note shown, or the notes chosen, to the Trash, asking nothing; it never edits text.
 @MainActor func trashCommand(_ runtime: AppRuntime) {
     let going = trashCommandTargets(runtime.library)
     guard !going.isEmpty, going.allSatisfy({ runtime.library.trashRefusal($0) == nil }) else { return }
     runtime.library.trash(going.map(\.id))
 }
-/// The note File → Move to Trash takes: the note shown.
-@MainActor private func trashCommandTargets(_ library: NotesLibrary) -> [NoteHeader] { library.selected.map { [$0.header] } ?? [] }
+/// The notes File → Move to Trash takes: the note shown, else the notes chosen in Notes, in the list's order.
+@MainActor private func trashCommandTargets(_ library: NotesLibrary) -> [NoteHeader] {
+    if let note = library.selected { return [note.header] }
+    return library.rows.filter { library.chosen.contains($0.id) }.map(\.header)
+}
 /// Edit → Undo Move to Trash, while the notice shows (note R17): ⌘Z, except while text has the cursor, where the key stays the
 /// text's own undo.
 func undoTrashShortcut(textFocused: Bool) -> KeyboardShortcut? { textFocused ? nil : KeyboardShortcut("z") }
