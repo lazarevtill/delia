@@ -2272,18 +2272,42 @@
         "mac"
       ]
     },
+    "notes.length.hours": {
+      "en": "{0} h {1} min",
+      "ru": "{0} ч {1} мин",
+      "es": "{0} h {1} min",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.length.hours-even": {
+      "en": "{0} h",
+      "ru": "{0} ч",
+      "es": "{0} h",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.length.minutes": {
+      "en": "{0} min",
+      "ru": "{0} мин",
+      "es": "{0} min",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.meta": {
-      "en": "{0} · {1} min",
-      "ru": "{0} · {1} мин",
-      "es": "{0} · {1} min",
+      "en": "{0} · {1}",
+      "ru": "{0} · {1}",
+      "es": "{0} · {1}",
       "platforms": [
         "windows"
       ]
     },
     "notes.meta.status": {
-      "en": "{0} · {1} min · {2}",
-      "ru": "{0} · {1} мин · {2}",
-      "es": "{0} · {1} min · {2}",
+      "en": "{0} · {1} · {2}",
+      "ru": "{0} · {1} · {2}",
+      "es": "{0} · {1} · {2}",
       "platforms": [
         "windows"
       ]

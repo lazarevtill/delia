@@ -8,7 +8,7 @@ The Mac app's RecordingController uses NoteStore to create a note before capture
 
 ## What the user sees
 
-- The Notes page lists loaded notes newest first and puts a new recording first, each with its title, local start time, length in minutes and status (R7); the start is in the UI language, as “Nov 2, 9:05 AM” on Windows and “Nov 2 at 9:05 AM” on the Mac, with the year only when it is not this year (R21), and the note being transcribed says its stage over a thin bar (R24).
+- The Notes page lists loaded notes newest first and puts a new recording first, each with its title, local start time, length and status (R7), the length in minutes under an hour and on Windows in hours and minutes from an hour on, as “19 h 58 min”; the start is in the UI language, as “Nov 2, 9:05 AM” on Windows and “Nov 2 at 9:05 AM” on the Mac, with the year only when it is not this year (R21), and the note being transcribed says its stage over a thin bar (R24).
 - On Windows, the list's notes sit under a small header for each day: Today, Yesterday, the weekday within the week, else the date. Each row also names the call's first two people and how many more, and its collection; a right-click, Shift+F10 or the menu key on a row opens a menu with Move to collection and Delete, and the Delete key deletes. Ctrl-click and Shift-click, Ctrl+Space and Shift+Up or Down choose several notes, and a bar at the list's foot says how many, "3 selected", with Move to collection and Delete; Esc clears the choice (R7, R17, R21).
 - On Windows, Notes with no note at all shows the mascot, "Your calls will show up here." and Record (R7).
 - On Windows, Home's Recent notes shows the newest notes as the list does, and a click opens one in Notes (R22).

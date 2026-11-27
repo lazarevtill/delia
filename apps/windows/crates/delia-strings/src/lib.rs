@@ -1654,17 +1654,38 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn notes_length_hours(a0: &str, a1: &str) -> String {
+        let en = "{0} h {1} min";
+        let ru = "{0} ч {1} мин";
+        let es = "{0} h {1} min";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn notes_length_hours_even(a0: &str) -> String {
+        let en = "{0} h";
+        let ru = "{0} ч";
+        let es = "{0} h";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn notes_length_minutes(a0: &str) -> String {
+        let en = "{0} min";
+        let ru = "{0} мин";
+        let es = "{0} min";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn notes_meta(a0: &str, a1: &str) -> String {
-        let en = "{0} · {1} min";
-        let ru = "{0} · {1} мин";
-        let es = "{0} · {1} min";
+        let en = "{0} · {1}";
+        let ru = "{0} · {1}";
+        let es = "{0} · {1}";
         fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn notes_meta_status(a0: &str, a1: &str, a2: &str) -> String {
-        let en = "{0} · {1} min · {2}";
-        let ru = "{0} · {1} мин · {2}";
-        let es = "{0} · {1} min · {2}";
+        let en = "{0} · {1} · {2}";
+        let ru = "{0} · {1} · {2}";
+        let es = "{0} · {1} · {2}";
         fill(pick(en, ru, es), &[a0, a1, a2])
     }
 

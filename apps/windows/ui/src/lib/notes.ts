@@ -147,6 +147,13 @@ export function minutes(startMs: number, endMs: number | null): number {
 }
 
 /** The newer of two recorder statuses: events and command answers can arrive in either order. */
+/** Note R7: a length of `total` whole minutes as a row and the note say it, in hours and minutes from an hour on. */
+export function lengthText(total: number): string {
+  const [hours, rest] = [Math.floor(total / 60), total % 60];
+  if (hours === 0) return S.notesLengthMinutes(String(total));
+  return rest === 0 ? S.notesLengthHoursEven(String(hours)) : S.notesLengthHours(String(hours), String(rest));
+}
+
 export function newerStatus(current: StatusView, incoming: StatusView): StatusView {
   return current.seq > incoming.seq ? current : incoming;
 }
@@ -441,7 +448,7 @@ export function rowMeta(
   const start = startText(note.startLocal, now);
   return note.status === "draft"
     ? S.notesMetaDraft(start, statusLabel(note.status))
-    : S.notesMetaStatus(start, String(minutes(note.startMs, note.endMs)), nowLabel(note, steps, progress));
+    : S.notesMetaStatus(start, lengthText(minutes(note.startMs, note.endMs)), nowLabel(note, steps, progress));
 }
 
 /** Note R24: the sidebar's line while notes are transcribed: the note transcribed now, else the first one listed, what

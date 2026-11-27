@@ -1383,16 +1383,34 @@ export const S = {
     const es = "Algo salió mal: {0}";
     return fill(pick(en, ru, es), [a0]);
   },
+  notesLengthHours(a0: string, a1: string): string {
+    const en = "{0} h {1} min";
+    const ru = "{0} ч {1} мин";
+    const es = "{0} h {1} min";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  notesLengthHoursEven(a0: string): string {
+    const en = "{0} h";
+    const ru = "{0} ч";
+    const es = "{0} h";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  notesLengthMinutes(a0: string): string {
+    const en = "{0} min";
+    const ru = "{0} мин";
+    const es = "{0} min";
+    return fill(pick(en, ru, es), [a0]);
+  },
   notesMeta(a0: string, a1: string): string {
-    const en = "{0} · {1} min";
-    const ru = "{0} · {1} мин";
-    const es = "{0} · {1} min";
+    const en = "{0} · {1}";
+    const ru = "{0} · {1}";
+    const es = "{0} · {1}";
     return fill(pick(en, ru, es), [a0, a1]);
   },
   notesMetaStatus(a0: string, a1: string, a2: string): string {
-    const en = "{0} · {1} min · {2}";
-    const ru = "{0} · {1} мин · {2}";
-    const es = "{0} · {1} min · {2}";
+    const en = "{0} · {1} · {2}";
+    const ru = "{0} · {1} · {2}";
+    const es = "{0} · {1} · {2}";
     return fill(pick(en, ru, es), [a0, a1, a2]);
   },
   notesMetaDraft(a0: string, a1: string): string {
