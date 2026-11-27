@@ -250,9 +250,9 @@ fn replay(fixture: &Fixture, pinned: bool) {
     }
 }
 
-// spec: recording R45 detection R2
+// spec: recording R45 detection R2 R3
 #[test]
-fn a_call_is_on_while_an_episode_is_open_so_a_short_let_go_keeps_it() {
+fn a_call_is_on_once_an_episode_held_for_sustain_and_a_short_let_go_keeps_it() {
     let rules = rules(&fixture().config);
     let mut detector = Detector::default();
     let step = |detector: &mut Detector, now: u64, holding: &[&str]| {
@@ -260,13 +260,50 @@ fn a_call_is_on_while_an_episode_is_open_so_a_short_let_go_keeps_it() {
         detector.in_call()
     };
     assert!(!detector.in_call(), "no episode yet");
-    assert!(step(&mut detector, 0, &["Zoom"]));
+    // A device probe shorter than `sustainSeconds` is no call, also within its grace.
+    assert!(!step(&mut detector, 0, &["Zoom"]));
+    assert_eq!(detector.call_next(&rules), Some(rules.sustain_ms));
+    assert!(!step(&mut detector, rules.sustain_ms - 1, &[]));
+    assert_eq!(detector.call_next(&rules), None, "it let go before");
+    assert!(!step(
+        &mut detector,
+        rules.sustain_ms - 1 + rules.grace_ms,
+        &[]
+    ));
+    // Held for `sustainSeconds`, at the moment `call_next` wakes for, even with its offer made already: a call.
+    let start = 100_000;
+    assert!(!step(&mut detector, start, &["Zoom"]));
+    detector.step(
+        &rules,
+        start + 1,
+        &["Zoom"],
+        Some(Running {
+            note: "n1",
+            paused: false,
+            paused_once: false,
+            others_lines: 0,
+        }),
+        false,
+    );
+    assert!(
+        !step(&mut detector, start + 2, &["Zoom"]),
+        "the recording ended"
+    );
+    assert_eq!(
+        detector.call_next(&rules),
+        Some(start + rules.sustain_ms),
+        "the offer counts as made, so the detector's own next moment is no wake for it"
+    );
+    assert!(step(&mut detector, start + rules.sustain_ms, &["Zoom"]));
+    assert_eq!(detector.call_next(&rules), None);
     // A mute or a change of device lets go for less than `graceSeconds`: one call.
-    assert!(step(&mut detector, 10_000, &[]));
-    assert!(step(&mut detector, 10_000 + rules.grace_ms - 1, &[]));
-    assert!(step(&mut detector, 10_000 + rules.grace_ms - 1, &["Zoom"]));
+    let left = start + 50_000;
+    assert!(step(&mut detector, left, &[]));
+    assert!(step(&mut detector, left + rules.grace_ms - 1, &[]));
+    assert!(step(&mut detector, left + rules.grace_ms - 1, &["Zoom"]));
     // Let go for `graceSeconds`, at the detector's next moment: the call ended.
-    assert!(step(&mut detector, 20_000, &[]));
-    assert_eq!(detector.next(&rules), Some(20_000 + rules.grace_ms));
-    assert!(!step(&mut detector, 20_000 + rules.grace_ms, &[]));
+    let left = start + 80_000;
+    assert!(step(&mut detector, left, &[]));
+    assert_eq!(detector.next(&rules), Some(left + rules.grace_ms));
+    assert!(!step(&mut detector, left + rules.grace_ms, &[]));
 }

@@ -950,7 +950,7 @@ pub(crate) mod tests {
         }
     }
 
-    // spec: summary R28 R30
+    // spec: summary R28 R30 recording R45
     #[test]
     fn a_missing_file_while_its_download_runs_says_so_and_is_no_failure_that_pauses() {
         let _one = one();
@@ -958,6 +958,9 @@ pub(crate) mod tests {
         let mut no_file = fake(&SERVES);
         no_file.model = no_file.model.with_file_name("no-such-file.gguf");
         crate::local_download::tests::set_downloading(true);
+        assert_eq!(held.ready(&no_file), Err(Failure::Downloading));
+        // Recording R45: a download a call holds back says the same.
+        crate::local_download::tests::set_waiting_for_call();
         assert_eq!(held.ready(&no_file), Err(Failure::Downloading));
         crate::local_download::tests::set_downloading(false);
         assert_eq!(held.ready(&no_file), Err(Failure::File));

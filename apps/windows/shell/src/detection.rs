@@ -16,7 +16,7 @@ use delia_store::stop_file::StopReason;
 use serde::Deserialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use windows::Win32::Foundation::{HWND, LPARAM};
@@ -222,7 +222,7 @@ static EFFECTS: Mutex<()> = Mutex::new(());
 /// The fence of runner `generation`'s effects: held while it is the running one, `None` once detection was turned
 /// off or started again since.
 fn current(generation: u64) -> Option<std::sync::MutexGuard<'static, ()>> {
-    let effects = EFFECTS.lock().unwrap();
+    let effects = EFFECTS.lock().unwrap_or_else(PoisonError::into_inner);
     (GENERATION.load(Ordering::SeqCst) == generation).then_some(effects)
 }
 
@@ -263,9 +263,11 @@ pub(crate) fn follow(app: &AppHandle) {
             match std::thread::Builder::new()
                 .name("meeting detection".into())
                 .spawn(move || {
+                    let _ended = Ended {
+                        app: handle.clone(),
+                        generation,
+                    };
                     run(&handle, &receiver, waker, generation);
-                    // Recording R45: a runner that ended, as when detection was turned off, holds no call.
-                    crate::call::changed(&handle);
                 }) {
                 Ok(_) => *runner = Some(sender),
                 Err(e) => log("meeting detection could not start", &[("error", &e)]),
@@ -411,7 +413,12 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             }
             None => {}
         }
-        let first = match detector.next(&rules) {
+        // Recording R45: also when an episode holding the microphone becomes a call.
+        let moment = [detector.next(&rules), detector.call_next(&rules)]
+            .into_iter()
+            .flatten()
+            .min();
+        let first = match moment {
             Some(next) => receiver.recv_timeout(Duration::from_millis(next.saturating_sub(now))),
             None => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
@@ -450,10 +457,35 @@ fn refused(error: &windows::core::Error, generation: u64) {
         "meeting detection could not watch the microphone",
         &[("hresult", &(error.code().0 as u32))],
     );
+    forget(generation);
+}
+
+/// Runner `generation`, gone, holds no registration and no read, unless a newer one runs.
+fn forget(generation: u64) {
     if let Some(_fence) = current(generation) {
-        RUNNER.lock().unwrap().take();
-        HOLDING.lock().unwrap().1.clear();
-        EPISODE.lock().unwrap().1 = false;
+        RUNNER.lock().unwrap_or_else(PoisonError::into_inner).take();
+        HOLDING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .1
+            .clear();
+        EPISODE.lock().unwrap_or_else(PoisonError::into_inner).1 = false;
+    }
+}
+
+/// Recording R45: a runner that ended, as when detection was turned off, holds no call, and one that panicked is gone
+/// as one Windows refused is, so a call it saw does not stay on.
+struct Ended {
+    app: AppHandle,
+    generation: u64,
+}
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            forget(self.generation);
+        }
+        crate::call::changed(&self.app);
     }
 }
 

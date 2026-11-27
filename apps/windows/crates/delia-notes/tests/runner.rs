@@ -18,6 +18,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::Duration;
 
+/// What a decoder runs after each chunk, with where it ends in seconds.
+type AfterDecode = Arc<Mutex<Option<Box<dyn Fn(f64) + Send>>>>;
+
 /// A decoder that returns one word per chunk, and none for a chunk that only holds quiet noise (below 0.05), as a
 /// recognizer hears no words in it. The word is Cyrillic for audio up to 0.15 and Latin above. It can fail on its
 /// n-th call.
@@ -26,12 +29,17 @@ struct FakeDecoder {
     calls: AtomicUsize,
     /// Every chunk any decoder of the engines decoded.
     decodes: Arc<AtomicUsize>,
+    /// Run after each chunk with where it ends, in seconds.
+    after: AfterDecode,
 }
 
 impl Decoder for FakeDecoder {
     fn decode(&self, chunk: &[f32], offset_seconds: f64) -> Option<Vec<TimedWord>> {
         let call = self.calls.fetch_add(1, Ordering::Relaxed) + 1;
         self.decodes.fetch_add(1, Ordering::Relaxed);
+        if let Some(after) = self.after.lock().unwrap().as_ref() {
+            after(offset_seconds + chunk.len() as f64 / f64::from(SAMPLE_RATE));
+        }
         if Some(call) == self.fail_on {
             return None;
         }
@@ -69,6 +77,8 @@ struct FakeEngines {
     built: Mutex<Vec<Weak<dyn Decoder>>>,
     /// How many decoders were still loaded at each diarizer call.
     loaded_at_diarize: Mutex<Vec<usize>>,
+    /// What every decoder runs after each chunk.
+    after_decode: AfterDecode,
 }
 
 impl FakeEngines {
@@ -87,6 +97,7 @@ impl FakeEngines {
             diarized: Mutex::new(Vec::new()),
             built: Mutex::new(Vec::new()),
             loaded_at_diarize: Mutex::new(Vec::new()),
+            after_decode: Arc::default(),
         })
     }
 }
@@ -106,6 +117,7 @@ impl Engines for FakeEngines {
             fail_on,
             calls: AtomicUsize::new(0),
             decodes: Arc::clone(&self.decodes),
+            after: Arc::clone(&self.after_decode),
         });
         self.built.lock().unwrap().push(Arc::downgrade(&decoder));
         Ok(decoder)
@@ -2229,5 +2241,83 @@ fn a_call_pauses_the_transcription_before_its_next_chunk_and_it_goes_on_where_it
     assert!(notes.wait_idle(IDLE));
     assert_eq!(engines.decodes.load(Ordering::Relaxed), 2 * once);
     assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Ready);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R45 R33 note R24
+#[test]
+fn a_call_pauses_the_voices_before_their_next_part_and_they_go_on_once_it_ends() {
+    let (root, store) = temp_store("call-pause-voices");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    // Me says one word; the computer's sound has one word per chunk, more than callWords.
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 3.0, 0.1);
+    write_wav(&store.audio_path(&id, SourceKind::System), 150.0, 0.2);
+    let engines = FakeEngines::with_installed(false);
+    *engines.diarizer.lock().unwrap() = Some(Ok(vec![
+        turn("0", 0.0, 75.0, &[1.0, 0.0]),
+        turn("1", 75.0, 150.0, &[0.0, 1.0]),
+    ]));
+    let (sent, reports) = mpsc::channel::<Progress>();
+    let notes = Arc::new(Notes::open(
+        store,
+        engines.clone(),
+        Arc::new(SystemRequired::new("Delia test")),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+            call: vec!["Call · {0}".into()],
+        },
+        u64::MAX,
+        Arc::new(move |event| {
+            if let NotesEvent::Progress(progress) = event {
+                let _ = sent.send(progress);
+            }
+        }),
+    ));
+    assert!(notes.wait_idle(IDLE));
+    // The call starts as the last chunk of the computer's sound is decoded.
+    let caller = Arc::clone(&notes);
+    *engines.after_decode.lock().unwrap() = Some(Box::new(move |end| {
+        if end >= 150.0 - 0.001 {
+            caller.set_call(true);
+        }
+    }));
+    engines.installed.store(true, Ordering::Relaxed);
+    notes.engines_changed();
+
+    let mut seen = Vec::new();
+    while seen
+        .last()
+        .is_none_or(|p: &Progress| p.stage != ProgressStage::Paused)
+    {
+        seen.push(reports.recv_timeout(IDLE).expect("a progress report"));
+    }
+    let [.., speakers, paused] = seen.as_slice() else {
+        panic!("{seen:?}");
+    };
+    assert_eq!(speakers.stage, ProgressStage::Speakers, "{seen:?}");
+    assert_eq!(
+        (paused.done_ms, paused.total_ms),
+        (speakers.done_ms, speakers.total_ms)
+    );
+    assert!(
+        !notes.wait_idle(Duration::from_millis(300)),
+        "the run waits"
+    );
+    assert!(
+        engines.diarized.lock().unwrap().is_empty(),
+        "no part of the voices while the call is on"
+    );
+    notes.set_call(false);
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(
+        *engines.diarized.lock().unwrap(),
+        [150 * SAMPLE_RATE as usize]
+    );
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{:?}", done.error);
+    assert_eq!(done.speakers.len(), 3, "Me and the two voices");
     let _ = std::fs::remove_dir_all(root);
 }

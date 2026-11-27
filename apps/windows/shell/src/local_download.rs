@@ -233,9 +233,13 @@ pub(crate) fn writes_next(settings: &Settings) -> bool {
     }
 }
 
-/// R28: whether the download runs now, so a request that finds no file says it writes once it ends.
+/// R28: whether the download runs now, or waits for a call to end (recording R45), so a request that finds no file says
+/// it writes once it ends.
 pub(crate) fn downloading() -> bool {
-    matches!(DRIVER.lock().unwrap().phase, Phase::Running { .. })
+    matches!(
+        DRIVER.lock().unwrap().phase,
+        Phase::Running { .. } | Phase::Call(_)
+    )
 }
 
 /// What a start does: the file is in place, so the default (R30); nothing, as it was removed, this PC cannot run it or
@@ -698,6 +702,11 @@ pub(crate) mod tests {
     use super::*;
 
     const GB: u64 = 1_000_000_000;
+
+    /// The download waits for a call to end (recording R45).
+    pub(crate) fn set_waiting_for_call() {
+        DRIVER.lock().unwrap().phase = Phase::Call(false);
+    }
 
     /// The download runs, or not, as far as a request to the program on this PC can tell.
     pub(crate) fn set_downloading(running: bool) {
@@ -1194,7 +1203,7 @@ pub(crate) mod tests {
         }
     }
 
-    // spec: summary R28 R30
+    // spec: summary R28 R30 recording R45
     #[test]
     fn a_click_while_the_file_downloads_says_it_writes_once_the_download_ends_and_pauses_nothing() {
         assert_eq!(
@@ -1210,6 +1219,9 @@ pub(crate) mod tests {
         assert!(downloading());
         DRIVER.lock().unwrap().phase = Phase::Metered;
         assert!(!downloading());
+        // Recording R45: one a call holds back writes once it ends too.
+        DRIVER.lock().unwrap().phase = Phase::Call(false);
+        assert!(downloading());
         DRIVER.lock().unwrap().phase = Phase::Idle;
     }
 
