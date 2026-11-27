@@ -8,6 +8,9 @@
   "calendar-link": [
     "mac"
   ],
+  "calendar-overlap": [
+    "mac"
+  ],
   "mac-capture": [
     "windows"
   ],
@@ -24,9 +27,6 @@
     "mac"
   ],
   "shortcuts": [
-    "mac"
-  ],
-  "summary-closing": [
     "mac"
   ]
 }

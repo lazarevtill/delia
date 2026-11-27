@@ -1,6 +1,7 @@
 <script lang="ts">
   // Home's meetings (docs/specs/calendar.md R11): the connected calendar's meetings of the local day that have not
-  // ended, by start, each with Record, which records that meeting (R10). With no calendar connected there is nothing
+  // ended, by start, each with Record, which records that meeting (R10), and a quiet line naming the meetings it
+  // overlaps, so a double booking shows. With no calendar connected there is nothing
   // here at all. Record shares Home's pending action and error with the Record button above it. Brief names the
   // earlier calls with the meeting's people and the host they would go to, and sends them only on Send (docs/specs/
   // ask.md R5), or for On this PC that it is written on this PC, and while that engine's file downloads how far it is
@@ -9,7 +10,8 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import askConfig from "../../../../../shared/config/ask.json" with { type: "json" };
-  import { type CalendarView, nextChange, nextMidnight, todaysMeetings } from "../lib/calendar.ts";
+  import calendarConfig from "../../../../../shared/config/calendar.json" with { type: "json" };
+  import { type CalendarView, nextChange, nextMidnight, overlapsOf, todaysMeetings } from "../lib/calendar.ts";
   import type { StatusView } from "../lib/note-file.ts";
   import { S } from "../lib/strings.ts";
   import { startText, windowDateLocale } from "../lib/notes.ts";
@@ -36,7 +38,9 @@
 
   let view = $state<CalendarView | null>(null);
   let now = $state(Date.now());
-  const meetings = $derived(view?.connected ? todaysMeetings(view.events, now, nextMidnight(now)) : []);
+  // A heads-up's meetings are listed also when they start after midnight, as its Open Delia comes here (R12).
+  const ahead = calendarConfig.headsUpMinutes * 60_000;
+  const meetings = $derived(view?.connected ? todaysMeetings(view.events, now, nextMidnight(now), ahead) : []);
   const recording = $derived(status.recording !== null);
   // Note R21: in the locale of the window's other dates.
   const time = new Intl.DateTimeFormat(windowDateLocale(), { hour: "2-digit", minute: "2-digit" });
@@ -265,6 +269,8 @@
       void load();
     });
     const others = [
+      // Calendar R12: a heads-up's Open Delia lists its meetings as of now.
+      listen("open-home", () => (now = Date.now())),
       listen("notes-changed", () => void noteChanged()),
       listen("summary-changed", replan),
       // Summary R30: an engine chosen by itself, or the file On this PC in place or removed, changes the brief's host.
@@ -290,6 +296,7 @@
     {:else}
       <ul>
         {#each meetings as meeting (meeting.id)}
+          {@const overlaps = overlapsOf(meeting, meetings).join(", ")}
           <li>
             <div class="text">
               <div class="when">
@@ -304,6 +311,11 @@
               <div class="title">{meeting.title}</div>
               {#if meeting.attendees.length > 0}
                 <div class="detail people" title={meeting.attendees.join(", ")}>{meeting.attendees.join(", ")}</div>
+              {/if}
+              {#if overlaps !== ""}
+                <div class="detail overlaps" title={S.calendarMeetingOverlaps(overlaps)}>
+                  {S.calendarMeetingOverlaps(overlaps)}
+                </div>
               {/if}
             </div>
             <button
@@ -399,7 +411,8 @@
     font-weight: 600;
     overflow-wrap: anywhere;
   }
-  .people {
+  .people,
+  .overlaps {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

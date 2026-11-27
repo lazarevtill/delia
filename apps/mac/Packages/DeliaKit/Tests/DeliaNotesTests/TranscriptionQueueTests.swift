@@ -364,3 +364,61 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         try await until{gone==nil}
     }
 }
+
+/// Words, the first chunk of a run held: the warm-up's decode, its first call, goes at once.
+private final class HeldRun:SpeechEngine,Sendable {
+    let chunkPlan=plan,entered:Door,held:Door,calls=Mutex(0)
+    init(entered:Door,held:Door){self.entered=entered;self.held=held}
+    func decode(_ samples:[Float],at offset:Double) async->[TimedWord]? {
+        if calls.withLock({$0+=1;return $0})==2 {await entered.release();await held.hold()}
+        return [TimedWord(text:"hello",start:offset+0.1,end:offset+0.4)]
+    }
+}
+/// The runs' hook before the ready save (summary R25), through the coordinator.
+@Suite(.timeLimit(.minutes(1))) struct BeforeReadyTests {
+    // spec: summary R25: every run, after Stop, a Retry, Transcribe Again, an import and the recovery of an unfinished note,
+    // awaits the hook right before its ready save: held, the note is still processing in the store, and the ready save follows
+    // its release; a run that fails never calls it
+    @Test @MainActor func beforeReadyIsAwaitedBeforeTheReadySaveInEveryRun() async throws {
+        let store=try store(),seen=Seen()
+        let c=coordinator(store,DecoderPool(plans:["engine":plan],factory:{_ in Words()}),seen)
+        try await ready(c,seen)
+        var hooked:[String]=[],gate=Door()
+        c.beforeReady={id in hooked.append(id);await gate.wait()}
+        func run(_ id:String,_ start:()async throws->Void) async throws {
+            gate=Door();let done=Door();seen.ready=done
+            try await start()
+            try await until{hooked.last==id}
+            #expect(try await store.load(id).header.status == .processing,"\(id): held before the ready save")
+            await gate.release();await done.wait();await c.queue.waitForFinalRelease()
+            #expect(try await store.load(id).header.status == .ready)
+        }
+        let stopped=try await note(store)
+        try await run(stopped){c.captureFinished(ResumeCandidate(id:stopped,endMs:3))}
+        let unfinished=try await note(store)
+        try await run(unfinished){c.recovered([ResumeCandidate(id:unfinished,endMs:3)])}
+        let failed=try await note(store,.failed)
+        try await run(failed){try await c.accept(id:failed,purpose:.retry)}
+        let again=try await note(store,.ready)
+        try await run(again){try await c.accept(id:again,purpose:.retranscribe(.auto))}
+        let sound=FileManager.default.temporaryDirectory.appending(path:"import-\(UUID().uuidString).wav")
+        let wav=try WavWriter(sound);try wav.append([Float](repeating:0.2,count:32000));try wav.end(at:32000)
+        let imported=try await store.importNote(title:"Call",startMs:5,startLocal:"2026-11-25 10:00",audio:sound,samples:32000).header.id
+        try await run(imported){c.captureFinished(ResumeCandidate(id:imported,endMs:2005))}
+        #expect(hooked==[stopped,unfinished,failed,again,imported])
+        // A run that fails never calls it: its computer's sound goes while its first chunk is decoded.
+        let broken=try NoteStore(dir:DataDir.at(FileManager.default.temporaryDirectory.appending(path:UUID().uuidString)),headerLimit:262144)
+        let brokenSeen=Seen(),id=try await note(broken),entered=Door(),held=Door()
+        let failing=coordinator(broken,DecoderPool(plans:["engine":plan],factory:{_ in HeldRun(entered:entered,held:held)}),brokenSeen)
+        try await ready(failing,brokenSeen)
+        var called=false
+        failing.beforeReady={_ in called=true}
+        failing.captureFinished(ResumeCandidate(id:id,endMs:3))
+        await entered.wait()
+        try Data("not a sound".utf8).write(to:broken.folder(id).appending(path:CaptureSource.system.file))
+        await held.release()
+        try await until{brokenSeen.saved.contains{$0.header.status == .failed}}
+        let status=try await broken.load(id).header.status
+        #expect(!called && status == .failed)
+    }
+}

@@ -64,6 +64,7 @@
 - [ ] *(in progress: `windows/auto-stop`)* Stop by itself at the call's end and cut the note back to it; adopt hand-started calls when corroborated (detection R5). **Mac**
 - [ ] Stop after long quiet: only audio the live transcript examined and found empty counts; no cut (recording R34). **Mac**
 - [ ] Continue into a new note when another call starts while recording (detection R3, R4). **Mac**
+- [ ] A switch between two calls of the same app during one recording: while a recording runs, and only then, follow the name changes of that app's windows (`SetWinEventHook`, `EVENT_OBJECT_NAMECHANGE`, out of context, no polling and no repeating timer, so it adds no idle CPU); when a window's Meet code or title names another calendar event under way and still does `sustainSeconds` later, looked at once at that moment as the detector's next moment is (detection R7), stop the note there, uncut, and record on in a new note that takes that event. A title naming no event, or a flicker, changes nothing (calendar R2, R10; detection R3, R5). **Mac**
 - [ ] The call's window gone as a second end signal for Zoom and Teams. It is checked only while a recording runs, and it fails towards not stopping (detection R5, R7). **Mac**
 - [ ] A microphone release counts as a call's end only after both tracks were also quiet for a while, so a muted call is not stopped (detection R5). **Mac**
 - [ ] Browser calls are offered only when the window title names a call service or the calendar event under way has a meeting link. The title is read once per episode, never polled or logged (detection R1, R3). **Mac**
@@ -99,6 +100,7 @@
 - [ ] Link a note to an event, or unlink it, after the recording (calendar R10, people R4). **Mac**
 - [ ] Suggestions when adding a person: the event's invitees, then the people of recent calls (people R3). **Mac**
 - [ ] Today's meetings with the rest of the week (calendar R11). **Mac**
+- [ ] *(in progress: `windows/calendar-overlap`)* Overlapping meetings: a recording takes its own call's meeting, by its window's Meet code or title, then its app's link host; Home marks the meetings that overlap; one heads-up names the meetings starting together (calendar R1, R2, R10 to R12; detection R5). **Mac**
 
 ### 9. Settings and the app
 

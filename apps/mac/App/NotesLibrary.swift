@@ -233,7 +233,7 @@ import Observation
 /// `DeliaApp.swift` and the controller host's runtime both call it.
 @MainActor func connectNotes(recording: RecordingController, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
                              saver: NoteSaver, live: LiveVisibility, island: IslandController, collections: NoteCollections,
-                             summaries: SummaryRunner, people: NotePeople) {
+                             summaries: SummaryRunner, people: NotePeople, auto: SummaryAuto?) {
     var statuses: [String: NoteStatus] = [:]
     // `fromRecording`: the recording controller's own publication, the only one that may start the recording feed.
     let publish: (StoredNote, Bool) -> Void = { note, fromRecording in
@@ -246,18 +246,21 @@ import Observation
         if previous == .processing, note.header.status == .ready {
             island.showReady(noteID: id)
             let store = recording.store, limits = people.limits
-            collections.sort(note) {
+            let sorted = collections.sort(note) {
                 switch store.readMeeting(id, limits: limits) {
                 case .none: []
                 case .file(let file): file.attendees
                 case .unreadable: nil
                 }
             }
+            auto?.ready(note, sorted: sorted)
+        } else if note.header.status != .ready {
+            auto?.notReady(id, status: note.header.status)
         }
     }
     island.hoverCardChanged = { live.hoverCard($0) }
     library.didSelect = { transcription.select($0) }
-    library.didTrash = { saver.forget($0); summaries.forget($0); people.forget($0) }
+    library.didTrash = { saver.forget($0); summaries.forget($0); people.forget($0); auto?.trashed($0) }
     library.captureRetained = { recording.retainsCapture(of: $0) }
     recording.noteChanged = { publish($0, true) }
     transcription.noteSaved = { publish($0, false) }
@@ -266,6 +269,7 @@ import Observation
     transcription.availabilityChanged = { library.audioKeptChanged($0, $1) }
     let warned = transcription.coordinator.liveWarning
     transcription.coordinator.liveWarning = { warned($0); feed.liveWarning($0) }
-    let ended = recording.didBecomeIdle
-    recording.didBecomeIdle = { ended?(); feed.ended(); live.recordingNoteID = nil }
+    let ended = recording.didBecomeIdle, starting = recording.willStart
+    recording.didBecomeIdle = { ended?(); feed.ended(); live.recordingNoteID = nil; auto?.recordingEnded() }
+    recording.willStart = { starting?(); auto?.recordingStarts() }
 }

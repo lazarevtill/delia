@@ -32,6 +32,8 @@ private let runLog=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:
     private var liveTask:Task<Void,Never>?,epoch=UUID(),recordingID:String?,captureGeneration="",revision=0
     private var reader:(@Sendable(CaptureSource)async throws->TranscriptionSlice)?
     public var runStarted:@MainActor (RunToken)->Void = {_ in}
+    /// Awaited by every run right before it saves its note ready, with the note's id (summary R25).
+    public var beforeReady:@MainActor (String)async->Void = {_ in}
     /// The user's vocabulary, which each run takes as it saves its note ready (vocabulary R3).
     public var vocabulary:[VocabularyEntry]=[]
     public var liveGap:@MainActor (CaptureSource,Int)->Void = {_,_ in}
@@ -212,7 +214,7 @@ private let runLog=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:
         },publish:{[weak self] note in
             await self?.publishCurrent(note,stamp:stamp)
         },started:{[weak self] token in await self?.runStarted(token)},progress:{[weak self] value in await self?.publishProgress(value)},retention:{[weak self] values in await self?.retained(values)},
-        vocabulary:{[weak self] in await self?.vocabulary ?? []})
+        vocabulary:{[weak self] in await self?.vocabulary ?? []},beforeReady:{[weak self] id in await self?.beforeReady(id)})
         try await NoteRunner(store:store,pool:pool).run(id:request.id,purpose:.stopped,parameters:parameters,io:io,expected:RunExpectation(note.header))
     }
     private func publishCurrent(_ note:StoredNote,stamp:TranscriptStamp?) async {

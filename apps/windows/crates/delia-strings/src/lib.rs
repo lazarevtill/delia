@@ -2711,6 +2711,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn calendar_meeting_overlaps(a0: &str) -> String {
+        let en = "Overlaps {0}";
+        let ru = "Пересекается с: {0}";
+        let es = "Se solapa con {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn calendar_meeting_record(a0: &str) -> String {
         let en = "Record {0}";
         let ru = "Записать «{0}»";

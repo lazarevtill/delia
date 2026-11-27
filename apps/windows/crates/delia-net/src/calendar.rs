@@ -1,6 +1,7 @@
 // Spec: docs/specs/calendar.md
 //! R1: the events of a Google Calendar `events.list` answer that a recording or the home can use: timed, titled, not
-//! cancelled and not declined by the user, with whether each has a conference link, its attendees and its agenda.
+//! cancelled and not declined by the user, with whether each has a conference link, its attendees, its agenda and its
+//! links.
 
 use delia_core::calendar::{Event, EventLimits, parse_time};
 use serde_json::Value;
@@ -41,14 +42,26 @@ fn event(item: &Value, limits: &EventLimits) -> Option<Event> {
         return None;
     }
     let location = item["location"].as_str().unwrap_or_default();
+    let entries: Vec<&str> = item["conferenceData"]["entryPoints"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|p| p["uri"].as_str())
+        .collect();
     let conference = item["hangoutLink"].is_string()
-        || item["conferenceData"]["entryPoints"]
-            .as_array()
-            .is_some_and(|points| points.iter().any(|p| p["uri"].is_string()))
+        || !entries.is_empty()
         || limits
             .conference_hosts
             .iter()
             .any(|host| location.contains(host.as_str()));
+    let links = item["hangoutLink"]
+        .as_str()
+        .into_iter()
+        .chain(entries)
+        .chain(Some(location).filter(|l| !l.trim().is_empty()))
+        .map(str::to_string)
+        .collect();
     let attendees = people
         .iter()
         .filter(|a| a["self"] != true && a["resource"] != true)
@@ -83,5 +96,6 @@ fn event(item: &Value, limits: &EventLimits) -> Option<Event> {
         conference,
         attendees,
         agenda,
+        links,
     })
 }

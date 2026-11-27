@@ -2289,6 +2289,12 @@ export const S = {
     const es = "Videollamada";
     return pick(en, ru, es);
   },
+  calendarMeetingOverlaps(a0: string): string {
+    const en = "Overlaps {0}";
+    const ru = "Пересекается с: {0}";
+    const es = "Se solapa con {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
   calendarMeetingRecord(a0: string): string {
     const en = "Record {0}";
     const ru = "Записать «{0}»";
