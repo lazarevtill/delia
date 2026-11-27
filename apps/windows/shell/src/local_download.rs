@@ -554,12 +554,18 @@ pub fn summary_local_download(app: AppHandle, anyway: bool) -> Result<(), String
 /// file is not in place; else the removal is forgotten and a start goes as Download's does, which, once the file is in
 /// place, also when it landed just now, applies a Download and use waiting for it.
 pub(crate) fn fetch(app: &AppHandle) -> Result<(), String> {
+    fit(app)?;
     let data = data(app).ok_or_else(|| s::error_unexpected("no notes"))?;
-    let installed = set_installed(&data.join("models"), set());
-    refusal(installed, unfit_unless(installed, &data).as_ref())?;
     forget_removal(&data).map_err(|e| s::error_unexpected(&e.to_string()))?;
     start(app);
     Ok(())
+}
+
+/// R30: refused with the reason on a PC that cannot run it, while the file is not in place.
+pub(crate) fn fit(app: &AppHandle) -> Result<(), String> {
+    let data = data(app).ok_or_else(|| s::error_unexpected("no notes"))?;
+    let installed = set_installed(&data.join("models"), set());
+    refusal(installed, unfit_unless(installed, &data).as_ref())
 }
 
 /// Why this PC cannot run it, looked at only while the file is not in place.
