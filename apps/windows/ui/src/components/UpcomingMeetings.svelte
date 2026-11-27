@@ -3,7 +3,8 @@
   // ended, by start, each with Record, which records that meeting (R10). With no calendar connected there is nothing
   // here at all. Record shares Home's pending action and error with the Record button above it. Brief names the
   // earlier calls with the meeting's people and the host they would go to, and sends them only on Send (docs/specs/
-  // ask.md R5); its answer is not saved.
+  // ask.md R5), or for On this PC that it is written on this PC, and while that engine's file downloads how far it is
+  // instead (summary R29, R30); its answer is not saved.
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
@@ -12,7 +13,7 @@
   import type { StatusView } from "../lib/note-file.ts";
   import { S } from "../lib/strings.ts";
   import { startText, windowDateLocale } from "../lib/notes.ts";
-  import { type EnginesView, hostOf, latestRead } from "../lib/summary.ts";
+  import { type EnginesView, type LocalView, hostOf, latestRead, whereLine } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
 
   type AskPlan = { taken: number; left: number; calls: { id: string }[] };
@@ -63,6 +64,9 @@
   let briefing = $state<string | null>(null);
   let plan = $state<AskPlan | null>(null);
   let host = $state<string | null>(null);
+  // Summary R29, R30: On this PC named as staying on this PC, and its download's progress while it runs for it.
+  let line = $state<ReturnType<typeof whereLine>>("choose");
+  let local = $state<LocalView | null>(null);
   let answer = $state<AskAnswer | null>(null);
   let briefError = $state<string | null>(null);
   let sending = $state(false);
@@ -74,13 +78,17 @@
   async function planBrief(id: string) {
     const read = ++reads;
     try {
-      const [next, engines] = await Promise.all([
+      const [next, engines, download] = await Promise.all([
         invoke<AskPlan>("brief_plan", { event: id }),
         invoke<EnginesView>("summary_engines"),
+        invoke<LocalView>("summary_local").catch(() => null),
       ]);
       if (briefing === id && read === reads) {
+        const engine = engines.engines.find((e) => e.id === engines.chosen);
         plan = next;
-        host = hostOf(engines.engines.find((e) => e.id === engines.chosen)?.endpoint ?? null);
+        host = hostOf(engine?.endpoint ?? null);
+        local = download;
+        line = whereLine(engine, download);
       }
     } catch (e) {
       if (briefing === id && read === reads) {
@@ -270,15 +278,19 @@
           {#if briefing === meeting.id}
             <li class="brief" aria-label={S.briefLabel(meeting.title)}>
               {#if plan !== null && answer === null}
-                {#if plan.taken === 0 && plan.left === 0}
+                {#if line === "progress" && local !== null}
+                  <p class="detail" role="status">{S.summaryLocalPreparing(String(local.percent))}</p>
+                {:else if plan.taken === 0 && plan.left === 0}
                   <p class="detail">{S.briefNone()}</p>
-                {:else if plan.taken > 0 && host !== null}
+                {:else if plan.taken > 0 && line === "here"}
+                  <p class="detail">{S.briefOnThisPc(String(plan.taken))}</p>
+                {:else if plan.taken > 0 && line === "host" && host !== null}
                   <p class="detail">{S.briefSends(String(plan.taken), host)}</p>
                 {/if}
-                {#if plan.left > 0}
+                {#if plan.left > 0 && line !== "progress"}
                   <p class="detail">{S.askLeft(String(plan.left))}</p>
                 {/if}
-                {#if plan.taken > 0 && host !== null}
+                {#if plan.taken > 0 && (line === "here" || line === "host")}
                   <button type="button" onclick={() => sendBrief(meeting.id)} aria-disabled={sending}>
                     {S.briefSend()}
                   </button>

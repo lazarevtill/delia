@@ -2746,6 +2746,13 @@ pub mod s {
         fill(pick(en, ru, es), &[a0, a1])
     }
 
+    pub fn brief_on_this_pc(a0: &str) -> String {
+        let en = "Delia writes this brief on this PC from the meeting and your earlier calls with these people ({0}), and nothing is sent anywhere.";
+        let ru = "Delia напишет этот бриф на этом компьютере по встрече и прошлым звонкам с этими людьми ({0}), и ничего никуда не отправится.";
+        let es = "Delia escribe este resumen previo en este PC a partir de la reunión y tus llamadas anteriores con estas personas ({0}) y no se envía nada a ningún sitio.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn brief_none() -> String {
         let en = "No earlier calls with these people.";
         let ru = "Прошлых звонков с этими людьми нет.";

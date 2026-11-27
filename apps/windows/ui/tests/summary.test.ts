@@ -15,6 +15,7 @@ import {
   templateName,
 } from "../src/lib/summary.ts";
 import templates from "../../../../shared/fixtures/summary/templates.json" with { type: "json" };
+import { S } from "../src/lib/strings.ts";
 
 /** A load whose calls each answer, or fail, when the test says so. */
 function loads() {
@@ -195,4 +196,13 @@ test("a click's line names On this PC as staying on this PC, its download while 
   assert.equal(whereLine(other, local(40)), "host", "another engine writes meanwhile");
   assert.equal(whereLine(other, null), "host");
   assert.equal(whereLine(noAddress, null), "choose");
+});
+
+// spec: summary R29, ask R3 R5 R6
+test("On this PC's lines say it stays on this PC and name no host, the brief's too", () => {
+  for (const words of [S.summaryOnThisPc(), S.askOnThisPcChosen("3"), S.askCallOnThisPc(), S.briefOnThisPc("3")]) {
+    assert.ok(!words.includes("127.0.0.1"), words);
+    assert.match(words, /this PC/);
+    assert.match(words, /nothing (about your calls )?is sent anywhere/);
+  }
 });

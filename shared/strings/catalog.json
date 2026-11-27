@@ -4558,6 +4558,14 @@
         "windows"
       ]
     },
+    "brief.on-this-pc": {
+      "en": "Delia writes this brief on this PC from the meeting and your earlier calls with these people ({0}), and nothing is sent anywhere.",
+      "ru": "Delia напишет этот бриф на этом компьютере по встрече и прошлым звонкам с этими людьми ({0}), и ничего никуда не отправится.",
+      "es": "Delia escribe este resumen previo en este PC a partir de la reunión y tus llamadas anteriores con estas personas ({0}) y no se envía nada a ningún sitio.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "brief.none": {
       "en": "No earlier calls with these people.",
       "ru": "Прошлых звонков с этими людьми нет.",

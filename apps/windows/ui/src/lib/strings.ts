@@ -2319,6 +2319,12 @@ export const S = {
     const es = "Envía el título, los asistentes y la agenda de la reunión y tus llamadas anteriores con estas personas ({0}) a {1}.";
     return fill(pick(en, ru, es), [a0, a1]);
   },
+  briefOnThisPc(a0: string): string {
+    const en = "Delia writes this brief on this PC from the meeting and your earlier calls with these people ({0}), and nothing is sent anywhere.";
+    const ru = "Delia напишет этот бриф на этом компьютере по встрече и прошлым звонкам с этими людьми ({0}), и ничего никуда не отправится.";
+    const es = "Delia escribe este resumen previo en este PC a partir de la reunión y tus llamadas anteriores con estas personas ({0}) y no se envía nada a ningún sitio.";
+    return fill(pick(en, ru, es), [a0]);
+  },
   briefNone(): string {
     const en = "No earlier calls with these people.";
     const ru = "Прошлых звонков с этими людьми нет.";
