@@ -420,7 +420,7 @@ struct UICheckConfig: Decodable {
         runtime.settingsWork.run { await engines.choose("anthropic") }
         let claude = engineName("anthropic")
         try await until("summaries-anthropic") {
-            shows([claude, S.summarySettingsDetailNamedMac(claude), S.summaryAdvancedMac(), S.summaryKey(), S.summaryKeyHintMac(claude), S.summaryKeyGetMac(), S.summarySave()])
+            shows([claude, S.summaryAutoSendsMac(claude), S.summaryAdvancedMac(), S.summaryKey(), S.summaryKeyHintMac(claude), S.summaryKeyGetMac(), S.summarySave()])
                 && !shows([S.summaryKeySavedMac()])
         }
         try require(!all().contains { $0.label == S.summaryBaseUrlMac() }, "summaries-advanced-closed")
