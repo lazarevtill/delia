@@ -286,6 +286,15 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
     askOwnAccessibility()
     let first = try #require(rest.library.rows.first)
+    // The find bar (note R26), as Find… opens it once the page shows, with a word found twice typed: the counter and the marks,
+    // the current one apart; the page that goes with the window before starts its find again, empty. Before the shots that
+    // edit text, whose popover and fields a closed window keeps, as a field taking the cursor then stopped the run.
+    try await shoot(window(rest), "11o-note-find", to: folder, act: { _ in
+        rest.ui.find.start(first.id); rest.ui.find.type("plan")
+        try await settle(20) // the field takes the cursor a turn after the bar shows
+        return []
+    })
+    rest.ui.find.close()
     try await shoot(window(rest), "11a-note-title", to: folder, before: { rest.library.focusTitle = first.id })
     try await shoot(window(rest), "11b-note-speaker", to: folder, act: { w in
         #expect(performAccessibilityAction(w, label: "0:07", action: S.noteSpeakerRename()))
@@ -322,14 +331,6 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         try await settle(20)
         return []
     })
-    // The find bar (note R26), as Find… opens it once the page shows, with a word found twice typed: the counter and the marks,
-    // the current one apart; the page that goes with the window before starts its find again, empty.
-    try await shoot(window(rest), "11o-note-find", to: folder, act: { _ in
-        rest.ui.find.start(first.id); rest.ui.find.type("plan")
-        try await settle(20) // the field takes the cursor a turn after the bar shows
-        return []
-    })
-    rest.ui.find.close()
     // Send to webhook's question (webhook R4), with an address the test runtime keeps in memory, never the Keychain.
     #expect(await rest.webhook.save("https://hooks.zapier.com/hooks/catch/1/abc/"))
     try await shoot(window(rest), "11g-note-webhook", to: folder, before: { rest.webhook.asked = first.id }, act: { w in
