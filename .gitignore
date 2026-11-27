@@ -11,3 +11,5 @@ apps/mac/Info.plist
 .DS_Store
 __pycache__/
 apps/mac/Packages/DeliaKit/Frameworks/
+apps/windows/shell/llama/
+apps/windows/shell/llama.partial/

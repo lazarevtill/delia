@@ -367,6 +367,28 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     #expect(runner.followUp(id, "nope") == nil && runner.problems[id] == .template)
 }
 
+// spec: summary R23: Suggest speaker names is a follow-up of R15 with `prompt.speakers`, kept apart from `prompt.followUps`: its
+// request is a follow-up's with nothing more, and its answer is saved as `speakers`, leaving the summary and the others
+@MainActor @Test(.timeLimit(.minutes(1))) func theSpeakersFollowUpHasItsOwnInstructionsAndIsSavedAsSpeakers() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel { system, _ in
+        .success(system.contains("speaker label") ? "Person 2: Ana Ruiz" : system.contains("action item from") ? "- [ ] Ship" : "The summary.")
+    }
+    let runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries, prompt = runtime.engines.config.prompt
+    let speakers = try #require(prompt.speakers)
+    #expect(!prompt.followUps.contains { $0.id == speakers.id })
+    let id = try await readySummaryNote(runtime)
+    runner.write(id, template: "general"); await finished(runtime, id)
+    runner.followUp(id, "actions"); await finished(runtime, id)
+    #expect(runner.followUp(id, speakers.id) == nil)
+    await finished(runtime, id)
+    let actions = model.requests[1], asked = try #require(model.requests.last)
+    #expect(model.requests.count == 3 && asked.system == prompt.system + "\n\n" + speakers.instructions && asked.user == actions.user)
+    let saved = try #require(try await file(runtime, id))
+    #expect(saved.followUps[speakers.id]?.text == "Person 2: Ana Ruiz" && saved.followUps["actions"]?.text == "- [ ] Ship")
+    #expect(saved.summary?.text == "The summary." && runner.problems[id] == nil && runner.saved[id] == 3)
+}
+
 // spec: summary R14: Apple's model off, then getting ready, then ready: the run waits, showing each, then writes
 @MainActor @Test(.timeLimit(.minutes(1))) func aRunWaitsWhileAppleIntelligenceIsOffOrGettingReadyThenWrites() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

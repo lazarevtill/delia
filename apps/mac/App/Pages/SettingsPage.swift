@@ -6,7 +6,7 @@ import SwiftUI
 /// (recording R41) and meeting detection's switches (detection R6); Calendar, what macOS allows of it (calendar R9); Recordings' audio, the most audio kept and the days kept
 /// (recording R43); Webhook, its address, format, Test and Remove (webhook R1, R3); Summaries, who writes them, and Templates
 /// (summary R12, R13, R19, R20); AI apps, its switch and each app's Connect and Copy (mcp R1); Hide filler words (fillers R2); Vocabulary
-/// (vocabulary R1); Collections (collections R1, R2); Shortcut, Record and Stop's (recording R28); General, launch at login
+/// (vocabulary R1); Collections (collections R1, R2, R6); Shortcut, Record and Stop's (recording R28); General, launch at login
 /// (setup R19); and
 /// Troubleshooting, the setup steps (setup R14), closed unless a step failed.
 struct SettingsPage: View {
@@ -58,6 +58,13 @@ struct SettingsPage: View {
             Troubleshooting(setup: runtime.setup) { Task { await Task.yield(); scroller.scrollTo(Troubleshooting.id, anchor: .top) } }
         }
         .formStyle(.grouped)
+        // Delete collection asks once, as Move to Trash does (collections R6); its notes stay, in no collection.
+        .alert(runtime.collections.deleteAsked.map { S.settingsCollectionsDeleteAskMac($0.name) } ?? "",
+               isPresented: Binding(get: { runtime.collections.deleteAsked != nil }, set: { if !$0 { runtime.collections.deleteAsked = nil } }),
+               presenting: runtime.collections.deleteAsked) { asked in
+            Button(S.settingsCollectionsDelete(), role: .destructive) { runtime.collections.change(.delete(id: asked.id)) }
+            Button(S.noteCancel(), role: .cancel) {}
+        }
         .frame(width: 480)
         // Taller than a laptop's screen in all, so it scrolls in a window that fits one, and can be made taller.
         .frame(minHeight: 420, idealHeight: 640)

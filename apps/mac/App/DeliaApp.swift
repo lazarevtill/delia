@@ -204,7 +204,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             // A check launch writes with a stand-in model, keeps keys in memory and sends nothing: the UI check answers its
             // sends itself.
             let checkLaunch = candidate != nil || synthetic
-            let followUps = summaryConfig.prompt.followUps.map { ($0.id, $0.instructions) }, checkSystem = summaryConfig.check.system
+            let followUps = (summaryConfig.prompt.followUps + [summaryConfig.prompt.speakers].compactMap { $0 }).map { ($0.id, $0.instructions) }
+            let checkSystem = summaryConfig.check.system
             let askSystem = askConfig.system
             let textModel: any TextModel = checkLaunch
                 ? FakeTextModel(reply: { system, _ in
@@ -527,6 +528,7 @@ private func checkLaunchAnswer(_ kind: String) -> String {
     case "actions": "Two tasks came up. Both are due this week.\n\n- [ ] Book the venue (0:01)\n- [ ] Send the draft (0:02)"
     case "email": "Subject: Next steps\n\nThanks for today. We ship on Friday."
     case "ask": "The calls say we ship on Friday (0:01)."
+    case "speakers": automaticSpeakerName("p2") + ": Ana Ruiz"
     default: "We ship on Friday. Anna books the venue.\n\n## Action items\n\n- [ ] Book the venue (0:01)\n- [x] Send the draft (0:00)"
     }
 }

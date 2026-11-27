@@ -1,11 +1,12 @@
 // Spec: docs/specs/summary.md
-// Summary under My notes (R1, R14 to R18, R20 to R22): the template, Write summary or Write again, and, before any click, what
+// Summary under My notes (R1, R14 to R18, R20 to R23): the template, Write summary or Write again, and, before any click, what
 // goes where: nothing for Apple Intelligence, else a service's name, the AI server on this Mac, or another server's host;
 // while the summary has a task ticked, that Write again replaces it. While a run goes on, "Writing…" and Cancel; while it
 // waits for Apple Intelligence, "Waiting for Apple Intelligence…", Cancel and the card of its state. Why the last run wrote
 // nothing is one card with one sentence and at most one button. Then the summary, Write a task list and Write an email after
-// the call, each answer with Copy and its tasks ticked on a click; the email also with Open in Mail. Nothing is written or
-// sent without a click.
+// the call, each answer with Copy and its tasks ticked on a click; the email also with Open in Mail; and Suggest speaker
+// names while a speaker has the name Delia gave it, whose answer shows beside the speakers. Nothing is written or sent
+// without a click.
 
 import AppKit
 import DeliaCore
@@ -152,11 +153,15 @@ struct SummaryView: View {
     /// length builds only the rows in view.
     private func answers(_ file: SummaryFile, running: Bool) -> some View {
         let id = note.header.id, kinds = runtime.engines.config.prompt.followUps.map(\.id)
+        // R23: Suggest speaker names, while a speaker other than Me still has the name Delia gave it; the transcript's speakers,
+        // as a rename there changes them.
+        let model = runtime.transcription.transcript, speakers = model.noteID == id ? model.speakers : note.body.speakers
+        let suggest = runtime.engines.config.prompt.speakers.flatMap { kind in speakerLabels(speakers).contains(where: \.unnamed) ? kind.id : nil }
         return LazyVStack(alignment: .leading, spacing: 0) {
             if let summary = file.summary {
                 answer(summary, slot: .summary, key: "summary", title: nil)
-                // R15: each follow-up takes the summary with it.
-                HStack {
+                // R15: each follow-up takes the summary with it. The buttons wrap to a second line in a narrow column.
+                Wrap(spacing: 8) {
                     ForEach(kinds, id: \.self) { kind in
                         Button(followUpAction(kind)) {
                             if runtime.summaries.followUp(id, kind) == nil, let run = runtime.summaries.tokens[id] {
@@ -165,8 +170,15 @@ struct SummaryView: View {
                         }
                         .disabled(running)
                     }
+                    if let suggest { Button(S.summarySpeakers()) { runtime.summaries.followUp(id, suggest) }.disabled(running) }
                 }
                 .padding(.horizontal, 12).padding(.bottom, 12)
+                // R23: a saved answer says whether its names are beside the speakers; it is never one of the answers below.
+                if let suggest, file.followUps[suggest] != nil {
+                    Text(suggestedSpeakerNames(runtime, id, speakers).isEmpty ? S.summarySpeakersNone() : S.summarySpeakersShown())
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12).padding(.bottom, 12)
+                }
             }
             ForEach(kinds, id: \.self) { kind in
                 if let saved = file.followUps[kind] {

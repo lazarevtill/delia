@@ -196,6 +196,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
             return .success(ru ? "- [ ] Анна пишет приветственное письмо (0:21)\n- [ ] Решить вопрос со страницей цен (0:28)"
                                : "- [ ] Anna drafts the welcome email (0:21)\n- [ ] Settle the pricing page (0:28)")
         }
+        if system.contains("speaker label") { return .success(automaticSpeakerName("p2") + ": " + (ru ? "Анна" : "Anna")) }
         if system.contains("follow-up email") {
             return .success(ru ? "Тема: Запуск беты в четверг\n\nАнна, спасибо за встречу. Бета уходит в четверг первым сорока людям, а черновик письма ты пришлёшь завтра."
                                : "Subject: Beta launch on Thursday\n\nThanks for the call, Anna. The beta goes out on Thursday to the first forty people, and you'll send the welcome email draft tomorrow.")
@@ -362,7 +363,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     rest.search.collection = "collection-2"; rest.library.selection = .page(.notes)
     try await shoot(window(rest), "10d-notes-collection", to: folder)
     rest.search.collection = nil
-    // Summary under My notes (summary R14 to R18, R21, R22): written by the stand-in model, a task ticked, both follow-ups;
+    // Summary under My notes (summary R14 to R18, R21 to R23): written by the stand-in model, a task ticked, both follow-ups;
     // then a summary being written, with Cancel; a run waiting for Apple Intelligence turned off; and a call in a language
     // it can't write. Nothing is sent.
     await rest.library.select(shown.header.id)
@@ -372,6 +373,21 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     runner.followUp(id, "actions"); try await written(2)
     runner.followUp(id, "email"); try await written(3)
     try await shoot(window(rest), "11j-note-summary", to: folder)
+    // Suggest speaker names (summary R23): Anna's speaker back to the name Delia gave it, the name the engine suggests beside
+    // her first line and the line under the follow-ups; then her name again.
+    func nameAnna(_ name: String) async throws {
+        let model = rest.transcription.transcript, stamp = try #require(model.stamp(id))
+        model.edited(try await rest.recording.store.renameSpeaker(id, speaker: "p2", to: name), stamp: stamp)
+    }
+    try await nameAnna(automaticSpeakerName("p2"))
+    try await shoot(window(rest), "11j2-note-speakers-offered", to: folder)
+    runner.followUp(id, "speakers"); try await written(4)
+    try await shoot(window(rest), "11j3-note-speakers", to: folder)
+    // The follow-ups' row at the note column's narrowest, 440 points as the player's bar needs: its buttons wrap, none cut.
+    let speakersNote = try await rest.recording.store.load(id)
+    try await shoot(SummaryView(runtime: rest, note: speakersNote, roomy: true, picked: rest.ui.pickedTemplate(id)).frame(width: 440).padding(20),
+                    "11j4-note-follow-ups-narrow", to: folder, settings: true)
+    try await nameAnna("Anna")
     writer.hold()
     runner.write(id, template: "general")
     try await shoot(window(rest), "11k-note-summary-writing", to: folder)
@@ -397,6 +413,13 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     // Vocabulary with two saved rows (vocabulary R1).
     #expect(await rest.vocabulary.save([VocabularyEntry(heard: "konkord", written: "Concord"), VocabularyEntry(heard: "delia app", written: "Delia")]) == nil)
     try await shoot(SettingsPage(runtime: rest), "12b-settings-vocabulary", to: folder, settings: true)
+    // Delete collection's question (collections R6), asked through the button's own accessibility press; nothing is deleted.
+    try await shoot(SettingsPage(runtime: rest), "12n-settings-collection-delete", to: folder, settings: true, before: { rest.collections.deleteAsked = nil }, act: { w in
+        #expect(pressAccessibilityElement(w, label: S.settingsCollectionsDelete()))
+        try await settle(20)
+        return [w.attachedSheet].compactMap { $0 }
+    })
+    rest.collections.deleteAsked = nil
     // Summaries and Templates (summary R12, R13, R19, R20) alone: Apple Intelligence, then turned off, then Claude with a key
     // saved and Test answered, then refused with the service's message folded, and the user's own template with the default.
     func summaries() -> some View {
