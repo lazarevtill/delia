@@ -1,0 +1,881 @@
+// The automatic summary's queue on the Mac (docs/specs/summary.md R24 to R26): a note saved ready with consent in effect is
+// sorted, summarised and named by itself, one at a time, over a stand-in model, a recorded `send` and a stand-in microphone;
+// no timer, and a recording, Cancel, the Trash, the switch, Settings and Quit each win. One test at a time, as each builds a
+// whole runtime.
+import AppKit
+import DeliaCore
+import DeliaNet
+import DeliaStore
+import Foundation
+import Testing
+
+/// The queue over `runtime`, wired as the app wires it: Settings' moves, a template's change, and the recording's start and
+/// end; open unless `open` is false, as after the launch's reads.
+@MainActor func autoQueue(_ runtime: AppRuntime, keeps: Bool = true, open: Bool = true, templates: NoteTemplates? = nil) -> SummaryAuto {
+    let auto = SummaryAuto(runner: runtime.summaries, engines: runtime.engines, templates: templates ?? runtime.templates,
+                           collections: runtime.collections, store: runtime.recording.store, recording: runtime.recording,
+                           retries: runtime.engines.config.autoRetries, keeps: keeps)
+    runtime.engines.moved = { [weak auto] in auto?.settingsMoved(stops: $0) }
+    runtime.templates.changed = { [engines = runtime.engines] in engines.pauseMoved() }
+    let ended = runtime.recording.didBecomeIdle, starting = runtime.recording.willStart
+    runtime.recording.willStart = { [weak auto] in starting?(); auto?.recordingStarts() }
+    runtime.recording.didBecomeIdle = { [weak auto] in ended?(); auto?.recordingEnded() }
+    if open { auto.open() }
+    return auto
+}
+/// Note `note` saved ready by a run and published: its ticket before the ready save, then its publication with its sorting.
+@MainActor func madeReady(_ auto: SummaryAuto, _ note: StoredNote, sorted: Task<Bool, Never> = Task { true }) {
+    auto.ticket(note.header.id); auto.ready(note, sorted: sorted)
+}
+/// A sorting held until the test opens `gate`.
+func heldSorting(_ gate: AsyncGate) -> Task<Bool, Never> { Task { await gate.wait(); return true } }
+@MainActor private func title(_ runtime: AppRuntime, _ id: String) async throws -> String { try await runtime.recording.store.load(id).header.title }
+@MainActor private func summary(_ runtime: AppRuntime, _ id: String) async throws -> SummaryAnswer? {
+    guard case .file(let file) = try await runtime.recording.store.summary(id) else { return nil }
+    return file.summary
+}
+/// Waits until the queue has nothing being admitted or written.
+@MainActor private func settled(_ auto: SummaryAuto, line: Int = #line) async throws { try await waitUntil(line: line) { auto.current == nil } }
+/// A server on the user's network, its switch turned on.
+@MainActor private func elsewhere(_ runtime: AppRuntime) async throws {
+    await runtime.engines.choose("ollama")
+    #expect(await runtime.engines.save("ollama", base: "http://192.168.1.5:11434/v1", model: "llama3"))
+    #expect(await runtime.engines.setAuto("ollama", on: true))
+}
+/// A note whose user text names it, so a request says which note it is for.
+@MainActor private func named(_ runtime: AppRuntime, _ text: String, own: Bool = true) async throws -> StoredNote {
+    try await autoNote(runtime, own: own, lines: [text])
+}
+/// Apple's model whose `states` give only the state read first, as a model that changed while Delia was not in front.
+private final class QuietModel: TextModel {
+    let inner = FakeTextModel()
+    var state: TextModelState { inner.state }
+    var states: AsyncStream<TextModelState> {
+        let (stream, sink) = AsyncStream.makeStream(of: TextModelState.self)
+        sink.yield(inner.state)
+        return stream
+    }
+    var maxRequestChars: Int { inner.maxRequestChars }
+    func answer(system: String, user: String) async -> Result<String, TextModelFailure> { await inner.answer(system: system, user: user) }
+    func notes(system: String, user: String, maxPoints: Int, notes: [String]?) async -> Result<[NotePoint], TextModelFailure> {
+        await inner.notes(system: system, user: user, maxPoints: maxPoints, notes: notes)
+    }
+}
+
+@Suite(.serialized) @MainActor struct SummaryAutoTests {
+    // MARK: R24
+
+    // spec: summary R24: a note made ready is sorted first, then summarised, then named, with no click
+    @Test(.timeLimit(.minutes(1))) func aNoteThatBecomesReadyIsSortedThenSummarisedThenNamed() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime), sorting = AsyncGate()
+        let note = try await autoNote(runtime), id = note.header.id
+        madeReady(auto, note, sorted: heldSorting(sorting))
+        #expect(auto.current == id && runtime.summaries.running[id] == nil && model.requests.isEmpty)
+        await sorting.open()
+        try await waitUntil { runtime.summaries.saved[id] == 1 }
+        try await settled(auto)
+        let got0 = try await title(runtime, id)
+        #expect(try await summary(runtime, id)?.text == "Summary." && got0 == "Release planning")
+        #expect(runtime.summaries.written[id] == nil && runtime.summaries.problems[id] == nil)
+    }
+
+    // spec: summary R24 collections R4: the automatic summary takes the template of the note's collection
+    @Test(.timeLimit(.minutes(1))) func itTakesItsCollectionsTemplate() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir, model: titling()), auto = autoQueue(runtime), collections = runtime.collections
+        let note = try await autoNote(runtime), id = note.header.id
+        #expect(await collections.change(.add(name: "Standups")).value)
+        let collection = try #require(collections.list.first).id
+        #expect(await collections.change(.template(id: collection, template: "standup")).value)
+        #expect(await collections.change(.move(note: id, collection: collection)).value)
+        madeReady(auto, note)
+        try await waitUntil { runtime.summaries.saved[id] == 1 }
+        #expect(try await summary(runtime, id)?.template == "standup")
+    }
+
+    // spec: summary R24: notes run one at a time, in the order they became ready
+    @Test(.timeLimit(.minutes(1))) func notesRunOneAtATimeInOrder() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let notes = try await [named(runtime, "First call."), named(runtime, "Second call."), named(runtime, "Third call.")]
+        model.hold()
+        for note in notes { madeReady(auto, note) }
+        try await waitUntil { model.requests.count == 1 }
+        #expect(auto.current == notes[0].header.id && auto.waiting == notes.dropFirst().map(\.header.id))
+        model.release()
+        try await waitUntil { notes.allSatisfy { runtime.summaries.saved[$0.header.id] == 1 } }
+        try await settled(auto)
+        let summaries = model.requests.filter { !$0.system.hasPrefix("You name meetings") }.map(\.user)
+        #expect(summaries.count == 3 && zip(summaries, ["First", "Second", "Third"]).allSatisfy { $0.contains($1) })
+    }
+
+    // spec: summary R24: a note that was ready before is never queued: nothing runs at launch
+    @Test(.timeLimit(.minutes(1))) func aNoteReadyAtLaunchIsNeverQueued() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model)
+        let id = try await autoNote(runtime).header.id
+        await runtime.library.reload()
+        let auto = autoQueue(runtime)
+        auto.recordingEnded()
+        #expect(auto.current == nil && auto.waiting.isEmpty && model.requests.isEmpty && runtime.summaries.running[id] == nil)
+    }
+
+    // spec: summary R24 R20: a note ready while the launch still reads waits for the reads and takes the template saved
+    @Test(.timeLimit(.minutes(1))) func aNoteReadyDuringTheLaunchsReadsWaitsForThemAndTakesTheSavedTemplate() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model)
+        #expect(await runtime.templates.change(.add(name: "Deals", instructions: "List the deal's next steps.")).value)
+        let custom = try #require(runtime.templates.mine.first).id
+        await runtime.templates.chooseDefault(custom)
+        // As a launch: the templates not read yet, the queue not open.
+        let config = runtime.engines.config
+        let unread = NoteTemplates(store: TemplatesStore(dir: dir, limits: config.customTemplates), limits: config.customTemplates,
+                                   prompt: config.prompt, settings: runtime.appSettings, work: runtime.settingsWork)
+        let auto = autoQueue(runtime, open: false, templates: unread)
+        let note = try await autoNote(runtime), id = note.header.id
+        madeReady(auto, note)
+        #expect(auto.waiting == [id] && auto.current == nil && model.requests.isEmpty)
+        await unread.load().value
+        auto.open()
+        try await waitUntil { runtime.summaries.saved[id] == 1 }
+        #expect(try await summary(runtime, id)?.template == custom)
+    }
+
+    // spec: summary R24: nothing starts while a recording runs with an engine on this Mac, and the queue goes on at its end
+    @Test(.timeLimit(.minutes(1))) func nothingStartsWhileARecordingRunsWithAnEngineOnThisMac() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        soundingRecording(runtime)
+        runtime.recording.record(); try await waitUntil { runtime.recording.state == .recording }
+        let note = try await autoNote(runtime)
+        madeReady(auto, note)
+        #expect(auto.waiting == [note.header.id] && auto.current == nil && model.requests.isEmpty)
+        runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
+        try await waitUntil { runtime.summaries.saved[note.header.id] == 1 }
+    }
+
+    // spec: summary R24: a recording that starts stops the run, and its note goes first again
+    @Test(.timeLimit(.minutes(1))) func aRecordingThatStartsStopsTheRunAndItsNoteGoesFirstAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let first = try await named(runtime, "First call."), second = try await named(runtime, "Second call.")
+        model.hold()
+        madeReady(auto, first); madeReady(auto, second)
+        try await waitUntil { model.requests.count == 1 }
+        soundingRecording(runtime)
+        runtime.recording.record()
+        try await waitUntil { auto.current == nil && auto.waiting == [first.header.id, second.header.id] }
+        try await waitUntil { runtime.recording.state == .recording }
+        model.release()
+        runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
+        try await waitUntil { runtime.summaries.saved[second.header.id] == 1 }
+        let summaries = model.requests.filter { !$0.system.hasPrefix("You name meetings") }.map(\.user)
+        #expect(summaries.count == 3 && summaries[1].contains("First") && summaries[2].contains("Second"))
+    }
+
+    // spec: summary R24: a recording that starts while the summary saves keeps it, asks no title, and a start that then fails
+    // brings no title back
+    @Test(.timeLimit(.minutes(1))) func aRecordingThatStartsWhileTheSummarySavesKeepsItAndAFailedStartRevivesNoTitle() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let holding = Shared(true), held = Shared(false), release = DispatchSemaphore(value: 0), model = titling()
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
+            if holding.value, url.lastPathComponent == "summary.json" { held.value = true; release.wait() }
+            try writeAtomic(data, to: url)
+        }, textModel: model)
+        let auto = autoQueue(runtime), note = try await autoNote(runtime), id = note.header.id
+        madeReady(auto, note)
+        try await waitUntil { held.value }
+        runtime.recording.allowed = { [] } // no source opens: the start is undone
+        runtime.recording.record()
+        holding.value = false; release.signal()
+        try await waitUntil { runtime.recording.state == .idle && runtime.summaries.saved[id] == 1 }
+        try await settled(auto)
+        let got0 = try await title(runtime, id)
+        #expect(try await summary(runtime, id)?.text == "Summary." && got0 == note.header.title)
+        #expect(model.requests.count == 1 && auto.waiting.isEmpty)
+    }
+
+    // spec: summary R24: an engine on another computer keeps writing during a recording
+    @Test(.timeLimit(.minutes(1))) func anEngineOnAnotherComputerKeepsWritingDuringARecording() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine)
+        try await elsewhere(runtime)
+        let auto = autoQueue(runtime)
+        soundingRecording(runtime)
+        runtime.recording.record(); try await waitUntil { runtime.recording.state == .recording }
+        let note = try await autoNote(runtime)
+        madeReady(auto, note)
+        try await waitUntil { runtime.summaries.saved[note.header.id] == 1 }
+        #expect(runtime.recording.state == .recording && !engine.sent.isEmpty)
+        runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
+    }
+
+    // spec: summary R24: a paused recording still holds the queue
+    @Test(.timeLimit(.minutes(1))) func aPausedRecordingStillHoldsTheQueue() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        soundingRecording(runtime)
+        runtime.recording.record(); try await waitUntil { runtime.recording.state == .recording }
+        runtime.recording.pause(); try await waitUntil { runtime.recording.pauseState == .paused }
+        let note = try await autoNote(runtime)
+        madeReady(auto, note)
+        auto.recordingEnded() // an event of its own: still nothing while paused
+        #expect(auto.waiting == [note.header.id] && model.requests.isEmpty)
+        runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
+        try await waitUntil { runtime.summaries.saved[note.header.id] == 1 }
+    }
+
+    // spec: summary R24: Transcribe Again stops the run; the note is summarised once it is ready again
+    @Test(.timeLimit(.minutes(1))) func transcribeAgainStopsTheRun() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let note = try await autoNote(runtime), id = note.header.id
+        model.hold()
+        madeReady(auto, note)
+        try await waitUntil { model.requests.count == 1 }
+        auto.notReady(id)
+        try await settled(auto)
+        #expect(runtime.summaries.running[id] == nil && auto.waiting.isEmpty)
+        model.release()
+        madeReady(auto, note)
+        try await waitUntil { runtime.summaries.saved[id] == 1 }
+    }
+
+    // spec: summary R24 note R17: a note moved to the Trash leaves the queue, and its run stops
+    @Test(.timeLimit(.minutes(1))) func aNoteMovedToTheTrashLeavesTheQueue() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let first = try await named(runtime, "First call."), second = try await named(runtime, "Second call.")
+        model.hold()
+        madeReady(auto, first); madeReady(auto, second)
+        try await waitUntil { model.requests.count == 1 }
+        auto.trashed(second.header.id)
+        #expect(auto.waiting.isEmpty)
+        runtime.summaries.forget(first.header.id); auto.trashed(first.header.id) // as the library's Trash does
+        try await settled(auto)
+        model.release()
+        let got0 = try await summary(runtime, first.header.id)
+        #expect(model.requests.count == 1 && got0 == nil)
+    }
+
+    // spec: summary R24: Cancel on the page stops the run at once and the next note goes
+    @Test(.timeLimit(.minutes(1))) func cancelOnThePageWaitsForNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let first = try await named(runtime, "First call."), second = try await named(runtime, "Second call.")
+        model.hold()
+        madeReady(auto, first); madeReady(auto, second)
+        try await waitUntil { model.requests.count == 1 }
+        runtime.summaries.cancel(first.header.id)
+        #expect(runtime.summaries.running[first.header.id] == nil) // with the model still held
+        try await waitUntil { model.requests.count == 2 && auto.current == second.header.id }
+        model.release()
+        try await waitUntil { runtime.summaries.saved[second.header.id] == 1 }
+        #expect(try await summary(runtime, first.header.id) == nil && !auto.waiting.contains(first.header.id))
+    }
+
+    // spec: summary R24: a note changed meanwhile runs again, last, at most `autoRetries` times, then says so on its page
+    @Test(.timeLimit(.minutes(1))) func aNoteChangedMeanwhileRunsAgainAtMostTheConfigsTimes() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let note = try await autoNote(runtime), id = note.header.id, runs = runtime.engines.config.autoRetries + 1
+        model.hold()
+        madeReady(auto, note)
+        for run in 1...runs {
+            try await waitUntil { model.requests.count == run }
+            runtime.saver.typed(id: id, text: "typed \(run)")
+            model.release(); model.hold()
+        }
+        try await waitUntil { runtime.summaries.problems[id] == .changed }
+        try await settled(auto)
+        let got0 = try await summary(runtime, id)
+        #expect(model.requests.count == runs && auto.waiting.isEmpty && got0 == nil)
+        model.release()
+    }
+
+    // spec: summary R24 R26: a busy note goes first again and is asked again only at the next admission event; no timer
+    @Test(.timeLimit(.minutes(1))) func aBusyNoteGoesFirstAndRunsAtTheNextEventWithNoTimer() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let busy = Shared(true), model = titling(summary: { busy.value ? .failure(.busy) : .success("Summary.") })
+        let runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let first = try await named(runtime, "First call."), second = try await named(runtime, "Second call.")
+        madeReady(auto, first)
+        try await waitUntil { auto.current == nil && auto.waiting == [first.header.id] }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(model.requests.count == 1 && auto.listening != nil)
+        busy.value = false
+        madeReady(auto, second) // another note becoming ready
+        try await waitUntil { runtime.summaries.saved[second.header.id] == 1 }
+        let summaries = model.requests.filter { !$0.system.hasPrefix("You name meetings") }.map(\.user)
+        #expect(summaries.count == 3 && summaries[1].contains("First") && summaries[2].contains("Second"))
+    }
+
+    // spec: summary R26: a model that stays ready and keeps answering busy is asked once for each later event, never in a loop
+    @Test(.timeLimit(.minutes(1))) func aModelThatStaysReadyAndBusySendsNothingMoreUntilALaterEvent() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(summary: { .failure(.busy) }), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let note = try await autoNote(runtime)
+        madeReady(auto, note)
+        try await waitUntil { auto.current == nil && auto.listening != nil }
+        model.set(.ready) // no change: the reading's first value
+        for _ in 0..<200 { await Task.yield() }
+        #expect(model.requests.count == 1)
+        auto.recordingEnded()
+        try await waitUntil { model.requests.count == 2 && auto.current == nil && auto.listening != nil }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(model.requests.count == 2 && auto.waiting == [note.header.id])
+    }
+
+    // spec: summary R26: Delia becoming active admits a busy note
+    @Test(.timeLimit(.minutes(1))) func becomingActiveAdmitsABusyNote() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let busy = Shared(true), model = titling(summary: { busy.value ? .failure(.busy) : .success("Summary.") })
+        let runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime), note = try await autoNote(runtime)
+        madeReady(auto, note)
+        try await waitUntil { auto.current == nil && auto.listening != nil }
+        busy.value = false
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        try await waitUntil { runtime.summaries.saved[note.header.id] == 1 }
+    }
+
+    // spec: summary R24: a recording that starts while the note is being sorted starts no run, and the note goes first again
+    @Test(.timeLimit(.minutes(1))) func aRecordingStartingWhileTheNoteIsBeingSortedStartsNoRunAndTheNoteGoesFirstAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime), sorting = AsyncGate()
+        let note = try await autoNote(runtime)
+        madeReady(auto, note, sorted: heldSorting(sorting))
+        soundingRecording(runtime)
+        runtime.recording.record(); try await waitUntil { runtime.recording.state == .recording }
+        await sorting.open()
+        try await waitUntil { auto.current == nil && auto.waiting == [note.header.id] }
+        #expect(model.requests.isEmpty)
+        runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
+        try await waitUntil { runtime.summaries.saved[note.header.id] == 1 }
+    }
+
+    // spec: summary R24: admission closed while the note is being sorted starts no run
+    @Test(.timeLimit(.minutes(1))) func admissionClosedWhileTheNoteIsBeingSortedStartsNoRun() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime), sorting = AsyncGate()
+        madeReady(auto, try await autoNote(runtime), sorted: heldSorting(sorting))
+        auto.close()
+        await sorting.open()
+        try await settled(auto)
+        #expect(model.requests.isEmpty && auto.waiting.isEmpty)
+    }
+
+    // spec: summary R24: a recording stops a held model request at once, and only a recording's stop puts the note back
+    @Test(.timeLimit(.minutes(1))) func aRecordingStopsAHeldModelRequestAndOnlyItsStopPutsTheNoteBack() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let cancelled = try await named(runtime, "First call."), recorded = try await named(runtime, "Second call.")
+        model.hold()
+        madeReady(auto, cancelled)
+        try await waitUntil { model.requests.count == 1 }
+        runtime.summaries.cancel(cancelled.header.id)
+        madeReady(auto, recorded)
+        try await waitUntil { model.requests.count == 2 && auto.current == recorded.header.id }
+        soundingRecording(runtime)
+        runtime.recording.record()
+        try await waitUntil { auto.current == nil && auto.waiting == [recorded.header.id] } // the model still held
+        runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
+        model.release()
+        try await waitUntil { runtime.summaries.saved[recorded.header.id] == 1 }
+        #expect(try await summary(runtime, cancelled.header.id) == nil)
+    }
+
+    // spec: summary R24: closing twice is closing once, and nothing is kept after it
+    @Test(.timeLimit(.minutes(1))) func closingTwiceIsClosingOnce() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        auto.close(); auto.close()
+        madeReady(auto, try await autoNote(runtime))
+        #expect(auto.waiting.isEmpty && auto.current == nil && model.requests.isEmpty)
+    }
+
+    // spec: summary R24 R14: a user's run of another note is never refused for an automatic one; one of the same note is
+    @Test(.timeLimit(.minutes(1))) func aUsersRunOfAnotherNoteIsNeverRefused() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine)
+        try await elsewhere(runtime)
+        let auto = autoQueue(runtime), automatic = try await named(runtime, "First call."), clicked = try await named(runtime, "Second call.")
+        engine.hold()
+        madeReady(auto, automatic)
+        try await waitUntil { engine.sent.count == 1 }
+        #expect(runtime.summaries.write(automatic.header.id, template: "general") == .running)
+        #expect(runtime.summaries.write(clicked.header.id, template: "general") == nil)
+        engine.release()
+        try await waitUntil { runtime.summaries.saved[clicked.header.id] == 1 && runtime.summaries.saved[automatic.header.id] == 1 }
+    }
+
+    // spec: summary R24: a check launch keeps nothing until the UI check begins the queue, and nothing after it stops it
+    @Test(.timeLimit(.minutes(1))) func aCheckLaunchKeepsNothingUntilBegunAndNothingAfterStop() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime, keeps: false)
+        let before = try await autoNote(runtime), during = try await autoNote(runtime), after = try await autoNote(runtime)
+        madeReady(auto, before)
+        #expect(auto.waiting.isEmpty && auto.current == nil)
+        auto.begin()
+        madeReady(auto, during)
+        try await waitUntil { runtime.summaries.saved[during.header.id] == 1 }
+        try await settled(auto)
+        auto.stop()
+        madeReady(auto, after)
+        #expect(auto.waiting.isEmpty && auto.current == nil && runtime.summaries.saved[before.header.id] == nil && runtime.summaries.saved[after.header.id] == nil)
+    }
+
+    // spec: summary R24 R26: nothing listens while nothing waits for the model
+    @Test(.timeLimit(.minutes(1))) func nothingIsArmedWhileTheQueueIsEmpty() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(state: .off), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        #expect(auto.listening == nil)
+        let note = try await autoNote(runtime)
+        madeReady(auto, note)
+        #expect(auto.listening != nil && auto.waiting == [note.header.id])
+        auto.trashed(note.header.id)
+        #expect(auto.listening == nil && auto.waiting.isEmpty && auto.current == nil)
+    }
+
+    // spec: summary R24: Quit during a request stops it and sends no more
+    @Test(.timeLimit(.minutes(1))) func quitDuringARequestSendsNoMore() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let first = try await named(runtime, "First call."), second = try await named(runtime, "Second call.")
+        model.hold()
+        madeReady(auto, first); madeReady(auto, second)
+        try await waitUntil { model.requests.count == 1 }
+        auto.close()
+        try await settled(auto)
+        model.release()
+        for _ in 0..<200 { await Task.yield() }
+        let got0 = try await summary(runtime, first.header.id)
+        #expect(model.requests.count == 1 && got0 == nil)
+    }
+
+    // spec: summary R24: Quit during a summary's commit keeps it and asks no title
+    @Test(.timeLimit(.minutes(1))) func quitDuringASummaryCommitKeepsItAndAsksNoTitle() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let holding = Shared(true), held = Shared(false), release = DispatchSemaphore(value: 0), model = titling()
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
+            if holding.value, url.lastPathComponent == "summary.json" { held.value = true; release.wait() }
+            try writeAtomic(data, to: url)
+        }, textModel: model)
+        let auto = autoQueue(runtime), note = try await autoNote(runtime)
+        madeReady(auto, note)
+        try await waitUntil { held.value }
+        auto.close()
+        holding.value = false; release.signal()
+        try await settled(auto)
+        #expect(try await summary(runtime, note.header.id)?.text == "Summary." && model.requests.count == 1)
+        #expect(try await title(runtime, note.header.id) == note.header.title)
+    }
+
+    // spec: summary R24 R27: Quit with Delia's name queued writes no title, and Quit does not count it
+    @Test(.timeLimit(.minutes(1))) func quitWithARenameQueuedWritesNoTitleAndDoesNotWaitForIt() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime), store = runtime.recording.store
+        let note = try await autoNote(runtime), other = try await autoNote(runtime, own: false), hold = AsyncGate()
+        model.hold()
+        madeReady(auto, note)
+        try await waitUntil { model.requests.count == 1 }
+        let change = runtime.saver.change { await hold.wait(); return try await store.load(other.header.id) }
+        model.release()
+        try await waitUntil { model.requests.count == 2 }
+        auto.close()
+        #expect(runtime.saver.changes == 1) // the held change alone: Delia's name is no change Quit waits for
+        await hold.open(); _ = await change.value
+        try await settled(auto)
+        #expect(try await title(runtime, note.header.id) == note.header.title)
+    }
+
+    // MARK: R25
+
+    // spec: summary R25: a note ready while the switch is off is never queued, and turning it on later writes nothing
+    @Test(.timeLimit(.minutes(1))) func aNoteReadyWhileTheSwitchIsOffIsNeverQueuedAndTurningItOnWritesNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        #expect(await runtime.engines.setAuto("apple", on: false))
+        let note = try await autoNote(runtime)
+        madeReady(auto, note)
+        #expect(auto.waiting.isEmpty && auto.current == nil)
+        #expect(await runtime.engines.setAuto("apple", on: true))
+        try await settled(auto)
+        #expect(model.requests.isEmpty)
+    }
+
+    // spec: summary R25: the switch turned on between the ready save and its publication sends nothing
+    @Test(.timeLimit(.minutes(1))) func theSwitchTurnedOnBetweenTheReadySaveAndItsHeldPublicationSendsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        #expect(await runtime.engines.setAuto("apple", on: false))
+        let note = try await autoNote(runtime)
+        auto.ticket(note.header.id)
+        #expect(await runtime.engines.setAuto("apple", on: true))
+        auto.ready(note, sorted: Task { true })
+        #expect(auto.waiting.isEmpty && auto.current == nil && model.requests.isEmpty)
+    }
+
+    // spec: summary R25: an engine on another computer chosen between the ready save and its publication gets nothing
+    @Test(.timeLimit(.minutes(1))) func anEngineOnAnotherComputerChosenBetweenTheReadySaveAndItsHeldPublicationSendsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), engine = FakeEngine(), runtime = try summaryRuntime(dir, model: model, engine: engine), auto = autoQueue(runtime)
+        let note = try await autoNote(runtime)
+        auto.ticket(note.header.id)
+        try await elsewhere(runtime)
+        auto.ready(note, sorted: Task { true })
+        try await settled(auto)
+        #expect(auto.waiting.isEmpty && model.requests.isEmpty && engine.sent.isEmpty)
+    }
+
+    // spec: summary R25: a note published ready with no ticket is dropped
+    @Test(.timeLimit(.minutes(1))) func aNotePublishedReadyWithNoTicketIsDropped() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        auto.ready(try await autoNote(runtime), sorted: Task { true })
+        #expect(auto.waiting.isEmpty && auto.current == nil && model.requests.isEmpty)
+    }
+
+    // spec: summary R25: off then on around a held ready save leaves its ticket dead: the hook taken, the switch off, the save
+    // committed, the switch on, then the publication
+    @Test(.timeLimit(.minutes(1))) func offThenOnAroundAHeldReadySaveLeavesTheTicketDeadAndNothingIsQueued() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let note = try await autoNote(runtime)
+        auto.ticket(note.header.id)
+        #expect(await runtime.engines.setAuto("apple", on: false))
+        let saved = try await runtime.recording.store.update(note.header.id) { $0.body.myNotes = "the ready save" }
+        #expect(await runtime.engines.setAuto("apple", on: true))
+        auto.ready(saved, sorted: Task { true })
+        #expect(auto.waiting.isEmpty && auto.current == nil && model.requests.isEmpty)
+    }
+
+    // spec: summary R25: a change of the saved address or AI kills a ticket not yet published
+    @Test(.timeLimit(.minutes(1))) func aChangeOfAddressOrAiKillsATicketNotYetPublished() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), auto = autoQueue(runtime)
+        await runtime.engines.choose("ollama")
+        let ai = try await autoNote(runtime), address = try await autoNote(runtime)
+        auto.ticket(ai.header.id)
+        #expect(await runtime.engines.save("ollama", base: "http://localhost:11434/v1", model: "llama3"))
+        auto.ready(ai, sorted: Task { true })
+        auto.ticket(address.header.id)
+        #expect(await runtime.engines.save("ollama", base: "http://127.0.0.1:11434/v1", model: "llama3"))
+        auto.ready(address, sorted: Task { true })
+        try await settled(auto)
+        #expect(auto.waiting.isEmpty && engine.sent.isEmpty)
+    }
+
+    // spec: summary R25: a ticket of an earlier consent is dead though everything matches again
+    @Test(.timeLimit(.minutes(1))) func aTicketOfAnEarlierConsentIsDeadThoughEverythingMatchesAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let note = try await autoNote(runtime)
+        auto.ticket(note.header.id)
+        await runtime.engines.choose("ollama"); await runtime.engines.choose("apple")
+        auto.ready(note, sorted: Task { true })
+        #expect(auto.waiting.isEmpty && auto.current == nil && model.requests.isEmpty)
+    }
+
+    // spec: summary R25: a key saved is no change of consent: a ticket not yet published lives
+    @Test(.timeLimit(.minutes(1))) func aKeySavedLeavesAnUnpublishedTicketAlive() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), auto = autoQueue(runtime)
+        await runtime.engines.choose("ollama")
+        let note = try await autoNote(runtime)
+        auto.ticket(note.header.id)
+        #expect(await runtime.engines.saveKey("ollama", "k-1", base: "http://localhost:11434/v1", model: ""))
+        auto.ready(note, sorted: Task { true })
+        try await waitUntil { runtime.summaries.saved[note.header.id] == 1 }
+        #expect(!engine.sent.isEmpty)
+    }
+
+    // spec: summary R25: a note trashed while it is being sorted starts no run
+    @Test(.timeLimit(.minutes(1))) func aNoteTrashedWhileItIsBeingSortedStartsNoRun() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime), sorting = AsyncGate()
+        let note = try await autoNote(runtime)
+        madeReady(auto, note, sorted: heldSorting(sorting))
+        auto.trashed(note.header.id)
+        await sorting.open()
+        try await settled(auto)
+        #expect(model.requests.isEmpty && auto.waiting.isEmpty)
+    }
+
+    // spec: summary R25: an engine chosen while the note is being sorted gets nothing, and neither does the one before
+    @Test(.timeLimit(.minutes(1))) func anEngineChosenWhileTheNoteIsBeingSortedSendsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), engine = FakeEngine(), runtime = try summaryRuntime(dir, model: model, engine: engine)
+        let auto = autoQueue(runtime), sorting = AsyncGate(), note = try await autoNote(runtime)
+        madeReady(auto, note, sorted: heldSorting(sorting))
+        await runtime.engines.choose("ollama")
+        await sorting.open()
+        try await settled(auto)
+        #expect(model.requests.isEmpty && engine.sent.isEmpty)
+    }
+
+    // spec: summary R25: the switch turned off while the note is being sorted sends nothing
+    @Test(.timeLimit(.minutes(1))) func theSwitchTurnedOffWhileTheNoteIsBeingSortedSendsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime), sorting = AsyncGate()
+        madeReady(auto, try await autoNote(runtime), sorted: heldSorting(sorting))
+        #expect(await runtime.engines.setAuto("apple", on: false))
+        await sorting.open()
+        try await settled(auto)
+        #expect(model.requests.isEmpty)
+    }
+
+    // spec: summary R25: notes waiting for Apple's model are never sent to an engine chosen later
+    @Test(.timeLimit(.minutes(1))) func notesWaitingForTheModelAreNeverSentToAnEngineChosenLater() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(state: .off), engine = FakeEngine(), runtime = try summaryRuntime(dir, model: model, engine: engine)
+        let auto = autoQueue(runtime), note = try await autoNote(runtime)
+        madeReady(auto, note)
+        #expect(auto.waiting == [note.header.id])
+        try await elsewhere(runtime)
+        #expect(auto.waiting.isEmpty)
+        model.set(.ready)
+        try await settled(auto)
+        #expect(engine.sent.isEmpty && model.requests.isEmpty)
+    }
+
+    // spec: summary R25: a queued note is dropped when its engine's address or AI changes, and the run going on stops
+    @Test(.timeLimit(.minutes(1))) func aQueuedNoteIsDroppedWhenItsEnginesAddressOrAiChanges() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), auto = autoQueue(runtime)
+        await runtime.engines.choose("ollama")
+        let first = try await named(runtime, "First call."), second = try await named(runtime, "Second call.")
+        engine.hold()
+        madeReady(auto, first); madeReady(auto, second)
+        try await waitUntil { engine.sent.count == 1 }
+        #expect(await runtime.engines.save("ollama", base: "http://localhost:11434/v1", model: "other"))
+        try await settled(auto)
+        engine.release()
+        let got0 = try await summary(runtime, first.header.id)
+        #expect(auto.waiting.isEmpty && engine.sent.count == 1 && got0 == nil)
+    }
+
+    // spec: summary R25: a key saved keeps the queued note and stops the run going on
+    @Test(.timeLimit(.minutes(1))) func aKeySavedKeepsTheQueuedNoteAndStopsTheRunGoingOn() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), auto = autoQueue(runtime)
+        await runtime.engines.choose("ollama")
+        let first = try await named(runtime, "First call."), second = try await named(runtime, "Second call.")
+        engine.hold()
+        madeReady(auto, first); madeReady(auto, second)
+        try await waitUntil { engine.sent.count == 1 }
+        #expect(await runtime.engines.saveKey("ollama", "k-1", base: "http://localhost:11434/v1", model: ""))
+        try await waitUntil { engine.sent.count == 2 && auto.current == second.header.id }
+        engine.release()
+        try await waitUntil { runtime.summaries.saved[second.header.id] == 1 }
+        #expect(try await summary(runtime, first.header.id) == nil)
+    }
+
+    // spec: summary R25: the switch turned off stops the run, its title and the queue
+    @Test(.timeLimit(.minutes(1))) func turningTheSwitchOffStopsTheRunItsTitleAndTheQueue() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let first = try await named(runtime, "First call."), second = try await named(runtime, "Second call.")
+        model.hold()
+        madeReady(auto, first); madeReady(auto, second)
+        try await waitUntil { model.requests.count == 1 }
+        model.release(); model.hold() // the summary goes; its title request is held
+        try await waitUntil { model.requests.count == 2 }
+        #expect(await runtime.engines.setAuto("apple", on: false))
+        try await settled(auto)
+        model.release()
+        let got0 = try await title(runtime, first.header.id)
+        #expect(auto.waiting.isEmpty && model.requests.count == 2 && got0 == first.header.title)
+    }
+
+    // spec: summary R25: a run whose note is admitted as the switch goes off, and on again, sends nothing
+    @Test(.timeLimit(.minutes(1))) func aRunAdmittedAsTheSwitchWentOffSendsNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime), sorting = AsyncGate()
+        madeReady(auto, try await autoNote(runtime), sorted: heldSorting(sorting))
+        #expect(await runtime.engines.setAuto("apple", on: false))
+        #expect(await runtime.engines.setAuto("apple", on: true))
+        await sorting.open()
+        try await settled(auto)
+        #expect(model.requests.isEmpty)
+    }
+
+    // MARK: R26
+
+    // spec: summary R26: Apple's model off keeps its notes waiting, in order, and they run once it is ready
+    @Test(.timeLimit(.minutes(1))) func theModelOffKeepsItsNotesWaitingAndTheyRunWhenItIsReady() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(state: .off), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let first = try await named(runtime, "First call."), second = try await named(runtime, "Second call.")
+        madeReady(auto, first); madeReady(auto, second)
+        #expect(auto.waiting == [first.header.id, second.header.id] && auto.paused == nil)
+        model.set(.downloading)
+        for _ in 0..<200 { await Task.yield() }
+        #expect(model.requests.isEmpty && auto.current == nil)
+        model.set(.ready)
+        try await waitUntil { runtime.summaries.saved[second.header.id] == 1 && runtime.summaries.saved[first.header.id] == 1 }
+    }
+
+    // spec: summary R26: the model's state read again when Delia becomes active admits the note
+    @Test(.timeLimit(.minutes(1))) func theModelsStateReadAgainOnBecomingActiveAdmitsTheNote() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = QuietModel(); model.inner.set(.off)
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model), auto = autoQueue(runtime)
+        let note = try await autoNote(runtime)
+        madeReady(auto, note)
+        model.inner.set(.ready) // unheard: the model's readings say nothing
+        for _ in 0..<200 { await Task.yield() }
+        #expect(auto.waiting == [note.header.id])
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        try await waitUntil { runtime.summaries.saved[note.header.id] == 1 }
+    }
+
+    // spec: summary R26: a Mac that cannot run Apple's model pauses at admission and the queue goes
+    @Test(.timeLimit(.minutes(1))) func aMacThatCannotRunTheModelPausesAtAdmissionAndDropsTheQueue() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(state: .unsupportedMac), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        madeReady(auto, try await autoNote(runtime)); madeReady(auto, try await autoNote(runtime))
+        #expect(auto.paused?.problem == .model(.unsupportedMac) && auto.waiting.isEmpty && model.requests.isEmpty && auto.listening == nil)
+        madeReady(auto, try await autoNote(runtime))
+        #expect(auto.waiting.isEmpty)
+    }
+
+    // spec: summary R26: a refused key pauses, the queue goes, and a note that becomes ready meanwhile is dropped
+    @Test(.timeLimit(.minutes(1))) func aRefusedKeyPausesAndTheNextNoteIsDropped() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine { _ in (401, "no") }, runtime = try summaryRuntime(dir, engine: engine), auto = autoQueue(runtime)
+        await runtime.engines.choose("ollama")
+        engine.hold()
+        let first = try await autoNote(runtime), second = try await autoNote(runtime)
+        madeReady(auto, first); madeReady(auto, second)
+        try await waitUntil { engine.sent.count == 1 }
+        engine.release()
+        try await waitUntil { auto.paused != nil }
+        guard case .engine(.unauthorized, _)? = auto.paused?.problem else { Issue.record("not paused for the key"); return }
+        #expect(auto.paused?.writer == RunWriter(engine: "ollama", onThisMac: true) && auto.waiting.isEmpty)
+        madeReady(auto, try await autoNote(runtime))
+        try await settled(auto)
+        #expect(engine.sent.count == 1 && auto.waiting.isEmpty)
+    }
+
+    // spec: summary R26: a missing key, an unknown address and a template too long pause; so would an insecure address and a
+    // broken template, which the queue's own engine and template choice never reach
+    @Test(.timeLimit(.minutes(1))) func aMissingKeyAnUnknownAddressAnInsecureOneATemplateTooLongAndABrokenTemplatePause() async throws {
+        for problem in [SummaryProblem.engine(.insecure, detail: nil), .url(.insecure), .template, .keyHost, .keychain] { #expect(SummaryAuto.pauses(problem)) }
+        for problem in [SummaryProblem.send(.network), .send(.timeout), .model(.unsupportedLanguage), .changed, .model(.busy)] { #expect(!SummaryAuto.pauses(problem)) }
+        // A missing key.
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let found = Shared(true), engine = FakeEngine { _ in found.value ? (200, "Summary.") : (404, "no such model") }
+        let model = titling(summary: { .failure(.instructionsTooLong) })
+        let runtime = try summaryRuntime(dir, model: model, engine: engine), auto = autoQueue(runtime)
+        await runtime.engines.choose("anthropic")
+        #expect(await runtime.engines.setAuto("anthropic", on: true))
+        madeReady(auto, try await autoNote(runtime))
+        try await waitUntil { auto.paused?.problem == .noKey }
+        // An unknown address.
+        await runtime.engines.choose("ollama")
+        #expect(auto.paused == nil)
+        found.value = false
+        madeReady(auto, try await autoNote(runtime))
+        try await waitUntil { auto.paused != nil }
+        guard case .engine(.notFound, _)? = auto.paused?.problem else { Issue.record("not paused for the address"); return }
+        // A template too long for Apple's model.
+        await runtime.engines.choose("apple")
+        madeReady(auto, try await autoNote(runtime))
+        try await waitUntil { auto.paused?.problem == .model(.instructionsTooLong) }
+    }
+
+    // spec: summary R26: every change of Settings that took effect, and a Test that answers, ends the pause
+    @Test(.timeLimit(.minutes(1))) func everySettingsChangeAndATestThatAnswersEndThePause() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel { system, _ in system.hasPrefix("Answer with") ? .success("OK") : .failure(.instructionsTooLong) }
+        let runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime), engines = runtime.engines
+        func paused() async throws {
+            madeReady(auto, try await autoNote(runtime))
+            try await waitUntil { auto.paused != nil }
+        }
+        try await paused(); await engines.check("apple", base: "", model: "").value
+        #expect(auto.paused == nil)
+        try await paused(); #expect(await runtime.templates.change(.add(name: "Deals", instructions: "Next steps.")).value)
+        #expect(auto.paused == nil)
+        try await paused(); #expect(await engines.saveKey("ollama", "k-1", base: "http://localhost:11434/v1", model: ""))
+        #expect(auto.paused == nil)
+        try await paused(); #expect(await engines.setAuto("apple", on: true))
+        #expect(auto.paused == nil)
+        try await paused(); #expect(await engines.save("ollama", base: "http://localhost:11434/v1", model: "llama3"))
+        #expect(auto.paused == nil)
+    }
+
+    // spec: summary R26: a Test that answers during a held summary and a held title drops neither
+    @Test(.timeLimit(.minutes(1))) func aTestThatAnswersDuringAHeldSummaryAndAHeldTitleDropsNeither() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine { user in user.hasPrefix("Title:") ? (200, "Summary.") : (200, "Release planning") }
+        let runtime = try summaryRuntime(dir, model: titling(), engine: engine), auto = autoQueue(runtime)
+        await runtime.engines.choose("ollama")
+        let note = try await autoNote(runtime), id = note.header.id
+        engine.hold()
+        madeReady(auto, note)
+        try await waitUntil { engine.sent.count == 1 }
+        await runtime.engines.check("apple", base: "", model: "").value // answered on this Mac
+        engine.release(); engine.hold()
+        try await waitUntil { engine.sent.count == 2 }
+        await runtime.engines.check("apple", base: "", model: "").value
+        engine.release()
+        try await settled(auto)
+        let got0 = try await title(runtime, id)
+        #expect(try await summary(runtime, id)?.text == "Summary." && got0 == "Release planning")
+    }
+
+    // spec: summary R26: a run that started before Settings moved and fails after it pauses nothing
+    @Test(.timeLimit(.minutes(1))) func aFailureAfterTheSettingsMovedPausesNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine { _ in (401, "no") }, runtime = try summaryRuntime(dir, engine: engine), auto = autoQueue(runtime)
+        await runtime.engines.choose("ollama")
+        let note = try await autoNote(runtime)
+        engine.hold()
+        madeReady(auto, note)
+        try await waitUntil { engine.sent.count == 1 }
+        runtime.engines.pauseMoved()
+        engine.release()
+        try await waitUntil { runtime.summaries.problems[note.header.id] != nil }
+        try await settled(auto)
+        #expect(auto.paused == nil)
+    }
+
+    // spec: summary R26: no network, a timeout and the call's language are the note's own: shown on its page, nothing paused,
+    // and the next notes run
+    @Test(.timeLimit(.minutes(1))) func noNetworkATimeoutAndTheCallsLanguagePauseNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let failures = Shared<[EngineSendError]>([.network, .timeout]), language = Shared(true)
+        let model = titling(summary: { language.value ? .failure(.unsupportedLanguage) : .success("Summary.") })
+        let runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        try await elsewhere(runtime)
+        runtime.summaries.send = { _, _, _, _, _ in
+            if let failure = failures.value.first { failures.value.removeFirst(); return .failure(failure) }
+            return .success((200, try! JSONSerialization.data(withJSONObject: ["choices": [["message": ["content": "Summary."], "finish_reason": "stop"]]])))
+        }
+        let notes = try await [autoNote(runtime), autoNote(runtime), autoNote(runtime)]
+        for note in notes { madeReady(auto, note) }
+        try await waitUntil { runtime.summaries.saved[notes[2].header.id] == 1 }
+        #expect(runtime.summaries.problems[notes[0].header.id] == .send(.network) && runtime.summaries.problems[notes[1].header.id] == .send(.timeout))
+        #expect(auto.paused == nil)
+        await runtime.engines.choose("apple")
+        let russian = try await autoNote(runtime), next = try await autoNote(runtime)
+        madeReady(auto, russian)
+        try await waitUntil { runtime.summaries.problems[russian.header.id] == .model(.unsupportedLanguage) }
+        language.value = false
+        madeReady(auto, next)
+        try await waitUntil { runtime.summaries.saved[next.header.id] == 1 }
+        #expect(auto.paused == nil)
+    }
+
+    // spec: summary R26: the pause is not saved: a relaunch starts unpaused
+    @Test(.timeLimit(.minutes(1))) func thePauseIsNotSaved() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir, model: titling(state: .unsupportedMac)), auto = autoQueue(runtime)
+        madeReady(auto, try await autoNote(runtime))
+        #expect(auto.paused != nil)
+        let again = try summaryRuntime(dir, model: titling()), relaunched = autoQueue(again)
+        #expect(relaunched.paused == nil)
+    }
+}

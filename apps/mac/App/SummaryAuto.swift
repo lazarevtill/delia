@@ -1,0 +1,243 @@
+// Spec: docs/specs/summary.md
+// The automatic summary's queue on the Mac (R24 to R26): a note saved ready with consent in effect is sorted, then summarised
+// and named by `SummaryRunner.writeAuto`, one note at a time, in order. No timer and no poll: the queue moves only on its
+// admission events, a note published ready, the recording becoming idle, a change of Settings, Apple's model's states and
+// Delia becoming active, the last two read only while the first note waits for the model. A recording, Cancel, the Trash,
+// the switch, a change that stops runs, Transcribe Again and Quit each win. Memory only: Quit drops the queue and the pause.
+
+import AppKit
+import DeliaCore
+import DeliaStore
+import Foundation
+import Observation
+
+/// R25 on the Mac: the consent in effect when a note was saved ready: the engine chosen then with its saved address and AI,
+/// or none when nothing wrote by itself, and the count of consent changes then (`SummaryEngines.consents`).
+struct AutoTicket: Equatable {
+    let engine: String?, base: String, model: String, consents: Int
+}
+
+@MainActor @Observable final class SummaryAuto {
+    private typealias Entry = (ticket: AutoTicket, sorted: Task<Bool, Never>, tries: Int)
+    /// R26: why automatic runs are paused, and who was asked; nil once Settings moved since (`SummaryEngines.moves`).
+    var paused: (problem: SummaryProblem, writer: RunWriter)? {
+        guard let pause, pause.moves == engines.moves else { return nil }
+        return (pause.problem, pause.writer)
+    }
+    /// The notes waiting for their turn, first first.
+    private(set) var waiting: [String] = []
+    /// The note being admitted or written.
+    var current: String? { active?.id }
+    private var pause: (problem: SummaryProblem, writer: RunWriter, moves: Int)?
+    /// The listener of the model's states and of Delia becoming active, only while the first note waits for the model.
+    @ObservationIgnored private(set) var listening: Task<Void, Never>?
+    @ObservationIgnored private var becameActive: NSObjectProtocol?
+    /// The tickets taken before a ready save, by note, until the note is published.
+    @ObservationIgnored private var tickets: [String: AutoTicket] = [:]
+    /// Each waiting note's ticket, its sorting and the runs it has left after a change meanwhile.
+    @ObservationIgnored private var entries: [String: Entry] = [:]
+    /// The note being admitted or written, its gate, the count of moves when it was admitted, and why it was stopped.
+    @ObservationIgnored private var active: (id: String, gate: RunGate, moves: Int, stop: AutoStop?)?
+    /// Notes Apple's model answered busy, admitted only by an admission event after that answer (ruling 7).
+    @ObservationIgnored private var busy: Set<String> = []
+    @ObservationIgnored private var opened = false
+    @ObservationIgnored private var closed = false
+    @ObservationIgnored private var begun = false
+    private let runner: SummaryRunner, engines: SummaryEngines, templates: NoteTemplates, collections: NoteCollections
+    private let store: NoteStore, recording: RecordingController, retries: Int, keeps: Bool
+
+    /// `retries` is `autoRetries`; `keeps` is false for a check launch, which keeps nothing until the UI check's `auto` step
+    /// calls `begin()` (ruling 13).
+    init(runner: SummaryRunner, engines: SummaryEngines, templates: NoteTemplates, collections: NoteCollections, store: NoteStore,
+         recording: RecordingController, retries: Int, keeps: Bool) {
+        self.runner = runner; self.engines = engines; self.templates = templates; self.collections = collections; self.store = store
+        self.recording = recording; self.retries = retries; self.keeps = keeps
+    }
+
+    private var keeping: Bool { (keeps || begun) && !closed }
+
+    /// Ruling 6: called before a run saves note `id` ready: the consent in effect now, kept for the note's publication.
+    func ticket(_ id: String) {
+        guard keeping else { return }
+        let chosen = engines.chosen
+        tickets[id] = engines.auto(chosen)
+            ? AutoTicket(engine: chosen.id, base: chosen.base, model: chosen.model, consents: engines.consents)
+            : AutoTicket(engine: nil, base: "", model: "", consents: engines.consents)
+    }
+    /// R24: note `note` was published ready, `sorted` its sorting; queued only with a ticket that is the consent in effect now.
+    /// Another note becoming ready is an admission event.
+    func ready(_ note: StoredNote, sorted: Task<Bool, Never>) {
+        let id = note.header.id
+        if let ticket = tickets.removeValue(forKey: id), keeping, paused == nil, holds(ticket), entries[id] == nil,
+           active?.id != id || active?.stop != nil {
+            entries[id] = (ticket, sorted, retries); waiting.append(id)
+        }
+        event()
+    }
+    /// A note published not ready: its ticket goes and its run stops, as Transcribe Again does; it is considered again when
+    /// it becomes ready.
+    func notReady(_ id: String) {
+        tickets[id] = nil
+        drop(id); stop(id, .notReady); pump()
+    }
+    /// Note R17: a note gone to the Trash leaves the queue, and its run stops, also while it is being sorted.
+    func trashed(_ id: String) {
+        tickets[id] = nil
+        drop(id); stop(id, .trash); pump()
+    }
+    /// Ruling 13: the launch's reads of the notes, the templates and the collections have ended.
+    func open() { opened = true; pump() }
+    /// The UI check's `auto` step: the queue keeps notes from now on, until `stop()`.
+    func begin() { begun = true; opened = true; pump() }
+    func stop() {
+        begun = false
+        if let active { stop(active.id, .settings) }
+        tickets = [:]; entries = [:]; waiting = []; busy = []
+        pump()
+    }
+    /// Ruling 5: a recording starts: a run with an engine on this Mac, being sorted or written, stops at once and its note
+    /// waits again, first.
+    func recordingStarts() {
+        guard let active, onThisMac(active.id) else { return }
+        stop(active.id, .recording)
+    }
+    func recordingEnded() { event() }
+    /// Ruling 10: Settings moved; a change that stops runs stops the one going on and drops every waiting note whose ticket is
+    /// no longer the consent in effect.
+    func settingsMoved(stops: Bool) {
+        if stops {
+            if let active { stop(active.id, .settings) }
+            for id in waiting where !(entries[id].map { holds($0.ticket) } ?? false) { drop(id) }
+        }
+        event()
+    }
+    /// Quit: admission ends for good and the run going on stops; closing twice is closing once.
+    func close() {
+        guard !closed else { return }
+        closed = true
+        if let active { stop(active.id, .quit) }
+        listen(false)
+    }
+
+    /// An admission event: a note the model answered busy may be asked again.
+    private func event() { busy = []; pump() }
+    private func drop(_ id: String) {
+        entries[id] = nil; waiting.removeAll { $0 == id }; busy.remove(id)
+    }
+    /// Note `id`'s run stops for `reason`, while it is sorted or written.
+    private func stop(_ id: String, _ reason: AutoStop) {
+        guard active?.id == id else { return }
+        active?.stop = reason
+        active?.gate.close()
+        runner.stopAuto(id, reason)
+    }
+    /// Whether `ticket` is the consent in effect now and its engine writes by itself (ruling 6).
+    private func holds(_ ticket: AutoTicket) -> Bool {
+        let chosen = engines.chosen
+        guard let engine = ticket.engine, ticket.consents == engines.consents, engines.auto(chosen) else { return false }
+        return engine == chosen.id && ticket.base.unicodeScalars.elementsEqual(chosen.base.unicodeScalars)
+            && ticket.model.unicodeScalars.elementsEqual(chosen.model.unicodeScalars)
+    }
+    /// Whether note `id`'s run writes on this Mac, so a recording holds it (ruling 5).
+    private func onThisMac(_ id: String) -> Bool {
+        (runner.taken[id] ?? (try? engines.snapshot().get()))?.onThisMac == true
+    }
+    private var recordingOn: Bool { recording.state != .idle }
+
+    /// Ruling 10: the first note is admitted only while the queue is open, nothing is paused, its ticket holds, no recording
+    /// is in the way of an engine on this Mac, it is not marked busy and Apple's model, when it is the engine, is ready.
+    private func pump() {
+        while active == nil, opened, !closed, paused == nil, let id = waiting.first {
+            guard let entry = entries[id], holds(entry.ticket), case .success(let snapshot) = engines.snapshot() else { drop(id); continue }
+            if recordingOn && snapshot.onThisMac { break }
+            if busy.contains(id) { listen(true, busy: true); return }
+            if case .apple(let model) = snapshot {
+                switch model.state {
+                case .ready: break
+                case .unsupportedMac: pauseFor(.model(.unsupportedMac), by: snapshot.writer, moves: engines.moves); continue
+                case .off, .downloading: listen(true, busy: false); return
+                }
+            }
+            listen(false)
+            admit(id, entry)
+            return
+        }
+        listen(false)
+    }
+    /// The gated unit of ruling 10: the gate made and the note registered, then its sorting awaited, then every condition
+    /// checked again, then its run started with the engine its ticket names.
+    private func admit(_ id: String, _ entry: Entry) {
+        let gate = RunGate()
+        active = (id, gate, engines.moves, nil)
+        waiting.removeFirst(); entries[id] = nil
+        Task {
+            _ = await entry.sorted.value
+            guard gate.isOpen else { return self.ended(id, entry, .stopped, snapshot: nil) }
+            guard !self.closed, self.paused == nil, self.holds(entry.ticket), case .success(let snapshot) = self.engines.snapshot() else {
+                return self.ended(id, entry, .skipped, snapshot: nil)
+            }
+            if self.recordingOn && snapshot.onThisMac { self.active?.stop = .recording; return self.ended(id, entry, .stopped, snapshot: nil) }
+            let template = self.templates.start(saved: nil, collection: self.collections.of(id)?.template)
+            let end = await self.runner.writeAuto(id, template: template, snapshot: snapshot, gate: gate)?.value ?? .skipped
+            self.ended(id, entry, end, snapshot: snapshot)
+        }
+    }
+    /// Rulings 7, 8, 10: what an end does to the note and the queue.
+    private func ended(_ id: String, _ entry: Entry, _ end: AutoEnd, snapshot: EngineSnapshot?) {
+        guard let done = active, done.id == id else { return pump() }
+        active = nil
+        let back = { (first: Bool, tries: Int) in
+            guard self.entries[id] == nil, !self.closed else { return }
+            self.entries[id] = (entry.ticket, entry.sorted, tries)
+            if first { self.waiting.insert(id, at: 0) } else { self.waiting.append(id) }
+        }
+        switch end {
+        case .written, .skipped: break
+        case .stopped: if done.stop == .recording { back(true, entry.tries) }
+        case .again(.changed):
+            if entry.tries > 0 { back(false, entry.tries - 1) } else if let snapshot { runner.failed(id, .changed, by: snapshot.writer) }
+        case .again(.model(.busy)): back(true, entry.tries); busy.insert(id)
+        case .again: back(true, entry.tries)
+        case .failed(let problem):
+            if let snapshot, Self.pauses(problem), done.moves == engines.moves { pauseFor(problem, by: snapshot.writer, moves: done.moves) }
+        }
+        pump()
+    }
+    /// Ruling 7: a failure every later run would repeat.
+    static func pauses(_ problem: SummaryProblem) -> Bool {
+        switch problem {
+        case .engine(.unauthorized, _), .engine(.notFound, _), .engine(.insecure, _), .keyHost, .noKey, .keychain, .url, .template,
+             .model(.instructionsTooLong), .model(.unsupportedMac): true
+        default: false
+        }
+    }
+    /// Ruling 7: the queue goes, and nothing runs until Settings moves.
+    private func pauseFor(_ problem: SummaryProblem, by writer: RunWriter, moves: Int) {
+        pause = (problem, writer, moves)
+        entries = [:]; waiting = []; busy = []
+        listen(false)
+    }
+    /// Ruling 7: Apple's model's states, and Delia becoming active, while the first note waits for the model: a state that
+    /// can write, or for a `busy` note any value after a reading's first, which is no change, and Delia becoming active are
+    /// admission events.
+    private func listen(_ on: Bool, busy: Bool = false) {
+        guard on else {
+            listening?.cancel(); listening = nil
+            if let becameActive { NotificationCenter.default.removeObserver(becameActive); self.becameActive = nil }
+            return
+        }
+        guard listening == nil, case .success(.apple(let model)) = engines.snapshot() else { return }
+        listening = Task { [weak self] in
+            var first = true
+            for await state in model.states {
+                defer { first = false }
+                if busy ? first : !(state == .ready || state == .unsupportedMac) { continue }
+                guard let self, !Task.isCancelled else { return }
+                self.listen(false); self.event(); return
+            }
+        }
+        becameActive = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { guard let self else { return }; self.listen(false); self.event() }
+        }
+    }
+}

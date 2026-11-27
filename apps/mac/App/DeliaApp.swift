@@ -231,7 +231,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             search.follow { summaries.saved }
             search.followPeople { people.saved }
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                         island: island, collections: collections, summaries: summaries, people: people)
+                         island: island, collections: collections, summaries: summaries, people: people, auto: nil)
             // A check launch opens no real audio device unless it opts in (docs/development/hardware-tests.md).
             let realAudio = launchUsesRealAudio(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment,
                                                 hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
