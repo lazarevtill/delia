@@ -508,11 +508,8 @@ fn started(
     taken: Option<Event>,
 ) -> Result<String, String> {
     let notes = Arc::clone(&app.state::<NotesState>().notes);
-    // Recording R45: a start that fails reports no recorder, so what waited for it is let go on here.
-    let id = notes
-        .start(title, stamp, into)
-        .map_err(start_error)
-        .inspect_err(|_| crate::call::changed(app))?;
+    // Recording R45: a call from here, also when the start fails, which reports no recorder.
+    let id = crate::call::starting(app, || notes.start(title, stamp, into)).map_err(start_error)?;
     if let Some(event) = taken {
         crate::people::take_event(&notes, &id, &event);
         // A note page open on the draft shows the people the event brought before it takes another change.

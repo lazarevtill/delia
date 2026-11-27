@@ -403,17 +403,12 @@ fn begin_download(app: &AppHandle, anyway: bool) {
     {
         // Under the driver's lock, which Remove takes to leave its mark: a start never begins after it.
         let mut driver = DRIVER.lock().unwrap();
-        // The download a call stopped starts again from its own thread as it ends, when the call ended first.
-        let running = driver
-            .thread
-            .as_ref()
-            .is_some_and(|t| !t.is_finished() && t.thread().id() != std::thread::current().id());
         let call = crate::call::on();
         match begin(
             installed,
             removed(&data),
             unfit,
-            running,
+            running(&driver),
             anyway,
             call,
             metered,
@@ -496,7 +491,8 @@ fn run(app: &AppHandle, models: &Path, anyway: bool) {
     };
     let result = install_set_until(&HTTP, models, set(), &mut report, &STOP);
     let called = CALLED.load(Ordering::SeqCst);
-    DRIVER.lock().unwrap().phase = after(&result, called, METERED.load(Ordering::SeqCst), anyway);
+    let phase = after(&result, called, METERED.load(Ordering::SeqCst), anyway);
+    finished(&mut DRIVER.lock().unwrap(), phase);
     if result.is_ok() {
         arrived(app);
     }
@@ -504,6 +500,24 @@ fn run(app: &AppHandle, models: &Path, anyway: bool) {
     // Recording R45: a call that ended while this download stopped found it still running.
     if called && !crate::call::on() {
         call_ended(app);
+    }
+}
+
+/// Whether a download's thread runs, one that `finished` its download aside.
+fn running(driver: &Driver) -> bool {
+    driver.thread.as_ref().is_some_and(|t| !t.is_finished())
+}
+
+/// A download ended in `phase`: its thread lets go of its slot under the same lock a start looks at it, so the end of a
+/// call that comes as the thread exits starts it again (recording R45). A newer thread's slot, as after Remove, stays.
+fn finished(driver: &mut Driver, phase: Phase) {
+    driver.phase = phase;
+    if driver
+        .thread
+        .as_ref()
+        .is_some_and(|t| t.thread().id() == std::thread::current().id())
+    {
+        driver.thread = None;
     }
 }
 
@@ -879,6 +893,51 @@ pub(crate) mod tests {
         ] {
             assert_eq!(resumes(&phase), None, "{phase:?}");
         }
+    }
+
+    // spec: summary R30 recording R45
+    #[test]
+    fn a_download_that_ended_is_not_running_for_the_calls_end_though_its_thread_still_is() {
+        use std::sync::{Arc, mpsc};
+        let driver = Arc::new(Mutex::new(Driver {
+            phase: Phase::Running { done: 1, total: 2 },
+            thread: None,
+        }));
+        let (go, wait_go) = mpsc::channel::<()>();
+        let (ended, wait_ended) = mpsc::channel::<()>();
+        let (exit, wait_exit) = mpsc::channel::<()>();
+        let worker = Arc::clone(&driver);
+        let thread = std::thread::spawn(move || {
+            wait_go.recv().unwrap();
+            finished(&mut worker.lock().unwrap(), Phase::Call(true));
+            ended.send(()).unwrap();
+            wait_exit.recv().unwrap();
+        });
+        driver.lock().unwrap().thread = Some(thread);
+        assert!(running(&driver.lock().unwrap()));
+        go.send(()).unwrap();
+        wait_ended.recv().unwrap();
+        {
+            let state = driver.lock().unwrap();
+            assert!(
+                !running(&state),
+                "the call's end starts it again at once, as its thread exits"
+            );
+            assert_eq!(resumes(&state.phase), Some(true));
+        }
+        exit.send(()).unwrap();
+        // A download that ended leaves a newer one's thread, as after Remove took its own.
+        let (hold, held) = mpsc::channel::<()>();
+        let newer = std::thread::spawn(move || {
+            let _ = held.recv();
+        });
+        let mut state = Driver {
+            phase: Phase::Running { done: 1, total: 2 },
+            thread: Some(newer),
+        };
+        finished(&mut state, Phase::Idle);
+        assert!(running(&state));
+        drop(hold);
     }
 
     // spec: summary R30

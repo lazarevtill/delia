@@ -232,9 +232,9 @@ pub(crate) trait Host: Clone + Send + 'static {
     /// R26: automatic summaries were paused, or went on.
     fn auto_changed(&self);
 
-    /// R24: whether a call is on, or a recording is starting (recording R45).
+    /// R24: whether a call is on, a recording starting included (recording R45).
     fn call(&self) -> bool {
-        self.notes_state().notes.starting() || crate::call::on()
+        crate::call::on()
     }
 
     /// R30: whether the file the program on this PC writes with is in place.
