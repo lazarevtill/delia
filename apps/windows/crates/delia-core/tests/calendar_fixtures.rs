@@ -96,6 +96,7 @@ fn overlap_choice_fixtures_match() {
         "../../../../../shared/fixtures/calendar-overlap/choice.json"
     ));
     let lead = fixture["leadMinutes"].as_i64().unwrap() * 60_000;
+    let overrun = fixture["overrunMinutes"].as_i64().unwrap() * 60_000;
     for case in fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let events = events(&fixture["events"][case["events"].as_str().unwrap()]);
@@ -103,6 +104,7 @@ fn overlap_choice_fixtures_match() {
         let call = Call {
             hosts: &hosts,
             titles: &titles,
+            overrun_ms: overrun,
         };
         let now = case["nowMs"].as_i64().unwrap();
         let got = taken(&events, case["named"].as_str(), now, lead, &call).map(|e| e.id.as_str());

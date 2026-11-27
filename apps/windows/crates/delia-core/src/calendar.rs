@@ -18,11 +18,13 @@ pub struct Event {
 }
 
 /// What a recording knows of its call (R2): the hosts of its meeting app's links (`linkHosts` of
-/// `shared/config/detection.json`) and the titles of the app's windows; both empty when no meeting app is known.
+/// `shared/config/detection.json`) and the titles of the app's windows, both empty when no meeting app is known, and
+/// how long after its end a meeting those windows name still counts (`overrunMinutes`).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Call<'a> {
     pub hosts: &'a [String],
     pub titles: &'a [String],
+    pub overrun_ms: i64,
 }
 
 /// R1: an RFC 3339 date and time with its offset, as `2026-11-18T10:00:00+01:00` or `…Z`, with an optional fraction,
@@ -136,9 +138,10 @@ pub fn utc_time(ms: i64) -> String {
 }
 
 /// R2: the event a recording at `now_ms` of `call` takes: one under way or starting within `lead_ms`,
-/// `start − lead ≤ now < end`; one a window of the call names first, by a Meet code in its link, then by its title,
-/// then one with a link on the call's hosts, then one with a conference link, then the start closest to now, then the
-/// earlier start.
+/// `start − lead ≤ now < end`, or one that ended less than the call's `overrun_ms` ago that a window of the call
+/// names, as its call goes on; one a window names first, by a Meet code in its link, then by its title, then one with
+/// a link on the call's hosts, then one with a conference link, then the start closest to now, then the earlier
+/// start.
 pub fn choose<'a>(
     events: &'a [Event],
     now_ms: i64,
@@ -147,7 +150,12 @@ pub fn choose<'a>(
 ) -> Option<&'a Event> {
     events
         .iter()
-        .filter(|e| e.start_ms - lead_ms <= now_ms && now_ms < e.end_ms)
+        .filter(|e| {
+            (e.start_ms - lead_ms <= now_ms && now_ms < e.end_ms)
+                || (e.end_ms <= now_ms
+                    && now_ms < e.end_ms + call.overrun_ms
+                    && named_by(e, call.titles) < 2)
+        })
         .min_by_key(|e| {
             (
                 named_by(e, call.titles),

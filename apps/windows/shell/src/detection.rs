@@ -638,8 +638,22 @@ mod tests {
                 "{host}"
             );
         }
-        let zoom = config.apps.iter().find(|app| app.name == "Zoom").unwrap();
-        assert_eq!(zoom.link_hosts, ["zoom.us"]);
+        let hosts = |name: &str| {
+            &config
+                .apps
+                .iter()
+                .find(|app| app.name == name)
+                .unwrap()
+                .link_hosts
+        };
+        assert_eq!(hosts("Zoom"), &["zoom.us"]);
+        // A browser can hold any web meeting, so its host alone prefers none: its window's title decides.
+        for browser in config.apps.iter().filter(|app| app.browser) {
+            for host in ["Teams", "Zoom", "Webex"].into_iter().flat_map(hosts) {
+                assert!(browser.link_hosts.contains(host), "{} {host}", browser.name);
+            }
+            assert!(browser.link_hosts.iter().any(|h| h == "meet.google.com"));
+        }
     }
 
     // spec: calendar R2

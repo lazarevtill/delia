@@ -7,6 +7,7 @@
     "scope": "https://www.googleapis.com/auth/calendar.events.readonly"
   },
   "leadMinutes": 10,
+  "overrunMinutes": 60,
   "headsUpMinutes": 2,
   "refreshMinutes": 10,
   "maxAttendees": 30,

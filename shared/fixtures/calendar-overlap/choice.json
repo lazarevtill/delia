@@ -4,6 +4,7 @@
     "R10"
   ],
   "leadMinutes": 10,
+  "overrunMinutes": 60,
   "events": {
     "double": [
       {
@@ -176,10 +177,54 @@
         "id": "b",
         "title": "Retro",
         "startMs": 3600000,
-        "endMs": 7200000,
+        "endMs": 10800000,
         "conference": true,
         "links": [
           "https://meet.google.com/pqr-stuv-wxy"
+        ]
+      }
+    ],
+    "teams-overrun": [
+      {
+        "id": "ta",
+        "title": "Budget",
+        "startMs": 0,
+        "endMs": 3600000,
+        "conference": true,
+        "links": [
+          "https://teams.microsoft.com/l/meetup-join/1"
+        ]
+      },
+      {
+        "id": "tb",
+        "title": "Roadmap review",
+        "startMs": 3600000,
+        "endMs": 7200000,
+        "conference": true,
+        "links": [
+          "https://teams.microsoft.com/l/meetup-join/2"
+        ]
+      }
+    ],
+    "browser": [
+      {
+        "id": "meetev",
+        "title": "Design review",
+        "startMs": 0,
+        "endMs": 3600000,
+        "conference": true,
+        "links": [
+          "https://meet.google.com/abc-defg-hij"
+        ]
+      },
+      {
+        "id": "teamsev",
+        "title": "Team standup",
+        "startMs": 120000,
+        "endMs": 3600000,
+        "conference": true,
+        "links": [
+          "https://teams.microsoft.com/l/meetup-join/1"
         ]
       }
     ]
@@ -206,7 +251,7 @@
       "taken": "client"
     },
     {
-      "name": "Meet in a browser takes the Meet event",
+      "name": "an app with Meet's host takes the Meet event",
       "nowMs": 300000,
       "events": "double",
       "hosts": [
@@ -227,6 +272,55 @@
       "titles": [],
       "named": null,
       "taken": "standup"
+    },
+    {
+      "name": "a browser's call, Meet and Teams in the browser double-booked: the host prefers neither, so the start closest to now",
+      "nowMs": 300000,
+      "events": "browser",
+      "hosts": [
+        "meet.google.com",
+        "teams.microsoft.com",
+        "teams.live.com",
+        "zoom.us",
+        "webex.com"
+      ],
+      "titles": [],
+      "named": null,
+      "taken": "teamsev"
+    },
+    {
+      "name": "the same, the browser's window on the Meet code: Meet",
+      "nowMs": 300000,
+      "events": "browser",
+      "hosts": [
+        "meet.google.com",
+        "teams.microsoft.com",
+        "teams.live.com",
+        "zoom.us",
+        "webex.com"
+      ],
+      "titles": [
+        "Meet - abc-defg-hij - Google Chrome"
+      ],
+      "named": null,
+      "taken": "meetev"
+    },
+    {
+      "name": "the same, the browser's window on the Teams meeting's title: Teams",
+      "nowMs": 300000,
+      "events": "browser",
+      "hosts": [
+        "meet.google.com",
+        "teams.microsoft.com",
+        "teams.live.com",
+        "zoom.us",
+        "webex.com"
+      ],
+      "titles": [
+        "Team standup | Microsoft Teams - Google Chrome"
+      ],
+      "named": null,
+      "taken": "teamsev"
     },
     {
       "name": "Slack's call takes the Slack event",
@@ -423,7 +517,18 @@
       "taken": "b"
     },
     {
-      "name": "A overrunning, its app still on the microphone and its window still on A's code: a recording that starts now takes B, as A has ended",
+      "name": "A's end has passed, B under way, A's app on the microphone but no window naming A: B",
+      "nowMs": 3900000,
+      "events": "overrun",
+      "hosts": [
+        "meet.google.com"
+      ],
+      "titles": [],
+      "named": null,
+      "taken": "b"
+    },
+    {
+      "name": "A overrunning, its window still on A's code: a recording that starts now takes A, the user being in that call",
       "nowMs": 3900000,
       "events": "overrun",
       "hosts": [
@@ -433,7 +538,47 @@
         "Meet - abc-defg-hij - Google Chrome"
       ],
       "named": null,
+      "taken": "a"
+    },
+    {
+      "name": "A overrunning in Teams, its window still on A's title: A",
+      "nowMs": 3900000,
+      "events": "teams-overrun",
+      "hosts": [
+        "teams.microsoft.com",
+        "teams.live.com"
+      ],
+      "titles": [
+        "Budget | Microsoft Teams"
+      ],
+      "named": null,
+      "taken": "ta"
+    },
+    {
+      "name": "A's window still on its code overrunMinutes after A's end: A no longer counts, so B",
+      "nowMs": 7200000,
+      "events": "overrun",
+      "hosts": [
+        "meet.google.com"
+      ],
+      "titles": [
+        "Meet - abc-defg-hij - Google Chrome"
+      ],
+      "named": null,
       "taken": "b"
+    },
+    {
+      "name": "A's window still on its code just before overrunMinutes after A's end: A",
+      "nowMs": 7199999,
+      "events": "overrun",
+      "hosts": [
+        "meet.google.com"
+      ],
+      "titles": [
+        "Meet - abc-defg-hij - Google Chrome"
+      ],
+      "named": null,
+      "taken": "a"
     },
     {
       "name": "a recording that started during A took A: the event is taken once, at the start, so it keeps A while A overruns",

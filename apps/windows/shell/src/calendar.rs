@@ -32,6 +32,7 @@ use windows_sys::Win32::Security::Cryptography::{
 struct Config {
     google: Endpoints,
     lead_minutes: i64,
+    overrun_minutes: i64,
     heads_up_minutes: i64,
     refresh_minutes: u64,
     max_attendees: usize,
@@ -555,6 +556,7 @@ pub(crate) fn event_for(app: &AppHandle, id: Option<&str>, meeting: Option<&str>
     let call = Call {
         hosts: &hosts,
         titles: &titles,
+        overrun_ms: config().overrun_minutes * 60_000,
     };
     recording_event(&state.lock(), id, now_ms(), &call)
 }
@@ -789,6 +791,7 @@ mod tests {
     fn the_shipped_config_reads() {
         let config = config();
         assert!(config.refresh_minutes > 0 && config.max_events > 0 && config.window_hours > 0);
+        assert!(config.overrun_minutes > 0);
         assert!(config.google.events_url.starts_with("https://"));
         assert!(limits().sign_in > limits().connection);
     }
