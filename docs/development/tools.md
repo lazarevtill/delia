@@ -108,7 +108,7 @@ Each folder directly inside `shared/fixtures` is a fixture area. For each area n
 The three required manifests and the optional Mac model manifest are JSON lists in `shared/config/`:
 
 - `ported.json`: `[{"path", "from", "license"}]`. `path` is the file in Delia and `from` is its source in Coucou, the project Delia ported code from.
-- `libraries.json`: `[{"name", "version", "license", "url"}]`. The libraries linked into Delia's binaries, statically or as the archive brings them.
+- `libraries.json`: `[{"name", "version", "license", "url", "shipped"}]`. The libraries in Delia's binaries, statically or as the archive brings them, and those the Windows installer ships as files of their own; `shipped` is the notice's line on how.
 - `models.json` and, when present, `models-mac.json`: `[{"name", "url", "sha256", "size", "license", "origin", "allowedRedirectHosts"}]`. `size` is an integer in bytes and `allowedRedirectHosts` is a list of host names.
 
 An entry must have exactly these fields, each of its type; anything else is an error line, and `notice` writes nothing. A missing required manifest is an error, except in a tree that has no manifest and no `NOTICE.md`. `models-mac.json` is validated when it exists.

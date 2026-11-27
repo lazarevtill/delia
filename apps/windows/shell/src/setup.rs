@@ -264,6 +264,8 @@ impl Setup {
         // R18, at launch too, through `Start`.
         if self.is_complete() {
             crate::login::setup_complete(app);
+            // Summary R30: the file the engine on this PC writes with downloads by itself, after the speech sets.
+            crate::local_download::start(app);
         }
         view
     }
@@ -497,7 +499,8 @@ fn install_model(models: &Path, set: &str, progress: &mut dyn FnMut(f64)) -> Res
     install_set(&HTTP, models, set, &mut report).map_err(|e| download_failed(&e))
 }
 
-fn download_failed(error: &NetError) -> String {
+/// Why a model download failed, in the user's words; the download of the engine on this PC says it the same way.
+pub(crate) fn download_failed(error: &NetError) -> String {
     match error {
         NetError::Checksum { file } => s::setup_fail_checksum(file),
         NetError::Redirect { from, to } => s::setup_fail_redirect(from, to),
@@ -510,6 +513,8 @@ fn download_failed(error: &NetError) -> String {
         NetError::TooLong { file } => s::setup_fail_download(&s::download_error_too_long(file)),
         // What the network or the disk said, as it said it.
         NetError::Io(text) | NetError::Network(text) => s::setup_fail_download(text),
+        // Setup never stops a download; a stopped one is shown as it waits, not as a failure (summary R30).
+        NetError::Stopped => s::setup_fail_download(&error.to_string()),
     }
 }
 
@@ -550,8 +555,13 @@ fn check_disk(free: u64, min: u64) -> Result<(), String> {
     }
 }
 
+/// How often a download reports its progress (`progressIntervalMs`).
+pub(crate) fn progress_interval() -> Duration {
+    Duration::from_millis(CONFIG.progress_interval_ms)
+}
+
 /// Decimal gigabytes to one decimal, rounded down, so a shortfall never reads as enough.
-fn gb(bytes: u64) -> String {
+pub(crate) fn gb(bytes: u64) -> String {
     s::unit_gigabytes(
         &(bytes / 1_000_000_000).to_string(),
         &(bytes / 100_000_000 % 10).to_string(),

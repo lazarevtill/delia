@@ -30,6 +30,7 @@
   import WebhookSettings from "../components/WebhookSettings.svelte";
   import RetentionSettings from "../components/RetentionSettings.svelte";
   import SummaryEngines from "../components/SummaryEngines.svelte";
+  import SummaryLocal from "../components/SummaryLocal.svelte";
   import SummaryTemplates from "../components/SummaryTemplates.svelte";
   import VocabularySettings from "../components/VocabularySettings.svelte";
   import CollectionsSettings from "../components/CollectionsSettings.svelte";
@@ -420,6 +421,7 @@
 <section class="group">
   <h2 id="settings-summaries" tabindex="-1">{S.summarySettingsHeading()}</h2>
   <div class="card"><SummaryEngines /></div>
+  <div class="card"><SummaryLocal /></div>
   <div class="card"><SummaryTemplates /></div>
 </section>
 

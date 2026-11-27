@@ -49,6 +49,8 @@ R1 to R5 describe the Windows downloader; a Mac line under a rule says where Del
   Mac: the diarizer adapter `SherpaDiarizationEngine` also checks every file's SHA-256 before sherpa-onnx opens any, because sherpa-onnx ends the process on a file it cannot parse; a missing file or folder, one of another type or size, or other bytes make the set `unavailable`, and a file or folder that cannot be read, for lack of permission or a disk error, fails with `model-unreadable`, a fixed code without the path.
   Mac: DeliaNet's `ModelCatalog.installed(set:)` also requires every folder on a file's path to be a real folder, not a symlink. A missing file or folder means not installed; one that cannot be inspected, for lack of permission or a disk error, fails with `path`. `verifyAndInstall(set:)` verifies or installs every file of the set (R4), reporting bytes done of the set's total, files already verified included, and only then emits one `installed` event with the set, a fingerprint of its sorted names and hashes, and a sequence number that grows by one per event. A failed or cancelled set emits none, and the files that did verify stay; a cancel that lands after the last file is in place, even in its final progress report, still cancels the set. A second request for a set while one runs waits for that one and ends as it does, cancelled included; cancelling a waiter does not cancel the install.
 
+On Windows, the set `gemma-4-e4b-it`, the file the engine on this PC writes with, is not a setup step: it downloads by itself once setup is complete, by these rules, and stops, keeping its `.part`, while the connection is metered or when the user removes it ([Summary and follow-ups](summary.md) R30).
+
 ## Settings and defaults
 
 `shared/config/net.json`:
