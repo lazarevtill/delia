@@ -2,7 +2,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { type Keys, WINDOW, captureCommands, endsOnWindowBlur, ignoreHeld, recorded, windowCommand, windowKey } from "../src/lib/shortcuts.ts";
+import {
+  type Keys,
+  UNDO,
+  WINDOW,
+  captureCommands,
+  endsOnWindowBlur,
+  ignoreHeld,
+  recorded,
+  undoKey,
+  windowCommand,
+  windowKey,
+} from "../src/lib/shortcuts.ts";
 import { canExport } from "../src/lib/notes.ts";
 import type { NoteFile } from "../src/lib/note-file.ts";
 
@@ -79,6 +90,20 @@ test("a repeated window shortcut runs nothing and still keeps WebView2's own act
   assert.equal(windowKey(keys({ keyCode: 82, ctrlKey: true })), "record");
   assert.equal(windowKey(keys({ keyCode: 69, ctrlKey: true, altKey: true, repeat: true })), null, "AltGr types");
   assert.equal(windowKey(keys({ keyCode: 82, ctrlKey: true, isComposing: true })), null, "an input method composes");
+});
+
+// spec: shortcuts R7 R8, note R17. Ctrl+Z stays a text field's own undo.
+test("Ctrl+Z alone, outside a text field, is the delete notice's Undo, shown as Ctrl+Z", () => {
+  assert.equal(UNDO.text, "Ctrl+Z");
+  assert.equal(UNDO.aria, "Control+Z");
+  assert.equal(undoKey(keys({ keyCode: 90, ctrlKey: true }), false), true);
+  assert.equal(undoKey(keys({ keyCode: 90, ctrlKey: true }), true), false, "in a text field");
+  assert.equal(undoKey(keys({ keyCode: 90, ctrlKey: true, shiftKey: true }), false), false, "Ctrl+Shift+Z");
+  assert.equal(undoKey(keys({ keyCode: 90, ctrlKey: true, altKey: true }), false), false, "AltGr types");
+  assert.equal(undoKey(keys({ keyCode: 90, ctrlKey: true, repeat: true }), false), false, "a held key undoes once");
+  assert.equal(undoKey(keys({ keyCode: 90, ctrlKey: true, isComposing: true }), false), false, "an input method composes");
+  assert.equal(undoKey(keys({ keyCode: 90 }), false), false, "Z alone");
+  assert.equal(windowKey(keys({ keyCode: 90, ctrlKey: true })), null, "WebView2 keeps Ctrl+Z for its fields");
 });
 
 // spec: shortcuts R5. Leaving the window, as for another program, ends the recording and gives the old combination

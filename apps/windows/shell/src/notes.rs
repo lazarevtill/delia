@@ -633,19 +633,31 @@ pub fn notes_insights(state: State<NotesState>, id: String) -> Result<Vec<Insigh
         .collect())
 }
 
-/// Note R17: moves the note's folder to the Recycle Bin; refused while it records, is being transcribed or has a summary
-/// run going that the user started, while an automatic one is stopped (summary R24). A move that fails deletes nothing.
+/// Note R17: moves the note's folder to the Recycle Bin when a delete's notice ends; refused while it records, is being
+/// transcribed or has a summary run going that the user started, while an automatic one is stopped (summary R24), and
+/// once the close of the page's window (`window`, its number) began, so a close or a Quit during the notice moves
+/// nothing. A move that fails deletes nothing.
 #[tauri::command]
 pub async fn notes_trash(
     app: AppHandle,
     state: State<'_, NotesState>,
     id: String,
+    window: u64,
 ) -> Result<(), String> {
+    if !crate::trash_allowed(&app, window) {
+        return Err(s::note_recycle_failed());
+    }
     let notes = Arc::clone(&state.notes);
+    // Windows' question before it would delete instead belongs to Delia's window.
+    let owner = app
+        .get_webview_window("main")
+        .and_then(|window| window.hwnd().ok())
+        .map(|hwnd| hwnd.0 as isize)
+        .unwrap_or(0);
     let moved = tauri::async_runtime::spawn_blocking(move || {
-        let Some(moved) =
-            crate::summary_run::unless_running(&id, || notes.trash(&id, crate::recycle::recycle))
-        else {
+        let Some(moved) = crate::summary_run::unless_running(&id, || {
+            notes.trash(&id, |folder| crate::recycle::recycle(folder, owner))
+        }) else {
             return Err(s::note_recycle_summary());
         };
         moved.map_err(|e| match e {

@@ -4,6 +4,7 @@
 use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Shell::{
     FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
     SHFILEOPSTRUCTW, SHFileOperationW,
@@ -11,10 +12,10 @@ use windows::Win32::UI::Shell::{
 use windows::core::PCWSTR;
 
 /// Moves `folder` to the Recycle Bin with undo kept. Windows asks before it would delete instead, as for a folder
-/// too big for the bin, and a No there moves and deletes nothing. A debug build with `DELIA_TEST_TRASH` set moves the
+/// too big for the bin, over Delia's window (`owner`), and a No there moves and deletes nothing. A debug build with `DELIA_TEST_TRASH` set moves the
 /// folder into that folder instead, so a run check never fills the owner's Recycle Bin; a release build never reads
 /// the variable.
-pub(crate) fn recycle(folder: &Path) -> io::Result<()> {
+pub(crate) fn recycle(folder: &Path, owner: isize) -> io::Result<()> {
     #[cfg(debug_assertions)]
     if let Some(bin) = std::env::var_os("DELIA_TEST_TRASH") {
         let bin = Path::new(&bin);
@@ -28,6 +29,7 @@ pub(crate) fn recycle(folder: &Path) -> io::Result<()> {
     let mut from: Vec<u16> = folder.as_os_str().encode_wide().collect();
     from.extend([0, 0]);
     let mut operation = SHFILEOPSTRUCTW {
+        hwnd: HWND(owner as *mut _),
         wFunc: FO_DELETE,
         pFrom: PCWSTR(from.as_ptr()),
         fFlags: (FOF_ALLOWUNDO

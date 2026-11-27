@@ -19,7 +19,6 @@
   import { onMount, tick } from "svelte";
   import type { NoteFile, ProgressView, StatusView } from "../lib/note-file.ts";
   import {
-    afterTrash,
     atBottom,
     canExport,
     canTrash,
@@ -40,7 +39,6 @@
   import { withoutFillers } from "../lib/fillers.ts";
   import type { Action } from "../lib/setup.ts";
   import { ignoreHeld, WINDOW, windowCommand } from "../lib/shortcuts.ts";
-  import { noteOf } from "../lib/view.ts";
   import { S } from "../lib/strings.ts";
   import MyNotes from "./MyNotes.svelte";
   import People from "./People.svelte";
@@ -66,13 +64,13 @@
     audioKept,
     stopped,
     waiting,
-    listed,
     editError,
     exported,
     pending,
     error = $bindable(),
     act,
     onexport,
+    ondelete,
     onAction,
     onSelect,
   }: {
@@ -83,13 +81,14 @@
     /** Note R25: why the note's recording stopped by itself, or null. */
     stopped: string | null;
     waiting: { step: string; label: string; action: Action | null } | null;
-    listed: readonly { id: string }[];
     editError: { note: string; text: string } | null;
     exported: { id: string; text: string } | null;
     pending: boolean;
     error: string | null;
     act: (action: () => Promise<void>) => Promise<void>;
     onexport: (id: string) => void;
+    /** Note R17: Delete, which asks nothing: the note leaves the list with an Undo notice. */
+    ondelete: (id: string) => void;
     onAction: (action: Action, id: string) => void;
     onSelect: (id: string) => void;
   } = $props();
@@ -242,11 +241,7 @@
     return () => void stop.then((unlisten) => unlisten());
   });
 
-  /** Note R17: the note whose Move to Recycle Bin waits for its one question's answer. */
-  let trashing = $state<string | null>(null);
-  let trashButton = $state<HTMLButtonElement | null>(null);
-  // The command bar's buttons that ask, which take the focus back after Cancel.
-  let trashAsker = $state<HTMLButtonElement | null>(null);
+  // Re-transcribe in the command bar, which takes the focus back after its question's Cancel.
   let againAsker = $state<HTMLButtonElement | null>(null);
 
   // Note R20: the note whose transcript Re-transcribe closed to changes while it decides, and the question it waits on,
@@ -310,35 +305,6 @@
 
   function retry(id: string) {
     void act(() => invoke("notes_retry", { id }));
-  }
-
-  // Note R17: asks once on the page, with the focus on its answer once it shows; from a row's menu (R7) that is when
-  // the note it opens is read.
-  let focusAsk = $state(false);
-  export function askTrash(id: string) {
-    trashing = id;
-    error = null;
-    focusAsk = true;
-  }
-  $effect(() => {
-    if (focusAsk && trashButton !== null) {
-      focusAsk = false;
-      trashButton.focus();
-    }
-  });
-
-  // Note R17: the note goes to the Recycle Bin; the page then shows the next note in the list, else the one before.
-  function trash(id: string) {
-    // The list as the user sees it, so the next note is one the search shows.
-    const notes = listed;
-    void act(async () => {
-      await invoke("notes_trash", { id });
-      trashing = null;
-      const next = afterTrash(notes, id, noteOf(new URL(location.href)));
-      if (next !== null) {
-        onSelect(next);
-      }
-    });
   }
 
   /** R36: the note being recorded can be paused and resumed from its own detail too. */
@@ -467,9 +433,9 @@
         ></progress>
       </div>
     {/if}
-    <!-- The command bar, one row: Export, Re-transcribe, and Delete, which moves to the Recycle Bin, set apart at its
-         end; short labels, each with its whole meaning as its name or tooltip. A question opens under it, and its
-         Cancel gives the focus back to the button that asked. -->
+    <!-- The command bar, one row: Export, Re-transcribe, and Delete, which moves to the Recycle Bin after its Undo
+         notice, set apart at its end; short labels, each with its whole meaning as its name or tooltip. Re-transcribe's
+         question opens under it, and its Cancel gives the focus back to Re-transcribe. -->
     {#if canExport(detail) || retranscribable || canTrash(detail)}
       <div class="commands">
         {#if canExport(detail)}
@@ -495,14 +461,7 @@
           </button>
         {/if}
         {#if canTrash(detail)}
-          <button
-            type="button"
-            class="recycle"
-            bind:this={trashAsker}
-            title={S.noteRecycle()}
-            onclick={() => askTrash(detail.id)}
-            aria-disabled={pending}
-          >
+          <button type="button" class="recycle" title={S.noteRecycle()} onclick={() => ondelete(detail.id)}>
             {S.noteDelete()}
           </button>
         {/if}
@@ -521,28 +480,6 @@
             answer(false);
             againAsker?.focus();
           }}
-        >
-          {S.noteCancel()}
-        </button>
-      </div>
-    {/if}
-    {#if canTrash(detail) && trashing === detail.id}
-      <div class="ask" role="group" aria-labelledby="trash-ask">
-        <p id="trash-ask">{S.noteRecycleAsk(detail.title)}</p>
-        <p class="meta">{S.noteRecycleDetail()}</p>
-        <button type="button" bind:this={trashButton} onkeydown={ignoreHeld} onclick={() => trash(detail.id)} aria-disabled={pending}>
-          {S.noteRecycle()}
-        </button>
-        <!-- Once the move is asked for it cannot be taken back, so Cancel waits with the rest. -->
-        <button
-          type="button"
-          onclick={() => {
-            if (!pending) {
-              trashing = null;
-              trashAsker?.focus();
-            }
-          }}
-          aria-disabled={pending}
         >
           {S.noteCancel()}
         </button>

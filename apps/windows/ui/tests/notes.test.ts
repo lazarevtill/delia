@@ -9,6 +9,7 @@ import {
   atBottom,
   byDay,
   canTrash,
+  deletesRow,
   clock,
   errorLabel,
   jumpToLive,
@@ -21,12 +22,14 @@ import {
   newerStatus,
   openTab,
   tabAfterKey,
+  toggleRow,
   noteWarnings,
   pauseAction,
   progressLabel,
   recent,
   rowMeta,
   rowPeople,
+  rowsBetween,
   runningProgress,
   speakerName,
   startText,
@@ -318,12 +321,51 @@ test("a note goes to the Recycle Bin unless it records or is transcribed, and th
   assert.equal(canTrash(note("recording")), false);
   assert.equal(canTrash(note("processing")), false);
   assert.equal(canTrash(null), false);
-  const list = [{ id: "3" }, { id: "2" }, { id: "1" }];
-  assert.equal(afterTrash(list, "3", "3"), "2", "the next one");
-  assert.equal(afterTrash(list, "1", "1"), "2", "the last: the one before");
-  assert.equal(afterTrash([{ id: "1" }], "1", "1"), null, "the only one");
-  assert.equal(afterTrash(list, "9", "9"), null, "not in the list");
-  assert.equal(afterTrash(list, "3", "1"), null, "another note picked meanwhile stays");
+  const list = [{ id: "4" }, { id: "3" }, { id: "2" }, { id: "1" }];
+  assert.equal(afterTrash(list, ["3"], "3"), "2", "the next one");
+  assert.equal(afterTrash(list, ["1"], "1"), "2", "the last: the one before");
+  assert.equal(afterTrash([{ id: "1" }], ["1"], "1"), null, "the only one");
+  assert.equal(afterTrash(list, ["9"], "9"), null, "not in the list");
+  assert.equal(afterTrash(list, ["3"], "1"), null, "the note shown stays");
+  assert.equal(afterTrash(list, ["3"], null), null, "none shown");
+  assert.equal(afterTrash(list, ["3", "2"], "3"), "1", "the next one not deleted with it");
+  assert.equal(afterTrash(list, ["2", "1"], "2"), "3", "else the one before not deleted with it");
+  assert.equal(afterTrash(list, ["4", "3", "2", "1"], "2"), null, "all of them");
+});
+
+// spec: note R7
+test("Shift chooses the rows between two, in the list's order", () => {
+  const list = [{ id: "4" }, { id: "3" }, { id: "2" }, { id: "1" }];
+  assert.deepEqual(rowsBetween(list, ["3"], "1"), ["3", "2", "1"]);
+  assert.deepEqual(rowsBetween(list, ["1"], "3"), ["3", "2", "1"], "upwards too");
+  assert.deepEqual(rowsBetween(list, ["2"], "2"), ["2"]);
+  assert.deepEqual(rowsBetween(list, ["9"], "2"), ["2"], "from a row not listed: the row alone");
+  assert.deepEqual(rowsBetween(list, ["9", undefined, "4"], "2"), ["4", "3", "2"], "from the first of them listed");
+  assert.deepEqual(rowsBetween(list, ["2"], "9"), [], "to a row not listed: none");
+});
+
+// spec: note R7, R17
+test("Delete alone on a row deletes, once however long it is held", () => {
+  const press = { key: "Delete", ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, repeat: false };
+  assert.equal(deletesRow(press), true);
+  assert.equal(deletesRow({ ...press, repeat: true }), false, "a held key's repeats delete no row after it");
+  assert.equal(deletesRow({ ...press, ctrlKey: true }), false);
+  assert.equal(deletesRow({ ...press, shiftKey: true }), false);
+  assert.equal(deletesRow({ ...press, altKey: true }), false);
+  assert.equal(deletesRow({ ...press, metaKey: true }), false);
+  assert.equal(deletesRow({ ...press, key: "Backspace" }), false);
+});
+
+// spec: note R7
+test("Ctrl adds a row to the choice or takes it out, starting from the note shown", () => {
+  const list = [{ id: "4" }, { id: "3" }, { id: "2" }, { id: "1" }];
+  assert.deepEqual(toggleRow(list, [], "2", "4"), ["4", "2"], "the note shown is chosen first");
+  assert.deepEqual(toggleRow(list, [], "2", null), ["2"], "none shown");
+  assert.deepEqual(toggleRow(list, [], "2", "9"), ["2"], "the note shown is not listed");
+  assert.deepEqual(toggleRow(list, [], "4", "4"), [], "the note shown alone, taken out");
+  assert.deepEqual(toggleRow(list, [], "3", "4", true), ["3"], "a choice emptied by Ctrl does not take the note shown back");
+  assert.deepEqual(toggleRow(list, ["4", "2"], "3", "4"), ["4", "2", "3"]);
+  assert.deepEqual(toggleRow(list, ["4", "2"], "4", "4"), ["2"]);
 });
 
 // ICU puts a narrow no-break space before AM in some versions and a space in others.

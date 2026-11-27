@@ -2984,20 +2984,6 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
-    pub fn note_recycle_ask(a0: &str) -> String {
-        let en = "Move “{0}” to the Recycle Bin?";
-        let ru = "Переместить «{0}» в корзину?";
-        let es = "¿Mover “{0}” a la Papelera de reciclaje?";
-        fill(pick(en, ru, es), &[a0])
-    }
-
-    pub fn note_recycle_detail() -> String {
-        let en = "Its recording goes too; you can get it back from the Recycle Bin.";
-        let ru = "Запись звонка тоже переместится; заметку можно вернуть из корзины.";
-        let es = "Su grabación también se mueve; puedes recuperar la nota desde la Papelera de reciclaje.";
-        pick(en, ru, es).to_string()
-    }
-
     pub fn note_recycle_failed() -> String {
         let en = "Delia couldn't move this note to the Recycle Bin; nothing was deleted.";
         let ru = "Delia не смогла переместить эту заметку в корзину; ничего не удалено.";
@@ -4059,6 +4045,55 @@ pub mod s {
         let en = "Move to collection";
         let ru = "Переместить в коллекцию";
         let es = "Mover a la colección";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_notice_deleted() -> String {
+        let en = "Note deleted";
+        let ru = "Заметка удалена";
+        let es = "Nota eliminada";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_notice_deleted_many(a0: &str) -> String {
+        let en = "{0} notes deleted";
+        let ru = "Удалено заметок: {0}";
+        let es = "Notas eliminadas: {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn notes_notice_undo() -> String {
+        let en = "Undo";
+        let ru = "Отменить";
+        let es = "Deshacer";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_notice_restored() -> String {
+        let en = "Delete undone";
+        let ru = "Удаление отменено";
+        let es = "Eliminación deshecha";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_notice_close() -> String {
+        let en = "Close";
+        let ru = "Закрыть";
+        let es = "Cerrar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_selection_count(a0: &str) -> String {
+        let en = "{0} selected";
+        let ru = "Выбрано: {0}";
+        let es = "Seleccionadas: {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn notes_row_selected() -> String {
+        let en = "Selected";
+        let ru = "Выбрана";
+        let es = "Seleccionada";
         pick(en, ru, es).to_string()
     }
 
