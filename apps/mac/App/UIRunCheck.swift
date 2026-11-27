@@ -1213,17 +1213,17 @@ struct UICheckConfig: Decodable {
         showSettings(try await settingsAction())
         let settings = try await settingsOpened()
         func all() -> [AccessibilityNode] { read(accessibilityNodes(settings)) }
-        func switched(_ on: Bool) -> Bool { all().contains { $0.role == "AXCheckBox" && $0.label == S.summaryAuto() && $0.value == (on ? "1" : "0") } }
+        func switched(_ on: Bool) -> Bool { all().contains { $0.role == "AXCheckBox" && $0.label == S.summaryAutoMac() && $0.value == (on ? "1" : "0") } }
         try await until("auto-settings") { switched(true) && UIRunCheckRules.shows(all(), S.summaryAutoChoiceMac()) && UIRunCheckRules.shows(all(), S.summaryAppleStays()) }
         try windowImage(settings).write(to: report.appending(path: "settings-auto.png"))
         try accessibilityTree(settings).write(to: report.appending(path: "settings-auto-tree.txt"), atomically: true, encoding: .utf8)
-        try require(pressAccessibilityElement(settings, label: S.summaryAuto()), "auto-switch-off")
+        try require(pressAccessibilityElement(settings, label: S.summaryAutoMac()), "auto-switch-off")
         try await until("auto-off") { !engines.auto(engines.chosen) && work.isEmpty && switched(false) }
         let off = try await completed(hook: true)
         try require(auto.waiting.isEmpty && auto.current == nil, "auto-off-dropped")
         model.set(.off); model.set(.ready)
         try require(auto.waiting.isEmpty && auto.current == nil && runtime.summaries.saved[off] == nil, "auto-off-stays-off")
-        try require(pressAccessibilityElement(settings, label: S.summaryAuto()), "auto-switch-on")
+        try require(pressAccessibilityElement(settings, label: S.summaryAutoMac()), "auto-switch-on")
         try await until("auto-on") { engines.auto(engines.chosen) && work.isEmpty && switched(true) }
         model.set(.off)
         let waits = try await completed(hook: true)

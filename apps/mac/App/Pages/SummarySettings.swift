@@ -83,19 +83,6 @@ struct SummariesSection: View {
                 }
                 if !chosen.onDevice { Text(S.summaryCheckSendsMac()).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
-            // R25: the saved engine's switch, saved alone; off and disabled for a server with no usable saved address.
-            Toggle(S.summaryAuto(), isOn: Binding(get: { engines.auto(engines.chosen) }, set: { on in
-                let id = engines.chosen.id
-                runtime.settingsWork.run { _ = await engines.setAuto(id, on: on) }
-            }))
-            .disabled(engines.busy || !(chosen.onDevice || chosen.host != nil))
-            .accessibilityLabel(S.summaryAuto())
-            // R26: why automatic runs are paused, and that they go on once it is fixed.
-            if let paused = runtime.auto.paused {
-                Text(paused.problem.words(engineName(paused.writer.engine), onThisMac: paused.writer.onThisMac).text)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(S.summaryAutoPausedMac()).fixedSize(horizontal: false, vertical: true)
-            }
             if engines.answer != nil { Text(S.summaryCheckOkMac(engineName(chosen.id))) } // never the AI's own word
             if !engines.message.isEmpty { Text(engines.message).fixedSize(horizontal: false, vertical: true) }
             if let detail = engines.detail {
@@ -104,6 +91,19 @@ struct SummariesSection: View {
                     Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("external.check-detail")
                 }
+            }
+            // R25: the saved engine's switch, under Test and its answer, saved alone; off and disabled for a server with no usable saved address.
+            Toggle(S.summaryAutoMac(), isOn: Binding(get: { engines.auto(engines.chosen) }, set: { on in
+                let id = engines.chosen.id
+                runtime.settingsWork.run { _ = await engines.setAuto(id, on: on) }
+            }))
+            .disabled(engines.busy || !(chosen.onDevice || chosen.host != nil))
+            .accessibilityLabel(S.summaryAutoMac())
+            // R26: why automatic runs are paused, and that they go on once it is fixed.
+            if let paused = runtime.auto.paused {
+                Text(paused.problem.words(engineName(paused.writer.engine), onThisMac: paused.writer.onThisMac).text)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(S.summaryAutoPausedMac()).fixedSize(horizontal: false, vertical: true)
             }
         }
         .task(id: chosen.onDevice) {
@@ -128,12 +128,12 @@ struct SummariesSection: View {
         let engines = runtime.engines, shown = fields(engine), preview = engines.view(engine.id, base: shown.base, model: shown.model)
         let typed = whiteSpaceTrimmed(drafts.keys[engine.id] ?? "")
         Group {
-            // R25: what goes by itself, and to whom, from the saved engine; while it writes nothing by itself, today's words.
+            // R25: what goes by itself, and to whom, or only on a click, both from the saved engine, never from what is typed.
             if engines.auto(engine) {
                 Text(engine.onThisMac ? S.summaryAutoSendsThisMacMac() : S.summaryAutoSendsMac(engines.autoTarget(engine.id)))
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text(preview.onThisMac ? S.summarySettingsDetailThisMacMac() : S.summarySettingsDetailNamedMac(engineTarget(preview)))
+                Text(engine.onThisMac ? S.summarySettingsDetailThisMacMac() : S.summarySettingsDetailNamedMac(engineTarget(engine)))
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let unsaved = unsaved(engine, typed: shown.base) { Text(unsaved).fixedSize(horizontal: false, vertical: true) }

@@ -2024,9 +2024,9 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryAuto() -> String {
+    static func summaryAutoMac() -> String {
         let en = "Write a summary and a title when a note is ready"
-        let ru = "Писать резюме и заголовок, когда заметка готова"
+        let ru = "Писать итоги и заголовок, когда заметка готова"
         let es = "Escribir un resumen y un título cuando una nota esté lista"
         return pick(en, ru, es)
     }

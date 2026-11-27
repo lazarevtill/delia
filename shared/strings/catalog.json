@@ -3419,7 +3419,10 @@
     "summary.auto": {
       "en": "Write a summary and a title when a note is ready",
       "ru": "Писать резюме и заголовок, когда заметка готова",
-      "es": "Escribir un resumen y un título cuando una nota esté lista"
+      "es": "Escribir un resumen y un título cuando una nota esté lista",
+      "platforms": [
+        "windows"
+      ]
     },
     "summary.auto.sends": {
       "en": "When a call is ready, Delia sends its title, people, agenda, your notes and transcript to {0} without a click, then its summary, to name it.",
@@ -3443,6 +3446,14 @@
       "es": "Los resúmenes automáticos están en pausa: {0} Seguirán cuando cambies el motor, su dirección o su clave, o cuando Comprobar funcione.",
       "platforms": [
         "windows"
+      ]
+    },
+    "summary.auto-mac": {
+      "en": "Write a summary and a title when a note is ready",
+      "ru": "Писать итоги и заголовок, когда заметка готова",
+      "es": "Escribir un resumen y un título cuando una nota esté lista",
+      "platforms": [
+        "mac"
       ]
     },
     "summary.auto.choice-mac": {

@@ -357,7 +357,7 @@ import Testing
 @MainActor private func autoSwitch(_ window: NSWindow) -> (on: Bool, enabled: Bool)? {
     var state: (on: Bool, enabled: Bool)?
     _ = accessibilityNodes(window, stop: { node, object in
-        guard node.role == "AXCheckBox", node.label == S.summaryAuto() else { return false }
+        guard node.role == "AXCheckBox", node.label == S.summaryAutoMac() else { return false }
         state = (node.value == "1", object.value(forKey: "accessibilityEnabled") as? Bool ?? false); return true
     })
     return state
@@ -432,7 +432,7 @@ private func legacy(_ dir: DataDir, _ engine: String, _ base: String) throws {
         pick(runtime, "ollama")
         try await waitUntil { shows(window, S.summaryAutoSendsThisMacMac()) }
         try await idle(runtime)
-        #expect(pressAccessibilityElement(window, label: S.summaryAuto()))
+        #expect(pressAccessibilityElement(window, label: S.summaryAutoMac()))
         try await waitUntil { shows(window, S.summarySettingsDetailThisMacMac()) && !shows(window, S.summaryAutoSendsThisMacMac()) }
         #expect(autoSwitch(window)?.on == false && runtime.appSettings.value.autoChoice("ollama")?.on == false)
     }
@@ -489,7 +489,7 @@ private func legacy(_ dir: DataDir, _ engine: String, _ base: String) throws {
         try await idle(runtime)
         #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "http://192.168.1.9:11434/v1"))
         try await idle(runtime)
-        #expect(pressAccessibilityElement(window, label: S.summaryAuto()))
+        #expect(pressAccessibilityElement(window, label: S.summaryAutoMac()))
         try await waitUntil { autoSwitch(window)?.on == true && shows(window, S.summaryAutoSendsMac("192.168.1.5")) }
         #expect(runtime.appSettings.value.autoChoice("ollama").map { $0.host == "192.168.1.5" && $0.on } == true)
         #expect(field(window, S.summaryBaseUrlMac()) == "http://192.168.1.9:11434/v1" && runtime.engines.chosen.base == "http://192.168.1.5:11434/v1")
@@ -505,7 +505,7 @@ private func legacy(_ dir: DataDir, _ engine: String, _ base: String) throws {
         try await idle(runtime)
         #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "http://localhost:11434/v1"))
         try await idle(runtime)
-        #expect(pressAccessibilityElement(window, label: S.summaryAuto()))
+        #expect(pressAccessibilityElement(window, label: S.summaryAutoMac()))
         try await waitUntil { autoSwitch(window)?.on == true && shows(window, S.summaryAutoSendsMac("192.168.1.5")) }
         #expect(runtime.appSettings.value.autoChoice("ollama").map { $0.host == "192.168.1.5" && $0.on } == true)
         #expect(try await sentByItself(runtime, engine) == "192.168.1.5")
@@ -545,7 +545,7 @@ private func legacy(_ dir: DataDir, _ engine: String, _ base: String) throws {
         try await idle(runtime)
         #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "http://example.com/v1"))
         try await idle(runtime)
-        #expect(pressAccessibilityElement(window, label: S.summaryAuto()))
+        #expect(pressAccessibilityElement(window, label: S.summaryAutoMac()))
         try await waitUntil { autoSwitch(window)?.on == false }
         #expect(runtime.appSettings.value.autoChoice("ollama").map { $0.host == "localhost" && !$0.on } == true)
         #expect(runtime.appSettings.value.summaryEngines["ollama"] == nil && field(window, S.summaryBaseUrlMac()) == "http://example.com/v1")
@@ -562,13 +562,32 @@ private func legacy(_ dir: DataDir, _ engine: String, _ base: String) throws {
         try await waitUntil { !shows(window, S.summaryAutoPausedMac()) }
     }
 
+    // spec: summary R25 R16: with the switch off, the sentence names the saved address, never the one typed, and a click's
+    // summary goes there
+    @Test(.timeLimit(.minutes(1))) func withTheSwitchOffTheSentenceNamesTheSavedAddressNotTheOneTyped() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine)
+        let window = try await showSettings(runtime); defer { window.close() }
+        pick(runtime, "ollama")
+        #expect(await runtime.engines.save("ollama", base: "http://192.168.1.5:11434/v1", model: "llama3"))
+        #expect(await runtime.engines.setAuto("ollama", on: false))
+        try await idle(runtime)
+        #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "http://localhost:11434/v1"))
+        try await waitUntil { shows(window, S.summaryAutoUnsavedMac("192.168.1.5")) }
+        try await idle(runtime)
+        #expect(shows(window, S.summarySettingsDetailNamedMac("192.168.1.5")) && !shows(window, S.summarySettingsDetailThisMacMac()))
+        let id = try await autoNote(runtime).header.id
+        runtime.summaries.write(id, template: "general"); await runtime.summaries.runs[id]?.value
+        #expect(engine.sent.last?.url.host() == "192.168.1.5")
+    }
+
     // spec: summary R25 R26: every new text is one sentence in plain words in each of the three languages
     @Test func everyNewTextIsOneSentenceInThreeLanguages() throws {
         let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let catalog = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "shared/strings/catalog.json"))) as? [String: Any])
         let strings = try #require(catalog["strings"] as? [String: [String: Any]])
         let plain = try JSONDecoder().decode(PlainWords.self, from: Data(contentsOf: root.appending(path: "shared/config/plain-language.json")))
-        for key in ["summary.auto", "summary.auto.choice-mac", "summary.auto.sends-this-mac-mac", "summary.auto.sends-mac", "summary.auto.unsaved-mac",
+        for key in ["summary.auto-mac", "summary.auto.choice-mac", "summary.auto.sends-this-mac-mac", "summary.auto.sends-mac", "summary.auto.unsaved-mac",
                     "summary.auto.unsaved-this-mac-mac", "summary.auto.unsaved-none-mac", "summary.auto.paused-mac"] {
             let entry = try #require(strings[key], "\(key)")
             for language in ["en", "ru", "es"] {
