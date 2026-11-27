@@ -6,11 +6,11 @@ Start with the [architecture](overview.md) for flow, then use this map to naviga
 
 ## Windows
 
-[Architecture overview](overview.md) names every crate and the shell. Each crate has its own Cargo manifest, source modules and inline tests. The core and store also have fixture tests; notes has runner and hardware integration tests.
+[Architecture overview](overview.md) names every crate and the shell. Each crate has its own Cargo manifest, source modules and inline tests. The core, net, store and mcp crates also have fixture tests; notes has runner, scale and hardware integration tests, speech the speech bench, and the shell `tests/llama_server.rs` for its build script's `llama` folder.
 
 | Area | Contents and documentation |
 |---|---|
-| `apps/windows/shell` | Startup, tray, setup, note commands, native export and generated strings. `build.rs` runs tauri-build and has the linker embed `windows-app-manifest.xml` in every executable of the crate; `src/main.rs` starts the library. [Windows](../platforms/windows.md). |
+| `apps/windows/shell` | Startup, tray, the pill, setup, note commands, summaries and the engine On this PC, the calendar, native export and generated strings. `build.rs` has the linker embed `windows-app-manifest.xml` in every executable of the crate, makes the `llama` folder, llama.cpp's server and the VC++ runtime, from the files `LLAMA_SERVER_ARCHIVE_DIR` and `VC_REDIST_DIR` name, checked against `shared/config/llama-server.json` (`build/llama_server.rs`), then runs tauri-build; `tauri.conf.json` bundles that folder as a resource; `src/main.rs` starts the library. [Windows](../platforms/windows.md), [Build](../operations/build.md#the-llamacpp-archive). |
 | `apps/windows/ui` | Svelte pages, Record control, setup and note view helpers, URL state, typed event shapes and generated strings. Tests cover helpers and event shapes. [Windows](../platforms/windows.md), [Strings](../development/strings.md). |
 | `apps/windows/scripts/check-all.mjs` | Shared checks, npm install and tests, type checks, Rust formatting, linting, tests and debug build. [Build](../operations/build.md). |
 | `apps/windows/scripts/test-counts.mjs` | Parses Cargo test output and metadata to reject a workspace package with no passed test. `apps/windows/scripts/test-counts.test.mjs` tests the parser. |

@@ -1,5 +1,7 @@
 # Summaries on this PC: the built-in local engine on Windows
 
+Tasks 1 to 5 are done (#174); the owner checks are open.
+
 **Goal:** a ready note's summary, follow-ups, questions and title are written on the PC itself by default, with nothing sent anywhere, as the Mac does with Apple's on-device model (owner, 2026-11-25: "both engines, local by default"). The user can still choose any other engine in Settings.
 
 **Spec:** `docs/specs/summary.md` grows rules for the `delia` preset ("On this PC"), the language line and the offer; `docs/specs/models.md` for the new file; `docs/architecture/privacy.md` for the loopback engine; `docs/architecture/dependencies.md` and `NOTICE.md` for the bundled program.
@@ -16,16 +18,16 @@
   | Processor only, 16 threads | 255 s | 199 s | 83 s | 6.8 GB |
   | Processor only, 4 threads | | 287 s | | |
 
-- **Automatic, with no decision asked (owner, 2026-11-25: "as auto as nearly possible but without decision for user"):** once setup is complete, Delia downloads the model by itself, after the speech files and only while the connection is not metered, and makes "On this PC" the engine when none was chosen. It is not a setup step: a step keeps setup incomplete until it ends, so a 5 GB download would hold launch at login back (setup R8, R18), and a done step whose file is removed downloads again at launch (R15). Settings > Summaries and the note's Summary area show the download's progress while it runs. On a PC it cannot serve (Windows on ARM, under the memory floor, too little free space) nothing is downloaded and Settings says why in one sentence. Remove frees the space and is remembered, so nothing downloads it again; Download brings it back.
+- **Automatic, with no decision asked (owner, 2026-11-25: "as auto as nearly possible but without decision for user"):** once setup is complete, Delia downloads the model by itself, after the speech files and only while the connection is not metered, and makes "On this PC" the engine when none was chosen, in the settings of a genuine first launch only. It is not a setup step: a step keeps setup incomplete until it ends, so a 5 GB download would hold launch at login back (setup R8, R18), and a done step whose file is removed downloads again at launch (R15). Settings > Summaries and the note's Summary area show the download's progress while it runs. On a PC it cannot serve (Windows on ARM, under the memory floor, too little free space) nothing is downloaded and Settings says why in one sentence. Remove frees the space and is remembered, so nothing downloads it again; Download brings it back.
 - **No program is downloaded:** the installer carries the program; only the model is downloaded, through the model download path (models R1-R6).
 
 ## Tasks
 
-1. **The language line** (shared config, every engine on Windows):
+1. **The language line** (done, #174; its Mac note is in [the Mac hand-off](2026-11-26-mac-handoff.md)):
    - an optional `prompt.closing` in `shared/config/summary.json`, appended after the template's instructions;
-   - a new fixture, pending for the Mac with a hand-off note in `plans/2026-11-17-mac-bluedot-parity.md`;
+   - a new fixture, pending for the Mac;
    - summary rule text. The existing R2 fixture stays as it is.
-2. **The owner of the program** (`apps/windows/shell`), under `summary::ask`'s layer, a lease for summaries, follow-ups, Ask, briefs and the engine check:
+2. **The owner of the program** (`apps/windows/shell`; done, #174: a start that fails on the graphics chip is made again on the processor for the rest of the launch), under `summary::ask`'s layer, a lease for summaries, follow-ups, Ask, briefs and the engine check:
    - **Start:** the first lease starts the program with an empty environment except `SystemRoot`, `TEMP` and a random per-start `LLAMA_API_KEY`. The argument list is closed and comes from config: `--host 127.0.0.1 --port <n> --offline --no-slots --no-ui --cache-ram 0 -m <file> -c <ctx> -np 1 -n <max> --reasoning off -ngl <n> -t <threads>`. Logging is off, output goes to null, and the program runs from its own folder at below-normal priority, in a kill-on-close job object.
    - **Port:** taken by binding port 0 and closing it. Before the first request Delia confirms that the listener's process is the child (`GetExtendedTcpTable`).
    - **Sending:** only after `/health` answers 200, and only while the child is alive.
@@ -34,18 +36,18 @@
    - **No switch:** a failing built-in engine never falls back to another engine, and the MCP server never starts it.
    - **Failures:** a start failure (a missing file or DLL, a blocked program, too little memory) is one plain sentence and pauses automatic runs (summary R26).
    - **Tests:** a test pins the argument list and the environment; a fake child stands in for the program; one hardware test runs the real one.
-3. **The `delia` preset ("On this PC"):**
+3. **The `delia` preset ("On this PC")** (done, #174; the default is pending only in the settings of a genuine first launch, `summaryDefaultPending`, summary R30):
    - **Address:** a fixed base `http://127.0.0.1`, to which the lease adds the port. A saved base or model is ignored; editing and the key are refused.
    - **Limits:** `maxRequestChars` 60,000 (a call of about an hour in one request), an answer of at most 4,096 tokens, and its own request limit (1,800 s), since a processor-only PC takes minutes.
    - **Default:** when the download completes and no engine was ever chosen, `delia` is saved as the engine, once.
    - **Automatic runs:** S2's automatic summary treats it as on this computer.
-4. **The bundle** (done; [Build](../docs/operations/build.md#the-llamacpp-archive)):
+4. **The bundle** (done, #174; [Build](../docs/operations/build.md#the-llamacpp-archive)):
    - **Fetch:** the build takes the zip from the folder `LLAMA_SERVER_ARCHIVE_DIR` names, and Microsoft's VC++ redistributable from the one `VC_REDIST_DIR` names, and checks each one's sha256 itself.
    - **What ships:** an allowlist with each file's sha256 in config (the build fails on a missing or extra file): `llama-server.exe` (a stub), `llama-server-impl.dll`, `llama-common.dll`, `llama.dll`, `mtmd.dll`, `ggml.dll`, `ggml-base.dll`, `libomp.dll`, `ggml-vulkan.dll` and the `ggml-cpu-*.dll` set. Never `llama-connect.exe`, `ggml-rpc*` or the tools.
    - **The VC++ runtime:** `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll` ship app-local, as the program imports them and Delia never needed them, out of Microsoft's redistributable and no older than the newest MSVC toolset among the zip's files (14.51).
    - **Where:** Tauri resources in a folder of their own, not a sidecar.
    - **Listings:** `libraries.json`, NOTICE (MIT; libomp's Apache-2.0 with LLVM exceptions; the VC++ runtime) and `dependencies.md`.
-5. **The download, Remove and the default:**
+5. **The download, Remove and the default** (done, #174; a download a metered connection stopped goes on at the next launch, summary R30):
    - **When:** at launch and when setup completes, if the model is missing, not removed by the user, and the PC can serve it; one download at a time, after the speech sets; paused while the connection is metered (Windows' connection cost) and resumed when it is not (models R5); nothing runs once it is there.
    - **Where it shows:** Settings > Summaries ("On this PC", with the download's progress and size), and the note's Summary area while no engine can write yet.
    - **Not on this PC:** Windows on ARM, below a memory floor in config (16 GB), or less free space than the bytes still missing plus a reserve from config: no download, one sentence in Settings.
