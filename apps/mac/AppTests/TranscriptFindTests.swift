@@ -118,6 +118,7 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         try await until { window.contentView.flatMap(myNotes) != nil }
         let notes = try #require(window.contentView.flatMap(myNotes))
         window.makeFirstResponder(notes)
+        try await until { window.firstResponder === notes }
         #expect(findCommandEnabled(runtime) && !findStepEnabled(runtime))
         findCommand(runtime)
         try await until { editor() != nil && nodes().contains { $0.label == S.noteFind() } }
@@ -134,8 +135,8 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         try await until { texts().contains(S.noteFindCount("2", "2")) }
         #expect(said.suffix(3) == [S.noteFindCount("2", "2"), S.noteFindCount("1", "2"), S.noteFindCount("2", "2")])
         field.doCommand(by: #selector(NSResponder.cancelOperation(_:))) // Escape
-        try await until { !find.open && !nodes().contains { $0.label == S.noteFind() } }
-        #expect(window.firstResponder === notes, "the focus is back in My notes")
+        try await until { !find.open && !nodes().contains { $0.label == S.noteFind() } && window.firstResponder === notes }
+        #expect(window.firstResponder === notes, "the focus is back in My notes, not \(String(describing: window.firstResponder)), \((window.firstResponder as? NSTextView)?.isFieldEditor == true ? "a field" : "no field")")
         findCommand(runtime)
         try await until { editor().map { $0.string == "plan" && $0.selectedRange() == NSRange(location: 0, length: 4) } ?? false }
         #expect(find.counter == S.noteFindCount("2", "2"), "on the match it was on")
