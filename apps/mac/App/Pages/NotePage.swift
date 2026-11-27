@@ -298,6 +298,9 @@ private struct TitleField: View {
             // Rename on the note already open: its id does not change, so the request itself is watched too.
             .onChange(of: library.focusTitle) { _, id in if id == header.id, library.takeTitleFocus(header.id) { focused = true } }
             .accessibilityLabel(S.noteTitle())
+            // The page going with the cursor in the title ends its edit as clicking away does, so no edit stays open whose field
+            // is gone; SwiftUI tells no focus change to a view it removes.
+            .onDisappear { commit() }
     }
     private func commit() {
         guard let id = editingID else { return }
