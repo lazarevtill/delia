@@ -645,6 +645,65 @@ private final class QuietModel: TextModel {
         engine.release(); await testing.value
     }
 
+    /// A runtime writing with Ollama, with the key `key` saved first, each engine's keys opened by `keys` and the settings saved
+    /// by `write`, and the automatic run of a ready note whose request `engine` holds.
+    private func heldOllamaRun(_ dir: DataDir, _ engine: FakeEngine, key: String? = nil, keys: @escaping (String) -> WebhookKeys = { _ in .memory() },
+                               write: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) }) async throws -> (AppRuntime, SummaryAuto, String) {
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, settingsWrite: write, summaryKeys: keys)
+        runtime.summaries.send = engine.send; runtime.engines.send = engine.send
+        let auto = autoQueue(runtime)
+        await runtime.engines.choose("ollama")
+        if let key { #expect(await runtime.engines.saveKey("ollama", key, base: runtime.engines.chosen.base, model: runtime.engines.chosen.model)) }
+        let id = try await autoNote(runtime).header.id
+        engine.hold()
+        madeReady(auto, try await runtime.recording.store.load(id))
+        try await waitUntil { engine.sent.count == 1 }
+        return (runtime, auto, id)
+    }
+
+    // spec: summary R24 R25: choosing another engine stops the run going to the one before once the choice is saved, while the
+    // key read that follows it is still out: the consent moves, the run stops, and nothing more goes to the engine before
+    @Test(.timeLimit(.minutes(1))) func choosingAnotherEngineStopsTheOldRunBeforeItsKeyIsRead() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), holding = Shared(false), held = Shared(false), release = DispatchSemaphore(value: 0)
+        defer { release.signal(); engine.release() }
+        let (runtime, auto, id) = try await heldOllamaRun(dir, engine, keys: { name in MemoryKeychain().keys { step in
+            if name == "openai", step == "read", holding.value { holding.value = false; held.value = true; release.wait() }
+        } })
+        let consents = runtime.engines.consents
+        holding.value = true
+        let choosing = Task { await runtime.engines.choose("openai") }
+        try await waitUntil { held.value } // the choice is saved, its key being read
+        #expect(runtime.engines.consents == consents + 1)
+        try await waitUntil { auto.current == nil && runtime.summaries.running[id] == nil }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(engine.sent.count == 1)
+        release.signal()
+        #expect(await choosing.value)
+    }
+
+    // spec: summary R9 R24: an address of another host drops the key saved for the old one, which stops the run going on at
+    // once, while the address is still being saved, and nothing more goes to the old address
+    @Test(.timeLimit(.minutes(1))) func anAddressOfAnotherHostStopsTheRunOnceItsKeyIsDropped() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), holding = Shared(false), held = Shared(false), release = DispatchSemaphore(value: 0)
+        defer { release.signal(); engine.release() }
+        let (runtime, auto, id) = try await heldOllamaRun(dir, engine, key: "k-1", write: { data, url in
+            if holding.value { holding.value = false; held.value = true; release.wait() }
+            try writeAtomic(data, to: url)
+        })
+        let stops = runtime.engines.stops
+        holding.value = true
+        let saving = Task { await runtime.engines.save("ollama", base: "http://192.168.1.7:11434/v1", model: "") }
+        try await waitUntil { held.value } // the key went, the address being saved
+        #expect(runtime.engines.stops == stops + 1)
+        try await waitUntil { auto.current == nil && runtime.summaries.running[id] == nil }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(engine.sent.count == 1)
+        release.signal()
+        #expect(await saving.value)
+    }
+
     // spec: summary R25: an autosave of My notes published while the note is still transcribed keeps the ticket taken before the
     // ready save, so the note is summarised
     @Test(.timeLimit(.minutes(1))) func aProcessingPublicationAfterTheTicketKeepsIt() async throws {

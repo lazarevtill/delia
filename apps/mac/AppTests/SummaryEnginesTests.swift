@@ -307,7 +307,8 @@ private final class Keychains: Sendable {
         #expect(engines.answer == nil && counts(engines) == plus(before, [1, 0, 0]) && moved == [false])
     }
 
-    // spec: summary R25 R26: a Test of a typed, changed address saves it, which stops runs and is consent, once
+    // spec: summary R25 R26: a Test of a typed address of another host saves it, which stops runs and is consent, once, after the
+    // key saved for the old host went, which stops runs too
     @Test(.timeLimit(.minutes(1))) func aTestThatSavesAnotherAddressStopsRuns() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let engines = try engines(dir, FakeEngine { _ in (200, "OK") }).engines
@@ -317,8 +318,8 @@ private final class Keychains: Sendable {
         let before = counts(engines)
         await engines.check("ollama", base: "http://127.0.0.1:11434/v1", model: "llama3").value
         #expect(engines.answer == "OK" && engines.chosen.base == "http://127.0.0.1:11434/v1")
-        // The save stops runs and is consent at once, before Test's request; its answer then moves the pause on its own.
-        #expect(counts(engines) == plus(before, [2, 1, 1]) && moved == [true, false])
+        // The key dropped and the save each stop runs at once, before Test's request; its answer then moves the pause on its own.
+        #expect(counts(engines) == plus(before, [3, 2, 1]) && moved == [true, true, false])
     }
 
     // spec: summary R26: a template saved or the default chosen moves the pause alone, once each
@@ -353,11 +354,12 @@ private final class Keychains: Sendable {
         #expect(await engines.save("anthropic", base: "https://api.anthropic.com", model: "claude-sonnet-5-5"))
         #expect(counts(engines) == plus(before, [1, 1, 1])); before = counts(engines)
         #expect(await engines.save("anthropic", base: "https://proxy.example.com", model: "claude-sonnet-5-5"))
-        #expect(counts(engines) == plus(before, [1, 1, 1]))
+        #expect(counts(engines) == plus(before, [2, 2, 1])) // another host: the key it drops, then the address
     }
 
     // spec: summary R25 R26: a change moves the counts once, and only when it took effect: nothing changed, a refusal and a save
-    // that failed move nothing; an address and a key saved at once move them twice, the address once it is saved
+    // that failed move nothing; an address of another host and a key saved at once move them three times, each as it takes
+    // effect: the key the host drops, the address, the key
     @Test(.timeLimit(.minutes(1))) func everyChangeMovesOnceAndOnlyWhenItTookEffect() async throws {
         let dir = try launchedBefore(tempDir()); defer { try? FileManager.default.removeItem(at: dir.root) }
         let failing = Shared(false)
@@ -383,11 +385,11 @@ private final class Keychains: Sendable {
         #expect(counts(engines) == plus(start, [1, 1, 1]))
         failing.value = false
         #expect(await engines.saveKey("openai", "sk-2", base: "https://gpu.example.com/v1", model: "gpt-5"))
-        #expect(counts(engines) == plus(start, [3, 3, 2]) && moved == [true, true, true])
+        #expect(counts(engines) == plus(start, [4, 4, 2]) && moved == [true, true, true, true])
     }
 
-    // spec: summary R24 R25: Save key with another address stops runs to the old one once the address is saved, while the key's
-    // Keychain write is still out; the key moves the runs' count again once it is in
+    // spec: summary R24 R25: Save key with an address of another host stops runs to the old one as the old key goes and as the
+    // address is saved, while the new key's Keychain write is still out; the key moves the runs' count again once it is in
     @Test(.timeLimit(.minutes(1))) func saveKeyWithAnotherAddressMovesTheCountsBeforeTheKeyIsWritten() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let keychains = Keychains(), engines = try engines(dir, keychains: keychains).engines
@@ -397,10 +399,10 @@ private final class Keychains: Sendable {
         keychains.holdAdd.value = true
         let saving = Task { await engines.saveKey("openai", "sk-2", base: "https://gpu.example.com/v1", model: "gpt-5") }
         try await waitUntil { keychains.addHeld.value }
-        #expect(counts(engines) == plus(start, [1, 1, 1]) && moved == [true])
+        #expect(counts(engines) == plus(start, [2, 2, 1]) && moved == [true, true])
         keychains.release.signal()
         #expect(await saving.value)
-        #expect(counts(engines) == plus(start, [2, 2, 1]) && moved == [true, true])
+        #expect(counts(engines) == plus(start, [3, 3, 1]) && moved == [true, true, true])
     }
 
     // spec: summary R25: "on this Mac" is one rule for the words, the failures and the automatic runs: a server reached

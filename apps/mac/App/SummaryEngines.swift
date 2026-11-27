@@ -88,9 +88,6 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     private(set) var consents = 0
     /// Told once for each change that moved `moves`, with whether it moved `stops` too, after the counts moved.
     @ObservationIgnored var moved: ((_ stops: Bool) -> Void)?
-    /// What the action holding the turn changed and has not published yet: published when it gives the turn back, or earlier
-    /// by Test and Save key once a changed address is saved.
-    @ObservationIgnored private var changing: (stops: Bool, consent: Bool)?
     @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
     /// The host each engine's key was saved for, as last read; the key itself is never kept here.
     private var keyHosts: [String: String] = [:]
@@ -159,10 +156,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         return await saveEntry(id, AutoChoice(host: saved.host, on: on))
     }
     /// R26: a change of Settings outside the engines that took effect, a template or the default: the pause ends.
-    func pauseMoved() {
-        moves += 1
-        moved?(false)
-    }
+    func pauseMoved() { changes(stops: false, consent: false) }
     /// Saves engine `id`'s entry; a change counts as the switch.
     private func saveEntry(_ id: String, _ choice: AutoChoice) async -> Bool {
         var changed = false
@@ -186,9 +180,11 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         guard let host = view(id).host else { return engineName(id) }
         return own?.unicodeScalars.elementsEqual(host.unicodeScalars) == true ? engineName(id) : host
     }
-    /// What the action holding the turn changed, counted when it gives the turn back.
+    /// A change that took effect, counted and told at once, before the action awaits anything more, so a run it stops goes no
+    /// further while a Keychain step, a save or Test's request is still out.
     private func changes(stops: Bool, consent: Bool) {
-        changing = (stops || changing?.stops == true, consent || changing?.consent == true)
+        moves += 1; if stops { self.stops += 1 }; if consent { consents += 1 }
+        moved?(stops)
     }
 
     /// R12: the engine, saved before it is taken; one that cannot be saved changes nothing and says so. True once taken.
@@ -223,7 +219,6 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         await turn(); defer { done() }
         clear()
         guard await edit(id, base: base, model: model) else { return false }
-        publish() // a changed address saved takes effect now, so a run to the old one stops while the key is written
         guard let host = view(id).host else { failed(.url(.invalid), id); return false }
         do { try await keychain(id) { try saveSummaryKey($0, typed, host: host) } }
         catch {
@@ -254,7 +249,6 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
             let edited = id == Self.apple ? true : await edit(id, base: base, model: model)
             saving.finish()
             guard edited else { return }
-            publish() // a changed address saved takes effect now, so a run to the old one stops while Test's request is out
             await sendCheck(id)
         }
     }
@@ -355,15 +349,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         await withCheckedContinuation { waiting.append($0) }
     }
     private func done() {
-        publish()
         if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() }
-    }
-    /// What the action holding the turn changed so far, counted and told now.
-    private func publish() {
-        guard let change = changing else { return }
-        changing = nil
-        moves += 1; if change.stops { stops += 1 }; if change.consent { consents += 1 }
-        moved?(change.stops)
     }
     /// Engine `id`'s Keychain service, opened once.
     func keys(_ id: String) -> WebhookKeys {
