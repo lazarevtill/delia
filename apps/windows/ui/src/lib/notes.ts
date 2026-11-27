@@ -218,15 +218,47 @@ export function canTrash(note: { status: NoteFile["status"] } | null): boolean {
   return note !== null && note.status !== "recording" && note.status !== "processing";
 }
 
-/** Note R17: the note the page shows once `id` went to the Recycle Bin: the next one in `notes`, the list as it was
- * at the click, else the one before, else none; also none when the user picked another note meanwhile (`selected`,
- * the note the window's URL keeps), which stays. */
-export function afterTrash(notes: readonly { id: string }[], id: string, selected: string | null): string | null {
-  const at = notes.findIndex((n) => n.id === id);
-  if (at < 0 || selected !== id) {
+/** Note R17: the note the page shows once `ids` are deleted, when the note shown (`shown`) is one of them: the next one
+ * in `notes`, the list as it is shown at the click, not deleted with it, else the one before, else none; none too
+ * when the note shown stays. */
+export function afterTrash(notes: readonly { id: string }[], ids: readonly string[], shown: string | null): string | null {
+  const at = notes.findIndex((n) => n.id === shown);
+  if (at < 0 || !ids.includes(notes[at].id)) {
     return null;
   }
-  return notes[at + 1]?.id ?? notes[at - 1]?.id ?? null;
+  const kept = (n: { id: string }) => !ids.includes(n.id);
+  return notes.slice(at + 1).find(kept)?.id ?? notes.slice(0, at).reverse().find(kept)?.id ?? null;
+}
+
+/** Note R7: the rows Shift chooses, from the first of `from` that is listed to `to`, in the list's order, both
+ * included; `to` alone when none of `from` is listed, and none when `to` is not. */
+export function rowsBetween(notes: readonly { id: string }[], from: readonly (string | null | undefined)[], to: string): string[] {
+  const end = notes.findIndex((n) => n.id === to);
+  const start = from.map((id) => notes.findIndex((n) => n.id === id)).find((at) => at >= 0) ?? -1;
+  if (end < 0 || start < 0) {
+    return end < 0 ? [] : [to];
+  }
+  return notes.slice(Math.min(start, end), Math.max(start, end) + 1).map((n) => n.id);
+}
+
+/** Note R7, R17: whether a key press on a row deletes: Delete alone, once however long it is held, as each repeat
+ * would delete the row the focus moved to. */
+export function deletesRow(keys: Pick<KeyboardEvent, "key" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey" | "repeat">): boolean {
+  const { key, ctrlKey, shiftKey, altKey, metaKey, repeat } = keys;
+  return key === "Delete" && !ctrlKey && !shiftKey && !altKey && !metaKey && !repeat;
+}
+
+/** Note R7: the notes chosen after Ctrl on `id`, added or taken out; with none chosen yet and no choice under way
+ * (`choosing`), the choice starts from the note shown (`shown`) when it is listed. */
+export function toggleRow(
+  notes: readonly { id: string }[],
+  chosen: readonly string[],
+  id: string,
+  shown: string | null,
+  choosing = false,
+): string[] {
+  const from = chosen.length === 0 && !choosing && notes.some((n) => n.id === shown) ? [shown as string] : chosen;
+  return from.includes(id) ? from.filter((c) => c !== id) : [...from, id];
 }
 
 /** Setup R13: a draft opens with the cursor in My notes, so the user can type at once. */

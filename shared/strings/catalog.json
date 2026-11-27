@@ -1431,6 +1431,14 @@
         "windows"
       ]
     },
+    "summary.error.local-downloading": {
+      "en": "Delia will write on this PC once its download ends.",
+      "ru": "Delia начнёт писать на этом компьютере, когда закончится скачивание.",
+      "es": "Delia escribirá en este PC cuando termine la descarga.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.error.local-blocked": {
       "en": "Windows did not let Delia start writing summaries on this PC.",
       "ru": "Windows не позволила Delia начать писать резюме на этом компьютере.",
@@ -1563,6 +1571,30 @@
       "en": "Download",
       "ru": "Скачать",
       "es": "Descargar",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.anyway": {
+      "en": "Download anyway ({0})",
+      "ru": "Всё равно скачать ({0})",
+      "es": "Descargar de todos modos ({0})",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.use": {
+      "en": "Use On this PC",
+      "ru": "Использовать «На этом компьютере»",
+      "es": "Usar «En este PC»",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.local.download-and-use": {
+      "en": "Download and use On this PC",
+      "ru": "Скачать и использовать «На этом компьютере»",
+      "es": "Descargar y usar «En este PC»",
       "platforms": [
         "windows"
       ]
@@ -2053,6 +2085,14 @@
       "platforms": [
         "windows",
         "mac"
+      ]
+    },
+    "ask.on-this-pc-chosen": {
+      "en": "Delia answers on this PC from the notes on these calls ({0}), and nothing is sent anywhere:",
+      "ru": "Delia ответит на этом компьютере по записям об этих звонках ({0}), и ничего никуда не отправится:",
+      "es": "Delia responde en este PC con las notas de estas llamadas ({0}) y no se envía nada a ningún sitio:",
+      "platforms": [
+        "windows"
       ]
     },
     "ask.left": {
@@ -4625,6 +4665,14 @@
         "windows"
       ]
     },
+    "brief.on-this-pc": {
+      "en": "Delia writes this brief on this PC from the meeting and your earlier calls with these people ({0}), and nothing is sent anywhere.",
+      "ru": "Delia напишет этот бриф на этом компьютере по встрече и прошлым звонкам с этими людьми ({0}), и ничего никуда не отправится.",
+      "es": "Delia escribe este resumen previo en este PC a partir de la reunión y tus llamadas anteriores con estas personas ({0}) y no se envía nada a ningún sitio.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "brief.none": {
       "en": "No earlier calls with these people.",
       "ru": "Прошлых звонков с этими людьми нет.",
@@ -5033,22 +5081,6 @@
       "en": "Delete",
       "ru": "Удалить",
       "es": "Eliminar",
-      "platforms": [
-        "windows"
-      ]
-    },
-    "note.recycle.ask": {
-      "en": "Move “{0}” to the Recycle Bin?",
-      "ru": "Переместить «{0}» в корзину?",
-      "es": "¿Mover “{0}” a la Papelera de reciclaje?",
-      "platforms": [
-        "windows"
-      ]
-    },
-    "note.recycle.detail": {
-      "en": "Its recording goes too; you can get it back from the Recycle Bin.",
-      "ru": "Запись звонка тоже переместится; заметку можно вернуть из корзины.",
-      "es": "Su grabación también se mueve; puedes recuperar la nota desde la Papelera de reciclaje.",
       "platforms": [
         "windows"
       ]
@@ -6298,6 +6330,14 @@
         "windows"
       ]
     },
+    "ask.call-on-this-pc": {
+      "en": "Delia answers on this PC from this call's notes, summary and transcript, and nothing is sent anywhere.",
+      "ru": "Delia ответит на этом компьютере по заметкам, резюме и расшифровке этого звонка, и ничего никуда не отправится.",
+      "es": "Delia responde en este PC con las notas, el resumen y la transcripción de esta llamada, y no se envía nada a ningún sitio.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "ask.call-none": {
       "en": "This call has nothing to ask about yet, or it is too long for the engine.",
       "ru": "В этом звонке пока не о чем спросить, или он слишком длинный для движка.",
@@ -7116,6 +7156,62 @@
       "en": "Move to collection",
       "ru": "Переместить в коллекцию",
       "es": "Mover a la colección",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.notice.deleted": {
+      "en": "Note deleted",
+      "ru": "Заметка удалена",
+      "es": "Nota eliminada",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.notice.deleted-many": {
+      "en": "{0} notes deleted",
+      "ru": "Удалено заметок: {0}",
+      "es": "Notas eliminadas: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.notice.undo": {
+      "en": "Undo",
+      "ru": "Отменить",
+      "es": "Deshacer",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.notice.restored": {
+      "en": "Delete undone",
+      "ru": "Удаление отменено",
+      "es": "Eliminación deshecha",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.notice.close": {
+      "en": "Close",
+      "ru": "Закрыть",
+      "es": "Cerrar",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.selection.count": {
+      "en": "{0} selected",
+      "ru": "Выбрано: {0}",
+      "es": "Seleccionadas: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.row.selected": {
+      "en": "Selected",
+      "ru": "Выбрана",
+      "es": "Seleccionada",
       "platforms": [
         "windows"
       ]

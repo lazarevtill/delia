@@ -4,7 +4,8 @@
   // overlaps, so a double booking shows. With no calendar connected there is nothing
   // here at all. Record shares Home's pending action and error with the Record button above it. Brief names the
   // earlier calls with the meeting's people and the host they would go to, and sends them only on Send (docs/specs/
-  // ask.md R5); its answer is not saved.
+  // ask.md R5), or for On this PC that it is written on this PC, and while that engine's file downloads how far it is
+  // instead (summary R29, R30); its answer is not saved.
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
@@ -14,8 +15,17 @@
   import type { StatusView } from "../lib/note-file.ts";
   import { S } from "../lib/strings.ts";
   import { startText, windowDateLocale } from "../lib/notes.ts";
-  import { type EnginesView, hostOf, latestRead } from "../lib/summary.ts";
+  import {
+    type EngineView,
+    type EnginesView,
+    type LocalView,
+    hostOf,
+    latestRead,
+    sendsLine,
+    whereLine,
+  } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
+  import SummaryLocal from "./SummaryLocal.svelte";
 
   type AskPlan = { taken: number; left: number; calls: { id: string }[] };
   type AskAnswer = { text: string; calls: { id: string; title: string; start: string }[] };
@@ -67,6 +77,11 @@
   let briefing = $state<string | null>(null);
   let plan = $state<AskPlan | null>(null);
   let host = $state<string | null>(null);
+  // Summary R29, R30: On this PC named as staying on this PC, its download's progress while it runs for it, and why its
+  // file is not there while none runs.
+  let engine = $state<EngineView | undefined>(undefined);
+  let local = $state<LocalView | null>(null);
+  const line = $derived(whereLine(engine, local));
   let answer = $state<AskAnswer | null>(null);
   let briefError = $state<string | null>(null);
   let sending = $state(false);
@@ -74,17 +89,44 @@
 
   // Reads what Send would carry for the open brief; a failure is said. Only the newest read shows: one for a brief
   // closed or switched meanwhile, or overtaken by a later read, is dropped.
+  // Summary R29, R30: the engine and On this PC's download, read by `planBrief` and on each of the download's changes;
+  // only the latest read is applied, so an older one that answers late never puts back a download that ended.
+  const readEngine = latestRead(() =>
+    Promise.all([invoke<EnginesView>("summary_engines"), invoke<LocalView>("summary_local").catch(() => null)]),
+  );
+
+  /** Applies the latest read of the engine and the download; false when a newer read overtook this one. */
+  async function readEngineAndDownload(): Promise<boolean> {
+    const got = await readEngine();
+    if (got === null) {
+      return false;
+    }
+    const [engines, download] = got;
+    engine = engines.engines.find((e) => e.id === engines.chosen);
+    host = hostOf(engine?.endpoint ?? null);
+    local = download;
+    return true;
+  }
+
   let reads = 0;
   async function planBrief(id: string) {
     const read = ++reads;
     try {
-      const [next, engines] = await Promise.all([
-        invoke<AskPlan>("brief_plan", { event: id }),
-        invoke<EnginesView>("summary_engines"),
-      ]);
+      // The engine and On this PC's download first: while it downloads or its file is not there, that shows instead,
+      // and the plan, which needs an engine, is not read.
+      await readEngineAndDownload();
+      if (briefing !== id || read !== reads) {
+        return;
+      }
+      const where = whereLine(engine, local);
+      if (where === "progress" || where === "missing") {
+        plan = null;
+        briefError = null;
+        return;
+      }
+      const next = await invoke<AskPlan>("brief_plan", { event: id });
       if (briefing === id && read === reads) {
         plan = next;
-        host = hostOf(engines.engines.find((e) => e.id === engines.chosen)?.endpoint ?? null);
       }
     } catch (e) {
       if (briefing === id && read === reads) {
@@ -108,6 +150,27 @@
         void planBrief(id);
       }
     }, askConfig.planDelayMs);
+  }
+
+  // Summary R29, R30: the engine and the download of On this PC, read at once on each of the download's changes, which
+  // come faster than `planDelayMs`, so the open Brief's progress and engine follow without reading its plan again.
+  async function readWhere() {
+    if (briefing === null) {
+      return;
+    }
+    const id = briefing;
+    try {
+      if (!(await readEngineAndDownload()) || briefing !== id) {
+        return;
+      }
+      // The download ended or the file came: the plan, not read meanwhile, is read now.
+      const where = whereLine(engine, local);
+      if (plan === null && answer === null && where !== "progress" && where !== "missing") {
+        void planBrief(id);
+      }
+    } catch {
+      // The line stays as it was; Send still sends only the calls the plan named.
+    }
   }
 
   let ready = "";
@@ -219,7 +282,7 @@
       listen("summary-changed", replan),
       // Summary R30: an engine chosen by itself, or the file On this PC in place or removed, changes the brief's host.
       listen("summary-auto-changed", replan),
-      listen("summary-local-changed", replan),
+      listen("summary-local-changed", () => void readWhere()),
     ];
     return () => {
       gone = true;
@@ -281,16 +344,20 @@
           </li>
           {#if briefing === meeting.id}
             <li class="brief" aria-label={S.briefLabel(meeting.title)}>
-              {#if plan !== null && answer === null}
+              {#if answer === null && line === "progress" && local !== null}
+                <p class="detail" role="status">{S.summaryLocalPreparing(String(local.percent))}</p>
+              {:else if answer === null && line === "missing"}
+                <SummaryLocal compact />
+              {:else if plan !== null && answer === null}
                 {#if plan.taken === 0 && plan.left === 0}
                   <p class="detail">{S.briefNone()}</p>
-                {:else if plan.taken > 0 && host !== null}
-                  <p class="detail">{S.briefSends(String(plan.taken), host)}</p>
+                {:else if plan.taken > 0 && (line === "here" || line === "host") && host !== null}
+                  <p class="detail">{sendsLine(line, host, { kind: "brief", calls: plan.taken })}</p>
                 {/if}
                 {#if plan.left > 0}
                   <p class="detail">{S.askLeft(String(plan.left))}</p>
                 {/if}
-                {#if plan.taken > 0 && host !== null}
+                {#if plan.taken > 0 && (line === "here" || line === "host")}
                   <button type="button" onclick={() => sendBrief(meeting.id)} aria-disabled={sending}>
                     {S.briefSend()}
                   </button>

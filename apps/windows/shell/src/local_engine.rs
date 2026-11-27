@@ -109,13 +109,15 @@ pub(crate) fn model_path(data_dir: &Path) -> PathBuf {
     data_dir.join("models").join(&CONFIG.model)
 }
 
-/// Why the program does not answer: a missing program (`localProgram`) or file to write with (`localFile`), a start
-/// Windows refused (`localBlocked`), one that ended, never answered or whose port another program listens on
-/// (`localStart`), all of which every later run would meet too (R26), or a stop while it started (`localStopped`).
+/// Why the program does not answer: a missing program (`localProgram`), a start Windows refused (`localBlocked`), one
+/// that ended, never answered or whose port another program listens on (`localStart`), all of which every later run
+/// would meet too (R26); a missing file to write with (`localFile`), or one still downloading (`localDownloading`,
+/// R30); or a stop while it started (`localStopped`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
     Program,
     File,
+    Downloading,
     Blocked,
     Start,
     Stopped,
@@ -126,6 +128,7 @@ impl Failure {
         match self {
             Failure::Program => "localProgram",
             Failure::File => "localFile",
+            Failure::Downloading => "localDownloading",
             Failure::Blocked => "localBlocked",
             Failure::Start => "localStart",
             Failure::Stopped => "localStopped",
@@ -136,6 +139,7 @@ impl Failure {
         match self {
             Failure::Program => s::summary_error_local_program(),
             Failure::File => s::summary_error_local_file(),
+            Failure::Downloading => s::summary_error_local_downloading(),
             Failure::Blocked => s::summary_error_local_blocked(),
             Failure::Start => s::summary_error_local_start(),
             Failure::Stopped => s::summary_error_local_stopped(),
@@ -235,6 +239,11 @@ pub(crate) fn ended_while<T>(act: impl FnOnce() -> T) -> T {
 /// The program as the installer and the data folder have it.
 pub(crate) fn shipped() -> Result<&'static Program, Failure> {
     SHIPPED.get().ok_or(Failure::Program)
+}
+
+/// R30: whether the file the program writes with is in place.
+pub(crate) fn file_in_place() -> bool {
+    SHIPPED.get().is_some_and(|p| p.model.is_file())
 }
 
 /// The run a summary's worker thread works for: its number and its Cancel.
@@ -452,7 +461,12 @@ fn spawn(program: &Program, start: u64, processor: bool) -> Result<Running, Fail
         return Err(Failure::Program);
     }
     if !program.model.is_file() {
-        return Err(Failure::File);
+        // R30: a click while it downloads hears that it writes once the download ends.
+        return Err(if crate::local_download::downloading() {
+            Failure::Downloading
+        } else {
+            Failure::File
+        });
     }
     let port = free_port().map_err(|_| Failure::Start)?;
     let key: String = crate::calendar::random::<32>()
@@ -900,12 +914,27 @@ pub(crate) mod tests {
         for failure in [
             Failure::Program,
             Failure::File,
+            Failure::Downloading,
             Failure::Blocked,
             Failure::Start,
             Failure::Stopped,
         ] {
             assert!(!failure.words().is_empty());
         }
+    }
+
+    // spec: summary R28 R30
+    #[test]
+    fn a_missing_file_while_its_download_runs_says_so_and_is_no_failure_that_pauses() {
+        let _one = one();
+        let held = lease();
+        let mut no_file = fake(&SERVES);
+        no_file.model = no_file.model.with_file_name("no-such-file.gguf");
+        crate::local_download::tests::set_downloading(true);
+        assert_eq!(held.ready(&no_file), Err(Failure::Downloading));
+        crate::local_download::tests::set_downloading(false);
+        assert_eq!(held.ready(&no_file), Err(Failure::File));
+        drop(held);
     }
 
     // spec: summary R28

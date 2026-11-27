@@ -1185,6 +1185,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_error_local_downloading() -> String {
+        let en = "Delia will write on this PC once its download ends.";
+        let ru = "Delia начнёт писать на этом компьютере, когда закончится скачивание.";
+        let es = "Delia escribirá en este PC cuando termine la descarga.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_error_local_blocked() -> String {
         let en = "Windows did not let Delia start writing summaries on this PC.";
         let ru = "Windows не позволила Delia начать писать резюме на этом компьютере.";
@@ -1301,6 +1308,27 @@ pub mod s {
         let en = "Download";
         let ru = "Скачать";
         let es = "Descargar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_local_anyway(a0: &str) -> String {
+        let en = "Download anyway ({0})";
+        let ru = "Всё равно скачать ({0})";
+        let es = "Descargar de todos modos ({0})";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn summary_local_use() -> String {
+        let en = "Use On this PC";
+        let ru = "Использовать «На этом компьютере»";
+        let es = "Usar «En este PC»";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_local_download_and_use() -> String {
+        let en = "Download and use On this PC";
+        let ru = "Скачать и использовать «На этом компьютере»";
+        let es = "Descargar y usar «En este PC»";
         pick(en, ru, es).to_string()
     }
 
@@ -1484,6 +1512,13 @@ pub mod s {
         let ru = "Отправит ваш вопрос и записи об этих звонках ({0}) на {1}:";
         let es = "Envía tu pregunta y las notas de estas llamadas ({0}) a {1}:";
         fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn ask_on_this_pc_chosen(a0: &str) -> String {
+        let en = "Delia answers on this PC from the notes on these calls ({0}), and nothing is sent anywhere:";
+        let ru = "Delia ответит на этом компьютере по записям об этих звонках ({0}), и ничего никуда не отправится:";
+        let es = "Delia responde en este PC con las notas de estas llamadas ({0}) y no se envía nada a ningún sitio:";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn ask_left(a0: &str) -> String {
@@ -2711,6 +2746,13 @@ pub mod s {
         fill(pick(en, ru, es), &[a0, a1])
     }
 
+    pub fn brief_on_this_pc(a0: &str) -> String {
+        let en = "Delia writes this brief on this PC from the meeting and your earlier calls with these people ({0}), and nothing is sent anywhere.";
+        let ru = "Delia напишет этот бриф на этом компьютере по встрече и прошлым звонкам с этими людьми ({0}), и ничего никуда не отправится.";
+        let es = "Delia escribe este resumen previo en este PC a partir de la reunión y tus llamadas anteriores con estas personas ({0}) y no se envía nada a ningún sitio.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn brief_none() -> String {
         let en = "No earlier calls with these people.";
         let ru = "Прошлых звонков с этими людьми нет.";
@@ -2918,20 +2960,6 @@ pub mod s {
         let en = "Delete";
         let ru = "Удалить";
         let es = "Eliminar";
-        pick(en, ru, es).to_string()
-    }
-
-    pub fn note_recycle_ask(a0: &str) -> String {
-        let en = "Move “{0}” to the Recycle Bin?";
-        let ru = "Переместить «{0}» в корзину?";
-        let es = "¿Mover “{0}” a la Papelera de reciclaje?";
-        fill(pick(en, ru, es), &[a0])
-    }
-
-    pub fn note_recycle_detail() -> String {
-        let en = "Its recording goes too; you can get it back from the Recycle Bin.";
-        let ru = "Запись звонка тоже переместится; заметку можно вернуть из корзины.";
-        let es = "Su grabación también se mueve; puedes recuperar la nota desde la Papelera de reciclaje.";
         pick(en, ru, es).to_string()
     }
 
@@ -3733,6 +3761,13 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn ask_call_on_this_pc() -> String {
+        let en = "Delia answers on this PC from this call's notes, summary and transcript, and nothing is sent anywhere.";
+        let ru = "Delia ответит на этом компьютере по заметкам, резюме и расшифровке этого звонка, и ничего никуда не отправится.";
+        let es = "Delia responde en este PC con las notas, el resumen y la transcripción de esta llamada, y no se envía nada a ningún sitio.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn ask_call_none() -> String {
         let en = "This call has nothing to ask about yet, or it is too long for the engine.";
         let ru = "В этом звонке пока не о чем спросить, или он слишком длинный для движка.";
@@ -3989,6 +4024,55 @@ pub mod s {
         let en = "Move to collection";
         let ru = "Переместить в коллекцию";
         let es = "Mover a la colección";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_notice_deleted() -> String {
+        let en = "Note deleted";
+        let ru = "Заметка удалена";
+        let es = "Nota eliminada";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_notice_deleted_many(a0: &str) -> String {
+        let en = "{0} notes deleted";
+        let ru = "Удалено заметок: {0}";
+        let es = "Notas eliminadas: {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn notes_notice_undo() -> String {
+        let en = "Undo";
+        let ru = "Отменить";
+        let es = "Deshacer";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_notice_restored() -> String {
+        let en = "Delete undone";
+        let ru = "Удаление отменено";
+        let es = "Eliminación deshecha";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_notice_close() -> String {
+        let en = "Close";
+        let ru = "Закрыть";
+        let es = "Cerrar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_selection_count(a0: &str) -> String {
+        let en = "{0} selected";
+        let ru = "Выбрано: {0}";
+        let es = "Seleccionadas: {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn notes_row_selected() -> String {
+        let en = "Selected";
+        let ru = "Выбрана";
+        let es = "Seleccionada";
         pick(en, ru, es).to_string()
     }
 

@@ -981,6 +981,12 @@ export const S = {
     const es = "Delia aún no ha descargado lo que necesita para escribir resúmenes en este PC.";
     return pick(en, ru, es);
   },
+  summaryErrorLocalDownloading(): string {
+    const en = "Delia will write on this PC once its download ends.";
+    const ru = "Delia начнёт писать на этом компьютере, когда закончится скачивание.";
+    const es = "Delia escribirá en este PC cuando termine la descarga.";
+    return pick(en, ru, es);
+  },
   summaryErrorLocalBlocked(): string {
     const en = "Windows did not let Delia start writing summaries on this PC.";
     const ru = "Windows не позволила Delia начать писать резюме на этом компьютере.";
@@ -1081,6 +1087,24 @@ export const S = {
     const en = "Download";
     const ru = "Скачать";
     const es = "Descargar";
+    return pick(en, ru, es);
+  },
+  summaryLocalAnyway(a0: string): string {
+    const en = "Download anyway ({0})";
+    const ru = "Всё равно скачать ({0})";
+    const es = "Descargar de todos modos ({0})";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  summaryLocalUse(): string {
+    const en = "Use On this PC";
+    const ru = "Использовать «На этом компьютере»";
+    const es = "Usar «En este PC»";
+    return pick(en, ru, es);
+  },
+  summaryLocalDownloadAndUse(): string {
+    const en = "Download and use On this PC";
+    const ru = "Скачать и использовать «На этом компьютере»";
+    const es = "Descargar y usar «En este PC»";
     return pick(en, ru, es);
   },
   summaryLocalPreparing(a0: string): string {
@@ -1238,6 +1262,12 @@ export const S = {
     const ru = "Отправит ваш вопрос и записи об этих звонках ({0}) на {1}:";
     const es = "Envía tu pregunta y las notas de estas llamadas ({0}) a {1}:";
     return fill(pick(en, ru, es), [a0, a1]);
+  },
+  askOnThisPcChosen(a0: string): string {
+    const en = "Delia answers on this PC from the notes on these calls ({0}), and nothing is sent anywhere:";
+    const ru = "Delia ответит на этом компьютере по записям об этих звонках ({0}), и ничего никуда не отправится:";
+    const es = "Delia responde en este PC con las notas de estas llamadas ({0}) y no se envía nada a ningún sitio:";
+    return fill(pick(en, ru, es), [a0]);
   },
   askLeft(a0: string): string {
     const en = "Other calls that do not fit stay out ({0}).";
@@ -2289,6 +2319,12 @@ export const S = {
     const es = "Envía el título, los asistentes y la agenda de la reunión y tus llamadas anteriores con estas personas ({0}) a {1}.";
     return fill(pick(en, ru, es), [a0, a1]);
   },
+  briefOnThisPc(a0: string): string {
+    const en = "Delia writes this brief on this PC from the meeting and your earlier calls with these people ({0}), and nothing is sent anywhere.";
+    const ru = "Delia напишет этот бриф на этом компьютере по встрече и прошлым звонкам с этими людьми ({0}), и ничего никуда не отправится.";
+    const es = "Delia escribe este resumen previo en este PC a partir de la reunión y tus llamadas anteriores con estas personas ({0}) y no se envía nada a ningún sitio.";
+    return fill(pick(en, ru, es), [a0]);
+  },
   briefNone(): string {
     const en = "No earlier calls with these people.";
     const ru = "Прошлых звонков с этими людьми нет.";
@@ -2467,18 +2503,6 @@ export const S = {
     const en = "Delete";
     const ru = "Удалить";
     const es = "Eliminar";
-    return pick(en, ru, es);
-  },
-  noteRecycleAsk(a0: string): string {
-    const en = "Move “{0}” to the Recycle Bin?";
-    const ru = "Переместить «{0}» в корзину?";
-    const es = "¿Mover “{0}” a la Papelera de reciclaje?";
-    return fill(pick(en, ru, es), [a0]);
-  },
-  noteRecycleDetail(): string {
-    const en = "Its recording goes too; you can get it back from the Recycle Bin.";
-    const ru = "Запись звонка тоже переместится; заметку можно вернуть из корзины.";
-    const es = "Su grabación también se mueve; puedes recuperar la nota desde la Papelera de reciclaje.";
     return pick(en, ru, es);
   },
   noteRecycleFailed(): string {
@@ -3165,6 +3189,12 @@ export const S = {
     const es = "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.";
     return fill(pick(en, ru, es), [a0]);
   },
+  askCallOnThisPc(): string {
+    const en = "Delia answers on this PC from this call's notes, summary and transcript, and nothing is sent anywhere.";
+    const ru = "Delia ответит на этом компьютере по заметкам, резюме и расшифровке этого звонка, и ничего никуда не отправится.";
+    const es = "Delia responde en este PC con las notas, el resumen y la transcripción de esta llamada, y no se envía nada a ningún sitio.";
+    return pick(en, ru, es);
+  },
   askCallNone(): string {
     const en = "This call has nothing to ask about yet, or it is too long for the engine.";
     const ru = "В этом звонке пока не о чем спросить, или он слишком длинный для движка.";
@@ -3385,6 +3415,48 @@ export const S = {
     const en = "Move to collection";
     const ru = "Переместить в коллекцию";
     const es = "Mover a la colección";
+    return pick(en, ru, es);
+  },
+  notesNoticeDeleted(): string {
+    const en = "Note deleted";
+    const ru = "Заметка удалена";
+    const es = "Nota eliminada";
+    return pick(en, ru, es);
+  },
+  notesNoticeDeletedMany(a0: string): string {
+    const en = "{0} notes deleted";
+    const ru = "Удалено заметок: {0}";
+    const es = "Notas eliminadas: {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  notesNoticeUndo(): string {
+    const en = "Undo";
+    const ru = "Отменить";
+    const es = "Deshacer";
+    return pick(en, ru, es);
+  },
+  notesNoticeRestored(): string {
+    const en = "Delete undone";
+    const ru = "Удаление отменено";
+    const es = "Eliminación deshecha";
+    return pick(en, ru, es);
+  },
+  notesNoticeClose(): string {
+    const en = "Close";
+    const ru = "Закрыть";
+    const es = "Cerrar";
+    return pick(en, ru, es);
+  },
+  notesSelectionCount(a0: string): string {
+    const en = "{0} selected";
+    const ru = "Выбрано: {0}";
+    const es = "Seleccionadas: {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  notesRowSelected(): string {
+    const en = "Selected";
+    const ru = "Выбрана";
+    const es = "Seleccionada";
     return pick(en, ru, es);
   },
 };
