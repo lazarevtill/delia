@@ -15,7 +15,7 @@ struct MainWindow: View {
         let mode = runtime.mascot.colours.mode(scheme), welcomed = runtime.appSettings.value.welcomed
         Group {
             if welcomed {
-                NavigationSplitView {
+                NavigationSplitView(columnVisibility: Binding(get: { runtime.ui.sidebarColumns }, set: { runtime.ui.sidebarColumns = $0 })) {
                     Sidebar(library: library, transcription: runtime.transcription, search: runtime.search, collections: runtime.collections, ui: runtime.ui)
                 } detail: {
                     Group {

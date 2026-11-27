@@ -33,7 +33,7 @@ struct AppCommands: Commands {
                 .keyboardShortcut("t", modifiers: [.command, .option])
         }
         CommandGroup(after: .textEditing) {
-            Button(S.searchSidebar()) { show(); focusSidebarSearch(runtime.ui) }
+            Button(S.searchSidebar()) { show(); searchCommand(runtime) }
                 .keyboardShortcut("k").disabled(!runtime.appSettings.value.welcomed)
         }
         CommandGroup(replacing: .appInfo) {
@@ -56,6 +56,13 @@ func trashShortcut(textFocused: Bool) -> KeyboardShortcut? { textFocused ? nil :
 @MainActor func trashCommand(_ runtime: AppRuntime) {
     guard let note = runtime.library.selected, runtime.library.trashRefusal(note.header) == nil else { return }
     runtime.library.trashAsked = ListedNote(header: note.header, audioKept: false)
+}
+
+/// Edit → Search or ask, ⌘K (shortcuts R7, search R3): the sidebar shown when it was hidden, then the cursor in its search field
+/// with its words selected.
+@MainActor func searchCommand(_ runtime: AppRuntime) {
+    runtime.ui.sidebarColumns = .all
+    focusSidebarSearch(runtime.ui)
 }
 
 /// Whether text has the cursor, a text view or field being typed in, in the window `window` gives: the key window, else

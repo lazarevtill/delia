@@ -1018,8 +1018,8 @@ struct UICheckConfig: Decodable {
     /// with the cursor out of the field and ⌘K's own menu item puts it there; words typed through the field's own editor list
     /// the notes they find, the title's first though a newer note holds them in its My notes, and with a question word first,
     /// Ask about this after them; the editor's own Down, Up and Return reach it and open Home's Ask with the words, nothing sent;
-    /// a note pressed through its own action opens; Escape empties the field and leaves it; and a collection shows how many
-    /// notes it holds, with Add collection.
+    /// a note pressed through its own action opens; ⌘K from Home with the sidebar hidden shows it and selects the words kept;
+    /// Escape empties the field and leaves it; and a collection shows how many notes it holds, with Add collection.
     private func sidebarSearch() async throws {
         let store = runtime.recording.store, search = runtime.search, ui = runtime.ui, ask = runtime.ask
         let title = "Synthetic warnings", other = "Synthetic failed", question = "how warnings"
@@ -1035,10 +1035,16 @@ struct UICheckConfig: Decodable {
         try await until("sidebar-search-field") { ui.sidebarField?.window === w }
         await frame(w)
         try require(ui.sidebarField?.currentEditor() == nil && !search.sidebarFocused, "sidebar-search-no-cursor")
-        guard let item = menuItems(NSApp.mainMenu).first(where: { $0.title == S.searchSidebar() }), let menu = item.menu else {
-            throw UICheckFailure.step("sidebar-search-menu-item")
+        /// Search or ask's own menu item performed, as its key ⌘K would.
+        func searchKey() throws {
+            guard let item = menuItems(NSApp.mainMenu).first(where: { $0.title == S.searchSidebar() }), let menu = item.menu else {
+                throw UICheckFailure.step("sidebar-search-menu-item")
+            }
+            menu.performActionForItem(at: menu.index(of: item))
         }
-        menu.performActionForItem(at: menu.index(of: item))
+        /// The field shows: in the window, not hidden and not squeezed out by a hidden sidebar.
+        func fieldShown() -> Bool { ui.sidebarField.map { $0.window === w && !$0.isHiddenOrHasHiddenAncestor && $0.visibleRect.width > 20 } ?? false }
+        try searchKey()
         try await until("sidebar-search-key") { ui.sidebarField?.currentEditor() != nil && search.sidebarFocused }
         let requests = model.requests.count
         func rows() -> [String] { nodes().filter { $0.identifier == "external.sidebar-note" || $0.label == S.searchAsk() }.map(\.label) }
@@ -1065,7 +1071,14 @@ struct UICheckConfig: Decodable {
         try await until("sidebar-search-notes") { rows() == [title, other] }
         try require(pressAccessibilityElement(w, label: other), "sidebar-search-press")
         try await until("sidebar-search-open") { runtime.library.selection == .note("2") && !search.sidebarOpen }
-        try require(typeIntoField(w, label: S.searchSidebar(), "warnings"), "sidebar-search-type-escape")
+        // ⌘K from Home with the sidebar hidden and the words kept: the sidebar shows, and the field takes the cursor, its words selected.
+        runtime.library.selection = .page(.home)
+        ui.sidebarColumns = .detailOnly
+        try await until("sidebar-search-hidden") { !fieldShown() }
+        try searchKey()
+        try await until("sidebar-search-shown") {
+            ui.sidebarColumns == .all && fieldShown() && ui.sidebarField?.currentEditor()?.selectedRange == NSRange(location: 0, length: ("warnings" as NSString).length)
+        }
         try await until("sidebar-search-again") { rows() == [title, other] }
         try editor().doCommand(by: #selector(NSResponder.cancelOperation(_:)))
         try await until("sidebar-search-escape") { search.sidebarQuery.isEmpty && !search.sidebarFocused && ui.sidebarField?.currentEditor() == nil }

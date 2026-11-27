@@ -47,6 +47,8 @@ import SwiftUI
     @ObservationIgnored var sidebarSearchAsked = false
     /// Search R3: the words Ask about this takes to Home's Ask, until its field takes them.
     var askFill: String?
+    /// The split view's columns: the sidebar shown or hidden, by its toggle or by ⌘K (shortcuts R7).
+    var sidebarColumns = NavigationSplitViewVisibility.automatic
 }
 
 enum WelcomeStep: Equatable { case intro, microphone, callSound }

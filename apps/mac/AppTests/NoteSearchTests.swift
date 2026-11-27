@@ -1,6 +1,8 @@
+import AppKit
 import DeliaCore
 import DeliaStore
 import Foundation
+import SwiftUI
 import Synchronization
 import Testing
 
@@ -534,4 +536,47 @@ private func meetings(_ store: NoteStore, count: Shared<Int> = Shared(0)) -> @Se
     search.sidebarQuery = "budget"
     search.suspend()
     #expect(search.sidebarQuery.isEmpty && !search.sidebarFocused)
+}
+
+/// The main window as the app shows it, with the sidebar, off screen and with no input (search R3).
+@MainActor @Suite(.serialized) struct SidebarWindowTests {
+    /// The window on Home, once the sidebar's search field is in it.
+    private func window(_ runtime: AppRuntime) async throws -> NSWindow {
+        runtime.appSettings.keep { $0.welcomed = true }
+        runtime.library.selection = .page(.home)
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let window = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: runtime, library: runtime.library)))
+        window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless() // off screen; no input
+        NSApp.finishLaunching(); askOwnAccessibility()
+        try await waitUntil { runtime.ui.sidebarField?.window === window }
+        return window
+    }
+    /// The field shows: in the window, not hidden and not squeezed out by a closed sidebar.
+    private func shown(_ field: NSView?) -> Bool { field.map { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor && $0.visibleRect.width > 20 } ?? false }
+
+    // spec: shortcuts R7, search R3: ⌘K from Home with the sidebar hidden shows it and puts the cursor in its field with its words
+    // selected; again with the cursor there, it keeps the answer and the kept text; the field's whole name is its help
+    @Test(.timeLimit(.minutes(1))) func commandKShowsTheSidebarAndSelectsTheFieldsWords() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store, search = runtime.search, ui = runtime.ui
+        var note = try await store.create(startMs: 1, title: "Budget review", startLocal: "2026-11-18 09:00", status: .ready)
+        note.header.endMs = 2; try await store.save(note)
+        await runtime.library.reload()
+        let w = try await window(runtime); defer { w.close() }
+        #expect(ui.sidebarField?.toolTip == S.searchSidebar())
+        #expect(typeIntoField(w, label: S.searchSidebar(), "budget"))
+        try await waitUntil { search.sidebarAnswered }
+        w.makeFirstResponder(nil) // the cursor leaves; the words stay
+        ui.sidebarColumns = .detailOnly
+        try await waitUntil { !shown(ui.sidebarField) }
+        searchCommand(runtime)
+        try await waitUntil {
+            ui.sidebarColumns == .all && shown(ui.sidebarField) && ui.sidebarField?.currentEditor()?.selectedRange == NSRange(location: 0, length: 6)
+        }
+        try await waitUntil { search.sidebarAnswered }
+        let kept = search.cachedBytes
+        searchCommand(runtime)
+        #expect(search.sidebarAnswered && search.sidebarFocused && kept > 0 && search.cachedBytes == kept)
+        #expect(ui.sidebarField?.currentEditor()?.selectedRange == NSRange(location: 0, length: 6))
+    }
 }

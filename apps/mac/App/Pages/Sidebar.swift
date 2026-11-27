@@ -183,6 +183,7 @@ private struct SidebarField: NSViewRepresentable {
         let field = SidebarSearchField()
         // The cell is the field's accessibility element, so it carries the name VoiceOver reads.
         field.placeholderString = S.searchSidebar(); field.cell?.setAccessibilityLabel(S.searchSidebar())
+        field.toolTip = S.searchSidebar() // whole, where a narrow sidebar cuts the placeholder
         field.sendsSearchStringImmediately = true
         field.delegate = context.coordinator; field.target = context.coordinator; field.action = #selector(Coordinator.changed(_:))
         field.took = { [search] in search.sidebarFocused = true }
@@ -216,7 +217,7 @@ private struct SidebarField: NSViewRepresentable {
         }
     }
 }
-/// The field, telling when it takes the cursor and when it is put in a window.
+/// The field, telling when it takes the cursor and when it is put in a window or shown again.
 final class SidebarSearchField: NSSearchField {
     var took: (@MainActor () -> Void)?
     var moved: (@MainActor () -> Void)?
@@ -226,10 +227,15 @@ final class SidebarSearchField: NSSearchField {
         return took
     }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); moved?() }
+    override func viewDidUnhide() { super.viewDidUnhide(); moved?() }
 }
-/// Shortcuts R7: ⌘K puts the cursor in the sidebar's field with its words selected, or once the field is in the window.
+/// Shortcuts R7: ⌘K puts the cursor in the sidebar's field with its words selected, or once the field is in the window and shown.
+/// With the cursor already there, it only selects them, so the list and its kept text stay.
 @MainActor func focusSidebarSearch(_ ui: UIState) {
-    guard let field = ui.sidebarField, let window = field.window, window.makeFirstResponder(field) else { ui.sidebarSearchAsked = true; return }
+    if let editor = ui.sidebarField?.currentEditor() { ui.sidebarSearchAsked = false; editor.selectAll(nil); return }
+    guard let field = ui.sidebarField, let window = field.window, !field.isHiddenOrHasHiddenAncestor, window.makeFirstResponder(field) else {
+        ui.sidebarSearchAsked = true; return
+    }
     ui.sidebarSearchAsked = false
     field.currentEditor()?.selectAll(nil)
 }
