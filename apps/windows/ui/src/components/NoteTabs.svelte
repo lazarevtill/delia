@@ -5,19 +5,20 @@
 </script>
 
 <script lang="ts">
-  // The note page's two tabs (note R23), Notes and Transcript. Both panels stay in the page, the hidden one `hidden`, so
-  // nothing typed, playing or followed in either is lost. The note page makes one per note: the tab it opens on is
+  // The note page's tabs (note R23), Summary once the note is ready, My notes and Transcript. Every panel stays in the
+  // page, the hidden ones `hidden`, so nothing typed, playing or followed in one is lost. The note page makes one per note: the tab it opens on is
   // picked when the note is shown, and then only the user changes it, so a note that starts or stops recording while
   // shown keeps its tab.
   import { untrack, type Snippet } from "svelte";
   import type { NoteFile } from "../lib/note-file.ts";
-  import { NOTE_TABS, openTab, tabAfterKey } from "../lib/notes.ts";
+  import { noteTabs, openTab, tabAfterKey } from "../lib/notes.ts";
   import { S } from "../lib/strings.ts";
 
   let {
     id,
     status,
     transcriptControl,
+    summary,
     notes,
     transcript,
     onselect,
@@ -26,6 +27,7 @@
     status: NoteFile["status"];
     /** Whether the Transcript panel starts with a control, the player, so the panel itself needs no tab stop. */
     transcriptControl: boolean;
+    summary: Snippet;
     notes: Snippet;
     transcript: Snippet;
     /** Hears each tab shown by a choice, after the panels changed. */
@@ -34,9 +36,25 @@
 
   const uid = $props.id();
   let tab = $state(untrack(() => openTab(status, chosen.get(id))));
-  // A note made a draft again while shown, as by a recording that never opened its devices, shows Notes (R23).
-  const shown = $derived(status === "draft" ? "notes" : tab);
-  const names = { notes: S.noteTabNotes(), transcript: S.noteTabTranscript() };
+  // A remembered choice the note does not show now gives way for good, so it never takes the page back later.
+  untrack(() => {
+    if (chosen.has(id)) {
+      chosen.set(id, tab);
+    }
+  });
+  // The tabs the note's status shows; a tab it no longer shows, as Summary of a note transcribed again or any of a
+  // note made a draft again, gives way to the one it would open on (R23).
+  const tabs = $derived(noteTabs(status));
+  $effect.pre(() => {
+    if (!tabs.includes(tab)) {
+      tab = openTab(status, undefined);
+      if (chosen.has(id)) {
+        chosen.set(id, tab);
+      }
+    }
+  });
+  const shown = $derived(tabs.includes(tab) ? tab : openTab(status, undefined));
+  const names = { summary: S.noteTabSummary(), notes: S.noteTabNotes(), transcript: S.noteTabTranscript() };
 
   /** Shows `next`, kept as the user's choice for this note. The focus never stays in the panel it hides: it goes to
    * `next`'s tab, as after a time in the summary or an answer (summary R22). */
@@ -54,7 +72,7 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    const next = tabAfterKey(event.key, NOTE_TABS, shown);
+    const next = tabAfterKey(event.key, tabs, shown);
     if (next !== null) {
       event.preventDefault();
       select(next);
@@ -64,8 +82,8 @@
 </script>
 
 <!-- A draft has no transcript yet: it shows My notes with no tabs (note R23). -->
-<div class="tabs" role="tablist" hidden={status === "draft"}>
-  {#each NOTE_TABS as t (t)}
+<div class="tabs" role="tablist" hidden={tabs.length < 2}>
+  {#each tabs as t (t)}
     <button
       type="button"
       role="tab"
@@ -78,9 +96,15 @@
     >
   {/each}
 </div>
+{#if tabs.includes("summary")}
+  <div role="tabpanel" id="{uid}-summary-panel" aria-labelledby="{uid}-summary" hidden={shown !== "summary"}>
+    {@render summary()}
+  </div>
+{/if}
 <div role="tabpanel" id="{uid}-notes-panel" aria-labelledby="{uid}-notes" hidden={shown !== "notes"}>
   {@render notes()}
 </div>
+{#if tabs.includes("transcript")}
 <div
   role="tabpanel"
   id="{uid}-transcript-panel"
@@ -90,6 +114,7 @@
 >
   {@render transcript()}
 </div>
+{/if}
 
 <style>
   /* Windows' selector bar: the tabs as text, the selected one in the text colour with a 16 by 3 px coral indicator

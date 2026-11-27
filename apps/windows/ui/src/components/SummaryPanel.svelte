@@ -223,15 +223,15 @@
   });
 </script>
 
+<!-- Its tab, Summary, names it on screen (note R23); the region keeps the name for a screen reader's landmarks. -->
 <section class="summary" aria-label={S.summaryHeading()}>
-  <h3>{S.summaryHeading()}</h3>
   {#if view !== null}
     {@const sendable = host !== null && !view.newer && !missing}
     <!-- The summary first, what a ready note is opened for; writing it again, and where it goes, under it. -->
     {#if view.summary}
       {@const { text, createdMs } = view.summary}
       <div class="answer">
-        <Markdown {text} {ontime} ontick={(index, checked) => tickTask("summary", createdMs, index, checked)} />
+        <Markdown {text} {ontime} under={2} ontick={(index, checked) => tickTask("summary", createdMs, index, checked)} />
         <button type="button" onclick={() => copy("summary", text)}>
           {copied === "summary" ? S.summaryCopied() : S.summaryCopy()}
         </button>
@@ -273,15 +273,39 @@
             <span class="detail" role="status">{S.summaryWriting()}</span>
             <button type="button" onclick={() => invoke("notes_summary_cancel", { id })}>{S.summaryCancel()}</button>
           {:else}
+            <!-- Write is the panel's one accent; once a summary is there, Rewrite is as quiet as the follow-ups. -->
             <button
               type="button"
-              class="primary"
+              class={view.summary ? undefined : "primary"}
               onclick={() => start("notes_summarize", { template })}
               aria-disabled={missing}
               disabled={missing}
             >
               {view.summary ? S.summaryRewrite() : S.summaryWrite()}
             </button>
+          {/if}
+          <!-- The follow-ups and Suggest speaker names in the same quiet row, under the summary. -->
+          {#if sendable}
+            {#each FOLLOW_UPS as kind (kind)}
+              <button
+                type="button"
+                onclick={() => start("notes_follow_up", { kind })}
+                aria-disabled={view.running !== null}
+                disabled={view.running !== null}
+              >
+                {followUpName(kind)}
+              </button>
+            {/each}
+            {#if nameable}
+              <button
+                type="button"
+                onclick={() => start("notes_follow_up", { kind: SPEAKERS_FOLLOW_UP })}
+                aria-disabled={view.running !== null}
+                disabled={view.running !== null}
+              >
+                {S.summarySpeakers()}
+              </button>
+            {/if}
           {/if}
         </div>
       {/if}
@@ -293,30 +317,6 @@
     {#if view.failure}
       <p class="error" role="alert">{view.failure}</p>
     {/if}
-    {#if sendable}
-      <div class="row">
-        {#each FOLLOW_UPS as kind (kind)}
-          <button
-            type="button"
-            onclick={() => start("notes_follow_up", { kind })}
-            aria-disabled={view.running !== null}
-            disabled={view.running !== null}
-          >
-            {followUpName(kind)}
-          </button>
-        {/each}
-        {#if nameable}
-          <button
-            type="button"
-            onclick={() => start("notes_follow_up", { kind: SPEAKERS_FOLLOW_UP })}
-            aria-disabled={view.running !== null}
-            disabled={view.running !== null}
-          >
-            {S.summarySpeakers()}
-          </button>
-        {/if}
-      </div>
-    {/if}
     {#if view.followUps[SPEAKERS_FOLLOW_UP] && nameable}
       <p class="detail" role="status">{suggested.size > 0 ? S.summarySpeakersShown() : S.summarySpeakersNone()}</p>
     {/if}
@@ -324,8 +324,8 @@
       {#if view.followUps[kind]}
         {@const { text, createdMs } = view.followUps[kind]}
         <div class="answer">
-          <h4 class="title">{followUpName(kind)}</h4>
-          <Markdown {text} {ontime} under={4} ontick={(index, checked) => tickTask(kind, createdMs, index, checked)} />
+          <h3 class="title">{followUpName(kind)}</h3>
+          <Markdown {text} {ontime} under={3} ontick={(index, checked) => tickTask(kind, createdMs, index, checked)} />
           <button type="button" onclick={() => copy(kind, text)}>
             {copied === kind ? S.summaryCopied() : S.summaryCopy()}
           </button>
@@ -347,9 +347,6 @@
 <style>
   .summary {
     margin: 12px 0 16px;
-  }
-  h3 {
-    margin: 0 0 8px;
   }
   .row {
     display: flex;

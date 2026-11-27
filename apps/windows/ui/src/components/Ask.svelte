@@ -32,9 +32,9 @@
   type CallRef = { id: string; title: string; start: string };
   type AskPlan = { taken: number; left: number; calls: CallRef[] };
   type AskAnswer = { text: string; calls: CallRef[] };
+  const named = (calls: CallRef[]) => calls.map((c) => `${c.title} (${startText(c.start, new Date())})`).join(", ");
 
   /** The calls by their titles and starts, as the page names them. */
-  const named = (calls: CallRef[]) => calls.map((c) => `${c.title} (${startText(c.start, new Date())})`).join(", ");
 
   let question = $state("");
   let host = $state<string | null>(null);
@@ -261,8 +261,16 @@
         <p class="detail">
           {only
             ? sendsLine(line === "here" ? "here" : "host", host, { kind: "askCall" })
-            : `${sendsLine(line === "here" ? "here" : "host", host, { kind: "ask", calls: plan.taken })} ${named(plan.calls)}`}
+            : sendsLine(line === "here" ? "here" : "host", host, { kind: "ask", calls: plan.taken })}
         </p>
+        {#if !only}
+          <!-- R3: the calls the click would carry, one to a line. -->
+          <ul class="calls">
+            {#each plan.calls as call, i (i)}
+              <li><span class="call-title">{call.title}</span> · {startText(call.start, new Date())}</li>
+            {/each}
+          </ul>
+        {/if}
         {#if plan.left > 0 && !only}
           <p class="detail">{S.askLeft(String(plan.left))}</p>
         {/if}
@@ -307,6 +315,15 @@
     padding: 12px 16px;
     border-radius: 8px;
     background: var(--delia-surface);
+  }
+  .calls {
+    margin: 4px 0 0;
+    padding-left: 20px;
+    color: var(--delia-muted);
+    font-size: 13px;
+  }
+  .call-title {
+    color: var(--delia-text);
   }
   .detail {
     color: var(--delia-muted);

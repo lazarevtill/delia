@@ -147,6 +147,13 @@ export function minutes(startMs: number, endMs: number | null): number {
 }
 
 /** The newer of two recorder statuses: events and command answers can arrive in either order. */
+/** Note R7: a length of `total` whole minutes as a row and the note say it, in hours and minutes from an hour on. */
+export function lengthText(total: number): string {
+  const [hours, rest] = [Math.floor(total / 60), total % 60];
+  if (hours === 0) return S.notesLengthMinutes(String(total));
+  return rest === 0 ? S.notesLengthHoursEven(String(hours)) : S.notesLengthHours(String(hours), String(rest));
+}
+
 export function newerStatus(current: StatusView, incoming: StatusView): StatusView {
   return current.seq > incoming.seq ? current : incoming;
 }
@@ -267,17 +274,26 @@ export function startsInMyNotes(note: NoteFile): boolean {
 }
 
 /** Note R23: the note page's tabs, in their order. */
-export const NOTE_TABS = ["notes", "transcript"] as const;
+export const NOTE_TABS = ["summary", "notes", "transcript"] as const;
 export type NoteTab = (typeof NOTE_TABS)[number];
 
-/** Note R23: the tab a note opens on: the one the user chose for it, else Transcript while it records, for its live
- * lines (recording R34), else Notes, where a draft has the cursor in My notes (setup R13). */
-export function openTab(status: NoteFile["status"], chosen: NoteTab | undefined): NoteTab {
-  // A draft has no transcript and shows no tabs, also one a recording that never opened its devices made a draft again.
+/** Note R23: the tabs a note in `status` shows: Summary only once it is ready, and a draft, with no transcript yet, My
+ * notes alone. */
+export function noteTabs(status: NoteFile["status"]): readonly NoteTab[] {
   if (status === "draft") {
-    return "notes";
+    return ["notes"];
   }
-  return chosen ?? (status === "recording" ? "transcript" : "notes");
+  return status === "ready" ? NOTE_TABS : ["notes", "transcript"];
+}
+
+/** Note R23: the tab a note opens on: the one the user chose for it while the note shows it, else Transcript while it
+ * records, for its live lines (recording R34), Summary once it is ready, else My notes, where a draft has the cursor
+ * (setup R13). */
+export function openTab(status: NoteFile["status"], chosen: NoteTab | undefined): NoteTab {
+  if (chosen !== undefined && noteTabs(status).includes(chosen)) {
+    return chosen;
+  }
+  return status === "recording" ? "transcript" : status === "ready" ? "summary" : "notes";
 }
 
 /** Note R23: the tab Left, Right, Home or End moves to from `current`, wrapping at the ends; null for any other key.
@@ -441,7 +457,7 @@ export function rowMeta(
   const start = startText(note.startLocal, now);
   return note.status === "draft"
     ? S.notesMetaDraft(start, statusLabel(note.status))
-    : S.notesMetaStatus(start, String(minutes(note.startMs, note.endMs)), nowLabel(note, steps, progress));
+    : S.notesMetaStatus(start, lengthText(minutes(note.startMs, note.endMs)), nowLabel(note, steps, progress));
 }
 
 /** Note R24: the sidebar's line while notes are transcribed: the note transcribed now, else the first one listed, what
