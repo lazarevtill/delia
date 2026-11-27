@@ -210,7 +210,7 @@ What the shortcuts do is [Shortcuts](../specs/shortcuts.md).
 - Each automatic step runs on its own background thread. After every event it attempts to save `setup-state.json`, unless reading the saved state failed at launch. A save error is logged; it does not roll back the runner.
 - A step that panics fails with the reason `setup.fail.crashed`, "The check stopped unexpectedly.", and its slot is freed (R4).
 - `os-version` reads the version from `RtlGetVersion` as `10.0.<build>`.
-- `model-diarizer` and `model-parakeet` each download their set through `delia-net` into `models\<set>\`, one set at a time in the order of setup R17, and report their progress at most every `progressIntervalMs`, each report a `setup-changed` event. A note that records or waits while the engine is not installed asks for the engine's set first. When `model-parakeet` ends, and at each launch once the engine's set is installed, the folders of the sets it replaces are deleted ([Speech to text](../specs/speech.md) R12).
+- `model-diarizer` and `model-parakeet` each download their set through `delia-net` into `models\<set>\`, one set at a time in the order of setup R17, and report their progress at most every `progressIntervalMs`, each report a `setup-changed` event. A note that records or waits while the engine is not installed asks for the engine's set first. After an update that changed the engine's set, while a set it replaces is installed, `update_engine` downloads the engine's set at launch on its own thread, `delia-speech-update`, through the same queue and downloader, and reports its share at most every `progressIntervalMs` as the `progress` of the done `model-parakeet`, each report a `setup-changed` event. When that download or `model-parakeet` ends, and at each launch once the engine's set is installed, the folders of the sets it replaces are deleted ([Speech to text](../specs/speech.md) R12).
 - `mic-test` and `system-audio-test` open their device, as below, for `probeSeconds` (`shared/config/recording.json`) and keep only whether audio arrived and how loud it was. `mic-test` first reads whether microphone access is off, and then fails with the card's text without opening the device ([Microphone permission](#microphone-permission)).
 - `disk-space` reads the free bytes on the data folder's volume. A failure shows both sizes in decimal gigabytes with one decimal, rounded down, written as the UI language writes them (`unit.gigabytes`).
 - The window talks to the setup through these commands. They run off the main thread, because a change saves the state to disk. Each returns every step, and every change also sends the event `setup-changed`.
@@ -223,7 +223,7 @@ What the shortcuts do is [Shortcuts](../specs/shortcuts.md).
 | `setup_rerun(id)` | Runs a done or skipped step again (R6). |
 | `setup_card_done(id)` | Completes a waiting card (R3). |
 
-A step is `{"id", "state", "reason", "needsUser", "progress"}`, with the state names of the fixtures, the reason only on a failed step and the progress, from 0 to 1, only on a running step that reports it. The event `setup-changed` carries `{"seq", "steps"}`: every step, and a number that starts at 1 and grows with each change.
+A step is `{"id", "state", "reason", "needsUser", "progress"}`, with the state names of the fixtures, the reason only on a failed step and the progress, from 0 to 1, only on a running step that reports it and on the done `model-parakeet` while its set downloads in the background, which the step list shows as running, with no action (speech R12). The event `setup-changed` carries `{"seq", "steps"}`: every step, and a number that starts at 1 and grows with each change.
 
 The window shows the steps only from `setup-changed`, because events and command answers can arrive out of order. It keeps the list with the highest `seq`. At startup it listens first, then calls `setup_view()`, whose answer is shown only until the first event arrives. It never shows a command's own answer.
 
@@ -347,7 +347,7 @@ Windows runs Parakeet Ultra as sherpa-onnx's int8 export, `csukuangfj/sherpa-onn
 - Ultra is more accurate on every language and decodes in the same CPU time: it has v3's architecture and size (670,576,835 bytes against 670,478,772). Its meeting run commits 266 MB more at its peak; on the fixtures it peaks at 963 MB and v3 at 961 MB.
 - With Ultra the hardware tests give English 0/126, Spanish 1/52, Russian 3/60 and word times 126/126 within 0.5 s, the worst 0.21 s off.
 - The full-precision export, `csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra` at `49800630`, with 2.4 GB of encoder weights, reads the English reference with no error at a real-time factor of 8.0 against the int8's 27.0, with twice its CPU time and a 2.4 GB peak commit; it is not used.
-- A PC that has v3 from an earlier version transcribes with it until setup has downloaded Ultra, which then deletes it ([Speech to text](../specs/speech.md) R12).
+- A PC that has v3 from an earlier version keeps setup complete and transcribes with v3 while Ultra downloads in the background, then deletes v3 ([Speech to text](../specs/speech.md) R12).
 
 ## Speech chunk length
 

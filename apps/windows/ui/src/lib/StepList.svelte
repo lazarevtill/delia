@@ -2,7 +2,7 @@
   // Every setup step with its state, its reason and its actions (setup R14); the Setup page and Settings both show it.
   // While microphone access is off, a failed microphone test is the permission's card (R20).
   import { progressbar } from "./notes.ts";
-  import { actionLabel, actions, stateLabel, stepName } from "./setup.ts";
+  import { actionLabel, actions, shownState, stateLabel, stepName } from "./setup.ts";
   import type { Action, StepView } from "./setup.ts";
   import { S } from "./strings.ts";
 
@@ -18,8 +18,8 @@
     <li class:failed={step.state === "failed"}>
       <div class="row">
         <span class="name">{stepName(step.id)}</span>
-        <span class="state" class:done={step.state === "done"}>{stateLabel(step.state)}</span>
-        {#if step.state === "running" && step.progress !== null}
+        <span class="state" class:done={shownState(step) === "done"}>{stateLabel(shownState(step))}</span>
+        {#if shownState(step) === "running" && step.progress !== null}
           {@const percent = Math.round(step.progress * 100)}
           {@const text = S.unitPercent(String(percent))}
           <span class="state" {...progressbar(stepName(step.id), percent, 100, text)}>{text}</span>

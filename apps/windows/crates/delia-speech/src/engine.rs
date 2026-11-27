@@ -51,6 +51,11 @@ fn installed_set<'a>(
         .find(|&s| installed(s))
 }
 
+/// R12: whether notes have a set to be transcribed with, the engine's or one it replaces, by `installed`.
+pub fn engine_installed(installed: impl Fn(&str) -> bool) -> bool {
+    installed_set(model_set(), replaced_sets(), installed).is_some()
+}
+
 /// R12: the set notes are transcribed with in `models_dir`, by the manifest's sizes (models R6).
 pub fn engine_set(models_dir: &Path) -> Option<&'static str> {
     installed_set(model_set(), replaced_sets(), |set| {

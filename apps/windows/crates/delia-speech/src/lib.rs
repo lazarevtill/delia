@@ -19,7 +19,8 @@ pub use diarize::{
     fragment_params, link_similarity, part_samples, turn_prints, voices_source,
 };
 pub use engine::{
-    Recognizer, SpeechError, engine_set, remove_replaced_sets, threads, transcribe, warm_up,
+    Recognizer, SpeechError, engine_installed, engine_set, remove_replaced_sets, threads,
+    transcribe, warm_up,
 };
 use words::words_from_tokens;
 

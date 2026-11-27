@@ -342,7 +342,7 @@ Off for now. There is no Slack code, setting or network access. A real integrati
 - Mac: Parakeet through FluidAudio's Core ML model, which Core ML places on the Neural Engine where it can; the placement is measured, never assumed. Mac chunks are at most 14.96 s, one FluidAudio pass each (`plans/delia-mac-design.md` §4).
 
 **One model for every language** (owner): no language-specific engine, no language to choose and no language identification. Russian and Spanish go through the same model as English.
-- Both apps run Parakeet Ultra for every language. On the Windows bench it is more accurate than v3 on every language at the same CPU time ([Windows](../docs/platforms/windows.md#speech-engine)); a PC with v3 from an earlier version keeps using it until Ultra is downloaded, then deletes it.
+- Both apps run Parakeet Ultra for every language. On the Windows bench it is more accurate than v3 on every language at the same CPU time ([Windows](../docs/platforms/windows.md#speech-engine)); a PC with v3 from an earlier version keeps using it, with setup complete and nothing to do, while Ultra downloads in the background, then deletes it.
 - The Mac's language label and its unused GigaAM settings go in a Mac session.
 - **First launch** opens a guided setup screen.
   - Every step that needs no answer starts at once in the background, in parallel where it can, without waiting for the user. Examples: model downloads with their sha256 checks, the OS and disk-space checks, microphone and system-audio test recordings, NPU detection and calibration.

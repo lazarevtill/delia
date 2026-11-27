@@ -431,6 +431,20 @@ mod tests {
 
     const GB: u64 = 1_000_000_000;
 
+    // spec: summary R30, speech R12: the speech set's own download does not hold this one back.
+    #[test]
+    fn an_update_that_changes_the_engines_set_does_not_hold_the_download() {
+        use crate::setup::tests::{earlier_sets, saved_complete};
+        let setup_done = crate::setup::launch_runner(&saved_complete(), earlier_sets)
+            .unwrap()
+            .is_complete();
+        let shown = view(false, false, setup_done, &Phase::Idle, None, 5 * GB);
+        assert_eq!(
+            shown.sentence,
+            s::summary_local_idle(&crate::setup::gb(5 * GB))
+        );
+    }
+
     // spec: summary R30
     #[test]
     fn a_pc_on_arm_with_too_little_memory_or_space_gets_no_download() {
