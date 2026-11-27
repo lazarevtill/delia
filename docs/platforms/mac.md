@@ -191,7 +191,7 @@ Apple's on-device model, `SystemLanguageModel` of FoundationModels, writes on th
 | `keyPages` | `anthropic`, `openai` | The page Get a key opens for Claude and ChatGPT: `https://platform.claude.com/settings/keys` and `https://platform.openai.com/api-keys`. |
 | `auto.activityReason` | Writing a ready note's summary and title | The reason of the activity an automatic summary holds (`.userInitiatedAllowingIdleSystemSleep`), from its first request to its title's end, ended on every path. |
 
-**The limit's room:** at 4096 tokens, the longest system text (215 tokens, `general`), 5,000 Russian characters (1,542 tokens) and the 1,200 kept for the answer are 2,957 tokens, so 28 % of the context is spare for Russian; Japanese fits too (215 + 2,611 + 1,200 = 4,026).
+**The limit's room:** at 4096 tokens, the longest system text (215 tokens, `general`, measured before the closing line of summary R2, which adds about 12), 5,000 Russian characters (1,542 tokens) and the 1,200 kept for the answer are 2,957 tokens, so 28 % of the context is spare for Russian; Japanese fits too (215 + 2,611 + 1,200 = 4,026, about 4,038 with the closing line).
 
 **The pane's address** was read on macOS 27.2.1 from `/System/Library/ExtensionKit/Extensions/SiriPreferenceExtension.appex/Contents/Info.plist`: `CFBundleIdentifier` `com.apple.Siri-Settings.extension`, with `allowsXAppleSystemPreferencesURLScheme` true in `SettingsExtensionAttributes`. Its sidebar title is “Siri”, or “Apple Intelligence & Siri” (`SIRI_SIDEBAR_TITLE_SAE` of its `Localizable.loctable`) on a Mac with Apple Intelligence. Opening it is an owner check ([Owner checks](#owner-checks)).
 
@@ -199,7 +199,7 @@ Apple's on-device model, `SystemLanguageModel` of FoundationModels, writes on th
 
 - **Context:** `SystemLanguageModel.contextSize` is back-deployed: 4096 before macOS 27, the model's own from 27. This Mac says 8192 (`variant.displayName` “AFM 3 Core Advanced”). The context holds the instructions, the prompt and the answer.
 - **Counting:** `tokenCount(for:)` exists from macOS 26.4 only. Delia's target is 26.0, so the character limit is the rule and the count is a guard.
-- **Measured with `tokenCount`:** 6,000 characters of transcript lines are 1,850 tokens in Russian (3.2 characters a token), 1,531 in English, 1,576 in Spanish and 3,133 in Japanese (1.9). The system text is at most 215 tokens (`general`); `partSystem` is 125.
+- **Measured with `tokenCount`:** 6,000 characters of transcript lines are 1,850 tokens in Russian (3.2 characters a token), 1,531 in English, 1,576 in Spanish and 3,133 in Japanese (1.9). The system text is at most 215 tokens (`general`), before the closing line of summary R2 (about 12 more), which a part's request does not carry; `partSystem` is 125.
 - **Languages:** `supportedLanguages` here has English, Spanish, German, French, Italian, Portuguese, Dutch, Danish, Norwegian, Swedish, Turkish, Vietnamese, Japanese, Korean and Chinese. Russian is not there: `supportsLocale(Locale(identifier: "ru_RU"))` is false.
 - **Availability:** `.available` or `.unavailable(.deviceNotEligible | .appleIntelligenceNotEnabled | .modelNotReady)`. The model is `Observable`.
 - **Options:** `GenerationOptions(samplingMode:temperature:maximumResponseTokens:)`. An answer that reaches `maximumResponseTokens` ends without an error, and only macOS 27 has `Response.usage` to see it.
