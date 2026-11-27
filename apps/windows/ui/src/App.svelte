@@ -53,6 +53,8 @@
     progress: null,
   });
   let list = $state<{ notes: NoteListItem[]; unreadable: number }>({ notes: [], unreadable: 0 });
+  // Whether `list` holds an answer of `notes_list` yet: before the first, no note is not "no note at all" (note R7).
+  let listLoaded = $state(false);
   let detail = $state<NoteFile | null>(null);
   // Recording R32: whether the shown note's audio is still in its folder, asked with the note.
   let audioKept = $state(false);
@@ -137,6 +139,7 @@
     const answer = await askList(() => invoke("notes_list"));
     if (answer !== undefined) {
       list = answer;
+      listLoaded = true;
     }
   }
 
@@ -381,6 +384,7 @@
     <Notes
       {status}
       {list}
+      {listLoaded}
       bind:detail
       {audioKept}
       {stopped}

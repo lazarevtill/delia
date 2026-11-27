@@ -192,11 +192,17 @@ export function recordInto(note: NoteFile | null): string | null {
   return note?.status === "draft" ? note.id : null;
 }
 
-/** Note R7, search R3: what Notes shows instead of its list: `"first"` with no note at all (`notes`), `"unmatched"`
- * while the search, the filters or the collection (`searched`) leave none of them (`listed`), else null, the list. */
-export function emptyNotes(notes: number, listed: number, searched: boolean): "first" | "unmatched" | null {
+/** Note R7, search R3: what Notes shows instead of its list: `"first"` with no note at all (`notes`) once the list is
+ * read (`loaded`), `"unmatched"` while the search, the filters or the collection (`searched`) leave none of them
+ * (`listed`), else null, the list. */
+export function emptyNotes(
+  notes: number,
+  listed: number,
+  searched: boolean,
+  loaded: boolean,
+): "first" | "unmatched" | null {
   if (notes === 0) {
-    return "first";
+    return loaded ? "first" : null;
   }
   return searched && listed === 0 ? "unmatched" : null;
 }

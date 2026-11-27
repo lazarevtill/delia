@@ -26,6 +26,7 @@
   let {
     status,
     list,
+    listLoaded,
     detail = $bindable(),
     audioKept,
     stopped,
@@ -39,6 +40,7 @@
   }: {
     status: StatusView;
     list: { notes: NoteListItem[]; unreadable: number };
+    listLoaded: boolean;
     detail: NoteFile | null;
     audioKept: boolean;
     stopped: string | null;
@@ -151,16 +153,30 @@
     noteDetail?.askTrash(id);
   }
 
-  // Note R7: no note at all shows the mascot, one line and Record, which records as the toolbar's Record does. Once
-  // it records, the new note replaces it, and the focus goes to the toolbar's Record, now Stop.
-  const empty = $derived(emptyNotes(list.notes.length, listed.length, searched));
+  // Note R7: no note at all shows the mascot, one line and Record, which is the toolbar's Record. Once it records, the
+  // new note replaces it, and the focus goes to the toolbar's Record, now Stop.
+  const empty = $derived(emptyNotes(list.notes.length, listed.length, searched, listLoaded));
   let toolbar = $state<HTMLElement>();
-  function recordFirst() {
-    void act(async () => {
-      await invoke("notes_start", { into: recordInto(detail) });
+  let recordControl = $state<ReturnType<typeof RecordControl>>();
+  async function recordFirst() {
+    await recordControl?.start();
+    if (error === null) {
       toolbar?.querySelector<HTMLElement>("button.record")?.focus();
-    });
+    }
   }
+
+  // The last note gone, as to the Recycle Bin, takes the focus with it: Record, in its place, takes it. Not when the
+  // page opens with no note, where nothing had it.
+  let firstRecord = $state<HTMLButtonElement | null>(null);
+  const noteCount = $derived(list.notes.length);
+  let hadNotes = false;
+  $effect(() => {
+    if (noteCount > 0) {
+      hadNotes = true;
+    } else if (hadNotes && firstRecord !== null && document.activeElement === document.body) {
+      firstRecord.focus();
+    }
+  });
 
   // Search R3: the list's Clear filters is the panel's Clear.
   let noteSearch = $state<ReturnType<typeof NoteSearch>>();
@@ -173,7 +189,7 @@
 <!-- One row: Record, which is the recording card while a call records, Import, and the search with Filters; it wraps in
      a narrow window. -->
 <div class="toolbar" bind:this={toolbar}>
-  <RecordControl {status} {micDenied} into={recordInto(detail)} compact bind:pending bind:error />
+  <RecordControl bind:this={recordControl} {status} {micDenied} into={recordInto(detail)} compact bind:pending bind:error />
   <Import />
   <NoteSearch bind:this={noteSearch} {list} {saved} {collections} bind:collection bind:listed bind:searched bind:error />
 </div>
@@ -188,6 +204,7 @@
     <button
       type="button"
       class="primary"
+      bind:this={firstRecord}
       onclick={recordFirst}
       aria-disabled={pending}
       title={WINDOW.record.text}
@@ -202,7 +219,7 @@
     <NoteList
       {list}
       {listed}
-      {searched}
+      unmatched={empty === "unmatched"}
       selected={detail?.id}
       {steps}
       {progress}

@@ -8,16 +8,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick } from "svelte";
   import type { NoteListItem, ProgressView } from "../lib/note-file.ts";
-  import {
-    byDay,
-    canTrash,
-    emptyNotes,
-    rowMeta,
-    rowPeople,
-    runningProgress,
-    tabAfterKey,
-    transcribeBar,
-  } from "../lib/notes.ts";
+  import { byDay, canTrash, rowMeta, rowPeople, runningProgress, tabAfterKey, transcribeBar } from "../lib/notes.ts";
   import { NO_COLLECTIONS, collectionOf, type CollectionsView } from "../lib/collections.ts";
   import { latestRead } from "../lib/summary.ts";
   import type { StepView } from "../lib/setup.ts";
@@ -26,7 +17,7 @@
   let {
     list,
     listed,
-    searched,
+    unmatched,
     selected,
     steps,
     progress,
@@ -37,7 +28,8 @@
   }: {
     list: { notes: NoteListItem[]; unreadable: number };
     listed: (NoteListItem & { snippet: string | null })[];
-    searched: boolean;
+    /** Search R3: the search and filters leave none of the notes. */
+    unmatched: boolean;
     selected: string | undefined;
     steps: StepView[];
     progress: ProgressView | null;
@@ -155,7 +147,7 @@
      where it was. A scroll the focus makes, as a row focused at the list's edge, or the wheel over the menu, which
      scrolls a menu taller than the window, leaves it open. -->
 <section class="list" onwheel={(event) => menu !== null && !menuBox?.contains(event.target as Node) && closeMenu(false)}>
-  {#if emptyNotes(list.notes.length, listed.length, searched) === "unmatched"}
+  {#if unmatched}
     <p class="empty" role="status">{S.notesSearchNone()}</p>
     <button type="button" class="clear" onclick={onclear}>{S.notesSearchClearFilters()}</button>
   {/if}
