@@ -2465,6 +2465,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func calendarMeetingOverlaps(_ a0: String) -> String {
+        let en = "Overlaps {0}"
+        let ru = "Пересекается с: {0}"
+        let es = "Se solapa con {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func calendarMeetingRecord(_ a0: String) -> String {
         let en = "Record {0}"
         let ru = "Записать «{0}»"

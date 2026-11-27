@@ -10,6 +10,8 @@ public struct DetectionConfig: Decodable, Sendable {
         /// The bundle ids of the app's processes on the Mac (R1).
         public let mac: [String]
         public let browser: Bool
+        /// The hosts of its calls' links, by which a recording of its call takes its calendar meeting (calendar R2).
+        public let linkHosts: [String]
     }
     public let sustainSeconds: Int
     public let graceSeconds: Int
@@ -20,17 +22,20 @@ public struct DetectionConfig: Decodable, Sendable {
         guard sustainSeconds > 0, graceSeconds > sustainSeconds, promptSeconds > 0, !apps.isEmpty,
               apps.allSatisfy({ !$0.name.isEmpty && !$0.mac.isEmpty }) else { throw CaptureRuleError.invalid }
         return MeetingRules(sustainMs: sustainSeconds * 1000, graceMs: graceSeconds * 1000,
-                            apps: apps.map { MeetingApp(name: $0.name, processes: $0.mac, browser: $0.browser) })
+                            apps: apps.map { MeetingApp(name: $0.name, processes: $0.mac, browser: $0.browser, linkHosts: $0.linkHosts) })
     }
 }
 
-/// A meeting app: the name the prompt and the note show, the names of its processes, and whether it is a browser, which
-/// is only ever offered (R4).
+/// A meeting app: the name the prompt and the note show, the names of its processes, whether it is a browser, which is only
+/// ever offered (R4), and the hosts of its calls' links (calendar R2).
 public struct MeetingApp: Sendable, Equatable {
     public let name: String
     public let processes: [String]
     public let browser: Bool
-    public init(name: String, processes: [String], browser: Bool) { self.name = name; self.processes = processes; self.browser = browser }
+    public let linkHosts: [String]
+    public init(name: String, processes: [String], browser: Bool, linkHosts: [String] = []) {
+        self.name = name; self.processes = processes; self.browser = browser; self.linkHosts = linkHosts
+    }
 }
 
 /// The timings in ms and the apps, in the file's order.

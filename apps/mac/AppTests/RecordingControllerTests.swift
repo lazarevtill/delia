@@ -1299,7 +1299,7 @@ func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async
         self.events = events
         controller.allowed = { [.microphone] }
         controller.configure = { session in await session.useOpening { source, _, _, _ in try controllerHandle(source, sounding: sounding) } }
-        controller.takeEvent = { [unowned self] named, now in CalendarRules.taken(self.events, named: named, nowMs: now, leadMs: 10 * 60_000) }
+        controller.takeEvent = { [unowned self] named, _, now in CalendarRules.taken(self.events, named: named, nowMs: now, leadMs: 10 * 60_000) }
         controller.tookEvent = { [unowned self] id, event in took.append((id, event)) }
     }
     static func meetings() -> [CalendarEvent] {
@@ -1405,6 +1405,62 @@ func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async
         try await waitFor { runtime.calendar.events.count == 1 }
         controller.record(); try await waitFor { controller.state == .recording }
         #expect(try await controller.store.load(try #require(controller.lastID)).header.title == "Weekly sync")
+        controller.stop(); try await waitFor { controller.state == .idle }
+    }
+
+    // spec: calendar R2 R10 detection R5: in a double booking, the recording of detection's Zoom offer takes the meeting with a link
+    // on Zoom's hosts over one starting closer to now; a Record with no meeting app known takes the closer one
+    @Test(.timeLimit(.minutes(1))) func aDetectedAppsRecordingTakesItsOwnMeetingInADoubleBooking() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), controller = runtime.recording, now = nowMs()
+        soundingRecording(runtime)
+        try await allowCalendar(runtime, [
+            calendarMeeting("design", "Design review", start: now - 60_000, end: now + 3_600_000, notes: "Join: https://meet.google.com/abc-defg-hij"),
+            calendarMeeting("client", "Client call", start: now - 240_000, end: now + 3_600_000, link: true),
+        ])
+        controller.record(meeting: "Zoom"); try await waitFor { controller.state == .recording }
+        #expect(try await controller.store.load(try #require(controller.lastID)).header.title == "Client call")
+        controller.stop(); try await waitFor { controller.state == .idle }
+        controller.record(); try await waitFor { controller.state == .recording }
+        #expect(try await controller.store.load(try #require(controller.lastID)).header.title == "Design review")
+        controller.stop(); try await waitFor { controller.state == .idle }
+    }
+
+    // spec: calendar R10 people R4: the meeting a recording takes keeps no link of its invitation, and the controller lets it go
+    // once its meeting file is filled, at Stop, and at a start undone
+    @Test(.timeLimit(.minutes(1))) func theMeetingTakenKeepsNoLinkAndGoesOnceUsed() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let now = nowMs(), notes = "Join: https://us02web.zoom.us/j/123?pwd=secret"
+        let rig = try MeetingRig(dir, events: [CalendarEvent(id: "now", title: "Weekly sync", startMs: now - 60_000, endMs: now + 3_600_000, conference: true,
+                                                             attendees: [], agenda: "", links: [notes])])
+        rig.controller.record(); try await waitFor { rig.controller.state == .recording }
+        #expect(rig.controller.taken?.event.title == "Weekly sync" && rig.controller.taken?.event.links == [], "kept without its links")
+        try await rig.stop()
+        let took = try #require(rig.took.first?.event)
+        #expect(took.links.isEmpty && took.title == "Weekly sync", "the meeting file's event holds no link")
+        #expect(rig.controller.taken == nil)
+        rig.controller.allowed = { [] }
+        rig.controller.record(); try await waitFor { rig.controller.state == .idle }
+        #expect(rig.controller.taken == nil, "a start undone")
+    }
+
+    // spec: calendar R2 R10 detection R5: a Record by hand while Zoom holds the microphone, with detection on, takes the meeting
+    // with a link on Zoom's hosts over one closer to now, through the runtime's own wiring
+    // It cannot fail first: the wiring came with the choice; this reaches it through the test runtime's detection and watch.
+    @Test(.timeLimit(.minutes(1))) func aRecordByHandWhileZoomHoldsTheMicrophoneTakesTheZoomMeeting() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), controller = runtime.recording, now = nowMs()
+        soundingRecording(runtime)
+        try await allowCalendar(runtime, [
+            calendarMeeting("design", "Design review", start: now - 60_000, end: now + 3_600_000, notes: "Join: https://meet.google.com/abc-defg-hij"),
+            calendarMeeting("client", "Client call", start: now - 240_000, end: now + 3_600_000, link: true),
+        ])
+        runtime.detection.follow(true)
+        defer { runtime.detection.follow(false) }
+        runtime.microphoneWatch.tell?(["us.zoom.xos"])
+        try await waitFor { runtime.detection.linkHosts(of: nil) == ["zoom.us"] }
+        controller.record(); try await waitFor { controller.state == .recording }
+        #expect(try await controller.store.load(try #require(controller.lastID)).header.title == "Client call")
         controller.stop(); try await waitFor { controller.state == .idle }
     }
 
@@ -1557,7 +1613,7 @@ func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async
     let app = try await recorded(controller, meeting: "Zoom")
     #expect(app.header.titleOwn == true && app.header.title.hasPrefix("Zoom"))
     var title = "Weekly sync"
-    controller.takeEvent = { _, now in CalendarEvent(id: "event-1", title: title, startMs: now, endMs: now + 3_600_000, conference: true, attendees: [], agenda: "") }
+    controller.takeEvent = { _, _, now in CalendarEvent(id: "event-1", title: title, startMs: now, endMs: now + 3_600_000, conference: true, attendees: [], agenda: "") }
     let met = try await recorded(controller)
     #expect(met.header.title == "Weekly sync" && met.header.titleOwn == nil)
     title = String(repeating: "w", count: 300_000) // more than the note's header holds
