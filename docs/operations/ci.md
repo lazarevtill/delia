@@ -48,7 +48,7 @@ The workflows do not run dependency advisory audits, hardware tests or GUI check
 - `permissions: contents: read`, and `actions/checkout` does not keep the token in the checkout.
 - A newly triggered run on the same ref cancels the run still in progress (`concurrency` group of workflow and ref).
 - Every job has a `timeout-minutes`, so a hung job cannot use up the minutes.
-- Every action is pinned by its full commit SHA, with the release in a comment. The sherpa-onnx static archive is pinned by version and sha256. Each pin is listed in [Dependencies](../architecture/dependencies.md). To update an action, find the newest stable release at least 14 days old (list releases with `gh api repos/<owner>/<repo>/releases`), resolve its tag to the commit (`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`, and dereference an annotated tag), then change the SHA, the comment and the dependencies row together.
+- Every action is pinned by its full commit SHA, with the release in a comment. The sherpa-onnx static archive is pinned by version and sha256 in the workflow's `env`, and the llama.cpp zip and the VC++ redistributable by size and sha256 in `shared/config/llama-server.json`, which the workflow reads for their URLs and sha256, and the shell's build script checks again. Each pin is listed in [Dependencies](../architecture/dependencies.md). To update an action, find the newest stable release at least 14 days old (list releases with `gh api repos/<owner>/<repo>/releases`), resolve its tag to the commit (`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`, and dereference an annotated tag), then change the SHA, the comment and the dependencies row together.
 
 ## Reading a run
 

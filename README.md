@@ -6,7 +6,7 @@ Delia is a meeting notetaker for Windows and Mac. It records microphone and comp
 
 1. Open Delia and follow setup. It checks the OS, permissions and speech models; you can use the rest of the app while it works.
 2. Record a call or import an existing audio or video file. When transcription finishes, open the note to review the text, edit your notes, and find important parts.
-3. Export Markdown or play audio you chose to keep. If you need a summary, a follow-up, or an answer about your calls, use the on-demand AI feature and review its destination first.
+3. Export Markdown or play audio you chose to keep. Delia writes a ready note's summary and title by itself, on Windows by default on the PC itself and on the Mac with Apple's on-device model, and Settings turns that off. A follow-up or an answer about your calls is written on a click; check where it goes first.
 
 | | Windows | Mac |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ Delia is a meeting notetaker for Windows and Mac. It records microphone and comp
 | Speech recognition | Local Parakeet through sherpa-onnx | Local Parakeet Ultra through Core ML |
 | Calendar | Google Calendar, or any calendar by its private link, once connected | macOS Calendar, once permission is granted |
 
-Recording audio and transcription processing stay local. Some optional actions can send transcript or note text to a selected AI engine or saved webhook. An AI client connected to Delia can have its own data flow. Read [Privacy and network](docs/architecture/privacy.md) for what goes where and when.
+Recording audio and transcription processing stay local, and so do the default AI engines, On this PC on Windows and Apple's on-device model on the Mac. Another AI engine you choose receives transcript and note text when you click, and also by itself when a note is ready unless you turn that off; a saved webhook receives a note only on a click. An AI client connected to Delia can have its own data flow. Read [Privacy and network](docs/architecture/privacy.md) for what goes where and when.
 
 ## Where to start
 
