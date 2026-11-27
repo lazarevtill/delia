@@ -63,6 +63,13 @@ struct AskPlan: Equatable {
     var withoutTranscript = false
     /// The calls' starts (`startLocal`), beside their titles.
     var starts: [String] = []
+    /// R7: across calls, the order the ready calls were ranked in, which a click keeps while they are the same.
+    var order: AskOrder? = nil
+}
+
+/// R7: the ready calls in the order `question` gave them, ranked from `from`, the ready calls then.
+struct AskOrder: Equatable {
+    let question: String, from: [String], order: [String]
 }
 
 /// An answer, with its rows read once off the main actor, and the titles of the calls it was asked with; R8: their ids and
@@ -74,7 +81,7 @@ struct AskAnswer {
 
 /// Why a click asked nothing, or what the question ran into.
 enum AskProblem: Equatable {
-    case blank, running, changed, unsavedNotes, unsavedPeople, appleTooMuch, callTooLong(title: String), briefTooLong
+    case blank, running, changed, unsavedNotes, unsavedPeople, appleTooMuch, callTooLong(title: String), briefTooLong, planning
     case failed(SummaryProblem)
 }
 
@@ -161,7 +168,7 @@ extension AskProblem {
             guard notesSaved else { problems[scope] = .unsavedNotes; return }
             guard peopleSaved else { problems[scope] = .unsavedPeople; return }
         }
-        let (fresh, snapshot) = await read(scope, question)
+        let (fresh, snapshot) = await read(scope, question, reuse: named)
         guard token == mine else { return }
         // What the line named: the calls, where they go, the engine, and for one call whether its transcript goes.
         guard let snapshot, fresh.blocked == nil, !fresh.ids.isEmpty, fresh.ids == named.ids, fresh.target == named.target,
@@ -215,8 +222,8 @@ extension AskProblem {
 
     /// The plan and the engine it was read for: the engine's snapshot and size (Ruling 6), then the calls newest first, or across
     /// calls in the order the question gives them (R7), each read off the main actor when it is offered, until the list stops or
-    /// the read's task is cancelled (Ruling 12).
-    private func read(_ scope: AskScope, _ question: String) async -> (plan: AskPlan, snapshot: EngineSnapshot?) {
+    /// the read's task is cancelled (Ruling 12). A click passes the plan it `reuse`s, whose order it keeps while it can (R7).
+    private func read(_ scope: AskScope, _ question: String, reuse: AskPlan? = nil) async -> (plan: AskPlan, snapshot: EngineSnapshot?) {
         let snapshot: EngineSnapshot
         switch engines.snapshot() {
         case .success(let taken): snapshot = taken
@@ -263,7 +270,17 @@ extension AskProblem {
                                 withoutTranscript: !full && !call.lines.isEmpty), snapshot)
             }
         }
-        let ids = scope == .calls ? await ranked(typed, library.callIDs) : library.callIDs
+        let ready = library.callIDs
+        var order: AskOrder?
+        if scope == .calls {
+            // R7: a click keeps the order its line was ranked in while the ready calls, the question and the engine are the same.
+            if let kept = reuse?.order, reuse?.engine == engine, kept.from == ready, kept.question.unicodeScalars.elementsEqual(typed.unicodeScalars) {
+                order = kept
+            } else {
+                order = AskOrder(question: typed, from: ready, order: await ranked(typed, ready))
+            }
+        }
+        let ids = order?.order ?? ready
         var carried: [String] = [], titles: [String] = [], starts: [String] = [], passed = 0, unread = 0, firstPassed: String?
         var stopped: (at: Int, title: String)?
         for (index, id) in ids.enumerated() {
@@ -290,7 +307,7 @@ extension AskProblem {
             return blocked(firstPassed.map { .callTooLong(title: $0) } ?? (unread > 0 ? .unreadable : .none), left: left)
         }
         return (AskPlan(ids: carried, titles: titles, left: left, user: building.finish(left: left).user, target: target, blocked: nil,
-                        engine: engine, starts: starts), snapshot)
+                        engine: engine, starts: starts, order: order), snapshot)
     }
 
     /// R7: the ready calls `ids`, newest first, in the order `question` gives them, with each call's collection as last read; a
@@ -301,7 +318,8 @@ extension AskProblem {
         return await Self.rank(ids, names: ids.map { collections.of($0)?.name }, ranking: ranking, read: readCall)
     }
     /// R7: each call read off the main actor to be ranked and let go, so no more calls are held than R2 holds; one that cannot
-    /// be read now goes last, newest first. A cancelled read stops between calls.
+    /// be read now goes last, newest first. A cancelled read stops between calls, and its partial order is dropped with its plan
+    /// (`aNewKeystrokeStopsTheReadBetweenCalls`).
     @concurrent private nonisolated static func rank(_ ids: [String], names: [String?], ranking: AskRanking,
                                                     read: @escaping @Sendable (String) async -> AskCall?) async -> [String] {
         var ranking = ranking, kept: [String] = [], unread: [String] = []
@@ -344,6 +362,7 @@ private func appleWords(_ failure: TextModelFailure, brief: Bool) -> (text: Stri
 func askWords(_ problem: AskProblem, writer: RunWriter, brief: Bool = false) -> (text: String, fix: SummaryFix?) {
     switch problem {
     case .blank: (S.askErrorBlank(), nil)
+    case .planning: (S.askPlanningMac(), nil)
     case .running: (brief ? S.briefErrorRunningMac() : S.askErrorRunningMac(), nil)
     case .changed: (brief ? S.briefErrorChangedMac() : S.askErrorChangedMac(), nil)
     case .unsavedNotes: (S.askUnsavedNotesMac(), nil)
@@ -377,9 +396,10 @@ func askBlockWords(_ block: AskBlock, scope: AskScope, engine: EngineView) -> (t
     }
 }
 
-/// R7: the local day of `date`, `YYYY-MM-DD`, as a note's start writes it.
-func localDay(_ date: Date) -> String {
+/// R7: the local day of `date` in `zone`, `YYYY-MM-DD`, as a note's start writes it.
+func localDay(_ date: Date, zone: TimeZone = .current) -> String {
     let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.dateFormat = "yyyy-MM-dd"
+    formatter.timeZone = zone
     return formatter.string(from: date)
 }
 

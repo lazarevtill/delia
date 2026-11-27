@@ -202,7 +202,8 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(plan.ids == ["3000"] && plan.left == 2 && plan.blocked == nil)
     }
 
-    // spec: ask R3: the plan is read with its task: a new keystroke cancels it, and the read stops between calls
+    // spec: ask R3 R7: the plan is read with its task: a new keystroke cancels it, and the read stops between calls, here in the
+    // ranking, as the question "W" has a word to rank by
     @MainActor @Test(.timeLimit(.minutes(1))) func aNewKeystrokeStopsTheReadBetweenCalls() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir), ask = runner(runtime), gate = Gate(), reads = Shared<[String]>([])
@@ -614,6 +615,48 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         reads.value = 0
         let blank = await ask.plan(.calls, question: " ? ")
         #expect(blank.ids == [retro, standup, budget] && blank.left == 1 && reads.value == 4)
+    }
+
+    // spec: ask R3 R7: the click keeps the order the line was ranked in while the ready calls, the question and the engine are
+    // the same, so it reads only the calls it offers; a call ready meanwhile ranks them again, and nothing is sent
+    @MainActor @Test(.timeLimit(.minutes(1))) func theClickKeepsTheLinesOrderWhileTheReadyCallsAreTheSame() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime), reads = Shared(0)
+        for (i, title) in ["Budget", "Retro", "Standup"].enumerated() { try await call(runtime, title, at: Int64(i + 1) * 1000, summary: "Notes on \(title).") }
+        let read = ask.readCall
+        ask.readCall = { reads.value += 1; return await read($0) }
+        let named = await ask.plan(.calls, question: "budget?")
+        #expect(named.ids == ["1000", "3000", "2000"] && reads.value == 6)
+        reads.value = 0
+        await ask.send(.calls, question: "budget?", named: named)
+        #expect(reads.value == 3 && model.requests.count == 1 && model.requests[0].user == named.user)
+        try await call(runtime, "Budget again", at: 4000, summary: "More budget.")
+        reads.value = 0
+        await ask.send(.calls, question: "budget?", named: named)
+        #expect(reads.value == 8 && model.requests.count == 1 && ask.problems[.calls] == .changed)
+    }
+
+    // spec: ask R7: the local day a question's today and yesterday name is written as a note's start is, in the Mac's zone
+    @MainActor @Test func theLocalDayIsWrittenAsANotesStartIs() throws {
+        let instant = Date(timeIntervalSince1970: 1_772_323_200) // 2026-03-01 00:00 UTC
+        #expect(localDay(instant, zone: try #require(TimeZone(identifier: "UTC"))) == "2026-03-01")
+        #expect(localDay(instant, zone: try #require(TimeZone(identifier: "America/New_York"))) == "2026-02-28")
+    }
+
+    // spec: ask R7: a plan across 300 ready calls, each with a 200-line transcript, a summary and its people, read and ranked,
+    // its time printed for docs/platforms/mac.md; it runs in check-all's timing pass, alone
+    @MainActor @Test(.timeLimit(.minutes(3))) func aPlanAcrossThreeHundredCallsIsTimed() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), ask = runner(runtime)
+        for i in 1...300 {
+            try await call(runtime, "Call \(i)", at: Int64(i) * 1000, lines: longLines(200), summary: "We talked about the launch in week \(i).",
+                           people: ["Ana Ruiz", "Person \(i)"])
+        }
+        let began = ContinuousClock.now
+        let plan = await ask.plan(.calls, question: "What did we decide about the budget and the launch?")
+        let took = ContinuousClock.now - began
+        print("ask-plan-ms \(took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000) over 300 calls")
+        #expect(plan.blocked == nil && !plan.ids.isEmpty)
     }
 
     // spec: ask R8: a question across calls goes with `sourcesSystem`, asking for its sources; a question about one call and a
@@ -1243,9 +1286,10 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
 }
 
 extension FocusedPageTests {
-    // spec: ask R3: Home's Ask reads its plan `planDelayMs` after it shows, holds Ask and shows no line while the plan is read,
-    // and reads nothing while the window is closed; open again, it reads it again
-    @Test(.timeLimit(.minutes(1))) func asksViewReadsItsPlanAfterTheDelayHoldsAskMeanwhileAndNothingWhileClosed() async throws {
+    // spec: ask R3: Home's Ask reads its plan `planDelayMs` after it shows, shows no line while the plan is read, and Ask then says
+    // the line is still being read and sends nothing, the sentence going once the line is read; it reads nothing while the
+    // window is closed; open again, it reads it again
+    @Test(.timeLimit(.minutes(1))) func asksViewReadsItsPlanAfterTheDelaySaysSoWhenAskedMeanwhileAndReadsNothingWhileClosed() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir), ask = runtime.ask, gate = Gate()
         let id = try await call(runtime, "Planning", at: 1000, summary: "Ship Friday.")
@@ -1261,9 +1305,14 @@ extension FocusedPageTests {
         try await untilDrawn(window) { gate.waiting == 1 }
         let first = try #require(reads.value.first)
         #expect(first - shown >= .milliseconds(ask.config.planDelayMs), "read \(first - shown) after Home showed")
-        #expect(ask.plans[.calls] == nil && !enabled(window, S.askButton()) && !UIRunCheckRules.shows(accessibilityNodes(window), S.askStaysMac("1")))
+        #expect(ask.plans[.calls] == nil && !UIRunCheckRules.shows(accessibilityNodes(window), S.askStaysMac("1")))
+        #expect(pressAccessibilityElement(window, label: S.askButton()))
+        try await untilShown(window, S.askPlanningMac())
+        #expect(ask.asking == nil && ask.answers[.calls] == nil)
         gate.open()
-        try await untilDrawn(window) { ask.plans[.calls]?.ids == [id] && enabled(window, S.askButton()) }
+        try await untilDrawn(window) {
+            ask.plans[.calls]?.ids == [id] && enabled(window, S.askButton()) && !UIRunCheckRules.shows(accessibilityNodes(window), S.askPlanningMac())
+        }
         try await untilShown(window, S.askStaysMac("1"))
         runtime.ui.windowOpen = false
         try await untilDrawn(window) { ask.plans[.calls] == nil }

@@ -90,8 +90,10 @@ struct AskView: View {
                     Text(S.askAsking()).foregroundStyle(.secondary)
                     Button(S.summaryCancel()) { ask.cancel() }
                 } else {
-                    // Held while the plan is read or says nothing can go, so a click sends only what the page named.
-                    Button(brief ? S.briefSend() : S.askButton(), action: click).buttonStyle(.borderedProminent).disabled(plan == nil || plan?.blocked != nil)
+                    // Held while the plan says nothing can go, and a brief's Send while its plan is read, so a click sends only what the
+                    // page named; a question's Ask says the line is still being read.
+                    Button(brief ? S.briefSend() : S.askButton(), action: click).buttonStyle(.borderedProminent)
+                        .disabled(plan?.blocked != nil || brief && plan == nil)
                 }
                 if let close { Button(S.briefClose(), action: close) }
             }
@@ -172,10 +174,12 @@ struct AskView: View {
     }
     private var chosenWriter: RunWriter { RunWriter(engine: runtime.engines.chosen.id, onThisMac: runtime.engines.chosen.onThisMac) }
 
-    /// Ask, or Return in the field: the plan the page shows, with the question as typed; a blank question says so.
+    /// Ask, or Return in the field: the plan the page shows, with the question as typed; a blank question says so, and so does
+    /// a line still being read, sending nothing.
     private func click() {
-        guard runtime.ask.asking != scope, let plan = runtime.ask.plans[scope],
-              plan.blocked == nil || (!scope.isBrief && whiteSpaceTrimmed(question).isEmpty) else { return }
+        guard runtime.ask.asking != scope else { return }
+        guard let plan = runtime.ask.plans[scope] else { if !scope.isBrief { runtime.ask.problems[scope] = .planning }; return }
+        guard plan.blocked == nil || (!scope.isBrief && whiteSpaceTrimmed(question).isEmpty) else { return }
         let question = question
         Task { await runtime.ask.send(scope, question: question, named: plan) }
     }
@@ -189,6 +193,8 @@ struct AskView: View {
         runtime.ask.plans[scope] = nil
         do { try await Task.sleep(for: .milliseconds(runtime.ask.config.planDelayMs)) } catch { return }
         let plan = await runtime.ask.plan(scope, question: question)
-        if !Task.isCancelled { runtime.ask.plans[scope] = plan }
+        guard !Task.isCancelled else { return }
+        runtime.ask.plans[scope] = plan
+        if runtime.ask.problems[scope] == .planning { runtime.ask.problems[scope] = nil } // the line it waited for is read
     }
 }

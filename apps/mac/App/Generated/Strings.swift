@@ -3711,6 +3711,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func askPlanningMac() -> String {
+        let en = "Delia is still reading what goes with your question, so ask again in a moment."
+        let ru = "Delia ещё читает, что пойдёт с вашим вопросом, поэтому спросите ещё раз через мгновение."
+        let es = "Delia todavía está leyendo lo que va con tu pregunta, así que pregunta de nuevo en un momento."
+        return pick(en, ru, es)
+    }
+
     static func askCallStaysMac() -> String {
         let en = "Apple Intelligence answers on this Mac from this call."
         let ru = "Apple Intelligence ответит на этом Mac по этому звонку."

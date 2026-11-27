@@ -6383,6 +6383,14 @@
         "mac"
       ]
     },
+    "ask.planning-mac": {
+      "en": "Delia is still reading what goes with your question, so ask again in a moment.",
+      "ru": "Delia ещё читает, что пойдёт с вашим вопросом, поэтому спросите ещё раз через мгновение.",
+      "es": "Delia todavía está leyendo lo que va con tu pregunta, así que pregunta de nuevo en un momento.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "ask.call-stays-mac": {
       "en": "Apple Intelligence answers on this Mac from this call.",
       "ru": "Apple Intelligence ответит на этом Mac по этому звонку.",
