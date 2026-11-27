@@ -33,9 +33,12 @@ struct TranscriptView: View {
     /// as an empty view is no place the reader chose (fillers R2), and forgotten at a line's edit and at a new transcript.
     @State private var held = Held()
     final class Held { var place: (atBottom: Bool, first: String, offset: Double)? }
-    /// The line a find's match is being brought to while its row has no frame yet (note R26).
+    /// Note R26: the line of the match being brought into view, until it is placed from that line's words as laid out now
+    /// (`measured`, a measurement of them since the reveal began); then the reveal is over and later geometry moves nothing.
     @State private var revealing = Revealing()
-    final class Revealing { var line: String? }
+    final class Revealing { var line: String?; var measured = false }
+    /// Bumped by each reveal, so the current match's line measures its words again, also where they did not move (note R26).
+    @State private var revealed = 0
     /// Between this view's appearance and its disappearance: a window can briefly hold both the inline and the
     /// inspector transcript, and the one taken down reports geometry that is not the reader's place.
     @State private var shown = false
@@ -66,7 +69,11 @@ struct TranscriptView: View {
                                   register: { [ui = runtime.ui, noteID] kind, finish in ui.openEdits[kind + " " + noteID] = finish },
                                   play: { [player = runtime.player] in player.playFrom($0) }, choose: { [player = runtime.player] in player.toggleClip($0) },
                                   mark: { [marks = runtime.marks, noteID] in marks.toggle(noteID, $0) },
-                                  words: { [viewport = runtime.viewport] in viewport.wordsFrame($0, $1) })
+                                  words: { [viewport = runtime.viewport, revealing] id, frame in
+                                      viewport.wordsFrame(id, frame)
+                                      // The words of the line being revealed, as laid out now: the match is placed in them (note R26).
+                                      if revealing.line == id { revealing.measured = true; DispatchQueue.main.async { placeMatch() } }
+                                  })
         // While the note's recording is loaded, a line's time plays from it, the line heard is marked and lines are chosen for a
         // clip (playback R2, R4); the player's state is the shown note's only, as transcripts share line ids.
         let player = runtime.player, playable = player.noteID == noteID && player.player != nil
@@ -80,7 +87,7 @@ struct TranscriptView: View {
         let starred = markable ? runtime.marks.starred(noteID) : nil
         let suggestions = editable ? firstLineSuggestions(lines) : [:]
         // The find bar's matches in this note's words, none while it is closed (note R26).
-        let find = runtime.ui.find, found = find.noteID == noteID ? find.marks : [:]
+        let find = runtime.ui.find, found = find.noteID == noteID ? find.marks : [:], currentLine = find.noteID == noteID ? find.current?.line : nil
         let brand = runtime.mascot.colours.tokens.brand
         let tint = FindTint(match: hexColor(brand.peach), current: hexColor(brand.coral), text: hexColor(brand.eyes))
         ScrollView {
@@ -91,14 +98,13 @@ struct TranscriptView: View {
                     LineRow(line: line, fillers: fillers, speaker: speaker, colour: speakerColour(speaker?.color ?? 0), editable: editable,
                             editing: editingLine == line.id, naming: naming == line.id, playable: playable, heard: heard == line.id,
                             chosen: chosen.contains(line.id), marked: starred.map { $0.contains(markKey(line.id, line.startMs)) },
-                            suggestion: suggestions[line.id], found: found[line.id], opened: found[line.id] == nil ? 0 : openGeneration, tint: tint,
+                            suggestion: suggestions[line.id], found: found[line.id], opened: found[line.id] == nil ? 0 : openGeneration,
+                            revealed: currentLine == line.id ? revealed : 0, tint: tint,
                             field: field, outline: outline, actions: actions)
                         .equatable()
                         .id(line.id)
                         .onGeometryChange(for: RowMeasure.self) { RowMeasure(frame: $0.frame(in: .named("transcript")), generation: generation, opened: openGeneration) } action: {
                             viewport.rowFrame(line.id, $0.frame)
-                            // The row a match was being brought to has its height now: the match is placed in it (note R26).
-                            if revealing.line == line.id { revealing.line = nil; DispatchQueue.main.async { revealMatch() } }
                         }
                 }
                 if model.lines.isEmpty { Text(S.notesNoSpeech()).foregroundStyle(.secondary) }
@@ -169,18 +175,26 @@ struct TranscriptView: View {
         .onChange(of: editable) { if !editable { naming = nil; editingLine = nil } }
     }
     /// Note R26: the current match brought to the middle of the transcript when the bars over it or the view's edge hide it,
-    /// through the viewport's own restore; the focus stays where it is. The match's place is where the line's words lay it out
-    /// at their measured width; a row with no frame yet is reached first, and the match placed in it once it measures. Worked
-    /// out for the current match only, at each reveal.
+    /// through the viewport's own restore; the focus stays where it is. Its line measures its words again, and the match is
+    /// placed at once by the best geometry there is, then again at each new measurement of those words, until it is placed
+    /// from them as laid out now; from then on the reader scrolls freely.
     private func revealMatch() {
-        let find = runtime.ui.find, lines = shownLines(fillers)
-        revealing.line = nil
-        guard current, find.open, find.noteID == noteID, let match = find.current, let line = lines.first(where: { $0.id == match.line }) else { return }
+        let find = runtime.ui.find
+        revealing.line = nil; revealing.measured = false
+        guard current, find.open, find.noteID == noteID, let match = find.current else { return }
         find.servedReveal = find.revealRequests
+        revealing.line = match.line; revealed += 1
+        placeMatch()
+    }
+    /// The match's place is where its line's words lay it out at their measured width; until the line's row is laid out, its
+    /// share of the row's last frame, and with no frame, the row reached first. Worked out for the current match only.
+    private func placeMatch() {
+        let find = runtime.ui.find, lines = shownLines(fillers)
+        guard current, find.open, find.noteID == noteID, let match = find.current, match.line == revealing.line,
+              let line = lines.first(where: { $0.id == match.line }) else { revealing.line = nil; return }
         let words = fillers.map { withoutFillers(line.text, fillers: $0) } ?? line.text
         let visible = viewport.visible, frame = viewport.frames[match.line]
-        // The match's top and height in the content's space: from the words' own layout once they have a width, else, while
-        // the row is not laid out, its share of the row's words.
+        // The match's top and height in the content's space.
         let place: (y: CGFloat, height: CGFloat)? = frame.map { frame in
             if let text = viewport.wordsFrames[match.line], text.width > 0 {
                 let rect = findMatchRect(words, match.range, width: text.width)
@@ -188,12 +202,12 @@ struct TranscriptView: View {
             }
             return (frame.minY + frame.height * CGFloat(match.range.lowerBound) / CGFloat(max(1, words.unicodeScalars.count)), 1)
         }
+        if revealing.measured, place != nil { revealing.line = nil } // placed from the words as laid out now: done
         if let place, visible.height > 0, place.y >= visible.minY, place.y + place.height <= visible.maxY { return }
         // Before the view's first geometry, as when Find… shows the transcript, the transcript's own height stands in.
         let height = visible.height > 0 ? visible.height : CGFloat(runtime.ui.transcriptHeight)
         let offset = place.map { $0.y + $0.height / 2 - (frame?.minY ?? 0) } ?? 0
         viewport.restore(.anchor(lineID: match.line, offset: Double(offset - height / 2)), lines: lines)
-        if frame == nil { revealing.line = match.line }
     }
     /// Summary R23: by line id, the name suggested for a speaker, on the first of `lines` that speaker says.
     private func firstLineSuggestions(_ lines: [NoteLine]) -> [String: String] {
@@ -363,9 +377,10 @@ private struct LineRow: View, Equatable {
     /// Summary R23: the name suggested for this line's speaker, shown on its first line only, given only by a click.
     let suggestion: String?
     /// Note R26: the find bar's matches with the words they were found in, and their colours. A marked line's words are
-    /// measured again at each new layout of the transcript (`opened`), as its rows are, since a new layout forgets them.
+    /// measured again at each new layout of the transcript (`opened`), as its rows are, since a new layout forgets them, and
+    /// the current match's line at each reveal (`revealed`).
     let found: FoundWords?
-    let opened: Int
+    let opened: Int, revealed: Int
     let tint: FindTint
     /// The field's surface and outline, as My notes has.
     let field: Color, outline: Color
@@ -377,7 +392,7 @@ private struct LineRow: View, Equatable {
     nonisolated static func == (a: LineRow, b: LineRow) -> Bool {
         a.line == b.line && a.fillers == b.fillers && a.speaker == b.speaker && a.colour == b.colour && a.editable == b.editable
             && a.editing == b.editing && a.naming == b.naming && a.playable == b.playable && a.heard == b.heard && a.chosen == b.chosen
-            && a.marked == b.marked && a.suggestion == b.suggestion && a.found == b.found && a.opened == b.opened && a.tint == b.tint
+            && a.marked == b.marked && a.suggestion == b.suggestion && a.found == b.found && a.opened == b.opened && a.revealed == b.revealed && a.tint == b.tint
             && a.field == b.field && a.outline == b.outline
     }
     var body: some View {
@@ -478,7 +493,7 @@ private struct LineRow: View, Equatable {
             Text(shown).textSelection(.enabled)
         } else {
             Text(findMarked(shown, drawn, tint: tint)).textSelection(.enabled)
-                .onGeometryChange(for: WordsMeasure.self) { WordsMeasure(frame: $0.frame(in: .named("transcript")), opened: opened) } action: {
+                .onGeometryChange(for: WordsMeasure.self) { WordsMeasure(frame: $0.frame(in: .named("transcript")), opened: opened, revealed: revealed) } action: {
                     [actions, id = line.id] in actions.words(id, $0.frame)
                 }
         }
@@ -513,8 +528,9 @@ func findMarked(_ shown: String, _ marks: [Find.Mark], tint: FindTint) -> Attrib
     return layout.boundingRect(forGlyphRange: glyphs, in: container)
 }
 
-/// Note R26: a marked line's words' frame plus the layout generation, so a new layout measures them again.
-private struct WordsMeasure: Equatable { var frame: CGRect; var opened: Int }
+/// Note R26: a marked line's words' frame plus the layout generation and the reveal, so a new layout or a reveal of a match in
+/// them measures them again.
+private struct WordsMeasure: Equatable { var frame: CGRect; var opened: Int; var revealed: Int }
 
 /// Note R26: the colours of the find bar's marks.
 struct FindTint: Equatable { let match: Color, current: Color, text: Color }

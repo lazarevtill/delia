@@ -74,6 +74,15 @@ import Observation
     func rowFrame(_ id: String, _ frame: CGRect) {
         guard times[id] != nil else { return }
         frames[id] = frame; measured[id] = restoreGeneration
+        // Rows lie in order, never overlapping: a frame from before this restore out of order with this one is stale, as the
+        // lazy stack lays out again by estimate the rows it does not show, so it is dropped, and a restore never waits for a
+        // row, or estimates from one, where it no longer is.
+        if let at = positions[id] {
+            for (other, last) in frames where measured[other] != restoreGeneration {
+                guard let index = positions[other], index != at else { continue }
+                if index < at ? last.maxY > frame.minY : last.minY < frame.maxY { frames[other] = nil }
+            }
+        }
         // The reader's row follows the rows' newest measurements, also with no scroll, as after `relaidOut`.
         firstVisibleID = topRow(visible)?.key
         if case .anchor(let anchored, let offset)? = pending, anchored == id {
@@ -101,16 +110,22 @@ import Observation
         guard awaitingLayout == nil, let requested = requestedY, abs(requested - y) <= 1 else { return }
         pending = nil; requestedY = nil
     }
-    /// Where a row with no frame probably is: the nearest measured row's top moved by the index distance times the
-    /// measured pitch (top to top, spacing included, between the measured rows farthest apart; one row's height when
-    /// only one measured); with nothing measured, its share of the content height. The scroll there creates the rows
-    /// around it, which revise the estimate, and the row's own measurement then gives the exact y.
+    /// Where a row with no frame probably is: between two measured rows, its share of the space between the nearest one on
+    /// each side, as the lazy stack's own estimates for rows it has not laid out can be far from the pitch elsewhere; past
+    /// them, the nearest measured row's top moved by the index distance times the measured pitch (top to top, spacing
+    /// included, between the measured rows farthest apart; one row's height when only one measured); with nothing measured,
+    /// its share of the content height. The scroll there creates the rows around it, which revise the estimate, and the
+    /// row's own measurement then gives the exact y.
     func estimatedY(_ id: String) -> CGFloat {
         guard let index = positions[id] else { return 0 }
         let known = frames.compactMap { item in positions[item.key].map { (offset: $0, frame: item.value) } }
         guard let nearest = known.min(by: { abs($0.offset - index) < abs($1.offset - index) }),
               let first = known.min(by: { $0.offset < $1.offset }), let last = known.max(by: { $0.offset < $1.offset }) else {
             return order.isEmpty ? 0 : CGFloat(index) / CGFloat(order.count) * contentHeight
+        }
+        if nearest.offset != index, let above = known.filter({ $0.offset < index }).max(by: { $0.offset < $1.offset }),
+           let below = known.filter({ $0.offset > index }).min(by: { $0.offset < $1.offset }) {
+            return above.frame.minY + (below.frame.minY - above.frame.minY) * CGFloat(index - above.offset) / CGFloat(below.offset - above.offset)
         }
         let pitch = last.offset > first.offset ? (last.frame.minY - first.frame.minY) / CGFloat(last.offset - first.offset) : nearest.frame.height
         return max(0, nearest.frame.minY + CGFloat(index - nearest.offset) * pitch)

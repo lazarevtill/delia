@@ -10,14 +10,14 @@ import Testing
 // a window of the test process, through Find…'s own action, the field's own editor and the buttons' own accessibility
 // presses. No keyboard or mouse input is sent.
 
-/// Pumps the main queue until `done` holds, or records an issue at the caller's line once 20 s pass.
-@MainActor private func until(_ done: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+/// Pumps the main queue until `done` holds, or records an issue at the caller's line, with `state`, once 20 s pass.
+@MainActor private func until(_ done: () -> Bool, _ state: () -> String = { "" }, sourceLocation: SourceLocation = #_sourceLocation) async throws {
     let deadline = ContinuousClock.now + .seconds(20)
     while !done(), ContinuousClock.now < deadline {
         await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
         try await Task.sleep(for: .milliseconds(20))
     }
-    if !done() { Issue.record("not reached in 20 s", sourceLocation: sourceLocation) }
+    if !done() { Issue.record("not reached in 20 s \(state())", sourceLocation: sourceLocation) }
 }
 
 @MainActor private func show(_ view: some View, width: CGFloat, height: CGFloat) -> NSWindow {
@@ -219,15 +219,9 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
         defer { window.close() }
         NSApp.finishLaunching(); askOwnAccessibility()
-        let viewport = runtime.viewport, find = runtime.ui.find, model = runtime.transcription.transcript
+        let viewport = runtime.viewport, find = runtime.ui.find
         find.announce = { _ in }
-        /// The current match's place, as its line's words lay it out at their measured width, is in the view.
-        func matchShown() -> Bool {
-            guard let match = find.current, let text = viewport.wordsFrames[match.line], text.width > 0, viewport.pending == nil,
-                  viewport.visible.height > 0, let words = model.lines.first(where: { $0.id == match.line })?.text else { return false }
-            let rect = findMatchRect(words, match.range, width: text.width), y = text.minY + rect.minY
-            return y >= viewport.visible.minY && y + rect.height <= viewport.visible.maxY
-        }
+        func matchShown() -> Bool { findMatchShown(runtime) }
         try await until { viewport.frames["l0"] != nil && window.contentView.flatMap(myNotes) != nil }
         window.makeFirstResponder(try #require(window.contentView.flatMap(myNotes)))
         findCommand(runtime)
@@ -258,14 +252,9 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
         defer { window.close() }
         NSApp.finishLaunching(); askOwnAccessibility()
-        let viewport = runtime.viewport, find = runtime.ui.find, model = runtime.transcription.transcript
+        let viewport = runtime.viewport, find = runtime.ui.find
         find.announce = { _ in }
-        func matchShown() -> Bool {
-            guard let match = find.current, let text = viewport.wordsFrames[match.line], text.width > 0, viewport.pending == nil,
-                  viewport.visible.height > 0, let words = model.lines.first(where: { $0.id == match.line })?.text else { return false }
-            let rect = findMatchRect(words, match.range, width: text.width), y = text.minY + rect.minY
-            return y >= viewport.visible.minY && y + rect.height <= viewport.visible.maxY
-        }
+        func matchShown() -> Bool { findMatchShown(runtime) }
         try await until { viewport.frames["l0"] != nil && window.contentView.flatMap(myNotes) != nil }
         window.makeFirstResponder(try #require(window.contentView.flatMap(myNotes)))
         findCommand(runtime)
@@ -281,6 +270,74 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
             try await until(matchShown)
             #expect(matchShown(), "Next \(step): the match where its words lay it out")
         }
+    }
+
+    // spec: note R26: a tall line seen before, far off screen now with nothing changed since, its row's frame kept from then:
+    // a match deep in its own line breaks is placed from its words as laid out once the row is made again, not from its share
+    // of the row's old frame
+    @Test func aMatchDeepInATallLineSeenBeforeIsPlacedByItsWords() async throws {
+        let broken = String(repeating: "x\n", count: 100) + "needle " + String(repeating: "word ", count: 2000)
+        let (runtime, window, id, dir) = try await transcriptWindow([150: broken], width: 600)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport, lines = runtime.transcription.transcript.lines
+        for (line, seen) in [("l150", true), ("l290", false)] { // the line seen, then the view far below it
+            viewport.restore(.anchor(lineID: line, offset: 0), lines: lines)
+            try await until { viewport.pending == nil && viewport.frames["l150"].map { viewport.visible.intersects($0) == seen } ?? false }
+        }
+        #expect(viewport.wordsFrames["l150"] == nil, "no words measured while nothing was marked")
+        runtime.ui.find.start(id); runtime.ui.find.type("needle")
+        try await until({ findMatchShown(runtime) }, { findState(runtime) })
+        try await turns(10)
+        #expect(findMatchShown(runtime), "the match where its words lay it out: \(findState(runtime))")
+    }
+
+    // spec: note R26: a long line laid out with its match before the transcript narrowed, far off screen now, its words' frame
+    // kept from the wider layout: Previous places the match from its words as laid out at the new width
+    @Test func aMatchInALineLaidOutAtAnotherWidthIsPlacedByItsWordsNow() async throws {
+        let wrapped = String(repeating: "word ", count: 2000) + "needle"
+        let (runtime, window, id, dir) = try await transcriptWindow([150: wrapped, 200: "needle far below"], width: 600)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport, find = runtime.ui.find
+        find.start(id); find.type("needle")
+        try await until({ find.current?.line == "l150" && findMatchShown(runtime) }, { findState(runtime) })
+        find.go(1)
+        try await until({ find.current?.line == "l200" && findMatchShown(runtime) }, { findState(runtime) })
+        let wide = try #require(viewport.wordsFrames["l150"]).width, visible = viewport.visible.width
+        window.setContentSize(NSSize(width: 340, height: 600))
+        try await until { viewport.visible.width < visible - 100 && viewport.pending == nil }
+        try await turns(10)
+        #expect(viewport.wordsFrames["l150"]?.width == wide, "the line's words keep their wider frame while off screen")
+        find.go(-1)
+        try await until({ find.current?.line == "l150" && viewport.wordsFrames["l150"].map { $0.width < wide } == true && findMatchShown(runtime) }, { findState(runtime) })
+        try await turns(10)
+        #expect(findMatchShown(runtime), "the match where its words lay it out at the new width: \(findState(runtime))")
+    }
+
+    // spec: note R26: once the match is placed from its words as laid out, a scroll by the reader stays: a later layout of the
+    // line's words, as the transcript narrowing, moves nothing
+    @Test func aScrollAfterTheMatchIsPlacedIsNotUndone() async throws {
+        let broken = String(repeating: "x\n", count: 100) + "needle " + String(repeating: "word ", count: 2000)
+        let (runtime, window, id, dir) = try await transcriptWindow([150: broken], width: 600)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport
+        runtime.ui.find.start(id); runtime.ui.find.type("needle")
+        try await until { findMatchShown(runtime) }
+        try await turns(10)
+        // The reader scrolls up, through the transcript's own scroll view, until the match is out of view.
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let scroll = try #require(window.contentView.flatMap { scrolls($0).first })
+        let from = viewport.visible.minY
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: scroll.contentView.bounds.minY - 500))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await until { abs(viewport.visible.minY - (from - 500)) <= 1 }
+        try await turns(10)
+        let read = viewport.visible.minY, wide = try #require(viewport.wordsFrames["l150"]).width
+        window.setContentSize(NSSize(width: 340, height: 600))
+        try await until { viewport.wordsFrames["l150"].map { $0.width < wide } == true }
+        try await turns(20)
+        // The rows' new layout can move the view a few points; bringing the match back would move it hundreds.
+        #expect(abs(viewport.visible.minY - read) < 50 && viewport.pending == nil && !findMatchShown(runtime),
+                "the reader's place: \(viewport.visible.minY), not \(read)")
     }
 
     // spec: note R26: a transcript made again, as when it moves between the inspector and the page, keeps the reader's place;
@@ -662,6 +719,49 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
 }
 
 /// Pumps the main queue `count` times, for a change that must not come to show it did not.
+/// Note R26: the current match's place, as its line's words lay it out at their measured width, is in the view, with no restore
+/// pending.
+@MainActor private func findMatchShown(_ runtime: AppRuntime) -> Bool {
+    let viewport = runtime.viewport, lines = runtime.transcription.transcript.lines
+    guard let match = runtime.ui.find.current, let text = viewport.wordsFrames[match.line], text.width > 0, viewport.pending == nil,
+          viewport.visible.height > 0, let words = lines.first(where: { $0.id == match.line })?.text else { return false }
+    let rect = findMatchRect(words, match.range, width: text.width), y = text.minY + rect.minY
+    return y >= viewport.visible.minY && y + rect.height <= viewport.visible.maxY
+}
+
+/// The current match's line and place against the view, for a failure's message.
+@MainActor private func findState(_ runtime: AppRuntime) -> String {
+    let viewport = runtime.viewport, match = runtime.ui.find.current, id = match?.line ?? "-"
+    let words = runtime.transcription.transcript.lines.first { $0.id == id }?.text ?? ""
+    let y = match.flatMap { match in viewport.wordsFrames[id].map { $0.minY + findMatchRect(words, match.range, width: $0.width).minY } }
+    return "line \(id) at \(String(describing: y)) visible \(viewport.visible) row \(String(describing: viewport.frames[id])) words "
+        + "\(String(describing: viewport.wordsFrames[id])) pending \(String(describing: viewport.pending)) requested \(String(describing: viewport.requestedY))"
+        + " rows " + viewport.frames.filter { $0.value.intersects(viewport.visible.insetBy(dx: 0, dy: -300)) }.sorted { $0.value.minY < $1.value.minY }
+            .map { "\($0.key)@\(Int($0.value.minY))+\(Int($0.value.height))" }.joined(separator: " ")
+}
+
+/// A ready note of 300 short lines, `special` by index, its transcript alone in a window `width` by 600 points, the find given
+/// its lines as the note page gives them, and nothing read out.
+@MainActor private func transcriptWindow(_ special: [Int: String], width: CGFloat) async throws
+    -> (runtime: AppRuntime, window: NSWindow, id: String, dir: DataDir) {
+    let dir = try tempDir()
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    var note = try await store.create(startMs: 1000, title: "Long", startLocal: "2026-11-06 10:00", status: .ready)
+    note.header.recorded = [.microphone]; note.header.endMs = 1000 + 300 * 500
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    note.body.lines = (0..<300).map { line("l\($0)", Int64($0 * 500), special[$0] ?? "Line \($0)") }
+    try await store.save(note)
+    let id = note.header.id, model = runtime.transcription.transcript
+    await runtime.library.select(id)
+    try await until { model.noteID == id && model.lines.count == 300 }
+    runtime.ui.find.announce = { _ in }
+    runtime.ui.find.lines(model.lines, fillers: nil, of: id)
+    let window = show(TranscriptView(runtime: runtime, noteID: id), width: width, height: 600)
+    NSApp.finishLaunching(); askOwnAccessibility()
+    try await until { runtime.viewport.frames["l0"] != nil }
+    return (runtime, window, id, dir)
+}
+
 @MainActor private func turns(_ count: Int) async throws {
     for _ in 0..<count {
         await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }

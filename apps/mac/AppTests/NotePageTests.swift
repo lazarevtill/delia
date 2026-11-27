@@ -326,6 +326,30 @@ import Testing
     #expect(v.anchor == ViewportAnchor(timeMs: 0, offset: 34))
 }
 
+// spec: recording R34 note R26: the lazy stack lays out again by estimate the rows it does not show, so a row's frame from
+// before a restore can be stale: a row measured in the restore drops the older frames out of order with it, and the row the
+// restore waits for, its frame dropped, is reached by an estimate between the measured rows on either side of it
+@MainActor @Test func aRestoreGoesByTheRowsMeasuredInItNotByOlderFramesOutOfOrderWithThem() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(i * 50), width: 300, height: 40)) }
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 500)
+    v.restore(.anchor(lineID: "l8", offset: 0), lines: lines)
+    #expect(v.requestedY == 400 && v.pending != nil) // the row's last known y
+    // There, the rows laid out 200 points lower than before: l2 where l6 was, l3 where l7 was, l4 where l8 was.
+    v.rowFrame("l2", CGRect(x: 0, y: 300, width: 300, height: 40))
+    v.rowFrame("l3", CGRect(x: 0, y: 350, width: 300, height: 40))
+    #expect(v.frames["l5"] == nil && v.frames["l6"] == nil && v.frames["l7"] == nil && v.frames["l8"] != nil && v.requestedY == 400)
+    v.rowFrame("l4", CGRect(x: 0, y: 400, width: 300, height: 40))
+    // Its share of the space between l4 and l9's frame, still in order with every row measured.
+    #expect(v.frames["l8"] == nil && v.frames["l0"] != nil && v.frames["l9"] != nil && v.requestedY == 440 && v.pending != nil)
+    v.rowFrame("l8", CGRect(x: 0, y: 600, width: 300, height: 40))
+    #expect(v.requestedY == 600 && v.pending != nil)
+    v.viewport(CGRect(x: 0, y: 600, width: 300, height: 100), contentHeight: 700)
+    #expect(v.pending == nil && v.requestedY == nil)
+}
+
 // spec: recording R34: the lazy stack can report a new row first where it only passes through, then where it is: the
 // restore follows the anchored row's newest measurement
 @MainActor @Test func aRestoreFollowsTheAnchoredRowsNewestMeasurement() {
