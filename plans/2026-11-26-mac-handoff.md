@@ -126,6 +126,7 @@ The Mac session fills this in: each merged pull request that touched a shared fi
 
 | Pull request | What it changed in shared files | What Windows does |
 |---|---|---|
+| #204 | `rankCacheBytes` (32 MiB) added to `shared/config/ask.json`, read only by the Mac: the budget of what a question's ranking keeps between plans (ask R7's `Mac:` line); Windows' reader ignores it | Nothing. |
 | #202 | Detection R5, recording R13 and R35, note R25 for both apps: the Mac stops a recording detection started at its call's end uncut, after a fresh read finds no listed app on the microphone, and never one started by hand; `stop.json` with its line on the note and the island; `auto-stop` off the Mac's entry in `shared/fixtures/pending.json`, the replayed cases named in detection's Fixtures line | Nothing. |
 | #199 | Note R26 for both apps: the Mac's find in a transcript (⌘F, ⌘G, ⇧⌘G); `note.find*` gain `mac`, `note.find-mac`, `note.find.next-mac`, `note.find.previous-mac` added; shortcuts R7's `Mac:` line; recording R34's Mac paragraph (the viewport's restore drops row frames out of order with rows it measures) | Nothing. |
 | #198 | Search R3 and collections R5 for both apps: the Mac's sidebar search (⌘K) and collections; `search.sidebar`, `search.ask`, `settings.collections-item` gain `mac`; search's Mac line says a scan in flight may briefly hold text beyond the kept budget | Nothing. |
