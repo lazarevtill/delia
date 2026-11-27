@@ -1,14 +1,25 @@
 // Spec: docs/specs/ask.md
 // What a question about the saved calls asks the engine (R1, R2, R6), as Windows' `ask.rs` builds it: the question, then the
-// newest calls that fit, each never cut; and the brief's question and people (R5). Characters are Unicode scalars.
+// calls that fit, each never cut; the order a question across calls offers them in (R7); the brief's question and people (R5);
+// and an answer's sources (R8), as Windows' `sources.ts` reads them. Characters are Unicode scalars.
 
 import Foundation
 
-/// `shared/config/ask.json`.
+/// `shared/config/ask.json`; `sourcesSystem` is a question across calls' system text (R8).
 public struct AskConfig: Sendable, Decodable {
-    public var system: String, share: Double, maxQuestionChars: Int, planDelayMs: Int, labels: AskLabels
-    public init(system: String, share: Double, maxQuestionChars: Int, planDelayMs: Int, labels: AskLabels) {
-        self.system = system; self.share = share; self.maxQuestionChars = maxQuestionChars; self.planDelayMs = planDelayMs; self.labels = labels
+    public var system: String, sourcesSystem: String, share: Double, maxQuestionChars: Int, planDelayMs: Int, labels: AskLabels, dates: AskDates
+    public init(system: String, sourcesSystem: String, share: Double, maxQuestionChars: Int, planDelayMs: Int, labels: AskLabels, dates: AskDates) {
+        self.system = system; self.sourcesSystem = sourcesSystem; self.share = share; self.maxQuestionChars = maxQuestionChars
+        self.planDelayMs = planDelayMs; self.labels = labels; self.dates = dates
+    }
+}
+
+/// R7: the words that name a day in a question: today's, yesterday's, January to December each with its words, and the words
+/// that may stand between a day's number and its month, as `de` in `3 de marzo`.
+public struct AskDates: Sendable, Equatable, Decodable {
+    public var today, yesterday: [String], months: [[String]], joiners: [String]
+    public init(today: [String], yesterday: [String], months: [[String]], joiners: [String]) {
+        self.today = today; self.yesterday = yesterday; self.months = months; self.joiners = joiners
     }
 }
 
@@ -138,4 +149,198 @@ public func briefQuestion(labels: BriefLabels, title: String, people: [String], 
 public func sharesPeople(meeting: [String], call: [String]) -> Bool {
     let others = call.map(whiteSpaceTrimmed)
     return meeting.map(whiteSpaceTrimmed).contains { name in !name.isEmpty && others.contains { sameName($0, name) } }
+}
+
+/// R7: the calls a question across calls offers, ranked by it, as Windows' `Ranking`: those on a day it names first, then by
+/// the weight of its words in each, then newest first. Each call is added in turn, newest first, and only where it holds each
+/// word is kept, so no call's text is held after it is added. Words and texts are compared byte for byte, as Rust's `contains`
+/// and `==`, never by Swift's string equality.
+public struct AskRanking: Sendable {
+    /// A day a question names: that day (`YYYY-MM-DD`), or that day of a month in any year (`MM-DD`).
+    private enum Day: Sendable { case on(String), every(String) }
+    private let words: [String], days: [Day]
+    /// Per call: whether it is on a day named, and for each word 2 when it is in its head, 1 in its body, else 0.
+    private var calls: [(named: Bool, hits: [Int])] = []
+
+    /// R7: a ranking for `question`, `today` being the local day (`YYYY-MM-DD`) the plan is read.
+    public init(question: String, dates: AskDates, today: String) {
+        // A word without the characters that are not letters or digits at its ends, as `pricing` in `pricing?`.
+        let all = Search.words(question).map(alphanumericTrimmed).filter { !$0.isEmpty }
+        days = Self.namedDays(all, dates, today)
+        var unique: [String] = []
+        for word in all where !unique.contains(where: { $0.utf8.elementsEqual(word.utf8) }) { unique.append(word) }
+        words = unique
+    }
+
+    /// Whether the order can differ from newest first: the question has a word or names a day. With neither, no call needs
+    /// to be read to rank it.
+    public var ranks: Bool { !words.isEmpty || !days.isEmpty }
+
+    /// R7: the next call, newest first: its head is its title, its people and its collection's name; its body My notes, its
+    /// summary and its transcript lines as `<speaker's name>: <text>`.
+    public mutating func add(_ call: AskCall, collection: String?) {
+        let head = Search.fold(([call.title] + call.people + [collection].compactMap { $0 }).joined(separator: "\n"))
+        let body = Search.fold(([call.myNotes] + [call.summary].compactMap { $0 } + call.lines.map { $0.speaker + ": " + $0.text })
+            .joined(separator: "\n"))
+        let hits = words.map { Search.offset(of: $0, in: head) != nil ? 2 : Search.offset(of: $0, in: body) != nil ? 1 : 0 }
+        let start = Array(call.start.utf8)
+        let named = days.contains { day in
+            switch day {
+            case .on(let d): start.count >= 10 && start[0..<10].elementsEqual(d.utf8)
+            case .every(let d): start.count >= 10 && start[5..<10].elementsEqual(d.utf8)
+            }
+        }
+        calls.append((named, hits))
+    }
+
+    /// R7: the calls added, by their place in turn: those on a day named first, then by score, highest first, in the order
+    /// they were added among equals. A word weighs the number of calls that do not hold it.
+    public func order() -> [Int] {
+        let weights = words.indices.map { w in calls.count - calls.filter { $0.hits[w] > 0 }.count }
+        let keys = calls.map { call in (call.named, zip(call.hits, weights).map { $0 * $1 }.reduce(0, +)) }
+        return calls.indices.sorted { a, b in
+            keys[a].0 != keys[b].0 ? keys[a].0 : keys[a].1 != keys[b].1 ? keys[a].1 > keys[b].1 : a < b
+        }
+    }
+
+    /// R7: the days `words` name: a date `YYYY-MM-DD`; today or the day before, by their words; a month with a day's number
+    /// right before or after it, or with one joining word between, the number before it looked for first.
+    private static func namedDays(_ words: [String], _ dates: AskDates, _ today: String) -> [Day] {
+        func has(_ list: [String], _ word: String) -> Bool { list.contains { Search.fold($0).utf8.elementsEqual(word.utf8) } }
+        var days: [Day] = []
+        for (i, word) in words.enumerated() {
+            if isDate(word) { days.append(.on(word)) }
+            if has(dates.today, word) { days.append(.on(today)) }
+            if has(dates.yesterday, word), let before = dayBefore(today) { days.append(.on(before)) }
+            guard let month = dates.months.firstIndex(where: { has($0, word) }) else { continue }
+            func near(_ step: Int) -> Int? {
+                func at(_ k: Int) -> String? { words.indices.contains(i + step * k) ? words[i + step * k] : nil }
+                guard let next = at(1) else { return nil }
+                return dayNumber(next) ?? (has(dates.joiners, next) ? at(2).flatMap(dayNumber) : nil)
+            }
+            if let day = near(-1) ?? near(1) { days.append(.every(String(format: "%02d-%02d", month + 1, day))) }
+        }
+        return days
+    }
+}
+
+/// R7: a day's number: one or two ASCII digits, 1 to 31, maybe followed by characters that are not digits, as `3rd` or `3-го`.
+private func dayNumber(_ word: String) -> Int? {
+    let bytes = Array(word.utf8), digits = bytes.prefix { (48...57).contains($0) }.count
+    guard (1...2).contains(digits), !bytes[digits...].contains(where: { (48...57).contains($0) }),
+          let day = Int(String(decoding: bytes[..<digits], as: UTF8.self)), (1...31).contains(day) else { return nil }
+    return day
+}
+
+/// R7: a date `YYYY-MM-DD`, its month 1 to 12 and its day 1 to 31.
+private func isDate(_ word: String) -> Bool {
+    let b = Array(word.utf8)
+    func number(_ range: Range<Int>) -> Int? {
+        b[range].allSatisfy({ (48...57).contains($0) }) ? Int(String(decoding: b[range], as: UTF8.self)) : nil
+    }
+    guard b.count == 10, b[4] == 45, b[7] == 45, number(0..<4) != nil, let month = number(5..<7), let day = number(8..<10) else { return false }
+    return (1...12).contains(month) && (1...31).contains(day)
+}
+
+/// R7: the day before `day` (`YYYY-MM-DD`), leap years counted.
+private func dayBefore(_ day: String) -> String? {
+    let b = Array(day.utf8)
+    guard b.count >= 10, let year = Int(String(decoding: b[0..<4], as: UTF8.self)), let month = Int(String(decoding: b[5..<7], as: UTF8.self)),
+          let date = Int(String(decoding: b[8..<10], as: UTF8.self)) else { return nil }
+    let (y, m, d): (Int, Int, Int)
+    switch (month, date) {
+    case (1, 1): (y, m, d) = (year - 1, 12, 31)
+    case (_, 1):
+        let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+        let last = switch month - 1 { case 2: leap ? 29 : 28; case 4, 6, 9, 11: 30; default: 31 }
+        (y, m, d) = (year, month - 1, last)
+    default: (y, m, d) = (year, month, date - 1)
+    }
+    return String(format: "%04d-%02d-%02d", y, m, d)
+}
+
+/// R7: `word` without the characters that are not letters or digits at its ends, each a Unicode scalar as Rust's `char`:
+/// a letter is `Alphabetic` and a digit a number of any kind, as Rust's `is_alphanumeric`.
+private func alphanumericTrimmed(_ word: String) -> String {
+    func kept(_ s: Unicode.Scalar) -> Bool {
+        s.properties.isAlphabetic || [.decimalNumber, .letterNumber, .otherNumber].contains(s.properties.generalCategory)
+    }
+    let scalars = word.unicodeScalars
+    guard let first = scalars.firstIndex(where: kept), let last = scalars.lastIndex(where: kept) else { return "" }
+    return String(scalars[first...last])
+}
+
+/// R8: a source of an answer across calls: its call's number, from 1, and, for a mark of one number, the first time of the
+/// sentence it ends, as the transcript writes it (`time`) and in ms; nil when that sentence gives none.
+public struct AskSource: Sendable, Equatable {
+    public var call: Int, time: String?, ms: Int64?
+    public init(call: Int, time: String? = nil, ms: Int64? = nil) { self.call = call; self.time = time; self.ms = ms }
+}
+
+/// R8: a part of an answer's run of text: text, or a source.
+public enum AskSourcePart: Sendable, Equatable { case text(String), source(AskSource) }
+
+/// R8: `text` split into its text and its marks, as Windows' `splitSources`: a mark is square brackets holding a number, or
+/// numbers separated by commas, with white space around each, and each number of a mark whose numbers are all from 1 to
+/// `calls` is a source; any other bracket stays text. A mark of one number takes the first time of the sentence it ends: the
+/// text from the mark before it, or from the start, back to the last full stop, question or exclamation mark followed by white
+/// space. Characters are Unicode scalars and white space JavaScript's `\s`, as Windows' page reads them.
+public func askSources(_ text: String, calls: Int) -> [AskSourcePart] {
+    let s = Array(text.unicodeScalars)
+    func part(_ range: Range<Int>) -> String { String(String.UnicodeScalarView(s[range])) }
+    var parts: [AskSourcePart] = [], at = 0, start = 0
+    while start < s.count {
+        guard let (numbers, end) = mark(s, at: start) else { start += 1; continue }
+        defer { start = end }
+        guard numbers.allSatisfy({ $0 >= 1 && $0 <= calls }) else { continue }
+        if start > at { parts.append(.text(part(at..<start))) }
+        // Only a mark of one call takes a time: a sentence of several calls does not say whose moment it is.
+        let time = numbers.count == 1 ? firstTime(s[at..<start]) : nil
+        parts += numbers.map { .source(AskSource(call: $0, time: time?.text, ms: time?.ms)) }
+        at = end
+    }
+    if at < s.count || parts.isEmpty { parts.append(.text(part(at..<s.count))) }
+    return parts
+}
+
+/// R8: whether an answer shows a source: a mark in the text of its blocks, a code span's text being no mark.
+public func askCites(_ text: String, calls: Int) -> Bool {
+    summaryBlocks(text, sources: calls).contains { block in
+        switch block {
+        case .heading(_, let runs), .paragraph(let runs): runs.contains { $0.source != nil }
+        case .list(_, let items): items.contains { $0.runs.contains { $0.source != nil } }
+        }
+    }
+}
+
+/// R8: the mark that starts at `start`, `[`, white space, numbers separated by commas with white space around each, white
+/// space and `]`, with its numbers and where it ends; nil when none starts there. A number too large for an `Int` is no call.
+private func mark(_ s: [Unicode.Scalar], at start: Int) -> (numbers: [Int], end: Int)? {
+    guard s[start] == "[" else { return nil }
+    var i = start + 1, numbers: [Int] = []
+    func spaces() { while i < s.count, isPageSpace(s[i]) { i += 1 } }
+    while true {
+        spaces()
+        let digits = i
+        while i < s.count, ("0"..."9").contains(s[i]) { i += 1 }
+        guard i > digits else { return nil }
+        numbers.append(Int(String(String.UnicodeScalarView(s[digits..<i]))) ?? .max)
+        spaces()
+        guard i < s.count else { return nil }
+        if s[i] == "]" { return (numbers, i + 1) }
+        guard s[i] == "," else { return nil }
+        i += 1
+    }
+}
+
+/// R8: the first time (summary R22) of the sentence `before` ends with: back to the last full stop, question or exclamation
+/// mark followed by white space that has text after it.
+private func firstTime(_ before: ArraySlice<Unicode.Scalar>) -> (text: String, ms: Int64)? {
+    func ends(_ c: Unicode.Scalar) -> Bool { c == "." || c == "!" || c == "?" }
+    var sentence = before
+    while let last = sentence.last, isPageSpace(last) || ends(last) { sentence = sentence.dropLast() }
+    if let end = sentence.indices.dropLast().last(where: { ends(sentence[$0]) && isPageSpace(sentence[$0 + 1]) }) {
+        sentence = sentence[(end + 2)...]
+    }
+    return timeParts(String(String.UnicodeScalarView(sentence))).first { $0.ms != nil }.map { ($0.text, $0.ms ?? 0) }
 }
