@@ -1333,8 +1333,8 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
 
 extension FocusedPageTests {
     // spec: ask R3: Home's Ask reads its plan `planDelayMs` after it shows, shows no line while the plan is read, and Ask then says
-    // the line is still being read and sends nothing, the sentence going once the line is read; it reads nothing while the
-    // window is closed; open again, it reads it again
+    // nothing for an empty field and, for a question, that the line is still being read, sending nothing, the sentence going
+    // once the line is read; it reads nothing while the window is closed; open again, it reads it again
     @Test(.timeLimit(.minutes(1))) func asksViewReadsItsPlanAfterTheDelaySaysSoWhenAskedMeanwhileAndReadsNothingWhileClosed() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir), ask = runtime.ask, gate = Gate()
@@ -1352,6 +1352,9 @@ extension FocusedPageTests {
         let first = try #require(reads.value.first)
         #expect(first - shown >= .milliseconds(ask.config.planDelayMs), "read \(first - shown) after Home showed")
         #expect(ask.plans[.calls] == nil && !UIRunCheckRules.shows(accessibilityNodes(window), S.askStaysMac("1")))
+        #expect(pressAccessibilityElement(window, label: S.askButton()) && ask.problems[.calls] == nil, "an empty field says nothing")
+        #expect(typeIntoField(window, label: S.askPlaceholder(), "When?"))
+        try await untilDrawn(window) { gate.waiting == 2 } // the question's own read, held
         #expect(pressAccessibilityElement(window, label: S.askButton()))
         try await untilShown(window, S.askPlanningMac())
         #expect(ask.asking == nil && ask.answers[.calls] == nil)
