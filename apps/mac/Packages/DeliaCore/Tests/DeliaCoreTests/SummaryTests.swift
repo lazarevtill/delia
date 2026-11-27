@@ -17,7 +17,7 @@ private func shippedConfig() throws -> SummaryConfig {
 }
 
 private struct RequestFixture: Decodable {
-    struct Prompt: Decodable { let system: String; let partSystem: String; let labels: SummaryPrompt.Labels }
+    struct Prompt: Decodable { let system: String; let partSystem: String; let closing: String?; let labels: SummaryPrompt.Labels }
     struct Note: Decodable { let title: String; let attendees: [String]?; let agenda: String?; let myNotes: String; let lines: [SummaryLine]; let summary: String? }
     struct Request: Decodable, Equatable { let system: String; let user: String }
     struct Final: Decodable { let system: String?; let user: String?; let error: String? }
@@ -32,8 +32,21 @@ private struct RequestFixture: Decodable {
 // spec: summary R1 R2 R3
 @Test func requestsReplayEveryFixtureCase() throws {
     let f = try JSONDecoder().decode(RequestFixture.self, from: fixture("request.json", SummaryShapes.requests))
-    #expect(!f.cases.isEmpty && f.rules == ["R1", "R2", "R3"])
-    let prompt = SummaryPrompt(system: f.prompt.system, partSystem: f.prompt.partSystem, labels: f.prompt.labels)
+    #expect(f.rules == ["R1", "R2", "R3"] && f.prompt.closing == nil)
+    try replay(f)
+}
+
+// spec: summary R2 R3: a summary's and a follow-up's system text ends with the closing line after the instructions, a part's request has none
+@Test func requestsEndWithTheClosingLine() throws {
+    let f = try JSONDecoder().decode(RequestFixture.self, from: shaped(Data(contentsOf: shared.appending(path: "fixtures/summary-closing/request.json")), SummaryShapes.requests, "request.json"))
+    #expect(f.rules == ["R2", "R3"] && f.prompt.closing != nil)
+    try replay(f)
+}
+
+/// Replays each case of a request fixture, a prompt's `closing` read as the shipped config reads it.
+private func replay(_ f: RequestFixture) throws {
+    #expect(!f.cases.isEmpty)
+    let prompt = SummaryPrompt(system: f.prompt.system, partSystem: f.prompt.partSystem, labels: f.prompt.labels, closing: f.prompt.closing)
     for c in f.cases {
         let note = SummaryNote(title: c.note.title, people: c.note.attendees ?? [], agenda: c.note.agenda, myNotes: c.note.myNotes,
                                lines: c.note.lines, summary: c.note.summary)

@@ -58,7 +58,7 @@ enum SummaryShapes {
     static let requests = Shape.object(["rules": rules, "prompt": .object([
         "system": .string, "partSystem": .string,
         "labels": .strings("title", "attendees", "agenda", "myNotes", "summary", "transcript", "transcriptPart", "partNotes", "part"),
-    ]), "cases": .list(.object([
+    ], optional: ["closing": .string]), "cases": .list(.object([
         "name": .string, "rules": rules, "instructions": .string, "maxRequestChars": .number, "partShare": .number,
         "note": .object(["title": .string, "myNotes": .string, "summary": .null(.string),
                          "lines": .list(.object(["speaker": .string, "startMs": .number, "text": .string]))],

@@ -31,10 +31,17 @@ public struct SummaryPrompt: Sendable, Equatable, Decodable {
         public var id, instructions: String
     }
     public var system: String, partSystem: String, labels: Labels, templates: [Instructions], followUps: [Instructions]
+    /// R2: the line that ends a summary's and a follow-up's system text, after the instructions; a part's request has none.
+    public var closing: String?
     /// R23: the follow-up that suggests speaker names, kept apart from `followUps`, so it is never one of the page's answers.
     public var speakers: Instructions?
-    public init(system: String, partSystem: String, labels: Labels, templates: [Instructions] = [], followUps: [Instructions] = []) {
-        self.system = system; self.partSystem = partSystem; self.labels = labels; self.templates = templates; self.followUps = followUps
+    public init(system: String, partSystem: String, labels: Labels, templates: [Instructions] = [], followUps: [Instructions] = [],
+                closing: String? = nil) {
+        self.closing = closing; self.system = system; self.partSystem = partSystem; self.labels = labels; self.templates = templates; self.followUps = followUps
+    }
+    /// R2: the system text of a whole summary or a follow-up: `system`, the instructions and, when there is one, the closing line.
+    public func systemText(_ instructions: String) -> String {
+        system + "\n\n" + instructions + (closing.map { "\n\n" + $0 } ?? "")
     }
 }
 
@@ -60,7 +67,7 @@ public func summaryPlan(_ note: SummaryNote, instructions: String, prompt: Summa
     if !lines.isEmpty { sections.append(prompt.labels.transcript + ":\n" + lines.joined(separator: "\n")) }
     let user = sections.joined(separator: "\n\n")
     if user.unicodeScalars.count <= maxRequestChars || lines.isEmpty {
-        return .single(EngineRequest(system: prompt.system + "\n\n" + instructions, user: user))
+        return .single(EngineRequest(system: prompt.systemText(instructions), user: user))
     }
     let parts = packed(lines, maxChars: Int(Double(maxRequestChars) * partShare))
     return .parts(parts.enumerated().map { i, part in
@@ -78,7 +85,7 @@ public func summaryFinal(_ note: SummaryNote, instructions: String, prompt: Summ
     }
     let user = (head(note, prompt) + [prompt.labels.partNotes + ":\n\n" + notes.joined(separator: "\n\n")]).joined(separator: "\n\n")
     guard user.unicodeScalars.count <= maxRequestChars else { throw .tooLong }
-    return EngineRequest(system: prompt.system + "\n\n" + instructions, user: user)
+    return EngineRequest(system: prompt.systemText(instructions), user: user)
 }
 
 /// R3's Mac line: the parts' notes, read in parts again when the last request does not fit. Each note, trimmed, is a unit,
