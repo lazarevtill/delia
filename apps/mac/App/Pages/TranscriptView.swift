@@ -611,6 +611,7 @@ private struct FindField: NSViewRepresentable {
         find.servedFocus = focusRequests
         // A turn later, once the field is in its window.
         DispatchQueue.main.async {
+            find.remember(field.window?.firstResponder)
             if field.currentEditor() == nil { field.window?.makeFirstResponder(field) }
             field.currentEditor()?.selectAll(nil)
             if let editor = field.currentEditor() as? NSTextView { coordinator.quiet(editor) }

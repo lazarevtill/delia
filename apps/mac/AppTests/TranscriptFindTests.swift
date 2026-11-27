@@ -112,7 +112,7 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         NSApp.finishLaunching(); askOwnAccessibility()
         let find = runtime.ui.find
         var said: [String] = []
-        find.announce = { said.append($0) }; find.keyWindow = { window }
+        find.announce = { said.append($0) }
         func nodes() -> [AccessibilityNode] { accessibilityNodes(window) }
         func texts() -> [String] { nodes().flatMap { [$0.label, $0.value] } }
         func editor() -> NSTextView? { (window.firstResponder as? NSTextView).flatMap { $0.isFieldEditor ? $0 : nil } }
@@ -140,7 +140,7 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         field.doCommand(by: #selector(NSResponder.cancelOperation(_:))) // Escape
         try await until { !find.open && !nodes().contains { $0.label == S.noteFind() } && window.firstResponder === notes }
         #expect(window.firstResponder === notes, "the focus is back in My notes, not \(String(describing: window.firstResponder)), \((window.firstResponder as? NSTextView)?.isFieldEditor == true ? "a field" : "no field")")
-        find.keyWindow = { nil } // Find… from where no view had the cursor: Close then leaves it to no text
+        window.makeFirstResponder(nil) // Find… from where no view had the cursor: Close then leaves it to no text
         findCommand(runtime)
         try await until { editor().map { $0.string == "plan" && $0.selectedRange() == NSRange(location: 0, length: 4) } ?? false }
         #expect(editor()?.selectedRange() == NSRange(location: 0, length: 4), "the text kept, selected")
@@ -241,7 +241,7 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         var note = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready)
         note.header.recorded = [.microphone]; note.header.endMs = 61000
         note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
-        note.body.lines = [line("l0", 0, "Um, the plan"), line("l1", 7000, "Let's keep it simple: one plan for now."), line("l2", 14000, "Line two")]
+        note.body.lines = [line("fm0", 0, "Um, the plan"), line("fm1", 7000, "Let's keep it simple: one plan for now."), line("fm2", 14000, "Line two")]
         try await store.save(note)
         let id = note.header.id
         await runtime.library.select(id)
@@ -251,8 +251,10 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         let find = runtime.ui.find, model = runtime.transcription.transcript
         find.announce = { _ in }
         // Every row drawn: its words and the marks over them, which must be none or this query's matches in those very words.
+        // The lines' ids are this test's own, as tests running beside it draw rows of their own.
         var drawn: [String: (shown: String, marks: [Find.Mark])] = [:], wrong: [String] = []
         lineRowMarked = { line, shown, marks in
+            guard line.hasPrefix("fm") else { return }
             drawn[line] = (shown, marks)
             if !marks.isEmpty, marks.map(\.range) != Find.ranges(shown, "plan") { wrong.append("\(line) \(shown) \(marks.map(\.range))") }
         }
@@ -264,24 +266,24 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         findCommand(runtime)
         try await until { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
         try #require(window.firstResponder as? NSTextView).insertText("plan", replacementRange: NSRange(location: NSNotFound, length: 0))
-        try await until { shows("l0", "Um, the plan", [8..<12]) && shows("l1", "Let's keep it simple: one plan for now.", [26..<30]) }
+        try await until { shows("fm0", "Um, the plan", [8..<12]) && shows("fm1", "Let's keep it simple: one plan for now.", [26..<30]) }
         // Filler words hidden over the marked line: “The plan”, eight letters, where the mark was at 8.
         try await runtime.appSettings.update { $0.hideFillers = true }
-        try await until { shows("l0", "The plan", [4..<8]) }
+        try await until { shows("fm0", "The plan", [4..<8]) }
         // The marked line edited shorter, as Edit text saves it.
         func edit(_ line: Int, _ text: String) throws {
             var changed = note; changed.body.lines[line].text = text; note = changed
             model.edited(changed, stamp: try #require(model.stamp(id)))
         }
         try edit(1, "Keep it simple.")
-        try await until { shows("l1", "Keep it simple.", []) && find.found.count == 1 }
+        try await until { shows("fm1", "Keep it simple.", []) && find.found.count == 1 }
         // The same length, other words: no letter of them is marked.
         try edit(0, "Um, the clan")
-        try await until { shows("l0", "The clan", []) && find.found.isEmpty }
+        try await until { shows("fm0", "The clan", []) && find.found.isEmpty }
         // Transcribe Again: new lines under the same ids.
-        let replaced = [line("l0", 0, "A plan, a plan"), line("l1", 7000, "Nothing"), line("l2", 14000, "Line two plan")]
+        let replaced = [line("fm0", 0, "A plan, a plan"), line("fm1", 7000, "Nothing"), line("fm2", 14000, "Line two plan")]
         model.apply(.replace(BuiltTranscript(speakers: note.body.speakers, lines: replaced)), stamp: try #require(model.stamp(id)), wasAtBottom: false, anchor: nil)
-        try await until { shows("l0", "A plan, a plan", [2..<6, 10..<14]) && shows("l2", "Line two plan", [9..<13]) && shows("l1", "Nothing", []) }
+        try await until { shows("fm0", "A plan, a plan", [2..<6, 10..<14]) && shows("fm2", "Line two plan", [9..<13]) && shows("fm1", "Nothing", []) }
         #expect(wrong.isEmpty, "\(wrong)")
     }
 
@@ -305,7 +307,7 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         defer { window.close() }
         NSApp.finishLaunching(); askOwnAccessibility()
         let find = runtime.ui.find
-        find.announce = { _ in }; find.keyWindow = { nil } // no view had the cursor before Find…
+        find.announce = { _ in }
         func settings(_ editor: NSTextView) -> [Bool] {
             [editor.isContinuousSpellCheckingEnabled, editor.isAutomaticSpellingCorrectionEnabled, editor.isAutomaticQuoteSubstitutionEnabled,
              editor.isAutomaticDashSubstitutionEnabled, editor.isAutomaticTextReplacementEnabled]
@@ -423,7 +425,7 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         defer { window.close() }
         NSApp.finishLaunching(); askOwnAccessibility()
         let find = runtime.ui.find, ui = runtime.ui
-        find.announce = { _ in }; find.keyWindow = { nil }
+        find.announce = { _ in }
         let focus = TextFocus(window: { window }) { ui.textFocused = $0 } // as the app follows its window
         defer { withExtendedLifetime(focus) {} }
         window.makeFirstResponder(nil) // no text has the cursor to start with

@@ -35,12 +35,12 @@ import SwiftUI
     @ObservationIgnored private var shownWords: [String: (raw: String, shown: String)] = [:]
     /// The words each line was last searched in, by id.
     @ObservationIgnored private var searched: [String: String] = [:]
-    /// Where the focus was before the bar opened, for Escape and Close to give it back.
+    /// Where the focus was, in the bar's own window, before the bar opened, for Escape and Close to give it back; taken by the
+    /// field as it first takes the cursor (`remember`).
     @ObservationIgnored private weak var before: NSResponder?
+    @ObservationIgnored private var remembering = false
     /// Reads the counter out to VoiceOver; tests keep what it says.
     @ObservationIgnored var announce: @MainActor (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
-    /// The window Find… is chosen in, whose focus Escape and Close give back; tests give their own.
-    @ObservationIgnored var keyWindow: @MainActor () -> NSWindow? = { NSApp?.keyWindow }
 
     /// The counter after the field: “3 of 12”, “No results”, or nothing while the field holds no text to find.
     var counter: String {
@@ -54,7 +54,7 @@ import SwiftUI
     /// The note page shows note `id`, or none: another note starts the bar again, closed and empty.
     func show(note id: String?) {
         guard id != noteID else { return }
-        noteID = id; open = false; query = ""; kept = nil; before = nil
+        noteID = id; open = false; query = ""; kept = nil; before = nil; remembering = false
         refind()
     }
     /// The transcript's lines of note `id` and the filler words it hides now: found again while the bar is open. The first
@@ -72,7 +72,7 @@ import SwiftUI
     func start(_ id: String) {
         show(note: id)
         if !open {
-            before = focusedResponder()
+            before = nil; remembering = true
             open = true
             refind()
         }
@@ -100,7 +100,7 @@ import SwiftUI
         open = false
         refind()
         if let view = before as? NSView, let window = view.window, !view.isHiddenOrHasHiddenAncestor { window.makeFirstResponder(view) }
-        before = nil
+        before = nil; remembering = false
     }
 
     /// The matches found again in the shown words, while the bar is open; the current one stays the one it was.
@@ -135,11 +135,12 @@ import SwiftUI
         shownWords = next
         return lines
     }
-    /// The view that has the focus in the key window: a text field rather than the editor it lends.
-    private func focusedResponder() -> NSResponder? {
-        let responder = keyWindow()?.firstResponder
-        if let editor = responder as? NSTextView, editor.isFieldEditor { return editor.delegate as? NSResponder }
-        return responder
+    /// The bar's field takes the cursor from `responder` in its own window as the bar opens: kept for Escape and Close, a text
+    /// field rather than the editor it lends.
+    func remember(_ responder: NSResponder?) {
+        guard remembering else { return }
+        remembering = false
+        before = (responder as? NSTextView).flatMap { $0.isFieldEditor ? $0.delegate as? NSResponder : nil } ?? responder
     }
 }
 
