@@ -136,3 +136,33 @@ test("a Settings list saves its choices in the order picked, Windows' own among 
   await Promise.all([first, second]);
   assert.deepEqual(shown, ["ru", "", ""]);
 });
+
+// spec: setup R24
+// spec: recording R40
+test("a read that starts while a pick is saving, as the page made again in the language before does, reads after it", async () => {
+  const read = calls<void, string | null>();
+  const save = calls<string | null, void>();
+  const [reads, saves] = [read.asked, save.asked];
+  const shown: string[] = [];
+  const list = pillSwitch<string>(
+    () => read.call().then(fromShell),
+    (chosen) => save.call(toShell(chosen)),
+    (chosen) => shown.push(chosen),
+    () => {},
+  );
+  const first = list.change("ru");
+  const second = list.change("");
+  await settle();
+  // Русский is saved, so the page is made again in it and reads the list, while Windows' own still saves.
+  saves[0].resolve();
+  await settle();
+  const reading = list.refresh();
+  await settle();
+  assert.equal(reads.length, 0, "no read while a pick is saving");
+  saves[1].resolve();
+  await settle();
+  assert.equal(reads.length, 1);
+  reads[0].resolve(null);
+  await Promise.all([first, second, reading]);
+  assert.deepEqual(shown, ["ru", "", ""], "the list ends on what is saved");
+});

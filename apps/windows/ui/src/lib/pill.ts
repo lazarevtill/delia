@@ -20,9 +20,15 @@ export function pillSwitch<T = boolean>(
   // Every read and every change takes the next number; only the newest may show what it learns.
   let newest = 0;
   let saving: Promise<unknown> = Promise.resolve();
+  // Changes not saved yet: a read that starts meanwhile, as a page shown again does, reads after them, since it takes
+  // the newest number and their own read would not show.
+  let unsaved = 0;
   const refresh = async () => {
     const mine = ++newest;
     try {
+      if (unsaved > 0) {
+        await saving.catch(() => {});
+      }
       const saved = await read();
       if (mine === newest) {
         show(saved);
@@ -38,12 +44,15 @@ export function pillSwitch<T = boolean>(
     show(on);
     const saved = saving.catch(() => {}).then(() => save(on));
     saving = saved;
+    unsaved += 1;
     try {
       await saved;
     } catch (e) {
       if (mine === newest) {
         fail(String(e));
       }
+    } finally {
+      unsaved -= 1;
     }
     if (mine === newest) {
       await refresh();
