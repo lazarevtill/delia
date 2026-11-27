@@ -168,7 +168,9 @@ pub fn choose<'a>(
         .min_by_key(|e| {
             (
                 named_by(e, call.titles),
-                !e.links.iter().any(|link| on_hosts(link, call.hosts)),
+                !e.links
+                    .iter()
+                    .any(|link| crate::ics::links_to(link, call.hosts)),
                 !e.conference,
                 (e.start_ms - now_ms).abs(),
                 e.start_ms,
@@ -224,24 +226,6 @@ fn in_words(text: &str, words: &str) -> bool {
                     .next()
                     .is_some_and(char::is_alphanumeric)
         })
-}
-
-/// R2: whether a word of `link` is an address on one of `hosts` or under one, as `us02web.zoom.us` is under `zoom.us`.
-fn on_hosts(link: &str, hosts: &[String]) -> bool {
-    link.split_whitespace().any(|word| {
-        let rest = word.split_once("://").map_or(word, |(_, rest)| rest);
-        let host = rest
-            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-'))
-            .next()
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        hosts.iter().any(|h| {
-            host == *h
-                || host
-                    .strip_suffix(h.as_str())
-                    .is_some_and(|under| under.ends_with('.'))
-        })
-    })
 }
 
 /// R3: the events that get a heads-up at `now_ms`: those starting within `ahead_ms`, `start − ahead ≤ now < start`, not
