@@ -199,6 +199,82 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         #expect(find.revealRequests == reveals + 1 && viewport.pending == nil && abs(viewport.visible.minY - top) < 1, "the page kept its place")
     }
 
+    // spec: note R26: the current match is brought into view where its line's words lay it out: on the hundredth of a line's
+    // own breaks, and again after Next further down the same line, in a long line that wraps, and on a line's first line
+    @Test func theMatchIsBroughtIntoViewWhereItsWordsLayItOut() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        // A hundred short lines of its own, then a long one that wraps: the first match is far lower than its share of letters.
+        let broken = String(repeating: "x\n", count: 100) + "needle " + String(repeating: "word ", count: 2000) + "needle"
+        let wrapped = String(repeating: "word ", count: 600) + "needle end"
+        var note = try await store.create(startMs: 1000, title: "Long", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 1000 + 300 * 500
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        let special: [Int: String] = [150: broken, 200: wrapped, 250: "needle and the rest"]
+        var lines: [NoteLine] = []
+        for i in 0..<300 { lines.append(line("l\(i)", Int64(i * 500), special[i] ?? "Line \(i)")) }
+        note.body.lines = lines
+        try await store.save(note)
+        await runtime.library.select(note.header.id)
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        let viewport = runtime.viewport, find = runtime.ui.find, model = runtime.transcription.transcript
+        find.announce = { _ in }
+        /// The current match's place, as its line's words lay it out at their measured width, is in the view.
+        func matchShown() -> Bool {
+            guard let match = find.current, let text = viewport.wordsFrames[match.line], text.width > 0, viewport.pending == nil,
+                  viewport.visible.height > 0, let words = model.lines.first(where: { $0.id == match.line })?.text else { return false }
+            let rect = findMatchRect(words, match.range, width: text.width), y = text.minY + rect.minY
+            return y >= viewport.visible.minY && y + rect.height <= viewport.visible.maxY
+        }
+        try await until { viewport.frames["l0"] != nil && window.contentView.flatMap(myNotes) != nil }
+        window.makeFirstResponder(try #require(window.contentView.flatMap(myNotes)))
+        findCommand(runtime)
+        try await until { findEditor(window) != nil }
+        try #require(findEditor(window)).insertText("needle", replacementRange: NSRange(location: NSNotFound, length: 0))
+        for (step, line) in [(0, "l150"), (1, "l150"), (2, "l200"), (3, "l250")] {
+            if step > 0 { find.go(1) }
+            try await until { find.current?.line == line && matchShown() }
+            #expect(find.current?.line == line && matchShown(), "match \(step + 1) in view")
+        }
+    }
+
+    // spec: note R26: a transcript made again, as when it moves between the inspector and the page, keeps the reader's place;
+    // a find made while no transcript showed is brought into view once one appears
+    @Test func aTranscriptMadeAgainKeepsTheReadersPlace() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        var note = try await store.create(startMs: 1000, title: "Long", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 1000 + 400 * 500
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        note.body.lines = (0..<400).map { line("l\($0)", Int64($0 * 500), $0 == 300 ? "The zebra crossing" : "Line \($0)") }
+        try await store.save(note)
+        let id = note.header.id
+        await runtime.library.select(id)
+        let viewport = runtime.viewport, find = runtime.ui.find, model = runtime.transcription.transcript
+        find.announce = { _ in }
+        try await until { model.noteID == id && model.lines.count == 400 }
+        find.lines(model.lines, fillers: nil, of: id)
+        find.start(id); find.type("zebra") // Find… before any transcript shows
+        let window = show(TranscriptView(runtime: runtime, noteID: id), width: 340, height: 600)
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        func matchSeen() -> Bool { viewport.frames["l300"].map { viewport.visible.intersects($0) } ?? false }
+        try await until { matchSeen() && viewport.pending == nil }
+        #expect(matchSeen(), "the find made before the view is shown once it appears")
+        // The match's line is placed again once its row measures, a turn or two later; that is over before the reader scrolls.
+        try await turns(20)
+        // The view goes, the reader's place is kept at line 20 (as their scroll would keep it), and the view is made again.
+        window.contentView = NSView()
+        try await turns(10)
+        viewport.keep(id, at: model.lines[20])
+        window.contentView = NSHostingView(rootView: TranscriptView(runtime: runtime, noteID: id))
+        try await until { viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == "l20" }
+        try await turns(20)
+        #expect(viewport.firstVisibleID == "l20" && !matchSeen(), "the reader's place, not the match: \(viewport.firstVisibleID ?? "-")")
+    }
+
     // spec: note R26: a match near the end of a row taller than the view, which has no frame yet, is brought into view once the
     // row measures, at its place in the row, not at the row's top
     @Test func aMatchNearTheEndOfATallRowNotMeasuredYetIsBroughtIntoView() async throws {

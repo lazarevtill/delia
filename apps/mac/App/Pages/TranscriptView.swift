@@ -65,7 +65,8 @@ struct TranscriptView: View {
                                   name: { naming = $0 }, rename: renameSpeaker,
                                   register: { [ui = runtime.ui, noteID] kind, finish in ui.openEdits[kind + " " + noteID] = finish },
                                   play: { [player = runtime.player] in player.playFrom($0) }, choose: { [player = runtime.player] in player.toggleClip($0) },
-                                  mark: { [marks = runtime.marks, noteID] in marks.toggle(noteID, $0) })
+                                  mark: { [marks = runtime.marks, noteID] in marks.toggle(noteID, $0) },
+                                  words: { [viewport = runtime.viewport] in viewport.wordsFrame($0, $1) })
         // While the note's recording is loaded, a line's time plays from it, the line heard is marked and lines are chosen for a
         // clip (playback R2, R4); the player's state is the shown note's only, as transcripts share line ids.
         let player = runtime.player, playable = player.noteID == noteID && player.player != nil
@@ -147,7 +148,12 @@ struct TranscriptView: View {
                 Button(S.notesJumpToLive()) { viewport.restore(.bottom, lines: lines) }.padding(8)
             }
         }
-        .onAppear { shown = true; viewport.scroll = scroller.request; viewport.open(noteID, lines: lines); DispatchQueue.main.async { revealMatch() } }
+        // A view made again, as the transcript moving between the inspector and the page, keeps the reader's place: it shows a
+        // match only for a find no view has shown yet (note R26).
+        .onAppear {
+            shown = true; viewport.scroll = scroller.request; viewport.open(noteID, lines: lines)
+            DispatchQueue.main.async { if find.revealRequests != find.servedReveal { revealMatch() } }
+        }
         // After the layout this change brings, as the find bar showing, so the view's geometry is the one the reader sees.
         .onChange(of: find.revealRequests) { DispatchQueue.main.async { revealMatch() } }
         .onDisappear { shown = false; runtime.ui.openEdits["line " + noteID] = nil }
@@ -162,24 +168,30 @@ struct TranscriptView: View {
         .onChange(of: editable) { if !editable { naming = nil; editingLine = nil } }
     }
     /// Note R26: the current match brought to the middle of the transcript when the bars over it or the view's edge hide it,
-    /// through the viewport's own restore; the focus stays where it is. A row with no frame yet is reached first, and the match
-    /// placed in it once it measures. shortcut: the match's height in its row is its share of the row's words, not the text's
-    /// own layout; measure the words' layout if a long line ever leaves its match hidden.
+    /// through the viewport's own restore; the focus stays where it is. The match's place is where the line's words lay it out
+    /// at their measured width; a row with no frame yet is reached first, and the match placed in it once it measures. Worked
+    /// out for the current match only, at each reveal.
     private func revealMatch() {
         let find = runtime.ui.find, lines = shownLines(fillers)
         revealing.line = nil
         guard current, find.open, find.noteID == noteID, let match = find.current, let line = lines.first(where: { $0.id == match.line }) else { return }
+        find.servedReveal = find.revealRequests
         let words = fillers.map { withoutFillers(line.text, fillers: $0) } ?? line.text
-        let share = CGFloat(match.range.lowerBound) / CGFloat(max(1, words.unicodeScalars.count))
         let visible = viewport.visible, frame = viewport.frames[match.line]
-        if let frame, visible.height > 0 {
-            let y = frame.minY + frame.height * share
-            let seen = frame.height <= visible.height ? frame.minY >= visible.minY && frame.maxY <= visible.maxY : visible.minY...visible.maxY ~= y
-            if seen { return }
+        // The match's top and height in the content's space: from the words' own layout once they have a width, else, while
+        // the row is not laid out, its share of the row's words.
+        let place: (y: CGFloat, height: CGFloat)? = frame.map { frame in
+            if let text = viewport.wordsFrames[match.line], text.width > 0 {
+                let rect = findMatchRect(words, match.range, width: text.width)
+                return (text.minY + rect.minY, max(rect.height, 1))
+            }
+            return (frame.minY + frame.height * CGFloat(match.range.lowerBound) / CGFloat(max(1, words.unicodeScalars.count)), 1)
         }
+        if let place, visible.height > 0, place.y >= visible.minY, place.y + place.height <= visible.maxY { return }
         // Before the view's first geometry, as when Find… shows the transcript, the transcript's own height stands in.
         let height = visible.height > 0 ? visible.height : CGFloat(runtime.ui.transcriptHeight)
-        viewport.restore(.anchor(lineID: match.line, offset: Double((frame?.height ?? 0) * share - height / 2)), lines: lines)
+        let offset = place.map { $0.y + $0.height / 2 - (frame?.minY ?? 0) } ?? 0
+        viewport.restore(.anchor(lineID: match.line, offset: Double(offset - height / 2)), lines: lines)
         if frame == nil { revealing.line = match.line }
     }
     /// Summary R23: by line id, the name suggested for a speaker, on the first of `lines` that speaker says.
@@ -308,12 +320,14 @@ struct TranscriptView: View {
     let play: (Int64) -> Void, choose: (String) -> Void
     /// Highlights a line or takes its highlight off (marks R2).
     let mark: (NoteLine) -> Void
+    /// The frame of a marked line's words, in the content's space, for a find's match to be placed in them (note R26).
+    let words: (String, CGRect) -> Void
     init(edit: @escaping (String) -> Void, end: @escaping (NoteLine, String) -> Void, typed: @escaping (String) -> Void,
          name: @escaping (String?) -> Void, rename: @escaping (NoteSpeaker, String) -> Void,
          register: @escaping (String, (@MainActor () -> Void)?) -> Void, play: @escaping (Int64) -> Void, choose: @escaping (String) -> Void,
-         mark: @escaping (NoteLine) -> Void = { _ in }) {
+         mark: @escaping (NoteLine) -> Void = { _ in }, words: @escaping (String, CGRect) -> Void = { _, _ in }) {
         self.edit = edit; self.end = end; self.typed = typed; self.name = name; self.rename = rename; self.register = register
-        self.play = play; self.choose = choose; self.mark = mark
+        self.play = play; self.choose = choose; self.mark = mark; self.words = words
     }
 }
 
@@ -461,6 +475,7 @@ private struct LineRow: View, Equatable {
             Text(shown).textSelection(.enabled)
         } else {
             Text(findMarked(shown, drawn, tint: tint)).textSelection(.enabled)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("transcript")) } action: { [actions, id = line.id] in actions.words(id, $0) }
         }
     }
 }
@@ -477,6 +492,20 @@ func findMarked(_ shown: String, _ marks: [Find.Mark], tint: FindTint) -> Attrib
         }
         out += part
     }
+}
+
+/// Note R26: where `range` (Unicode scalars of `words`) lies when the words are laid out `width` points wide in the font a
+/// transcript line is drawn in, in the words' own space.
+@MainActor func findMatchRect(_ words: String, _ range: Range<Int>, width: CGFloat) -> CGRect {
+    let scalars = words.unicodeScalars, count = scalars.count
+    let lower = scalars.index(scalars.startIndex, offsetBy: min(range.lowerBound, count))
+    let upper = scalars.index(scalars.startIndex, offsetBy: min(max(range.upperBound, range.lowerBound), count))
+    let storage = NSTextStorage(string: words, attributes: [.font: NSFont.preferredFont(forTextStyle: .body)])
+    let layout = NSLayoutManager(), container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+    container.lineFragmentPadding = 0
+    layout.addTextContainer(container); storage.addLayoutManager(layout)
+    let glyphs = layout.glyphRange(forCharacterRange: NSRange(lower..<upper, in: words), actualCharacterRange: nil)
+    return layout.boundingRect(forGlyphRange: glyphs, in: container)
 }
 
 /// Note R26: the colours of the find bar's marks.

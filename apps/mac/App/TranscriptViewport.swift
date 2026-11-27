@@ -9,6 +9,8 @@ import Observation
 @MainActor @Observable final class TranscriptViewport {
     private(set) var noteID: String?
     private(set) var frames: [String: CGRect] = [:]
+    /// Note R26: the frame of each marked line's words, for a find's match to be placed in them; not observed.
+    @ObservationIgnored private(set) var wordsFrames: [String: CGRect] = [:]
     private(set) var visible = CGRect.zero
     private(set) var contentHeight: CGFloat = 0
     private(set) var atBottom = true
@@ -42,7 +44,7 @@ import Observation
         pending = nil; awaitingLayout = nil
         // A new window, a resized one or the inline slot lays rows out again: every old frame and the old view's
         // position are stale, so a restore never takes the old window's position for the new one's.
-        frames = [:]; measured = [:]; requestedY = nil; requestedBottom = false; openGeneration += 1; visible = .zero
+        frames = [:]; wordsFrames = [:]; measured = [:]; requestedY = nil; requestedBottom = false; openGeneration += 1; visible = .zero
         if noteID != id { contentHeight = 0; atBottom = anchors[id] == nil; firstVisibleID = nil; noteID = id }
         self.lines(lines)
         // Returning to a note: restore its kept anchor once the rows exist.
@@ -58,14 +60,17 @@ import Observation
     /// Lines came or went throughout the transcript, as filler words shown or hidden (fillers R2): every frame may be from the
     /// layout before, so they are dropped, a restore goes by estimate, and the open generation makes every row drawn measure
     /// again, also rows whose frame did not change and a restore to the bottom, which bumps no restore generation.
-    func relaidOut() { frames = [:]; measured = [:]; openGeneration += 1 }
+    func relaidOut() { frames = [:]; wordsFrames = [:]; measured = [:]; openGeneration += 1 }
     /// New lines: stale frames of ids that are gone are pruned, so a replaced live id never anchors a restore.
     func lines(_ lines: [NoteLine]) {
         times = Dictionary(lines.map { ($0.id, $0.startMs) }, uniquingKeysWith: { a, _ in a })
         order = lines.map(\.id)
         positions = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         frames = frames.filter { times[$0.key] != nil }; measured = measured.filter { times[$0.key] != nil }
+        wordsFrames = wordsFrames.filter { times[$0.key] != nil }
     }
+    /// Note R26: a marked line's words were laid out at `frame`.
+    func wordsFrame(_ id: String, _ frame: CGRect) { if times[id] != nil { wordsFrames[id] = frame } }
     func rowFrame(_ id: String, _ frame: CGRect) {
         guard times[id] != nil else { return }
         frames[id] = frame; measured[id] = restoreGeneration

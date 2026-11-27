@@ -23,6 +23,8 @@ import SwiftUI
     /// The last focus request a field served, so a bar made again, as when the transcript moves between the inspector and
     /// the page, does not take the cursor.
     @ObservationIgnored var servedFocus = 0
+    /// The last reveal request a transcript served, so a transcript made again keeps the reader's place.
+    @ObservationIgnored var servedReveal = 0
     /// Bumped when the current match is to be brought into view: by Find…, a typed text, Next or Previous, and the first
     /// match to arrive.
     private(set) var revealRequests = 0
