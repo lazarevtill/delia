@@ -216,7 +216,10 @@
             "bob",
             "x"
           ],
-          "agenda": "Agenda: re"
+          "agenda": "Agenda: re",
+          "links": [
+            "https://meet.google.com/abc-defg-hij"
+          ]
         },
         {
           "id": "focus",
@@ -225,7 +228,8 @@
           "endMs": 1794999600000,
           "conference": false,
           "attendees": [],
-          "agenda": ""
+          "agenda": "",
+          "links": []
         },
         {
           "id": "zoom",
@@ -234,7 +238,10 @@
           "endMs": 1795006800000,
           "conference": true,
           "attendees": [],
-          "agenda": "xxxxxxxxxx"
+          "agenda": "xxxxxxxxxx",
+          "links": [
+            "https://us02web.zoom.us/j/123"
+          ]
         },
         {
           "id": "entry",
@@ -243,7 +250,10 @@
           "endMs": 1795014000000,
           "conference": true,
           "attendees": [],
-          "agenda": ""
+          "agenda": "",
+          "links": [
+            "https://teams.example.com/x"
+          ]
         },
         {
           "id": "many",
@@ -256,7 +266,8 @@
             "p1",
             "p2"
           ],
-          "agenda": ""
+          "agenda": "",
+          "links": []
         }
       ]
     },

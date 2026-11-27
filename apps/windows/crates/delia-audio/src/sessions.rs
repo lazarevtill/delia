@@ -206,7 +206,7 @@ impl Drop for SessionWatch {
 }
 
 /// A process's executable name without `.exe`; `None` when Windows does not give it, as for a protected process.
-fn process_name(pid: u32) -> Option<String> {
+pub fn process_name(pid: u32) -> Option<String> {
     // SAFETY: the handle is closed before returning; the buffer outlives the call, which writes at most its length.
     unsafe {
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;

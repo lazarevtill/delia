@@ -13,7 +13,7 @@ Every doc in this repository, one line each: its title and what it covers.
 - [Speaker insights](specs/insights.md) — Read per-speaker talk time, pace, and other estimates from a ready transcript. Start in `apps/windows/crates/delia-core/src/insights.rs`.
 - [Highlights](specs/marks.md) — Highlight a transcript line, add a comment, and include it in an export. Start in `apps/windows/crates/delia-store/src/marks_file.rs`.
 - [Local MCP server](specs/mcp.md) — Connect an AI app to Delia's saved calls through a local read-only interface. Start in `apps/windows/crates/delia-mcp/`.
-- [Model downloads](specs/models.md) — Download, verify, and retry each platform's speech models during setup. Start in `shared/config/models.json`.
+- [Model downloads](specs/models.md) — Download, verify, and retry each platform's speech models during setup, and on Windows the engine On this PC's file after it. Start in `shared/config/models.json`.
 - [Note file](specs/note.md) — Understand note states, saved fields, editing, and Markdown export. Start in `apps/windows/crates/delia-store`.
 - [People and the meeting](specs/people.md) — Track attendees, agenda, and calendar details without confusing them with speaker labels. Start in `apps/windows/crates/delia-store/src/meeting_file.rs`.
 - [Playback](specs/playback.md) — Play retained audio, seek from transcript lines, and save a clip. Start in `apps/windows/crates/delia-core/src/playback.rs`.
@@ -22,7 +22,7 @@ Every doc in this repository, one line each: its title and what it covers.
 - [Guided setup](specs/setup.md) — Complete the first-run checks without losing access to the rest of the app. Start in `apps/windows/crates/delia-core/src/setup.rs`.
 - [Shortcuts](specs/shortcuts.md) — Use and change recording shortcuts, and troubleshoot key conflicts. Start in `apps/windows/crates/delia-core/src/shortcut.rs`.
 - [Speech to text](specs/speech.md) — Find the local speech engine, its inputs, timestamps, and known limits. Start in `shared/config/speech.json`.
-- [Summary and follow-ups](specs/summary.md) — Generate summaries and follow-ups with the selected engine and template. Start in `apps/windows/crates/delia-core/src/summary.rs`.
+- [Summary and follow-ups](specs/summary.md) — Generate summaries and follow-ups with the selected engine and template, on a click or by themselves for a ready note with its title, and on Windows run the engine On this PC. Start in `apps/windows/crates/delia-core/src/summary.rs`.
 - [Vocabulary](specs/vocabulary.md) — Teach Delia how to write names and terms in new transcriptions. Start in `apps/windows/crates/delia-core/src/vocabulary.rs`.
 - [Voice prints](specs/voice-prints.md) — Understand speaker grouping, saved voice prints, and unverified identity suggestions. Start in `apps/windows/crates/delia-core/src/voice.rs`.
 - [Webhook](specs/webhook.md) — Send a ready note to a chosen destination and understand exactly what is shared. Start in `apps/windows/crates/delia-net/src/webhook.rs`.

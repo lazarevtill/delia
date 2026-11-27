@@ -29,8 +29,8 @@ Search and filters narrow the existing list; they do not edit notes. If a hit se
 
 | Key | Default | Meaning |
 |---|---|---|
-| `search.delayMs` | 250 | How long after the last change the Notes page searches (R2). |
-| `search.snippetChars` | 160 | The longest snippet the list shows (R1, R2). |
+| `search.delayMs` | 250 | How long after the last change the Notes page and the sidebar's search search (R2, R3). |
+| `search.snippetChars` | 160 | The longest snippet the Notes list and the sidebar's flyout show (R1 to R3). |
 | `search.queryMaxChars` | 200 | The longest query the page and the sidebar run (R2, R3). |
 | `search.flyoutResults` | 8 | Windows: the most notes the sidebar's flyout lists (R3). |
 | `search.questionWords` | what, who, when, how, что, кто, когда, как, qué, cuándo, cómo and more | Windows: the first words that make the sidebar's text a question, compared folded as R1 folds, accented and not (R3). |
@@ -49,4 +49,4 @@ Search and filters narrow the existing list; they do not edit notes. If a hit se
 
 ## Source reference
 
-Finding calls by their words and narrowing the Notes list by person and day: the match, the snippets, the filters and the sidebar's order in `apps/windows/crates/delia-core/src/search.rs`, the Notes page's commands in `apps/windows/shell/src/search.rs`, its search box and filters in `apps/windows/ui/src/components/NoteSearch.svelte` with their state in `apps/windows/ui/src/lib/search.ts`, the sidebar's search in `apps/windows/ui/src/components/SidebarSearch.svelte`, the local MCP server's `search_calls` ([Local MCP server](mcp.md) R9), the Mac's match, snippets and filters in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Search.swift`, its search field and day filter in `apps/mac/App/Pages/NotesPage.swift` with their state in `apps/mac/App/NoteSearch.swift`, the timings and limits in `shared/config/notes.json` and the fixtures in `shared/fixtures/search/`.
+Finding calls by their words and narrowing the Notes list by person and day: the match, the snippets, the filters and the sidebar's order in `apps/windows/crates/delia-core/src/search.rs`, the Notes page's commands in `apps/windows/shell/src/search.rs`, its search box and filters in `apps/windows/ui/src/components/NoteSearch.svelte` with their state in `apps/windows/ui/src/lib/search.ts`, the sidebar's search in `apps/windows/ui/src/components/SidebarSearch.svelte`, the local MCP server's `search_calls` ([Local MCP server](mcp.md) R9) and Ask's choice of calls by the question's words ([Ask anything](ask.md) R7, `fold` and `words` read by `apps/windows/crates/delia-core/src/ask.rs`), the Mac's match, snippets and filters in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Search.swift`, its search field and day filter in `apps/mac/App/Pages/NotesPage.swift` with their state in `apps/mac/App/NoteSearch.swift`, the timings and limits in `shared/config/notes.json` and the fixtures in `shared/fixtures/search/`.

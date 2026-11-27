@@ -91,7 +91,7 @@ A spec with no `## Rules` section has no rules to check.
 
 ## The fixtures check
 
-Each folder directly inside `shared/fixtures` is a fixture area. For each area not marked pending, at least one Rust test file or front-end test file (in `apps/windows/ui/tests`, the path in double quotes) under `apps/windows` and at least one Swift test file under `apps/mac` must hold `fixtures/<area>` inside a string literal, such as `"../../../../shared/fixtures/note"` or a Rust raw string `r#"…"#`. A mention in a comment does not count. A matching literal does not prove that every fixture is executed. A test file is one the rules check reads, with the suffix `.rs` or `.swift`. The area name must end there: `fixtures/note-v2` does not read `note`.
+Each folder directly inside `shared/fixtures` is a fixture area. For each area not marked pending, at least one Rust test file or front-end test file (in `apps/windows/ui/tests`, the path in double quotes) under `apps/windows` and at least one Swift test file under `apps/mac` must hold `fixtures/<area>` inside a string literal, such as `"../../../../shared/fixtures/note"` or a Rust raw string `r#"…"#`. A mention in a comment does not count. A matching literal does not prove that every fixture is executed. A test file is one the rules check reads, with the suffix `.rs` or `.ts` under `apps/windows` and `.swift` under `apps/mac`. The area name must end there: `fixtures/note-v2` does not read `note`.
 
 `shared/fixtures/pending.json` lists, per area, the platforms whose suite does not read it yet: `{"mac-note": ["windows"]}`. The platforms are `windows` and `mac`. The file may be missing; that means nothing is pending. It reports:
 
@@ -122,7 +122,7 @@ The app identity lives in `shared/config/app.json`: `identifier`, `displayName` 
 - The `tauri.conf.json` of the Windows shell: `identifier` equals `identifier` and `productName` equals `displayName`.
 - The `project.yml` of the Mac app: every `PRODUCT_BUNDLE_IDENTIFIER:` line equals `identifier`, with or without quotes around the value, and there is at least one. The value stands on the same line as the key.
 
-A missing app config is skipped; `app.json` is not read while both app configs are absent. JSON must parse, but `project.yml` is scanned for identifier lines, not parsed as YAML. This check does not compare the Mac display name, repository coordinates, other settings, versions or dependency pins, with one exception: the sherpa-onnx archive that Windows CI downloads, `SHERPA_ONNX_VERSION` in `.github/workflows/windows.yml`, must be the version that `apps/windows/crates/delia-speech/Cargo.toml` pins for the `sherpa-onnx` crate, as the crate links that archive. Either file missing skips it; a file with no such line, or more than one, is an error.
+A missing app config is skipped; `app.json` is not read while both app configs are absent. JSON must parse, but `project.yml` is scanned for identifier lines, not parsed as YAML. This check does not compare the Mac display name, repository coordinates, other settings, versions or dependency pins, with two exceptions: the sherpa-onnx archive that Windows CI downloads, `SHERPA_ONNX_VERSION` in `.github/workflows/windows.yml`, must be the version that `apps/windows/crates/delia-speech/Cargo.toml` pins for the `sherpa-onnx` crate, as the crate links that archive. Either file missing skips it; a file with no such line, or more than one, is an error. It also checks that the `csp` of `apps/windows/shell/tauri.conf.json` has a `media-src` that names `http://<scheme>.localhost`, with `scheme` of `shared/config/playback.json`, the origin the window asks a note's audio from ([Playback](../specs/playback.md) R1). Either file missing skips it; a `scheme` that is not a non-empty string is an error.
 
 ## The index
 
@@ -134,8 +134,8 @@ A missing app config is skipped; `app.json` is not read while both app configs a
 
 | Command | What it does |
 |---|---|
-| `python tools/speech-bench.py run --mode load\|transcribe --output <json> [--wav <wav> [--reference <txt>] \| --manifest <manifest.json>] [--set-dir <folder>]` | Refuses an existing output, builds the `speech_bench` test of `delia-speech` in release, then runs it once in its own process with `DELIA_HW_TESTS=1` and the request in `DELIA_BENCH`: absolute paths, and a `context` with the tested commit, whether the tree is clean, the date and each input's SHA-256. It prints the result's path. |
-| `python tools/speech-bench.py report <json>...` | Prints Markdown tables of results: one row per run, then each meeting run's languages and items. |
+| `python tools/speech-bench.py run --mode load\|transcribe --output <json> [--wav <wav> [--reference <txt>] \| --manifest <manifest.json>] [--set-dir <folder>] [--max-chunk-seconds <s>]` | Refuses an existing output, builds the `speech_bench` test of `delia-speech` in release, then runs it once in its own process with `DELIA_HW_TESTS=1` and the request in `DELIA_BENCH`: absolute paths, and a `context` with the tested commit, whether the tree is clean, the date and each input's SHA-256. It prints the result's path. With `--max-chunk-seconds`, the request's `maxChunkSeconds` plans chunks of at most that length instead of `shared/config/speech.json`'s, for measurement only. |
+| `python tools/speech-bench.py report <json>...` | Prints Markdown tables of results: one row per run with its chunk length, then each meeting run's languages, with their insertions, deletions and substitutions, and its items. |
 
 It exits 0 on success, 1 when the build or the run fails or the output exists, and 2 on wrong usage. The request rules, the scoring and the result are the test's; the runner's own tests are in `tools/tests/test_speech_bench.py`.
 
