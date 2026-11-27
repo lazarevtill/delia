@@ -192,21 +192,25 @@ struct IslandView: View {
         .layoutPriority(1)
     }
 
-    /// A meeting's prompt (detection R4, R8, calendar R12): "Meeting detected · Zoom" or "Starting soon · <title>", the title on
-    /// one line and not Delia's words, then Record and Not now, named after the prompt.
+    /// A meeting's prompt (detection R4, R8, calendar R12): "Meeting detected · Zoom" or "Starting soon · <title>", the titles on
+    /// one line and not Delia's words, then Record, or Open Delia for several meetings, which Record cannot tell apart, and Not
+    /// now, named after the prompt.
     @ViewBuilder private func promptCard(_ offer: IslandOffer) -> some View {
         let meeting = offer.kind == .meeting
+        let several = if case .meeting(let heads) = offer { heads.events.count > 1 } else { false }
         Text(offer.text).font(.system(size: 15, weight: .bold)).foregroundStyle(.white).lineLimit(meeting ? 1 : 2).minimumScaleFactor(0.85)
             .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(meeting ? "external.heads-up" : "")
         HStack(spacing: 6) {
-            Button { island.answerPrompt(record: true) } label: {
-                HStack(spacing: 6) {
-                    Circle().fill(red).frame(width: 7, height: 7).accessibilityHidden(true)
-                    Text(S.recordStart())
+            Button { island.answerPrompt(record: true, shown: offer) } label: {
+                if several { Text(S.trayOpen()) } else {
+                    HStack(spacing: 6) {
+                        Circle().fill(red).frame(width: 7, height: 7).accessibilityHidden(true)
+                        Text(S.recordStart())
+                    }
                 }
             }
             .buttonStyle(IslandCapsule(primary: true, strong: strong, sizes: sizes))
-            Button(S.detectionDismiss()) { island.answerPrompt(record: false) }.buttonStyle(IslandCapsule(primary: false, strong: strong, sizes: sizes))
+            Button(S.detectionDismiss()) { island.answerPrompt(record: false, shown: offer) }.buttonStyle(IslandCapsule(primary: false, strong: strong, sizes: sizes))
         }
     }
 
