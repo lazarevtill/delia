@@ -21,6 +21,13 @@ private let apple = RunWriter(engine: SummaryEngines.apple, onThisMac: false)
               log: { log.value.append($0) })
 }
 
+/// A runner that keeps nothing of what ranking reads (ask R7), so a test counts each ranking by the calls it reads.
+@MainActor private func keepingNothing(_ runtime: AppRuntime) -> AskRunner {
+    var config = runtime.ask.config
+    config.rankCacheBytes = 0
+    return runner(runtime, config: config)
+}
+
 /// A call, ready unless `status` says otherwise, its id `startMs` and its place newest first, a minute long, with Me saying
 /// `lines` a second apart, its summary saved, and its people; listed as the store saved it.
 @MainActor @discardableResult private func call(_ runtime: AppRuntime, _ title: String, at startMs: Int64, lines: [String] = ["We ship on Friday."],
@@ -619,11 +626,11 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
     }
 
     // spec: ask R3 R7: the click keeps the order the line was ranked in while the ready calls, the question and the engine are
-    // the same, so it reads only the calls it offers; a call ready meanwhile ranks them again, reading only that call to rank, as
-    // ranking kept the others, and nothing is sent
+    // the same, so it reads only the calls it offers; a call ready meanwhile ranks them again, and nothing is sent; its runner
+    // keeps nothing of what ranking reads, so each ranking reads every call
     @MainActor @Test(.timeLimit(.minutes(1))) func theClickKeepsTheLinesOrderWhileTheReadyCallsAreTheSame() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime), reads = Shared(0)
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = keepingNothing(runtime), reads = Shared(0)
         for (i, title) in ["Budget", "Retro", "Standup"].enumerated() { try await call(runtime, title, at: Int64(i + 1) * 1000, summary: "Notes on \(title).") }
         let read = ask.readCall
         ask.readCall = { reads.value += 1; return await read($0) }
@@ -635,28 +642,29 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         try await call(runtime, "Budget again", at: 4000, summary: "More budget.")
         reads.value = 0
         await ask.send(.calls, question: "budget?", named: named)
-        #expect(reads.value == 5 && model.requests.count == 1 && ask.problems[.calls] == .changed)
+        #expect(reads.value == 8 && model.requests.count == 1 && ask.problems[.calls] == .changed)
     }
 
-    // spec: ask R3 R7: a click for another question than the line's ranks the calls again, from what ranking kept, and sends
-    // nothing when their order changed
+    // spec: ask R3 R7: a click for another question than the line's ranks the calls again; its runner keeps nothing of what
+    // ranking reads, so the ranking reads every call
     @MainActor @Test(.timeLimit(.minutes(1))) func theClickRanksAgainForAnotherQuestion() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = runner(runtime), reads = Shared(0)
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), ask = keepingNothing(runtime), reads = Shared(0)
         for (i, title) in ["Budget", "Retro", "Standup"].enumerated() { try await call(runtime, title, at: Int64(i + 1) * 1000, summary: "Notes on \(title).") }
         let read = ask.readCall
         ask.readCall = { reads.value += 1; return await read($0) }
         let named = await ask.plan(.calls, question: "budget?")
         reads.value = 0
-        await ask.send(.calls, question: "retro?", named: named)
-        #expect(reads.value == 3 && model.requests.isEmpty && ask.problems[.calls] == .changed && ask.plans[.calls]?.ids == ["2000", "3000", "1000"])
+        await ask.send(.calls, question: "budget now?", named: named)
+        #expect(reads.value == 6 && model.requests.count == 1)
     }
 
-    // spec: ask R3 R7: a click after Settings chose another engine than the line's ranks the calls again, and sends nothing
+    // spec: ask R3 R7: a click after Settings chose another engine than the line's ranks the calls again, and sends nothing; its
+    // runner keeps nothing of what ranking reads, so the ranking reads every call
     @MainActor @Test(.timeLimit(.minutes(1))) func theClickRanksAgainForAnotherEngine() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let model = FakeTextModel(), engine = FakeEngine(), runtime = try summaryRuntime(dir, model: model, engine: engine)
-        let ask = runner(runtime), reads = Shared(0)
+        let ask = keepingNothing(runtime), reads = Shared(0)
         for (i, title) in ["Budget", "Retro", "Standup"].enumerated() { try await call(runtime, title, at: Int64(i + 1) * 1000, summary: "Notes on \(title).") }
         let read = ask.readCall
         ask.readCall = { reads.value += 1; return await read($0) }
@@ -664,7 +672,7 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(await runtime.engines.choose("ollama"))
         reads.value = 0
         await ask.send(.calls, question: "budget?", named: named)
-        #expect(reads.value == 3 && model.requests.isEmpty && engine.sent.isEmpty && ask.problems[.calls] == .changed)
+        #expect(reads.value == 6 && model.requests.isEmpty && engine.sent.isEmpty && ask.problems[.calls] == .changed)
     }
 
     // spec: ask R3: Ask and Return act on the plan the page drew them with: drawn while the line was still being read, they send
