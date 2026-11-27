@@ -26,7 +26,8 @@ Each platform has its own manifest with one row per file, `{"name", "url", "sha2
 
 | Manifest | Set | Files | Bytes | License | Installed by |
 |---|---|---|---|---|---|
-| `models.json` | `parakeet-tdt-0.6b-v3-int8` | `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt` | 670478772 | CC-BY-4.0, from the card of `nvidia/parakeet-tdt-0.6b-v3` | the setup step `model-parakeet` |
+| `models.json` | `parakeet-tdt-0.6b-ultra-int8` | `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt` | 670576835 | CC-BY-4.0, from the cards of `moondream/parakeet-ultra` and `nvidia/parakeet-tdt-0.6b-v3` | the setup step `model-parakeet` |
+| `models.json` | `parakeet-tdt-0.6b-v3-int8` | `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt` | 670478772 | CC-BY-4.0, from the card of `nvidia/parakeet-tdt-0.6b-v3` | no step: an earlier version's `model-parakeet` left it; a note uses it while the engine's set downloads in the background, which deletes it ([Speech to text](speech.md) R12) |
 | `gigaam-reference-models.json` | `gigaam-v3-e2e-rnnt` | `encoder.int8.onnx`, `decoder.onnx`, `joiner.onnx`, `tokens.txt` | 231897202 | MIT | by hand, `python tools/delia.py models gigaam-v3-e2e-rnnt --manifest shared/config/gigaam-reference-models.json`, for the Mac's meeting reference; never an app |
 | `models.json` | `diarizer-pyannote3-campplus` | `segmentation.int8.onnx`, `embedding.onnx` | 29821670 | MIT for the segmentation, Apache-2.0 for the embedding | the setup step `model-diarizer` |
 | `models.json` | `gemma-4-e4b-it` | `gemma-4-E4B_q4_0-it.gguf` | 5154941280 | Apache-2.0, from `google/gemma-4-E4B-it-qat-q4_0-gguf` | on Windows, by itself once setup is complete, never a setup step ([Summary and follow-ups](summary.md) R30) |
