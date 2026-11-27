@@ -610,15 +610,14 @@ private final class Gate: Sendable {
     let gate = Gate()
     let search = NoteSearch(library: listed, limits: manual, read: { try store.read($0) }, meeting: { _ in await gate.pass(); return [] })
     search.sidebarFocused = true; search.sidebarQuery = "budget"
-    // Waiting first, so it goes on first once the answer comes: it changes the words to a question, whose Ask about this shows at once.
-    let changer = Task { if await search.sidebarAnswerNow() { search.sidebarQuery = "what now?" } }
-    try await eventually { gate.entered > 0 }
+    // Once the answer is handed to the waiting Return and before it goes on, the words change to a question, whose Ask about
+    // this shows at once; in the same main-actor turn, so the Return cannot go on first.
+    search.sidebarPublished = { [weak search] in search?.sidebarQuery = "what now?" }
     let opened = Task { await search.sidebarReturn(active: { 0 }) }
-    try await eventually { search.sidebarReturnsWaiting == 2 }
+    try await eventually { search.sidebarReturnsWaiting == 1 && gate.entered > 0 } // only the Return's own search reads
     gate.open()
-    await changer.value
-    #expect(search.sidebarOptions.map(\.id) == ["ask"])
     #expect(await opened.value == nil, "its words changed after the answer came, before it went on")
+    #expect(search.sidebarOptions.map(\.id) == ["ask"])
 }
 
 // spec: search R3: the search a Return starts at once, cancelled by a change of the words before it began, begins and publishes
