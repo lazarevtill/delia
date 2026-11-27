@@ -1,8 +1,8 @@
 // Spec: docs/specs/summary.md
 //! Summary R9: a summary engine's key in Windows' Credential Manager, a generic credential named after the engine and
 //! the app's identifier, kept on this computer, with the host it was saved for as its user name (R12). Calendar R9
-//! keeps the calendar's client secret and refresh token the same way. Nothing else holds them: not the settings, the
-//! log, an error or the page.
+//! keeps the calendar's client secret and refresh token the same way, and calendar R13 its private link. Nothing else
+//! holds them: not the settings, the log, an error or the page.
 
 use crate::system::wide;
 use std::io;

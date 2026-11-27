@@ -1,7 +1,8 @@
 <script lang="ts">
-  // Settings > Calendar (docs/specs/calendar.md R7, R9): the user's own Google client, saved in Credential Manager and
-  // never shown back but for its ID; Connect, which signs in in the browser; Cancel while the browser has the sign-in;
-  // and Disconnect.
+  // Settings > Calendar (docs/specs/calendar.md R7, R9, R13): one calendar at a time. Its private link, saved in
+  // Credential Manager and never shown back but for its host, with Remove link; or the user's own Google client, saved
+  // there too and never shown back but for its ID, with Connect, which signs in in the browser, Cancel while the browser
+  // has the sign-in, and Disconnect.
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
@@ -12,6 +13,7 @@
   let view = $state<CalendarView | null>(null);
   let id = $state("");
   let secret = $state("");
+  let link = $state("");
   // A refused action's words; the view's own `error` is the last sign-in's or read's.
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -60,6 +62,18 @@
     });
   }
 
+  // The field keeps a refused link, so it can be corrected; a saved one is cleared and never shown again.
+  function saveLink() {
+    const typed = link;
+    if (typed.trim() === "") {
+      return;
+    }
+    void act(async () => {
+      await invoke("calendar_set_link", { url: typed });
+      link = "";
+    });
+  }
+
   function removeClient() {
     void act(() => invoke("calendar_set_client", { id: "", secret: "" }));
   }
@@ -102,7 +116,10 @@
 
 <p class="detail">{S.calendarDetail()}</p>
 {#if view !== null}
-  {#if view.connected}
+  {#if view.connected && view.linkHost !== null}
+    <p role="status">{S.calendarLinkConnected(view.linkHost)}</p>
+    <button type="button" onclick={disconnect} aria-disabled={busy}>{S.calendarLinkRemove()}</button>
+  {:else if view.connected}
     <p role="status">{S.calendarConnected()}</p>
     {#if view.clientId !== null}
       <p class="detail">{S.calendarClient(view.clientId)}</p>
@@ -111,32 +128,42 @@
   {:else if view.signingIn}
     <p role="status">{S.calendarSigningIn()}</p>
     <button type="button" onclick={cancel}>{S.calendarCancel()}</button>
-  {:else if view.clientId !== null}
-    <p class="detail">{S.calendarClient(view.clientId)}</p>
-    {#if view.disconnecting}
-      <p role="status">{S.calendarDisconnecting()}</p>
-    {/if}
-    <div class="row">
-      <button type="button" onclick={connect} aria-disabled={busy || view.disconnecting}>{S.calendarConnect()}</button>
-      <button type="button" onclick={removeClient} aria-disabled={busy}>{S.calendarRemoveClient()}</button>
-    </div>
   {:else}
-    <p>{S.calendarClientHelp()}</p>
+    <h3>{S.calendarLinkHeading()}</h3>
+    <p>{S.calendarLinkHelp()}</p>
     <label class="field">
-      {S.calendarClientId()}
-      <input type="text" bind:value={id} readonly={busy} spellcheck="false" autocomplete="off" />
+      {S.calendarLinkField()}
+      <input type="password" bind:value={link} readonly={busy} spellcheck="false" autocomplete="off" />
     </label>
-    <label class="field">
-      {S.calendarClientSecret()}
-      <input type="password" bind:value={secret} readonly={busy} spellcheck="false" autocomplete="off" />
-    </label>
-    <button
-      type="button"
-      onclick={saveClient}
-      aria-disabled={busy || (id.trim() === "" && secret.trim() === "")}
-    >
-      {S.calendarSaveClient()}
-    </button>
+    <button type="button" onclick={saveLink} aria-disabled={busy || link.trim() === ""}>{S.calendarLinkSave()}</button>
+    <h3>{S.calendarGoogleHeading()}</h3>
+    {#if view.clientId !== null}
+      <p class="detail">{S.calendarClient(view.clientId)}</p>
+      {#if view.disconnecting}
+        <p role="status">{S.calendarDisconnecting()}</p>
+      {/if}
+      <div class="row">
+        <button type="button" onclick={connect} aria-disabled={busy || view.disconnecting}>{S.calendarConnect()}</button>
+        <button type="button" onclick={removeClient} aria-disabled={busy}>{S.calendarRemoveClient()}</button>
+      </div>
+    {:else}
+      <p>{S.calendarClientHelp()}</p>
+      <label class="field">
+        {S.calendarClientId()}
+        <input type="text" bind:value={id} readonly={busy} spellcheck="false" autocomplete="off" />
+      </label>
+      <label class="field">
+        {S.calendarClientSecret()}
+        <input type="password" bind:value={secret} readonly={busy} spellcheck="false" autocomplete="off" />
+      </label>
+      <button
+        type="button"
+        onclick={saveClient}
+        aria-disabled={busy || (id.trim() === "" && secret.trim() === "")}
+      >
+        {S.calendarSaveClient()}
+      </button>
+    {/if}
   {/if}
   {#if view.error}
     <p class="error" role="alert">{view.error}</p>
