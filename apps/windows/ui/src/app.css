@@ -13,6 +13,28 @@
     --control-height: 32px;
     --text-on-accent: #1c1917;
     accent-color: var(--delia-coral);
+    /* Motion (docs/brand/motion.md): ControlFasterAnimationDuration, ControlFastAnimationDuration,
+       ControlNormalAnimationDuration and the decelerating ControlFastOutSlowInKeySpline. */
+    --motion-fast: 83ms;
+    --motion-normal: 167ms;
+    --motion-slow: 250ms;
+    --motion-ease: cubic-bezier(0, 0, 0, 1);
+  }
+
+  /* Windows' Animation effects off: every change lands at once. */
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --motion-fast: 0s;
+      --motion-normal: 0s;
+      --motion-slow: 0s;
+    }
+  }
+
+  /* A surface that appears: a tab's panel, a flyout, a menu. */
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
   }
 
   :root[data-theme="dark"] {
