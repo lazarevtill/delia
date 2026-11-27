@@ -1,6 +1,7 @@
-// Replays four files of `shared/fixtures/calendar/` (docs/specs/calendar.md, Fixtures), each by name, through the calendar's
-// rules, as the Windows tests replay them, and pins how the Mac makes a meeting from what macOS Calendar gives (the Mac's R1).
-// `time.json`, `events.json`, `oauth.json` and `read.json` are rules only Windows has (R1, R5 to R8), never opened here.
+// Replays four files of `shared/fixtures/calendar/` and those of `shared/fixtures/calendar-overlap/` (docs/specs/calendar.md,
+// Fixtures), each by name, through the calendar's rules, as the Windows tests replay them, and pins how the Mac makes a meeting
+// from what macOS Calendar gives (the Mac's R1). `time.json`, `events.json`, `oauth.json` and `read.json` are rules only Windows
+// has (R1, R5 to R8), never opened here.
 import DeliaCore
 import Foundation
 import Testing
@@ -8,6 +9,9 @@ import Testing
 private let shared = (0..<7).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }.appending(path: "shared")
 private func fixture<T: Decodable>(_ name: String) throws -> T {
     try JSONDecoder().decode(T.self, from: Data(contentsOf: shared.appending(path: "fixtures/calendar").appending(path: name)))
+}
+private func overlapFixture<T: Decodable>(_ name: String) throws -> T {
+    try JSONDecoder().decode(T.self, from: Data(contentsOf: shared.appending(path: "fixtures/calendar-overlap").appending(path: name)))
 }
 
 /// An event of `rules.json`, with every key.
@@ -44,6 +48,17 @@ private struct HeadsUpFixture: Decodable {
     struct Case: Decodable { let name: String; let nowMs: Int64; let warned: [String]; let offered: String?; let warnedAfter: [String]; let next: Int64? }
     let headsUpMinutes: Int64; let events: [TitledEvent]; let cases: [Case]
 }
+/// An event of `calendar-overlap/choice.json`, with its links.
+private struct LinkedEvent: Decodable {
+    let id, title: String; let startMs, endMs: Int64; let conference: Bool; let links: [String]
+    var event: CalendarEvent {
+        CalendarEvent(id: id, title: title, startMs: startMs, endMs: endMs, conference: conference, attendees: [], agenda: "", links: links)
+    }
+}
+private struct ChoiceFixture: Decodable {
+    struct Case: Decodable { let name: String; let nowMs: Int64; let events: String; let hosts, titles: [String]; let named, taken: String? }
+    let leadMinutes, overrunMinutes: Int64; let events: [String: [LinkedEvent]]; let cases: [Case]
+}
 private let minute: Int64 = 60_000
 
 // spec: calendar R2
@@ -53,6 +68,49 @@ private let minute: Int64 = 60_000
     for c in fixture.choice {
         #expect(CalendarRules.choose(c.events.map(\.event), nowMs: c.nowMs, leadMs: c.leadMinutes * minute)?.id == c.chosen, "\(c.name)")
     }
+}
+
+// spec: calendar R2 R10: the recording's own call's meeting among overlapping ones, by its windows' Meet code or title, then its
+// app's link hosts, and one its window names up to `overrunMinutes` after its end
+@Test func overlapChoiceFixturesMatch() throws {
+    let fixture: ChoiceFixture = try overlapFixture("choice.json")
+    #expect(fixture.cases.count >= 31)
+    for c in fixture.cases {
+        let events = try #require(fixture.events[c.events], "\(c.name)").map(\.event)
+        let call = CalendarCall(hosts: c.hosts, titles: c.titles, overrunMs: fixture.overrunMinutes * minute)
+        #expect(CalendarRules.taken(events, named: c.named, nowMs: c.nowMs, leadMs: fixture.leadMinutes * minute, call: call)?.id == c.taken,
+                "\(c.name)")
+    }
+}
+
+// spec: calendar R2: a link's host is read as Windows reads it: any case, past a user and a port, whole or under a host, never
+// in a path or a query, and only with `http` or `https`
+@Test func aLinksHostIsReadWhole() {
+    let hosts = ["video.example.com", "call.example.org"]
+    func takes(_ link: String) -> Bool {
+        let events = [CalendarEvent(id: "near", title: "Near", startMs: 0, endMs: 3_600_000, conference: true, attendees: [], agenda: ""),
+                      CalendarEvent(id: "far", title: "Far", startMs: -600_000, endMs: 3_600_000, conference: false, attendees: [], agenda: "", links: [link])]
+        return CalendarRules.choose(events, nowMs: 0, leadMs: 0, call: CalendarCall(hosts: hosts))?.id == "far"
+    }
+    #expect(takes("Join https://eu1.video.example.com/j/1"))
+    #expect(takes("<https://call.example.org/abc>"))
+    #expect(takes("HTTP://user@Video.Example.COM:443/j/1"))
+    #expect(!takes("https://notvideo.example.com/j/1"))
+    #expect(!takes("video.example.com/j/1, call.example.org"))
+    #expect(!takes("https://example.com/?u=https:/video.example.com"))
+}
+
+// spec: calendar R2: a window names a meeting by its title in whole words, in any case, of any script
+@Test func aWindowNamesAMeetingInWholeWords() {
+    func named(_ title: String, by window: String) -> Bool {
+        let events = [CalendarEvent(id: "near", title: "Near", startMs: 0, endMs: 3_600_000, conference: true, attendees: [], agenda: ""),
+                      CalendarEvent(id: "it", title: title, startMs: -600_000, endMs: 3_600_000, conference: false, attendees: [], agenda: "")]
+        return CalendarRules.choose(events, nowMs: 0, leadMs: 0, call: CalendarCall(titles: [window]))?.id == "it"
+    }
+    #expect(named("Планёрка", by: "ПЛАНЁРКА | Microsoft Teams"))
+    #expect(!named("Планёрка", by: "Планёрка2 | Microsoft Teams"))
+    #expect(named("Q4 review", by: "(Q4 Review)"))
+    #expect(!named("", by: "anything"))
 }
 
 // spec: calendar R3
@@ -238,6 +296,14 @@ private func meeting(_ event: RawEvent, agendaChars: Int = 500, titleChars: Int 
     #expect(meeting(raw(title: "Weekly\nsync\r\n\tnotes\u{2028}end\u{0}x"))?.title == "Weekly sync   notes end x")
     #expect(meeting(raw(title: "\n\n"))?.title == nil, "a title of line breaks only is blank")
     #expect(meeting(raw(title: String(repeating: "a", count: 199) + " \nbcd"))?.title == String(repeating: "a", count: 199), "no space left at the cut")
+}
+
+// spec: calendar R1 R2: macOS has no field of its own for a call's link, so a recording finds its call in all three
+@Test func aMeetingsLinksAreItsUrlLocationAndNotesAsRead() {
+    #expect(meeting(raw())?.links == [])
+    #expect(meeting(raw(url: "https://meet.google.com/abc-defg-hij", location: " \n", notes: "Room 4, https://us02web.zoom.us/j/9"))?.links
+        == ["https://meet.google.com/abc-defg-hij", "Room 4, https://us02web.zoom.us/j/9"])
+    #expect(meeting(raw(location: "Room 4", notes: "Agenda"))?.links == ["Room 4", "Agenda"], "as read, a link or not")
 }
 
 // spec: calendar R1
