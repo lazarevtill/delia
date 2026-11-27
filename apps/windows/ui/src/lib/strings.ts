@@ -489,6 +489,12 @@ export const S = {
     const es = "Guardando";
     return pick(en, ru, es);
   },
+  notesStagePaused(): string {
+    const en = "Paused during the call";
+    const ru = "Пауза на время звонка";
+    const es = "En pausa durante la llamada";
+    return pick(en, ru, es);
+  },
   notesStageMicrophoneShort(): string {
     const en = "Transcribing your microphone";
     const ru = "Расшифровка микрофона";
@@ -1051,6 +1057,12 @@ export const S = {
     const en = "Delia waits for a connection that is not metered to download what it needs to write summaries on this PC, {0}. It tries again at its next start.";
     const ru = "Delia ждёт безлимитного подключения, чтобы скачать то, что нужно для резюме на этом компьютере, {0}. Она попробует снова при следующем запуске.";
     const es = "Delia espera una conexión sin límite de datos para descargar lo que necesita para escribir resúmenes en este PC, {0}. Lo intentará de nuevo la próxima vez que se abra.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  summaryLocalCall(a0: string): string {
+    const en = "Delia downloads what it needs to write summaries on this PC, {0}, once the call ends.";
+    const ru = "Delia скачает то, что нужно для резюме на этом компьютере, {0}, когда звонок закончится.";
+    const es = "Delia descargará lo que necesita para escribir resúmenes en este PC, {0}, cuando termine la llamada.";
     return fill(pick(en, ru, es), [a0]);
   },
   summaryLocalRemoved(a0: string): string {

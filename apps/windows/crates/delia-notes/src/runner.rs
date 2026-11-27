@@ -48,6 +48,8 @@ pub enum ProgressStage {
     /// R33: telling the voices apart.
     Speakers,
     Saving,
+    /// R45: waiting for the call to end, where the stage it waits in stopped.
+    Paused,
 }
 
 impl ProgressStage {
@@ -145,16 +147,19 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
                 }
                 Fx::PrepareAudio => prepare(inner, id, &mut plan),
                 Fx::Decode { source, chunk } => {
-                    let step = decode(inner, id, source, chunk, &plan, &mut state);
-                    let done_ms = plan
-                        .chunks
-                        .get(source)
-                        .and_then(|list| list.get(chunk))
-                        .map(|part| (part.offset + part.len) as u64 * 1000 / u64::from(SAMPLE_RATE))
-                        .unwrap_or(0);
+                    let part = plan.chunks.get(source).and_then(|list| list.get(chunk));
+                    let ms = |samples: usize| samples as u64 * 1000 / u64::from(SAMPLE_RATE);
                     let total_ms = plan.totals_ms.get(source).copied().unwrap_or(0);
-                    if let Some(kind) = plan.kinds.get(source) {
-                        inner.progress(id, ProgressStage::of(*kind), done_ms, total_ms);
+                    let stage = plan.kinds.get(source).map(|kind| ProgressStage::of(*kind));
+                    // R45: no chunk starts while a call is on.
+                    if let Some(stage) = &stage {
+                        let from_ms = part.map_or(0, |part| ms(part.offset));
+                        inner.wait_for_call(id, stage, from_ms, total_ms);
+                    }
+                    let step = decode(inner, id, source, chunk, &plan, &mut state);
+                    let done_ms = part.map_or(0, |part| ms(part.offset + part.len));
+                    if let Some(stage) = stage {
+                        inner.progress(id, stage, done_ms, total_ms);
                     }
                     step
                 }
@@ -363,6 +368,8 @@ fn diarize(inner: &Inner, id: &str, plan: &Plan, state: &mut RunState) -> Option
         |offset| {
             let done_ms = offset as u64 * 1000 / u64::from(SAMPLE_RATE);
             inner.progress(id, ProgressStage::Speakers, done_ms, total_ms);
+            // R45: nor does a part of the voices.
+            inner.wait_for_call(id, &ProgressStage::Speakers, done_ms, total_ms);
         },
     );
     let turns = match found {

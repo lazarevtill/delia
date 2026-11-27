@@ -87,7 +87,7 @@ export interface NotesChanged {
 /** The progress of a note being transcribed, as `notes-progress` sends it. */
 export interface ProgressView {
   id: string;
-  stage: "microphone" | "system" | "speakers" | "saving";
+  stage: "microphone" | "system" | "speakers" | "saving" | "paused";
   doneMs: number;
   totalMs: number;
 }

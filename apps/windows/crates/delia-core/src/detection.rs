@@ -73,13 +73,15 @@ pub struct Running<'a> {
 }
 
 /// An app's episode (R2): when it started, when the app let go of the microphone if it does not hold it now, whether
-/// it was offered (R3), and the recording it overlapped (R5).
+/// it was offered (R3), the recording it overlapped (R5), and whether it held the microphone for `sustain_ms`, which
+/// makes it a call (recording R45).
 #[derive(Clone, Debug)]
 struct Episode {
     since: u64,
     left: Option<u64>,
     offered: bool,
     call: Option<Call>,
+    sustained: bool,
 }
 
 /// R5: the recording an episode overlapped: its note, the first moment a step saw both, and the computer's sound's
@@ -146,8 +148,15 @@ impl Detector {
                     left: None,
                     offered: false,
                     call: None,
+                    sustained: false,
                 })
                 .left = None;
+        }
+        // Recording R45: held now, at its sustain moment or after it, as an offer waits for (R3).
+        for (app, episode) in &mut self.episodes {
+            if holding.contains(&app.as_str()) && now >= episode.since + rules.sustain_ms {
+                episode.sustained = true;
+            }
         }
         // R5: what each episode saw of the recording running, the live lines until its app lets go included.
         if let Some(running) = recording {
@@ -301,6 +310,22 @@ impl Detector {
         {
             self.stopping = None;
         }
+    }
+
+    /// R2, R3, recording R45: whether an app's episode that held the microphone for `sustain_ms` is open at the last
+    /// step, which is a call: a shorter grab, as a device probe, is none; a let-go shorter than `grace_ms` keeps it.
+    pub fn in_call(&self) -> bool {
+        self.episodes.values().any(|episode| episode.sustained)
+    }
+
+    /// Recording R45: the moment an episode holding the microphone becomes a call, for the runner to wake at as it
+    /// does at `next`, which waits for no such moment once the episode's offer counts as made; `None` while none waits.
+    pub fn call_next(&self, rules: &Rules) -> Option<u64> {
+        self.episodes
+            .values()
+            .filter(|episode| episode.left.is_none() && !episode.sustained)
+            .map(|episode| episode.since + rules.sustain_ms)
+            .min()
     }
 
     /// R7: the next moment at which a step may act with nothing else changed: an episode's offer, or its end. `None`
