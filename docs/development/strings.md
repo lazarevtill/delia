@@ -35,7 +35,7 @@ A key becomes one function. Dots and hyphens are word breaks: `tray.open` is `tr
 - Generation filters entries by platform: TypeScript and Rust include `windows`, and Swift includes `mac`. Unscoped entries keep their previous output byte for byte; adding a Mac-only entry leaves both Windows generated files byte-identical.
 - When filtering leaves a platform with no entries, its generated file still contains the full helper prelude and an empty accessor container. On Mac, the Python regressions parse the Swift output from both Mac-only and Windows-only catalogs with `swiftc -parse`.
 - Each accessor holds the three texts. A placeholder is replaced in one pass, so an argument that contains `{1}` is shown as it is.
-- `lang`, `pick` and `fill` are the helpers inside the generated code, and the Rust file adds `each`; no key may produce one of those names.
+- `lang`, `pick`, `fill` and `each` are the helpers inside the generated code, and the Rust file adds `choose`; no key may produce one of those names.
 - The Rust file calls the `windows-sys` crate and needs its `Win32_Globalization` feature. It carries `#[rustfmt::skip]`, because the generator owns its layout.
 
 `apps/mac/scripts/privacy-strings.py` maps `capture.mic-usage`, `capture.system-usage` and `calendar.usage-mac` to NSMicrophoneUsageDescription, NSAudioCaptureUsageDescription and NSCalendarsFullAccessUsageDescription. It writes `InfoPlist.strings` in `apps/mac/App/Generated/en.lproj`, `ru.lproj` and `es.lproj`, one for each language of the catalog, and writes the English values into project.yml as the fallback. These descriptions are catalog data, not duplicated handwritten English.
@@ -44,9 +44,9 @@ A key becomes one function. Dots and hyphens are word breaks: `tray.open` is `tr
 
 Accessors choose a language at each call: Russian when it starts with `ru`, Spanish when it starts with `es`, otherwise English.
 
-- TypeScript takes the shell's language, which the shell sets as `globalThis.deliaLanguage` when it creates the window. That value stays fixed for the window; without it, as in the tests, it uses `navigator.language`.
+- TypeScript takes the shell's language, which the shell sets as `globalThis.deliaLanguage` when it creates the window, and the page sets again when Settings' Language changes ([Guided setup](../specs/setup.md) R24); without it, as in the tests, it uses `navigator.language`. `each(() => …)` calls its accessors once in each language of the catalog and gives the three results, as Rust's does, for the names Delia gives speakers ([Summary and follow-ups](../specs/summary.md) R23).
 - Swift reads `Locale.preferredLanguages.first`.
-- Rust calls `GetUserDefaultUILanguage` and takes Russian when the primary language id is `0x19` and Spanish when it is `0x0a`. `s::each(|| …)` calls its accessors once in each language of the catalog, English, Russian and Spanish, and gives the three results, for a rule that must know a text in every language, such as Delia's own note titles.
+- Rust takes the language `s::choose` set, the one chosen in Windows' Settings (R24), on any thread; with none, or one not in `s::LANGUAGES`, it calls `GetUserDefaultUILanguage` and takes Russian when the primary language id is `0x19` and Spanish when it is `0x0a`. `s::each(|| …)` calls its accessors once in each language of the catalog, English, Russian and Spanish, and gives the three results, for a rule that must know a text in every language, such as Delia's own note titles.
 
 ## Adding or changing a string
 

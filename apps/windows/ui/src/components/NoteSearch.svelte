@@ -1,10 +1,9 @@
 <script lang="ts">
   // The Notes toolbar's search (search R2, R3, collections R5): the search box in the row, and Filters, which opens a
   // panel under it with the person, the collection, the first and last day and Clear. Gives the page the list as shown,
-  // searched and filtered, newest first.
+  // searched and filtered, newest first. The window reads the collections and keeps the collection chosen, which the
+  // sidebar's collections also set.
   import { invoke } from "@tauri-apps/api/core";
-  import { listen } from "@tauri-apps/api/event";
-  import { onMount } from "svelte";
   import type { NoteListItem } from "../lib/note-file.ts";
   import {
     EMPTY,
@@ -17,19 +16,22 @@
     shown,
     tooLong,
   } from "../lib/search.ts";
-  import { NO_COLLECTIONS, inCollection, keptFilter, type CollectionsView } from "../lib/collections.ts";
-  import { latestRead } from "../lib/summary.ts";
+  import { inCollection, type CollectionsView } from "../lib/collections.ts";
   import { S } from "../lib/strings.ts";
 
   let {
     list,
     saved,
+    collections,
+    collection: collectionFilter = $bindable(),
     listed = $bindable(),
     searched = $bindable(),
     error = $bindable(),
   }: {
     list: { notes: NoteListItem[]; unreadable: number };
     saved: number;
+    collections: CollectionsView;
+    collection: string;
     listed: (NoteListItem & { snippet: string | null })[];
     searched: boolean;
     error: string | null;
@@ -97,38 +99,6 @@
   $effect(() => {
     void listKey;
     readPeople();
-  });
-
-  // Collections R5: the list narrowed to one collection, with the search and the filters above.
-  let collections = $state<CollectionsView>(NO_COLLECTIONS);
-  let collectionFilter = $state("");
-  const latestCollections = latestRead(() => invoke<CollectionsView>("collections_get"));
-  async function readCollections() {
-    try {
-      const answer = await latestCollections();
-      if (answer !== null) {
-        collections = answer;
-        collectionFilter = keptFilter(collections, collectionFilter);
-      }
-    } catch {
-      // The list stays whole; Settings says why the collections cannot be read.
-    }
-  }
-  onMount(() => {
-    let gone = false;
-    let stop: (() => void) | null = null;
-    void listen("collections-changed", () => void readCollections()).then((unlisten) => {
-      if (gone) {
-        unlisten();
-        return;
-      }
-      stop = unlisten;
-      void readCollections();
-    });
-    return () => {
-      gone = true;
-      stop?.();
-    };
   });
 
   // The list as the user sees it, for the page: the note shown after a Move to Recycle Bin is one the search shows.

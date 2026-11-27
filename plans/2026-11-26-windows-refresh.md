@@ -83,14 +83,14 @@
 
 ### 7. Sidebar, search and organising
 
-- [ ] Collections in the sidebar with counts, and Add collection there (collections R5). **Mac**
-- [ ] One search box at the top of the sidebar, Ctrl+K, with results from any page; a question in it offers Ask first (search R3, shortcuts R7). **Mac**
+- [ ] *(in progress: `windows/sidebar-search`)* Collections in the sidebar with counts, and Add collection there (collections R5). **Mac**
+- [ ] *(in progress: `windows/sidebar-search`)* One search box at the top of the sidebar, Ctrl+K, with results from any page; a question in it offers Ask, first when marked as one (search R3, shortcuts R7). **Mac**
 - [ ] Ranked results: title, then people and collection, then notes, then transcript; one typo allowed in long title words; the local MCP search uses the same rule (search R1, mcp R9). **Mac**
 - [ ] Dates and people typed in plain words become filters, in English, Russian and Spanish (search R2). **Mac**
 - [ ] Commands in the search box: go to a page, a collection, a day, a switch.
-- [ ] Segoe Fluent Icons in the sidebar and on commands.
+- [ ] Segoe Fluent Icons in the sidebar and on commands. *(The sidebar's in progress: `windows/sidebar-search`.)*
 - [ ] Select several notes (Ctrl-click, Shift-click) to move or delete. **Mac**
-- [ ] Shortcuts: search, Ask, find, Back, listed in Settings (shortcuts R7). **Mac**
+- [ ] Shortcuts: search, Ask, find, Back, listed in Settings (shortcuts R7). **Mac** *(Ctrl+K for search in progress: `windows/sidebar-search`.)*
 
 ### 8. Calendar and people
 
@@ -102,7 +102,7 @@
 
 ### 9. Settings and the app
 
-- [ ] Theme (follow Windows, light, dark) and the app's language in Settings, defaulting to Windows' own. **Mac**
+- [ ] *(in progress: `windows/theme-language`)* Theme (follow Windows, light, dark) and the app's language in Settings, defaulting to Windows' own (setup R24). **Mac**
 - [ ] Updates: check daily, download in the background, "Restart to update" (after the update flow is read). **Mac**
 
 ## Not taken

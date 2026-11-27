@@ -90,7 +90,7 @@ const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
 const SERVER_INFO_KEY: &str = "io.modelcontextprotocol/serverInfo";
 
-/// The export's words for `read_call` (R10), in the language of Windows' display.
+/// The export's words for `read_call` (R10), in the language Delia shows (setup R24).
 pub struct Labels {
     pub transcript: String,
     pub minutes: String,

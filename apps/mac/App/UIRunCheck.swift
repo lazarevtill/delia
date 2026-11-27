@@ -25,7 +25,7 @@ struct UICheckConfig: Decodable {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
                     settings: @escaping @MainActor (OpenSettingsAction) -> Void) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries ai-apps rename trash highlight people summary ask ask-call search calendar heads-up brief\n" }) {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor progress settings summaries ai-apps rename trash highlight people summary ask ask-call search calendar heads-up brief\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
             catch {
@@ -97,6 +97,7 @@ struct UICheckConfig: Decodable {
         if scale { try require(listSeconds <= config.scaleSeconds && openSeconds <= config.scaleSeconds, "scale") }
         try await scroll(String(count * 1000))
         try await warnings()
+        try await progress()
         try await settings()
         try await failedStep()
         try await island(String(count * 1000))
@@ -319,6 +320,30 @@ struct UICheckConfig: Decodable {
         try require(!UIRunCheckRules.shows(nodes(), "decode-failed"), "failed-code")
         try await page("3", "gone", [S.notesErrorAudioMissing()])
         try await page("4", "draft", [S.recordStart(), S.captureSourceState(microphone, ""), S.notesMyNotes()])
+    }
+    /// Note R24, from a stand-in report, so nothing is transcribed: “Synthetic failed” is transcribed for a while, its stage on
+    /// its row in Notes and on the sidebar's line, which opens it, and on its page over a progress bar; then it fails again.
+    private func progress() async throws {
+        let store = runtime.recording.store, reports = runtime.transcription.progress, id = "2"
+        let failed = try await store.load(id)
+        var note = failed; note.header.status = .processing; note.body.error = nil
+        runtime.library.noteChanged(try await store.save(note))
+        let token = RunToken(id: id, generation: "ui-check", languageRevision: 0)
+        reports.runStarted(token, selected: false)
+        reports.receive(RunProgress(token: token, sequence: 1, stage: .transcribing(0, 1), completed: 1, total: 4))
+        runtime.library.selection = .page(.notes)
+        let short = S.notesStageMicrophoneShort(), words = S.notesStageMicrophone("1", "4")
+        // The sidebar's line is the stage alone; the row's line holds it after the note's start.
+        try await until("progress-row") {
+            let all = nodes()
+            return all.contains { $0.role == "AXButton" && $0.label == short } && UIRunCheckRules.shows(all.filter { $0.label != short && $0.value != short }, short)
+        }
+        guard let w = window() else { throw UICheckFailure.step("progress-window") }
+        try require(pressAccessibilityElement(w, label: short), "progress-press")
+        try await until("progress-page") {
+            runtime.library.selection == .note(id) && nodes().contains { $0.role == "AXProgressIndicator" && $0.label == words }
+        }
+        runtime.library.noteChanged(try await store.save(failed))
     }
     private func page(_ id: String, _ name: String, _ texts: [String]) async throws {
         await runtime.library.select(id)

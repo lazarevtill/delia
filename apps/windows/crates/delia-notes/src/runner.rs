@@ -394,7 +394,7 @@ fn diarize(inner: &Inner, id: &str, plan: &Plan, state: &mut RunState) -> Option
 /// save succeeds, so a failed save keeps the audio and the earlier lines, and the user's changes to them (note R20). R33, voice-prints R4: each person whose voice
 /// has a centroid keeps it as a print.
 fn save_ready(inner: &Inner, id: &str, state: &RunState) -> Option<Ev> {
-    let labels = &inner.labels;
+    let labels = inner.labels();
     let params = transcript_params();
     let person = |n: usize| labels.person.replace("{0}", &n.to_string());
     let words = &state.words;

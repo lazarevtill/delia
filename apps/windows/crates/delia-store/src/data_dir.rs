@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 /// The identifier is shared with every other module through `shared/config/app.json`.
 const APP_CONFIG: &str = include_str!("../../../../../shared/config/app.json");
 
+#[derive(Clone)]
 pub struct DataDir {
     root: PathBuf,
 }

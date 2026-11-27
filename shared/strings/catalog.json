@@ -553,7 +553,8 @@
       "ru": "Расшифровка микрофона",
       "es": "Transcribiendo tu micrófono",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.stage.system-short": {
@@ -561,7 +562,8 @@
       "ru": "Расшифровка звука компьютера",
       "es": "Transcribiendo el sonido de la computadora",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.activity.queued": {
@@ -569,7 +571,8 @@
       "ru": "{0} · ещё {1} в очереди",
       "es": "{0} · {1} más en espera",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.action.retry": {
@@ -3261,6 +3264,86 @@
         "windows"
       ]
     },
+    "settings.appearance": {
+      "en": "Appearance",
+      "ru": "Оформление",
+      "es": "Apariencia",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.theme": {
+      "en": "Theme",
+      "ru": "Тема",
+      "es": "Tema",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.theme.windows": {
+      "en": "Use Windows' setting",
+      "ru": "Как в Windows",
+      "es": "Usar la configuración de Windows",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.theme.light": {
+      "en": "Light",
+      "ru": "Светлая",
+      "es": "Claro",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.theme.dark": {
+      "en": "Dark",
+      "ru": "Тёмная",
+      "es": "Oscuro",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.language": {
+      "en": "Language",
+      "ru": "Язык",
+      "es": "Idioma",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.language.windows": {
+      "en": "Use Windows' language",
+      "ru": "Язык Windows",
+      "es": "Usar el idioma de Windows",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.language.english": {
+      "en": "English",
+      "ru": "English",
+      "es": "English",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.language.russian": {
+      "en": "Русский",
+      "ru": "Русский",
+      "es": "Русский",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.language.spanish": {
+      "en": "Español",
+      "ru": "Español",
+      "es": "Español",
+      "platforms": [
+        "windows"
+      ]
+    },
     "settings.troubleshooting": {
       "en": "Troubleshooting",
       "ru": "Если что-то не работает",
@@ -5023,6 +5106,22 @@
         "mac"
       ]
     },
+    "search.sidebar": {
+      "en": "Search or ask",
+      "ru": "Поиск или вопрос",
+      "es": "Buscar o preguntar",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "search.ask": {
+      "en": "Ask about this",
+      "ru": "Спросить об этом",
+      "es": "Preguntar sobre esto",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.filters": {
       "en": "Filters",
       "ru": "Фильтры",
@@ -5886,6 +5985,14 @@
       "es": "Una llamada lista va a la primera colección con una regla que cumpla, y puedes mover cualquier llamada tú mismo desde su página.",
       "platforms": [
         "mac"
+      ]
+    },
+    "settings.collections-item": {
+      "en": "{0}, notes: {1}",
+      "ru": "{0}, заметок: {1}",
+      "es": "{0}, notas: {1}",
+      "platforms": [
+        "windows"
       ]
     },
     "settings.collections-none": {
