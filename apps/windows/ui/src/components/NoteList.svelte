@@ -417,8 +417,10 @@
           tabindex="-1"
           title={S.noteRecycle()}
           onclick={() => {
+            // Read before the menu closes, as Rename's note is.
+            const [chosen, row] = [notes, from];
             closeMenu(false);
-            remove(notes, from);
+            remove(chosen, row);
           }}
         >
           {S.noteDelete()}
