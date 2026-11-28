@@ -398,14 +398,13 @@ fn search_folders() -> Vec<PathBuf> {
 fn registry_text(root: HKEY, key: &str, name: &str) -> Option<String> {
     let (_, bytes) = crate::system::read(root, key, name).ok()??;
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
+        .take_while(|&unit| unit != 0)
         .collect();
-    Some(
-        String::from_utf16_lossy(&units)
-            .trim_end_matches('\0')
-            .to_string(),
-    )
+    Some(String::from_utf16_lossy(&units))
 }
 
 /// R1: whether an app has registered its URL scheme with Windows, as installing it does.
