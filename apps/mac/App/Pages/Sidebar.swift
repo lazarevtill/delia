@@ -339,9 +339,10 @@ func runningProgress(_ header: NoteHeader, _ last: RunProgress?, waiting: Set<St
     !recording && header.status == .processing && !waiting.contains(header.id) && last?.token.id == header.id ? last : nil
 }
 
-/// Note R7, R21, R24: a row's line: its start, its call's length once the call has an end, and what it is at.
+/// Note R7, R21, R24: a row's line: its start, its call's length once the call has an end and the note no longer says
+/// Recording, as it still does from Stop to the save that ends the recording, and what it is at.
 func rowLine(_ header: NoteHeader, day: Bool, recording: String?, running: RunProgress?) -> String {
-    let length = header.endMs.map {
+    let length = header.status == .recording ? nil : header.endMs.map {
         " · " + lengthText(callMinutes(startMs: header.startMs, endMs: $0), minutes: S.notesLengthMinutes, hours: S.notesLengthHours,
                            hoursEven: S.notesLengthHoursEven)
     }
