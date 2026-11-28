@@ -4,7 +4,7 @@
   // and Record instead of the list and the note.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
   import type { CollectionsView } from "../lib/collections.ts";
   import { afterTrash, canExport, emptyNotes, recordInto, waiting } from "../lib/notes.ts";
@@ -131,6 +131,20 @@
   // The note picked in the list, its top brought into view when the page was scrolled past it, so a note picked from
   // the list beside a long transcript opens at its title.
   let detailSection = $state<HTMLElement | null>(null);
+  // Note R7, R18: a row's Rename shows its note, then opens its title for editing once the page shows that note.
+  let noteDetail = $state<ReturnType<typeof NoteDetail>>();
+  let renaming = $state<string | null>(null);
+  function rename(id: string) {
+    renaming = id;
+    pick(id);
+  }
+  $effect(() => {
+    if (renaming !== null && detail?.id === renaming) {
+      renaming = null;
+      void tick().then(() => noteDetail?.rename());
+    }
+  });
+
   function pick(id: string) {
     onSelect(id);
     const main = detailSection?.closest("main");
@@ -240,12 +254,14 @@
       {progress}
       onpick={pick}
       ondelete={remove}
+      onrename={rename}
       onclear={() => noteSearch?.clear()}
       bind:error
     />
 
     <section class="detail" bind:this={detailSection}>
       <NoteDetail
+        bind:this={noteDetail}
         {detail}
         {status}
         {progress}

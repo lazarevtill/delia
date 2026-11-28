@@ -203,6 +203,11 @@
   }
   // A note opened from elsewhere, once it and its tabs show: its title, then its moment (ask R8).
   let title = $state<NoteTitle | null>(null);
+
+  /** Note R7, R18: a row's Rename opens the shown note's title for editing. */
+  export function rename() {
+    title?.rename();
+  }
   $effect(() => {
     if (opening !== null && detail?.id === opening.note && tabs !== null) {
       const { ms } = opening;

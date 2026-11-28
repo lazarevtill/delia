@@ -36,6 +36,7 @@
     progress,
     onpick,
     ondelete,
+    onrename,
     onclear,
     error = $bindable(),
   }: {
@@ -49,6 +50,8 @@
     onpick: (id: string) => void;
     /** Note R17: the notes deleted, which leave the list with one Undo notice. */
     ondelete: (ids: string[]) => void;
+    /** R7, R18: a row's Rename: the note shows with its title being edited. */
+    onrename: (id: string) => void;
     /** Search R3: sets the search and every filter back. */
     onclear: () => void;
     error: string | null;
@@ -206,7 +209,7 @@
 
   // R7: a row's menu, where the pointer was or, from the keyboard, at the row's middle, as Chromium places it, for the
   // notes the row stands for (`from`); or the selection bar's Move to collection, under its button. A row's menu has
-  // Delete while each of its notes can go.
+  // Rename for one note, and Delete while each of its notes can go.
   let menu = $state<{ notes: readonly NoteListItem[]; from: string | null; x: number; y: number } | null>(null);
   let menuBox = $state<HTMLElement | null>(null);
   let opener: HTMLElement | null = null;
@@ -215,7 +218,7 @@
   function openMenu(event: MouseEvent, note: NoteListItem) {
     event.preventDefault();
     const notes = targets(note);
-    if (!moves && !notes.every(canTrash)) {
+    if (!moves && notes.length > 1 && !notes.every(canTrash)) {
       return;
     }
     show(event.currentTarget as HTMLElement, { notes, from: note.id, x: event.clientX, y: event.clientY });
@@ -376,6 +379,20 @@
         }
       }}
     >
+      {#if from !== null && notes.length === 1}
+        <button
+          type="button"
+          role="menuitem"
+          tabindex="-1"
+          onclick={() => {
+            closeMenu(false);
+            onrename(notes[0].id);
+          }}
+        >
+          {S.noteRename()}
+        </button>
+        {#if moves}<div class="separator" role="separator"></div>{/if}
+      {/if}
       {#if moves}
         <div role="group" aria-labelledby="{uid}-move">
           <!-- A menu owns only items, groups and separators: the label names the group and is no item of its own. -->

@@ -83,6 +83,13 @@
     }
   }
 
+  /** R18: Rename from a row's menu (R7): the field opens on the title with the cursor in it, as a click on it does. */
+  export function rename() {
+    if (editing === null) {
+      void begin(null, true);
+    }
+  }
+
   /** Search R3: the heading takes the focus, as a Settings group's does, with no Tab stop of its own; the page's own
    * scroll stays. */
   export function focus() {
