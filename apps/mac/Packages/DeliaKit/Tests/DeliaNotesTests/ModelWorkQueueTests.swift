@@ -113,7 +113,7 @@ private func name(_ state:ModelState)->String {
         #expect(await admission.occupancy()==[.asr("ultra",live:true)])
         await pool.release(live);#expect(loaded.withLock{$0}==0)
         await admission.recordingChanged(false)
-        for _ in 0..<10000 {if loaded.withLock({$0})==1 {break};await Task.yield()}
+        try await until{loaded.withLock{$0}==1}
         #expect(loaded.withLock{$0}==1)
     }
 }
