@@ -1599,6 +1599,12 @@ export const S = {
     const es = "{0} %";
     return fill(pick(en, ru, es), [a0]);
   },
+  noteNew(): string {
+    const en = "New note";
+    const ru = "Новая заметка";
+    const es = "Nueva nota";
+    return pick(en, ru, es);
+  },
   noteTrashRecording(): string {
     const en = "Stop the recording first.";
     const ru = "Сначала остановите запись.";

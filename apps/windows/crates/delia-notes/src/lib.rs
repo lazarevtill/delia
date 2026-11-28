@@ -840,10 +840,26 @@ impl Notes {
     /// Note R14: the draft the first run opens: the newest draft there is, else a new one, saved at once, so its
     /// folder holds its note file before the first keystroke.
     pub fn draft(&self, title: String, start_local: String) -> Result<String, String> {
-        let mut notes = self.inner.notes.lock().unwrap();
+        let notes = self.inner.notes.lock().unwrap();
         if let Some(draft) = notes.iter().find(|n| n.header.status == NoteStatus::Draft) {
             return Ok(draft.header.id.clone()); // newest first
         }
+        self.make_draft(notes, title, start_local)
+    }
+
+    /// Note R14: New note: a new draft, saved at once, whatever drafts there are.
+    pub fn new_draft(&self, title: String, start_local: String) -> Result<String, String> {
+        let notes = self.inner.notes.lock().unwrap();
+        self.make_draft(notes, title, start_local)
+    }
+
+    /// A new draft, saved at once and listed first, under the notes' lock already taken.
+    fn make_draft(
+        &self,
+        mut notes: std::sync::MutexGuard<'_, Vec<Held>>,
+        title: String,
+        start_local: String,
+    ) -> Result<String, String> {
         let start_ms = delia_store::now_ms();
         let id = self
             .inner
@@ -2455,6 +2471,33 @@ mod tests {
 
     fn on_disk(root: &std::path::Path, id: &str) -> Note {
         parse_note(&std::fs::read(root.join(id).join("note.json")).unwrap()).unwrap()
+    }
+
+    // spec: note R13 R14
+    #[test]
+    fn new_note_makes_a_draft_beside_the_first_runs_which_takes_the_newest() {
+        let (root, notes) = notes_at("new-note", Arc::new(Parakeet(AtomicBool::new(false))));
+        let first = notes
+            .draft("Call · 11-06 09:00".into(), "2026-11-06 09:00".into())
+            .unwrap();
+        notes.set_my_notes(&first, "Agenda".into()).unwrap();
+        let made = notes
+            .new_draft("Call · 11-06 09:05".into(), "2026-11-06 09:05".into())
+            .unwrap();
+        assert_ne!(made, first, "a new draft, whatever drafts there are");
+        let saved = on_disk(&root, &made);
+        assert_eq!(saved.status, NoteStatus::Draft, "saved at once");
+        assert_eq!(saved.title, "Call · 11-06 09:05");
+        assert!(saved.my_notes.is_empty());
+        assert_eq!(on_disk(&root, &first).my_notes, "Agenda", "the other draft keeps its text");
+        assert_eq!(
+            notes
+                .draft("Call · 11-06 09:10".into(), "2026-11-06 09:10".into())
+                .unwrap(),
+            made,
+            "the first run's draft is the newest one"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // spec: note R14, recording R25
