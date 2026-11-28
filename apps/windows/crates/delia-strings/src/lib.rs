@@ -1416,20 +1416,6 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
-    pub fn mcp_claude_code() -> String {
-        let en = "Add Delia to Claude Code:";
-        let ru = "Добавьте Delia в Claude Code:";
-        let es = "Agrega Delia a Claude Code:";
-        pick(en, ru, es).to_string()
-    }
-
-    pub fn mcp_json() -> String {
-        let en = "For other apps, add this to their MCP settings file:";
-        let ru = "Для других приложений добавьте это в их файл настроек MCP:";
-        let es = "Para otras aplicaciones, agrega esto a su archivo de configuración de MCP:";
-        pick(en, ru, es).to_string()
-    }
-
     pub fn mcp_copy() -> String {
         let en = "Copy";
         let ru = "Копировать";
@@ -1441,6 +1427,160 @@ pub mod s {
         let en = "Copied";
         let ru = "Скопировано";
         let es = "Copiado";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_connect() -> String {
+        let en = "Connect";
+        let ru = "Подключить";
+        let es = "Conectar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_choose() -> String {
+        let en = "Choose…";
+        let ru = "Выбрать…";
+        let es = "Elegir…";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_connect_label(a0: &str) -> String {
+        let en = "Connect {0}";
+        let ru = "Подключить {0}";
+        let es = "Conectar {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_copy_label(a0: &str) -> String {
+        let en = "Copy the setup text for {0}";
+        let ru = "Скопировать текст настройки для {0}";
+        let es = "Copiar el texto de configuración de {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_choose_label(a0: &str) -> String {
+        let en = "Choose where {0} is";
+        let ru = "Указать, где находится {0}";
+        let es = "Elegir dónde está {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_choose_filter() -> String {
+        let en = "Programs";
+        let ru = "Программы";
+        let es = "Programas";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_added(a0: &str) -> String {
+        let en = "Delia was added to {0}.";
+        let ru = "Delia добавлена в {0}.";
+        let es = "Delia se agregó a {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_finish_in(a0: &str) -> String {
+        let en = "Finish in {0}.";
+        let ru = "Завершите подключение в {0}.";
+        let es = "Termina en {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_failed(a0: &str) -> String {
+        let en = "{0} did not add Delia.";
+        let ru = "Не удалось добавить Delia в {0}.";
+        let es = "{0} no agregó Delia.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_slow(a0: &str) -> String {
+        let en = "{0} took too long to answer.";
+        let ru = "{0} слишком долго не отвечает.";
+        let es = "{0} tardó demasiado en responder.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_paste_console() -> String {
+        let en = "Paste it into PowerShell or Command Prompt and press Enter.";
+        let ru = "Вставьте его в PowerShell или командную строку и нажмите Enter.";
+        let es = "Pégalo en PowerShell o en el Símbolo del sistema y pulsa Enter.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_paste_settings(a0: &str) -> String {
+        let en = "Paste it into the settings of {0}.";
+        let ru = "Вставьте его в настройки {0}.";
+        let es = "Pégalo en la configuración de {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_claude_step_1() -> String {
+        let en = "In Claude, open Settings, then Developer, then Edit Config.";
+        let ru = "В Claude откройте Settings, затем Developer, затем Edit Config.";
+        let es = "En Claude, abre Settings, luego Developer y luego Edit Config.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_claude_step_2() -> String {
+        let en = "Paste the text into the file that opens.";
+        let ru = "Вставьте текст в открывшийся файл.";
+        let es = "Pega el texto en el archivo que se abre.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_claude_step_3() -> String {
+        let en = "If the file already lists other apps, put the delia part beside them.";
+        let ru = "Если в файле уже есть другие приложения, поставьте часть delia рядом с ними.";
+        let es = "Si el archivo ya tiene otras aplicaciones, pon la parte delia junto a ellas.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_claude_step_4() -> String {
+        let en = "Save the file, then quit Claude and open it again.";
+        let ru = "Сохраните файл, затем закройте Claude и откройте его снова.";
+        let es = "Guarda el archivo, luego cierra Claude y vuelve a abrirlo.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_not_found_pc(a0: &str) -> String {
+        let en = "Delia could not find {0} on this PC.";
+        let ru = "Delia не нашла {0} на этом компьютере.";
+        let es = "Delia no encontró {0} en esta PC.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_app_claude_code() -> String {
+        let en = "Claude Code";
+        let ru = "Claude Code";
+        let es = "Claude Code";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_app_codex() -> String {
+        let en = "Codex";
+        let ru = "Codex";
+        let es = "Codex";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_app_claude_desktop() -> String {
+        let en = "Claude";
+        let ru = "Claude";
+        let es = "Claude";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_app_cursor() -> String {
+        let en = "Cursor";
+        let ru = "Cursor";
+        let es = "Cursor";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_app_vscode() -> String {
+        let en = "VS Code";
+        let ru = "VS Code";
+        let es = "VS Code";
         pick(en, ru, es).to_string()
     }
 

@@ -530,8 +530,9 @@ fn free_port() -> io::Result<u16> {
         .port())
 }
 
-/// A job object that ends `child` when its last handle closes, as when Delia ends.
-fn job(child: &Child) -> io::Result<OwnedHandle> {
+/// A job object that ends `child`, and every process it started, when its last handle closes, as when Delia ends. Settings
+/// › AI apps runs an app's command in one too (mcp R1).
+pub(crate) fn job(child: &Child) -> io::Result<OwnedHandle> {
     // SAFETY: a new job with no name and default security; its handle is owned from here on.
     let raw = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
     if raw.is_null() {
@@ -562,7 +563,7 @@ fn job(child: &Child) -> io::Result<OwnedHandle> {
 }
 
 /// Lets the suspended process `pid` run: each of its threads, found in a snapshot of the system's threads, resumes.
-fn resume(pid: u32) -> io::Result<()> {
+pub(crate) fn resume(pid: u32) -> io::Result<()> {
     // SAFETY: a snapshot of every thread; its handle is owned from here on.
     let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
     if raw == INVALID_HANDLE_VALUE {

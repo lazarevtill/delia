@@ -55,7 +55,50 @@
   },
   "setup": {
     "exe": "delia-mcp.exe",
-    "claudeCode": "claude mcp add --scope user delia -- \"{0}\"",
-    "json": "{\"mcpServers\": {\"delia\": {\"command\": {0}}}}"
+    "commandSeconds": 20,
+    "folders": ["%USERPROFILE%\\.local\\bin", "%APPDATA%\\npm"],
+    "extensions": ["exe", "cmd", "bat"],
+    "clients": [
+      {
+        "id": "claude-code",
+        "kind": "command",
+        "program": "claude",
+        "before": ["mcp", "remove", "--scope", "user", "delia"],
+        "arguments": ["mcp", "add", "--scope", "user", "--transport", "stdio", "delia", "--", "{0}"],
+        "copy": "claude mcp add --scope user --transport stdio delia -- \"{0}\""
+      },
+      {
+        "id": "codex",
+        "kind": "command",
+        "program": "codex",
+        "before": ["mcp", "remove", "delia"],
+        "arguments": ["mcp", "add", "delia", "--", "{0}"],
+        "copy": "codex mcp add delia -- \"{0}\""
+      },
+      {
+        "id": "claude-desktop",
+        "kind": "copy",
+        "scheme": "claude",
+        "copy": "{\"mcpServers\": {\"delia\": {\"command\": {0}}}}"
+      },
+      {
+        "id": "cursor",
+        "kind": "link",
+        "scheme": "cursor",
+        "link": "cursor://anysphere.cursor-deeplink/mcp/install?name=delia&config={0}",
+        "payload": "{\"command\": {0}}",
+        "encoding": "base64",
+        "copy": "{\"mcpServers\": {\"delia\": {\"command\": {0}}}}"
+      },
+      {
+        "id": "vscode",
+        "kind": "link",
+        "scheme": "vscode",
+        "link": "vscode:mcp/install?{0}",
+        "payload": "{\"name\": \"delia\", \"type\": \"stdio\", \"command\": {0}}",
+        "encoding": "percent",
+        "copy": "{\"servers\": {\"delia\": {\"type\": \"stdio\", \"command\": {0}}}}"
+      }
+    ]
   }
 }

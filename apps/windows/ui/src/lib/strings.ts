@@ -1179,18 +1179,6 @@ export const S = {
     const es = "Una aplicación que conectes puede enviar lo que lee a su propio proveedor de IA.";
     return pick(en, ru, es);
   },
-  mcpClaudeCode(): string {
-    const en = "Add Delia to Claude Code:";
-    const ru = "Добавьте Delia в Claude Code:";
-    const es = "Agrega Delia a Claude Code:";
-    return pick(en, ru, es);
-  },
-  mcpJson(): string {
-    const en = "For other apps, add this to their MCP settings file:";
-    const ru = "Для других приложений добавьте это в их файл настроек MCP:";
-    const es = "Para otras aplicaciones, agrega esto a su archivo de configuración de MCP:";
-    return pick(en, ru, es);
-  },
   mcpCopy(): string {
     const en = "Copy";
     const ru = "Копировать";
@@ -1201,6 +1189,138 @@ export const S = {
     const en = "Copied";
     const ru = "Скопировано";
     const es = "Copiado";
+    return pick(en, ru, es);
+  },
+  mcpConnect(): string {
+    const en = "Connect";
+    const ru = "Подключить";
+    const es = "Conectar";
+    return pick(en, ru, es);
+  },
+  mcpChoose(): string {
+    const en = "Choose…";
+    const ru = "Выбрать…";
+    const es = "Elegir…";
+    return pick(en, ru, es);
+  },
+  mcpConnectLabel(a0: string): string {
+    const en = "Connect {0}";
+    const ru = "Подключить {0}";
+    const es = "Conectar {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpCopyLabel(a0: string): string {
+    const en = "Copy the setup text for {0}";
+    const ru = "Скопировать текст настройки для {0}";
+    const es = "Copiar el texto de configuración de {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpChooseLabel(a0: string): string {
+    const en = "Choose where {0} is";
+    const ru = "Указать, где находится {0}";
+    const es = "Elegir dónde está {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpChooseFilter(): string {
+    const en = "Programs";
+    const ru = "Программы";
+    const es = "Programas";
+    return pick(en, ru, es);
+  },
+  mcpAdded(a0: string): string {
+    const en = "Delia was added to {0}.";
+    const ru = "Delia добавлена в {0}.";
+    const es = "Delia se agregó a {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpFinishIn(a0: string): string {
+    const en = "Finish in {0}.";
+    const ru = "Завершите подключение в {0}.";
+    const es = "Termina en {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpFailed(a0: string): string {
+    const en = "{0} did not add Delia.";
+    const ru = "Не удалось добавить Delia в {0}.";
+    const es = "{0} no agregó Delia.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpSlow(a0: string): string {
+    const en = "{0} took too long to answer.";
+    const ru = "{0} слишком долго не отвечает.";
+    const es = "{0} tardó demasiado en responder.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpPasteConsole(): string {
+    const en = "Paste it into PowerShell or Command Prompt and press Enter.";
+    const ru = "Вставьте его в PowerShell или командную строку и нажмите Enter.";
+    const es = "Pégalo en PowerShell o en el Símbolo del sistema y pulsa Enter.";
+    return pick(en, ru, es);
+  },
+  mcpPasteSettings(a0: string): string {
+    const en = "Paste it into the settings of {0}.";
+    const ru = "Вставьте его в настройки {0}.";
+    const es = "Pégalo en la configuración de {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpClaudeStep1(): string {
+    const en = "In Claude, open Settings, then Developer, then Edit Config.";
+    const ru = "В Claude откройте Settings, затем Developer, затем Edit Config.";
+    const es = "En Claude, abre Settings, luego Developer y luego Edit Config.";
+    return pick(en, ru, es);
+  },
+  mcpClaudeStep2(): string {
+    const en = "Paste the text into the file that opens.";
+    const ru = "Вставьте текст в открывшийся файл.";
+    const es = "Pega el texto en el archivo que se abre.";
+    return pick(en, ru, es);
+  },
+  mcpClaudeStep3(): string {
+    const en = "If the file already lists other apps, put the delia part beside them.";
+    const ru = "Если в файле уже есть другие приложения, поставьте часть delia рядом с ними.";
+    const es = "Si el archivo ya tiene otras aplicaciones, pon la parte delia junto a ellas.";
+    return pick(en, ru, es);
+  },
+  mcpClaudeStep4(): string {
+    const en = "Save the file, then quit Claude and open it again.";
+    const ru = "Сохраните файл, затем закройте Claude и откройте его снова.";
+    const es = "Guarda el archivo, luego cierra Claude y vuelve a abrirlo.";
+    return pick(en, ru, es);
+  },
+  mcpNotFoundPc(a0: string): string {
+    const en = "Delia could not find {0} on this PC.";
+    const ru = "Delia не нашла {0} на этом компьютере.";
+    const es = "Delia no encontró {0} en esta PC.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpAppClaudeCode(): string {
+    const en = "Claude Code";
+    const ru = "Claude Code";
+    const es = "Claude Code";
+    return pick(en, ru, es);
+  },
+  mcpAppCodex(): string {
+    const en = "Codex";
+    const ru = "Codex";
+    const es = "Codex";
+    return pick(en, ru, es);
+  },
+  mcpAppClaudeDesktop(): string {
+    const en = "Claude";
+    const ru = "Claude";
+    const es = "Claude";
+    return pick(en, ru, es);
+  },
+  mcpAppCursor(): string {
+    const en = "Cursor";
+    const ru = "Cursor";
+    const es = "Cursor";
+    return pick(en, ru, es);
+  },
+  mcpAppVscode(): string {
+    const en = "VS Code";
+    const ru = "VS Code";
+    const es = "VS Code";
     return pick(en, ru, es);
   },
   peopleHeading(): string {
