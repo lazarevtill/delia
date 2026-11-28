@@ -890,11 +890,11 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
     }
 
     // spec: ask R3 R7: the line names the calls a question across calls carries by their titles and starts, one to a line, in
-    // the request's order, apart from Delia's own sentence, wherever they go
+    // the request's order, which ranking can make other than newest first, apart from Delia's own sentence, wherever they go
     @MainActor @Test func theLineNamesTheCallsByTheirTitlesAndStarts() {
-        var plan = AskPlan(ids: ["3000", "2000", "1000"], titles: ["Planning", "Sync, weekly", "Review"], left: 1, user: "", target: .onThisMac,
-                           blocked: nil, engine: nil, starts: ["2026-11-18 09:00", "2026-11-17 10:30", "2026-11-16 15:00"])
-        #expect(askNames(plan) == "Planning (" + startShown("2026-11-18 09:00") + ")\nSync, weekly (" + startShown("2026-11-17 10:30") + ")\nReview ("
+        var plan = AskPlan(ids: ["2000", "3000", "1000"], titles: ["Sync, weekly", "Planning", "Review"], left: 1, user: "", target: .onThisMac,
+                           blocked: nil, engine: nil, starts: ["2026-11-17 10:30", "2026-11-18 09:00", "2026-11-16 15:00"])
+        #expect(askNames(plan) == "Sync, weekly (" + startShown("2026-11-17 10:30") + ")\nPlanning (" + startShown("2026-11-18 09:00") + ")\nReview ("
                 + startShown("2026-11-16 15:00") + ")")
         #expect(askLine(plan, scope: .calls) == [S.askStaysMac("3"), S.askLeftMac("1")])
         plan.target = .thisMacServer
