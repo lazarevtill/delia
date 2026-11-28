@@ -58,6 +58,8 @@ pub struct Settings {
     pub microphone: Option<ChosenMicrophone>,
     /// R41: "Also record the call's sound"; on until the user turns it off.
     pub record_call_sound: bool,
+    /// R41: the headphones tip was closed, so it never shows again.
+    pub tip_headphones_dismissed: bool,
     /// Setup R24: the theme the user chose, `light` or `dark`; none until they do, which follows Windows. Any other
     /// text, as a newer version may write, is kept as it is, and the shell follows Windows for it.
     pub theme: Option<String>,
@@ -98,6 +100,7 @@ impl Default for Settings {
             ready_notification: true,
             microphone: None,
             record_call_sound: true,
+            tip_headphones_dismissed: false,
             theme: None,
             language: None,
             summary_default_pending: false,
@@ -231,6 +234,9 @@ struct File {
     /// Missing in a file written before the field: on (R41).
     #[serde(default = "shown")]
     record_call_sound: bool,
+    /// Missing in a file written before the field: not closed (R41).
+    #[serde(default)]
+    tip_headphones_dismissed: bool,
     /// Missing in a file written before the field, or not text: Windows' own (setup R24).
     #[serde(default)]
     theme: Option<serde_json::Value>,
@@ -330,6 +336,7 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             ready_notification: file.ready_notification,
             microphone: file.microphone.and_then(|v| serde_json::from_value(v).ok()),
             record_call_sound: file.record_call_sound,
+            tip_headphones_dismissed: file.tip_headphones_dismissed,
             theme: file.theme.and_then(|v| v.as_str().map(str::to_string)),
             language: file.language.and_then(|v| v.as_str().map(str::to_string)),
             summary_default_pending: file.summary_default_pending,
@@ -410,6 +417,7 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         // Automatic is written as `"microphone": null`, as the Mac writes it.
         microphone: serde_json::to_value(&settings.microphone).ok(),
         record_call_sound: settings.record_call_sound,
+        tip_headphones_dismissed: settings.tip_headphones_dismissed,
         theme: settings.theme.clone().map(Into::into),
         language: settings.language.clone().map(Into::into),
         summary_default_pending: settings.summary_default_pending,
@@ -483,7 +491,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"summaryAuto\": {},\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true,\n  \"microphone\": null,\n  \"recordCallSound\": true,\n  \"theme\": null,\n  \"language\": null,\n  \"summaryDefaultPending\": false,\n  \"summaryUsePending\": false\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"summaryAuto\": {},\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true,\n  \"microphone\": null,\n  \"recordCallSound\": true,\n  \"tipHeadphonesDismissed\": false,\n  \"theme\": null,\n  \"language\": null,\n  \"summaryDefaultPending\": false,\n  \"summaryUsePending\": false\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
@@ -720,6 +728,7 @@ mod tests {
                 ready_notification: true,
                 microphone: None,
                 record_call_sound: true,
+                tip_headphones_dismissed: false,
                 theme: None,
                 language: None,
                 summary_default_pending: false,
@@ -840,6 +849,7 @@ mod tests {
                     ready_notification: true,
                     microphone: None,
                     record_call_sound: true,
+                    tip_headphones_dismissed: false,
                     theme: None,
                     language: None,
                     summary_default_pending: false,
@@ -989,6 +999,7 @@ mod tests {
         let older = load_settings(&dir);
         assert_eq!(older.microphone, None);
         assert!(older.record_call_sound, "the computer's sound is recorded");
+        assert!(!older.tip_headphones_dismissed);
         save_settings(&dir, &older).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("\"microphone\": null"), "{text}");
@@ -998,11 +1009,13 @@ mod tests {
                 name: "USB Microphone".into(),
             }),
             record_call_sound: false,
+            tip_headphones_dismissed: true,
             ..older.clone()
         };
         save_settings(&dir, &chosen).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("\"recordCallSound\": false"), "{text}");
+        assert!(text.contains("\"tipHeadphonesDismissed\": true"), "{text}");
         assert!(
             text.contains("\"uid\": \"wasapi:{0.0.1.00000000}.{usb}\""),
             "{text}"

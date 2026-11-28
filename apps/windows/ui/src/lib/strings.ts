@@ -1779,6 +1779,18 @@ export const S = {
     const es = "Grabar también el sonido de la llamada";
     return pick(en, ru, es);
   },
+  tipHeadphones(): string {
+    const en = "Tip: headphones give a cleaner transcript.";
+    const ru = "Совет: в наушниках расшифровка получается чище.";
+    const es = "Consejo: con audífonos, la transcripción queda más clara.";
+    return pick(en, ru, es);
+  },
+  tipClose(): string {
+    const en = "Hide this tip";
+    const ru = "Скрыть совет";
+    const es = "Ocultar este consejo";
+    return pick(en, ru, es);
+  },
   homeRecent(): string {
     const en = "Recent notes";
     const ru = "Недавние заметки";
