@@ -1,6 +1,6 @@
 // Spec: docs/specs/recording.md
-//! R41: the microphone the user chooses, Automatic or one of the microphones Windows lists now, saved in
-//! `settings.json` before the recorder takes it.
+//! R41: the microphone the user chooses, Automatic or one of the microphones Windows lists now, and whether the
+//! computer's sound is recorded, saved in `settings.json` before the recorder takes them.
 
 use crate::notes::NotesState;
 use crate::strings::s;
@@ -37,9 +37,11 @@ fn taken(chosen: Option<&ChosenMicrophone>) -> Option<Microphone> {
     })
 }
 
-/// At launch, before anything opens a microphone: the choice saved (R41), which the setup test opens too (setup R16).
+/// At launch, before anything opens a device: the choices saved (R41); the setup test opens the microphone chosen
+/// (setup R16).
 pub(crate) fn start(settings: &Settings) {
     delia_audio::choose_microphone(taken(settings.microphone.as_ref()));
+    delia_audio::record_call_sound(settings.record_call_sound);
 }
 
 #[tauri::command(async)]
@@ -64,6 +66,24 @@ pub fn microphone_set(
     changed.microphone = chosen;
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     delia_audio::choose_microphone(taken(changed.microphone.as_ref()));
+    *settings = changed;
+    Ok(())
+}
+
+/// R41: "Also record the call's sound", `recordCallSound` in `settings.json`.
+#[tauri::command(async)]
+pub fn call_sound_get(state: State<NotesState>) -> bool {
+    state.settings.lock().unwrap().record_call_sound
+}
+
+/// R41: the switch, saved before it is taken (R28); a recording closes or opens the computer's sound at its next check.
+#[tauri::command(async)]
+pub fn call_sound_set(state: State<NotesState>, on: bool) -> Result<(), String> {
+    let mut settings = state.settings.lock().unwrap();
+    let mut changed = settings.clone();
+    changed.record_call_sound = on;
+    save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
+    delia_audio::record_call_sound(on);
     *settings = changed;
     Ok(())
 }

@@ -3066,7 +3066,8 @@
       "ru": "Записывать и звук звонка",
       "es": "Grabar también el sonido de la llamada",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "tip.headphones": {
