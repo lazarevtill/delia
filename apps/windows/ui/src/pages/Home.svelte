@@ -98,7 +98,12 @@
     <ul>
       {#each recent(list.notes) as note (note.id)}
         <li>
-          <button type="button" onclick={() => onopen(note.id)} oncontextmenu={(event) => openMenu(event, note)}>
+          <button
+            type="button"
+            data-note-id={note.id}
+            onclick={() => onopen(note.id)}
+            oncontextmenu={(event) => openMenu(event, note)}
+          >
             <span class="title">{note.title}</span>
             <span class="meta">{rowMeta(note, steps, new Date(), progress)}</span>
           </button>
@@ -129,8 +134,10 @@
       role="menuitem"
       tabindex="-1"
       onclick={() => {
+        // Read before the menu closes, which ends what `note` reads.
+        const id = note.id;
         closeMenu(false);
-        onopen(note.id, null, true);
+        onopen(id, null, true);
       }}
     >
       {S.noteRename()}
@@ -142,8 +149,9 @@
         tabindex="-1"
         title={S.noteRecycle()}
         onclick={() => {
+          const id = note.id;
           closeMenu(false);
-          noteDeletes.remove([note.id]);
+          noteDeletes.remove([id]);
         }}
       >
         {S.noteDelete()}
