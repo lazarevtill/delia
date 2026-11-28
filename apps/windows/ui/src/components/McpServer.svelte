@@ -1,7 +1,10 @@
 <script module lang="ts">
-  // The apps whose Connect runs, kept while the window lives, so a Settings page made again shows them as running; the
-  // shell refuses a second one beside it in any case.
+  // The apps whose Connect runs, and each row's line, kept while the window lives, so a Settings page made again, as
+  // after a new language, shows a Connect still running and then what it did; the shell refuses a second one beside
+  // it in any case.
   const running = $state<Record<string, boolean>>({});
+  // What each row's last Connect or Copy did, worded when shown, so the line follows the language Delia shows.
+  const outcomes = $state<Record<string, Connected | "copied" | undefined>>({});
 </script>
 
 <script lang="ts">
@@ -18,8 +21,6 @@
   let on = $state<boolean | null>(null);
   let rows = $state<AppRow[]>([]);
   let error = $state<string | null>(null);
-  // Each row's own line, and the rows whose Connect runs, each taking one Connect at a time.
-  let lines = $state<Record<string, { text: string; choose: boolean } | null>>({});
 
   // Saved in the order clicked, as the other switches are; the switch then shows what is saved.
   const saved = pillSwitch(
@@ -44,12 +45,12 @@
     }
     running[row.id] = true;
     error = null;
-    lines[row.id] = null;
+    outcomes[row.id] = undefined;
     try {
       // Turned on as a click on the switch does, in its order, so a later Off revokes it; a failed save stops here.
       if (await saved.change(true)) {
         const connected = await invoke<Connected>("mcp_connect", { id: row.id, choose });
-        lines[row.id] = connectedLine(row, connected);
+        outcomes[row.id] = connected;
       }
     } catch (e) {
       error = String(e);
@@ -64,7 +65,7 @@
     try {
       if (await saved.change(true)) {
         await navigator.clipboard.writeText(row.copy);
-        lines[row.id] = { text: `${S.mcpCopied()}. ${pasteLine(row)}`, choose: false };
+        outcomes[row.id] = "copied";
       }
     } catch (e) {
       error = String(e);
@@ -93,7 +94,13 @@
 <ul class="apps">
   {#each rows as row (row.id)}
     {@const name = appName(row.id)}
-    {@const line = lines[row.id]}
+    {@const outcome = outcomes[row.id]}
+    {@const line =
+      outcome === undefined
+        ? null
+        : outcome === "copied"
+          ? { text: `${S.mcpCopied()}. ${pasteLine(row)}`, choose: false }
+          : connectedLine(row, outcome)}
     <li>
       <div class="row">
         <span class="name">{name}</span>
