@@ -69,7 +69,7 @@ struct TrashNotice: View {
             let text = trashNoticeText(count)
             HStack(spacing: 14) {
                 Text(text)
-                Button(S.notesNoticeUndo()) { library.undoTrash() }
+                Button(S.notesNoticeUndo()) { undoTrash(library, ui: ui) }
             }
             .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 8)
             .background(.regularMaterial, in: Capsule())
@@ -84,6 +84,12 @@ struct TrashNotice: View {
 }
 /// The notice's words for `count` notes (note R17).
 func trashNoticeText(_ count: Int) -> String { count == 1 ? S.notesNoticeTrashedMac() : S.notesNoticeTrashedManyMac(String(count)) }
+/// Note R17: Undo, the notice's or Edit ▸ Undo Move to Trash's (⌘Z): the notes back in the list, and VoiceOver hears how many
+/// once, as it hears the notice.
+@MainActor func undoTrash(_ library: NotesLibrary, ui: UIState) {
+    let back = library.undoTrash()
+    if back > 0 { ui.announce(back == 1 ? S.notesNoticeRestoredMac() : S.notesNoticeRestoredManyMac(String(back))) }
+}
 
 /// Whether a window other than `closing` still keeps Delia in the Dock: any visible or minimized titled window that is
 /// not a panel, which is the main window or Settings (the island and the menu-bar item are not).

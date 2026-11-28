@@ -4439,6 +4439,20 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func notesNoticeRestoredMac() -> String {
+        let en = "Note put back"
+        let ru = "Заметка возвращена"
+        let es = "Nota restaurada"
+        return pick(en, ru, es)
+    }
+
+    static func notesNoticeRestoredManyMac(_ a0: String) -> String {
+        let en = "{0} notes put back"
+        let ru = "Заметок возвращено: {0}"
+        let es = "Notas restauradas: {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func notesNoticeUndoMenuMac() -> String {
         let en = "Undo Move to Trash"
         let ru = "Отменить перемещение в Корзину"

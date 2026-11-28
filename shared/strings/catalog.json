@@ -7330,6 +7330,22 @@
         "mac"
       ]
     },
+    "notes.notice.restored-mac": {
+      "en": "Note put back",
+      "ru": "Заметка возвращена",
+      "es": "Nota restaurada",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "notes.notice.restored-many-mac": {
+      "en": "{0} notes put back",
+      "ru": "Заметок возвращено: {0}",
+      "es": "Notas restauradas: {0}",
+      "platforms": [
+        "mac"
+      ]
+    },
     "notes.notice.undo-menu-mac": {
       "en": "Undo Move to Trash",
       "ru": "Отменить перемещение в Корзину",

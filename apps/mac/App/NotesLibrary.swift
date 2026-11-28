@@ -263,12 +263,13 @@ import Observation
         time()
     }
     /// Note R17: Undo puts the notes back in the list where they were, and the page back to the note it showed at the first
-    /// delete while it still shows the one the deletes moved it to; nothing moves.
-    func undoTrash() {
+    /// delete while it still shows the one the deletes moved it to; nothing moves. It returns how many notes came back.
+    @discardableResult func undoTrash() -> Int {
         let undone = pending.undo(shown: selection ?? .page(.home))
         noticeTimer?.cancel(); noticeTimer = nil
-        putBack(undone.notes)
+        let back = putBack(undone.notes)
         if let page = undone.page { selection = page }
+        return back
     }
     /// Note R17: Quit or sleep while the notice shows moves nothing: the notes stay, and are listed again.
     func dropTrash() {
@@ -314,17 +315,18 @@ import Observation
             await self.endNotice()
         }
     }
-    /// Notes waiting under the notice back in the list, each at its place by its start, as a listing has it (note R7).
-    private func putBack(_ ids: [String]) {
+    /// Notes waiting under the notice back in the list, each at its place by its start, as a listing has it (note R7); how many.
+    @discardableResult private func putBack(_ ids: [String]) -> Int {
         var back: [String] = []
         for id in ids {
             guard let row = waiting.removeValue(forKey: id) else { continue }
             let at = rows.firstIndex { NoteStore.listedFirst(row.header, $0.header) } ?? rows.count
             rows.insert(row, at: at); back.append(id)
         }
-        guard !back.isEmpty else { return }
+        guard !back.isEmpty else { return 0 }
         regroup()
         for id in back { versions[id, default: 0] += 1; changed(id, true) }
+        return back.count
     }
     /// Record goes into the last-opened note while it is a draft, else into a new note.
     var recordTarget: String? {
