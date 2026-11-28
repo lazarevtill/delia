@@ -464,7 +464,8 @@ impl Track {
         self.resume_on(current_device(self.source))
     }
 
-    fn resume_on(&mut self, device: Option<cpal::Device>) -> bool {
+    /// `resume` on `device`: `None` is a source with no device, which a test uses to record without hardware.
+    pub fn resume_on(&mut self, device: Option<cpal::Device>) -> bool {
         if !self.paused {
             return false;
         }

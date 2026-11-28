@@ -1047,7 +1047,7 @@ impl Notes {
                             Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                             Err(mpsc::RecvTimeoutError::Timeout) => {}
                         }
-                        let (statuses, elapsed_ms, paused, paused_once, others_lines) = {
+                        let (statuses, shown, elapsed_ms, paused, paused_once, others_lines) = {
                             let mut slot = inner.recorder.lock().unwrap();
                             let Some(live) = slot.as_mut() else {
                                 return;
@@ -1059,6 +1059,7 @@ impl Notes {
                             live.recorder.refresh();
                             (
                                 live.recorder.statuses(),
+                                live.recorder.shown_statuses(),
                                 live.recorder.elapsed_ms(),
                                 live.recorder.paused(),
                                 live.recorder.paused_once,
@@ -1083,7 +1084,7 @@ impl Notes {
                             paused,
                             paused_once,
                             others_lines,
-                            sources: statuses,
+                            sources: shown,
                         }));
                     }
                 }
@@ -1127,17 +1128,14 @@ impl Notes {
                     let Some(decoder) = decoder.as_ref() else {
                         continue; // R30: no live lines before the engine is installed
                     };
-                    for (index, kind) in [SourceKind::Microphone, SourceKind::System]
-                        .into_iter()
-                        .enumerate()
-                    {
+                    for kind in [SourceKind::Microphone, SourceKind::System] {
                         let stretch = {
                             let slot = inner.recorder.lock().unwrap();
                             let Some(live) = slot.as_ref().filter(|live| live.recorder.id == id)
                             else {
                                 return;
                             };
-                            live.recorder.take_live_chunk(index)
+                            live.recorder.take_live_chunk(kind)
                         };
                         let Some((start, samples)) = stretch else {
                             continue;
@@ -1566,7 +1564,7 @@ impl Notes {
                 paused: live.recorder.paused(),
                 paused_once: live.recorder.paused_once,
                 others_lines: live.others.load(Ordering::Relaxed),
-                sources: live.recorder.statuses(),
+                sources: live.recorder.shown_statuses(),
             },
             None => RecorderStatus::default(),
         }

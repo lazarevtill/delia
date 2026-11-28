@@ -1969,6 +1969,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn settings_call_sound() -> String {
+        let en = "Also record the call's sound";
+        let ru = "Записывать и звук звонка";
+        let es = "Grabar también el sonido de la llamada";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn home_recent() -> String {
         let en = "Recent notes";
         let ru = "Недавние заметки";

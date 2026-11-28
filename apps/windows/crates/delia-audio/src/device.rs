@@ -6,7 +6,7 @@
 use crate::{Source, lock};
 use cpal::traits::{DeviceTrait, HostTrait};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use windows::Win32::Media::Audio::{
     EDataFlow, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eCommunications, eRender,
 };
@@ -30,6 +30,19 @@ pub fn choose_microphone(chosen: Option<Microphone>) {
 /// R41: the chosen microphone.
 pub(crate) fn chosen_microphone() -> Option<Microphone> {
     lock(&CHOSEN).clone()
+}
+
+/// R41: whether the computer's sound is recorded, "Also record the call's sound"; on until the user turns it off.
+static CALL_SOUND: AtomicBool = AtomicBool::new(true);
+
+/// R41: from now on the computer's sound is recorded, or not; a recording takes it at its next check.
+pub fn record_call_sound(on: bool) {
+    CALL_SOUND.store(on, Ordering::SeqCst);
+}
+
+/// R41: whether the computer's sound is recorded.
+pub fn call_sound() -> bool {
+    CALL_SOUND.load(Ordering::SeqCst)
 }
 
 /// R41: how many choices were made since launch.

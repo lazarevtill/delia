@@ -172,6 +172,8 @@ pub fn run() {
             toast::toast_set,
             microphone::microphone_get,
             microphone::microphone_set,
+            microphone::call_sound_get,
+            microphone::call_sound_set,
             appearance::appearance_get,
             appearance::theme_set,
             appearance::language_set,

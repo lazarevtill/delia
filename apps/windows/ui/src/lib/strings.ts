@@ -1653,6 +1653,12 @@ export const S = {
     const es = "Grabación";
     return pick(en, ru, es);
   },
+  settingsCallSound(): string {
+    const en = "Also record the call's sound";
+    const ru = "Записывать и звук звонка";
+    const es = "Grabar también el sonido de la llamada";
+    return pick(en, ru, es);
+  },
   homeRecent(): string {
     const en = "Recent notes";
     const ru = "Недавние заметки";
