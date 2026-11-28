@@ -401,6 +401,57 @@ import Testing
     #expect(v.requestedY == 296 && v.pending != nil, "its last 100 points in view, not \(String(describing: v.requestedY))")
     v.viewport(CGRect(x: 0, y: 296, width: 300, height: 100), contentHeight: 732)
     #expect(v.pending == nil && v.firstVisibleID == "l2" && v.anchor == ViewportAnchor(timeMs: 2000, offset: 200))
+    // A row shorter than the view is shown whole from its top.
+    v.restore(.anchor(lineID: "l5", offset: 500), lines: lines) // 500 points into a row 40 high, at 476
+    v.rowFrame("l5", CGRect(x: 0, y: 476, width: 300, height: 40))
+    #expect(v.requestedY == 476, "its top, not \(String(describing: v.requestedY))")
+}
+
+// spec: recording R34: a restore asked below the place the scroll view stops at, 8 points short of the content's end, completes
+// there by the rule that says the view is at the bottom, also as its row measures with no geometry after it; the reader's place
+// is saved then, as at any completion
+@MainActor @Test func aRestoreCompletesAtTheBottomTheScrollViewStopsAt() {
+    let v = TranscriptViewport()
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    v.rowFrame("l9", CGRect(x: 0, y: 945, width: 300, height: 39))
+    v.viewport(CGRect(x: 0, y: 892, width: 300, height: 100), contentHeight: 1000) // the scroll view's end, 8 points short
+    v.rowFrame("l8", CGRect(x: 0, y: 860, width: 300, height: 39)) // measured with no geometry after it
+    v.restore(.anchor(lineID: "l9", offset: 20), lines: lines) // y 965, below 892, the last y the view can take
+    v.rowFrame("l9", CGRect(x: 0, y: 945, width: 300, height: 39))
+    #expect(v.pending == nil && v.requestedY == nil && asked.isEmpty, "at the bottom already: asked \(asked)")
+    #expect(v.anchor == ViewportAnchor(timeMs: 8000, offset: 32), "the place saved: \(String(describing: v.anchor))")
+}
+
+// spec: recording R34 fillers R2: a row holding the whole view after a new layout, as a line far taller than the view once
+// filler words are hidden, which the lazy stack may not measure again until the view moves, is gone by by the frame that layout
+// gave it, by every restore until the layout is replaced: two restores in turn both complete with no further measurement. A
+// row that does not hold the view, after the switch, is reached by estimate as before.
+@MainActor @Test func everyRestoreGoesByTheFrameOfARowHoldingTheView() {
+    let v = TranscriptViewport()
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    // l5 is 2000 points high, every other row 40.
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(16 + i * 40 + (i > 5 ? 1960 : 0)), width: 300, height: i == 5 ? 2000 : 40)) }
+    v.viewport(CGRect(x: 0, y: 500, width: 300, height: 200), contentHeight: 2472)
+    v.relaidOut()
+    v.rowFrame("l5", CGRect(x: 0, y: 216, width: 300, height: 1000)) // the new layout's frame, holding the view
+    v.restore(.anchor(lineID: "l5", offset: 284), lines: lines, relaid: true) // the switch's restore: y 500, where the view is
+    #expect(v.pending == nil && v.requestedY == nil && asked.isEmpty, "the switch's restore: asked \(asked)")
+    v.restore(.anchor(lineID: "l5", offset: 384), lines: lines) // another, as a live update's, with no measurement after it
+    #expect(v.requestedY == 600 && v.pending != nil, "asked from the row's frame: \(String(describing: v.requestedY))")
+    v.viewport(CGRect(x: 0, y: 600, width: 300, height: 200), contentHeight: 1512)
+    #expect(v.pending == nil && v.requestedY == nil, "and completed where the view arrives")
+    v.restore(.anchor(lineID: "l5", offset: 384), lines: lines) // and again, already there
+    #expect(v.pending == nil && v.requestedY == nil)
+    v.relaidOut()
+    v.rowFrame("l4", CGRect(x: 0, y: 176, width: 300, height: 40)) // a row of the new layout that does not hold the view
+    v.restore(.anchor(lineID: "l4", offset: 0), lines: lines, relaid: true)
+    #expect(v.frames.isEmpty && v.pending != nil && v.requestedY == v.estimatedY("l4"), "the new layout's other frames dropped: by estimate")
 }
 
 // spec: recording R34 note R26: the lazy stack lays out again by estimate the rows it does not show, so a row's frame from

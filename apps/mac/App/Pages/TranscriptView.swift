@@ -151,7 +151,7 @@ struct TranscriptView: View {
             }
             guard let place = held.place else { return }
             if current { viewport.relaidOut() }
-            DispatchQueue.main.async { restorePlace(atBottom: place.atBottom, first: place.first, offset: place.offset) }
+            DispatchQueue.main.async { restorePlace(atBottom: place.atBottom, first: place.first, offset: place.offset, relaid: true) }
         }
         // No animation: the reader's place moves only as far as it must, which also honours Reduce Motion.
         .safeAreaInset(edge: .bottom) {
@@ -276,12 +276,13 @@ struct TranscriptView: View {
         restorePlace(atBottom: atBottom, first: first, offset: offset)
     }
     /// The reader's place from before a change, restored among the lines shown after it: a line no longer shown, as one
-    /// edited down to filler words, gives its place to the nearest one shown (fillers R2).
-    private func restorePlace(atBottom: Bool, first: String?, offset: Double?) {
+    /// edited down to filler words, gives its place to the nearest one shown (fillers R2). `relaid`: after Hide filler words'
+    /// new layout (`TranscriptViewport.relaidOut`).
+    private func restorePlace(atBottom: Bool, first: String?, offset: Double?, relaid: Bool = false) {
         guard current else { return }
         let lines = shownLines(fillers)
         if atBottom { viewport.restore(.bottom, lines: lines) }
-        else if let first, let offset { viewport.restore(shownFollow(.anchor(lineID: first, offset: offset), shown: lines, all: model.lines), lines: lines) }
+        else if let first, let offset { viewport.restore(shownFollow(.anchor(lineID: first, offset: offset), shown: lines, all: model.lines), lines: lines, relaid: relaid) }
     }
     /// The AppKit scroll view SwiftUI hosts the transcript in. A restore scrolls it directly: a SwiftUI scroll position
     /// asked for while the rows move can be dropped, and its own write-back can move the view.
