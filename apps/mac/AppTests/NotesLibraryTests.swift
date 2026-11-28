@@ -285,6 +285,38 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     #expect(saver.text(for: "1", stored: library.selected?.body.myNotes ?? "") == "new")
 }
 
+// spec: note R12 R17: the same for a note waiting under the Trash notice and opened again by its id, as an Ask source or the island's
+// Open note opens it: a save published while its read is held wins, and the read that ends after it shows nothing older
+@MainActor @Test(.timeLimit(.minutes(1))) func aSaveWhileAWaitingNotesReadIsHeldWinsOverTheOlderRead() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    var note = try await store.create(startMs: 1, title: "t", startLocal: "2026-11-08 09:00", status: .ready)
+    note.body.myNotes = "old"; try await store.save(note)
+    _ = try await store.create(startMs: 2, title: "other", startLocal: "2026-11-08 10:00", status: .ready)
+    let read = AsyncGate(), gate = AsyncGate()
+    var holding = false
+    // Once held, the read takes the note as it is, then waits.
+    let library = NotesLibrary(store: store, load: { id in
+        let note = try await store.load(id)
+        if holding { await read.open(); await gate.wait() }
+        return note
+    })
+    let saver = NoteSaver(store: store, delayMs: 60_000)
+    saver.saved = { library.noteChanged($0) }
+    await library.reload()
+    library.selection = .page(.home)
+    library.trash(["1"])
+    holding = true
+    saver.typed(id: "1", text: "new")
+    let opening = Task { await library.select("1") }
+    await read.wait() // the read holds the old text
+    await saver.flush() // the save lands and is published while the page has no note yet
+    #expect(!saver.hasPending && library.selected?.body.myNotes == "new")
+    await gate.open(); await opening.value
+    #expect(library.selected?.body.myNotes == "new" && library.loadFailed == nil && library.rows.map(\.id) == ["2"])
+    #expect(saver.text(for: "1", stored: library.selected?.body.myNotes ?? "") == "new")
+}
+
 /// A store whose Trash is `bin` in the test's folder, refusing the notes `refusing` names.
 private func binStore(_ dir: DataDir, refusing: Set<String> = []) throws -> (NoteStore, URL) {
     let bin = dir.root.appending(path: "bin", directoryHint: .isDirectory)

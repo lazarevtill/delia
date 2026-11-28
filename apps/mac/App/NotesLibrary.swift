@@ -187,18 +187,16 @@ import Observation
         switch change {
         case .changed(let note):
             guard !trashed.contains(note.header.id) else { return false }
-            // A note waiting under the Trash notice stays out of the list; Undo puts it back as it is then, and a page that opened
-            // it again by its id shows it (note R17).
-            if let row = waiting[note.header.id] {
-                waiting[note.header.id] = ListedNote(header: note.header, audioKept: row.audioKept)
-                if selected?.header.id == note.header.id { selected = note }
-                return false
-            }
+            // Also for a note waiting under the Trash notice that a page opened again by its id (note R17).
             if selected?.header.id == note.header.id { selected = note }
             else if selected == nil, selection == .note(note.header.id) {
                 // The note's read is still running and may have taken it before this save: the save wins and the read
                 // is dropped, so reopening a note never brings back My notes saved over (note R12).
                 loadToken = UUID(); selected = note; loadFailed = nil; didSelect(note)
+            }
+            // A note waiting under the Trash notice stays out of the list; Undo puts it back as it is then (note R17).
+            if let row = waiting[note.header.id] {
+                waiting[note.header.id] = ListedNote(header: note.header, audioKept: row.audioKept); return false
             }
             guard let index = rows.firstIndex(where: { $0.id == note.header.id }) else {
                 let at = rows.firstIndex { NoteStore.listedFirst(note.header, $0.header) } ?? rows.count
