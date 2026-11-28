@@ -95,6 +95,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
+| #221 | Note R17, R22 (Windows): Home's Recent notes rows have a menu with Rename and Delete | Nothing: the Mac's Recent notes rows already have Rename and Move to Trash. |
 | #220 | Note R14 (Windows): New note and Ctrl+N make a new draft; shortcuts R7 adds Ctrl+N and a `window` case to `shared/fixtures/shortcuts/combinations.json`, pending for the Mac; `note.new` gains `windows` | Nothing: the Mac has New note and ⌘N. |
 | #219 | Note R7 (Windows): a row's menu has Rename for one note, opening its title as R18's click does (`note.rename`, already both apps') | Nothing: the Mac's row menu already has Rename. |
 | #218 | Mcp R1: Windows' Settings › AI apps has the Mac's rows (Claude Code, Codex, Claude, Cursor, VS Code) with Connect, Choose… and Copy; `setup` of `shared/config/mcp.json`, which the Mac does not read, now holds `commandSeconds`, `folders`, `extensions` and `clients`; the Mac's row strings (`mcp.connect`, `mcp.choose`, `mcp.*-label`, `mcp.added`, `mcp.finish-in`, `mcp.failed`, `mcp.slow`, `mcp.paste-settings`, `mcp.claude-step-*`, `mcp.app.*`) gain `windows`; Windows-only `mcp.not-found-pc`, `mcp.paste-console`, `mcp.choose-filter` added and `mcp.claude-code`, `mcp.json` removed; `shared/fixtures/mcp/windows-apps.json`, read only by Windows | Nothing: `Strings.swift` changes only by the removed Windows-only keys. |
