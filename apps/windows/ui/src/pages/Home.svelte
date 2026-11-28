@@ -60,6 +60,19 @@
     }
   }
 
+  // R17: Delete leaves the focus on the next recent note, else the one before, else the section's heading, as the
+  // Notes list puts it on a row.
+  function removeRecent(id: string) {
+    const rows = recent(list.notes).map((n) => n.id);
+    const at = rows.indexOf(id);
+    const next = rows[at + 1] ?? rows[at - 1];
+    noteDeletes.remove([id]);
+    void tick().then(() => {
+      const row = next === undefined ? null : document.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(next)}"]`);
+      (row ?? document.getElementById(heading))?.focus();
+    });
+  }
+
   function menuKey(event: KeyboardEvent) {
     const items = [...(menuBox?.querySelectorAll<HTMLElement>("[role='menuitem']") ?? [])];
     const next = tabAfterKey(event.key, items, document.activeElement as HTMLElement, ["ArrowUp", "ArrowDown"]);
@@ -76,6 +89,9 @@
   let error = $state<string | null>(null);
   const heading = $props.id();
 </script>
+
+<!-- A turn of the wheel outside a recent row's menu closes it, which would stay where it was. -->
+<svelte:window onwheel={(event) => menu !== null && !menuBox?.contains(event.target as Node) && closeMenu(false)} />
 
 <div class="home">
 <!-- Record beside the heading, a card of its own only while it has more to show, as in the Notes toolbar. -->
@@ -94,7 +110,7 @@
 <UpcomingMeetings {status} bind:pending bind:error />
 {#if list.notes.length > 0}
   <section class="recent" aria-labelledby={heading}>
-    <h2 id={heading}>{S.homeRecent()}</h2>
+    <h2 id={heading} tabindex="-1">{S.homeRecent()}</h2>
     <ul>
       {#each recent(list.notes) as note (note.id)}
         <li>
@@ -151,7 +167,7 @@
         onclick={() => {
           const id = note.id;
           closeMenu(false);
-          noteDeletes.remove([id]);
+          removeRecent(id);
         }}
       >
         {S.noteDelete()}
