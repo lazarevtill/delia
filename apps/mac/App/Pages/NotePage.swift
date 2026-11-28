@@ -78,7 +78,7 @@ struct NotePage: View {
                 .disabled(!canExport(note.header))
                 Menu(S.noteMore(), systemImage: "ellipsis.circle") {
                     WebhookSendButton(runtime: runtime, header: note.header)
-                    TrashButton(library: library, header: note.header)
+                    TrashButton(library: library, headers: [note.header])
                 }
             }
             .navigationTitle(note.header.title)
@@ -322,8 +322,9 @@ private struct TitleField: View {
         guard !title.isEmpty, title != before || edited else { if id == header.id { draft = header.title }; return }
         if id == header.id { draft = title }
         let store = runtime.recording.store, ui = runtime.ui
-        let saving = runtime.saver.change { try await store.rename(id, to: title) }
-        Task { if await saving.value == nil { ui.noteMessage = S.noteChangeFailed() } }
+        let saving = runtime.saver.change(of: id) { try await store.rename(id, to: title) }
+        // A note that went to the Trash meanwhile failed nothing (note R17).
+        Task { if await saving.value == nil, !library.isTrashed(id) { ui.noteMessage = S.noteChangeFailed() } }
     }
 }
 
@@ -374,14 +375,14 @@ private struct CollectionPick: View {
     }
 }
 
-/// Move to Trash for one note, in a menu: it asks first, and says why it is not offered while the note records or is
-/// written (note R17).
+/// Move to Trash for notes, in a menu or the Notes list's bar: it asks nothing, and says why it is not offered while one of
+/// them records or is written (note R17).
 struct TrashButton: View {
     let library: NotesLibrary
-    let header: NoteHeader
+    let headers: [NoteHeader]
     var body: some View {
-        let refusal = library.trashRefusal(header)
-        Button(S.noteTrash(), systemImage: "trash") { library.trashAsked = ListedNote(header: header, audioKept: false) }
+        let refusal = headers.lazy.compactMap { library.trashRefusal($0) }.first
+        Button(S.noteTrash(), systemImage: "trash") { library.trash(headers.map(\.id)) }
             .disabled(refusal != nil)
             .help(refusal ?? "")
     }

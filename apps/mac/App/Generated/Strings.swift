@@ -1541,20 +1541,6 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func noteTrashAsk(_ a0: String) -> String {
-        let en = "Move “{0}” to the Trash?"
-        let ru = "Переместить «{0}» в Корзину?"
-        let es = "¿Mover “{0}” a la Papelera?"
-        return fill(pick(en, ru, es), [a0])
-    }
-
-    static func noteTrashDetail() -> String {
-        let en = "Its recording goes too; you can get it back from the Trash."
-        let ru = "Запись звонка тоже переместится; заметку можно вернуть из Корзины."
-        let es = "Su grabación también se mueve; puedes recuperar la nota desde la Papelera."
-        return pick(en, ru, es)
-    }
-
     static func noteTrashFailed() -> String {
         let en = "Delia couldn't move this note to the Trash."
         let ru = "Delia не смогла переместить эту заметку в Корзину."
@@ -1581,6 +1567,41 @@ enum S {
         let ru = "Delia ещё сохраняет эту запись."
         let es = "Delia todavía está guardando esta grabación."
         return pick(en, ru, es)
+    }
+
+    static func noteTrashQuotedMac(_ a0: String) -> String {
+        let en = "“{0}”"
+        let ru = "«{0}»"
+        let es = "“{0}”"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func noteTrashFailedOneMac(_ a0: String) -> String {
+        let en = "Delia couldn't move {0} to the Trash, so it's still in your notes."
+        let ru = "Delia не смогла переместить {0} в Корзину, поэтому заметка осталась в списке."
+        let es = "Delia no pudo mover {0} a la Papelera, así que sigue en tus notas."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func noteTrashFailedManyMac(_ a0: String) -> String {
+        let en = "Delia couldn't move {0} to the Trash, so they're still in your notes."
+        let ru = "Delia не смогла переместить {0} в Корзину, поэтому эти заметки остались в списке."
+        let es = "Delia no pudo mover {0} a la Papelera, así que siguen en tus notas."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func noteTrashFailedOneRestMac(_ a0: String) -> String {
+        let en = "The rest went to the Trash, but Delia couldn't move {0}, so it's still in your notes."
+        let ru = "Остальное перемещено в Корзину, но Delia не смогла переместить {0}, поэтому эта заметка осталась в списке."
+        let es = "El resto se movió a la Papelera, pero Delia no pudo mover {0}, así que sigue en tus notas."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func noteTrashFailedManyRestMac(_ a0: String) -> String {
+        let en = "The rest went to the Trash, but Delia couldn't move {0}, so they're still in your notes."
+        let ru = "Остальное перемещено в Корзину, но Delia не смогла переместить {0}, поэтому эти заметки остались в списке."
+        let es = "El resto se movió a la Papelera, pero Delia no pudo mover {0}, así que siguen en tus notas."
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func noteCancel() -> String {
@@ -4380,6 +4401,62 @@ enum S {
         let en = "Yesterday"
         let ru = "Вчера"
         let es = "Ayer"
+        return pick(en, ru, es)
+    }
+
+    static func notesMenuMove() -> String {
+        let en = "Move to collection"
+        let ru = "Переместить в коллекцию"
+        let es = "Mover a la colección"
+        return pick(en, ru, es)
+    }
+
+    static func notesNoticeUndo() -> String {
+        let en = "Undo"
+        let ru = "Отменить"
+        let es = "Deshacer"
+        return pick(en, ru, es)
+    }
+
+    static func notesNoticeTrashedMac() -> String {
+        let en = "Moved to the Trash"
+        let ru = "Заметка перемещена в Корзину"
+        let es = "Nota movida a la Papelera"
+        return pick(en, ru, es)
+    }
+
+    static func notesNoticeTrashedManyMac(_ a0: String) -> String {
+        let en = "{0} notes moved to the Trash"
+        let ru = "Заметок перемещено в Корзину: {0}"
+        let es = "Notas movidas a la Papelera: {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func notesNoticeUndoMenuMac() -> String {
+        let en = "Undo Move to Trash"
+        let ru = "Отменить перемещение в Корзину"
+        let es = "Deshacer el traslado a la Papelera"
+        return pick(en, ru, es)
+    }
+
+    static func notesSelectionCount(_ a0: String) -> String {
+        let en = "{0} selected"
+        let ru = "Выбрано: {0}"
+        let es = "Seleccionadas: {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func notesRowChooseMac() -> String {
+        let en = "Select"
+        let ru = "Выбрать"
+        let es = "Seleccionar"
+        return pick(en, ru, es)
+    }
+
+    static func notesRowUnchooseMac() -> String {
+        let en = "Deselect"
+        let ru = "Снять выбор"
+        let es = "Quitar la selección"
         return pick(en, ru, es)
     }
 }

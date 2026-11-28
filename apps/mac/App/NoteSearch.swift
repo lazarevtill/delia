@@ -15,7 +15,11 @@ import Observation
 import Synchronization
 
 /// `shared/config/notes.json`, of which the Mac reads `search` (search R1, R2).
-struct NotesConfig: Decodable { let search: SearchLimits }
+struct NotesConfig: Decodable {
+    let search: SearchLimits
+    /// Note R17: how long the Trash notice shows.
+    let deleteUndoMs: Int
+}
 struct SearchLimits: Decodable {
     let delayMs: Int, snippetChars: Int, queryMaxChars: Int
     /// The most text, in UTF-8 bytes, kept between searches; a note past it is read again at each search.

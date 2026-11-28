@@ -30,6 +30,7 @@ struct MainWindow: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .scrollContentBackground(.hidden) // the pages' lists sit on the brand background too
                     .background(hexColor(mode.bg))
+                    .safeAreaInset(edge: .bottom, spacing: 0) { TrashNotice(library: library, ui: runtime.ui) }
                     .toolbarBackgroundVisibility(.hidden, for: .windowToolbar) // the page's own background, up to the top
                 }
                 // Files dropped on any page join the imports (import R1).
@@ -41,14 +42,9 @@ struct MainWindow: View {
         .tint(hexColor(mode.accent))
         // ⌘N works on every page, so a New note that could not be saved says so whichever screen started it.
         .alert(S.appName(), isPresented: $library.newNoteFailed) {} message: { Text(S.noteNewFailed()) }
-        // Move to Trash, from any list, page or the menu bar, asks once (note R17).
-        .alert(library.trashAsked.map { S.noteTrashAsk($0.header.title) } ?? "",
-               isPresented: Binding(get: { library.trashAsked != nil }, set: { if !$0 { library.trashAsked = nil } }),
-               presenting: library.trashAsked) { row in
-            Button(S.noteTrash(), role: .destructive) { Task { await library.trash(row.id) } }
-            Button(S.noteCancel(), role: .cancel) {}
-        } message: { _ in Text(S.noteTrashDetail()) }
-        .alert(S.appName(), isPresented: $library.trashFailed) {} message: { Text(S.noteTrashFailed()) }
+        .alert(S.appName(), isPresented: Binding(get: { library.trashProblem != nil }, set: { if !$0 { library.trashProblem = nil } })) {} message: {
+            Text(library.trashProblem ?? "")
+        }
         .onAppear {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate()
@@ -61,6 +57,33 @@ struct MainWindow: View {
         .onChange(of: windowReport(welcomed: welcomed, selection: library.selection), initial: true) { RunCheckReport.shared.write($1) }
     }
 }
+
+/// Note R17: the notice at the window's foot while notes wait to go to the Trash, saying how many, with Undo, which ⌘Z is too
+/// while no text has the cursor. The pointer over it holds it; it takes no focus, and VoiceOver hears each delete once.
+struct TrashNotice: View {
+    let library: NotesLibrary
+    let ui: UIState
+    var body: some View {
+        let count = library.pending.notes.count
+        if count > 0 {
+            let text = trashNoticeText(count)
+            HStack(spacing: 14) {
+                Text(text)
+                Button(S.notesNoticeUndo()) { library.undoTrash() }
+            }
+            .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 8)
+            .background(.regularMaterial, in: Capsule())
+            .overlay(Capsule().stroke(.separator))
+            .onHover { library.holdNotice($0) }
+            .onDisappear { library.holdNotice(false) }
+            .onChange(of: count, initial: true) { ui.announce(text) }
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, 14)
+        }
+    }
+}
+/// The notice's words for `count` notes (note R17).
+func trashNoticeText(_ count: Int) -> String { count == 1 ? S.notesNoticeTrashedMac() : S.notesNoticeTrashedManyMac(String(count)) }
 
 /// Whether a window other than `closing` still keeps Delia in the Dock: any visible or minimized titled window that is
 /// not a panel, which is the main window or Settings (the island and the menu-bar item are not).

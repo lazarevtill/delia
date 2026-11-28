@@ -233,6 +233,39 @@ import Testing
     #expect(retries().isEmpty)
 }
 
+// spec: note R7 R17: a chosen note that the toolbar's Collection filter hides leaves the choice at once, though the filter makes the
+// list anew, so the bar's Move to Trash takes only the note the list shows: the hidden one stays listed and out of the Trash. The
+// bar's button is pressed through its own accessibility action in a window of the test process; no desktop input is sent.
+@MainActor @Test(.timeLimit(.minutes(1))) func aChosenNoteAFilterHidesLeavesTheChoiceAndStays() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    let shown = try await store.create(startMs: 2, title: "Alpha", startLocal: "2026-11-08 09:00", status: .ready)
+    let hidden = try await store.create(startMs: 1, title: "Beta", startLocal: "2026-11-08 08:00", status: .ready)
+    await runtime.library.reload()
+    #expect(await runtime.collections.change(.add(name: "Work")).value)
+    let work = try #require(runtime.collections.list.first).id
+    #expect(await runtime.collections.change(.move(note: shown.header.id, collection: work)).value)
+    runtime.library.selection = .page(.notes)
+    let window = show(NotesPage(runtime: runtime, library: runtime.library, search: runtime.search, collections: runtime.collections, recording: nil,
+                                importer: runtime.importer, transcription: runtime.transcription), width: 480, height: 480)
+    defer { window.close() }
+    NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
+    askOwnAccessibility()
+    func shows(_ text: String) -> Bool { UIRunCheckRules.shows(accessibilityNodes(window), text) }
+    try await until { shows("Beta") }
+    runtime.library.chosen = [shown.header.id, hidden.header.id] // as a ⌘-click on each
+    try await until { shows(S.notesSelectionCount("2")) }
+    runtime.search.collection = work // the toolbar's Collection filter
+    try await until { !shows("Beta") && shows(S.notesSelectionCount("1")) }
+    #expect(runtime.library.chosen == [shown.header.id] && shows(S.notesSelectionCount("1")))
+    #expect(pressAccessibilityElement(window, label: S.noteTrash(), after: S.notesSelectionCount("1")))
+    #expect(runtime.library.pending.notes == [shown.header.id])
+    await runtime.library.endNotice()
+    let bin = dir.root.appending(path: "check-trash", directoryHint: .isDirectory)
+    #expect(FileManager.default.fileExists(atPath: bin.appending(path: "\(shown.header.id)/note.json").path))
+    #expect(runtime.library.rows.map(\.id) == [hidden.header.id] && !FileManager.default.fileExists(atPath: bin.appending(path: hidden.header.id).path))
+}
+
 // spec: note R7: Notes with no note at all, once listed, shows the mascot, which VoiceOver skips, the line, Record and New note;
 // not before the first listing, not for a failed listing, and not for a search that matches nothing. New note is pressed through
 // its own accessibility action in a window of the test process; Record is never pressed, and no desktop input is sent.
@@ -431,10 +464,11 @@ private func noon(_ day: Int) -> Date {
     }
 
     // spec: note R17 R18: a note moved to the Trash while its title is typed, which its row's VoiceOver action, its right-click
-    // menu and the page's More menu do with the cursor still in the field: the edit ends and nothing of it is saved, so no
-    // rename is asked of a note that is gone and no page says a change could not be saved. A change held at the head of the
-    // saver's chain keeps a rename asked for counted until the check.
-    @Test(.timeLimit(.minutes(1))) func aTitleTypedInANoteMovedToTheTrashIsDropped() async throws {
+    // menu and the page's More menu do with the cursor still in the field: the edit ends as the page leaves, and as the note is
+    // not gone while the notice shows, its title is saved, which Undo shows, and goes to the Trash with it at the notice's end;
+    // no page says a change could not be saved. A change held at the head of the saver's chain keeps the rename asked for
+    // counted until the check.
+    @Test(.timeLimit(.minutes(1))) func aTitleTypedInANoteMovedToTheTrashIsSavedUntilItReallyGoes() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try AppRuntime(dir: dir), store = runtime.recording.store, gate = AsyncGate()
         let next = try await store.create(startMs: 500, title: "Next", startLocal: "2026-11-06 09:00", status: .ready)
@@ -447,11 +481,45 @@ private func noon(_ day: Int) -> Date {
         let editor = try #require(window.firstResponder as? NSTextView)
         editor.selectAll(nil); editor.insertText("Typed before the Trash", replacementRange: NSRange(location: NSNotFound, length: 0))
         runtime.saver.change { await gate.wait(); throw CancellationError() }
-        await runtime.library.trash(note.header.id)
+        runtime.library.trash([note.header.id])
         try await until { runtime.ui.openEdits["title"] == nil && runtime.library.selected?.header.id == next.header.id }
-        #expect(runtime.ui.openEdits["title"] == nil && runtime.saver.changes == 1, "no rename asked of the note in the Trash")
+        #expect(runtime.saver.changes == 2, "the rename is asked for: the note is not gone yet")
         await gate.open(); await runtime.saver.flush()
-        #expect(runtime.ui.noteMessage.isEmpty)
+        #expect(runtime.ui.noteMessage.isEmpty && runtime.library.rows.map(\.id) == [next.header.id])
+        runtime.library.undoTrash()
+        try await until { runtime.library.selected?.header.id == note.header.id }
+        #expect(runtime.library.rows.first?.header.title == "Typed before the Trash")
+        runtime.library.trash([note.header.id])
+        await runtime.library.endNotice(); await runtime.saver.flush()
+        let moved = dir.root.appending(path: "check-trash/\(note.header.id)/note.json")
+        #expect((try? NoteCodec.decode(Data(contentsOf: moved)))?.header.title == "Typed before the Trash" && runtime.ui.noteMessage.isEmpty)
+    }
+
+    // spec: note R17 R18: a title typed in a note moved to the Trash, its rename queued behind an earlier change that holds the
+    // saver's chain, and the notice ending before the chain goes on: the queued rename of the note that went is dropped, nothing
+    // is written for it, and the page shown next says nothing failed.
+    @Test(.timeLimit(.minutes(1))) func aChangeQueuedForANoteThatWentToTheTrashIsDroppedQuietly() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store, gate = AsyncGate()
+        let next = try await store.create(startMs: 500, title: "Next", startLocal: "2026-11-06 09:00", status: .ready)
+        let note = try await store.create(startMs: 1000, title: "Old", startLocal: "2026-11-06 10:00", status: .ready)
+        await runtime.library.reload()
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1000, height: 600)
+        defer { window.close() }
+        runtime.library.rename(note.header.id)
+        try await until { window.firstResponder is NSTextView && runtime.ui.openEdits["title"] != nil }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.selectAll(nil); editor.insertText("Typed before the Trash", replacementRange: NSRange(location: NSNotFound, length: 0))
+        let held = runtime.saver.change { await gate.wait(); return try await store.load(next.header.id) }
+        runtime.library.trash([note.header.id])
+        try await until { runtime.ui.openEdits["title"] == nil && runtime.library.selected?.header.id == next.header.id }
+        #expect(runtime.saver.changes == 2, "the rename is queued behind the held change")
+        await runtime.library.endNotice() // the note goes while the chain still waits
+        await gate.open(); _ = await held.value; await runtime.saver.flush()
+        try await settle() // a bounded wait for a message that must not come
+        #expect(runtime.ui.noteMessage.isEmpty && runtime.saver.changes == 0)
+        let moved = dir.root.appending(path: "check-trash/\(note.header.id)/note.json")
+        #expect((try? NoteCodec.decode(Data(contentsOf: moved)))?.header.title == "Old", "nothing written for the note that went")
     }
 
     // spec: note R20 recording R34: a wrapping line in the middle of a two-hour note, which starts at the same time as the line

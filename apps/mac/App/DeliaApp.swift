@@ -188,7 +188,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let library = NotesLibrary(store: store, load: { try await store.load($0) }), feed = RecordingFeed()
             let notesConfig: NotesConfig
             do { notesConfig = try bundled("notes") } catch { throw StartupFailure.checkConfiguration }
-            guard notesConfig.search.valid else { throw StartupFailure.checkConfiguration }
+            guard notesConfig.search.valid, notesConfig.deleteUndoMs > 0 else { throw StartupFailure.checkConfiguration }
+            library.undoMs = notesConfig.deleteUndoMs
             let search = NoteSearch(library: library, limits: notesConfig.search, read: { try store.read($0) }, summary: { store.readSummary($0) },
                                     meeting: { if case .file(let file) = store.readMeeting($0, limits: peopleLimits) { file.attendees } else { [] } })
             let timings: AppTimings = try bundled("mac-capture-checks")
@@ -256,7 +257,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let ready = ReadyNotification(notifier: notifier, settings: appSettings, recording: recording, library: library,
                                           settingsURL: URL(string: config.mac.notificationSettings + app.identifier))
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                         island: island, collections: collections, summaries: summaries, people: people, auto: auto, ready: ready)
+                         island: island, collections: collections, summaries: summaries, people: people, auto: auto, ready: ready,
+                         workspace: NSWorkspace.shared.notificationCenter)
             // A check launch opens no real audio device unless it opts in (docs/development/hardware-tests.md).
             let realAudio = launchUsesRealAudio(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment,
                                                 hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
