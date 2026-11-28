@@ -1,5 +1,6 @@
 // Meeting detection's rules (docs/specs/detection.md R1 to R5, and R7's next moment): which meeting apps hold the
-// microphone, their episodes, when one is offered or starts a recording, and when a recording it started stops. The
+// microphone, their episodes, when one is offered or starts a recording, when a recording it started stops, and whether a
+// call is on (docs/specs/recording.md R45). The
 // caller gives the time; the detector says what to do now and when it next may have something to do, so nothing runs
 // between. The same rules as Windows' `delia-core/src/detection.rs`, replaying the same fixture.
 
@@ -65,9 +66,9 @@ public enum MeetingAction: Equatable, Sendable {
 
 /// The episodes open now, and the recording detection started.
 public struct MeetingDetector: Sendable {
-    /// An app's episode (R2): when it started, when the app let go of the microphone if it does not hold it now, and
-    /// whether it was offered (R3).
-    private struct Episode: Sendable { var since: Int; var left: Int?; var offered = false }
+    /// An app's episode (R2): when it started, when the app let go of the microphone if it does not hold it now, whether
+    /// it was offered (R3), and whether it held the microphone at its `sustainMs` or after, which makes it a call (recording R45).
+    private struct Episode: Sendable { var since: Int; var left: Int?; var offered = false; var call = false }
     /// The recording detection started: its app, its id, and whether a step saw it run, as the recorder may report it
     /// after the start that gave it.
     private struct Owner: Sendable { let app: String; let recording: String; var seen = false }
@@ -85,6 +86,8 @@ public struct MeetingDetector: Sendable {
         for app in ended { episodes[app] = nil }
         for app in holding { episodes[app, default: Episode(since: now)].left = nil }
         for (app, episode) in episodes where episode.left == nil && !holding.contains(app) { episodes[app]?.left = now }
+        // Recording R45: held now, at its sustain moment or after it, as an offer waits for (R3), whatever the offer did.
+        for app in holding where now >= (episodes[app]?.since ?? now) + rules.sustainMs { episodes[app]?.call = true }
         // R3: an episode that sees a recording counts as offered, also one that starts in the step that stops it.
         if recording != nil { for app in episodes.keys { episodes[app]?.offered = true } }
         // R5: the owned recording stops with its app's episode, unless paused, only while no other listed app holds the
@@ -111,6 +114,15 @@ public struct MeetingDetector: Sendable {
 
     /// R5: the recording with this id belongs to `app`, as the prompt's Record or the automatic start gave it.
     public mutating func own(_ app: String, recording: String) { owner = Owner(app: app, recording: recording) }
+
+    /// Recording R45, R2, R3: whether an episode open at the last step held the microphone for `sustainMs`, which is a call:
+    /// a shorter grab, as a device probe, is none, and a let-go shorter than `graceMs` keeps it.
+    public var inCall: Bool { episodes.values.contains { $0.call } }
+    /// Recording R45: the moment an episode holding the microphone becomes a call, offered or not, which the one timer waits for
+    /// as for `next` (R7); nil while none waits.
+    public func callNext(_ rules: MeetingRules) -> Int? {
+        episodes.values.filter { $0.left == nil && !$0.call }.map { $0.since + rules.sustainMs }.min()
+    }
 
     /// R7: the next moment at which a step may act with nothing else changed: an episode's offer, or its end. nil while
     /// no episode waits for either.
