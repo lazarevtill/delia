@@ -96,9 +96,9 @@ import Observation
             // scroll geometry reached it (`applied`) or already matches (`viewport`).
             awaitingLayout = nil
             let y = frame.minY + CGFloat(offset)
-            // Already there (the row re-measured in place, or the last known y was right), or asked above the content's start
-            // with the view at it: complete without a scroll.
-            if abs(visible.minY - y) <= 1 || atStart(y, visible) { complete(at: y) } else { requestedY = y }
+            // Already there (the row re-measured in place, or the last known y was right), or as near as the content allows:
+            // complete without a scroll, as a scroll the view cannot make brings no geometry pass to complete it.
+            if shows(y, visible) { complete(at: y) } else { requestedY = y }
         } else { reviseEstimate() }
     }
     /// While a restore waits for a row that has no frame, every new measurement and content height revises its
@@ -153,8 +153,7 @@ import Observation
         // the exact y. An unchanged row (a live line appended below the reader) still re-measures, so it never stays pending.
         if case .anchor(let id, let offset)? = pending, let frame = frames[id], measured[id] == restoreGeneration {
             let y = frame.minY + CGFloat(offset)
-            if abs(rect.minY - y) <= 1 || (y > rect.minY && contentHeight <= rect.maxY + 1) || atStart(y, rect) { complete(at: y) }
-            else { requestedY = y }
+            if shows(y, rect) { complete(at: y) } else { requestedY = y }
         }
         // The saved anchor stays until a restoration has completed.
         if pending == nil, let first, let id = noteID { anchors[id] = ViewportAnchor(timeMs: times[first.key] ?? 0, offset: Double(rect.minY - first.value.minY)) }
@@ -165,9 +164,12 @@ import Observation
         if let asked = requestedY, abs(asked - y) > 1 { scroll(y) }
         pending = nil; awaitingLayout = nil; requestedY = nil
     }
-    /// A restore asked above the content's start, as a find's match in the first lines brought to the middle (note R26), with
-    /// the view at its start, which it cannot go above.
-    private func atStart(_ y: CGFloat, _ rect: CGRect) -> Bool { y < rect.minY && rect.minY <= 1 }
+    /// The view at `rect` shows `y` as well as the content allows: at it, or at the content's measured end with `y` below the
+    /// last place the view can take, as a place in a tall last line, or at its start with `y` above it, as a find's match in the
+    /// first lines brought to the middle (note R26).
+    private func shows(_ y: CGFloat, _ rect: CGRect) -> Bool {
+        abs(rect.minY - y) <= 1 || (y > rect.minY && contentHeight > 0 && contentHeight <= rect.maxY + 1) || (y < rect.minY && rect.minY <= 1)
+    }
     /// The row at the top edge: the lowest top at or above it, so a row still holding a taller measurement from a narrower
     /// layout never takes the edge from the row really there; else the first row below the edge.
     private func topRow(_ rect: CGRect) -> (key: String, value: CGRect)? {

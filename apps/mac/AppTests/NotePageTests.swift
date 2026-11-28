@@ -339,6 +339,24 @@ import Testing
     #expect(v.anchor == ViewportAnchor(timeMs: 0, offset: 34))
 }
 
+// spec: recording R34 note R26 fillers R2: a restore asked below the last place the view can scroll to, as the reader's place in
+// a tall last line that hiding filler words made shorter, completes with the view at the content's end, also when its row
+// measures there after the view's last geometry, which then never comes; the reader's scroll after it is never asked back
+@MainActor @Test func aRestorePastTheEndCompletesWhenItsRowMeasuresThere() {
+    let v = TranscriptViewport()
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(16 + i * 40), width: 300, height: 40)) }
+    v.viewport(CGRect(x: 0, y: 232, width: 300, height: 200), contentHeight: 432) // at the end
+    v.restore(.anchor(lineID: "l9", offset: 100), lines: lines) // y 476, past 232, the last y the view can take
+    v.rowFrame("l9", CGRect(x: 0, y: 376, width: 300, height: 40)) // re-measured in place, and no geometry after it
+    #expect(v.pending == nil && v.requestedY == nil && asked.isEmpty, "at the end already: asked \(asked)")
+    v.viewport(CGRect(x: 0, y: 100, width: 300, height: 200), contentHeight: 432) // the reader scrolls up
+    #expect(asked.isEmpty && v.anchor == ViewportAnchor(timeMs: 2000, offset: 4), "the reader's scroll stays: asked \(asked)")
+}
+
 // spec: recording R34 note R26: the lazy stack lays out again by estimate the rows it does not show, so a row's frame from
 // before a restore can be stale: a row measured in the restore drops the older frames out of order with it, and the row the
 // restore waits for, its frame dropped, is reached by an estimate between the measured rows on either side of it

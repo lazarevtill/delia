@@ -959,6 +959,32 @@ private func noon(_ day: Int) -> Date {
         #expect(back(), "line 295 is back at \(mark), not \(String(describing: top(window, label + "Um, line 295")))")
     }
 
+    // spec: recording R34 fillers R2: the reader half way down a tall line near the end, which hiding filler words makes shorter,
+    // is restored as far as the content allows, at its end, where the restore ends: the reader's next scroll stays. Through the
+    // transcript's own scroll view; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func aPlacePastTheEndAfterASwitchEndsTheRestoreAtTheEnd() async throws {
+        let tall = String(repeating: "um, word ", count: 2000)
+        let (runtime, window, _, dir) = try await page(300, at: 297, hide: false, text: { $0 == 297 ? tall : "Line \($0)" })
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport
+        try await read(runtime, "l297", offset: Double(try #require(viewport.frames["l297"]).height / 2))
+        let generation = viewport.restoreGeneration
+        try await runtime.appSettings.update { $0.hideFillers = true }
+        func state() -> String {
+            "visible \(viewport.visible) content \(viewport.contentHeight) pending \(String(describing: viewport.pending)) requested \(String(describing: viewport.requestedY))"
+        }
+        try await until { viewport.restoreGeneration > generation && viewport.pending == nil && viewport.requestedY == nil }
+        #expect(viewport.pending == nil && viewport.atBottom, "the restore ends at the content's end: \(state())")
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let content = try #require(window.contentView)
+        let scroll = try #require(scrolls(content).max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) })
+        let read = viewport.visible.minY - 300
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: scroll.contentView.bounds.minY - 300))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await settle()
+        #expect(abs(viewport.visible.minY - read) <= 1 && viewport.pending == nil, "the reader's place: \(read), not \(state())")
+    }
+
     // spec: recording R34 insights R2: with Speaker insights open, the reader's line is the first one below the panel, not one
     // the panel covers. Opened through its own accessibility press; no input is sent.
     @Test(.timeLimit(.minutes(1))) func theReadersLineIsTheFirstBelowOpenInsights() async throws {
