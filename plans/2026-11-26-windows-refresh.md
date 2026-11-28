@@ -71,7 +71,7 @@
 - [ ] Browser calls are offered only when the window title names a call service or the calendar event under way has a meeting link. The title is read once per episode, never polled or logged (detection R1, R3). **Mac**
 - [x] More meeting apps in `shared/config/detection.json`: WhatsApp, Opera, Opera GX, Vivaldi, and Webex's `webexhost` and `atmgr` (detection R1; #205). *Arc is left out: its maker ends it on 2026-12-22.* **Mac**
 - [ ] Resume recording into a ready note, as the undo for a wrong automatic stop (recording R1 to R12, R36; a note schema step). **Mac**
-- [ ] A microphone picker on Windows: Automatic plus each device, kept across launches, and a line when the chosen one is missing (recording R15, R16, R41).
+- [x] A microphone picker on Windows: Automatic plus each device, kept across launches, and a line when the chosen one is missing (recording R15, R16, R41). *(#215)*
 - [ ] Live lines on the pill: hovering the recording pill shows the last lines (recording R40).
 - [ ] Next meeting and the five recent notes in the tray menu (recording R37). **Mac**
 - [ ] Faster live lines: partial words while a stretch is still open (recording R34). *Measure first.*
