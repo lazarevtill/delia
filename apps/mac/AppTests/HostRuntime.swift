@@ -135,8 +135,9 @@ import Synchronization
         vocabulary = VocabularySettings(dir: dir, limits: try json("config/vocabulary.json"), taken: { transcription.coordinator.vocabulary = $0 })
         liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
         library = NotesLibrary(store: store, load: { try await store.load($0) }, list: list.map { list in { try await list(store) } })
-        let peopleLimits = people.limits
-        search = NoteSearch(library: library, limits: (try json("config/notes.json") as NotesConfig).search, read: { try store.read($0) },
+        let peopleLimits = people.limits, notesConfig: NotesConfig = try json("config/notes.json")
+        library.trashNamed = notesConfig.trashNamed
+        search = NoteSearch(library: library, limits: notesConfig.search, read: { try store.read($0) },
                             summary: { store.readSummary($0) },
                             meeting: { if case .file(let file) = store.readMeeting($0, limits: peopleLimits) { file.attendees } else { [] } })
         importer = Importer(store: store, library: library, coordinator: transcription.coordinator, publish: { transcription.noteSaved($0) },

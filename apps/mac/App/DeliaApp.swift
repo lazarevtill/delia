@@ -190,8 +190,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let library = NotesLibrary(store: store, load: { try await store.load($0) }), feed = RecordingFeed()
             let notesConfig: NotesConfig
             do { notesConfig = try bundled("notes") } catch { throw StartupFailure.checkConfiguration }
-            guard notesConfig.search.valid, notesConfig.deleteUndoMs > 0 else { throw StartupFailure.checkConfiguration }
-            library.undoMs = notesConfig.deleteUndoMs
+            guard notesConfig.search.valid, notesConfig.deleteUndoMs > 0, notesConfig.trashNamed > 0 else { throw StartupFailure.checkConfiguration }
+            library.undoMs = notesConfig.deleteUndoMs; library.trashNamed = notesConfig.trashNamed
             let search = NoteSearch(library: library, limits: notesConfig.search, read: { try store.read($0) }, summary: { store.readSummary($0) },
                                     meeting: { if case .file(let file) = store.readMeeting($0, limits: peopleLimits) { file.attendees } else { [] } })
             let timings: AppTimings = try bundled("mac-capture-checks")

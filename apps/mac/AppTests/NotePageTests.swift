@@ -209,6 +209,36 @@ import Testing
     _ = focus
 }
 
+// spec: note R17: Undo, the notice's or Edit ▸ Undo Move to Trash's (⌘Z), puts the notes back and VoiceOver hears how many
+// once, through the notice's own announcement: "2 notes put back", "Note put back"; with nothing waiting it says nothing. In a
+// window of the test process; no input is sent: Undo is pressed through its own accessibility action, and the menu's item runs
+// the action the button runs.
+@MainActor @Test(.timeLimit(.minutes(1))) func undoIsAnnouncedOnceAsTheNoticeIs() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store, library = runtime.library
+    for ms in 1...2 { _ = try await store.create(startMs: Int64(ms), title: "n\(ms)", startLocal: "2026-11-06 09:00", status: .ready) }
+    await library.reload()
+    var said: [String] = []
+    runtime.ui.announce = { said.append($0) }
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let window = NSWindow(contentRect: NSRect(x: -4000, y: 0, width: 400, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = NSHostingView(rootView: TrashNotice(library: library, ui: runtime.ui))
+    window.orderFrontRegardless(); defer { window.close() } // off screen; no input
+    NSApp.finishLaunching(); askOwnAccessibility()
+    library.trash(["1", "2"])
+    try await waitUntil { said == [S.notesNoticeTrashedManyMac("2")] }
+    try await waitUntil { pressAccessibilityElement(window, label: S.notesNoticeUndo()) }
+    try await waitUntil { library.pending.notes.isEmpty }
+    #expect(said == [S.notesNoticeTrashedManyMac("2"), S.notesNoticeRestoredManyMac("2")] && library.rows.count == 2)
+    library.trash(["1"])
+    try await waitUntil { said.count == 3 }
+    undoTrash(library, ui: runtime.ui) // Edit ▸ Undo Move to Trash
+    #expect(said.suffix(2) == [S.notesNoticeTrashedMac(), S.notesNoticeRestoredMac()] && library.rows.count == 2)
+    undoTrash(library, ui: runtime.ui)
+    #expect(said.count == 4, "nothing waiting, nothing said")
+}
+
 // spec: note R19: a speaker's name saved empty is the one Delia gives by itself
 @MainActor @Test func aClearedSpeakerNameIsTheAutomaticOne() {
     #expect(automaticSpeakerName("me") == S.notesSpeakerMe() && automaticSpeakerName("others") == S.notesSpeakerOthers())
@@ -765,6 +795,26 @@ private func report(_ id: String, _ stage: PipelineStage, _ completed: Int = 0, 
     var draft = NoteHeader(id: "4", title: "Call 4", startMs: 1, startLocal: "2026-11-06 09:00")
     draft.status = .ready // never recorded
     #expect(draft.isDraft && rowLine(draft, day: false, recording: nil, running: nil) == start + " · " + S.notesStatusDraft())
+}
+
+// spec: note R7 R24: the line under the note page's title says the start, then the call's length as its row does, then its
+// status: a recording, its end written after Stop or not, and a draft say no length, and a note paused during the call says no
+// status, as its progress line says it
+@MainActor @Test func theNotePageSaysItsStartThenItsLengthThenItsStatus() {
+    var ready = progressHeader("1", .ready)
+    let start = startShown(ready.startLocal)
+    ready.endMs = ready.startMs + 65 * 60_000
+    #expect(pageLine(ready, recording: nil, paused: false) == start + " · " + S.notesLengthHours("1", "5") + " · " + S.notesStatusReady())
+    var recording = progressHeader("3", .recording); recording.endMs = nil
+    #expect(pageLine(recording, recording: "3", paused: false) == start + " · " + S.notesStatusRecording())
+    recording.endMs = recording.startMs + 5 * 60_000 // after Stop, before the save that ends the recording
+    #expect(pageLine(recording, recording: "3", paused: false) == start + " · " + S.notesStatusRecording())
+    var draft = NoteHeader(id: "4", title: "Call 4", startMs: 1, startLocal: "2026-11-06 09:00")
+    draft.status = .ready // never recorded
+    #expect(draft.isDraft && pageLine(draft, recording: nil, paused: false) == start + " · " + S.notesStatusDraft())
+    let processing = progressHeader("2") // a minute long
+    #expect(pageLine(processing, recording: nil, paused: true) == start + " · " + S.notesLengthMinutes("1"))
+    #expect(pageLine(processing, recording: nil, paused: false) == start + " · " + S.notesLengthMinutes("1") + " · " + S.notesStatusWriting())
 }
 
 // spec: note R24: the sidebar's line names the note transcribed now, else the first processing note listed, by its stage or
