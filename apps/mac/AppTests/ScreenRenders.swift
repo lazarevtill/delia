@@ -333,6 +333,15 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     // Move to Trash asks nothing: the page shows the next note, and the notice its Undo (note R17).
     try await shoot(window(rest), "11d-note-trash", to: folder, before: { rest.library.undoTrash(); rest.library.trash([first.id]) })
     rest.library.undoTrash()
+    // The alert once seven notes could not be moved: the first `trashNamed` by their titles and how many more (note R17).
+    let seven = ["Budget", "Sync", "Plan", "Hiring", "Retro", "Launch", "Pricing"]
+    try await shoot(window(rest), "11p-note-trash-failed", to: folder, before: {
+        rest.library.trashProblem = trashFailedText(seven, othersWent: true, named: rest.library.trashNamed)
+    }, act: { w in
+        try await settle(20)
+        return [w.attachedSheet].compactMap { $0 }
+    })
+    rest.library.trashProblem = nil
     // Two lines chosen for a clip (playback R4), through the rows' own accessibility actions.
     try await shoot(window(rest), "11f-note-clip", to: folder, act: { w in
         for _ in 0..<100 where rest.player.player == nil { try await Task.sleep(for: .milliseconds(20)) }

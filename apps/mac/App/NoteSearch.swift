@@ -14,11 +14,11 @@ import Foundation
 import Observation
 import Synchronization
 
-/// `shared/config/notes.json`, of which the Mac reads `search` (search R1, R2).
+/// `shared/config/notes.json`, of which the Mac reads `search` (search R1, R2), `deleteUndoMs` and `trashNamed` (note R17).
 struct NotesConfig: Decodable {
     let search: SearchLimits
-    /// Note R17: how long the Trash notice shows.
-    let deleteUndoMs: Int
+    /// Note R17: how long the Trash notice shows, and the most notes the alert of moves that failed names.
+    let deleteUndoMs: Int, trashNamed: Int
 }
 struct SearchLimits: Decodable {
     let delayMs: Int, snippetChars: Int, queryMaxChars: Int
