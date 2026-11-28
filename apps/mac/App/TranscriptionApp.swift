@@ -42,9 +42,12 @@ struct TransferSettings:Decodable {
     // Per note, so a selection restores it; `progress` keeps each note's current run and its last progress.
     /// The notes waiting for their engine; the list and the sidebar show no progress for them (note R24).
     private(set) var pendingByNote:Set<String>=[]
-    /// A recording holds the final queue from Record until the controller is idle again, and the run it stopped reports
-    /// nothing more (recording R30), so meanwhile no report is a running one (note R24).
-    var heldByRecording:Bool {recording.state != .idle}
+    /// The call holds the final queue (recording R45): a recording from Record until the controller is idle again, or a meeting
+    /// app's call detection sees (`detectedCall`); the run it stopped reports nothing more (recording R30), so meanwhile no
+    /// report is a running one and a note being transcribed is paused (note R24).
+    var callOn:Bool {recording.state != .idle || detectedCall()}
+    /// `MeetingDetection.inCall`, read under observation; false until `connectCall` wires it.
+    @ObservationIgnored var detectedCall:@MainActor ()->Bool = {false}
     private let recording:RecordingController
     var atBottom=true
     var anchor:ViewportAnchor?

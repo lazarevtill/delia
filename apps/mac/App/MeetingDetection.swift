@@ -29,6 +29,10 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
 @MainActor @Observable final class MeetingDetection {
     /// The offer the prompt shows (R4), nil while none, with `record(_:)` and `dismiss(_:)`.
     private(set) var offer: MeetingOffer?
+    /// Recording R45: a listed app's call is on, as the detector's last step saw it; false while detection is off.
+    private(set) var inCall = false
+    /// Told each change of `inCall`, in the turn that makes it.
+    @ObservationIgnored var callChanged: @MainActor (Bool) -> Void = { _ in }
     @ObservationIgnored private var offers = 0
     @ObservationIgnored let rules: MeetingRules
     /// The recording running now; read under observation, so its changes step the detector.
@@ -115,8 +119,10 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
             recheck { answer in Task { @MainActor [weak self] in self?.answered(answer, id: id, token) } }
         case nil: break
         }
+        call(detector.inCall)
         wait(from: at)
     }
+    private func call(_ on: Bool) { if inCall != on { inCall = on; callChanged(on) } }
 
     private func watched(_ told: [String]?, _ token: Int) {
         guard on, token == generation else { return }
@@ -149,10 +155,10 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
             }
         }
     }
-    /// One timer at a time, only while an episode waits for its offer or its end (R7).
+    /// One timer at a time, only while an episode waits for its offer, its end or its call's start (R7, recording R45).
     private func wait(from at: Int) {
         timer?.cancel(); timer = nil
-        wakeAt = detector.next(rules)
+        wakeAt = [detector.next(rules), detector.callNext(rules)].compactMap { $0 }.min()
         guard let next = wakeAt else { return }
         let token = generation, sleep = sleep
         timer = Task { [weak self] in
@@ -166,6 +172,17 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         stopWatch?(); stopWatch = nil; recheck = nil; asked = nil
         timer?.cancel(); timer = nil; wakeAt = nil
         detector = MeetingDetector(); holding = []; offer = nil
+        call(false)
+    }
+}
+
+/// The UI check's stand-in for the microphone's watch: it tells detection what the check's `call` step says (recording R45), so
+/// a check launch never listens to the audio server.
+@MainActor final class CheckMicrophone {
+    private(set) var tell: (@Sendable ([String]?) -> Void)?
+    func start(_ told: @escaping @Sendable ([String]?) -> Void) -> (stop: @MainActor () -> Void, recheck: FreshReadAsk?) {
+        tell = told
+        return (stop: { [weak self] in self?.tell = nil }, recheck: nil)
     }
 }
 
@@ -211,6 +228,16 @@ func continuousMilliseconds() -> @Sendable () -> Int {
         guard recording.state == .idle else { return nil }
         recordFromIsland(recording, library: library, meeting: meeting, failed: failed)
         return recording.state == .idle ? nil : recording.generation
+    }
+}
+
+/// Recording R45: the app's wiring of the call detection sees: the notes read it with the recording (`TranscriptionApp.callOn`),
+/// and its start and end hold and free the final queue and the automatic summaries on this Mac, in the turn that changes it.
+@MainActor func connectCall(_ detection: MeetingDetection, transcription: TranscriptionApp, auto: SummaryAuto) {
+    transcription.detectedCall = { detection.inCall }
+    detection.callChanged = { on in
+        transcription.coordinator.callDetected(on)
+        if on { auto.callStarts() } else { auto.callEnded() }
     }
 }
 

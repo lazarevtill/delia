@@ -626,7 +626,8 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
 
 // Transcription progress for a person to look at (note R24), opt-in with `DELIA_SCREENS` as above, from stand-in reports, so
 // nothing is transcribed: two calls being transcribed, the newer at its computer's sound's part 5 of 12, on Notes, Home and
-// its page, and its page while voices are told apart, with the still bar.
+// its page, and its page while voices are told apart, with the still bar; then, during a call detection sees over the host's
+// stand-in microphone watch (recording R45), its page over the still bar and Notes, each saying it is paused during the call.
 @MainActor @Test(.timeLimit(.minutes(3))) func renderTheProgressForAPersonToLookAt() async throws {
     guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
     if let language = ProcessInfo.processInfo.environment["DELIA_SCREENS_LANG"] {
@@ -654,6 +655,11 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     try await shoot(window(), "22-note-progress", to: folder)
     progress.receive(RunProgress(token: token, sequence: 2, stage: .diarizing, completed: 0, total: 0))
     try await shoot(window(), "23-note-progress-still", to: folder)
+    defer { shown.detection.follow(false) }
+    try await startCall(shown)
+    try await shoot(window(), "24-note-paused", to: folder)
+    shown.library.selection = .page(.notes)
+    try await shoot(window(), "25-notes-paused", to: folder)
 }
 
 // The island for a person to look at (recording R40, R42), opt-in with `DELIA_SCREENS` as above: each state closed and

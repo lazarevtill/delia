@@ -148,8 +148,8 @@ import Synchronization
                                   prompt: summaryConfig.prompt, settings: appSettings, work: work)
         templates.load()
         summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, people: people, config: summaryConfig, mac: summaryMac)
-        let auto = SummaryAuto(runner: summaries, engines: engines, templates: templates, collections: collections, store: store, recording: recording,
-                               retries: summaryConfig.autoRetries, keeps: false)
+        let auto = SummaryAuto(runner: summaries, engines: engines, templates: templates, collections: collections, store: store,
+                               call: { transcription.callOn }, retries: summaryConfig.autoRetries, keeps: false)
         self.auto = auto
         engines.moved = { [weak auto] in auto?.settingsMoved(stops: $0) }
         templates.changed = { [weak engines] in engines?.pauseMoved() }
@@ -187,6 +187,7 @@ import Synchronization
         connectHeadsUp(island, calendar: calendar, recording: recording)
         connectDetection(detection, recording: recording, library: library, failed: {})
         connectStopByItself(detection, recording: recording, island: island)
+        connectCall(detection, transcription: transcription, auto: auto)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)
         connectReadyClicks(ready) { [weak self] in self?.windowShows += 1 }

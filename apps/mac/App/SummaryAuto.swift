@@ -1,8 +1,8 @@
 // Spec: docs/specs/summary.md
 // The automatic summary's queue on the Mac (R24 to R26): a note saved ready with consent in effect is sorted, then summarised
 // and named by `SummaryRunner.writeAuto`, one note at a time, in order. No timer and no poll: the queue moves only on its
-// admission events, a note published ready, the recording becoming idle, a change of Settings, Apple's model's states and
-// Delia becoming active, the last two read only while the first note waits for the model. A recording, Cancel, the Trash,
+// admission events, a note published ready, the call ending (recording R45), a change of Settings, Apple's model's states and
+// Delia becoming active, the last two read only while the first note waits for the model. A call, Cancel, the Trash,
 // the switch, a change that stops runs, Transcribe Again and Quit each win. Memory only: Quit drops the queue and the pause.
 
 import AppKit
@@ -52,14 +52,16 @@ struct AutoTicket: Equatable {
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var begun = false
     private let runner: SummaryRunner, engines: SummaryEngines, templates: NoteTemplates, collections: NoteCollections
-    private let store: NoteStore, recording: RecordingController, retries: Int, keeps: Bool
+    private let store: NoteStore, retries: Int, keeps: Bool
+    /// Whether the call is on (`TranscriptionApp.callOn`, recording R45): a recording, or a meeting app's call detection sees.
+    private let call: @MainActor () -> Bool
 
     /// `retries` is `autoRetries`; `keeps` is false for a check launch, which keeps nothing until the UI check's `auto` step
     /// calls `begin()` (ruling 13).
     init(runner: SummaryRunner, engines: SummaryEngines, templates: NoteTemplates, collections: NoteCollections, store: NoteStore,
-         recording: RecordingController, retries: Int, keeps: Bool) {
+         call: @escaping @MainActor () -> Bool, retries: Int, keeps: Bool) {
         self.runner = runner; self.engines = engines; self.templates = templates; self.collections = collections; self.store = store
-        self.recording = recording; self.retries = retries; self.keeps = keeps
+        self.call = call; self.retries = retries; self.keeps = keeps
         runner.autoStopped = { [weak self] id, reason in self?.stopped(id, reason) }
     }
 
@@ -105,13 +107,13 @@ struct AutoTicket: Equatable {
         tickets = [:]; entries = [:]; waiting = []; busy = []
         pump()
     }
-    /// Ruling 5: a recording starts: a run with an engine on this Mac, being sorted or written, stops at once and its note
-    /// waits again, first.
-    func recordingStarts() {
+    /// Ruling 5: a call starts, a recording or one detection sees (recording R45): a run with an engine on this Mac, being sorted
+    /// or written, stops at once and its note waits again, first.
+    func callStarts() {
         guard let active, onThisMac(active.id) else { return }
         stop(active.id, .recording)
     }
-    func recordingEnded() { event() }
+    func callEnded() { event() }
     /// Ruling 10: Settings moved; a change that stops runs stops the one going on and drops every waiting note whose ticket is
     /// no longer the consent in effect.
     func settingsMoved(stops: Bool) {
@@ -135,7 +137,7 @@ struct AutoTicket: Equatable {
         entries[id] = nil; waiting.removeAll { $0 == id }; busy.remove(id)
     }
     /// Note `id`'s run stops for `reason`, while it is sorted or written; a run stopped already keeps its first reason, so only a
-    /// run the recording stopped first goes back.
+    /// run the call stopped first (`.recording`) goes back.
     private func stop(_ id: String, _ reason: AutoStop) {
         guard active?.id == id else { return }
         stopped(id, reason)
@@ -154,18 +156,16 @@ struct AutoTicket: Equatable {
         return engine == chosen.id && ticket.base.unicodeScalars.elementsEqual(chosen.base.unicodeScalars)
             && ticket.model.unicodeScalars.elementsEqual(chosen.model.unicodeScalars)
     }
-    /// Whether note `id`'s run writes on this Mac, so a recording holds it (ruling 5).
+    /// Whether note `id`'s run writes on this Mac, so a call holds it (ruling 5).
     private func onThisMac(_ id: String) -> Bool {
         (runner.taken[id] ?? (try? engines.snapshot().get()))?.onThisMac == true
     }
-    private var recordingOn: Bool { recording.state != .idle }
-
-    /// Ruling 10: the first note is admitted only while the queue is open, nothing is paused, its ticket holds, no recording
+    /// Ruling 10: the first note is admitted only while the queue is open, nothing is paused, its ticket holds, no call
     /// is in the way of an engine on this Mac, it is not marked busy and Apple's model, when it is the engine, is ready.
     private func pump() {
         while active == nil, opened, !closed, paused == nil, let id = waiting.first {
             guard let entry = entries[id], holds(entry.ticket), case .success(let snapshot) = engines.snapshot() else { drop(id); continue }
-            if recordingOn && snapshot.onThisMac { break }
+            if call() && snapshot.onThisMac { break }
             if busy.contains(id) { listen(true, busy: true); return }
             if case .apple(let model) = snapshot {
                 switch model.state {
@@ -192,7 +192,7 @@ struct AutoTicket: Equatable {
             guard !self.closed, self.paused == nil, self.holds(entry.ticket), case .success(let snapshot) = self.engines.snapshot() else {
                 return self.ended(id, entry, .skipped, snapshot: nil)
             }
-            if self.recordingOn && snapshot.onThisMac { self.stopped(id, .recording); return self.ended(id, entry, .stopped, snapshot: nil) }
+            if self.call() && snapshot.onThisMac { self.stopped(id, .recording); return self.ended(id, entry, .stopped, snapshot: nil) }
             let template = self.templates.start(saved: nil, collection: self.collections.of(id)?.template)
             let end = await self.runner.writeAuto(id, template: template, snapshot: snapshot, gate: gate)?.value ?? .skipped
             self.ended(id, entry, end, snapshot: snapshot)
@@ -202,7 +202,7 @@ struct AutoTicket: Equatable {
     private func ended(_ id: String, _ entry: Entry, _ end: AutoEnd, snapshot: EngineSnapshot?) {
         guard let done = active, done.id == id else { return pump() }
         active = nil
-        // Ruling 3: a run stopped for any reason but a recording goes nowhere, also when its save then came back changed.
+        // Ruling 3: a run stopped for any reason but a call goes nowhere, also when its save then came back changed.
         if let stop = done.stop, stop != .recording { return pump() }
         let back = { (first: Bool, tries: Int) in
             guard self.entries[id] == nil, !self.closed else { return }

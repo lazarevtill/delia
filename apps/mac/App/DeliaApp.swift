@@ -50,6 +50,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let login: LaunchAtLogin
     /// Meeting detection (docs/specs/detection.md): what it offers now, and the watch it runs while "Detect meetings" is on.
     let detection: MeetingDetection
+    /// The UI check's stand-in for that watch, which its `call` step tells (recording R45); unused by any other launch.
+    let checkMicrophone: CheckMicrophone
     /// The note page's filler words and the speaker insights' limits (docs/specs/fillers.md, docs/specs/insights.md).
     let fillerWords: [String]
     let insightLimits: InsightLimits
@@ -93,7 +95,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                  mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, search: NoteSearch, webhook: WebhookController, feed: RecordingFeed,
                  saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController, ready: ReadyNotification,
                  appSettings: AppSettings, shortcuts: ShortcutsConfig, retention: RetentionChoices, microphones: MicrophoneList, login: LaunchAtLogin,
-                 detection: MeetingDetection, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, markLimits: MarkLimits,
+                 detection: MeetingDetection, checkMicrophone: CheckMicrophone, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, markLimits: MarkLimits,
                  settingsWork: SettingsWork, collections: NoteCollections, vocabulary: VocabularySettings, importer: Importer,
                  engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, auto: SummaryAuto, launchReads: [Task<Bool, Never>],
                  ask: AskRunner, aiApps: AiApps, people: NotePeople, calendar: CalendarWatch, synthetic: Bool) {
@@ -101,7 +103,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         self.transcription = transcription; self.library = library; self.search = search; self.webhook = webhook; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island; self.ready = ready
         self.appSettings = appSettings; self.shortcuts = shortcuts; self.retention = retention; self.microphones = microphones; self.login = login
-        self.detection = detection; self.fillerWords = fillerWords; self.insightLimits = insightLimits; self.player = player
+        self.detection = detection; self.checkMicrophone = checkMicrophone; self.fillerWords = fillerWords; self.insightLimits = insightLimits; self.player = player
         self.markLimits = markLimits; self.settingsWork = settingsWork; self.collections = collections
         self.vocabulary = vocabulary; self.importer = importer; self.synthetic = synthetic
         self.engines = engines; self.templates = templates; self.summaries = summaries; self.ask = ask; self.aiApps = aiApps; self.people = people
@@ -239,7 +241,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             // R24 to R27: the consent taken before each ready save, Settings' moves, and a check launch keeping nothing until the
             // UI check's own step asks for it.
             let auto = SummaryAuto(runner: summaries, engines: engines, templates: templates, collections: collections, store: store,
-                                   recording: recording, retries: summaryConfig.autoRetries, keeps: !isCheckLaunch(ProcessInfo.processInfo.arguments))
+                                   call: { transcription.callOn }, retries: summaryConfig.autoRetries, keeps: !isCheckLaunch(ProcessInfo.processInfo.arguments))
             engines.moved = { [weak auto] in auto?.settingsMoved(stops: $0) }
             templates.changed = { [weak engines] in engines?.pauseMoved() }
             transcription.beforeReady = { [weak auto] in auto?.ticket($0) }
@@ -262,12 +264,15 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                                                 hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
             connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: realAudio)
             connectRetention(settings: appSettings, recording: recording, choices: retention)
-            let detection = MeetingDetection(rules: meetings, watch: { told in
+            // The UI check's runtime never listens to the audio server: its detection hears only the check's stand-in.
+            let checkMicrophone = CheckMicrophone()
+            let detection = MeetingDetection(rules: meetings, watch: synthetic ? { checkMicrophone.start($0) } : { told in
                 let watch = MicrophoneWatch(changed: told)
                 return (stop: { watch.stop() }, recheck: { watch.recheck($0) })
             })
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)
+            connectCall(detection, transcription: transcription, auto: auto) // recording R45
             // Only a launch that is no check launch makes the real calendar; every check launch reads the stand-in.
             let calendar = CalendarWatch(source: calendarSource(launch: ProcessInfo.processInfo.arguments) { EventKitSource() }, config: calendarConfig,
                                          mac: calendarMac, notifications: .system(), now: { nowMs() },
@@ -279,7 +284,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, search: search, webhook: webhook, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, ready: ready, appSettings: appSettings, shortcuts: shortcuts, retention: retention,
-                              microphones: microphones, login: login, detection: detection, fillerWords: fillers.words,
+                              microphones: microphones, login: login, detection: detection, checkMicrophone: checkMicrophone, fillerWords: fillers.words,
                               insightLimits: insightLimits, player: NotePlayer(config: playback, lines: { transcription.transcript.lines }),
                               markLimits: markLimits, settingsWork: settingsWork, collections: collections, vocabulary: vocabulary,
                               importer: Importer(store: store, library: library, coordinator: transcription.coordinator,
