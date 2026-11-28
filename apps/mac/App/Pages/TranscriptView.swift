@@ -141,14 +141,17 @@ struct TranscriptView: View {
         }
         // A saved change of Hide filler words keeps the reader on their row at its offset, or the nearest row shown when theirs
         // goes (fillers R2): the place is taken now, before the new rows are laid out, and restored once they are, as the lazy
-        // stack moves the reader's row only then. With no row shown now, the place from before the rows went stays.
+        // stack moves the reader's row only then. Every frame, from the layout before, is dropped now too, so the rows the new
+        // layout measures before the restore, the reader's own among them, are the restore's, and it never goes by the lazy
+        // stack's own estimate of the content to where no row is drawn. With no row shown now, the place from before stays.
         .onChange(of: fillers != nil) {
             if let first = viewport.firstVisibleID {
                 // The offset measured for that row; a row going from view has lost its frame already, and comes back at its top.
                 held.place = (viewport.atBottom, first, viewport.frames[first].map { Double(viewport.visible.minY - $0.minY) } ?? 0)
             }
             guard let place = held.place else { return }
-            DispatchQueue.main.async { restorePlace(atBottom: place.atBottom, first: place.first, offset: place.offset, relaidOut: true) }
+            if current { viewport.relaidOut() }
+            DispatchQueue.main.async { restorePlace(atBottom: place.atBottom, first: place.first, offset: place.offset) }
         }
         // No animation: the reader's place moves only as far as it must, which also honours Reduce Motion.
         .safeAreaInset(edge: .bottom) {
@@ -273,11 +276,9 @@ struct TranscriptView: View {
         restorePlace(atBottom: atBottom, first: first, offset: offset)
     }
     /// The reader's place from before a change, restored among the lines shown after it: a line no longer shown, as one
-    /// edited down to filler words, gives its place to the nearest one shown (fillers R2). After lines came or went
-    /// throughout (`relaidOut`), every frame from before is dropped, so the restore goes by estimate until the rows measure.
-    private func restorePlace(atBottom: Bool, first: String?, offset: Double?, relaidOut: Bool = false) {
+    /// edited down to filler words, gives its place to the nearest one shown (fillers R2).
+    private func restorePlace(atBottom: Bool, first: String?, offset: Double?) {
         guard current else { return }
-        if relaidOut { viewport.relaidOut() }
         let lines = shownLines(fillers)
         if atBottom { viewport.restore(.bottom, lines: lines) }
         else if let first, let offset { viewport.restore(shownFollow(.anchor(lineID: first, offset: offset), shown: lines, all: model.lines), lines: lines) }

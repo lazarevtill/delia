@@ -985,6 +985,50 @@ private func noon(_ day: Int) -> Date {
         #expect(abs(viewport.visible.minY - read) <= 1 && viewport.pending == nil, "the reader's place: \(read), not \(state())")
     }
 
+    /// A page of 300 lines with filler words shown, line `at` a very long line of them, the reader 80 % down it; then Hide
+    /// filler words is switched on, which makes that line far shorter than the reader's offset in it.
+    private func readerDeepInALongFillerLine(at: Int) async throws -> (runtime: AppRuntime, window: NSWindow, dir: DataDir, generation: Int) {
+        let tall = String(repeating: "um, word ", count: 2000)
+        let (runtime, window, _, dir) = try await page(300, at: at, hide: false, text: { $0 == at ? tall : "Line \($0)" })
+        let viewport = runtime.viewport
+        try await read(runtime, "l\(at)", offset: Double(try #require(viewport.frames["l\(at)"]).height * 0.8))
+        let generation = viewport.restoreGeneration
+        try await runtime.appSettings.update { $0.hideFillers = true }
+        return (runtime, window, dir, generation)
+    }
+    /// The restore after the switch, for a failure's message.
+    private func restoreState(_ viewport: TranscriptViewport) -> String {
+        "visible \(viewport.visible) content \(viewport.contentHeight) pending \(String(describing: viewport.pending)) requested "
+            + "\(String(describing: viewport.requestedY)) first \(String(describing: viewport.firstVisibleID)) rows \(viewport.frames.count)"
+    }
+
+    // spec: fillers R2 recording R34: hiding filler words with the reader far down a very long line of them near the end keeps,
+    // for the restore, the frame the new layout gave that line, which holds the whole view, so it never goes by the lazy stack's
+    // own estimate of the content to where no row is drawn: the line shows and the restore ends. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func hidingFillersDeepInALongLineNearTheEndNeverLeavesAnEmptyView() async throws {
+        let (runtime, window, dir, generation) = try await readerDeepInALongFillerLine(at: 297)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport
+        func shown() -> Bool {
+            viewport.restoreGeneration > generation && viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == "l297"
+        }
+        try await until(shown)
+        #expect(shown(), "line 297 shows and the restore is over: \(restoreState(viewport))")
+    }
+
+    // spec: fillers R2 recording R34: the reader's line, made shorter than their offset in it by hiding its filler words, keeps
+    // the reader, at its end, never carried onto a later line. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func hidingFillersInTheReadersLineBelowTheirOffsetKeepsThemOnIt() async throws {
+        let (runtime, window, dir, generation) = try await readerDeepInALongFillerLine(at: 150)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport
+        func kept() -> Bool {
+            viewport.restoreGeneration > generation && viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == "l150"
+        }
+        try await until(kept)
+        #expect(kept(), "line 150 stays the reader's: \(restoreState(viewport))")
+    }
+
     // spec: recording R34 insights R2: with Speaker insights open, the reader's line is the first one below the panel, not one
     // the panel covers. Opened through its own accessibility press; no input is sent.
     @Test(.timeLimit(.minutes(1))) func theReadersLineIsTheFirstBelowOpenInsights() async throws {

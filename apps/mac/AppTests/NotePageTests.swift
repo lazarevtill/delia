@@ -378,13 +378,29 @@ import Testing
     v.scroll = { asked.append($0) }
     let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
     v.open("n", lines: lines)
-    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(16 + i * 40), width: 300, height: 40)) }
-    v.viewport(CGRect(x: 0, y: 232, width: 300, height: 200), contentHeight: 432) // at the end
-    v.restore(.anchor(lineID: "l9", offset: 100), lines: lines) // y 476, past 232, the last y the view can take
-    v.rowFrame("l9", CGRect(x: 0, y: 376, width: 300, height: 40)) // re-measured in place, and no geometry after it
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(16 + i * 40), width: 300, height: i == 9 ? 200 : 40)) }
+    v.viewport(CGRect(x: 0, y: 392, width: 300, height: 200), contentHeight: 592) // at the end
+    v.restore(.anchor(lineID: "l9", offset: 100), lines: lines) // y 476, past 392, the last y the view can take
+    v.rowFrame("l9", CGRect(x: 0, y: 376, width: 300, height: 200)) // re-measured in place, and no geometry after it
     #expect(v.pending == nil && v.requestedY == nil && asked.isEmpty, "at the end already: asked \(asked)")
-    v.viewport(CGRect(x: 0, y: 100, width: 300, height: 200), contentHeight: 432) // the reader scrolls up
+    v.viewport(CGRect(x: 0, y: 100, width: 300, height: 200), contentHeight: 592) // the reader scrolls up
     #expect(asked.isEmpty && v.anchor == ViewportAnchor(timeMs: 2000, offset: 4), "the reader's scroll stays: asked \(asked)")
+}
+
+// spec: recording R34 fillers R2: an anchor's offset deeper than its row is now, as the reader's line made shorter by hiding its
+// filler words, keeps the reader on that row with its end in view, never on a later one
+@MainActor @Test func anOffsetDeeperThanItsRowIsHeldAtTheRowsEnd() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    // l2 is 300 points high, every other row 40.
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(16 + i * 40 + (i > 2 ? 260 : 0)), width: 300, height: i == 2 ? 300 : 40)) }
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 732)
+    v.restore(.anchor(lineID: "l2", offset: 500), lines: lines) // 500 points into a row now 300 high
+    v.rowFrame("l2", CGRect(x: 0, y: 96, width: 300, height: 300))
+    #expect(v.requestedY == 296 && v.pending != nil, "its last 100 points in view, not \(String(describing: v.requestedY))")
+    v.viewport(CGRect(x: 0, y: 296, width: 300, height: 100), contentHeight: 732)
+    #expect(v.pending == nil && v.firstVisibleID == "l2" && v.anchor == ViewportAnchor(timeMs: 2000, offset: 200))
 }
 
 // spec: recording R34 note R26: the lazy stack lays out again by estimate the rows it does not show, so a row's frame from
