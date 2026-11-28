@@ -390,8 +390,17 @@ impl Track {
             current_id.as_deref(),
         ) && (chose || self.last_attempt.elapsed() >= wait)
         {
-            self.capture = None;
+            let had = self.capture.take().is_some();
             self.open(current);
+            // R25: a microphone the user chose that does not open is `unavailable`, as at Record and Resume, so a gap
+            // it leaves is told; R16 tries again.
+            if chose && had && !self.connected {
+                warn(
+                    &mut lock(&self.warnings),
+                    CaptureWarning::Unavailable,
+                    config().max_warnings_per_source,
+                );
+            }
         }
     }
 
@@ -1321,10 +1330,8 @@ mod tests {
             "the chosen microphone is opened at once"
         );
         assert!(track.last_attempt > opened, "an open was tried");
-        assert!(
-            crate::lock(&track.warnings).is_empty(),
-            "the user moved it: no warning"
-        );
+        // The user moved it, so not `disconnected`; this one does not open, which is told.
+        assert_eq!(*crate::lock(&track.warnings), [CaptureWarning::Unavailable]);
         // A choice of the microphone already recording changes nothing.
         track.capture = Some(Capture::recording("usb"));
         track.opened = Some("usb".into());

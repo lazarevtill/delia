@@ -36,10 +36,12 @@ export function microphoneOptions(view: MicrophoneView): MicrophoneOption[] {
   return options;
 }
 
-/** The choice an option stands for: null for Automatic, and for a microphone the list no longer has. */
+/** The choice an option stands for, by the name Windows gives it now: null for Automatic, and for a microphone the
+ * list no longer has unless it is the one chosen. */
 export function choiceOf(view: MicrophoneView, value: string): MicrophoneChoice | null {
-  if (value === view.chosen?.uid) {
-    return view.chosen;
+  const listed = view.choices.find((c) => c.uid === value);
+  if (listed !== undefined) {
+    return listed;
   }
-  return view.choices.find((c) => c.uid === value) ?? null;
+  return value !== "" && value === view.chosen?.uid ? view.chosen : null;
 }
