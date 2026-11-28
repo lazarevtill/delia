@@ -155,6 +155,7 @@ pub fn run() {
             people::notes_set_attendees,
             mcp::mcp_set,
             mcp::mcp_connect,
+            mcp::mcp_copy,
             notes::notes_set_my_notes,
             notes::notes_rename,
             notes::notes_rename_speaker,

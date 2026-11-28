@@ -9,6 +9,8 @@ export interface PillSwitch<T = boolean> {
   refresh(): Promise<void>;
   /** The switch's own change: shown at once, saved after every change before it, then the saved state shown. */
   change(on: T): Promise<void>;
+  /** Once every change asked for so far was saved or refused, so another write of the same setting comes after them. */
+  settled(): Promise<void>;
 }
 
 export function pillSwitch<T = boolean>(
@@ -64,5 +66,9 @@ export function pillSwitch<T = boolean>(
       await refresh();
     }
   };
-  return { refresh, change };
+  const settled = () => saving.then(
+    () => {},
+    () => {},
+  );
+  return { refresh, change, settled };
 }

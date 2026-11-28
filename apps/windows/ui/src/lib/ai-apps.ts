@@ -33,9 +33,10 @@ export function appName(id: string): string {
   return names[id]?.() ?? id;
 }
 
-/** The line a Connect leaves under its row; none for a cancelled Choose…. A program not found offers Choose…. */
-export function connectedLine(id: string, connected: Connected): { text: string; choose: boolean } | null {
-  const name = appName(id);
+/** The line a Connect leaves under its row; none for a cancelled Choose…. A command app's program not found offers
+ * Choose…; a link has nothing to choose. */
+export function connectedLine(row: AppRow, connected: Connected): { text: string; choose: boolean } | null {
+  const name = appName(row.id);
   switch (connected) {
     case "added":
       return { text: S.mcpAdded(name), choose: false };
@@ -46,7 +47,7 @@ export function connectedLine(id: string, connected: Connected): { text: string;
     case "opened":
       return { text: S.mcpFinishIn(name), choose: false };
     case "notFound":
-      return { text: S.mcpNotFoundPc(name), choose: true };
+      return { text: S.mcpNotFoundPc(name), choose: row.kind === "command" };
     case "cancelled":
       return null;
   }

@@ -13,12 +13,19 @@ test("each app is named by the catalog, and an unknown one as it is", () => {
 
 // spec: mcp R1
 test("a Connect says what happened, and a program not found offers Choose…", () => {
-  assert.deepEqual(connectedLine("codex", "added"), { text: S.mcpAdded(S.mcpAppCodex()), choose: false });
-  assert.deepEqual(connectedLine("codex", "failed"), { text: S.mcpFailed(S.mcpAppCodex()), choose: false });
-  assert.deepEqual(connectedLine("codex", "slow"), { text: S.mcpSlow(S.mcpAppCodex()), choose: false });
-  assert.deepEqual(connectedLine("cursor", "opened"), { text: S.mcpFinishIn(S.mcpAppCursor()), choose: false });
-  assert.deepEqual(connectedLine("codex", "notFound"), { text: S.mcpNotFoundPc(S.mcpAppCodex()), choose: true });
-  assert.equal(connectedLine("codex", "cancelled"), null);
+  const codex: AppRow = { id: "codex", kind: "command", found: false, copy: "" };
+  const cursor: AppRow = { id: "cursor", kind: "link", found: false, copy: "" };
+  assert.deepEqual(connectedLine(codex, "added"), { text: S.mcpAdded(S.mcpAppCodex()), choose: false });
+  assert.deepEqual(connectedLine(codex, "failed"), { text: S.mcpFailed(S.mcpAppCodex()), choose: false });
+  assert.deepEqual(connectedLine(codex, "slow"), { text: S.mcpSlow(S.mcpAppCodex()), choose: false });
+  assert.deepEqual(connectedLine(cursor, "opened"), { text: S.mcpFinishIn(S.mcpAppCursor()), choose: false });
+  assert.deepEqual(connectedLine(codex, "notFound"), { text: S.mcpNotFoundPc(S.mcpAppCodex()), choose: true });
+  assert.deepEqual(
+    connectedLine(cursor, "notFound"),
+    { text: S.mcpNotFoundPc(S.mcpAppCursor()), choose: false },
+    "a link has nothing to choose",
+  );
+  assert.equal(connectedLine(codex, "cancelled"), null);
 });
 
 // spec: mcp R1

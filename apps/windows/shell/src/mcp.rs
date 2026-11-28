@@ -136,6 +136,21 @@ pub fn mcp_set(state: tauri::State<NotesState>, on: bool) -> Result<McpView, Str
     view(on)
 }
 
+/// R1: Copy: the switch is saved on first when the server reads it off, and a save that fails stops there, so nothing
+/// is copied; then the app's setup text.
+#[tauri::command(async)]
+pub fn mcp_copy(state: tauri::State<NotesState>, id: String) -> Result<String, String> {
+    let client = SETUP
+        .clients
+        .iter()
+        .find(|client| client.id == id)
+        .ok_or_else(|| s::error_unexpected(&id))?;
+    if !mcp_server_on(state.data_dir.root()) {
+        save_switch(&state, true)?;
+    }
+    Ok(copy_text(client, &helper()?))
+}
+
 /// R1: Connect, or with `choose` Choose…: the switch is saved on first when the server reads it off, and a save that
 /// fails stops there. A command app's program, found or chosen, runs `before` and then its `arguments`; a link app's
 /// link opens.
@@ -369,12 +384,12 @@ fn search_folders() -> Vec<PathBuf> {
         .iter()
         .map(|folder| PathBuf::from(expand(folder, lookup)))
         .collect();
+    // Windows' own reading of a `Path`, a quoted folder among them.
     let mut add = |path: &str| {
         folders.extend(
-            path.split(';')
-                .map(str::trim)
-                .filter(|folder| !folder.is_empty())
-                .map(|folder| PathBuf::from(expand(folder, lookup))),
+            std::env::split_paths(path)
+                .filter(|folder| !folder.as_os_str().is_empty())
+                .map(|folder| PathBuf::from(expand(&folder.to_string_lossy(), lookup))),
         );
     };
     if let Ok(path) = std::env::var("PATH") {
@@ -442,11 +457,17 @@ fn run(program: &Path, arguments: &[String]) -> Connected {
         .into_iter()
         .collect();
     path.extend(search_folders());
-    let path = std::env::join_paths(path).unwrap_or_default();
     let mut command = Command::new(program);
+    // A folder that cannot be part of a `Path`, as one with a quote in its name, is left out, never the whole `Path`.
+    let path: Vec<PathBuf> = path
+        .into_iter()
+        .filter(|folder| std::env::join_paths([folder]).is_ok())
+        .collect();
+    if let Ok(path) = std::env::join_paths(path) {
+        command.env("PATH", path);
+    }
     command
         .args(arguments)
-        .env("PATH", path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

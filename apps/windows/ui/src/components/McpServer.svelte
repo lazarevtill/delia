@@ -41,8 +41,10 @@
     error = null;
     lines[row.id] = null;
     try {
+      // After the switch's own changes, so a later one never lands over the switch Connect turns on.
+      await saved.settled();
       const connected = await invoke<Connected>("mcp_connect", { id: row.id, choose });
-      lines[row.id] = connectedLine(row.id, connected);
+      lines[row.id] = connectedLine(row, connected);
     } catch (e) {
       error = String(e);
     } finally {
@@ -52,22 +54,18 @@
     }
   }
 
-  // Read afresh after an await, which may have changed it.
-  const switchedOn = () => on === true;
-
+  // The shell saves the switch on first, after the switch's own changes, and gives the text only once it is saved.
   async function copy(row: AppRow) {
     error = null;
     try {
-      if (!switchedOn()) {
-        await saved.change(true);
-        if (!switchedOn()) {
-          return; // the save failed, and says so
-        }
-      }
-      await navigator.clipboard.writeText(row.copy);
+      await saved.settled();
+      const text = await invoke<string>("mcp_copy", { id: row.id });
+      await navigator.clipboard.writeText(text);
       lines[row.id] = { text: `${S.mcpCopied()}. ${pasteLine(row)}`, choose: false };
     } catch (e) {
       error = String(e);
+    } finally {
+      void saved.refresh();
     }
   }
 
