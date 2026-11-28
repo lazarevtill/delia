@@ -72,6 +72,8 @@ pub fn open(
     let settings = load_settings(&data_dir);
     // Setup R24: the language the speaker names below are in, and the theme of every window.
     crate::appearance::start(app, &settings);
+    // Recording R41: the microphone chosen, before anything opens one.
+    crate::microphone::start(&settings);
     let notes = Arc::new(Notes::open_with_vocabulary(
         store,
         Arc::new(SpeechEngines { models_dir }),
@@ -143,6 +145,9 @@ struct SourceView {
     device: String,
     level: u16,
     warnings: Vec<String>,
+    /// R41: the chosen microphone the device stands in for, by name; absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stand_in: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -201,6 +206,7 @@ fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
                     .iter()
                     .map(|w| w.as_str().to_string())
                     .collect(),
+                stand_in: source.stand_in.clone(),
             })
             .collect(),
         // Also during a recording: a run paused for its call (recording R45) reported before the window opened.
@@ -862,6 +868,7 @@ mod tests {
                 device: "Microphone Array".into(),
                 level: 120,
                 warnings: vec!["interrupted".into()],
+                stand_in: Some("USB Microphone".into()),
             }],
             progress: None,
         };

@@ -22,7 +22,8 @@
         "connected": true,
         "device": "Microphone Array",
         "level": 120,
-        "warnings": ["interrupted"]
+        "warnings": ["interrupted"],
+        "standIn": "USB Microphone"
       }
     ],
     "progress": null

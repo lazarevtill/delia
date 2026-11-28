@@ -4285,6 +4285,7 @@ mod tests {
                     received: true,
                     peak_seen: 0.0,
                     warnings: Vec::new(),
+                    stand_in: None,
                 })
                 .collect(),
         }
@@ -4644,6 +4645,7 @@ mod tests {
                             .iter()
                             .map(|warning| CaptureWarning::parse(warning).unwrap())
                             .collect(),
+                        stand_in: None,
                     })
                     .collect(),
             };

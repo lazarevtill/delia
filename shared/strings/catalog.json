@@ -2997,7 +2997,8 @@
       "ru": "Автоматически",
       "es": "Automático",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "microphone.automatic-now": {
@@ -3005,7 +3006,8 @@
       "ru": "Автоматически · {0}",
       "es": "Automático · {0}",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "microphone.macbook": {
@@ -3037,7 +3039,8 @@
       "ru": "{0} · нет связи",
       "es": "{0} · sin conectar",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "microphone.fallback": {
@@ -3045,7 +3048,8 @@
       "ru": "Нет связи с «{0}», поэтому Delia записывает через «{1}».",
       "es": "No se detecta “{0}”, así que Delia está usando “{1}”.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "settings.recording": {

@@ -1623,6 +1623,30 @@ export const S = {
     const es = "Ahora no";
     return pick(en, ru, es);
   },
+  microphoneAutomatic(): string {
+    const en = "Automatic";
+    const ru = "Автоматически";
+    const es = "Automático";
+    return pick(en, ru, es);
+  },
+  microphoneAutomaticNow(a0: string): string {
+    const en = "Automatic · {0}";
+    const ru = "Автоматически · {0}";
+    const es = "Automático · {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  microphoneNotConnected(a0: string): string {
+    const en = "{0} · not connected";
+    const ru = "{0} · нет связи";
+    const es = "{0} · sin conectar";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  microphoneFallback(a0: string, a1: string): string {
+    const en = "“{0}” isn't connected, so Delia is using “{1}”.";
+    const ru = "Нет связи с «{0}», поэтому Delia записывает через «{1}».";
+    const es = "No se detecta “{0}”, así que Delia está usando “{1}”.";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
   settingsRecording(): string {
     const en = "Recording";
     const ru = "Запись";

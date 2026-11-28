@@ -1689,6 +1689,7 @@ mod tests {
             } else {
                 vec![CaptureWarning::Unavailable]
             },
+            stand_in: None,
         }
     }
 

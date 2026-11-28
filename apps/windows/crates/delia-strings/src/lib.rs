@@ -1934,6 +1934,34 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn microphone_automatic() -> String {
+        let en = "Automatic";
+        let ru = "Автоматически";
+        let es = "Automático";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn microphone_automatic_now(a0: &str) -> String {
+        let en = "Automatic · {0}";
+        let ru = "Автоматически · {0}";
+        let es = "Automático · {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn microphone_not_connected(a0: &str) -> String {
+        let en = "{0} · not connected";
+        let ru = "{0} · нет связи";
+        let es = "{0} · sin conectar";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn microphone_fallback(a0: &str, a1: &str) -> String {
+        let en = "“{0}” isn't connected, so Delia is using “{1}”.";
+        let ru = "Нет связи с «{0}», поэтому Delia записывает через «{1}».";
+        let es = "No se detecta “{0}”, así que Delia está usando “{1}”.";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
     pub fn settings_recording() -> String {
         let en = "Recording";
         let ru = "Запись";

@@ -4,7 +4,7 @@
 //! close it.
 
 use crate::capture::{Capture, OpenError, levels};
-use crate::{Source, default_device};
+use crate::{Source, current_device};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
@@ -18,7 +18,7 @@ pub struct Probe {
 
 /// Opens `source`'s device for `seconds`. The error is the cause: no device, or the one the device or Windows gave.
 pub fn probe(source: Source, seconds: f64) -> Result<Probe, OpenError> {
-    let device = default_device(source).ok_or(OpenError::NoDevice)?;
+    let device = current_device(source).ok_or(OpenError::NoDevice)?;
     // The audio thread takes no lock: whether audio came, and the peak as f32 bits, which order as the values do for
     // numbers of zero or more.
     let heard = Arc::new((AtomicBool::new(false), AtomicU32::new(0)));
