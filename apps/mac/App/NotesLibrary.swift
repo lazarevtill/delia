@@ -55,8 +55,9 @@ import Observation
     /// The notes chosen in Notes, several at once (note R7): any page shown clears the choice, and a note leaving the list leaves it.
     var chosen: Set<String> = []
     /// Why notes did not go to the Trash, refused at the click or failed at the notice's end; the window says it and the alert
-    /// clears it (note R17).
-    var trashProblem: String?
+    /// clears it (note R17). While the alert shows, a notice's time waits, so nothing goes while the alert covers its Undo; the
+    /// alert's OK starts its whole time again.
+    var trashProblem: String? { didSet { if (oldValue == nil) != (trashProblem == nil) { time() } } }
     /// The notes the Notes list shows, as its search and filters leave them: only these can be chosen (note R7).
     private(set) var listShown: Set<String> = []
     /// The Notes list shows `ids`: a chosen note it no longer shows leaves the choice at once (note R7).
@@ -302,10 +303,11 @@ import Observation
         }
         if !stayed.isEmpty { trashProblem = trashFailedText(stayed, othersWent: moved > 0) }
     }
-    /// The notice's time, while it runs: its end moves the notes, unless it started again or stopped meanwhile.
+    /// The notice's time, while it runs and no failure alert covers it: its end moves the notes, unless it started again or
+    /// stopped meanwhile.
     private func time() {
         noticeTimer?.cancel(); noticeTimer = nil
-        guard pending.timing, let ms = undoMs else { return }
+        guard pending.timing, trashProblem == nil, let ms = undoMs else { return }
         let round = pending.round, wait = wait
         noticeTimer = Task { [weak self] in
             await wait(ms)

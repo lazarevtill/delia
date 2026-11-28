@@ -486,6 +486,39 @@ private actor HeldWaits {
     #expect(library.rows.map(\.id) == ["3", "2"] && moved == ["1"])
 }
 
+// spec: note R17: while the alert about a failed move shows, a newer notice's time does not run, so nothing goes while the alert
+// covers its Undo; the alert's OK starts its whole time again
+@MainActor @Test(.timeLimit(.minutes(1))) func aNewerNoticeWaitsWhileTheFailureAlertShows() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, bin) = try binStore(dir, refusing: ["1"])
+    for ms in 1...2 { _ = try await store.create(startMs: Int64(ms), title: "n\(ms)", startLocal: "2026-11-11 10:00", status: .ready) }
+    let library = NotesLibrary(store: store, load: { try await store.load($0) }), waits = HeldWaits(), reached = AsyncGate(), gate = AsyncGate()
+    library.undoMs = 6000; library.wait = { await waits.wait($0) }
+    defer { Task { await waits.endAll() } }
+    library.moveToTrash = { id in
+        if id == "1" { await reached.open(); await gate.wait() } // the first notice's move, held
+        _ = try await store.trash(id)
+    }
+    await library.reload()
+    library.trash(["1"])
+    let ending = Task { await library.endNotice() }
+    await reached.wait()
+    library.trash(["2"]) // a newer notice, its time running
+    let newer = try #require(library.noticeTimer)
+    await waits.reached(2)
+    await gate.open(); await ending.value // "1" could not go: the alert shows
+    #expect(library.trashProblem == S.noteTrashFailedOneMac(S.noteTrashQuotedMac("n1")))
+    #expect(library.noticeTimer == nil, "no time runs under the alert")
+    await waits.end(1); await newer.value
+    let none = try FileManager.default.contentsOfDirectory(atPath: bin.path)
+    #expect(library.pending.notes == ["2"] && none.isEmpty, "the newer notice's wait ending under the alert moves nothing")
+    library.trashProblem = nil // the alert's OK
+    let again = try #require(library.noticeTimer)
+    await waits.reached(3); await waits.end(2); await again.value
+    let moved = try FileManager.default.contentsOfDirectory(atPath: bin.path)
+    #expect(library.pending.notes.isEmpty && moved == ["2"])
+}
+
 // spec: note R17: a change of a note queued behind another save, when the notice's end moves that note before the chain goes on,
 // never runs: it is dropped, not tried and refused by the store
 @MainActor @Test(.timeLimit(.minutes(1))) func aChangeQueuedForANoteThatWentNeverRuns() async throws {
