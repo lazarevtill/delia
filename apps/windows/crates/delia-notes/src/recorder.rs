@@ -4,7 +4,7 @@
 //! `Track::start`, `refresh` and `stop` can block on a driver, so nothing here runs on the UI thread.
 
 use delia_audio::{Device, DeviceWatch, Source, Track, TrackStatus, call_sound, current_device};
-use delia_core::note::SourceKind;
+use delia_core::note::{CaptureWarning, SourceKind};
 use delia_store::notes::NoteStore;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -24,6 +24,11 @@ pub(crate) struct Recorder {
     system_wav: PathBuf,
     /// The device each source opens, at Resume and when the computer's sound is turned on; a test gives none.
     pick: fn(Source) -> Option<Device>,
+    /// R41: reads the call sound switch as it is now, at each check and at Resume; a test gives its own.
+    switch: fn() -> bool,
+    /// R41: the computer's sound is on but its track could not start, as when its WAV cannot be made: each check tries
+    /// again, and the controls show it as not recording.
+    system_failed: bool,
     /// R16: Windows' device notifications for the tracks, from before they open until Stop.
     watch: Option<DeviceWatch>,
     /// R36: the user paused it at some moment (detection R5).
@@ -37,7 +42,7 @@ impl Recorder {
     pub(crate) fn start(store: &NoteStore, id: &str) -> std::io::Result<Recorder> {
         // Registered before the devices open, so a change while they open is looked at too.
         let watch = DeviceWatch::start();
-        let mut recorder = Recorder::start_on(store, id, current_device, call_sound())?;
+        let mut recorder = Recorder::start_on(store, id, current_device, call_sound)?;
         if let Some(watch) = &watch {
             for track in recorder.tracks_mut() {
                 track.follow(watch);
@@ -54,16 +59,26 @@ impl Recorder {
         id: &str,
         pick: fn(Source) -> Option<Device>,
     ) -> std::io::Result<Recorder> {
-        Recorder::start_on(store, id, pick, true)
+        Recorder::start_on(store, id, pick, || true)
     }
 
-    /// `start` on the devices `pick` gives each source, with the computer's sound only when `call_sound` (R41).
+    /// `start` on the devices `pick` gives each source, with the computer's sound only while `switch` reads on (R41).
+    /// Off at Record, a computer's sound WAV an earlier failed start of the same draft left is deleted first, so none of
+    /// its audio joins this recording.
     pub(crate) fn start_on(
         store: &NoteStore,
         id: &str,
         pick: fn(Source) -> Option<Device>,
-        call_sound: bool,
+        switch: fn() -> bool,
     ) -> std::io::Result<Recorder> {
+        let call_sound = switch();
+        let system_wav = store.audio_path(id, SourceKind::System);
+        if !call_sound {
+            match std::fs::remove_file(&system_wav) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
         let origin = Instant::now();
         let microphone = Track::start_on(
             Source::Microphone,
@@ -71,7 +86,6 @@ impl Recorder {
             &store.audio_path(id, SourceKind::Microphone),
             pick(Source::Microphone),
         )?;
-        let system_wav = store.audio_path(id, SourceKind::System);
         // On an error here the microphone track drops, closing its WAV.
         let system = if call_sound {
             Some(Track::start_on(
@@ -91,6 +105,8 @@ impl Recorder {
             call_sound,
             system_wav,
             pick,
+            switch,
+            system_failed: false,
             watch: None,
             paused_once: false,
         })
@@ -110,21 +126,50 @@ impl Recorder {
         self.tracks().map(Track::status).collect()
     }
 
-    /// The sources the controls show: the computer's sound only while it is recorded (R41).
+    /// The sources the controls show: the computer's sound only while it is recorded (R41), and while its track could
+    /// not start, as not recording with its WAV not written.
     pub(crate) fn shown_statuses(&self) -> Vec<TrackStatus> {
-        let system = self.system.as_ref().filter(|_| self.call_sound);
-        std::iter::once(&self.microphone)
-            .chain(system)
-            .map(Track::status)
-            .collect()
+        let mut shown = vec![self.microphone.status()];
+        if self.call_sound {
+            match &self.system {
+                Some(system) => shown.push(system.status()),
+                None if self.system_failed => shown.push(TrackStatus {
+                    kind: SourceKind::System,
+                    connected: false,
+                    device: String::new(),
+                    devices: Vec::new(),
+                    level: 0.0,
+                    received: false,
+                    peak_seen: 0.0,
+                    warnings: vec![CaptureWarning::WriteFailed],
+                    stand_in: None,
+                }),
+                None => {}
+            }
+        }
+        shown
     }
 
     /// R16: reopens a source whose device failed, disappeared or changed; R41: first takes the call sound switch as it
-    /// is now.
+    /// is now, and tries again a computer's sound whose track could not start.
     pub(crate) fn refresh(&mut self) {
-        self.set_call_sound(call_sound());
+        self.take_switch();
+        self.retry_system();
         for track in self.tracks_mut() {
             track.refresh();
+        }
+    }
+
+    /// R41: the call sound switch as it is now.
+    fn take_switch(&mut self) {
+        let on = (self.switch)();
+        self.set_call_sound(on);
+    }
+
+    /// R41: the computer's sound is on and recording, but has no track yet: a start that failed is tried again.
+    fn retry_system(&mut self) {
+        if self.call_sound && self.system.is_none() && !self.microphone.paused() {
+            self.open_system();
         }
     }
 
@@ -151,7 +196,8 @@ impl Recorder {
         }
     }
 
-    /// R41: the computer's sound's first track, opened during the recording on its timeline.
+    /// R41: the computer's sound's first track, opened during the recording on its timeline. A start that fails is told
+    /// once, until one works.
     fn open_system(&mut self) {
         let device = (self.pick)(Source::System);
         match Track::start_on(Source::System, self.origin, &self.system_wav, device) {
@@ -160,11 +206,17 @@ impl Recorder {
                     system.follow(watch);
                 }
                 self.system = Some(system);
+                self.system_failed = false;
             }
-            Err(e) => delia_core::log::log(
-                "could not start recording the computer's sound",
-                &[("error", &e)],
-            ),
+            Err(e) => {
+                if !self.system_failed {
+                    delia_core::log::log(
+                        "could not start recording the computer's sound",
+                        &[("error", &e)],
+                    );
+                }
+                self.system_failed = true;
+            }
         }
     }
 
@@ -190,6 +242,11 @@ impl Recorder {
     /// R36: reopens each source on its current device, on the same timeline; the computer's sound only while it is
     /// recorded (R41).
     pub(crate) fn resume(&mut self) {
+        if !self.microphone.paused() {
+            return;
+        }
+        // The switch as it is now, read while still paused, so a change saved since the last check is what reopens.
+        self.take_switch();
         if !self.microphone.resume_on((self.pick)(Source::Microphone)) || !self.call_sound {
             return;
         }
@@ -223,11 +280,23 @@ impl Recorder {
 #[cfg(test)]
 mod tests {
     use super::Recorder;
-    use delia_core::note::SourceKind;
+    use delia_core::note::{CaptureWarning, SourceKind};
     use delia_store::notes::NoteStore;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Instant;
 
-    // spec: recording R41 R36
+    /// The call sound switch these tests set; only the one test below reads it.
+    static SOUND: AtomicBool = AtomicBool::new(false);
+
+    fn sound() -> bool {
+        SOUND.load(Ordering::SeqCst)
+    }
+
+    fn kinds(statuses: Vec<delia_audio::TrackStatus>) -> Vec<SourceKind> {
+        statuses.iter().map(|status| status.kind).collect()
+    }
+
+    // spec: recording R41 R36 R13
     #[test]
     fn the_call_sound_turned_off_has_no_track_and_turned_on_opens_one_on_the_timeline() {
         let root =
@@ -236,29 +305,30 @@ mod tests {
         let store = NoteStore::at(root.clone()).unwrap();
         let id = "1762070400000";
         std::fs::create_dir_all(root.join(id)).unwrap();
-        let kinds = |statuses: Vec<delia_audio::TrackStatus>| -> Vec<SourceKind> {
-            statuses.iter().map(|status| status.kind).collect()
-        };
+        let system_wav = store.audio_path(id, SourceKind::System);
+        // A computer's sound WAV an earlier failed start of the same draft left.
+        std::fs::write(&system_wav, b"an earlier attempt").unwrap();
 
-        // Off at Record: the computer's sound has no track, and so no WAV.
-        let mut recorder = Recorder::start_on(&store, id, |_| None, false).unwrap();
+        // Off at Record: the computer's sound has no track, and the old WAV is gone, so none of it joins this one.
+        SOUND.store(false, Ordering::SeqCst);
+        let mut recorder = Recorder::start_on(&store, id, |_| None, sound).unwrap();
         assert_eq!(kinds(recorder.statuses()), [SourceKind::Microphone]);
-        assert!(!store.audio_path(id, SourceKind::System).exists());
+        assert!(!system_wav.exists());
         assert!(recorder.take_live_chunk(SourceKind::System).is_none());
 
-        // Turned on while paused: Resume opens it, with the microphone.
+        // Turned on while paused, saved before the next check: Resume reads it and opens it, with the microphone.
         recorder.pause();
-        recorder.set_call_sound(true);
-        assert_eq!(kinds(recorder.statuses()), [SourceKind::Microphone]);
+        SOUND.store(true, Ordering::SeqCst);
         recorder.resume();
         assert_eq!(
             kinds(recorder.shown_statuses()),
             [SourceKind::Microphone, SourceKind::System]
         );
-        assert!(store.audio_path(id, SourceKind::System).exists());
+        assert!(system_wav.exists());
 
         // Turned off: its line goes from the controls, the note keeps it, and Resume leaves it closed.
-        recorder.set_call_sound(false);
+        SOUND.store(false, Ordering::SeqCst);
+        recorder.take_switch();
         assert_eq!(kinds(recorder.shown_statuses()), [SourceKind::Microphone]);
         assert_eq!(
             kinds(recorder.statuses()),
@@ -279,6 +349,50 @@ mod tests {
             * delia_audio::SAMPLE_RATE as usize
             / 1000;
         assert!(len(SourceKind::Microphone).abs_diff(len(SourceKind::System)) <= tolerance);
+        drop(recorder);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: recording R41 R17
+    #[test]
+    fn a_computers_sound_that_cannot_start_is_shown_and_tried_again() {
+        let root =
+            std::env::temp_dir().join(format!("delia-recorder-retry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = NoteStore::at(root.clone()).unwrap();
+        let id = "1762070400000";
+        std::fs::create_dir_all(root.join(id)).unwrap();
+        let system_wav = store.audio_path(id, SourceKind::System);
+        let mut recorder = Recorder::start_on(&store, id, |_| None, || false).unwrap();
+        // Its WAV cannot be made: a folder stands where it goes.
+        std::fs::create_dir(&system_wav).unwrap();
+        recorder.set_call_sound(true);
+        let shown = recorder.shown_statuses();
+        assert_eq!(
+            kinds(shown.clone()),
+            [SourceKind::Microphone, SourceKind::System]
+        );
+        assert!(!shown[1].connected);
+        assert_eq!(shown[1].warnings, [CaptureWarning::WriteFailed]);
+        assert_eq!(
+            kinds(recorder.statuses()),
+            [SourceKind::Microphone],
+            "no WAV, so the note does not list it"
+        );
+        // Once the WAV can be made, the next check starts it.
+        std::fs::remove_dir(&system_wav).unwrap();
+        recorder.retry_system();
+        assert_eq!(
+            kinds(recorder.statuses()),
+            [SourceKind::Microphone, SourceKind::System]
+        );
+        assert!(system_wav.is_file());
+        assert!(
+            !recorder.shown_statuses()[1]
+                .warnings
+                .contains(&CaptureWarning::WriteFailed)
+        );
+        recorder.stop_tracks(Instant::now());
         drop(recorder);
         let _ = std::fs::remove_dir_all(&root);
     }
