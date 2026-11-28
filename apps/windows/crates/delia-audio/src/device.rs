@@ -1,9 +1,13 @@
 // Spec: docs/specs/recording.md
 // Ported from Coucou windows/src-tauri/src/speech/audio.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
-//! Which device each source records (R15): Windows' communications default first, as call apps use it.
+//! Which device each source records: the microphone the user chose while Windows lists it (R41), else Windows'
+//! communications default first, as call apps use it (R15).
 
-use crate::Source;
+use crate::{Source, lock};
+use cpal::DeviceType;
 use cpal::traits::{DeviceTrait, HostTrait};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use windows::Win32::Media::Audio::{
     EDataFlow, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eCommunications, eRender,
 };
@@ -12,10 +16,109 @@ use windows::Win32::System::Com::{
     CoUninitialize,
 };
 
+/// R41: the microphone the user chose, by the endpoint id `device_id` gives and its name; none is Automatic.
+static CHOSEN: Mutex<Option<Microphone>> = Mutex::new(None);
+/// R41: counts the choices, so a recording's microphone looks again after each one.
+static CHOICES: AtomicU64 = AtomicU64::new(0);
+
+/// R41: from now on the microphone is `chosen` while Windows lists it, else the default (R15); none is Automatic. A
+/// recording takes it at its next check, a paused one at Resume.
+pub fn choose_microphone(chosen: Option<Microphone>) {
+    *lock(&CHOSEN) = chosen;
+    CHOICES.fetch_add(1, Ordering::SeqCst);
+}
+
+/// R41: the chosen microphone.
+pub(crate) fn chosen_microphone() -> Option<Microphone> {
+    lock(&CHOSEN).clone()
+}
+
+/// R41: whether the computer's sound is recorded, "Also record the call's sound"; on until the user turns it off.
+static CALL_SOUND: AtomicBool = AtomicBool::new(true);
+
+/// R41: from now on the computer's sound is recorded, or not; a recording takes it at its next check.
+pub fn record_call_sound(on: bool) {
+    CALL_SOUND.store(on, Ordering::SeqCst);
+}
+
+/// R41: whether the computer's sound is recorded.
+pub fn call_sound() -> bool {
+    CALL_SOUND.load(Ordering::SeqCst)
+}
+
+/// R41: how many choices were made since launch.
+pub(crate) fn choices() -> u64 {
+    CHOICES.load(Ordering::SeqCst)
+}
+
+/// A microphone a person may choose: an active capture endpoint, by its id and Windows' name for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Microphone {
+    pub uid: String,
+    pub name: String,
+}
+
+/// R41: the active capture endpoints, by name; none when Windows lists none or cannot list them.
+pub fn microphones() -> Vec<Microphone> {
+    let mut list: Vec<Microphone> = cpal::default_host()
+        .input_devices()
+        .map(|devices| devices.filter_map(|device| microphone(&device)).collect())
+        .unwrap_or_default();
+    list.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.uid.cmp(&b.uid)));
+    list
+}
+
+/// R41: what Automatic records now, the default of R15.
+pub fn automatic_microphone() -> Option<Microphone> {
+    default_device(Source::Microphone).and_then(|device| microphone(&device))
+}
+
+fn microphone(device: &cpal::Device) -> Option<Microphone> {
+    Some(Microphone {
+        uid: device_id(device)?,
+        name: device_name(device),
+    })
+}
+
+/// R41: whether headphones would give a cleaner transcript: the computer's sound plays from speakers, which the
+/// microphone hears, and the microphone is not a headset's, a handset's or headphones'.
+pub fn headphones_tip_due() -> bool {
+    let kind = |source| {
+        current_device(source)
+            .and_then(|device| device.description().ok())
+            .map(|description| description.device_type())
+    };
+    tip_due(kind(Source::System), kind(Source::Microphone))
+}
+
+/// `headphones_tip_due` from what Windows says each device is.
+fn tip_due(output: Option<DeviceType>, microphone: Option<DeviceType>) -> bool {
+    output == Some(DeviceType::Speaker)
+        && !matches!(
+            microphone,
+            None | Some(DeviceType::Headset | DeviceType::Handset | DeviceType::Headphones)
+        )
+}
+
+/// The device `source` records now: for the microphone, the chosen one while Windows lists it as active (R41), else
+/// the default of R15.
+pub fn current_device(source: Source) -> Option<cpal::Device> {
+    if source == Source::Microphone
+        && let Some(id) =
+            chosen_microphone().and_then(|chosen| chosen.uid.parse::<cpal::DeviceId>().ok())
+        && let Some(device) = cpal::default_host()
+            .device_by_id(&id)
+            .filter(DeviceTrait::supports_input)
+    {
+        return Some(device);
+    }
+    default_device(source)
+}
+
 /// R15: the microphone is the default communications capture device, else the default capture device. The
 /// computer's sound is the default communications playback device, else the default playback device; a WASAPI
 /// playback device opened as an input is its loopback.
-pub fn default_device(source: Source) -> Option<cpal::Device> {
+fn default_device(source: Source) -> Option<cpal::Device> {
     let host = cpal::default_host();
     match source {
         Source::Microphone => {
@@ -64,5 +167,59 @@ fn communication_device(host: &cpal::Host, flow: EDataFlow) -> Option<cpal::Devi
         let id = raw.to_string();
         CoTaskMemFree(Some(raw.0.cast()));
         host.device_by_id(&cpal::DeviceId::new(cpal::HostId::Wasapi, id.ok()?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tip_due;
+    use cpal::DeviceType;
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct Case {
+        name: String,
+        output: Option<String>,
+        microphone: Option<String>,
+        due: bool,
+    }
+
+    #[derive(Deserialize)]
+    struct Fixture {
+        cases: Vec<Case>,
+    }
+
+    /// The fixture's names for Windows' endpoint form factors, as cpal gives them.
+    fn kind(name: Option<&str>) -> Option<DeviceType> {
+        name.map(|name| match name {
+            "speaker" => DeviceType::Speaker,
+            "headphones" => DeviceType::Headphones,
+            "headset" => DeviceType::Headset,
+            "handset" => DeviceType::Handset,
+            "microphone" => DeviceType::Microphone,
+            "unknown" => DeviceType::Unknown,
+            other => panic!("a form the fixture should not name: {other}"),
+        })
+    }
+
+    // spec: recording R41
+    #[test]
+    fn the_headphones_tip_is_due_only_for_speakers_and_a_microphone_that_hears_them() {
+        let fixture: Fixture = serde_json::from_str(include_str!(
+            "../../../../../shared/fixtures/windows-capture/tip.json"
+        ))
+        .unwrap();
+        assert!(!fixture.cases.is_empty());
+        for case in fixture.cases {
+            assert_eq!(
+                tip_due(
+                    kind(case.output.as_deref()),
+                    kind(case.microphone.as_deref())
+                ),
+                case.due,
+                "{}",
+                case.name
+            );
+        }
     }
 }

@@ -19,7 +19,7 @@
   import type { Page } from "./lib/view.ts";
   import { showOnOpen } from "./components/NoteDetail.svelte";
   import Home from "./pages/Home.svelte";
-  import Notes from "./pages/Notes.svelte";
+  import Notes, { askNewNote } from "./pages/Notes.svelte";
   import Settings from "./pages/Settings.svelte";
   import Setup from "./pages/Setup.svelte";
   import SidebarSearch from "./components/SidebarSearch.svelte";
@@ -183,9 +183,9 @@
   // A note opened from elsewhere, as a click in the list and the sidebar's search (search R3): Open last note in the
   // tray (recording R37), Home's Recent notes (note R22) and a source of an answer on Home, at its moment when it has
   // one (ask R8). Its title takes the focus once it shows.
-  function openNote(id: string, ms: number | null = null) {
+  function openNote(id: string, ms: number | null = null, rename = false) {
     selectNote(id);
-    showOnOpen({ note: id, ms });
+    showOnOpen({ note: id, ms, rename });
     location.hash = "#notes";
     // From Home scrolled down to Recent notes: Notes opens at its top, the note's heading in view.
     void tick().then(() => document.querySelector("main")?.scrollTo({ top: 0 }));
@@ -278,8 +278,12 @@
     if (windowKey(event) !== null) {
       event.preventDefault();
     }
-    if (windowCommand(event) === "settings") {
+    const command = windowCommand(event);
+    if (command === "settings") {
       location.hash = "#settings";
+    } else if (command === "newNote") {
+      askNewNote();
+      location.hash = "#notes";
     }
   }
 

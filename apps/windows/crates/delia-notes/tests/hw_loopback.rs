@@ -3,7 +3,7 @@
 // while Delia records, comes back through capture, the pipeline and the saved note. No person and no desktop
 // input; the test plays audio only.
 
-use delia_audio::{SAMPLE_RATE, Source, default_device, read_wav};
+use delia_audio::{SAMPLE_RATE, Source, current_device, read_wav};
 use delia_core::text::{normalized_words, word_distance};
 use delia_notes::{Labels, Notes, NotesEvent, SpeechEngines, SystemRequired};
 use delia_speech::{Recognizer, model_set, transcribe};
@@ -18,7 +18,7 @@ fn play(reference: &[f32]) -> Result<(), String> {
     use cpal::traits::{DeviceTrait, StreamTrait};
     // The stream's callbacks must own what they play.
     let samples: std::sync::Arc<Vec<f32>> = std::sync::Arc::new(reference.to_vec());
-    let device = default_device(Source::System).ok_or("no default playback device")?;
+    let device = current_device(Source::System).ok_or("no default playback device")?;
     let config = device
         .default_output_config()
         .map_err(|e| format!("the playback device did not answer: {e}"))?;

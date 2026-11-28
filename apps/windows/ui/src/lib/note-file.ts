@@ -77,6 +77,8 @@ export interface SourceStatusView {
   device: string;
   level: number;
   warnings: string[];
+  /** Recording R41: the chosen microphone `device` stands in for, by name, while it is not connected. */
+  standIn?: string;
 }
 
 /** The payload of `notes-changed`: the note that changed. */

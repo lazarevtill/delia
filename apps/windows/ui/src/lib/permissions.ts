@@ -13,7 +13,8 @@ export function showsMicCard(micDenied: boolean, recording: string | null): bool
  * apart from one that is not connected. */
 export function sourceState(source: SourceStatusView, micDenied: boolean): string {
   if (source.connected) {
-    return source.device;
+    // Recording R41: the default stands in for a chosen microphone that is not connected.
+    return source.standIn === undefined ? source.device : S.microphoneFallback(source.standIn, source.device);
   }
   return source.kind === "microphone" && micDenied ? S.recordSourceDenied() : S.recordSourceOff();
 }

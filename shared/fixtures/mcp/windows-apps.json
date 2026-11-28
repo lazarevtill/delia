@@ -1,0 +1,154 @@
+{
+  "rules": [
+    "R1"
+  ],
+  "helper": "C:\\Users\\Ana Ruiz\\AppData\\Local\\Delia\\delia-mcp.exe",
+  "texts": [
+    {
+      "id": "claude-code",
+      "copy": "claude mcp add --scope user --transport stdio delia -- \"C:\\Users\\Ana Ruiz\\AppData\\Local\\Delia\\delia-mcp.exe\"",
+      "arguments": [
+        "mcp",
+        "add",
+        "--scope",
+        "user",
+        "--transport",
+        "stdio",
+        "delia",
+        "--",
+        "C:\\Users\\Ana Ruiz\\AppData\\Local\\Delia\\delia-mcp.exe"
+      ],
+      "before": [
+        "mcp",
+        "remove",
+        "--scope",
+        "user",
+        "delia"
+      ]
+    },
+    {
+      "id": "codex",
+      "copy": "codex mcp add delia -- \"C:\\Users\\Ana Ruiz\\AppData\\Local\\Delia\\delia-mcp.exe\"",
+      "arguments": [
+        "mcp",
+        "add",
+        "delia",
+        "--",
+        "C:\\Users\\Ana Ruiz\\AppData\\Local\\Delia\\delia-mcp.exe"
+      ],
+      "before": [
+        "mcp",
+        "remove",
+        "delia"
+      ]
+    },
+    {
+      "id": "claude-desktop",
+      "copy": "{\"mcpServers\": {\"delia\": {\"command\": \"C:\\\\Users\\\\Ana Ruiz\\\\AppData\\\\Local\\\\Delia\\\\delia-mcp.exe\"}}}"
+    },
+    {
+      "id": "cursor",
+      "copy": "{\"mcpServers\": {\"delia\": {\"command\": \"C:\\\\Users\\\\Ana Ruiz\\\\AppData\\\\Local\\\\Delia\\\\delia-mcp.exe\"}}}",
+      "link": "cursor://anysphere.cursor-deeplink/mcp/install?name=delia&config=eyJjb21tYW5kIjogIkM6XFxVc2Vyc1xcQW5hIFJ1aXpcXEFwcERhdGFcXExvY2FsXFxEZWxpYVxcZGVsaWEtbWNwLmV4ZSJ9"
+    },
+    {
+      "id": "vscode",
+      "copy": "{\"servers\": {\"delia\": {\"type\": \"stdio\", \"command\": \"C:\\\\Users\\\\Ana Ruiz\\\\AppData\\\\Local\\\\Delia\\\\delia-mcp.exe\"}}}",
+      "link": "vscode:mcp/install?%7B%22name%22%3A%20%22delia%22%2C%20%22type%22%3A%20%22stdio%22%2C%20%22command%22%3A%20%22C%3A%5C%5CUsers%5C%5CAna%20Ruiz%5C%5CAppData%5C%5CLocal%5C%5CDelia%5C%5Cdelia-mcp.exe%22%7D"
+    }
+  ],
+  "search": [
+    {
+      "name": "the first folder wins",
+      "program": "claude",
+      "folders": [
+        "C:\\a",
+        "C:\\b"
+      ],
+      "extensions": [
+        "exe",
+        "cmd"
+      ],
+      "files": [
+        "C:\\b\\claude.exe",
+        "C:\\a\\claude.cmd"
+      ],
+      "found": "C:\\a\\claude.cmd"
+    },
+    {
+      "name": "then the first extension",
+      "program": "claude",
+      "folders": [
+        "C:\\a",
+        "C:\\b"
+      ],
+      "extensions": [
+        "exe",
+        "cmd"
+      ],
+      "files": [
+        "C:\\a\\claude.cmd",
+        "C:\\a\\claude.exe"
+      ],
+      "found": "C:\\a\\claude.exe"
+    },
+    {
+      "name": "another program is not it",
+      "program": "codex",
+      "folders": [
+        "C:\\a"
+      ],
+      "extensions": [
+        "exe",
+        "cmd"
+      ],
+      "files": [
+        "C:\\a\\claude.exe"
+      ],
+      "found": null
+    },
+    {
+      "name": "an ending not listed is not it",
+      "program": "codex",
+      "folders": [
+        "C:\\a"
+      ],
+      "extensions": [
+        "exe",
+        "cmd",
+        "bat"
+      ],
+      "files": [
+        "C:\\a\\codex.ps1"
+      ],
+      "found": null
+    }
+  ],
+  "expand": [
+    {
+      "text": "%APPDATA%\\npm",
+      "variables": {
+        "APPDATA": "C:\\Users\\Ana\\AppData\\Roaming"
+      },
+      "expanded": "C:\\Users\\Ana\\AppData\\Roaming\\npm"
+    },
+    {
+      "text": "%NOPE%\\bin",
+      "variables": {},
+      "expanded": "%NOPE%\\bin"
+    },
+    {
+      "text": "100% sure",
+      "variables": {},
+      "expanded": "100% sure"
+    },
+    {
+      "text": "%A%%B%",
+      "variables": {
+        "A": "x",
+        "B": "y"
+      },
+      "expanded": "xy"
+    }
+  ]
+}
