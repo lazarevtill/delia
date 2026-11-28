@@ -26,6 +26,13 @@ public func callMinutes(startMs: Int64, endMs: Int64?) -> Int {
     Int(max(1, (Int128(endMs ?? startMs) - Int128(startMs) + 30000) / 60000))
 }
 
+/// Note R7: a length of `total` whole minutes as a row says it: `minutes` under an hour, else the hours with the minutes left,
+/// `hours`, or with none, `hoursEven` (`notes.length.*`).
+public func lengthText(_ total: Int, minutes: (String) -> String, hours: (String, String) -> String, hoursEven: (String) -> String) -> String {
+    let (whole, rest) = total.quotientAndRemainder(dividingBy: 60)
+    return whole == 0 ? minutes(String(total)) : rest == 0 ? hoursEven(String(whole)) : hours(String(whole), String(rest))
+}
+
 // spec: note R4
 // The rule works on Unicode scalars, not Characters: "\r\n" is one Character, and a space carrying a combining mark
 // is a whitespace Character but not a White_Space scalar. The note's saved summary goes after My notes under

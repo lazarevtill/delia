@@ -301,8 +301,8 @@ private struct ActivityLine: View {
     }
 }
 
-/// One note in a list, under its day: its title, then its start's hour and minute (note R21) and status, or the stage it is
-/// transcribed at over a thin bar that screen readers skip, as the row is read by its text (note R24).
+/// One note in a list, under its day: its title, then its start's hour and minute (note R21), its length (note R7) and status,
+/// or the stage it is transcribed at over a thin bar that screen readers skip, as the row is read by its text (note R24).
 struct NoteRow: View {
     let row: ListedNote
     let recording: String?
@@ -312,8 +312,7 @@ struct NoteRow: View {
                                       recording: transcription.heldByRecording)
         VStack(alignment: .leading, spacing: 2) {
             Text(row.header.title).lineLimit(1)
-            Text(startShown(row.header.startLocal, day: false) + " · " + rowStatus(row.header, recording: recording, running: running))
-                .font(.caption).foregroundStyle(.secondary)
+            Text(rowLine(row.header, day: false, recording: recording, running: running)).font(.caption).foregroundStyle(.secondary)
             if let running { ProgressBar(value: running).controlSize(.mini).accessibilityHidden(true).padding(.top, 2) }
         }
         .accessibilityElement(children: .combine)
@@ -342,6 +341,16 @@ extension View {
 /// `recording` holds the queue, whose stopped run reports nothing more (`TranscriptionApp.heldByRecording`).
 func runningProgress(_ header: NoteHeader, _ last: RunProgress?, waiting: Set<String>, recording: Bool) -> RunProgress? {
     !recording && header.status == .processing && !waiting.contains(header.id) && last?.token.id == header.id ? last : nil
+}
+
+/// Note R7, R21, R24: a row's line: its start, its call's length once the call has an end and the note no longer says
+/// Recording, as it still does from Stop to the save that ends the recording, and what it is at.
+func rowLine(_ header: NoteHeader, day: Bool, recording: String?, running: RunProgress?) -> String {
+    let length = header.status == .recording ? nil : header.endMs.map {
+        " · " + lengthText(callMinutes(startMs: header.startMs, endMs: $0), minutes: S.notesLengthMinutes, hours: S.notesLengthHours,
+                           hoursEven: S.notesLengthHoursEven)
+    }
+    return startShown(header.startLocal, day: day) + (length ?? "") + " · " + rowStatus(header, recording: recording, running: running)
 }
 
 /// Note R24: what a row says a note is at: the stage it is transcribed at, else its status.

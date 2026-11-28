@@ -441,9 +441,9 @@ func localDay(_ date: Date, zone: TimeZone = .current) -> String {
     return formatter.string(from: date)
 }
 
-/// R3, R7: the calls a plan names, each by its title and start as the note shows it, in the request's order.
+/// R3, R7: the calls a plan names, each by its title and start as the note shows it, one to a line, in the request's order.
 func askNames(_ plan: AskPlan) -> String {
-    zip(plan.titles, plan.starts).map { $0 + " (" + startShown($1) + ")" }.joined(separator: ", ")
+    zip(plan.titles, plan.starts).map { $0 + " (" + startShown($1) + ")" }.joined(separator: "\n")
 }
 
 /// R8: a source's name for VoiceOver: its number, its call's title and start, and the time it opens at when it has one.
