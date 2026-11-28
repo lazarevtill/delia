@@ -51,10 +51,11 @@
     }
   });
 
+  // Saved before it is taken (R28): the tip stays, with its close button, until the save went through.
   async function hideTip() {
-    tip = false;
     try {
       await invoke("tip_headphones_hide");
+      tip = false;
     } catch (e) {
       error = String(e);
     }
