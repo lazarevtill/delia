@@ -268,7 +268,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             connectRetention(settings: appSettings, recording: recording, choices: retention)
             // The UI check's runtime never listens to the audio server: its detection hears only the check's stand-in.
             let checkMicrophone = CheckMicrophone()
-            let detection = MeetingDetection(rules: meetings, watch: synthetic ? { checkMicrophone.start($0) } : { told in
+            let detection = MeetingDetection(rules: meetings, watch: { told in
+                if synthetic { return checkMicrophone.start(told) }
                 let watch = MicrophoneWatch(changed: told)
                 return (stop: { watch.stop() }, recheck: { watch.recheck($0) })
             })
