@@ -120,7 +120,7 @@ struct TranscriptView: View {
         .onScrollGeometryChange(for: CGRect.self) { unobscured($0.visibleRect, top: $0.contentInsets.top) } action: { _, rect in
             scroller.seen(rect.minY)
             guard current else { return }
-            viewport.scroll = scroller.request; viewport.dropScrolls = scroller.cancel // the view reporting geometry is the one on screen
+            wire() // the view reporting geometry is the one on screen
             if let target = scroller.target, abs(rect.minY - target) <= 1 { viewport.applied(at: rect.minY); scroller.target = nil }
             viewport.viewport(rect, contentHeight: viewport.contentHeight); publishAnchor()
         }
@@ -162,7 +162,7 @@ struct TranscriptView: View {
         // A view made again, as the transcript moving between the inspector and the page, keeps the reader's place: it shows a
         // match only for a find no view has shown yet (note R26).
         .onAppear {
-            shown = true; viewport.scroll = scroller.request; viewport.dropScrolls = scroller.cancel; viewport.open(noteID, lines: lines)
+            shown = true; wire(); viewport.open(noteID, lines: lines)
             DispatchQueue.main.async { if find.revealRequests != find.servedReveal { revealMatch() } }
         }
         // After the layout this change brings, as the find bar showing, so the view's geometry is the one the reader sees.
@@ -272,7 +272,7 @@ struct TranscriptView: View {
     private func keepingPlace(_ change: () -> Void) {
         let atBottom = viewport.atBottom, first = viewport.firstVisibleID
         let offset = first.flatMap { viewport.frames[$0] }.map { Double(viewport.visible.minY - $0.minY) }
-        change()
+        change(); viewport.relaidInPlace()
         restorePlace(atBottom: atBottom, first: first, offset: offset)
     }
     /// The reader's place from before a change, restored among the lines shown after it: a line no longer shown, as one
@@ -304,6 +304,8 @@ struct TranscriptView: View {
         }
         /// The scrolls asked that have not run yet do nothing.
         func cancel() { asked += 1; target = nil }
+        /// Told of each scroll it runs to a y: the y asked and the one the scroll view stopped at, in the same space.
+        var landed: (CGFloat, CGFloat) -> Void = { _, _ in }
         /// Scrolls so the visible rect starts at `y` in the content's own space, kept within the content.
         private func scroll(to y: CGFloat) {
             guard let view else { return }
@@ -311,8 +313,10 @@ struct TranscriptView: View {
             // The bottom: past the content's end, which the clip view brings back to its last position.
             let bottom = view.documentView?.frame.height ?? 0
             let wanted = NSRect(origin: NSPoint(x: clip.bounds.minX, y: y == .greatestFiniteMagnitude ? bottom : y + inset), size: clip.bounds.size)
-            clip.scroll(to: clip.constrainBoundsRect(wanted).origin)
+            let origin = clip.constrainBoundsRect(wanted).origin
+            clip.scroll(to: origin)
             view.reflectScrolledClipView(clip)
+            if y != .greatestFiniteMagnitude { landed(y, origin.y - inset) }
         }
     }
     /// An empty view inside the scroll content that hands its enclosing AppKit scroll view to the scroller.
@@ -330,6 +334,13 @@ struct TranscriptView: View {
     private struct RowMeasure: Equatable { var frame: CGRect; var generation: Int; var opened: Int }
     /// The content's height plus the open generation, so an open measures it again.
     private struct ContentMeasure: Equatable { var height: CGFloat; var opened: Int }
+    /// The viewport asks this view's scroller and hears where its scrolls stop, and this view publishes the place a restore settles
+    /// at, while it is the one shown.
+    private func wire() {
+        viewport.scroll = scroller.request; viewport.dropScrolls = scroller.cancel
+        scroller.landed = { asked, y in if current { viewport.landed(asked: asked, at: y) } }
+        viewport.settled = { if current { publishAnchor() } }
+    }
     /// The publisher snapshots these right before `apply` (plan 3): the bottom state and the first visible line.
     private func publishAnchor() {
         runtime.transcription.atBottom = viewport.atBottom

@@ -1014,6 +1014,27 @@ private func noon(_ day: Int) -> Date {
         #expect(kept(), "and still, settled: \(state())", sourceLocation: sourceLocation)
     }
 
+    // spec: recording R34: a restore completed by its row's own measurement, with no scroll after it, publishes the place it
+    // settled at to the live follow, so a live line published next, from the transcription's own snapshot, keeps the reader there,
+    // not at the place a geometry pass published while the restore was still under way. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func aRestoreCompletedByItsRowPublishesThePlaceTheLiveFollowReads() async throws {
+        let (runtime, window, id, dir) = try await page(300, at: 150, offset: 12)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport, model = runtime.transcription.transcript
+        // What a geometry pass published while a restore was under way: the place from before it.
+        runtime.transcription.anchor = ViewportAnchor(timeMs: 50_000, offset: 0); runtime.transcription.atBottom = false
+        let row = try #require(viewport.frames["l150"])
+        viewport.restore(.anchor(lineID: "l150", offset: Double(viewport.visible.minY - row.minY)), lines: model.lines) // where the view is
+        try await until { viewport.pending == nil }
+        let settled = try #require(viewport.anchor)
+        #expect(viewport.pending == nil && runtime.transcription.anchor == settled,
+                "published \(String(describing: runtime.transcription.anchor)), settled \(settled)")
+        let stamp = try #require(model.stamp(id))
+        let added = NoteLine(id: "live-1", speaker: "me", startMs: 200_000, endMs: 200_400, text: "a live line")
+        model.apply(.append([added], model.speakers), stamp: stamp, wasAtBottom: runtime.transcription.atBottom, anchor: runtime.transcription.anchor)
+        #expect(model.follow == followAction(wasAtBottom: false, anchor: settled, lines: model.lines), "the live line keeps the settled place")
+    }
+
     // spec: fillers R2 recording R34: hiding filler words with the reader far down a very long line of them near the end keeps,
     // for the restore, the frame the new layout gave that line, which holds the whole view, so it never goes by the lazy stack's
     // own estimate of the content to where no row is drawn: the line shows and the restore ends. No input is sent.
@@ -1029,12 +1050,14 @@ private func noon(_ day: Int) -> Date {
 
     // spec: fillers R2 recording R34: the other places around a very long line of filler words, which the new layout does not
     // make the only row in view: the short line just above it near the end at its top, the line's last screen in the middle
-    // of the transcript, and a line of filler words and one word, one short line once they are hidden. Each restore ends on
-    // the reader's line, never in an empty view. No input is sent.
-    @Test(.timeLimit(.minutes(1)), arguments: [0, 1, 2]) func hidingFillersAroundALongLineOfThemKeepsTheReader(place: Int) async throws {
+    // of the transcript, a line of filler words and one word, one short line once they are hidden, and the long line first,
+    // read from the very top, above its row's top. Each restore ends on the reader's line, never in an empty view. No input
+    // is sent.
+    @Test(.timeLimit(.minutes(1)), arguments: [0, 1, 2, 3]) func hidingFillersAroundALongLineOfThemKeepsTheReader(place: Int) async throws {
         switch place {
         case 0: try await switchKeepsTheReader(at: 297, reader: 296, offset: { _ in 0 })
         case 1: try await switchKeepsTheReader(at: 150, reader: 150, offset: { $0 - 300 })
+        case 3: try await switchKeepsTheReader(at: 0, reader: 0, offset: { _ in -16 }) // the first line, read from the very top
         default: try await switchKeepsTheReader(at: 150, reader: 150, offset: { $0 * 0.8 }, text: String(repeating: "um, ", count: 2000) + "word")
         }
     }
