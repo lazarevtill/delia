@@ -31,6 +31,34 @@
   } = $props();
 
   const recording = $derived(status.recording !== null);
+
+  // Recording R41: the headphones tip, once per note, while this card is the first to show its recording with the tip
+  // due; it goes with the card, and its close button hides it for good.
+  let tip = $state(false);
+  let tipAsked: string | null = null;
+  $effect(() => {
+    const note = status.recording;
+    if (note === tipAsked) {
+      return;
+    }
+    tipAsked = note;
+    tip = false;
+    if (note !== null) {
+      void invoke<boolean>("tip_headphones", { note }).then(
+        (due) => (tip = due && status.recording === note),
+        () => {},
+      );
+    }
+  });
+
+  async function hideTip() {
+    tip = false;
+    try {
+      await invoke("tip_headphones_hide");
+    } catch (e) {
+      error = String(e);
+    }
+  }
   const pause = $derived(pauseAction(status));
   const micCard = $derived(showsMicCard(micDenied, status.recording));
   const bare = $derived(compact && !recording && !micCard);
@@ -136,6 +164,14 @@
   {#if recording}
     <MicrophonePick />
   {/if}
+  {#if tip}
+    <p class="tip">
+      {S.tipHeadphones()}
+      <button type="button" class="close" aria-label={S.tipClose()} title={S.tipClose()} onclick={hideTip}
+        ><span aria-hidden="true">{"\uE711"}</span></button
+      >
+    </p>
+  {/if}
   <!-- In the Notes toolbar the page shows the error on a line of its own, so a failure never reshapes the row. -->
   {#if error && !compact}
     <p class="error" role="alert">{error}</p>
@@ -189,6 +225,27 @@
   .paused {
     margin-left: 8px;
     color: var(--delia-muted);
+  }
+  .tip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    color: var(--delia-muted);
+  }
+  /* As the find bar's icon buttons. */
+  .tip .close {
+    min-width: 32px;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    font: 14px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  }
+  .tip .close:hover {
+    background: var(--fill-subtle-hover);
+  }
+  .tip .close:active {
+    background: var(--fill-subtle-pressed);
   }
   /* Record is the window's main action, in the brand gradient; Stop takes the text colour. */
   button.record {

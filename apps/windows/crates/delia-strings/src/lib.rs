@@ -1976,6 +1976,20 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn tip_headphones() -> String {
+        let en = "Tip: headphones give a cleaner transcript.";
+        let ru = "Совет: в наушниках расшифровка получается чище.";
+        let es = "Consejo: con audífonos, la transcripción queda más clara.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn tip_close() -> String {
+        let en = "Hide this tip";
+        let ru = "Скрыть совет";
+        let es = "Ocultar este consejo";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn home_recent() -> String {
         let en = "Recent notes";
         let ru = "Недавние заметки";
