@@ -35,17 +35,22 @@
   // Recording R41: the headphones tip, once per note, while this card is the first to show its recording with the tip
   // due; it goes with the card, and its close button hides it for good.
   let tip = $state(false);
+  // Asked again while it does not show, at each new recording and each change of its devices, as a headset unplugged
+  // during the call leaves the speakers.
   let tipAsked: string | null = null;
   $effect(() => {
     const note = status.recording;
-    if (note === tipAsked) {
+    const key = note === null ? null : [note, ...status.sources.map((source) => source.device)].join("\n");
+    if (key === tipAsked) {
       return;
     }
-    tipAsked = note;
-    tip = false;
-    if (note !== null) {
+    if (note === null || !tipAsked?.startsWith(`${note}\n`)) {
+      tip = false;
+    }
+    tipAsked = key;
+    if (note !== null && !tip) {
       void invoke<boolean>("tip_headphones", { note }).then(
-        (due) => (tip = due && status.recording === note),
+        (due) => (tip ||= due && status.recording === note),
         () => {},
       );
     }
@@ -53,6 +58,7 @@
 
   // Saved before it is taken (R28): the tip stays, with its close button, until the save went through.
   async function hideTip() {
+    error = null;
     try {
       await invoke("tip_headphones_hide");
       tip = false;
