@@ -94,3 +94,20 @@ private struct SummaryExportCase: Decodable {
     #expect(export("## One\r\n# Two") == "# x\n\n_ · 1 min_\n\n## Summary\n\n#### One\n### Two\n")
     #expect(export("# One\n## Two") == "# x\n\n_ · 1 min_\n\n## Summary\n\n### One\n#### Two\n")
 }
+
+// spec: note R7: a call's length reads in minutes under an hour and in hours and the minutes left from an hour on, in the
+// catalog's words, English and Russian; a call of no time is the export's one minute
+@Test func aLengthReadsInHoursFromAnHourOn() throws {
+    let catalog = fixtures.deletingLastPathComponent().deletingLastPathComponent().appending(path: "strings/catalog.json")
+    let strings = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: catalog)) as? [String: Any])["strings"] as? [String: [String: Any]]
+    for (language, words) in [("en", ["1 min", "59 min", "1 h", "1 h 1 min", "2 h 5 min"]), ("ru", ["1 мин", "59 мин", "1 ч", "1 ч 1 мин", "2 ч 5 мин"])] {
+        func word(_ key: String, _ args: String...) -> String {
+            args.enumerated().reduce(strings?[key]?[language] as? String ?? "") { $0.replacingOccurrences(of: "{\($1.offset)}", with: $1.element) }
+        }
+        let shown = [callMinutes(startMs: 5, endMs: 5), 59, 60, 61, 125].map {
+            lengthText($0, minutes: { word("notes.length.minutes", $0) }, hours: { word("notes.length.hours", $0, $1) },
+                       hoursEven: { word("notes.length.hours-even", $0) })
+        }
+        #expect(shown == words, "\(language)")
+    }
+}

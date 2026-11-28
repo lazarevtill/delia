@@ -44,9 +44,9 @@ struct AskPlanKey: Equatable {
 }
 
 /// R3, R5, R6: the line under the field, before any click: where the question goes and what goes with it, and how many calls
-/// stay out; across calls the calls follow it by their titles and starts (`askNames`); one call is named as a whole, with that
-/// its transcript stays out when it goes by its summary alone; a brief names the earlier calls with the meeting's people as a
-/// whole, never a list of their parts.
+/// stay out; across calls the calls follow it, one to a line, by their titles and starts (`askNames`); one call is named as a
+/// whole, with that its transcript stays out when it goes by its summary alone; a brief names the earlier calls with the
+/// meeting's people as a whole, never a list of their parts.
 func askLine(_ plan: AskPlan, scope: AskScope) -> [String] {
     let count = String(plan.ids.count)
     let sends = switch (scope, plan.target) {

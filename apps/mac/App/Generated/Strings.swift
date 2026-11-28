@@ -1261,6 +1261,27 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func notesLengthHours(_ a0: String, _ a1: String) -> String {
+        let en = "{0} h {1} min"
+        let ru = "{0} ч {1} мин"
+        let es = "{0} h {1} min"
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
+    static func notesLengthHoursEven(_ a0: String) -> String {
+        let en = "{0} h"
+        let ru = "{0} ч"
+        let es = "{0} h"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func notesLengthMinutes(_ a0: String) -> String {
+        let en = "{0} min"
+        let ru = "{0} мин"
+        let es = "{0} min"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func navLabel() -> String {
         let en = "Pages"
         let ru = "Разделы"
