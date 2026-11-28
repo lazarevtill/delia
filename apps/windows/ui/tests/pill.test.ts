@@ -101,20 +101,18 @@ test("the newest change that fails says why, and the switch shows what is saved"
 
 // spec: recording R40
 // spec: mcp R1
-test("settled waits for every change asked for so far, saved or refused", async () => {
-  const { saves, pill } = harness();
-  void pill.change(false);
-  void pill.change(true);
-  let done = false;
-  void pill.settled().then(() => (done = true));
+test("a change answers whether its own save went through, in the order clicked", async () => {
+  const { saves, reads, pill } = harness();
+  const first = pill.change(true);
+  const second = pill.change(false);
   await settle();
-  assert.equal(done, false, "two saves still to come");
   saves[0].reject("disk full");
   await settle();
-  assert.equal(done, false, "the second still saving");
   saves[1].resolve();
   await settle();
-  assert.equal(done, true);
+  reads[0].resolve(false);
+  assert.equal(await first, false, "its save failed");
+  assert.equal(await second, true);
 });
 
 test("a read that fails says why", async () => {

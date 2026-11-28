@@ -297,8 +297,7 @@ The window talks to the recorder, the notes and the settings through these comma
 | `brief_plan(event)` | The same answer for the calendar meeting's brief: the earlier calls with its people that fit, and how many stay out ([Ask anything](../specs/ask.md) R5). |
 | `brief_send(event, calls)` | Sends the meeting's brief with the calls the page named and gives the answer and the calls it used (R5). |
 | `mcp_get()` | The AI apps switch and a row for each AI app, `{"id", "kind", "found", "copy"}`, found ones first, its setup text with the path of `delia-mcp.exe` ([Local MCP server](../specs/mcp.md) R1). |
-| `mcp_copy(id)` | Copy for an app: the switch saved on first, then its setup text (R1). |
-| `mcp_connect(id, choose)` | Connect, or with `choose` Choose…, for an app: the switch saved on first, then its command run or its link opened; `added`, `failed`, `slow`, `opened`, `notFound` or `cancelled` (R1). |
+| `mcp_connect(id, choose)` | Connect, or with `choose` Choose…, for an app, once the window turned the switch on: its command run or its link opened, one at a time for each app; `added`, `failed`, `slow`, `opened`, `notFound` or `cancelled` (R1). |
 | `mcp_set(on)` | Saves the AI apps switch first, then takes it (R1). |
 | `calendar_get()` | The calendar: `{"clientId", "linkHost", "connected", "signingIn", "disconnecting", "events", "error"}`, the saved client's ID, never its secret, the saved private link's host, never the link, whether a revoke is on its way to Google, each event as `{"id", "title", "startMs", "endMs", "conference", "attendees", "agenda"}`, and the last failure's words or null ([Calendar](../specs/calendar.md) R9). |
 | `calendar_set_client(id, secret)` | Saves the user's Google client in Credential Manager, both trimmed, or removes it when both are empty; refused while a calendar is connected or signing in, or with one of the two empty (R9). |

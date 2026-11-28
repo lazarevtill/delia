@@ -7,10 +7,9 @@
 export interface PillSwitch<T = boolean> {
   /** Reads the saved state, as when the page shows. */
   refresh(): Promise<void>;
-  /** The switch's own change: shown at once, saved after every change before it, then the saved state shown. */
-  change(on: T): Promise<void>;
-  /** Once every change asked for so far was saved or refused, so another write of the same setting comes after them. */
-  settled(): Promise<void>;
+  /** The switch's own change: shown at once, saved after every change before it, then the saved state shown. Answers
+   * whether this change was saved, so an action that needs the setting on goes on only then. */
+  change(on: T): Promise<boolean>;
 }
 
 export function pillSwitch<T = boolean>(
@@ -53,9 +52,11 @@ export function pillSwitch<T = boolean>(
     const saved = saving.catch(() => {}).then(() => save(on));
     saving = saved;
     unsaved += 1;
+    let ok = true;
     try {
       await saved;
     } catch (e) {
+      ok = false;
       if (mine === newest) {
         fail(String(e));
       }
@@ -65,10 +66,7 @@ export function pillSwitch<T = boolean>(
     if (mine === newest) {
       await refresh();
     }
+    return ok;
   };
-  const settled = () => saving.then(
-    () => {},
-    () => {},
-  );
-  return { refresh, change, settled };
+  return { refresh, change };
 }

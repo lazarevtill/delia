@@ -1,3 +1,9 @@
+<script module lang="ts">
+  // The apps whose Connect runs, kept while the window lives, so a Settings page made again shows them as running; the
+  // shell refuses a second one beside it in any case.
+  const running = $state<Record<string, boolean>>({});
+</script>
+
 <script lang="ts">
   // Settings › AI apps (docs/specs/mcp.md R1): the local MCP server's switch, the sentence that an app the user
   // connects can send what it reads to its own provider, and a row for each AI app, the ones found on this PC first:
@@ -14,7 +20,6 @@
   let error = $state<string | null>(null);
   // Each row's own line, and the rows whose Connect runs, each taking one Connect at a time.
   let lines = $state<Record<string, { text: string; choose: boolean } | null>>({});
-  let running = $state<Record<string, boolean>>({});
 
   // Saved in the order clicked, as the other switches are; the switch then shows what is saved.
   const saved = pillSwitch(
@@ -41,31 +46,28 @@
     error = null;
     lines[row.id] = null;
     try {
-      // After the switch's own changes, so a later one never lands over the switch Connect turns on.
-      await saved.settled();
-      const connected = await invoke<Connected>("mcp_connect", { id: row.id, choose });
-      lines[row.id] = connectedLine(row, connected);
+      // Turned on as a click on the switch does, in its order, so a later Off revokes it; a failed save stops here.
+      if (await saved.change(true)) {
+        const connected = await invoke<Connected>("mcp_connect", { id: row.id, choose });
+        lines[row.id] = connectedLine(row, connected);
+      }
     } catch (e) {
       error = String(e);
     } finally {
       running[row.id] = false;
-      // The switch may have been turned on.
-      void saved.refresh();
     }
   }
 
-  // The shell saves the switch on first, after the switch's own changes, and gives the text only once it is saved.
+  // Turned on first, as Connect does; nothing is copied unless that was saved.
   async function copy(row: AppRow) {
     error = null;
     try {
-      await saved.settled();
-      const text = await invoke<string>("mcp_copy", { id: row.id });
-      await navigator.clipboard.writeText(text);
-      lines[row.id] = { text: `${S.mcpCopied()}. ${pasteLine(row)}`, choose: false };
+      if (await saved.change(true)) {
+        await navigator.clipboard.writeText(row.copy);
+        lines[row.id] = { text: `${S.mcpCopied()}. ${pasteLine(row)}`, choose: false };
+      }
     } catch (e) {
       error = String(e);
-    } finally {
-      void saved.refresh();
     }
   }
 

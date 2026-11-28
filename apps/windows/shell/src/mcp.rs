@@ -12,7 +12,7 @@ use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 use tauri::{AppHandle, Manager};
 use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
 use windows_sys::Win32::System::Registry::{
@@ -136,24 +136,9 @@ pub fn mcp_set(state: tauri::State<NotesState>, on: bool) -> Result<McpView, Str
     view(on)
 }
 
-/// R1: Copy: the switch is saved on first when the server reads it off, and a save that fails stops there, so nothing
-/// is copied; then the app's setup text.
-#[tauri::command(async)]
-pub fn mcp_copy(state: tauri::State<NotesState>, id: String) -> Result<String, String> {
-    let client = SETUP
-        .clients
-        .iter()
-        .find(|client| client.id == id)
-        .ok_or_else(|| s::error_unexpected(&id))?;
-    if !mcp_server_on(state.data_dir.root()) {
-        save_switch(&state, true)?;
-    }
-    Ok(copy_text(client, &helper()?))
-}
-
-/// R1: Connect, or with `choose` Choose…: the switch is saved on first when the server reads it off, and a save that
-/// fails stops there. A command app's program, found or chosen, runs `before` and then its `arguments`; a link app's
-/// link opens.
+/// R1: Connect, or with `choose` Choose…, once the window turned the switch on: a command app's program, found or
+/// chosen, runs `before` and then its `arguments`; a link app's link opens. One Connect at a time for each app, also
+/// across Settings pages and windows: a click while one runs is a cancel.
 #[tauri::command]
 pub async fn mcp_connect(app: AppHandle, id: String, choose: bool) -> Result<Connected, String> {
     let client = SETUP
@@ -161,12 +146,9 @@ pub async fn mcp_connect(app: AppHandle, id: String, choose: bool) -> Result<Con
         .iter()
         .find(|client| client.id == id && client.kind != Kind::Copy)
         .ok_or_else(|| s::error_unexpected(&id))?;
-    {
-        let state = app.state::<NotesState>();
-        if !mcp_server_on(state.data_dir.root()) {
-            save_switch(&state, true)?;
-        }
-    }
+    let Some(_running) = Running::start(&client.id) else {
+        return Ok(Connected::Cancelled);
+    };
     let helper = helper()?;
     match client.kind {
         Kind::Link => {
@@ -212,6 +194,30 @@ pub async fn mcp_connect(app: AppHandle, id: String, choose: bool) -> Result<Con
             .await
             .map_err(|e| e.to_string())
         }
+    }
+}
+
+/// The apps whose Connect runs now, kept by the shell, so neither a Settings page made again nor another window starts
+/// a second one beside it.
+static RUNNING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// An app's place in `RUNNING`, given back when its Connect ends, however it ends.
+struct Running(String);
+
+impl Running {
+    fn start(id: &str) -> Option<Running> {
+        let mut running = RUNNING.lock().unwrap();
+        if running.iter().any(|other| other == id) {
+            return None;
+        }
+        running.push(id.to_string());
+        Some(Running(id.to_string()))
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        RUNNING.lock().unwrap().retain(|other| other != &self.0);
     }
 }
 
@@ -523,15 +529,55 @@ fn open_on_main(app: &AppHandle, link: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Client, Encoding, Kind, Row, SETUP, base64, copy_text, expand, filled, find_program,
-        found_first, link, percent,
+        Kind, Row, Running, SETUP, base64, copy_text, expand, filled, find_program, found_first,
+        link, percent,
     };
+    use serde::Deserialize;
+    use std::collections::HashMap;
     use std::path::{Path, PathBuf};
 
-    const HELPER: &str = r"C:\Users\Ana Ruiz\AppData\Local\Delia\delia-mcp.exe";
+    #[derive(Deserialize)]
+    struct Text {
+        id: String,
+        copy: String,
+        #[serde(default)]
+        arguments: Vec<String>,
+        #[serde(default)]
+        before: Vec<String>,
+        #[serde(default)]
+        link: Option<String>,
+    }
 
-    fn client(id: &str) -> &'static Client {
-        SETUP.clients.iter().find(|client| client.id == id).unwrap()
+    #[derive(Deserialize)]
+    struct Search {
+        name: String,
+        program: String,
+        folders: Vec<PathBuf>,
+        extensions: Vec<String>,
+        files: Vec<PathBuf>,
+        found: Option<PathBuf>,
+    }
+
+    #[derive(Deserialize)]
+    struct Expand {
+        text: String,
+        variables: HashMap<String, String>,
+        expanded: String,
+    }
+
+    #[derive(Deserialize)]
+    struct Fixture {
+        helper: PathBuf,
+        texts: Vec<Text>,
+        search: Vec<Search>,
+        expand: Vec<Expand>,
+    }
+
+    fn fixture() -> Fixture {
+        serde_json::from_str(include_str!(
+            "../../../../shared/fixtures/mcp/windows-apps.json"
+        ))
+        .unwrap()
     }
 
     // spec: mcp R1
@@ -569,23 +615,26 @@ mod tests {
 
     // spec: mcp R1
     #[test]
-    fn a_command_takes_the_path_as_one_argument_and_an_entry_as_a_json_string() {
-        let helper = Path::new(HELPER);
-        let code = client("claude-code");
-        assert_eq!(
-            copy_text(code, helper),
-            format!(r#"claude mcp add --scope user --transport stdio delia -- "{HELPER}""#)
-        );
-        assert_eq!(
-            filled(&code.arguments, helper).last().map(String::as_str),
-            Some(HELPER)
-        );
-        let entry: serde_json::Value =
-            serde_json::from_str(&copy_text(client("claude-desktop"), helper)).unwrap();
-        assert_eq!(entry["mcpServers"]["delia"]["command"], HELPER);
-        let entry: serde_json::Value =
-            serde_json::from_str(&copy_text(client("vscode"), helper)).unwrap();
-        assert_eq!(entry["servers"]["delia"]["command"], HELPER);
+    fn each_apps_texts_and_link_are_the_fixtures() {
+        let fixture = fixture();
+        assert_eq!(fixture.texts.len(), SETUP.clients.len());
+        for (text, client) in fixture.texts.iter().zip(&SETUP.clients) {
+            assert_eq!(text.id, client.id);
+            assert_eq!(copy_text(client, &fixture.helper), text.copy, "{}", text.id);
+            assert_eq!(
+                filled(&client.arguments, &fixture.helper),
+                text.arguments,
+                "{}",
+                text.id
+            );
+            assert_eq!(
+                filled(&client.before, &fixture.helper),
+                text.before,
+                "{}",
+                text.id
+            );
+            assert_eq!(link(client, &fixture.helper), text.link, "{}", text.id);
+        }
     }
 
     // spec: mcp R1
@@ -595,83 +644,35 @@ mod tests {
         assert_eq!(base64(b"f"), "Zg==");
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
-        assert_eq!(base64(b"\xfb\xff"), "+/8=");
+        assert_eq!(base64(&[0xfb, 0xff]), "+/8=");
         assert_eq!(percent(b"a b/\"~"), "a%20b%2F%22~");
-        let helper = Path::new(HELPER);
-        let cursor = link(client("cursor"), helper).unwrap();
-        let config = cursor
-            .strip_prefix("cursor://anysphere.cursor-deeplink/mcp/install?name=delia&config=")
-            .unwrap();
-        assert!(!config.contains(['+', '/', '=']), "{config}");
-        let unescaped = config
-            .replace("%2B", "+")
-            .replace("%2F", "/")
-            .replace("%3D", "=");
-        let payload = format!(
-            r#"{{"command": {}}}"#,
-            serde_json::Value::String(HELPER.into())
-        );
-        assert_eq!(unescaped, base64(payload.as_bytes()));
-        let vscode = link(client("vscode"), helper).unwrap();
-        let query = vscode.strip_prefix("vscode:mcp/install?").unwrap();
-        assert!(
-            query
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "%-._~".contains(c)),
-            "{query}"
-        );
-        assert_eq!(client("vscode").encoding, Some(Encoding::Percent));
     }
 
     // spec: mcp R1
     #[test]
     fn a_program_is_found_folder_by_folder_each_extension_in_order() {
-        let folders = [PathBuf::from(r"C:\a"), PathBuf::from(r"C:\b")];
-        let extensions = ["exe".to_string(), "cmd".to_string()];
-        let there = |paths: &'static [&'static str]| {
-            move |path: &Path| paths.iter().any(|p| Path::new(p) == path)
-        };
-        assert_eq!(
-            find_program(
-                "claude",
-                &folders,
-                &extensions,
-                there(&[r"C:\b\claude.exe", r"C:\a\claude.cmd"])
-            ),
-            Some(PathBuf::from(r"C:\a\claude.cmd")),
-            "the first folder wins"
-        );
-        assert_eq!(
-            find_program(
-                "claude",
-                &folders,
-                &extensions,
-                there(&[r"C:\a\claude.cmd", r"C:\a\claude.exe"])
-            ),
-            Some(PathBuf::from(r"C:\a\claude.exe")),
-            "then the first extension"
-        );
-        assert_eq!(
-            find_program("codex", &folders, &extensions, there(&[r"C:\a\claude.exe"])),
-            None
-        );
+        for case in fixture().search {
+            let exists = |path: &Path| case.files.iter().any(|file| file == path);
+            assert_eq!(
+                find_program(&case.program, &case.folders, &case.extensions, exists),
+                case.found,
+                "{}",
+                case.name
+            );
+        }
     }
 
     // spec: mcp R1
     #[test]
     fn a_folder_names_its_variables_and_found_rows_come_first() {
-        let lookup =
-            |name: &str| (name == "APPDATA").then(|| r"C:\Users\Ana\AppData\Roaming".to_string());
-        assert_eq!(
-            expand(r"%APPDATA%\npm", lookup),
-            r"C:\Users\Ana\AppData\Roaming\npm"
-        );
-        assert_eq!(
-            expand(r"%NOPE%\bin", lookup),
-            r"%NOPE%\bin",
-            "a name with no value stays"
-        );
-        assert_eq!(expand("100% sure", lookup), "100% sure");
+        for case in fixture().expand {
+            assert_eq!(
+                expand(&case.text, |name| case.variables.get(name).cloned()),
+                case.expanded,
+                "{}",
+                case.text
+            );
+        }
         let row = |id: &str, found| Row {
             id: id.into(),
             kind: Kind::Command,
@@ -688,5 +689,18 @@ mod tests {
         .map(|row| row.id)
         .collect();
         assert_eq!(order, ["b", "d", "a", "c"]);
+    }
+
+    // spec: mcp R1
+    #[test]
+    fn an_app_takes_one_connect_at_a_time() {
+        let first = Running::start("test-app").unwrap();
+        assert!(
+            Running::start("test-app").is_none(),
+            "a second one while it runs"
+        );
+        assert!(Running::start("test-other").is_some(), "another app's");
+        drop(first);
+        assert!(Running::start("test-app").is_some(), "once it ended");
     }
 }
