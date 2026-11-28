@@ -60,8 +60,8 @@
     }
   }
 
-  // R17: Delete leaves the focus on the next recent note, else the one before, else the section's heading, as the
-  // Notes list puts it on a row.
+  // R17: Delete leaves the focus on the next recent note, else the one before, else the section's heading, else Home's,
+  // as the Notes list puts it on a row.
   function removeRecent(id: string) {
     const rows = recent(list.notes).map((n) => n.id);
     const at = rows.indexOf(id);
@@ -69,7 +69,8 @@
     noteDeletes.remove([id]);
     void tick().then(() => {
       const row = next === undefined ? null : document.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(next)}"]`);
-      (row ?? document.getElementById(heading))?.focus();
+      // With no recent note left the section goes too: Home's own heading takes it.
+      (row ?? document.getElementById(heading) ?? document.getElementById(`${heading}-home`))?.focus();
     });
   }
 
@@ -96,7 +97,7 @@
 <div class="home">
 <!-- Record beside the heading, a card of its own only while it has more to show, as in the Notes toolbar. -->
 <div class="head">
-  <h1>{S.pageHome()}</h1>
+  <h1 id="{heading}-home" tabindex="-1">{S.pageHome()}</h1>
   <RecordControl {status} {micDenied} compact bind:pending bind:error />
 </div>
 <!-- Recording R41: under Record; while a call records, the recording's card holds it. -->
