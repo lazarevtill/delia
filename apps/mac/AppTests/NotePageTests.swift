@@ -797,6 +797,26 @@ private func report(_ id: String, _ stage: PipelineStage, _ completed: Int = 0, 
     #expect(draft.isDraft && rowLine(draft, day: false, recording: nil, running: nil) == start + " · " + S.notesStatusDraft())
 }
 
+// spec: note R7 R24: the line under the note page's title says the start, then the call's length as its row does, then its
+// status: a recording, its end written after Stop or not, and a draft say no length, and a note paused during the call says no
+// status, as its progress line says it
+@MainActor @Test func theNotePageSaysItsStartThenItsLengthThenItsStatus() {
+    var ready = progressHeader("1", .ready)
+    let start = startShown(ready.startLocal)
+    ready.endMs = ready.startMs + 65 * 60_000
+    #expect(pageLine(ready, recording: nil, paused: false) == start + " · " + S.notesLengthHours("1", "5") + " · " + S.notesStatusReady())
+    var recording = progressHeader("3", .recording); recording.endMs = nil
+    #expect(pageLine(recording, recording: "3", paused: false) == start + " · " + S.notesStatusRecording())
+    recording.endMs = recording.startMs + 5 * 60_000 // after Stop, before the save that ends the recording
+    #expect(pageLine(recording, recording: "3", paused: false) == start + " · " + S.notesStatusRecording())
+    var draft = NoteHeader(id: "4", title: "Call 4", startMs: 1, startLocal: "2026-11-06 09:00")
+    draft.status = .ready // never recorded
+    #expect(draft.isDraft && pageLine(draft, recording: nil, paused: false) == start + " · " + S.notesStatusDraft())
+    let processing = progressHeader("2") // a minute long
+    #expect(pageLine(processing, recording: nil, paused: true) == start + " · " + S.notesLengthMinutes("1"))
+    #expect(pageLine(processing, recording: nil, paused: false) == start + " · " + S.notesLengthMinutes("1") + " · " + S.notesStatusWriting())
+}
+
 // spec: note R24: the sidebar's line names the note transcribed now, else the first processing note listed, by its stage or
 // status, and how many more wait; none while no note is processing
 @MainActor @Test func theSidebarLineNamesTheNoteTranscribedAndHowManyWait() {
