@@ -1731,22 +1731,6 @@
         "mac"
       ]
     },
-    "mcp.claude-code": {
-      "en": "Add Delia to Claude Code:",
-      "ru": "Добавьте Delia в Claude Code:",
-      "es": "Agrega Delia a Claude Code:",
-      "platforms": [
-        "windows"
-      ]
-    },
-    "mcp.json": {
-      "en": "For other apps, add this to their MCP settings file:",
-      "ru": "Для других приложений добавьте это в их файл настроек MCP:",
-      "es": "Para otras aplicaciones, agrega esto a su archivo de configuración de MCP:",
-      "platforms": [
-        "windows"
-      ]
-    },
     "mcp.copy": {
       "en": "Copy",
       "ru": "Копировать",
@@ -1778,7 +1762,8 @@
       "ru": "Подключить",
       "es": "Conectar",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.choose": {
@@ -1786,7 +1771,8 @@
       "ru": "Выбрать…",
       "es": "Elegir…",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.connect-label": {
@@ -1794,7 +1780,8 @@
       "ru": "Подключить {0}",
       "es": "Conectar {0}",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.copy-label": {
@@ -1802,7 +1789,8 @@
       "ru": "Скопировать текст настройки для {0}",
       "es": "Copiar el texto de configuración de {0}",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.choose-label": {
@@ -1810,7 +1798,16 @@
       "ru": "Указать, где находится {0}",
       "es": "Elegir dónde está {0}",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
+      ]
+    },
+    "mcp.choose-filter": {
+      "en": "Programs",
+      "ru": "Программы",
+      "es": "Programas",
+      "platforms": [
+        "windows"
       ]
     },
     "mcp.added": {
@@ -1818,7 +1815,8 @@
       "ru": "Delia добавлена в {0}.",
       "es": "Delia se agregó a {0}.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.finish-in": {
@@ -1826,7 +1824,8 @@
       "ru": "Завершите подключение в {0}.",
       "es": "Termina en {0}.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.failed": {
@@ -1834,7 +1833,8 @@
       "ru": "Не удалось добавить Delia в {0}.",
       "es": "{0} no agregó Delia.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.slow": {
@@ -1842,7 +1842,8 @@
       "ru": "{0} слишком долго не отвечает.",
       "es": "{0} tardó demasiado en responder.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.paste-terminal": {
@@ -1853,12 +1854,21 @@
         "mac"
       ]
     },
+    "mcp.paste-console": {
+      "en": "Paste it into PowerShell or Command Prompt and press Enter.",
+      "ru": "Вставьте его в PowerShell или командную строку и нажмите Enter.",
+      "es": "Pégalo en PowerShell o en el Símbolo del sistema y pulsa Enter.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "mcp.paste-settings": {
       "en": "Paste it into the settings of {0}.",
       "ru": "Вставьте его в настройки {0}.",
       "es": "Pégalo en la configuración de {0}.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.claude-step-1": {
@@ -1866,7 +1876,8 @@
       "ru": "В Claude откройте Settings, затем Developer, затем Edit Config.",
       "es": "En Claude, abre Settings, luego Developer y luego Edit Config.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.claude-step-2": {
@@ -1874,7 +1885,8 @@
       "ru": "Вставьте текст в открывшийся файл.",
       "es": "Pega el texto en el archivo que se abre.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.claude-step-3": {
@@ -1882,7 +1894,8 @@
       "ru": "Если в файле уже есть другие приложения, поставьте часть delia рядом с ними.",
       "es": "Si el archivo ya tiene otras aplicaciones, pon la parte delia junto a ellas.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.claude-step-4": {
@@ -1890,7 +1903,8 @@
       "ru": "Сохраните файл, затем закройте Claude и откройте его снова.",
       "es": "Guarda el archivo, luego cierra Claude y vuelve a abrirlo.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.move-first": {
@@ -1925,12 +1939,21 @@
         "mac"
       ]
     },
+    "mcp.not-found-pc": {
+      "en": "Delia could not find {0} on this PC.",
+      "ru": "Delia не нашла {0} на этом компьютере.",
+      "es": "Delia no encontró {0} en esta PC.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "mcp.app.claude-code": {
       "en": "Claude Code",
       "ru": "Claude Code",
       "es": "Claude Code",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.app.codex": {
@@ -1938,7 +1961,8 @@
       "ru": "Codex",
       "es": "Codex",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.app.claude-desktop": {
@@ -1946,7 +1970,8 @@
       "ru": "Claude",
       "es": "Claude",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.app.cursor": {
@@ -1954,7 +1979,8 @@
       "ru": "Cursor",
       "es": "Cursor",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "mcp.app.vscode": {
@@ -1962,7 +1988,8 @@
       "ru": "VS Code",
       "es": "VS Code",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "people.heading": {

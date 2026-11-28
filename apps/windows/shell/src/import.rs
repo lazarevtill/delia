@@ -196,7 +196,11 @@ fn choose(owner: isize) -> Result<Option<PathBuf>, String> {
     std::thread::Builder::new()
         .name("delia-import-dialog".into())
         .spawn(move || {
-            let _ = send.send(show(owner, &title, &filter, &all).map_err(|e| e.to_string()));
+            let types = [
+                (filter, pattern(&CONFIG.extensions)),
+                (all, "*.*".to_string()),
+            ];
+            let _ = send.send(show(owner, &title, &types).map_err(|e| e.to_string()));
         })
         .map_err(|e| e.to_string())?;
     receive.recv().map_err(|e| e.to_string())?
@@ -211,33 +215,31 @@ fn pattern(extensions: &[String]) -> String {
         .join(";")
 }
 
-fn show(
+/// The Open dialog over `owner`, on the calling thread's own single-threaded apartment, offering `types`, each a name
+/// and its `*.ext;…` pattern, the first chosen; none when it is cancelled. Settings › AI apps' Choose… opens it too.
+pub(crate) fn show(
     owner: isize,
     title: &str,
-    filter: &str,
-    all: &str,
+    types: &[(String, String)],
 ) -> windows::core::Result<Option<PathBuf>> {
     let _apartment = crate::export::Apartment::enter()?;
-    let (filter, spec) = (
-        HSTRING::from(filter),
-        HSTRING::from(pattern(&CONFIG.extensions)),
-    );
-    let (all, any) = (HSTRING::from(all), HSTRING::from("*.*"));
+    let texts: Vec<(HSTRING, HSTRING)> = types
+        .iter()
+        .map(|(name, spec)| (HSTRING::from(name), HSTRING::from(spec)))
+        .collect();
+    let specs: Vec<COMDLG_FILTERSPEC> = texts
+        .iter()
+        .map(|(name, spec)| COMDLG_FILTERSPEC {
+            pszName: windows::core::PCWSTR(name.as_ptr()),
+            pszSpec: windows::core::PCWSTR(spec.as_ptr()),
+        })
+        .collect();
     unsafe {
         let dialog: IFileOpenDialog =
             CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
         let options = dialog.GetOptions()?;
         dialog.SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST)?;
-        dialog.SetFileTypes(&[
-            COMDLG_FILTERSPEC {
-                pszName: windows::core::PCWSTR(filter.as_ptr()),
-                pszSpec: windows::core::PCWSTR(spec.as_ptr()),
-            },
-            COMDLG_FILTERSPEC {
-                pszName: windows::core::PCWSTR(all.as_ptr()),
-                pszSpec: windows::core::PCWSTR(any.as_ptr()),
-            },
-        ])?;
+        dialog.SetFileTypes(&specs)?;
         dialog.SetFileTypeIndex(1)?;
         dialog.SetTitle(&HSTRING::from(title))?;
         if let Err(error) = dialog.Show(Some(HWND(owner as *mut _))) {
