@@ -12,6 +12,7 @@ export const WINDOW = {
   find: { keyCode: 70, text: "Ctrl+F", aria: "Control+F" },
   settings: { keyCode: 188, text: "Ctrl+,", aria: "Control+," },
   search: { keyCode: 75, text: "Ctrl+K", aria: "Control+K" },
+  newNote: { keyCode: 78, text: "Ctrl+N", aria: "Control+N" },
 } as const;
 
 export type WindowCommand = keyof typeof WINDOW;

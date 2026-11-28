@@ -1906,6 +1906,13 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn note_new() -> String {
+        let en = "New note";
+        let ru = "Новая заметка";
+        let es = "Nueva nota";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn note_trash_recording() -> String {
         let en = "Stop the recording first.";
         let ru = "Сначала остановите запись.";

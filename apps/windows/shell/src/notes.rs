@@ -524,6 +524,13 @@ fn started(
     Ok(id)
 }
 
+/// Note R14: New note: a new draft titled by the local time now, saved at once; its id.
+#[tauri::command(async)]
+pub fn notes_new(state: State<NotesState>) -> Result<String, String> {
+    let (title, stamp) = titled_now();
+    state.notes.new_draft(title, stamp)
+}
+
 /// Note R14, setup R13: the draft the first window of a first run opens on; `None`, logged, when it can't be made.
 pub fn first_run_draft(app: &AppHandle) -> Option<String> {
     let state = app.state::<NotesState>();

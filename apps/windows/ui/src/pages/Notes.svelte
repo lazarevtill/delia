@@ -1,3 +1,16 @@
+<script module lang="ts">
+  // Note R14, shortcuts R7: Ctrl+N on any page asks Notes for a new note; it is made once the page shows.
+  let newNoteAsked = false;
+  let makeNewNote: (() => void) | null = null;
+  export function askNewNote() {
+    if (makeNewNote !== null) {
+      makeNewNote();
+    } else {
+      newNoteAsked = true;
+    }
+  }
+</script>
+
 <script lang="ts">
   // The Notes page (recording R22 to R25, R30, note R7, R9): a toolbar row at the top with Record, Import, the search
   // and Filters, the list newest first, and the detail of the selected note; with no note at all, the mascot, one line
@@ -151,6 +164,26 @@
     }
   });
 
+  // Note R14: New note: a new draft, saved at once, shown with the cursor in My notes.
+  async function newNote() {
+    error = null;
+    try {
+      pick(await invoke<string>("notes_new"));
+    } catch (e) {
+      error = String(e);
+    }
+  }
+  onMount(() => {
+    makeNewNote = () => void newNote();
+    if (newNoteAsked) {
+      newNoteAsked = false;
+      void newNote();
+    }
+    return () => {
+      makeNewNote = null;
+    };
+  });
+
   function pick(id: string) {
     renaming = null;
     onSelect(id);
@@ -226,6 +259,9 @@
      a narrow window. -->
 <div class="toolbar" bind:this={toolbar}>
   <RecordControl bind:this={recordControl} {status} {micDenied} into={recordInto(detail)} compact bind:pending bind:error />
+  <button type="button" onclick={newNote} title={WINDOW.newNote.text} aria-keyshortcuts={WINDOW.newNote.aria}>
+    {S.noteNew()}
+  </button>
   <Import />
   <NoteSearch bind:this={noteSearch} {list} {saved} {collections} bind:collection bind:listed bind:searched bind:error />
 </div>
