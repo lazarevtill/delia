@@ -9,20 +9,40 @@ import DeliaStore
 import Foundation
 import Testing
 
-/// The queue over `runtime`, wired as the app wires it: Settings' moves, a template's change, and the recording's start and
-/// end; open unless `open` is false, as after the launch's reads.
+/// The queue over `runtime`, wired as the app wires it: Settings' moves, a template's change, the recording's start and end, and
+/// the call detection sees (recording R45); open unless `open` is false, as after the launch's reads.
 @MainActor func autoQueue(_ runtime: AppRuntime, keeps: Bool = true, open: Bool = true, templates: NoteTemplates? = nil,
                           collections: NoteCollections? = nil) -> SummaryAuto {
+    let transcription = runtime.transcription
     let auto = SummaryAuto(runner: runtime.summaries, engines: runtime.engines, templates: templates ?? runtime.templates,
-                           collections: collections ?? runtime.collections, store: runtime.recording.store, recording: runtime.recording,
+                           collections: collections ?? runtime.collections, store: runtime.recording.store, call: { transcription.callOn },
                            retries: runtime.engines.config.autoRetries, keeps: keeps)
     runtime.engines.moved = { [weak auto] in auto?.settingsMoved(stops: $0) }
     runtime.templates.changed = { [engines = runtime.engines] in engines.pauseMoved() }
     let ended = runtime.recording.didBecomeIdle, starting = runtime.recording.willStart
-    runtime.recording.willStart = { [weak auto] in starting?(); auto?.recordingStarts() }
-    runtime.recording.didBecomeIdle = { [weak auto] in ended?(); auto?.recordingEnded() }
+    runtime.recording.willStart = { [weak auto] in starting?(); auto?.callStarts() }
+    runtime.recording.didBecomeIdle = { [weak auto] in ended?(); auto?.callEnded() }
+    connectCall(runtime.detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto)
     if open { auto.open() }
     return auto
+}
+/// A meeting app's call as detection sees it (recording R45), on the host's microphone watch, clock and timer: the first listed
+/// app holds the microphone until `sustainSeconds` pass.
+@MainActor func startCall(_ runtime: AppRuntime) async throws {
+    let detection = runtime.detection, clock = runtime.detectionClock
+    detection.follow(true)
+    runtime.microphoneWatch.tell?([detection.rules.apps[0].processes[0]])
+    try await waitUntil { detection.wakeAt == clock.ms + detection.rules.sustainMs && runtime.detectionSleeper.asleep.count == 1 }
+    clock.ms += detection.rules.sustainMs; runtime.detectionSleeper.wakeAll()
+    try await waitUntil { detection.inCall && runtime.transcription.callOn }
+}
+/// The call's app lets go of the microphone until `graceSeconds` pass, which ends the call.
+@MainActor func endCall(_ runtime: AppRuntime) async throws {
+    let detection = runtime.detection, clock = runtime.detectionClock
+    runtime.microphoneWatch.tell?([])
+    try await waitUntil { detection.wakeAt == clock.ms + detection.rules.graceMs && runtime.detectionSleeper.asleep.count == 1 }
+    clock.ms += detection.rules.graceMs; runtime.detectionSleeper.wakeAll()
+    try await waitUntil { !detection.inCall && !runtime.transcription.callOn }
 }
 /// Note `note` saved ready by a run and published: its ticket before the ready save, then its publication with its sorting.
 @MainActor func madeReady(_ auto: SummaryAuto, _ note: StoredNote, sorted: Task<Bool, Never> = Task { true }) {
@@ -127,7 +147,7 @@ private final class QuietModel: TextModel {
         auto.open()
         runtime.saver.typed(id: id, text: "typed after the launch") // a ready note published again, by its My notes' save
         await runtime.saver.flush()
-        auto.recordingEnded()
+        auto.callEnded()
         for _ in 0..<200 { await Task.yield() }
         #expect(auto.current == nil && auto.waiting.isEmpty && model.requests.isEmpty && runtime.summaries.running[id] == nil)
     }
@@ -233,6 +253,73 @@ private final class QuietModel: TextModel {
         runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
     }
 
+    // spec: summary R24 recording R45: nothing starts during a call detection sees with an engine on this Mac, and the queue goes
+    // on at the call's end
+    @Test(.timeLimit(.minutes(1))) func nothingStartsDuringADetectedCallWithAnEngineOnThisMac() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        defer { runtime.detection.follow(false) }
+        try await startCall(runtime)
+        let note = try await autoNote(runtime)
+        madeReady(auto, note)
+        #expect(auto.waiting == [note.header.id] && auto.current == nil && model.requests.isEmpty)
+        try await endCall(runtime)
+        try await waitUntil { runtime.summaries.saved[note.header.id] == 1 }
+    }
+
+    // spec: summary R24 recording R45: a call detection sees that starts stops the run, and its note goes first again
+    @Test(.timeLimit(.minutes(1))) func aDetectedCallThatStartsStopsTheRunAndItsNoteGoesFirstAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        defer { runtime.detection.follow(false) }
+        let first = try await named(runtime, "First call."), second = try await named(runtime, "Second call.")
+        model.hold()
+        madeReady(auto, first); madeReady(auto, second)
+        try await waitUntil { model.requests.count == 1 }
+        try await startCall(runtime)
+        try await waitUntil { auto.current == nil && auto.waiting == [first.header.id, second.header.id] }
+        model.release()
+        try await endCall(runtime)
+        try await waitUntil { runtime.summaries.saved[second.header.id] == 1 }
+        let summaries = model.requests.filter { !$0.system.hasPrefix("You name meetings") }.map(\.user)
+        #expect(summaries.count == 3 && summaries[1].contains("First") && summaries[2].contains("Second"))
+    }
+
+    // spec: summary R24 recording R45: an engine on another computer keeps writing during a call detection sees
+    @Test(.timeLimit(.minutes(1))) func anEngineOnAnotherComputerKeepsWritingDuringADetectedCall() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine)
+        try await elsewhere(runtime)
+        let auto = autoQueue(runtime)
+        defer { runtime.detection.follow(false) }
+        try await startCall(runtime)
+        let note = try await autoNote(runtime)
+        madeReady(auto, note)
+        try await waitUntil { runtime.summaries.saved[note.header.id] == 1 }
+        #expect(runtime.transcription.callOn && !engine.sent.isEmpty)
+    }
+
+    // spec: summary R24 recording R45: a remote engine's request already going on when a call detection sees starts is neither
+    // stopped nor sent again: it completes, while the call stays on
+    @Test(.timeLimit(.minutes(1))) func aRemoteRequestGoingOnWhenADetectedCallStartsCompletes() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine)
+        try await elsewhere(runtime)
+        let auto = autoQueue(runtime), note = try await autoNote(runtime), id = note.header.id
+        defer { runtime.detection.follow(false) }
+        engine.hold()
+        madeReady(auto, note)
+        try await waitUntil { engine.sent.count == 1 }
+        try await startCall(runtime)
+        #expect(auto.current == id)
+        engine.release()
+        try await waitUntil { runtime.summaries.saved[id] == 1 }
+        try await settled(auto)
+        let summaries = engine.sent.filter { !String(decoding: $0.body, as: UTF8.self).contains("You name meetings") }
+        #expect(runtime.transcription.callOn && summaries.count == 1 && auto.waiting.isEmpty && runtime.summaries.problems[id] == nil)
+        #expect(try await summary(runtime, id)?.text == "Summary.")
+    }
+
     // spec: summary R24: a paused recording still holds the queue
     @Test(.timeLimit(.minutes(1))) func aPausedRecordingStillHoldsTheQueue() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -242,7 +329,7 @@ private final class QuietModel: TextModel {
         runtime.recording.pause(); try await waitUntil { runtime.recording.pauseState == .paused }
         let note = try await autoNote(runtime)
         madeReady(auto, note)
-        auto.recordingEnded() // an event of its own: still nothing while paused
+        auto.callEnded() // an event of its own: still nothing while paused
         #expect(auto.waiting == [note.header.id] && model.requests.isEmpty)
         runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
         try await waitUntil { runtime.summaries.saved[note.header.id] == 1 }
@@ -343,7 +430,7 @@ private final class QuietModel: TextModel {
         model.set(.ready) // no change: the reading's first value
         for _ in 0..<200 { await Task.yield() }
         #expect(model.requests.count == 1)
-        auto.recordingEnded()
+        auto.callEnded()
         try await waitUntil { model.requests.count == 2 && auto.current == nil && auto.listening != nil }
         for _ in 0..<200 { await Task.yield() }
         #expect(model.requests.count == 2 && auto.waiting == [note.header.id])
@@ -617,7 +704,7 @@ private final class QuietModel: TextModel {
             try await waitUntil { model.requests.count >= 1 && auto.current == nil }
             for _ in 0..<200 { await Task.yield() }
             #expect(model.requests.count == 1, "\(failure)")
-            auto.recordingEnded()
+            auto.callEnded()
             try await waitUntil { model.requests.count >= 2 && auto.current == nil }
             for _ in 0..<200 { await Task.yield() }
             #expect(model.requests.count == 2, "\(failure)")

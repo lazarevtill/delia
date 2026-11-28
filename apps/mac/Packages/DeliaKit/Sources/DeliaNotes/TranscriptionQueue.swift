@@ -1,6 +1,6 @@
 // The final runs after Stop, launch recovery, Retry and re-transcription (docs/specs/setup.md R22, docs/specs/recording.md
-// R22, R30): one at a time, each once its engine is ready, woken by model events rather than a timer, and stopped
-// while a recording runs.
+// R22, R30, R45): one at a time, each once its engine is ready, woken by model events rather than a timer, and stopped
+// while a call is on.
 import Foundation
 import DeliaSpeech
 
@@ -16,7 +16,7 @@ public struct PendingTranscription:Sendable,Equatable {
 }
 public actor TranscriptionQueue {
     private var waitingFor:[String:Set<String>]=[:]
-    private var pending:[PendingTranscription]=[],ready:[String:Int]=[:],blocked:[String:Int]=[:],completed=Set<String>(),liveActive=false
+    private var pending:[PendingTranscription]=[],ready:[String:Int]=[:],blocked:[String:Int]=[:],completed=Set<String>(),callOn=false
     private var active:(PendingTranscription,UUID,Task<Void,Never>)?
     /// The sets no note waits for any more, as the diarizer once speaker separation is skipped.
     private var skipped:@Sendable(String)->Bool = {_ in false}
@@ -61,13 +61,13 @@ public actor TranscriptionQueue {
         let earlier=skipped;skipped={earlier($0) || sets($0)}
         waitingFor=waitingFor.mapValues{$0.filter{!sets($0)}};startNext()
     }
-    /// Recording stops the final run in progress, which goes back to the front of the queue, and holds the queue
-    /// until it ends.
-    public func recordingChanged(active:Bool) {liveActive=active;if active {self.active?.2.cancel()} else {startNext()}}
+    /// A call, a recording among them (recording R45), stops the final run in progress, which goes back to the front of the
+    /// queue, and holds the queue until it ends.
+    public func callChanged(active:Bool) {callOn=active;if active {self.active?.2.cancel()} else {startNext()}}
     /// Waits for the final run in progress, its decode and lease included, to end.
     public func waitForFinalRelease() async {let task=active?.2;await task?.value}
     private func startNext() {
-        guard active==nil,!liveActive,let index=pending.firstIndex(where:{Set([$0.engineSet]).union(waitingFor[key($0)] ?? []).allSatisfy{ready[$0] != nil}}) else {return}
+        guard active==nil,!callOn,let index=pending.firstIndex(where:{Set([$0.engineSet]).union(waitingFor[key($0)] ?? []).allSatisfy{ready[$0] != nil}}) else {return}
         let item=pending.remove(at:index),ticket=UUID()
         let task=Task.detached(priority:.utility) {
             var requeue=false,done=false

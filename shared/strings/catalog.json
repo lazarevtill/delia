@@ -554,7 +554,8 @@
       "ru": "Пауза на время звонка",
       "es": "En pausa durante la llamada",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.stage.microphone-short": {

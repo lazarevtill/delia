@@ -38,7 +38,10 @@ struct NotePage: View {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         TitleField(runtime: runtime, library: library, header: note.header)
-                        Text(startShown(note.header.startLocal) + " · " + statusText(note.header, recording: runtime.feed.summary?.noteID)).font(.caption).foregroundStyle(.secondary)
+                        // While the call holds it, the progress line alone says what the note is at (recording R45, note R24).
+                        let paused = pausedForCall(note.header, waiting: runtime.transcription.pendingByNote, call: runtime.transcription.callOn)
+                        Text(startShown(note.header.startLocal) + (paused ? "" : " · " + statusText(note.header, recording: runtime.feed.summary?.noteID)))
+                            .font(.caption).foregroundStyle(.secondary)
                         CollectionPick(runtime: runtime, id: note.header.id)
                     }
                     PlayerBar(runtime: runtime, note: note)
@@ -452,33 +455,36 @@ func canExport(_ header: NoteHeader) -> Bool { header.status == .ready && !heade
     }
 }
 
-/// The run's progress in words over its bar (note R24); none while a recording holds the queue, as its run stopped.
+/// The run's progress in words over its bar (note R24); while the call holds the queue, as its run stopped, that it is
+/// paused during the call over a still bar (recording R45).
 struct ProgressLine: View {
     let transcription: TranscriptionApp
     let recorded: [CaptureSource]
     var body: some View {
-        let value = transcription.heldByRecording ? nil : transcription.progress.value
-        let text = progressText(value, recorded: recorded)
+        let paused = transcription.callOn
+        let value = paused ? nil : transcription.progress.value
+        let text = progressText(value, recorded: recorded, paused: paused)
         VStack(alignment: .leading, spacing: 6) {
             Text(text)
-            if let value { ProgressBar(value: value).accessibilityLabel(text).frame(maxWidth: 320) }
+            if paused || value != nil { ProgressBar(value: value).accessibilityLabel(text).frame(maxWidth: 320) }
         }
     }
 }
 
-/// Note R24: a report's bar: a counting one is a progress bar, a still one is full, muted and skipped by screen readers.
+/// Note R24: a report's bar: a counting one is a progress bar, a still one is full, muted and skipped by screen readers; with
+/// no report, as while paused during the call, a still one.
 struct ProgressBar: View {
-    let value: RunProgress
+    let value: RunProgress?
     var body: some View {
         let bar = progressBar(value)
         ProgressView(value: bar.value, total: bar.total).tint(bar.still ? Color.secondary : nil).accessibilityHidden(bar.still)
     }
 }
 
-/// Note R24: a source's transcribed parts of all its parts, as the runner counts them; for a stage that counts nothing, a
-/// still, full bar.
-func progressBar(_ value: RunProgress) -> (value: Double, total: Double, still: Bool) {
-    guard case .transcribing = value.stage, value.total > 0 else { return (1, 1, true) }
+/// Note R24: a source's transcribed parts of all its parts, as the runner counts them; for a stage that counts nothing, or
+/// no report, a still, full bar.
+func progressBar(_ value: RunProgress?) -> (value: Double, total: Double, still: Bool) {
+    guard let value, case .transcribing = value.stage, value.total > 0 else { return (1, 1, true) }
     return (Double(min(max(value.completed, 0), value.total)), Double(value.total), false)
 }
 
@@ -489,8 +495,9 @@ private func transcribed(_ index: Int, recorded: [CaptureSource]) -> CaptureSour
     return sources.indices.contains(index) ? sources[index] : .microphone
 }
 
-/// The run's progress in words.
-func progressText(_ value: RunProgress?, recorded: [CaptureSource]) -> String {
+/// The run's progress in words, or that it is paused during the call (recording R45).
+func progressText(_ value: RunProgress?, recorded: [CaptureSource], paused: Bool = false) -> String {
+    if paused { return S.notesStagePaused() }
     guard let value else { return S.notesStatusProcessing() }
     switch value.stage {
     case .transcribing(let index, _):

@@ -29,7 +29,7 @@ private struct Turns:DiarizationEngine {
 }
 /// What the coordinator told the app.
 @MainActor private final class Seen {
-    var saved:[StoredNote]=[],started=0,models:Set<String>=[],failed:Set<String>=[],parked=0
+    var saved:[StoredNote]=[],started=0,models:Set<String>=[],failed:Set<String>=[],parked=0,runs:[String]=[]
     var ready:Door?
     func note(_ note:StoredNote) {saved.append(note);if note.header.status == .ready,let ready {Task{await ready.release()}}}
 }
@@ -53,7 +53,7 @@ private let live=LiveParameters(intervalMs:250,maximumSeconds:6,minimumWindowSec
             if state == .ready {seen.models.insert(set)}
             if case .failed = state {seen.failed.insert(set)}
         })
-    c.runStarted={_ in seen.started+=1}
+    c.runStarted={seen.started+=1;seen.runs.append($0.id)}
     c.waiting={_,waits in if waits {seen.parked+=1}}
     return c
 }
@@ -137,7 +137,7 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         },failed:{_,_ in Issue.record("a preempted run is not a failure")},unavailable:{_,_ in 0})
         await q.modelReady(ModelReady(set:"engine",generation:1))
         await q.enqueue(PendingTranscription(id:"1",revision:0,engineSet:"engine"));await entered.wait()
-        await q.recordingChanged(active:true)
+        await q.callChanged(active:true)
         let released=Mutex(false),release=Task {await q.waitForFinalRelease();released.withLock{$0=true}}
         for _ in 0..<1000 {await Task.yield()}
         // The decode already running finishes first; only then is the final lease gone.
@@ -146,8 +146,52 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         #expect(await pool.admission.occupancy().isEmpty)
         let lease=try await pool.acquire("engine",priority:.userInitiated,live:true)
         #expect(attempts.withLock{$0}==1);await pool.release(lease)
-        await q.recordingChanged(active:false);await done.wait()
+        await q.callChanged(active:false);await done.wait()
         #expect(attempts.withLock{$0}==2)
+    }
+    // spec: recording R45: a meeting app's call detection sees holds the final queue as a recording does, and its end lets
+    // the run go on
+    @Test @MainActor func aDetectedCallHoldsTheQueueUntilItEnds() async throws {
+        let store=try store(),id=try await note(store),seen=Seen(),done=Door();seen.ready=done
+        let c=coordinator(store,DecoderPool(plans:["engine":plan],factory:{_ in Words()}),seen)
+        await c.callDetected(true).value
+        await c.queue.enqueue(PendingTranscription(id:id,revision:0,engineSet:"engine"))
+        try await ready(c,seen);await c.queue.waitForFinalRelease()
+        #expect(seen.started==0);#expect(try await store.load(id).header.status == .processing)
+        await c.callDetected(false).value;await done.wait()
+        #expect(seen.started==1);#expect(try await store.load(id).header.status == .ready)
+    }
+    // spec: recording R45: a recording is a call: the queue goes on only once neither it nor the call detection sees holds it
+    @Test @MainActor func theQueueGoesOnOnlyOnceTheRecordingAndTheDetectedCallBothEnded() async throws {
+        let store=try store(),id=try await note(store),seen=Seen(),done=Door();seen.ready=done
+        let c=coordinator(store,DecoderPool(plans:["engine":plan],factory:{_ in Words()}),seen)
+        c.captureRequested();await c.callDetected(true).value
+        await c.queue.enqueue(PendingTranscription(id:id,revision:0,engineSet:"engine"))
+        try await ready(c,seen)
+        await c.callDetected(false).value;await c.queue.waitForFinalRelease()
+        #expect(seen.started==0,"the recording still holds it")
+        await c.callDetected(true).value;c.captureEnded()
+        await c.callDetected(true).value // after the recording's end, so the queue has taken it
+        await c.queue.waitForFinalRelease()
+        #expect(seen.started==0,"the call still holds it")
+        await c.callDetected(false).value;await done.wait()
+        #expect(seen.started==1)
+    }
+    // spec: recording R45 R30: a call detection sees that starts while a run goes stops it after its current part, and the
+    // run goes back first, running again from the start once the call ends, before the notes queued behind it
+    @Test @MainActor func aDetectedCallStopsTheRunGoingWhichGoesBackFirst() async throws {
+        let store=try store(),first=try await note(store),second=try await note(store),seen=Seen()
+        let entered=Door(),held=Door(),hold=Mutex(false)
+        let c=coordinator(store,DecoderPool(plans:["engine":plan],factory:{_ in hold.withLock{$0} ? Words(entered:entered,held:held):Words()}),seen)
+        try await ready(c,seen);hold.withLock{$0=true}
+        await c.queue.enqueue(PendingTranscription(id:first,revision:0,engineSet:"engine"))
+        await c.queue.enqueue(PendingTranscription(id:second,revision:0,engineSet:"engine"))
+        await entered.wait()
+        await c.callDetected(true).value;await held.release();await c.queue.waitForFinalRelease()
+        #expect(seen.runs==[first]);#expect(try await store.load(first).header.status == .processing)
+        await c.callDetected(false).value
+        try await until{seen.saved.filter{$0.header.status == .ready}.count==2}
+        #expect(seen.runs==[first,first,second])
     }
     // spec: recording R9 R30
     @Test func aRetryAcceptedWhileItsFailedRunEndsIsKept() async throws {

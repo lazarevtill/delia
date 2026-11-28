@@ -22,7 +22,7 @@ struct WrittenAnswer: Equatable { let run: UUID; let createdMs: Int64 }
 /// How an automatic run ended (R24): its summary saved, with Delia's title or not; nothing to do, nothing sent; stopped; to be
 /// tried again, with why; or a failure, shown on the note's page as a click's is.
 enum AutoEnd: Equatable { case written(titled: Bool), skipped, stopped, again(SummaryProblem), failed(SummaryProblem) }
-/// Who stopped an automatic run (ruling 10): Cancel on the page, the Trash, Settings, a recording, the note no longer ready,
+/// Who stopped an automatic run (ruling 10): Cancel on the page, the Trash, Settings, a call (recording R45), the note no longer ready,
 /// Quit.
 enum AutoStop { case user, trash, settings, recording, notReady, quit }
 /// One automatic run's own state: why it was stopped first, kept with the run alone, so nothing of it outlives the run.

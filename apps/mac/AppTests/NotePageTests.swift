@@ -710,11 +710,11 @@ private func report(_ id: String, _ stage: PipelineStage, _ completed: Int = 0, 
 // so another note's, or one kept from a run that ended, shows nowhere
 @MainActor @Test func theRunnersReportIsTheNotesOnlyWhileItIsTranscribed() {
     let last = report("1", .saving)
-    #expect(runningProgress(progressHeader("1"), last, waiting: [], recording: false) == last)
-    #expect(runningProgress(progressHeader("2"), last, waiting: [], recording: false) == nil)
-    #expect(runningProgress(progressHeader("1", .ready), last, waiting: [], recording: false) == nil)
-    #expect(runningProgress(progressHeader("1"), last, waiting: ["1"], recording: false) == nil)
-    #expect(runningProgress(progressHeader("1"), nil, waiting: [], recording: false) == nil)
+    #expect(runningProgress(progressHeader("1"), last, waiting: [], call: false) == last)
+    #expect(runningProgress(progressHeader("2"), last, waiting: [], call: false) == nil)
+    #expect(runningProgress(progressHeader("1", .ready), last, waiting: [], call: false) == nil)
+    #expect(runningProgress(progressHeader("1"), last, waiting: ["1"], call: false) == nil)
+    #expect(runningProgress(progressHeader("1"), nil, waiting: [], call: false) == nil)
 }
 
 // spec: note R24: the bar is a source's transcribed parts of all its parts; a stage that counts nothing has a still, full bar
@@ -771,22 +771,38 @@ private func report(_ id: String, _ stage: PipelineStage, _ completed: Int = 0, 
 // status, and how many more wait; none while no note is processing
 @MainActor @Test func theSidebarLineNamesTheNoteTranscribedAndHowManyWait() {
     let rows = [progressHeader("3", .ready), progressHeader("2"), progressHeader("1")].map { ListedNote(header: $0, audioKept: false) }
-    let now = activity(rows, last: report("1", .saving), waiting: [], recording: false)
+    let now = activity(rows, last: report("1", .saving), waiting: [], call: false)
     #expect(now?.note.id == "1" && now?.text == S.notesActivityQueued(S.notesStageSaving(), "1"))
-    let first = activity(rows, last: report("1", .saving), waiting: ["1"], recording: false)
+    let first = activity(rows, last: report("1", .saving), waiting: ["1"], call: false)
     #expect(first?.note.id == "2" && first?.text == S.notesActivityQueued(S.notesStatusWriting(), "1"))
-    let alone = activity(Array(rows.prefix(2)), last: nil, waiting: [], recording: false)
+    let alone = activity(Array(rows.prefix(2)), last: nil, waiting: [], call: false)
     #expect(alone?.note.id == "2" && alone?.text == S.notesStatusWriting())
-    #expect(activity(Array(rows.prefix(1)), last: report("3", .saving), waiting: [], recording: false) == nil)
+    #expect(activity(Array(rows.prefix(1)), last: report("3", .saving), waiting: [], call: false) == nil)
 }
 
-// spec: note R24: a recording holds the queue, and the run it stopped reports nothing more, so its last report shows
-// nowhere meanwhile: the note's row says its status and the sidebar line has no stage
-@MainActor @Test func aRecordingHidesTheReportOfTheRunItStopped() {
-    let header = progressHeader("1"), last = report("1", .transcribing(0, 0), 1, 2)
-    let running = runningProgress(header, last, waiting: [], recording: true)
-    #expect(running == nil && rowStatus(header, recording: nil, running: running) == S.notesStatusWriting())
-    #expect(activity([ListedNote(header: header, audioKept: false)], last: last, waiting: [], recording: true)?.text == S.notesStatusWriting())
+// spec: recording R45 note R24: the call, a recording or one detection sees, holds the queue, and the run it stopped reports
+// nothing more, so its last report shows nowhere meanwhile: a note being transcribed that does not wait for its engine says it
+// is paused during the call, on its page over a still bar, on its row and on the sidebar's line, in the catalog's words, English
+// and Russian among them; one that waits for its engine, and every other note, says what it says otherwise
+@MainActor @Test func aNoteBeingTranscribedSaysItIsPausedDuringTheCall() throws {
+    let header = progressHeader("1"), last = report("1", .transcribing(0, 0), 1, 2), paused = S.notesStagePaused()
+    #expect(runningProgress(header, last, waiting: [], call: true) == nil)
+    #expect(pausedForCall(header, waiting: [], call: true))
+    #expect(!pausedForCall(header, waiting: ["1"], call: true) && !pausedForCall(header, waiting: [], call: false))
+    #expect(!pausedForCall(progressHeader("2", .ready), waiting: [], call: true))
+    let start = startShown(header.startLocal, day: false)
+    #expect(rowLine(header, day: false, recording: nil, running: nil, paused: true) == start + " · " + S.notesLengthMinutes("1") + " · " + paused)
+    let rows = [progressHeader("2"), header].map { ListedNote(header: $0, audioKept: false) }
+    #expect(activity(Array(rows.suffix(1)), last: last, waiting: [], call: true)?.text == paused)
+    #expect(activity(rows, last: last, waiting: [], call: true)?.text == S.notesActivityQueued(paused, "1"))
+    #expect(activity(Array(rows.suffix(1)), last: last, waiting: ["1"], call: true)?.text == S.notesStatusWriting())
+    #expect(progressText(nil, recorded: header.recorded, paused: true) == paused && progressBar(nil).still)
+    #expect(progressText(nil, recorded: header.recorded) == S.notesStatusProcessing())
+    let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared/strings/catalog.json")
+    let strings = try #require((try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])?["strings"] as? [String: [String: Any]])
+    let entry = try #require(strings["notes.stage.paused"])
+    #expect(entry["en"] as? String == "Paused during the call" && entry["ru"] as? String == "Пауза на время звонка")
+    #expect([entry["en"], entry["ru"], entry["es"]].contains { $0 as? String == paused })
 }
 
 // spec: recording R29 R32: a Retry, Transcribe Again or language change the note's state no longer allows, as a second

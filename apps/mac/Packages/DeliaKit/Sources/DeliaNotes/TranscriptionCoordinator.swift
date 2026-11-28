@@ -43,6 +43,9 @@ private let runLog=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:
     /// Samples of a closed window that gave no words even after its recovery decode: speech the live view did not show.
     public var liveBlank:@MainActor (CaptureSource,Int)->Void = {_,_ in}
     private var liveViewVisible=false,acceptsLive=false
+    /// Whether a recording runs, from Record until it ends, and whether detection sees a meeting app's call (recording R45):
+    /// either holds the final queue.
+    private var recordingOn=false,detectedCall=false
     private var checkpoint=LiveProgress(),liveSequence=0,paused=false,ready=Set<String>()
     /// The latest generation each set's setup work reported.
     private var generations:[String:Int]=[:]
@@ -121,8 +124,15 @@ private let runLog=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:
         stopAccepting();changeRecording(true)
     }
     private func changeRecording(_ active:Bool) {
-        let previous=transition
-        transition=Task {await previous?.value;await pool.admission.recordingChanged(active);await queue.recordingChanged(active:active)}
+        recordingOn=active;let previous=transition,held=active || detectedCall
+        transition=Task {await previous?.value;await pool.admission.recordingChanged(active);await queue.callChanged(active:held)}
+    }
+    /// Recording R45: a meeting app's call detection sees holds the final queue as a recording does, after the changes before
+    /// it. The returned task ends once the queue has taken the change.
+    @discardableResult public func callDetected(_ on:Bool)->Task<Void,Never> {
+        detectedCall=on;let previous=transition,held=recordingOn || on
+        let task=Task {await previous?.value;await queue.callChanged(active:held)}
+        transition=task;return task
     }
     public func captureStarted(id:String,generation:String,read:@escaping @Sendable(CaptureSource)async throws->TranscriptionSlice) {
         stopAccepting();recordingID=id;captureGeneration=generation;reader=read;checkpoint=LiveProgress();liveSequence=0;paused=false

@@ -98,6 +98,7 @@ struct UICheckConfig: Decodable {
         try await scroll(String(count * 1000))
         try await warnings()
         try await progress()
+        try await call()
         try await settings()
         try await failedStep()
         try await island(String(count * 1000))
@@ -360,6 +361,38 @@ struct UICheckConfig: Decodable {
         try require(pressAccessibilityElement(w, label: short), "progress-press")
         try await until("progress-page") {
             runtime.library.selection == .note(id) && nodes().contains { $0.role == "AXProgressIndicator" && $0.label == words }
+        }
+        runtime.library.noteChanged(try await store.save(failed))
+    }
+    /// Recording R45, note R24: a meeting app's call as the check's stand-in for the microphone's watch tells it, so nothing
+    /// listens to the audio server: once detection's own timer makes it a call, “Synthetic failed” being transcribed says it is
+    /// paused during the call on its row, on the sidebar's line and on its page; detection off ends the call and the island's
+    /// prompt of its offer, and the page shows the stage over its bar again. The note is then saved failed again.
+    private func call() async throws {
+        let store = runtime.recording.store, reports = runtime.transcription.progress, detection = runtime.detection, id = "2"
+        let failed = try await store.load(id)
+        var note = failed; note.header.status = .processing; note.body.error = nil
+        runtime.library.noteChanged(try await store.save(note))
+        let token = RunToken(id: id, generation: "ui-check-call", languageRevision: 0)
+        reports.runStarted(token, selected: false)
+        reports.receive(RunProgress(token: token, sequence: 1, stage: .transcribing(0, 1), completed: 1, total: 4))
+        runtime.library.selection = .page(.notes)
+        detection.follow(true)
+        defer { detection.follow(false) }
+        runtime.checkMicrophone?.tell?([detection.rules.apps[0].processes[0]])
+        let paused = S.notesStagePaused()
+        // The sidebar's line is the words alone; the row's line holds them after the note's start.
+        try await until("call-paused") {
+            let all = nodes()
+            return runtime.transcription.callOn && all.contains { $0.role == "AXButton" && $0.label == paused }
+                && UIRunCheckRules.shows(all.filter { $0.label != paused && $0.value != paused }, paused)
+        }
+        await runtime.library.select(id)
+        try await until("call-paused-page") { nodes().contains { $0.role == "AXStaticText" && ($0.value == paused || $0.label == paused) } }
+        detection.follow(false)
+        try await until("call-ended") {
+            !runtime.transcription.callOn && runtime.island.prompt == nil
+                && nodes().contains { $0.role == "AXProgressIndicator" && $0.label == S.notesStageMicrophone("1", "4") }
         }
         runtime.library.noteChanged(try await store.save(failed))
     }

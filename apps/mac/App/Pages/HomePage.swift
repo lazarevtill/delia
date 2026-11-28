@@ -223,9 +223,10 @@ private struct RecentNotes: View {
                     HStack(spacing: 12) {
                         Text(row.header.title).lineLimit(1)
                         Spacer(minLength: 12)
-                        let running = runningProgress(row.header, transcription.progress.last, waiting: transcription.pendingByNote,
-                                                      recording: transcription.heldByRecording)
-                        Text(rowLine(row.header, day: true, recording: recording, running: running))
+                        let waiting = transcription.pendingByNote, call = transcription.callOn
+                        let running = runningProgress(row.header, transcription.progress.last, waiting: waiting, call: call)
+                        Text(rowLine(row.header, day: true, recording: recording, running: running,
+                                     paused: pausedForCall(row.header, waiting: waiting, call: call)))
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 8).contentShape(Rectangle())

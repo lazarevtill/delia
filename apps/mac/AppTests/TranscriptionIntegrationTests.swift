@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import Testing
 import Synchronization
 import CoreAudio
@@ -142,4 +144,122 @@ private struct Hello:SpeechEngine {
     coordinator.recovered(controller.pending)
     for _ in 0..<1000 {await Task.yield()};await coordinator.queue.waitForFinalRelease()
     #expect(started.withLock{$0}==1);#expect(try await store.load(note.header.id).body.lines.isEmpty==false)
+}
+
+/// A note saved processing, both sources recorded with sound, as Stop leaves it.
+@MainActor private func processingNote(_ store:NoteStore,title:String="Call") async throws->String {
+    var note=try await store.create(startMs:Int64.random(in:1...1_000_000),title:title,startLocal:"2026-11-28 10:00")
+    note.header.status = .processing;note.header.recorded=[.microphone,.system];note.header.stopSamples=32000;note.header.endMs=note.header.startMs+2000
+    try await store.save(note)
+    for source in CaptureSource.allCases {
+        let wav=try WavWriter(store.folder(note.header.id).appending(path:source.file))
+        try wav.append([Float](repeating:0.2,count:32000));try wav.end(at:32000)
+    }
+    return note.header.id
+}
+/// The progress indicators AppKit draws under `view`.
+@MainActor private func bars(_ view:NSView)->[NSProgressIndicator] {[view as? NSProgressIndicator].compactMap{$0}+view.subviews.flatMap(bars)}
+/// A decoder whose first decode after `hold` is set waits until its run is cancelled, as the call cancels it, counting each one
+/// that entered that wait and each one the cancel let go.
+private final class CallDecoder:SpeechEngine,Sendable {
+    let chunkPlan=ChunkPlan(maxSamples:16000,quietWindow:160,search:1600)
+    let hold=Mutex(false),entered=Mutex(0),stopped=Mutex(0)
+    func decode(_ audio:[Float],at offset:Double) async->[TimedWord]? {
+        if hold.withLock({held in defer{held=false};return held}) {
+            entered.withLock{$0+=1}
+            await IntegrationSignal().wait() // never released: only the run's cancel lets it go
+            stopped.withLock{$0+=1}
+        }
+        return [TimedWord(text:"hello",start:offset,end:offset+0.2)]
+    }
+}
+/// The notes whose runs started, in order.
+@MainActor private final class StartedRuns {var ids:[String]=[]}
+
+/// Recording R45 through the app's own wiring (`connectCall`), on the host's microphone watch, clock and timer. One test at a
+/// time, as each builds a whole runtime.
+@MainActor @Suite(.serialized) struct CallPauseTests {
+    // spec: recording R45 R30: a call detection sees stops the final run going on, which goes back first; nothing starts during
+    // the call; the run starts again, first, once the call ends at grace, and also when detection is turned off during a call
+    @Test(.timeLimit(.minutes(1))) func aDetectedCallHoldsTheFinalQueueThroughTheAppsWiring() async throws {
+        let dir=try tempDir();defer{try? FileManager.default.removeItem(at:dir.root)}
+        let runtime=try AppRuntime(dir:dir,reconcileModels:false),store=runtime.recording.store
+        defer{runtime.detection.follow(false)}
+        let decoder=CallDecoder(),runs=StartedRuns()
+        let coordinator=transcription(store,DecoderPool(plans:["engine":decoder.chunkPlan],factory:{_ in decoder}),transcribed:IntegrationSignal())
+        coordinator.runStarted={runs.ids.append($0.id)}
+        connectCall(runtime.detection,transcription:runtime.transcription,coordinator:coordinator,auto:runtime.auto)
+        await coordinator.queue.modelReady(ModelReady(set:"engine",generation:1))
+        let ends:[@MainActor () async throws->Void]=[{try await endCall(runtime)},{runtime.detection.follow(false)}]
+        for (round,end) in ends.enumerated() {
+            let first=try await processingNote(store),second=try await processingNote(store),before=runs.ids.count
+            decoder.hold.withLock{$0=true}
+            await coordinator.queue.enqueue(PendingTranscription(id:first,revision:0,engineSet:"engine"))
+            await coordinator.queue.enqueue(PendingTranscription(id:second,revision:0,engineSet:"engine"))
+            try await waitUntil{decoder.entered.withLock{$0}==round+1}
+            try await startCall(runtime)
+            try await waitUntil{decoder.stopped.withLock{$0}==round+1} // the call stopped the run going on
+            await coordinator.queue.waitForFinalRelease()
+            #expect(Array(runs.ids.dropFirst(before))==[first],"round \(round): nothing starts during the call")
+            for id in [first,second] {#expect(try await store.load(id).header.status == .processing)}
+            try await end()
+            try await waitUntil{runs.ids.count==before+3}
+            await coordinator.queue.waitForFinalRelease()
+            #expect(Array(runs.ids.dropFirst(before))==[first,first,second],"round \(round): the stopped run goes first")
+            for id in [first,second] {#expect(try await store.load(id).header.status == .ready)}
+        }
+    }
+    // spec: recording R45: the call's wiring holds each side weakly, so it keeps nothing alive: a detection the notes read goes
+    // once nothing else holds it, and so do a final queue and automatic summaries a living detection tells. (The test runtime
+    // itself goes; its controllers are kept by the other wiring, with or without this one.)
+    @Test(.timeLimit(.minutes(1))) func theCallsWiringKeepsNothingAlive() async throws {
+        let dir=try tempDir();defer{try? FileManager.default.removeItem(at:dir.root)}
+        let runtime=try AppRuntime(dir:dir,reconcileModels:false),store=runtime.recording.store,rules=runtime.detection.rules
+        func queue()->TranscriptionCoordinator {transcription(store,DecoderPool(plans:[:],factory:{_ in Hello()}),transcribed:IntegrationSignal())}
+        func summaries()->SummaryAuto {
+            SummaryAuto(runner:runtime.summaries,engines:runtime.engines,templates:runtime.templates,collections:runtime.collections,store:store,
+                        call:{false},retries:0,keeps:false)
+        }
+        let kept=MeetingDetection(rules:rules,watch:{_ in ({},nil)}),keptQueue=queue(),keptSummaries=summaries()
+        weak var detection:MeetingDetection?,coordinator:TranscriptionCoordinator?,auto:SummaryAuto?
+        do {
+            let told=queue(),asked=summaries()
+            connectCall(kept,transcription:runtime.transcription,coordinator:told,auto:asked)
+            let read=MeetingDetection(rules:rules,watch:{_ in ({},nil)})
+            connectCall(read,transcription:runtime.transcription,coordinator:keptQueue,auto:keptSummaries)
+            detection=read;coordinator=told;auto=asked
+        }
+        try await waitUntil{detection==nil && coordinator==nil && auto==nil}
+        #expect(!runtime.transcription.callOn && !kept.inCall)
+    }
+    // spec: recording R45 note R24: the paused note's page says it once: the paused words over the still, full bar, which
+    // VoiceOver skips, and no "Writing your notes…" above them; once the call ends, the stage over its bar again
+    @Test(.timeLimit(.minutes(1))) func thePausedPageSaysItOnceOverItsStillBar() async throws {
+        let dir=try tempDir();defer{try? FileManager.default.removeItem(at:dir.root)}
+        let runtime=try AppRuntime(dir:dir,reconcileModels:false),store=runtime.recording.store
+        defer{runtime.detection.follow(false)}
+        runtime.appSettings.keep{$0.welcomed=true}
+        let id=try await processingNote(store)
+        runtime.library.noteChanged(try await store.load(id))
+        let token=RunToken(id:id,generation:"g",languageRevision:0)
+        runtime.transcription.progress.runStarted(token,selected:false)
+        runtime.transcription.progress.receive(RunProgress(token:token,sequence:1,stage:.transcribing(0,1),completed:1,total:4))
+        await runtime.library.select(id)
+        _=NSApplication.shared;NSApp.setActivationPolicy(.prohibited)
+        let window=makeMainWindow(NSHostingView(rootView:MainWindow(runtime:runtime,library:runtime.library)));defer{window.close()}
+        window.setFrameOrigin(NSPoint(x:-4000,y:0));window.orderFrontRegardless() // off screen; no input
+        NSApp.finishLaunching();askOwnAccessibility()
+        let words=S.notesStageMicrophone("1","4"),paused=S.notesStagePaused()
+        try await waitUntil{accessibilityNodes(window).contains{$0.role=="AXProgressIndicator" && $0.label==words}}
+        try await startCall(runtime)
+        try await waitUntil{UIRunCheckRules.shows(accessibilityNodes(window),paused) && bars(window.contentView!).count==1}
+        let all=accessibilityNodes(window),bar=try #require(bars(window.contentView!).first)
+        #expect(!bar.isIndeterminate && bar.doubleValue==bar.maxValue,"a still, full bar")
+        #expect(!all.contains{$0.role=="AXProgressIndicator"},"the still bar is hidden from VoiceOver")
+        #expect(all.filter{$0.role=="AXStaticText" && ($0.label==paused || $0.value==paused)}.count==1)
+        #expect(!UIRunCheckRules.shows(all,S.notesStatusWriting()),"one line says what the note is at")
+        try await endCall(runtime)
+        try await waitUntil{accessibilityNodes(window).contains{$0.role=="AXProgressIndicator" && $0.label==words}}
+        #expect(UIRunCheckRules.shows(accessibilityNodes(window),S.notesStatusWriting()))
+    }
 }

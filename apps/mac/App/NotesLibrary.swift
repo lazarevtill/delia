@@ -401,6 +401,6 @@ func trashFailedText(_ titles: [String], othersWent: Bool) -> String {
     let warned = transcription.coordinator.liveWarning
     transcription.coordinator.liveWarning = { warned($0); feed.liveWarning($0) }
     let ended = recording.didBecomeIdle, starting = recording.willStart
-    recording.didBecomeIdle = { ended?(); feed.ended(); live.recordingNoteID = nil; auto?.recordingEnded() }
-    recording.willStart = { starting?(); auto?.recordingStarts() }
+    recording.didBecomeIdle = { ended?(); feed.ended(); live.recordingNoteID = nil; auto?.callEnded() }
+    recording.willStart = { starting?(); auto?.callStarts() }
 }

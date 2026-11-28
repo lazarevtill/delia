@@ -99,6 +99,8 @@ final class TestSleeper: @unchecked Sendable {
     var automatic = false
     /// The vetoes detection logged, by their codes.
     var vetoes: [String] = []
+    /// Each change of the call detection told (recording R45).
+    var calls: [Bool] = []
     lazy var detection: MeetingDetection = {
         // Weak: a test's detection, held by its controller's callbacks, can see a late event after the rig is gone.
         let detection = MeetingDetection(rules: meetings, watch: { [watch] in watch.start($0) }, now: { [weak self] in self?.clock ?? 0 },
@@ -106,6 +108,7 @@ final class TestSleeper: @unchecked Sendable {
         recorder.connect(detection)
         detection.automatic = { [weak self] in self?.automatic ?? false }
         detection.vetoed = { [weak self] in self?.vetoes.append($0) }
+        detection.callChanged = { [weak self] in self?.calls.append($0) }
         return detection
     }()
     /// The watch tells these bundle ids at `at`, and the detection has taken them.
@@ -150,6 +153,38 @@ final class TestSleeper: @unchecked Sendable {
     #expect(detection.offer?.app == "Zoom")
     detection.dismiss(try #require(detection.offer))
     #expect(detection.offer == nil && rig.recorder.starts == ["Zoom"])
+}
+
+// A call is on from its app's sustain moment, which the one timer wakes for also when a recording made its offer count as made,
+// until grace after the last let-go, a short let-go staying one call; a probe is none; detection off ends it. Each change is
+// told once, in the step that makes it.
+// spec: recording R45 detection R2 R3 R7
+@MainActor @Test func aCallIsOnFromItsSustainMomentUntilGraceAfterItsLastLetGo() async throws {
+    let rig = Rig(), detection = rig.detection
+    detection.follow(true)
+    try await rig.holding(["us.zoom.xos"], at: 0)
+    try await rig.holding([], at: 1000) // a probe
+    #expect(!detection.inCall && detection.wakeAt == 21000)
+    try await rig.timer(at: 21000)
+    #expect(!detection.inCall && rig.calls.isEmpty && detection.wakeAt == nil)
+    rig.recorder.now = RunningRecording(id: "m1", paused: false); try await rig.settled()
+    try await rig.holding(["us.zoom.xos"], at: 30000)
+    #expect(detection.offer == nil && !detection.inCall && detection.wakeAt == 35000 && rig.sleeper.asleep == [5000])
+    try await rig.timer(at: 35000)
+    #expect(detection.inCall && rig.calls == [true] && detection.wakeAt == nil)
+    rig.recorder.now = nil; try await rig.settled()
+    try await rig.holding([], at: 40000)
+    try await rig.holding(["us.zoom.xos"], at: 50000) // a let-go shorter than grace
+    #expect(detection.inCall && rig.calls == [true] && detection.offer == nil)
+    try await rig.holding([], at: 51000)
+    #expect(detection.wakeAt == 71000)
+    try await rig.timer(at: 71000)
+    #expect(!detection.inCall && rig.calls == [true, false])
+    try await rig.holding(["us.zoom.xos"], at: 80000)
+    try await rig.timer(at: 85000)
+    #expect(detection.inCall && detection.offer != nil && rig.calls == [true, false, true])
+    detection.follow(false)
+    #expect(!detection.inCall && rig.calls == [true, false, true, false])
 }
 
 // spec: calendar R2 detection R5: a recording's call is the app it names, or for any other Record the first listed app holding the

@@ -227,6 +227,64 @@ private let running = (id: "n1", paused: false, pausedOnce: false)
     #expect(detector.step(teams, now: 3_700_000, holding: ["Teams"], recording: nil, automatic: true) == nil && detector.next(teams) == nil)
 }
 
+// A device probe shorter than `sustainSeconds` is no call: nothing waits for its sustain moment once it let go, and its end
+// is no call's end.
+// spec: recording R45 detection R2 R3 R7
+@Test func aProbeShorterThanSustainIsNoCall() {
+    var detector = MeetingDetector()
+    #expect(detector.step(teams, now: 0, holding: ["Teams"], recording: nil, automatic: false) == nil)
+    #expect(!detector.inCall && detector.callNext(teams) == 5000 && detector.next(teams) == 5000)
+    #expect(detector.step(teams, now: 1000, holding: [], recording: nil, automatic: false) == nil)
+    #expect(!detector.inCall && detector.callNext(teams) == nil && detector.next(teams) == 21000)
+    #expect(detector.step(teams, now: 5000, holding: [], recording: nil, automatic: false) == nil && !detector.inCall)
+    #expect(detector.step(teams, now: 21000, holding: [], recording: nil, automatic: false) == nil)
+    #expect(!detector.inCall && detector.callNext(teams) == nil && detector.next(teams) == nil)
+}
+
+// A call starts at the sustain moment, a let-go shorter than `graceSeconds` stays the same call, and the call ends at grace
+// after the last let-go; the timer's moments are each step's.
+// spec: recording R45 detection R2 R3 R7
+@Test func aShortLetGoStaysOneCallThatEndsAtGraceAfterTheLastLetGo() {
+    var detector = MeetingDetector()
+    #expect(detector.step(teams, now: 0, holding: ["Teams"], recording: nil, automatic: false) == nil && !detector.inCall)
+    #expect(detector.step(teams, now: 4999, holding: ["Teams"], recording: nil, automatic: false) == nil && !detector.inCall)
+    #expect(detector.step(teams, now: 5000, holding: ["Teams"], recording: nil, automatic: false) == .prompt("Teams"))
+    #expect(detector.inCall && detector.callNext(teams) == nil && detector.next(teams) == nil)
+    #expect(detector.step(teams, now: 9000, holding: [], recording: nil, automatic: false) == nil)
+    #expect(detector.inCall && detector.callNext(teams) == nil && detector.next(teams) == 29000)
+    #expect(detector.step(teams, now: 18000, holding: ["Teams"], recording: nil, automatic: false) == nil)
+    #expect(detector.inCall && detector.callNext(teams) == nil && detector.next(teams) == nil)
+    #expect(detector.step(teams, now: 30000, holding: [], recording: nil, automatic: false) == nil && detector.next(teams) == 50000)
+    #expect(detector.step(teams, now: 49999, holding: [], recording: nil, automatic: false) == nil && detector.inCall)
+    #expect(detector.step(teams, now: 50000, holding: [], recording: nil, automatic: false) == nil)
+    #expect(!detector.inCall && detector.callNext(teams) == nil && detector.next(teams) == nil)
+}
+
+// A blip's episode held again within grace, past `sustainSeconds` from its start, is a call at once, as its offer is.
+// spec: recording R45 detection R2 R3
+@Test func aBlipHeldAgainPastSustainIsACallAtOnce() {
+    var detector = MeetingDetector()
+    #expect(detector.step(teams, now: 0, holding: ["Teams"], recording: nil, automatic: false) == nil)
+    #expect(detector.step(teams, now: 1000, holding: [], recording: nil, automatic: false) == nil && !detector.inCall)
+    #expect(detector.step(teams, now: 8000, holding: ["Teams"], recording: nil, automatic: false) == .prompt("Teams"))
+    #expect(detector.inCall && detector.callNext(teams) == nil)
+}
+
+// An episode that starts during a recording counts as offered, so its offer waits for no moment, yet it becomes a call at its
+// sustain moment, which the timer waits for, and stays one once the recording ends.
+// spec: recording R45 detection R3 R7
+@Test func anEpisodeDuringARecordingBecomesACallAtItsSustainMoment() {
+    var detector = MeetingDetector()
+    let byHand = (id: "m1", paused: false, pausedOnce: false)
+    #expect(detector.step(teams, now: 0, holding: ["Teams"], recording: byHand, automatic: false) == nil)
+    #expect(!detector.inCall && detector.next(teams) == nil && detector.callNext(teams) == 5000)
+    #expect(detector.step(teams, now: 5000, holding: ["Teams"], recording: byHand, automatic: false) == nil)
+    #expect(detector.inCall && detector.next(teams) == nil && detector.callNext(teams) == nil)
+    #expect(detector.step(teams, now: 6000, holding: ["Teams"], recording: nil, automatic: false) == nil && detector.inCall)
+    #expect(detector.step(teams, now: 7000, holding: [], recording: nil, automatic: false) == nil && detector.next(teams) == 27000)
+    #expect(detector.step(teams, now: 27000, holding: [], recording: nil, automatic: false) == nil && !detector.inCall)
+}
+
 private func sharedRules() throws -> MeetingRules {
     let config = detector.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "config/detection.json")

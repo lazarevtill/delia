@@ -442,6 +442,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func notesStagePaused() -> String {
+        let en = "Paused during the call"
+        let ru = "Пауза на время звонка"
+        let es = "En pausa durante la llamada"
+        return pick(en, ru, es)
+    }
+
     static func notesStageMicrophoneShort() -> String {
         let en = "Transcribing your microphone"
         let ru = "Расшифровка микрофона"
