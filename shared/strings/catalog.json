@@ -3075,7 +3075,8 @@
       "ru": "Совет: в наушниках расшифровка получается чище.",
       "es": "Consejo: con audífonos, la transcripción queda más clara.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "tip.close": {
@@ -3083,7 +3084,8 @@
       "ru": "Скрыть совет",
       "es": "Ocultar este consejo",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "capture.no-source-resume": {

@@ -4,6 +4,7 @@
 //! communications default first, as call apps use it (R15).
 
 use crate::{Source, lock};
+use cpal::DeviceType;
 use cpal::traits::{DeviceTrait, HostTrait};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -79,6 +80,26 @@ fn microphone(device: &cpal::Device) -> Option<Microphone> {
     })
 }
 
+/// R41: whether headphones would give a cleaner transcript: the computer's sound plays from speakers, which the
+/// microphone hears, and the microphone is not a headset's, a handset's or headphones'.
+pub fn headphones_tip_due() -> bool {
+    let kind = |source| {
+        current_device(source)
+            .and_then(|device| device.description().ok())
+            .map(|description| description.device_type())
+    };
+    tip_due(kind(Source::System), kind(Source::Microphone))
+}
+
+/// `headphones_tip_due` from what Windows says each device is.
+fn tip_due(output: Option<DeviceType>, microphone: Option<DeviceType>) -> bool {
+    output == Some(DeviceType::Speaker)
+        && !matches!(
+            microphone,
+            None | Some(DeviceType::Headset | DeviceType::Handset | DeviceType::Headphones)
+        )
+}
+
 /// The device `source` records now: for the microphone, the chosen one while Windows lists it as active (R41), else
 /// the default of R15.
 pub fn current_device(source: Source) -> Option<cpal::Device> {
@@ -146,5 +167,59 @@ fn communication_device(host: &cpal::Host, flow: EDataFlow) -> Option<cpal::Devi
         let id = raw.to_string();
         CoTaskMemFree(Some(raw.0.cast()));
         host.device_by_id(&cpal::DeviceId::new(cpal::HostId::Wasapi, id.ok()?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tip_due;
+    use cpal::DeviceType;
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct Case {
+        name: String,
+        output: Option<String>,
+        microphone: Option<String>,
+        due: bool,
+    }
+
+    #[derive(Deserialize)]
+    struct Fixture {
+        cases: Vec<Case>,
+    }
+
+    /// The fixture's names for Windows' endpoint form factors, as cpal gives them.
+    fn kind(name: Option<&str>) -> Option<DeviceType> {
+        name.map(|name| match name {
+            "speaker" => DeviceType::Speaker,
+            "headphones" => DeviceType::Headphones,
+            "headset" => DeviceType::Headset,
+            "handset" => DeviceType::Handset,
+            "microphone" => DeviceType::Microphone,
+            "unknown" => DeviceType::Unknown,
+            other => panic!("a form the fixture should not name: {other}"),
+        })
+    }
+
+    // spec: recording R41
+    #[test]
+    fn the_headphones_tip_is_due_only_for_speakers_and_a_microphone_that_hears_them() {
+        let fixture: Fixture = serde_json::from_str(include_str!(
+            "../../../../../shared/fixtures/windows-capture/tip.json"
+        ))
+        .unwrap();
+        assert!(!fixture.cases.is_empty());
+        for case in fixture.cases {
+            assert_eq!(
+                tip_due(
+                    kind(case.output.as_deref()),
+                    kind(case.microphone.as_deref())
+                ),
+                case.due,
+                "{}",
+                case.name
+            );
+        }
     }
 }

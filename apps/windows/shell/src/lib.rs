@@ -174,6 +174,8 @@ pub fn run() {
             microphone::microphone_set,
             microphone::call_sound_get,
             microphone::call_sound_set,
+            microphone::tip_headphones,
+            microphone::tip_headphones_hide,
             appearance::appearance_get,
             appearance::theme_set,
             appearance::language_set,

@@ -7,6 +7,7 @@ use crate::strings::s;
 use delia_audio::Microphone;
 use delia_store::settings::{ChosenMicrophone, Settings, save_settings};
 use serde::Serialize;
+use std::sync::Mutex;
 use tauri::State;
 
 /// The answer of `microphone_get`: the choice and what the user may choose now. The list is read when asked; nothing
@@ -84,6 +85,35 @@ pub fn call_sound_set(state: State<NotesState>, on: bool) -> Result<(), String> 
     changed.record_call_sound = on;
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     delia_audio::record_call_sound(on);
+    *settings = changed;
+    Ok(())
+}
+
+/// R41: the notes whose recording showed the headphones tip this run; a recording does not outlive the run.
+static TIPPED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// R41: whether the recording card of `note` shows the headphones tip now: once per note, the first time its card asks
+/// while the tip is due and was never closed.
+#[tauri::command(async)]
+pub fn tip_headphones(state: State<NotesState>, note: String) -> bool {
+    if state.settings.lock().unwrap().tip_headphones_dismissed {
+        return false;
+    }
+    let mut tipped = TIPPED.lock().unwrap();
+    if tipped.contains(&note) || !delia_audio::headphones_tip_due() {
+        return false;
+    }
+    tipped.push(note);
+    true
+}
+
+/// R41: the tip's close button hides it for good, saved first (R28).
+#[tauri::command(async)]
+pub fn tip_headphones_hide(state: State<NotesState>) -> Result<(), String> {
+    let mut settings = state.settings.lock().unwrap();
+    let mut changed = settings.clone();
+    changed.tip_headphones_dismissed = true;
+    save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;
     Ok(())
 }
