@@ -50,8 +50,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let login: LaunchAtLogin
     /// Meeting detection (docs/specs/detection.md): what it offers now, and the watch it runs while "Detect meetings" is on.
     let detection: MeetingDetection
-    /// The UI check's stand-in for that watch, which its `call` step tells (recording R45); unused by any other launch.
-    let checkMicrophone: CheckMicrophone
+    /// The UI check's stand-in for that watch, which its `call` step tells (recording R45); nil in any other launch.
+    let checkMicrophone: CheckMicrophone?
     /// The note page's filler words and the speaker insights' limits (docs/specs/fillers.md, docs/specs/insights.md).
     let fillerWords: [String]
     let insightLimits: InsightLimits
@@ -95,7 +95,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                  mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, search: NoteSearch, webhook: WebhookController, feed: RecordingFeed,
                  saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController, ready: ReadyNotification,
                  appSettings: AppSettings, shortcuts: ShortcutsConfig, retention: RetentionChoices, microphones: MicrophoneList, login: LaunchAtLogin,
-                 detection: MeetingDetection, checkMicrophone: CheckMicrophone, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, markLimits: MarkLimits,
+                 detection: MeetingDetection, checkMicrophone: CheckMicrophone?, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, markLimits: MarkLimits,
                  settingsWork: SettingsWork, collections: NoteCollections, vocabulary: VocabularySettings, importer: Importer,
                  engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, auto: SummaryAuto, launchReads: [Task<Bool, Never>],
                  ask: AskRunner, aiApps: AiApps, people: NotePeople, calendar: CalendarWatch, synthetic: Bool) {
@@ -267,15 +267,15 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: realAudio)
             connectRetention(settings: appSettings, recording: recording, choices: retention)
             // The UI check's runtime never listens to the audio server: its detection hears only the check's stand-in.
-            let checkMicrophone = CheckMicrophone()
+            let checkMicrophone = synthetic ? CheckMicrophone() : nil
             let detection = MeetingDetection(rules: meetings, watch: { told in
-                if synthetic { return checkMicrophone.start(told) }
+                if let checkMicrophone { return checkMicrophone.start(told) }
                 let watch = MicrophoneWatch(changed: told)
                 return (stop: { watch.stop() }, recheck: { watch.recheck($0) })
             })
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)
-            connectCall(detection, transcription: transcription, auto: auto) // recording R45
+            connectCall(detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto) // recording R45
             // Only a launch that is no check launch makes the real calendar; every check launch reads the stand-in.
             let calendar = CalendarWatch(source: calendarSource(launch: ProcessInfo.processInfo.arguments) { EventKitSource() }, config: calendarConfig,
                                          mac: calendarMac, notifications: .system(), now: { nowMs() },

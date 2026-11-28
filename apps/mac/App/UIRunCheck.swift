@@ -366,8 +366,8 @@ struct UICheckConfig: Decodable {
     }
     /// Recording R45, note R24: a meeting app's call as the check's stand-in for the microphone's watch tells it, so nothing
     /// listens to the audio server: once detection's own timer makes it a call, “Synthetic failed” being transcribed says it is
-    /// paused during the call on its row, on the sidebar's line and on its page; detection off ends the call, and the page shows
-    /// the stage over its bar again. The note is then saved failed again.
+    /// paused during the call on its row, on the sidebar's line and on its page; detection off ends the call and the island's
+    /// prompt of its offer, and the page shows the stage over its bar again. The note is then saved failed again.
     private func call() async throws {
         let store = runtime.recording.store, reports = runtime.transcription.progress, detection = runtime.detection, id = "2"
         let failed = try await store.load(id)
@@ -379,7 +379,7 @@ struct UICheckConfig: Decodable {
         runtime.library.selection = .page(.notes)
         detection.follow(true)
         defer { detection.follow(false) }
-        runtime.checkMicrophone.tell?([detection.rules.apps[0].processes[0]])
+        runtime.checkMicrophone?.tell?([detection.rules.apps[0].processes[0]])
         let paused = S.notesStagePaused()
         // The sidebar's line is the words alone; the row's line holds them after the note's start.
         try await until("call-paused") {
@@ -391,7 +391,8 @@ struct UICheckConfig: Decodable {
         try await until("call-paused-page") { nodes().contains { $0.role == "AXStaticText" && ($0.value == paused || $0.label == paused) } }
         detection.follow(false)
         try await until("call-ended") {
-            !runtime.transcription.callOn && nodes().contains { $0.role == "AXProgressIndicator" && $0.label == S.notesStageMicrophone("1", "4") }
+            !runtime.transcription.callOn && runtime.island.prompt == nil
+                && nodes().contains { $0.role == "AXProgressIndicator" && $0.label == S.notesStageMicrophone("1", "4") }
         }
         runtime.library.noteChanged(try await store.save(failed))
     }

@@ -38,7 +38,10 @@ struct NotePage: View {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         TitleField(runtime: runtime, library: library, header: note.header)
-                        Text(startShown(note.header.startLocal) + " · " + statusText(note.header, recording: runtime.feed.summary?.noteID)).font(.caption).foregroundStyle(.secondary)
+                        // While the call holds it, the progress line alone says what the note is at (recording R45, note R24).
+                        let paused = pausedForCall(note.header, waiting: runtime.transcription.pendingByNote, call: runtime.transcription.callOn)
+                        Text(startShown(note.header.startLocal) + (paused ? "" : " · " + statusText(note.header, recording: runtime.feed.summary?.noteID)))
+                            .font(.caption).foregroundStyle(.secondary)
                         CollectionPick(runtime: runtime, id: note.header.id)
                     }
                     PlayerBar(runtime: runtime, note: note)

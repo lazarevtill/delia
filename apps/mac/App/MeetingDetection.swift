@@ -6,6 +6,7 @@
 
 import DeliaAudio
 import DeliaCore
+import DeliaNotes
 import Foundation
 import Observation
 import os
@@ -177,7 +178,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
 }
 
 /// The UI check's stand-in for the microphone's watch: it tells detection what the check's `call` step says (recording R45), so
-/// a check launch never listens to the audio server.
+/// the UI check's launch never listens to the audio server. `AppRuntime.make` makes one for that launch alone.
 @MainActor final class CheckMicrophone {
     private(set) var tell: (@Sendable ([String]?) -> Void)?
     func start(_ told: @escaping @Sendable ([String]?) -> Void) -> (stop: @MainActor () -> Void, recheck: FreshReadAsk?) {
@@ -232,12 +233,14 @@ func continuousMilliseconds() -> @Sendable () -> Int {
 }
 
 /// Recording R45: the app's wiring of the call detection sees: the notes read it with the recording (`TranscriptionApp.callOn`),
-/// and its start and end hold and free the final queue and the automatic summaries on this Mac, in the turn that changes it.
-@MainActor func connectCall(_ detection: MeetingDetection, transcription: TranscriptionApp, auto: SummaryAuto) {
-    transcription.detectedCall = { detection.inCall }
-    detection.callChanged = { on in
-        transcription.coordinator.callDetected(on)
-        if on { auto.callStarts() } else { auto.callEnded() }
+/// and its start and end hold and free the final queue, `coordinator`'s (the app's is `transcription.coordinator`), and the
+/// automatic summaries on this Mac, in the turn that changes it. Each side holds the other weakly, so none keeps another alive.
+@MainActor func connectCall(_ detection: MeetingDetection, transcription: TranscriptionApp, coordinator: TranscriptionCoordinator,
+                            auto: SummaryAuto) {
+    transcription.detectedCall = { [weak detection] in detection?.inCall ?? false }
+    detection.callChanged = { [weak coordinator, weak auto] on in
+        coordinator?.callDetected(on)
+        if on { auto?.callStarts() } else { auto?.callEnded() }
     }
 }
 

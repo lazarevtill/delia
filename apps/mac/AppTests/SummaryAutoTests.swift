@@ -22,7 +22,7 @@ import Testing
     let ended = runtime.recording.didBecomeIdle, starting = runtime.recording.willStart
     runtime.recording.willStart = { [weak auto] in starting?(); auto?.callStarts() }
     runtime.recording.didBecomeIdle = { [weak auto] in ended?(); auto?.callEnded() }
-    connectCall(runtime.detection, transcription: transcription, auto: auto)
+    connectCall(runtime.detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto)
     if open { auto.open() }
     return auto
 }
@@ -297,6 +297,27 @@ private final class QuietModel: TextModel {
         madeReady(auto, note)
         try await waitUntil { runtime.summaries.saved[note.header.id] == 1 }
         #expect(runtime.transcription.callOn && !engine.sent.isEmpty)
+    }
+
+    // spec: summary R24 recording R45: a remote engine's request already going on when a call detection sees starts is neither
+    // stopped nor sent again: it completes, while the call stays on
+    @Test(.timeLimit(.minutes(1))) func aRemoteRequestGoingOnWhenADetectedCallStartsCompletes() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine)
+        try await elsewhere(runtime)
+        let auto = autoQueue(runtime), note = try await autoNote(runtime), id = note.header.id
+        defer { runtime.detection.follow(false) }
+        engine.hold()
+        madeReady(auto, note)
+        try await waitUntil { engine.sent.count == 1 }
+        try await startCall(runtime)
+        #expect(auto.current == id)
+        engine.release()
+        try await waitUntil { runtime.summaries.saved[id] == 1 }
+        try await settled(auto)
+        let summaries = engine.sent.filter { !String(decoding: $0.body, as: UTF8.self).contains("You name meetings") }
+        #expect(runtime.transcription.callOn && summaries.count == 1 && auto.waiting.isEmpty && runtime.summaries.problems[id] == nil)
+        #expect(try await summary(runtime, id)?.text == "Summary.")
     }
 
     // spec: summary R24: a paused recording still holds the queue
