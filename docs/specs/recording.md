@@ -294,6 +294,8 @@ The Windows and Mac tests replay every file in `shared/fixtures/recording/`, exc
 
 `start-stages.json` holds the starting stages of R11 instead: `{"rules": ["R11"], "cases": [{"status": "processing", "stage": {"type": "recording"}}]}`.
 
+`shared/fixtures/windows-capture/tip.json` (Windows R41) is `{"rules": ["R41"], "cases": [{"name", "output", "microphone", "due"}]}`: the form factor Windows gives the device the computer's sound plays from and the microphone's, `speaker`, `headphones`, `headset`, `handset`, `microphone`, `unknown` or null for none, and whether the headphones tip is due. Only Windows reads it.
+
 `shared/fixtures/mac-capture/devices.json` (Mac R41) is `{"rules": ["R41"], "limit": 6, "devices": [{"uid", "name", "transport", "inputStreams", "aggregate"}], "choices": [{"uid", "kind"}], "tip": [{"microphone", "output", "shown"}]}`: real-looking devices, with `transport` the four characters of the HAL's transport type; `choices` are the microphones offered from them in order, at most `limit`, each with its kind (`builtIn`, `airpods`, `bluetooth`, `wired`, `iphone`, `headphones`); `tip` says, for a microphone and an output by UID, whether the headphones tip shows. DeliaCore's capture rule tests replay it.
 
 Two files pin pure rules outside the state machine. These two and `start-stages.json` must exist, each with at least one case; a replay that misses one fails:

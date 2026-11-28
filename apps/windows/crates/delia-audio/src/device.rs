@@ -174,34 +174,52 @@ fn communication_device(host: &cpal::Host, flow: EDataFlow) -> Option<cpal::Devi
 mod tests {
     use super::tip_due;
     use cpal::DeviceType;
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct Case {
+        name: String,
+        output: Option<String>,
+        microphone: Option<String>,
+        due: bool,
+    }
+
+    #[derive(Deserialize)]
+    struct Fixture {
+        cases: Vec<Case>,
+    }
+
+    /// The fixture's names for Windows' endpoint form factors, as cpal gives them.
+    fn kind(name: Option<&str>) -> Option<DeviceType> {
+        name.map(|name| match name {
+            "speaker" => DeviceType::Speaker,
+            "headphones" => DeviceType::Headphones,
+            "headset" => DeviceType::Headset,
+            "handset" => DeviceType::Handset,
+            "microphone" => DeviceType::Microphone,
+            "unknown" => DeviceType::Unknown,
+            other => panic!("a form the fixture should not name: {other}"),
+        })
+    }
 
     // spec: recording R41
     #[test]
     fn the_headphones_tip_is_due_only_for_speakers_and_a_microphone_that_hears_them() {
-        assert!(tip_due(
-            Some(DeviceType::Speaker),
-            Some(DeviceType::Microphone)
-        ));
-        assert!(tip_due(
-            Some(DeviceType::Speaker),
-            Some(DeviceType::Unknown)
-        ));
-        assert!(
-            !tip_due(Some(DeviceType::Headphones), Some(DeviceType::Microphone)),
-            "headphones on"
-        );
-        assert!(
-            !tip_due(Some(DeviceType::Headset), Some(DeviceType::Headset)),
-            "a headset"
-        );
-        assert!(
-            !tip_due(Some(DeviceType::Speaker), Some(DeviceType::Headset)),
-            "a headset's microphone"
-        );
-        assert!(!tip_due(Some(DeviceType::Speaker), None), "no microphone");
-        assert!(
-            !tip_due(None, Some(DeviceType::Microphone)),
-            "nothing plays"
-        );
+        let fixture: Fixture = serde_json::from_str(include_str!(
+            "../../../../../shared/fixtures/windows-capture/tip.json"
+        ))
+        .unwrap();
+        assert!(!fixture.cases.is_empty());
+        for case in fixture.cases {
+            assert_eq!(
+                tip_due(
+                    kind(case.output.as_deref()),
+                    kind(case.microphone.as_deref())
+                ),
+                case.due,
+                "{}",
+                case.name
+            );
+        }
     }
 }
