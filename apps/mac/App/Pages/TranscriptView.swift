@@ -256,9 +256,10 @@ struct TranscriptView: View {
     /// so the reader stays where they are; a failure says so on the page.
     private func change(_ write: @escaping @MainActor () async throws -> StoredNote) {
         guard let stamp = model.stamp(noteID) else { return }
-        let saving = runtime.saver.change(write), ui = runtime.ui, model = model
+        let note = noteID, saving = runtime.saver.change(of: note, write), ui = runtime.ui, model = model, library = runtime.library
         Task {
-            if let saved = await saving.value { keepingPlace { model.edited(saved, stamp: stamp) } } else { ui.noteMessage = S.noteChangeFailed() }
+            if let saved = await saving.value { keepingPlace { model.edited(saved, stamp: stamp) } }
+            else if !library.isTrashed(note) { ui.noteMessage = S.noteChangeFailed() } // a note in the Trash failed nothing (note R17)
         }
     }
     /// A row's height changes in place, as an edit opens or closes or its words or name change: the lazy stack can place the

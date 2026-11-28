@@ -2707,22 +2707,6 @@
         "mac"
       ]
     },
-    "note.trash.ask": {
-      "en": "Move “{0}” to the Trash?",
-      "ru": "Переместить «{0}» в Корзину?",
-      "es": "¿Mover “{0}” a la Papelera?",
-      "platforms": [
-        "mac"
-      ]
-    },
-    "note.trash.detail": {
-      "en": "Its recording goes too; you can get it back from the Trash.",
-      "ru": "Запись звонка тоже переместится; заметку можно вернуть из Корзины.",
-      "es": "Su grabación también se mueve; puedes recuperar la nota desde la Papelera.",
-      "platforms": [
-        "mac"
-      ]
-    },
     "note.trash.failed": {
       "en": "Delia couldn't move this note to the Trash.",
       "ru": "Delia не смогла переместить эту заметку в Корзину.",
@@ -2753,6 +2737,46 @@
       "en": "Delia is still saving this recording.",
       "ru": "Delia ещё сохраняет эту запись.",
       "es": "Delia todavía está guardando esta grabación.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.trash.quoted-mac": {
+      "en": "“{0}”",
+      "ru": "«{0}»",
+      "es": "“{0}”",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.trash.failed-one-mac": {
+      "en": "Delia couldn't move {0} to the Trash, so it's still in your notes.",
+      "ru": "Delia не смогла переместить {0} в Корзину, поэтому заметка осталась в списке.",
+      "es": "Delia no pudo mover {0} a la Papelera, así que sigue en tus notas.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.trash.failed-many-mac": {
+      "en": "Delia couldn't move {0} to the Trash, so they're still in your notes.",
+      "ru": "Delia не смогла переместить {0} в Корзину, поэтому эти заметки остались в списке.",
+      "es": "Delia no pudo mover {0} a la Papelera, así que siguen en tus notas.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.trash.failed-one-rest-mac": {
+      "en": "The rest went to the Trash, but Delia couldn't move {0}, so it's still in your notes.",
+      "ru": "Остальное перемещено в Корзину, но Delia не смогла переместить {0}, поэтому эта заметка осталась в списке.",
+      "es": "El resto se movió a la Papelera, pero Delia no pudo mover {0}, así que sigue en tus notas.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.trash.failed-many-rest-mac": {
+      "en": "The rest went to the Trash, but Delia couldn't move {0}, so they're still in your notes.",
+      "ru": "Остальное перемещено в Корзину, но Delia не смогла переместить {0}, поэтому эти заметки остались в списке.",
+      "es": "El resto se movió a la Papelera, pero Delia no pudo mover {0}, así que siguen en tus notas.",
       "platforms": [
         "mac"
       ]
@@ -7245,7 +7269,8 @@
       "ru": "Переместить в коллекцию",
       "es": "Mover a la colección",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.notice.deleted": {
@@ -7269,7 +7294,8 @@
       "ru": "Отменить",
       "es": "Deshacer",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.notice.restored": {
@@ -7288,12 +7314,37 @@
         "windows"
       ]
     },
+    "notes.notice.trashed-mac": {
+      "en": "Moved to the Trash",
+      "ru": "Заметка перемещена в Корзину",
+      "es": "Nota movida a la Papelera",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "notes.notice.trashed-many-mac": {
+      "en": "{0} notes moved to the Trash",
+      "ru": "Заметок перемещено в Корзину: {0}",
+      "es": "Notas movidas a la Papelera: {0}",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "notes.notice.undo-menu-mac": {
+      "en": "Undo Move to Trash",
+      "ru": "Отменить перемещение в Корзину",
+      "es": "Deshacer el traslado a la Papelera",
+      "platforms": [
+        "mac"
+      ]
+    },
     "notes.selection.count": {
       "en": "{0} selected",
       "ru": "Выбрано: {0}",
       "es": "Seleccionadas: {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.row.selected": {
@@ -7302,6 +7353,22 @@
       "es": "Seleccionada",
       "platforms": [
         "windows"
+      ]
+    },
+    "notes.row.choose-mac": {
+      "en": "Select",
+      "ru": "Выбрать",
+      "es": "Seleccionar",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "notes.row.unchoose-mac": {
+      "en": "Deselect",
+      "ru": "Снять выбор",
+      "es": "Quitar la selección",
+      "platforms": [
+        "mac"
       ]
     }
   }

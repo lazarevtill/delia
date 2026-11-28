@@ -323,14 +323,18 @@ struct NoteRow: View {
 
 extension View {
     /// A note's row in a list: right-click, or VoiceOver's actions, offer Rename, which opens the note with its title being
-    /// edited, and Move to Trash, which asks first (note R17, R18).
+    /// edited, and Move to Trash, which asks nothing, for the notes chosen when the row is one of them, else for its note (note
+    /// R7, R17, R18).
     func noteActions(_ row: ListedNote, library: NotesLibrary) -> some View {
-        contextMenu {
+        let going = library.trashTargets(row).map(\.header)
+        return contextMenu {
             Button(S.noteRename(), systemImage: "pencil") { library.rename(row.id) }
-            TrashButton(library: library, header: row.header)
+            TrashButton(library: library, headers: going)
         }
         .accessibilityAction(named: S.noteRename()) { library.rename(row.id) }
-        .accessibilityAction(named: S.noteTrash()) { if library.trashRefusal(row.header) == nil { library.trashAsked = row } }
+        .accessibilityAction(named: S.noteTrash()) {
+            if going.allSatisfy({ library.trashRefusal($0) == nil }) { library.trash(going.map(\.id)) }
+        }
     }
 }
 

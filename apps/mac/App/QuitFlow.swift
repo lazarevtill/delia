@@ -23,9 +23,11 @@ enum QuitChoice { case retry, quitAnyway }
 }
 
 /// Quit's first step (summary R24): admission of automatic summaries closes at once and the run going on stops, also on the
-/// path that terminates at once; then whether Quit has anything to wait for.
+/// path that terminates at once, and the notes waiting under the Trash notice stay, moved by nothing (note R17); then whether
+/// Quit has anything to wait for.
 @MainActor func closeThenMustWait(_ runtime: AppRuntime) -> Bool {
     runtime.auto.close()
+    runtime.library.dropTrash()
     return quitMustWait(runtime)
 }
 

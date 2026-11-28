@@ -757,8 +757,8 @@ struct UICheckConfig: Decodable {
     // MARK: Rename and Move to Trash
 
     /// Renames one synthetic note and moves another to the Trash through the rows' own accessibility actions, the title
-    /// field's own editor and the question's own button, then reads the list. A check launch's Trash is a folder in its own
-    /// data folder (`checkTrash`), so the user's Trash is never touched.
+    /// field's own editor, the menu's own action and the notice's own Undo, then reads the list (note R17, R18). A check
+    /// launch's Trash is a folder in its own data folder (`checkTrash`), so the user's Trash is never touched.
     private func edit(count: Int) async throws {
         let renamed = String((count - 1) * 1000), trashed = String((count - 2) * 1000), store = runtime.recording.store
         let oldTitle = "Synthetic \(count - 1)", newTitle = "Synthetic renamed", gone = "Synthetic \(count - 2)"
@@ -787,28 +787,42 @@ struct UICheckConfig: Decodable {
         w.makeFirstResponder(nil) // clicking away saves
         try await until("rename-saved") { runtime.library.rows.first { $0.id == renamed }?.header.title == newTitle && w.title == newTitle }
         try require(try await store.load(renamed).header.title == newTitle, "rename-stored")
-        // Without a cursor in text the item is on, with ⌘⌫, and choosing it asks about the Trash; Cancel keeps the note.
+        // Without a cursor in text the item is on, with ⌘⌫, and choosing it asks nothing: the note leaves the list at once and
+        // the notice at the window's foot says so, with Undo, which the Edit menu's ⌘Z is too; nothing moves meanwhile.
         try await until("trash-menu-on") { trashItem().map { $0.isEnabled && $0.keyEquivalent == "\u{8}" } ?? false }
         guard let item = trashItem(), let menu = item.menu else { throw UICheckFailure.step("trash-menu-item") }
         menu.performActionForItem(at: menu.index(of: item))
-        try await until("trash-menu-ask") { w.attachedSheet.map { UIRunCheckRules.shows(read(accessibilityNodes($0)), newTitle) } ?? false }
-        try require(w.attachedSheet.map { pressAccessibilityElement($0, label: S.noteCancel()) } ?? false, "trash-menu-cancel")
-        try await until("trash-menu-kept") { w.attachedSheet == nil && runtime.library.trashAsked == nil }
-        try require(FileManager.default.fileExists(atPath: try store.folder(renamed).appending(path: "note.json").path), "trash-menu-cancelled")
+        try await until("trash-notice") {
+            UIRunCheckRules.shows(nodes(), S.notesNoticeTrashedMac()) && runtime.library.selection != .note(renamed)
+                && !runtime.library.rows.contains { $0.id == renamed }
+        }
+        try await until("trash-undo-key") {
+            currentMenuItems().contains { $0.title == S.notesNoticeUndoMenuMac() && $0.isEnabled && $0.keyEquivalent == "z" && $0.keyEquivalentModifierMask == .command }
+        }
+        try windowImage(w).write(to: report.appending(path: "trash-notice.png"))
+        // The notice's own Undo puts the note back, and the page back on it.
+        try require(pressAccessibilityElement(w, label: S.notesNoticeUndo(), after: S.notesNoticeTrashedMac()), "trash-undo")
+        try await until("trash-undone") {
+            runtime.library.pending.notes.isEmpty && runtime.library.selection == .note(renamed) && runtime.library.rows.contains { $0.id == renamed }
+                && !UIRunCheckRules.shows(nodes(), S.notesNoticeTrashedMac())
+        }
+        try require(FileManager.default.fileExists(atPath: try store.folder(renamed).appending(path: "note.json").path), "trash-undo-kept")
         runtime.library.selection = .page(.notes)
         // The list itself, drawn again: only it shows the other note's title.
         try await until("rename-list") { let all = nodes(); return UIRunCheckRules.shows(all, gone) && UIRunCheckRules.shows(all, newTitle) && !UIRunCheckRules.shows(all, oldTitle) }
-        // Move to Trash asks first; its own button moves the folder.
+        // The row's own Move to Trash; the notice ends by itself and moves the folder.
         try require(performAccessibilityAction(w, label: gone, action: S.noteTrash()), "trash-action")
-        try await until("trash-ask") { w.attachedSheet.map { UIRunCheckRules.shows(read(accessibilityNodes($0)), S.noteTrashDetail()) } ?? false }
-        if let sheet = w.attachedSheet { try windowImage(sheet).write(to: report.appending(path: "trash-ask.png")) }
-        try require(w.attachedSheet.map { pressAccessibilityElement($0, label: S.noteTrash()) } ?? false, "trash-press")
         let folder = try store.folder(trashed)
-        try await until("trash-gone") { !FileManager.default.fileExists(atPath: folder.path) && !runtime.library.rows.contains { $0.id == trashed } }
-        try await until("trash-list") { let all = nodes(); return !UIRunCheckRules.shows(all, gone) && UIRunCheckRules.shows(all, newTitle) && w.attachedSheet == nil }
+        try await until("trash-waits") {
+            runtime.library.pending.notes == [trashed] && !UIRunCheckRules.shows(nodes(), gone) && FileManager.default.fileExists(atPath: folder.path)
+        }
+        try await until("trash-gone") { !FileManager.default.fileExists(atPath: folder.path) && runtime.library.pending.notes.isEmpty }
+        try await until("trash-list") {
+            let all = nodes(); return !UIRunCheckRules.shows(all, gone) && UIRunCheckRules.shows(all, newTitle) && !UIRunCheckRules.shows(all, S.notesNoticeTrashedMac())
+        }
         try accessibilityTree(w).write(to: report.appending(path: "edit-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "edit.png"))
-        try require(runtime.library.rows.count == count + 3 && !runtime.library.trashFailed, "trash-rows")
+        try require(runtime.library.rows.count == count + 3 && runtime.library.trashProblem == nil, "trash-rows")
         // The check's own Trash, in its data folder, holds the whole note; the user's Trash is never touched.
         let bin = folder.deletingLastPathComponent().deletingLastPathComponent().appending(path: "check-trash/\(trashed)/note.json")
         try require((try? NoteCodec.decode(Data(contentsOf: bin)))?.header.title == gone, "trash-folder")

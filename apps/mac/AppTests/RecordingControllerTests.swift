@@ -489,13 +489,13 @@ func brokenProbeDiscardsEarlierSamplesAndReturnsSetupToWaiting(source: CaptureSo
     #expect(failed.header.status == .failed && controller.retainsCapture(of: id))
     await library.reload()
     #expect(library.trashRefusal(failed.header) == S.noteTrashSaving())
-    await library.trash(id)
+    library.trash([id])
     let kept = try store.folder(id).appending(path: "note.json")
-    #expect(library.trashFailed && FileManager.default.fileExists(atPath: kept.path))
+    #expect(library.trashProblem == S.noteTrashFailed() && library.pending.notes.isEmpty && FileManager.default.fileExists(atPath: kept.path))
     // The next Record finishes the earlier Stop first; then the note may go.
     controller.record(); try await waitFor { controller.state == .recording }
     #expect(!controller.retainsCapture(of: id) && library.trashRefusal(failed.header) == nil)
-    await library.trash(id)
+    library.trash([id]); await library.endNotice()
     #expect(FileManager.default.fileExists(atPath: bin.appending(path: "\(id)/note.json").path))
     controller.stop(); try await waitFor { controller.state == .idle }
 }

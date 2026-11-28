@@ -21,6 +21,8 @@ import Synchronization
     let search: NoteSearch
     let webhook: WebhookController
     let feed = RecordingFeed()
+    /// The Mac's workspace notices, as sleep, in a center of the test's own: a test posts them, and the Mac's never reach it.
+    let workspace = NotificationCenter()
     let ui = UIState()
     let settingsWork: SettingsWork
     let viewport = TranscriptViewport()
@@ -183,7 +185,8 @@ import Synchronization
         ready = ReadyNotification(notifier: HeldNotifier(), settings: appSettings, recording: recording, library: library,
                                   settingsURL: URL(string: config.mac.notificationSettings + "test"))
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                     island: island, collections: collections, summaries: summaries, people: people, auto: auto, ready: ready)
+                     island: island, collections: collections, summaries: summaries, people: people, auto: auto, ready: ready,
+                     workspace: workspace)
         connectHeadsUp(island, calendar: calendar, recording: recording)
         connectDetection(detection, recording: recording, library: library, failed: {})
         connectStopByItself(detection, recording: recording, island: island)

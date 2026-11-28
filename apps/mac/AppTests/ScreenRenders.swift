@@ -266,6 +266,12 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     await days.library.reload()
     days.library.selection = .page(.notes)
     try await shoot(window(days), "10e-notes-day-headers", to: folder)
+    // Three notes chosen, with the bar at the list's foot (note R7), then moved to the Trash under one notice (note R17).
+    await days.collections.change(.add(name: ru ? "Клиенты" : "Clients")).value
+    let chosen = days.library.rows.prefix(3).map(\.id)
+    try await shoot(window(days), "10g-notes-chosen", to: folder, before: { days.library.chosen = Set(chosen) })
+    try await shoot(window(days), "10h-notes-trashed", to: folder, before: { days.library.undoTrash(); days.library.trash(chosen) })
+    days.library.undoTrash()
     // Notes with no note at all (note R7): the mascot, the line, Record and New note.
     let blank = try await runtime(root, "empty", empty: true)
     blank.library.selection = .page(.notes)
@@ -301,7 +307,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     try await shoot(window(rest), "11-note", to: folder)
 
     // The note's own changes (note R17 to R20), each started through the page's own accessibility actions: the title being
-    // edited, Rename speaker's field, a line being edited, and Move to Trash's question.
+    // edited, Rename speaker's field, a line being edited, and Move to Trash's notice.
     NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
     askOwnAccessibility()
     let first = try #require(rest.library.rows.first)
@@ -324,11 +330,9 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         #expect(performAccessibilityAction(w, label: "0:14", action: S.noteLineEdit()))
         return []
     })
-    try await shoot(window(rest), "11d-note-trash", to: folder, before: { rest.library.trashAsked = first }, act: { w in
-        try await settle(20)
-        return [w.attachedSheet].compactMap { $0 }
-    })
-    rest.library.trashAsked = nil
+    // Move to Trash asks nothing: the page shows the next note, and the notice its Undo (note R17).
+    try await shoot(window(rest), "11d-note-trash", to: folder, before: { rest.library.undoTrash(); rest.library.trash([first.id]) })
+    rest.library.undoTrash()
     // Two lines chosen for a clip (playback R4), through the rows' own accessibility actions.
     try await shoot(window(rest), "11f-note-clip", to: folder, act: { w in
         for _ in 0..<100 where rest.player.player == nil { try await Task.sleep(for: .milliseconds(20)) }
