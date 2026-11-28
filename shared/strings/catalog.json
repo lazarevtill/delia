@@ -2523,7 +2523,8 @@
       "ru": "Новая заметка",
       "es": "Nueva nota",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "note.new.failed": {

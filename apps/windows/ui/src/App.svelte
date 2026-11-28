@@ -19,7 +19,7 @@
   import type { Page } from "./lib/view.ts";
   import { showOnOpen } from "./components/NoteDetail.svelte";
   import Home from "./pages/Home.svelte";
-  import Notes from "./pages/Notes.svelte";
+  import Notes, { askNewNote } from "./pages/Notes.svelte";
   import Settings from "./pages/Settings.svelte";
   import Setup from "./pages/Setup.svelte";
   import SidebarSearch from "./components/SidebarSearch.svelte";
@@ -278,8 +278,12 @@
     if (windowKey(event) !== null) {
       event.preventDefault();
     }
-    if (windowCommand(event) === "settings") {
+    const command = windowCommand(event);
+    if (command === "settings") {
       location.hash = "#settings";
+    } else if (command === "newNote") {
+      askNewNote();
+      location.hash = "#notes";
     }
   }
 
