@@ -385,8 +385,10 @@
           role="menuitem"
           tabindex="-1"
           onclick={() => {
+            // Read before the menu closes, which ends what `notes` reads.
+            const id = notes[0].id;
             closeMenu(false);
-            onrename(notes[0].id);
+            onrename(id);
           }}
         >
           {S.noteRename()}
