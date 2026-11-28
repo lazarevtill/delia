@@ -133,19 +133,26 @@
   let detailSection = $state<HTMLElement | null>(null);
   // Note R7, R18: a row's Rename shows its note, then opens its title for editing once the page shows that note.
   let noteDetail = $state<ReturnType<typeof NoteDetail>>();
-  let renaming = $state<string | null>(null);
+  // The note to rename and the note shown when it was asked: another note shown before it gives the Rename up.
+  let renaming = $state<{ id: string; from: string | undefined } | null>(null);
   function rename(id: string) {
-    renaming = id;
     pick(id);
+    renaming = { id, from: detail?.id };
   }
   $effect(() => {
-    if (renaming !== null && detail?.id === renaming) {
+    if (renaming === null) {
+      return;
+    }
+    if (detail?.id === renaming.id) {
       renaming = null;
       void tick().then(() => noteDetail?.rename());
+    } else if (detail?.id !== renaming.from) {
+      renaming = null;
     }
   });
 
   function pick(id: string) {
+    renaming = null;
     onSelect(id);
     const main = detailSection?.closest("main");
     if (detailSection && main && detailSection.getBoundingClientRect().top < main.getBoundingClientRect().top) {

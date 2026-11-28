@@ -87,6 +87,10 @@
   export function rename() {
     if (editing === null) {
       void begin(null, true);
+    } else {
+      // A field already open, as one a failed save brought back, keeps what it holds and takes the cursor.
+      field?.focus();
+      field?.select();
     }
   }
 
