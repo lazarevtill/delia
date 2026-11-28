@@ -2489,7 +2489,11 @@ mod tests {
         assert_eq!(saved.status, NoteStatus::Draft, "saved at once");
         assert_eq!(saved.title, "Call · 11-06 09:05");
         assert!(saved.my_notes.is_empty());
-        assert_eq!(on_disk(&root, &first).my_notes, "Agenda", "the other draft keeps its text");
+        assert_eq!(
+            on_disk(&root, &first).my_notes,
+            "Agenda",
+            "the other draft keeps its text"
+        );
         assert_eq!(
             notes
                 .draft("Call · 11-06 09:10".into(), "2026-11-06 09:10".into())
