@@ -4,8 +4,10 @@
   // error visible. Record records into the draft `into` names, else into a new note (note R14). While microphone
   // access is off, the microphone's card shows above Record until a recording runs, and then the microphone's line
   // says so (setup R20). `compact`, in the Notes toolbar's row: Record alone while there is nothing else to show, and
-  // the whole card across the row while a call records, the microphone's card shows or an action failed.
+  // the whole card across the row while a call records, the microphone's card shows or an action failed. While a call
+  // records, the card holds the microphone's picker too (recording R41).
   import { invoke } from "@tauri-apps/api/core";
+  import MicrophonePick from "./MicrophonePick.svelte";
   import { S } from "../lib/strings.ts";
   import { clock, pauseAction, sourceLabel, warningLabel } from "../lib/notes.ts";
   import { showsMicCard, sourceState } from "../lib/permissions.ts";
@@ -130,6 +132,9 @@
         </p>
       {/each}
     </div>
+  {/if}
+  {#if recording}
+    <MicrophonePick />
   {/if}
   <!-- In the Notes toolbar the page shows the error on a line of its own, so a failure never reshapes the row. -->
   {#if error && !compact}

@@ -17,6 +17,7 @@ mod local_engine;
 mod login;
 mod marks;
 mod mcp;
+mod microphone;
 mod notes;
 mod people;
 mod permissions;
@@ -169,6 +170,8 @@ pub fn run() {
             island::pill_set,
             toast::toast_get,
             toast::toast_set,
+            microphone::microphone_get,
+            microphone::microphone_set,
             appearance::appearance_get,
             appearance::theme_set,
             appearance::language_set,

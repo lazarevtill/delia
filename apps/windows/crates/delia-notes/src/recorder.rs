@@ -3,7 +3,7 @@
 //! The recorder: both sources started on one click (R25, R26) onto one timeline, and what opening each one gave.
 //! `Track::start`, `refresh` and `stop` can block on a driver, so nothing here runs on the UI thread.
 
-use delia_audio::{Device, DeviceWatch, Source, Track, TrackStatus, default_device};
+use delia_audio::{Device, DeviceWatch, Source, Track, TrackStatus, current_device};
 use delia_core::note::SourceKind;
 use delia_store::notes::NoteStore;
 use std::time::Instant;
@@ -22,13 +22,13 @@ pub(crate) struct Recorder {
 }
 
 impl Recorder {
-    /// Opens both sources on their default devices into the note's folder, watching Windows' device notifications
-    /// (R16). Only a WAV that can't be created is an `Io` error: the tracks that opened are stopped and the folder is
-    /// left for the caller to delete.
+    /// Opens both sources on their current devices (R15, R41) into the note's folder, watching Windows' device
+    /// notifications (R16). Only a WAV that can't be created is an `Io` error: the tracks that opened are stopped and
+    /// the folder is left for the caller to delete.
     pub(crate) fn start(store: &NoteStore, id: &str) -> std::io::Result<Recorder> {
         // Registered before the devices open, so a change while they open is looked at too.
         let watch = DeviceWatch::start();
-        let mut recorder = Recorder::start_with(store, id, default_device)?;
+        let mut recorder = Recorder::start_with(store, id, current_device)?;
         if let Some(watch) = &watch {
             for track in &mut recorder.tracks {
                 track.follow(watch);

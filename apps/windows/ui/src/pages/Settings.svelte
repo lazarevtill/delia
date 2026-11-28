@@ -58,6 +58,7 @@
   import SummaryTemplates from "../components/SummaryTemplates.svelte";
   import VocabularySettings from "../components/VocabularySettings.svelte";
   import CollectionsSettings from "../components/CollectionsSettings.svelte";
+  import MicrophonePick from "../components/MicrophonePick.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
   import { failed, progress } from "../lib/setup.ts";
   import type { Action, StepView } from "../lib/setup.ts";
@@ -467,6 +468,7 @@
 
 <section class="group">
   <h2 id="settings-recording" tabindex="-1">{S.settingsRecording()}</h2>
+  <div class="card"><MicrophonePick /></div>
   <div class="card">
     <h3>{S.settingsShortcut()}</h3>
     <p class="detail">{S.settingsShortcutDetail()}</p>

@@ -689,6 +689,7 @@ mod tests {
                         received: true,
                         peak_seen: 0.0,
                         warnings: Vec::new(),
+                        stand_in: None,
                     })
                     .collect(),
             };
@@ -743,6 +744,7 @@ mod tests {
                 received: true,
                 peak_seen: 0.0,
                 warnings: Vec::new(),
+                stand_in: None,
             }],
         }
     }

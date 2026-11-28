@@ -6,6 +6,7 @@
   import { S } from "../lib/strings.ts";
   import Ask from "../components/Ask.svelte";
   import RecordControl from "../components/RecordControl.svelte";
+  import MicrophonePick from "../components/MicrophonePick.svelte";
   import UpcomingMeetings from "../components/UpcomingMeetings.svelte";
   import SetupSummary from "../components/SetupSummary.svelte";
 
@@ -38,6 +39,10 @@
   <h1>{S.pageHome()}</h1>
   <RecordControl {status} {micDenied} compact bind:pending bind:error />
 </div>
+<!-- Recording R41: under Record; while a call records, the recording's card holds it. -->
+{#if status.recording === null}
+  <div class="microphone"><MicrophonePick /></div>
+{/if}
 {#if error}
   <p class="error" role="alert">{error}</p>
 {/if}
@@ -76,6 +81,9 @@
   }
   .head h1 {
     margin: 0;
+  }
+  .microphone {
+    margin-bottom: 16px;
   }
   .recent {
     margin: 16px 0 24px;

@@ -4,7 +4,7 @@
 // Spec: docs/specs/setup.md
 //! The user's settings in `settings.json` (R28): whether launch at login was registered once (setup R18), the global Record/Stop combination (shortcuts R2), whether the floating pill shows (R40), whether
 //! meetings are detected and recorded by themselves (detection R6), whether a notification says a note is ready
-//! (R44), and the theme and the language (setup R24). A bad
+//! (R44), the microphone chosen (R41), and the theme and the language (setup R24). A bad
 //! file is moved aside and the defaults apply; while another program holds the file at launch, the defaults apply and
 //! this launch saves nothing.
 
@@ -54,6 +54,8 @@ pub struct Settings {
     pub keep_audio_days: Option<u32>,
     /// R44: a Windows notification says when a note is ready; on until the user turns it off.
     pub ready_notification: bool,
+    /// R41: the microphone the user chose; none is Automatic.
+    pub microphone: Option<ChosenMicrophone>,
     /// Setup R24: the theme the user chose, `light` or `dark`; none until they do, which follows Windows. Any other
     /// text, as a newer version may write, is kept as it is, and the shell follows Windows for it.
     pub theme: Option<String>,
@@ -92,6 +94,7 @@ impl Default for Settings {
             audio_budget_gb: None,
             keep_audio_days: None,
             ready_notification: true,
+            microphone: None,
             theme: None,
             language: None,
             summary_default_pending: false,
@@ -107,6 +110,14 @@ impl Default for Settings {
 pub struct EngineChoice {
     pub base_url: String,
     pub model: String,
+}
+
+/// Recording R41: a microphone the user chose, by its endpoint id and the name Windows gave it then, which names it
+/// while it is not connected.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChosenMicrophone {
+    pub uid: String,
+    pub name: String,
 }
 
 /// Summary R25: the user's choice of automatic summaries for an engine, made for the host of its address then.
@@ -211,6 +222,9 @@ struct File {
     /// Missing in a file written before the field: on.
     #[serde(default = "shown")]
     ready_notification: bool,
+    /// Missing in a file written before the field, null, or of another shape: Automatic (R41).
+    #[serde(default)]
+    microphone: Option<serde_json::Value>,
     /// Missing in a file written before the field, or not text: Windows' own (setup R24).
     #[serde(default)]
     theme: Option<serde_json::Value>,
@@ -308,6 +322,7 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             audio_budget_gb: offered(file.audio_budget_gb, &RETENTION.budget_choices_gb),
             keep_audio_days: offered(file.keep_audio_days, &RETENTION.keep_days_choices),
             ready_notification: file.ready_notification,
+            microphone: file.microphone.and_then(|v| serde_json::from_value(v).ok()),
             theme: file.theme.and_then(|v| v.as_str().map(str::to_string)),
             language: file.language.and_then(|v| v.as_str().map(str::to_string)),
             summary_default_pending: file.summary_default_pending,
@@ -385,6 +400,8 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         audio_budget_gb: settings.audio_budget_gb.map(Into::into),
         keep_audio_days: settings.keep_audio_days.map(Into::into),
         ready_notification: settings.ready_notification,
+        // Automatic is written as `"microphone": null`, as the Mac writes it.
+        microphone: serde_json::to_value(&settings.microphone).ok(),
         theme: settings.theme.clone().map(Into::into),
         language: settings.language.clone().map(Into::into),
         summary_default_pending: settings.summary_default_pending,
@@ -421,8 +438,8 @@ fn reads_on(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        AutoChoice, Settings, default_record_shortcut, load_settings, mcp_server_on, save_settings,
-        saved_language,
+        AutoChoice, ChosenMicrophone, Settings, default_record_shortcut, load_settings,
+        mcp_server_on, save_settings, saved_language,
     };
     use crate::DataDir;
     use delia_core::shortcut::Shortcut;
@@ -458,7 +475,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"summaryAuto\": {},\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true,\n  \"theme\": null,\n  \"language\": null,\n  \"summaryDefaultPending\": false,\n  \"summaryUsePending\": false\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"summaryAuto\": {},\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true,\n  \"microphone\": null,\n  \"theme\": null,\n  \"language\": null,\n  \"summaryDefaultPending\": false,\n  \"summaryUsePending\": false\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
@@ -693,6 +710,7 @@ mod tests {
                 audio_budget_gb: None,
                 keep_audio_days: None,
                 ready_notification: true,
+                microphone: None,
                 theme: None,
                 language: None,
                 summary_default_pending: false,
@@ -811,6 +829,7 @@ mod tests {
                     audio_budget_gb: None,
                     keep_audio_days: None,
                     ready_notification: true,
+                    microphone: None,
                     theme: None,
                     language: None,
                     summary_default_pending: false,
@@ -943,6 +962,52 @@ mod tests {
                 ..older
             }
         );
+        let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+    }
+
+    // spec: recording R41
+    #[test]
+    fn the_chosen_microphone_is_saved_and_anything_else_is_automatic() {
+        let dir = dir("microphone");
+        let path = dir.root().join("settings.json");
+        // A file from before the choice: Automatic.
+        std::fs::write(
+            &path,
+            "{\"version\": 1, \"mcpServer\": false, \"showPill\": false}",
+        )
+        .unwrap();
+        let older = load_settings(&dir);
+        assert_eq!(older.microphone, None);
+        save_settings(&dir, &older).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"microphone\": null"), "{text}");
+        let chosen = Settings {
+            microphone: Some(ChosenMicrophone {
+                uid: "wasapi:{0.0.1.00000000}.{usb}".into(),
+                name: "USB Microphone".into(),
+            }),
+            ..older.clone()
+        };
+        save_settings(&dir, &chosen).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("\"uid\": \"wasapi:{0.0.1.00000000}.{usb}\""),
+            "{text}"
+        );
+        assert!(text.contains("\"name\": \"USB Microphone\""), "{text}");
+        assert_eq!(load_settings(&dir), chosen);
+        // A value of another shape is Automatic, and the rest of the file is read.
+        for value in ["7", "\"usb\"", "{\"uid\": \"usb\"}", "[]"] {
+            std::fs::write(
+                &path,
+                format!("{{\"version\": 1, \"showPill\": false, \"mcpServer\": false, \"microphone\": {value}}}"),
+            )
+            .unwrap();
+            let loaded = load_settings(&dir);
+            assert_eq!(loaded.microphone, None, "{value}");
+            assert!(!loaded.show_pill, "{value}");
+            assert!(!dir.root().join("settings.json.bad").exists(), "{value}");
+        }
         let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
     }
 
