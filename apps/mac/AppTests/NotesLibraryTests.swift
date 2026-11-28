@@ -485,8 +485,8 @@ private actor HeldWaits {
     library.trash(["5", "4"])
     await library.endNotice()
     #expect(library.trashProblem == S.noteTrashFailedManyMac(S.noteTrashQuotedMac("n5") + ", " + S.noteTrashQuotedMac("n4")))
-    #expect(trashFailedText(["n2"], othersWent: false) == S.noteTrashFailedOneMac(S.noteTrashQuotedMac("n2")))
-    #expect(trashFailedText(["n2", "n4"], othersWent: true) == S.noteTrashFailedManyRestMac(S.noteTrashQuotedMac("n2") + ", " + S.noteTrashQuotedMac("n4")))
+    #expect(trashFailedText(["n2"], othersWent: false, named: 3) == S.noteTrashFailedOneMac(S.noteTrashQuotedMac("n2")))
+    #expect(trashFailedText(["n2", "n4"], othersWent: true, named: 3) == S.noteTrashFailedManyRestMac(S.noteTrashQuotedMac("n2") + ", " + S.noteTrashQuotedMac("n4")))
     library.trashProblem = nil
     // Checked again right before the move: a failed Stop holds this note's files meanwhile, so it stays.
     library.trash(["6"])
@@ -494,6 +494,28 @@ private actor HeldWaits {
     await library.endNotice()
     #expect(library.rows.map(\.id) == ["6", "5", "4", "2"] && library.trashProblem == S.noteTrashFailedOneMac(S.noteTrashQuotedMac("n6")))
     #expect(try FileManager.default.contentsOfDirectory(atPath: bin.path).sorted() == ["1", "3"])
+}
+
+// spec: note R17: the alert about moves that failed names at most `trashNamed` notes by their titles, and how many more: one to
+// three read as they always did, a fourth is counted, and the library's alert says the same
+@MainActor @Test(.timeLimit(.minutes(1))) func theFailureAlertNamesAtMostThreeNotes() async throws {
+    let config = try JSONDecoder().decode(NotesConfig.self, from: Data(contentsOf: URL(filePath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared/config/notes.json")))
+    let most = config.trashNamed, quoted = ["A", "B", "C"].map(S.noteTrashQuotedMac).joined(separator: ", ")
+    #expect(most == 3)
+    #expect(trashFailedText(["A", "B", "C"], othersWent: false, named: most) == S.noteTrashFailedManyMac(quoted))
+    #expect(trashFailedText(["A", "B", "C", "D"], othersWent: false, named: most) == S.noteTrashFailedManyMac(S.noteTrashQuotedMoreMac(quoted, "1")))
+    #expect(trashFailedText(["A", "B", "C", "D", "E", "F", "G"], othersWent: true, named: most)
+            == S.noteTrashFailedManyRestMac(S.noteTrashQuotedMoreMac(quoted, "4")))
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, _) = try binStore(dir, refusing: ["1", "2", "3", "4"])
+    for ms in 1...4 { _ = try await store.create(startMs: Int64(ms), title: "n\(ms)", startLocal: "2026-11-11 10:00", status: .ready) }
+    let library = NotesLibrary(store: store, load: { try await store.load($0) })
+    library.trashNamed = most
+    await library.reload()
+    library.trash(["4", "3", "2", "1"])
+    await library.endNotice()
+    #expect(library.trashProblem == S.noteTrashFailedManyMac(S.noteTrashQuotedMoreMac(["n4", "n3", "n2"].map(S.noteTrashQuotedMac).joined(separator: ", "), "1")))
 }
 
 // spec: note R17: the alert about moves that failed comes once, when the notice's last move has ended: nothing is said while a

@@ -354,11 +354,20 @@ func pausedForCall(_ header: NoteHeader, waiting: Set<String>, call: Bool) -> Bo
 /// Note R7, R21, R24: a row's line: its start, its call's length once the call has an end and the note no longer says
 /// Recording, as it still does from Stop to the save that ends the recording, and what it is at.
 func rowLine(_ header: NoteHeader, day: Bool, recording: String?, running: RunProgress?, paused: Bool = false) -> String {
-    let length = header.status == .recording ? nil : header.endMs.map {
-        " · " + lengthText(callMinutes(startMs: header.startMs, endMs: $0), minutes: S.notesLengthMinutes, hours: S.notesLengthHours,
-                           hoursEven: S.notesLengthHoursEven)
-    }
-    return startShown(header.startLocal, day: day) + (length ?? "") + " · " + rowStatus(header, recording: recording, running: running, paused: paused)
+    startShown(header.startLocal, day: day) + lengthShown(header) + " · " + rowStatus(header, recording: recording, running: running, paused: paused)
+}
+
+/// Note R7, R24: the line under the note page's title: its start, its call's length as its row says it, and its status, none
+/// while the call holds its transcription, as the progress line alone then says what it is at (recording R45).
+func pageLine(_ header: NoteHeader, recording: String?, paused: Bool) -> String {
+    startShown(header.startLocal) + lengthShown(header) + (paused ? "" : " · " + statusText(header, recording: recording))
+}
+
+/// Note R7: " · " and the call's length once the call has an end and the note no longer says Recording; else nothing.
+private func lengthShown(_ header: NoteHeader) -> String {
+    guard header.status != .recording, let end = header.endMs else { return "" }
+    return " · " + lengthText(callMinutes(startMs: header.startMs, endMs: end), minutes: S.notesLengthMinutes, hours: S.notesLengthHours,
+                              hoursEven: S.notesLengthHoursEven)
 }
 
 /// Note R24: what a row says a note is at: that it is paused during the call (`pausedForCall`), else the stage it is

@@ -1583,6 +1583,13 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func noteTrashQuotedMoreMac(_ a0: String, _ a1: String) -> String {
+        let en = "{0} and {1} more"
+        let ru = "{0} и ещё {1}"
+        let es = "{0} y {1} más"
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
     static func noteTrashFailedOneMac(_ a0: String) -> String {
         let en = "Delia couldn't move {0} to the Trash, so it's still in your notes."
         let ru = "Delia не смогла переместить {0} в Корзину, поэтому заметка осталась в списке."
@@ -4436,6 +4443,20 @@ enum S {
         let en = "{0} notes moved to the Trash"
         let ru = "Заметок перемещено в Корзину: {0}"
         let es = "Notas movidas a la Papelera: {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func notesNoticeRestoredMac() -> String {
+        let en = "Note put back"
+        let ru = "Заметка возвращена"
+        let es = "Nota restaurada"
+        return pick(en, ru, es)
+    }
+
+    static func notesNoticeRestoredManyMac(_ a0: String) -> String {
+        let en = "{0} notes put back"
+        let ru = "Заметок возвращено: {0}"
+        let es = "Notas restauradas: {0}"
         return fill(pick(en, ru, es), [a0])
     }
 

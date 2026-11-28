@@ -33,7 +33,7 @@ struct AppCommands: Commands {
         CommandGroup(before: .undoRedo) {
             // Above the system's Undo, so its ⌘Z is this one while the notice shows and no text has the cursor (note R17).
             if !runtime.library.pending.notes.isEmpty {
-                Button(S.notesNoticeUndoMenuMac()) { runtime.library.undoTrash() }
+                Button(S.notesNoticeUndoMenuMac()) { undoTrash(runtime.library, ui: runtime.ui) }
                     .keyboardShortcut(undoTrashShortcut(textFocused: runtime.ui.textFocused))
             }
         }
