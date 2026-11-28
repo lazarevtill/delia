@@ -1570,16 +1570,16 @@ enum S {
     }
 
     static func noteTrashFailedOneRestMac(_ a0: String) -> String {
-        let en = "The other notes went to the Trash, but Delia couldn't move {0}, so it's still in your notes."
-        let ru = "Остальные заметки перемещены в Корзину, но Delia не смогла переместить {0}, поэтому эта заметка осталась в списке."
-        let es = "Las demás notas se movieron a la Papelera, pero Delia no pudo mover {0}, así que sigue en tus notas."
+        let en = "The rest went to the Trash, but Delia couldn't move {0}, so it's still in your notes."
+        let ru = "Остальное перемещено в Корзину, но Delia не смогла переместить {0}, поэтому эта заметка осталась в списке."
+        let es = "El resto se movió a la Papelera, pero Delia no pudo mover {0}, así que sigue en tus notas."
         return fill(pick(en, ru, es), [a0])
     }
 
     static func noteTrashFailedManyRestMac(_ a0: String) -> String {
-        let en = "The other notes went to the Trash, but Delia couldn't move {0}, so they're still in your notes."
-        let ru = "Остальные заметки перемещены в Корзину, но Delia не смогла переместить {0}, поэтому эти заметки остались в списке."
-        let es = "Las demás notas se movieron a la Papelera, pero Delia no pudo mover {0}, así que siguen en tus notas."
+        let en = "The rest went to the Trash, but Delia couldn't move {0}, so they're still in your notes."
+        let ru = "Остальное перемещено в Корзину, но Delia не смогла переместить {0}, поэтому эти заметки остались в списке."
+        let es = "El resto se movió a la Papelera, pero Delia no pudo mover {0}, así que siguen en tus notas."
         return fill(pick(en, ru, es), [a0])
     }
 
