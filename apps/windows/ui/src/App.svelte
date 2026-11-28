@@ -183,9 +183,9 @@
   // A note opened from elsewhere, as a click in the list and the sidebar's search (search R3): Open last note in the
   // tray (recording R37), Home's Recent notes (note R22) and a source of an answer on Home, at its moment when it has
   // one (ask R8). Its title takes the focus once it shows.
-  function openNote(id: string, ms: number | null = null) {
+  function openNote(id: string, ms: number | null = null, rename = false) {
     selectNote(id);
-    showOnOpen({ note: id, ms });
+    showOnOpen({ note: id, ms, rename });
     location.hash = "#notes";
     // From Home scrolled down to Recent notes: Notes opens at its top, the note's heading in view.
     void tick().then(() => document.querySelector("main")?.scrollTo({ top: 0 }));

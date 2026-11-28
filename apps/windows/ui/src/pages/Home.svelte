@@ -1,8 +1,10 @@
 <script lang="ts">
   // Home: Record, today's meetings of a connected calendar, Recent notes (note R22) and Ask.
+  import { tick } from "svelte";
   import type { StepView } from "../lib/setup.ts";
   import type { NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
-  import { recent, rowMeta } from "../lib/notes.ts";
+  import { canTrash, recent, rowMeta, tabAfterKey } from "../lib/notes.ts";
+  import { noteDeletes } from "../components/DeleteNotice.svelte";
   import { S } from "../lib/strings.ts";
   import Ask from "../components/Ask.svelte";
   import RecordControl from "../components/RecordControl.svelte";
@@ -25,8 +27,50 @@
     list: { notes: NoteListItem[]; unreadable: number };
     progress: ProgressView | null;
     question: { text: string } | null;
-    onopen: (id: string, ms?: number | null) => void;
+    /** Opens a note in Notes, at a moment, or with its title's field open (`rename`). */
+    onopen: (id: string, ms?: number | null, rename?: boolean) => void;
   } = $props();
+
+  // Note R22: a recent row's menu, as a Notes row's (R7), where the pointer was or, from the keyboard, at the row's
+  // middle, as Chromium places it: Rename, and Delete while the note can go (R17).
+  let menu = $state<{ note: NoteListItem; x: number; y: number } | null>(null);
+  let menuBox = $state<HTMLElement | null>(null);
+  let opener: HTMLElement | null = null;
+
+  function openMenu(event: MouseEvent, note: NoteListItem) {
+    event.preventDefault();
+    opener = event.currentTarget as HTMLElement;
+    menu = { note, x: event.clientX, y: event.clientY };
+    void tick().then(() => {
+      if (menu === null || menuBox === null) {
+        return;
+      }
+      // Kept inside the window, as Windows keeps a menu on the screen.
+      const box = menuBox.getBoundingClientRect();
+      menu.x = Math.max(0, Math.min(menu.x, innerWidth - box.width));
+      menu.y = Math.max(0, Math.min(menu.y, innerHeight - box.height));
+      menuBox.querySelector<HTMLElement>("[role='menuitem']")?.focus();
+    });
+  }
+
+  function closeMenu(back: boolean) {
+    menu = null;
+    if (back) {
+      opener?.focus();
+    }
+  }
+
+  function menuKey(event: KeyboardEvent) {
+    const items = [...(menuBox?.querySelectorAll<HTMLElement>("[role='menuitem']") ?? [])];
+    const next = tabAfterKey(event.key, items, document.activeElement as HTMLElement, ["ArrowUp", "ArrowDown"]);
+    if (next !== null) {
+      event.preventDefault();
+      next.focus();
+    } else if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault();
+      closeMenu(true);
+    }
+  }
 
   let pending = $state(false);
   let error = $state<string | null>(null);
@@ -54,7 +98,7 @@
     <ul>
       {#each recent(list.notes) as note (note.id)}
         <li>
-          <button type="button" onclick={() => onopen(note.id)}>
+          <button type="button" onclick={() => onopen(note.id)} oncontextmenu={(event) => openMenu(event, note)}>
             <span class="title">{note.title}</span>
             <span class="meta">{rowMeta(note, steps, new Date(), progress)}</span>
           </button>
@@ -63,10 +107,85 @@
     </ul>
   </section>
 {/if}
+{#if menu !== null}
+  {@const note = menu.note}
+  <div
+    class="menu"
+    role="menu"
+    tabindex="-1"
+    aria-label={note.title}
+    bind:this={menuBox}
+    style:left="{menu.x}px"
+    style:top="{menu.y}px"
+    onkeydown={menuKey}
+    onfocusout={(event) => {
+      if (!menuBox?.contains(event.relatedTarget as Node | null)) {
+        closeMenu(false);
+      }
+    }}
+  >
+    <button
+      type="button"
+      role="menuitem"
+      tabindex="-1"
+      onclick={() => {
+        closeMenu(false);
+        onopen(note.id, null, true);
+      }}
+    >
+      {S.noteRename()}
+    </button>
+    {#if canTrash(note)}
+      <button
+        type="button"
+        role="menuitem"
+        tabindex="-1"
+        title={S.noteRecycle()}
+        onclick={() => {
+          closeMenu(false);
+          noteDeletes.remove([note.id]);
+        }}
+      >
+        {S.noteDelete()}
+      </button>
+    {/if}
+  </div>
+{/if}
 <Ask {onopen} fill={question} />
 </div>
 
 <style>
+  /* A recent row's menu, as a Notes row's. */
+  .menu {
+    position: fixed;
+    z-index: 10;
+    min-width: 200px;
+    max-width: 320px;
+    box-sizing: border-box;
+    padding: 4px 0;
+    border: 1px solid var(--stroke-control);
+    border-radius: var(--radius-overlay);
+    background: var(--delia-surface);
+    box-shadow: 0 8px 16px #00000042;
+    animation: fade-in var(--motion-fast) var(--motion-ease);
+  }
+  .menu button {
+    display: block;
+    width: calc(100% - 8px);
+    margin: 0 4px;
+    padding: 5px 12px 6px 32px;
+    border: none;
+    background: transparent;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .menu button:hover,
+  .menu button:focus-visible {
+    background: var(--fill-subtle-hover);
+  }
+  .menu button:focus-visible {
+    outline-offset: -2px;
+  }
   /* A reading column, so a wide window keeps lines short. */
   .home {
     max-width: 860px;

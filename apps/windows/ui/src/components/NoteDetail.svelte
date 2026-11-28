@@ -1,10 +1,10 @@
 <script lang="ts" module>
   // A note opened from elsewhere, as from the sidebar's search or a source of an answer on Home: once the page shows
   // it, its title takes the focus (search R3) and the moment it opens at, if any, shows (ask R8).
-  let opening = $state<{ note: string; ms: number | null } | null>(null);
+  let opening = $state<{ note: string; ms: number | null; rename?: boolean } | null>(null);
 
   /** Shows `opened` as a note opened from elsewhere; null for one picked in the list, which keeps the focus there. */
-  export function showOnOpen(opened: { note: string; ms: number | null } | null) {
+  export function showOnOpen(opened: { note: string; ms: number | null; rename?: boolean } | null) {
     opening = opened;
   }
 </script>
@@ -210,9 +210,14 @@
   }
   $effect(() => {
     if (opening !== null && detail?.id === opening.note && tabs !== null) {
-      const { ms } = opening;
+      const { ms, rename } = opening;
       opening = null;
-      title?.focus();
+      // Note R22: Home's Rename opens the title's field instead.
+      if (rename === true) {
+        title?.rename();
+      } else {
+        title?.focus();
+      }
       if (ms !== null) {
         showTime(ms);
       }
