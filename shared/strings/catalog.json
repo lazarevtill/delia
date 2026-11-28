@@ -2749,6 +2749,14 @@
         "mac"
       ]
     },
+    "note.trash.quoted-more-mac": {
+      "en": "{0} and {1} more",
+      "ru": "{0} и ещё {1}",
+      "es": "{0} y {1} más",
+      "platforms": [
+        "mac"
+      ]
+    },
     "note.trash.failed-one-mac": {
       "en": "Delia couldn't move {0} to the Trash, so it's still in your notes.",
       "ru": "Delia не смогла переместить {0} в Корзину, поэтому заметка осталась в списке.",

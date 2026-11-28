@@ -48,6 +48,8 @@ import Observation
     private var waiting: [String: ListedNote] = [:]
     /// Note R17: how long the notice shows (`deleteUndoMs`); without it, as in a test, the notice ends only when asked (`endNotice`).
     @ObservationIgnored var undoMs: Int?
+    /// Note R17: the most notes the alert of moves that failed names by their titles (`trashNamed`); without it, every one.
+    @ObservationIgnored var trashNamed = Int.max
     /// The notice's wait for `undoMs`; a test holds it.
     @ObservationIgnored var wait: @Sendable (Int) async -> Void = { try? await Task.sleep(for: .milliseconds($0)) }
     /// The notice's one timer, running only while the notice's time runs.
@@ -300,7 +302,7 @@ import Observation
             publish(.removed(id)) // a read of it still running is dropped, and a listing that began before the move leaves it out
             if shown { selection = (rows.indices.contains(at) ? rows[at] : rows.last).map { .note($0.id) } ?? .page(.notes) }
         }
-        if !stayed.isEmpty { trashProblem = trashFailedText(stayed, othersWent: moved > 0) }
+        if !stayed.isEmpty { trashProblem = trashFailedText(stayed, othersWent: moved > 0, named: trashNamed) }
     }
     /// The notice's time, while it runs and no failure alert covers it: its end moves the notes, unless it started again or
     /// stopped meanwhile.
@@ -337,10 +339,11 @@ import Observation
     var lastCallID: String? { rows.first { !$0.header.isDraft }?.id }
 }
 
-/// Note R17: what the window says once the notice's moves ended and some failed: the notes that stayed, by their titles, and
-/// whether the others went.
-func trashFailedText(_ titles: [String], othersWent: Bool) -> String {
-    let named = titles.map(S.noteTrashQuotedMac).joined(separator: ", ")
+/// Note R17: what the window says once the notice's moves ended and some failed: the notes that stayed, at most `most` by their
+/// titles and how many more, and whether the others went.
+func trashFailedText(_ titles: [String], othersWent: Bool, named most: Int) -> String {
+    let quoted = titles.prefix(most).map(S.noteTrashQuotedMac).joined(separator: ", ")
+    let named = titles.count > most ? S.noteTrashQuotedMoreMac(quoted, String(titles.count - most)) : quoted
     switch (titles.count == 1, othersWent) {
     case (true, false): return S.noteTrashFailedOneMac(named)
     case (false, false): return S.noteTrashFailedManyMac(named)
