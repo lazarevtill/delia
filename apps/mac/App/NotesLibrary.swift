@@ -104,6 +104,8 @@ import Observation
     /// listing, a note added or gone, renamed, moved to another start or changing status (search R2).
     @ObservationIgnored var changed: (_ id: String?, _ listed: Bool) -> Void = { _, _ in }
     private let store: NoteStore
+    /// The move of one note to the Trash at the notice's end: the store's, unless a test holds it.
+    @ObservationIgnored var moveToTrash: (String) async throws -> Void
     private let load: (String) async throws -> StoredNote
     private let list: () async throws -> NoteListing
     private var loadToken = UUID()
@@ -114,6 +116,7 @@ import Observation
     /// `list` is the store's listing unless a test holds it.
     init(store: NoteStore, load: @escaping (String) async throws -> StoredNote, list: (() async throws -> NoteListing)? = nil) {
         self.store = store; self.load = load; self.list = list ?? { try await store.list() }
+        moveToTrash = { _ = try await store.trash($0) }
     }
 
     func reload() async {
@@ -287,7 +290,7 @@ import Observation
         for id in pending.take() {
             guard let row = waiting[id] else { continue } // gone meanwhile, as in Finder
             guard trashRefusal(row.header) == nil else { putBack([id]); stayed.append(row.header.title); continue }
-            do { try await store.trash(id) }
+            do { try await moveToTrash(id) }
             catch {
                 putBack([id]); stayed.append(row.header.title)
                 appLog.error("note-trash-failed \((error as NSError).code, privacy: .public)"); continue
