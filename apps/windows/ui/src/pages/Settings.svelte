@@ -58,6 +58,7 @@
   import SummaryTemplates from "../components/SummaryTemplates.svelte";
   import VocabularySettings from "../components/VocabularySettings.svelte";
   import CollectionsSettings from "../components/CollectionsSettings.svelte";
+  import MicrophonePick from "../components/MicrophonePick.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
   import { failed, progress } from "../lib/setup.ts";
   import type { Action, StepView } from "../lib/setup.ts";
@@ -96,6 +97,9 @@
   // Whether the floating pill shows (recording R40); null until read.
   let pill = $state<boolean | null>(null);
   let pillError = $state<string | null>(null);
+  // Whether the computer's sound is recorded (recording R41); null until read.
+  let callSound = $state<boolean | null>(null);
+  let callSoundError = $state<string | null>(null);
   // Whether a notification says a note is ready (recording R44); null until read.
   let toast = $state<boolean | null>(null);
   let toastError = $state<string | null>(null);
@@ -123,6 +127,20 @@
   function switchPill(on: boolean) {
     pillError = null;
     void pillSaved.change(on);
+  }
+
+  // R41: saved in the order clicked, as the pill's switch is; a recording closes or opens the computer's sound at its
+  // next check.
+  const callSoundSaved = pillSwitch(
+    () => invoke<boolean>("call_sound_get"),
+    (on) => invoke("call_sound_set", { on }),
+    (on) => (callSound = on),
+    (e) => (callSoundError = e),
+  );
+
+  function switchCallSound(on: boolean) {
+    callSoundError = null;
+    void callSoundSaved.change(on);
   }
 
   // R44: saved in the order clicked, as the pill's switch is.
@@ -264,6 +282,7 @@
   onMount(() => {
     void pillSaved.refresh();
     void toastSaved.refresh();
+    void callSoundSaved.refresh();
     void fillersSaved.refresh();
     void detectSaved.refresh();
     void recordSaved.refresh();
@@ -467,6 +486,22 @@
 
 <section class="group">
   <h2 id="settings-recording" tabindex="-1">{S.settingsRecording()}</h2>
+  <div class="card">
+    <MicrophonePick />
+    <label>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={callSound === true}
+        disabled={callSound === null}
+        onchange={(event) => switchCallSound(event.currentTarget.checked)}
+      />
+      {S.settingsCallSound()}
+    </label>
+    {#if callSoundError}
+      <p class="error" role="alert">{callSoundError}</p>
+    {/if}
+  </div>
   <div class="card">
     <h3>{S.settingsShortcut()}</h3>
     <p class="detail">{S.settingsShortcutDetail()}</p>

@@ -63,7 +63,7 @@ test("Ctrl with R, E, F, K or comma alone is a window command, never with Alt or
 
 // spec: shortcuts R7 R8. What the title shows and what aria-keyshortcuts names are the key the command answers to.
 test("each window shortcut shows its keys as Ctrl and names them to screen readers as Control", () => {
-  const letters: Record<number, string> = { 82: "R", 69: "E", 70: "F", 75: "K", 188: "," };
+  const letters: Record<number, string> = { 82: "R", 69: "E", 70: "F", 75: "K", 78: "N", 188: "," };
   for (const [command, shortcut] of Object.entries(WINDOW)) {
     assert.equal(shortcut.text, `Ctrl+${letters[shortcut.keyCode]}`, command);
     assert.equal(shortcut.aria, `Control+${letters[shortcut.keyCode]}`, command);

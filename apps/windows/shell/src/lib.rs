@@ -17,6 +17,7 @@ mod local_engine;
 mod login;
 mod marks;
 mod mcp;
+mod microphone;
 mod notes;
 mod people;
 mod permissions;
@@ -85,6 +86,7 @@ pub fn run() {
             notes::notes_list,
             notes::notes_get,
             notes::notes_start,
+            notes::notes_new,
             notes::notes_stop,
             notes::notes_pause,
             notes::notes_resume,
@@ -153,6 +155,7 @@ pub fn run() {
             people::notes_attendees,
             people::notes_set_attendees,
             mcp::mcp_set,
+            mcp::mcp_connect,
             notes::notes_set_my_notes,
             notes::notes_rename,
             notes::notes_rename_speaker,
@@ -169,6 +172,12 @@ pub fn run() {
             island::pill_set,
             toast::toast_get,
             toast::toast_set,
+            microphone::microphone_get,
+            microphone::microphone_set,
+            microphone::call_sound_get,
+            microphone::call_sound_set,
+            microphone::tip_headphones,
+            microphone::tip_headphones_hide,
             appearance::appearance_get,
             appearance::theme_set,
             appearance::language_set,

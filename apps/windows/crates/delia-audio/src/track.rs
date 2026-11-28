@@ -8,7 +8,7 @@
 //! that takes no lock and allocates nothing (`crate::ring`).
 
 use crate::capture::{Capture, OpenError, Warnings, levels, warn};
-use crate::device::{default_device, device_id};
+use crate::device::{choices, chosen_microphone, current_device, device_id};
 use crate::live::{LiveBuffer, LiveParams};
 use crate::ring::{Packet, Ring};
 use crate::{DeviceWatch, SAMPLE_RATE, Source, WavWriter, config, lock};
@@ -36,6 +36,8 @@ pub struct TrackStatus {
     /// The loudest sample since the start, from 0 to 1.
     pub peak_seen: f32,
     pub warnings: Vec<CaptureWarning>,
+    /// R41: the name of the microphone the user chose, while it is not connected and the default records instead.
+    pub stand_in: Option<String>,
 }
 
 impl TrackStatus {
@@ -201,13 +203,15 @@ pub struct Track {
     /// R16: set by the recording's device watch when Windows reports a change that may concern this source; `None`
     /// without a watch, and then every refresh asks which device is the default.
     changed: Option<Arc<AtomicBool>>,
+    /// R41: the microphone choices this track has looked at; one made since makes its next refresh look at once.
+    choices_seen: u64,
 }
 
 impl Track {
     /// Starts writing `wav` and opens the source's current device. Only a WAV that can't be created is an error; a
     /// device that won't open leaves the track disconnected with `unavailable` (R25), and `refresh` tries again.
     pub fn start(source: Source, origin: Instant, wav: &Path) -> io::Result<Track> {
-        Track::start_on(source, origin, wav, default_device(source))
+        Track::start_on(source, origin, wav, current_device(source))
     }
 
     /// `start` on `device`: `None` is a source with no device, which a test uses to record without hardware.
@@ -264,6 +268,8 @@ impl Track {
             live,
             paused: false,
             changed: None,
+            // Looks once at its first refresh, so a choice made while the device opened is never missed.
+            choices_seen: 0,
         })
     }
 
@@ -324,17 +330,30 @@ impl Track {
 
     /// R16: reopens the source on its current device when its stream failed, its device disappeared or the default
     /// moved, `reopenAfterMs` or more after the previous attempt ended. A changed device is `disconnected` (R17).
+    ///
+    /// R41: a new choice of microphone is looked at in the next refresh, and moves the source at once, with no warning:
+    /// the user moved it.
     pub fn refresh(&mut self) {
+        if self.paused {
+            return;
+        }
         let source = self.source;
-        self.refresh_with(|| {
-            let device = default_device(source);
+        let made = choices();
+        let chose = source == Source::Microphone && made != self.choices_seen;
+        self.choices_seen = made;
+        self.refresh_with(chose, || {
+            let device = current_device(source);
             (device.as_ref().and_then(device_id), device)
         });
     }
 
-    /// `refresh`, asking `look` for the source's default device and its endpoint id; a test counts the asks, and gives
-    /// an id with no device.
-    fn refresh_with(&mut self, look: impl FnOnce() -> (Option<String>, Option<cpal::Device>)) {
+    /// `refresh`, asking `look` for the source's device and its endpoint id, `chose` after a new choice of microphone;
+    /// a test counts the asks, and gives an id with no device.
+    fn refresh_with(
+        &mut self,
+        chose: bool,
+        look: impl FnOnce() -> (Option<String>, Option<cpal::Device>),
+    ) {
         if self.paused {
             return;
         }
@@ -344,12 +363,12 @@ impl Track {
             .as_ref()
             .is_none_or(|changed| changed.swap(false, Ordering::Relaxed));
         let waited = self.last_attempt.elapsed() >= Duration::from_millis(config().reopen_after_ms);
-        if !look_needed(changed, self.streaming(), waited) {
+        if !look_needed(changed || chose, self.streaming(), waited) {
             return;
         }
         let (current_id, current) = look();
         let failed = self.capture.as_ref().is_some_and(|c| c.error().is_some());
-        if !failed && self.capture.is_some() && current_id != self.opened {
+        if !chose && !failed && self.capture.is_some() && current_id != self.opened {
             warn(
                 &mut lock(&self.warnings),
                 CaptureWarning::Disconnected,
@@ -369,10 +388,19 @@ impl Track {
             failed,
             self.opened.as_deref(),
             current_id.as_deref(),
-        ) && self.last_attempt.elapsed() >= wait
+        ) && (chose || self.last_attempt.elapsed() >= wait)
         {
-            self.capture = None;
+            let had = self.capture.take().is_some();
             self.open(current);
+            // R25: a microphone the user chose that does not open is `unavailable`, as at Record and Resume, so a gap
+            // it leaves is told; R16 tries again.
+            if chose && had && !self.connected {
+                warn(
+                    &mut lock(&self.warnings),
+                    CaptureWarning::Unavailable,
+                    config().max_warnings_per_source,
+                );
+            }
         }
     }
 
@@ -397,6 +425,17 @@ impl Track {
             received: meter.received,
             peak_seen: meter.peak_seen,
             warnings: lock(&self.warnings).clone(),
+            stand_in: chosen_microphone()
+                .filter(|chosen| {
+                    self.source == Source::Microphone
+                        && stands_in(
+                            &chosen.uid,
+                            self.opened.as_deref(),
+                            connected,
+                            self.choices_seen == choices(),
+                        )
+                })
+                .map(|chosen| chosen.name),
         }
     }
 
@@ -422,10 +461,11 @@ impl Track {
     /// R36: reopens the source on its current device and timeline; the first packet fills the pause with silence
     /// (R13). A device that does not open is `unavailable`, and R16 tries again. Answers whether it was paused.
     pub fn resume(&mut self) -> bool {
-        self.resume_on(default_device(self.source))
+        self.resume_on(current_device(self.source))
     }
 
-    fn resume_on(&mut self, device: Option<cpal::Device>) -> bool {
+    /// `resume` on `device`: `None` is a source with no device, which a test uses to record without hardware.
+    pub fn resume_on(&mut self, device: Option<cpal::Device>) -> bool {
         if !self.paused {
             return false;
         }
@@ -583,6 +623,12 @@ fn connected_after_look(
     }
 }
 
+/// R41: whether the microphone records on another device than the one `chosen`, as the default stands in for it: it
+/// records, and has looked since the last choice, so a choice it has not taken yet does not read as a missing device.
+fn stands_in(chosen: &str, opened: Option<&str>, recording: bool, looked: bool) -> bool {
+    recording && looked && opened != Some(chosen)
+}
+
 /// R16: whether a source needs reopening.
 fn recovery_needed(
     open: bool,
@@ -597,7 +643,7 @@ fn recovery_needed(
 mod tests {
     use super::{
         Channel, Track, TrackStatus, connected_after_look, look_needed, queue, recovery_needed,
-        spawn_writer,
+        spawn_writer, stands_in,
     };
     use crate::capture::{Capture, OpenError, Packets, Warnings};
     use crate::ring::Ring;
@@ -1203,18 +1249,18 @@ mod tests {
             looks.set(looks.get() + 1);
             (None, None)
         };
-        track.refresh_with(look);
+        track.refresh_with(false, look);
         assert_eq!(looks.get(), 0, "nothing reported, within reopenAfterMs");
         changed.store(true, Ordering::Relaxed);
-        track.refresh_with(look);
+        track.refresh_with(false, look);
         assert_eq!(looks.get(), 1, "a change reported: one look");
         assert!(!changed.load(Ordering::Relaxed), "the look took the mark");
-        track.refresh_with(look);
+        track.refresh_with(false, look);
         assert_eq!(looks.get(), 1);
         track.last_attempt -= Duration::from_millis(config().reopen_after_ms);
-        track.refresh_with(look);
+        track.refresh_with(false, look);
         assert_eq!(looks.get(), 2, "no stream: the timed retry goes on");
-        track.refresh_with(look);
+        track.refresh_with(false, look);
         assert_eq!(
             looks.get(),
             2,
@@ -1223,7 +1269,7 @@ mod tests {
         // Paused: no look, and the mark waits for the first refresh after Resume.
         assert!(track.pause_at(Duration::from_secs(1)));
         changed.store(true, Ordering::Relaxed);
-        track.refresh_with(look);
+        track.refresh_with(false, look);
         assert_eq!(looks.get(), 2);
         assert!(changed.load(Ordering::Relaxed));
         drop(track);
@@ -1243,7 +1289,7 @@ mod tests {
         let moved = || (Some("speakers".to_string()), None);
         // Windows reports the change: the look finds another default, within reopenAfterMs of the open.
         changed.store(true, Ordering::Relaxed);
-        track.refresh_with(moved);
+        track.refresh_with(false, moved);
         assert_eq!(
             *crate::lock(&track.warnings),
             [CaptureWarning::Disconnected]
@@ -1254,7 +1300,7 @@ mod tests {
         track.last_attempt -= Duration::from_millis(config().reopen_after_ms);
         let reopened = track.last_attempt;
         changed.store(true, Ordering::Relaxed);
-        track.refresh_with(moved);
+        track.refresh_with(false, moved);
         assert!(track.capture.is_none(), "the old stream is closed");
         assert!(track.last_attempt > reopened, "an open was tried");
         assert_eq!(
@@ -1264,6 +1310,62 @@ mod tests {
         );
         drop(track);
         std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R41 R16
+    #[test]
+    fn a_new_choice_moves_the_microphone_at_once_with_no_warning() {
+        let path = temp_path("chosen.wav");
+        let mut track = Track::new(Source::Microphone, Instant::now(), &path).unwrap();
+        let changed = Arc::new(AtomicBool::new(false));
+        track.changed = Some(Arc::clone(&changed));
+        track.capture = Some(Capture::recording("headset"));
+        track.opened = Some("headset".into());
+        track.connected = true;
+        let opened = track.last_attempt;
+        // Within reopenAfterMs of the open and with nothing reported by Windows: the choice alone looks and moves it.
+        track.refresh_with(true, || (Some("usb".to_string()), None));
+        assert!(
+            track.capture.is_none(),
+            "the chosen microphone is opened at once"
+        );
+        assert!(track.last_attempt > opened, "an open was tried");
+        // The user moved it, so not `disconnected`; this one does not open, which is told.
+        assert_eq!(*crate::lock(&track.warnings), [CaptureWarning::Unavailable]);
+        // A choice of the microphone already recording changes nothing.
+        track.capture = Some(Capture::recording("usb"));
+        track.opened = Some("usb".into());
+        track.connected = true;
+        track.refresh_with(true, || (Some("usb".to_string()), None));
+        assert!(track.capture.is_some() && track.connected);
+        // Paused: the choice waits for Resume, which opens the device chosen then.
+        assert!(track.pause_at(Duration::from_secs(1)));
+        let looks = Cell::new(0);
+        track.refresh_with(true, || {
+            looks.set(looks.get() + 1);
+            (None, None)
+        });
+        assert_eq!(looks.get(), 0);
+        drop(track);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R41
+    #[test]
+    fn the_default_stands_in_only_for_a_chosen_microphone_it_has_looked_for() {
+        assert!(stands_in("usb", Some("array"), true, true));
+        assert!(
+            !stands_in("usb", Some("usb"), true, true),
+            "on the one chosen"
+        );
+        assert!(
+            !stands_in("usb", Some("array"), false, true),
+            "recording nothing"
+        );
+        assert!(
+            !stands_in("usb", Some("array"), true, false),
+            "a choice it has not taken yet"
+        );
     }
 
     // spec: recording R16
@@ -1277,7 +1379,7 @@ mod tests {
             (None, None)
         };
         for _ in 0..3 {
-            track.refresh_with(look);
+            track.refresh_with(false, look);
         }
         assert_eq!(looks.get(), 3);
         drop(track);
@@ -1409,6 +1511,7 @@ mod tests {
             received: true,
             peak_seen,
             warnings: vec![CaptureWarning::Interrupted],
+            stand_in: None,
         };
         assert_eq!(
             status(0.1235).info(),
@@ -1451,7 +1554,7 @@ mod tests {
         }
         // Loopback delivers nothing while nothing plays: the timeline fills this gap with silence (R13).
         std::thread::sleep(Duration::from_millis(500));
-        let device = crate::default_device(Source::System).expect("a playback device");
+        let device = crate::current_device(Source::System).expect("a playback device");
         let supported = device.default_output_config().expect("the playback format");
         let format = supported.sample_format();
         let config: cpal::StreamConfig = supported.into();

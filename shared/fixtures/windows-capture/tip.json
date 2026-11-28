@@ -1,0 +1,15 @@
+{
+  "rules": ["R41"],
+  "cases": [
+    {"name": "speakers and a microphone", "output": "speaker", "microphone": "microphone", "due": true},
+    {"name": "speakers and a microphone Windows gives no form", "output": "speaker", "microphone": "unknown", "due": true},
+    {"name": "headphones on", "output": "headphones", "microphone": "microphone", "due": false},
+    {"name": "a headset", "output": "headset", "microphone": "headset", "due": false},
+    {"name": "speakers and a headset's microphone", "output": "speaker", "microphone": "headset", "due": false},
+    {"name": "speakers and a handset", "output": "speaker", "microphone": "handset", "due": false},
+    {"name": "speakers and headphones' microphone", "output": "speaker", "microphone": "headphones", "due": false},
+    {"name": "no microphone", "output": "speaker", "microphone": null, "due": false},
+    {"name": "nothing plays", "output": null, "microphone": "microphone", "due": false},
+    {"name": "an output Windows gives no form", "output": "unknown", "microphone": "microphone", "due": false}
+  ]
+}
