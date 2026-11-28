@@ -71,14 +71,16 @@ private actor Gate {
  #expect(reads.withLock{$0}==0);#expect(loads.withLock{$0}==before)
  block.withLock{$0=true};coordinator.setLiveViewVisible(true);await started.wait()
  coordinator.setLiveViewVisible(false);await release.release()
- for _ in 0..<10000 {if await pool.admission.occupancy().isEmpty{break};await Task.yield()}
+ try await until{await pool.admission.occupancy().isEmpty}
  #expect(pubs.withLock{$0}==0);#expect(await pool.admission.occupancy().isEmpty)
  block.withLock{$0=false};coordinator.setLiveViewVisible(true)
- for _ in 0..<10000 {if pubs.withLock({$0})>0{break};await Task.yield()}
+ try await until{pubs.withLock{$0}>0}
  #expect(pubs.withLock{$0}>0)
- coordinator.stopAccepting();let after=reads.withLock{$0}
+ // A read or save the worker began before Stop can end after it: count once the cancelled worker has ended.
+ let shown=pubs.withLock{$0};coordinator.stopAccepting();await coordinator.drainLive();let after=reads.withLock{$0}
+ #expect(pubs.withLock{$0}==shown,"nothing is published after Stop")
  coordinator.setLiveViewVisible(false);coordinator.setLiveViewVisible(true)
- for _ in 0..<100 {await Task.yield()}
+ for _ in 0..<2000 {await Task.yield()}
  #expect(reads.withLock{$0}==after)
  coordinator.captureEnded()
 }
