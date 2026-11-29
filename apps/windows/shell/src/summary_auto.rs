@@ -15,7 +15,7 @@ use delia_core::summary::{clean_title, own_title};
 use delia_net::summary::{auto_on, base_url};
 use delia_store::settings::Settings;
 use delia_store::summary_file::Loaded;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
@@ -82,6 +82,14 @@ impl Queue {
     }
 
     /// R24: the next note to try, while no run goes on and no call is on (recording R45).
+    /// R24: what holds the note's run back while it waits: the call on, else the notes before it.
+    fn wait(&self, id: &str, call: bool) -> Option<Wait> {
+        self.waiting
+            .iter()
+            .any(|waiting| waiting == id)
+            .then_some(if call { Wait::Call } else { Wait::Queue })
+    }
+
     fn next(&mut self, call: bool) -> Option<String> {
         if self.running.is_some() || call {
             return None;
@@ -112,6 +120,30 @@ impl Queue {
             self.here.remove(id);
         }
     }
+}
+
+/// R24: what a ready note's automatic run waits for, as its Summary tab says it: a call on, or the notes saved ready
+/// before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Wait {
+    Call,
+    Queue,
+}
+
+/// R24: what the note's automatic run waits for now, or None while it waits for none, as when it runs or has none, or
+/// while the engine chosen in `settings` no longer writes by itself, as after its switch was turned off during a call,
+/// so a note never says a summary is coming that its run would skip (R25).
+pub(crate) fn wait_of(id: &str, settings: &Settings) -> Option<Wait> {
+    let writes_now = settings
+        .summary_engine
+        .as_deref()
+        .and_then(|chosen| summary::engine(settings, chosen).ok())
+        .is_some_and(|engine| writes(settings, &engine));
+    if !writes_now {
+        return None;
+    }
+    QUEUE.lock().unwrap().wait(id, crate::call::on())
 }
 
 static QUEUE: Mutex<Queue> = Mutex::new(Queue {
@@ -296,6 +328,8 @@ static RECORDED: AtomicBool = AtomicBool::new(false);
 pub(crate) fn call_changed(app: &AppHandle, on: bool, recording: bool) {
     if app.try_state::<NotesState>().is_some() {
         turned(app, on, recording);
+        // What a waiting note's Summary tab says changes with the call.
+        let _ = tauri::Emitter::emit(app, "summary-wait-changed", ());
     }
 }
 
@@ -365,6 +399,8 @@ fn enqueue<H: Host>(host: &H, id: &str, here: bool) {
         summary_run::cancel_auto(id, Stop::Ready);
     }
     pump(host);
+    // Its page, which may have read it before it joined, says now that it waits.
+    host.changed(id);
 }
 
 /// R24: starts the next note's run while none goes on and no call is on; a note that may not run now, as one with a
@@ -386,6 +422,8 @@ fn pump<H: Host>(host: &H) {
             return;
         }
         QUEUE.lock().unwrap().ended(&id);
+        // Its page no longer says it waits, as when a pause or the switch turned off dropped it.
+        host.changed(&id);
     }
 }
 
@@ -871,10 +909,34 @@ mod tests {
     use super::testing::{
         SUMMARY, app, fake, held, idle, ready, saved, serial, settled, title, waiting,
     };
-    use super::{Queue, own, paused, pauses, release, resume, turned};
+    use super::{Queue, Wait, own, paused, pauses, release, resume, turned};
     use crate::strings::s;
     use crate::summary_run::Host;
     use delia_store::summary_file::{Summary, SummaryFile};
+
+    // spec: summary R24 recording R45. A waiting note says what holds it: the call on, else the notes before it.
+    #[test]
+    fn a_waiting_note_says_whether_the_call_or_the_notes_before_it_hold_it() {
+        let mut queue = Queue::default();
+        queue.waiting.push_back("1".into());
+        queue.waiting.push_back("2".into());
+        assert_eq!(queue.wait("2", true), Some(Wait::Call));
+        assert_eq!(queue.wait("2", false), Some(Wait::Queue));
+        assert_eq!(queue.wait("3", false), None, "not waiting");
+        assert_eq!(queue.next(false).as_deref(), Some("1"));
+        queue.running = Some("1".into());
+        assert_eq!(queue.wait("1", false), None, "its run goes on");
+    }
+
+    // spec: summary R24 R25. A waiting note says so only while the engine chosen writes by itself.
+    #[test]
+    fn a_note_says_it_waits_only_while_the_engine_chosen_writes_by_itself() {
+        let _turn = serial();
+        super::QUEUE.lock().unwrap().waiting.push_back("w1".into());
+        let none = delia_store::settings::Settings::default();
+        assert_eq!(super::wait_of("w1", &none), None, "no engine chosen");
+        super::QUEUE.lock().unwrap().waiting.retain(|id| id != "w1");
+    }
 
     // spec: summary R24 recording R45
     #[test]

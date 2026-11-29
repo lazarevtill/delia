@@ -285,6 +285,8 @@ pub struct SummaryView {
     summary: Option<Summary>,
     follow_ups: BTreeMap<String, Answer>,
     running: Option<String>,
+    /// R24: what the note's automatic run waits for, or None.
+    waiting: Option<crate::summary_auto::Wait>,
     failure: Option<String>,
     newer: bool,
 }
@@ -301,10 +303,15 @@ pub fn notes_summary(state: State<NotesState>, id: String) -> Result<SummaryView
         Loaded::File(file) => file,
         _ => SummaryFile::default(),
     };
+    // One lock at a time: a settings change holds the settings while it stops the runs.
+    let running = RUNS.lock().unwrap().get(&id).map(|r| r.kind.clone());
+    let settings = state.settings.lock().unwrap().clone();
+    let waiting = crate::summary_auto::wait_of(&id, &settings);
     Ok(SummaryView {
         summary: file.summary,
         follow_ups: file.follow_ups,
-        running: RUNS.lock().unwrap().get(&id).map(|r| r.kind.clone()),
+        running,
+        waiting,
         failure: failure(&id),
         newer,
     })
