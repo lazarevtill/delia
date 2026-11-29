@@ -89,29 +89,36 @@ struct AppTimings: Decodable { let uiAutosaveMs: Int }
     /// A change the user made in one go (note R18 to R20), queued at once, so Quit counts it from the moment it is asked
     /// for: saved after every save before it in the one chain, so two changes of one note never land out of order, and
     /// published as written. A change of note `id` still queued when that note went to the Trash is dropped, never written
-    /// (note R17). The task gives the note as written, or nil when the save failed or was dropped; the log keeps why.
-    @discardableResult func change(of id: String? = nil, _ write: @escaping @MainActor () async throws -> StoredNote) -> Task<StoredNote?, Never> {
+    /// (note R17). The task gives the note as written, or nil when the save failed or was dropped; the log keeps why. `transcript`:
+    /// a change of the note's speaker names or a line's words (R19, R20), which Copy transcript waits for (R27).
+    @discardableResult func change(of id: String? = nil, transcript: Bool = false, _ write: @escaping @MainActor () async throws -> StoredNote) -> Task<StoredNote?, Never> {
         let previous = saving, key = UUID()
         changes += 1
         let task = Task { () -> StoredNote? in
-            defer { changes -= 1; if let id { running[id]?[key] = nil } }
+            defer {
+                changes -= 1
+                if let id, transcript { running[id]?[key] = nil; if running[id]?.isEmpty == true { running[id] = nil } }
+            }
             await previous?.value
             if let id, gone.contains(id) { return nil }
             do { let written = try await write(); saved(written); edited(written); return written }
             catch { appLog.error("note-change-failed \((error as NSError).code, privacy: .public)"); return nil }
         }
-        if let id { running[id, default: [:]][key] = task }
+        if let id, transcript { running[id, default: [:]][key] = task }
         saving = Task { _ = await task.value }
         return task
     }
-    /// Each note's changes asked for whose save has not ended, by their own key.
-    private var running: [String: [UUID: Task<StoredNote?, Never>]] = [:]
-    /// Note R27: waits for the changes of note `id` asked for before now, and so for every save before them in the one chain;
-    /// false when one of them failed or was dropped.
-    func settle(_ id: String) async -> Bool {
-        var saved = true
-        for task in Array(running[id, default: [:]].values) { if await task.value == nil { saved = false } }
-        return saved
+    /// The changes of each note's transcript whose save has not ended, by their own key; a note with none has no entry.
+    private(set) var running: [String: [UUID: Task<StoredNote?, Never>]] = [:]
+    /// Note R27: the changes of note `id`'s transcript asked for until now, taken at once: the task ends once they did, and so
+    /// every save before them in the one chain, false when one of them failed or was dropped.
+    func settle(_ id: String) -> Task<Bool, Never> {
+        let waiting = Array(running[id, default: [:]].values)
+        return Task {
+            var saved = true
+            for task in waiting { if await task.value == nil { saved = false } }
+            return saved
+        }
     }
     /// Summary R27: Delia's name for note `id`, a link of the one chain, so it lands after every change asked for before it;
     /// written only while `gate` is open, the note still has the title `from` it was read with and the mark of one Delia gave

@@ -105,33 +105,36 @@ func copyOffers(myNotes: String, lines: [NoteLine], fillers: [String]?) -> (note
     (trimmedNotes(myNotes) != nil, lines.contains { line in fillers.map { !onlyFillers(line.text, fillers: $0) } ?? true })
 }
 
-/// Note R27: Copy My notes or Copy transcript of note `id`, from the note as saved: My notes once the typing not saved yet is
-/// saved through the one chain, the transcript once the changes to its names and words asked for before the click are, each
-/// copying nothing and saying why when that save failed; then `write` gets the plain text and the formatted text in one call.
-/// The page's message: nil once copied, empty when nothing was, as in a check launch, whose page has no `write`.
+/// Note R27: Copy My notes or Copy transcript of note `id`, clicked now, from the note as saved: My notes once the typing not
+/// saved yet is saved through the one chain, the transcript once the changes to its names and words asked for until the click
+/// are, taken at the click, each copying nothing and saying why when that save failed; then, while it is still the copy's turn
+/// (`current`), `write` gets the plain text and the formatted text in one call. The task gives the page's message: nil once
+/// copied, empty when nothing was, as in a check launch, whose page has no `write`.
 @MainActor func copyPart(_ part: NotePart, of id: String, saver: NoteSaver, store: NoteStore, fillers: [String]?,
-                         write: (@MainActor (String, NSAttributedString) -> Void)?) async -> String? {
-    switch part {
-    case .myNotes:
-        await saver.flush()
-        if saver.failed.contains(id) { return S.noteCopyUnsavedMac() }
-    case .transcript:
-        if !(await saver.settle(id)) { return S.noteChangeFailed() }
+                         write: (@MainActor (String, NSAttributedString) -> Void)?,
+                         current: @escaping @MainActor () -> Bool = { true }) -> Task<String?, Never> {
+    let changes = part == .transcript ? saver.settle(id) : nil
+    return Task {
+        if let changes {
+            if !(await changes.value) { return S.noteChangeFailed() }
+        } else {
+            await saver.flush()
+            if saver.failed.contains(id) { return S.noteCopyUnsavedMac() }
+        }
+        let note: StoredNote
+        do { note = try await store.load(id) }
+        catch { appLog.error("copy-load-failed \((error as NSError).code, privacy: .public)"); return S.noteActionFailed() }
+        let (text, bold) = switch part {
+        case .myNotes: (copiedNotes(note.body.myNotes) ?? "", [NSRange]())
+        case .transcript: copiedTranscript(speakers: note.body.speakers, lines: note.body.lines, fillers: fillers)
+        }
+        guard !text.isEmpty, let write, current() else { return "" }
+        write(text, formattedCopy(part == .myNotes ? formattedNotes(text) : text, bold: bold))
+        return nil
     }
-    let note: StoredNote
-    do { note = try await store.load(id) }
-    catch { appLog.error("copy-load-failed \((error as NSError).code, privacy: .public)"); return S.noteActionFailed() }
-    let (text, bold) = switch part {
-    case .myNotes: (copiedNotes(note.body.myNotes) ?? "", [NSRange]())
-    case .transcript: copiedTranscript(speakers: note.body.speakers, lines: note.body.lines, fillers: fillers)
-    }
-    guard !text.isEmpty, let write else { return "" }
-    write(text, formattedCopy(text, bold: bold))
-    return nil
 }
 
-/// Note R27: the formatted text beside `text`, its characters exactly `text`'s, in the user's font for documents, `bold` in its
-/// bold. Each line is a paragraph of its own, so the blank lines between My notes' runs keep them apart.
+/// Note R27: `text` as formatted text, in the user's font for documents, `bold` in its bold.
 @MainActor func formattedCopy(_ text: String, bold: [NSRange]) -> NSAttributedString {
     let font = NSFont.userFont(ofSize: 0) ?? .systemFont(ofSize: 0)
     let out = NSMutableAttributedString(string: text, attributes: [.font: font])
@@ -149,12 +152,19 @@ func copyOffers(myNotes: String, lines: [NoteLine], fillers: [String]?) -> (note
     NSPasteboard.general.writeObjects([item])
 }
 
-/// Note R27: More's Copy My notes or Copy transcript of note `id`: VoiceOver hears "Copied" once it is copied, and nothing on the
-/// page changes, as the system's own Copy shows nothing; else the page says why.
-@MainActor func copyFromMore(_ part: NotePart, of id: String, runtime: AppRuntime) async {
+/// Note R27: More's Copy My notes or Copy transcript of note `id`, clicked now: VoiceOver hears "Copied" once it is copied, and
+/// nothing on the page changes, as the system's own Copy shows nothing; else the page says why. A newer copy or another note or
+/// page shown meanwhile ends it, and then it copies, says and announces nothing.
+@MainActor @discardableResult func copyFromMore(_ part: NotePart, of id: String, runtime: AppRuntime) -> Task<Void, Never> {
+    let ui = runtime.ui, current = runtime.library.copyTurn()
+    // A line's words or a speaker's name still being typed in the note ends first, as Return would, so the copy waits for it.
+    if part == .transcript { for field in ["line ", "speaker "] { ui.openEdits[field + id]?() } }
     let fillers = runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil
-    switch await copyPart(part, of: id, saver: runtime.saver, store: runtime.recording.store, fillers: fillers, write: runtime.noteSummary.copyParts) {
-    case nil: runtime.ui.announce(S.summaryCopied())
-    case let message?: runtime.ui.noteMessage = message
+    let copying = copyPart(part, of: id, saver: runtime.saver, store: runtime.recording.store, fillers: fillers,
+                           write: runtime.noteSummary.copyParts, current: current)
+    return Task {
+        let message = await copying.value
+        guard current() else { return } // a copy whose turn ended says and announces nothing
+        if let message { ui.noteMessage = message } else { ui.announce(S.summaryCopied()) }
     }
 }

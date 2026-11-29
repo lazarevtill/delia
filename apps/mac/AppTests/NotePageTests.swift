@@ -1247,6 +1247,16 @@ private let nameLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAg
     var write: @MainActor (String, NSAttributedString) -> Void { { [unowned self] in given.append(($0, $1)) } }
 }
 
+/// A ready, recorded note whose one speaker, `p2` "Person 2", says two lines, the second a filler word alone.
+@MainActor private func spokenNote(_ store: NoteStore, startMs: Int64 = 1) async throws -> String {
+    var note = try await store.create(startMs: startMs, title: "Call", startLocal: "2026-11-06 09:00", status: .ready)
+    note.header.recorded = [.microphone]; note.header.endMs = startMs + 1
+    note.body.speakers = [NoteSpeaker(id: "p2", name: "Person 2", color: 1, isMe: false)]
+    note.body.lines = [NoteLine(id: "l1", speaker: "p2", startMs: 75000, endMs: 76000, text: "Um, we ship."),
+                       NoteLine(id: "l2", speaker: "p2", startMs: 80000, endMs: 81000, text: "Uh.")]
+    return try await store.save(note).header.id
+}
+
 // spec: note R27 R11: Copy My notes saves the typing not saved yet first and copies the saved text without its trailing white
 // space, plain and formatted in one call; a save that fails copies nothing and says why
 @MainActor @Test(.timeLimit(.minutes(1))) func copyMyNotesWaitsForItsSaveAndCopiesNothingWhenItFails() async throws {
@@ -1255,15 +1265,32 @@ private let nameLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAg
     let id = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready).header.id
     let saver = NoteSaver(store: store, delayMs: 60_000), copies = Copies() // no autosave delay elapses in this test
     saver.typed(id: id, text: "Ship Friday \n\nAsk about beta  \n")
-    #expect(await copyPart(.myNotes, of: id, saver: saver, store: store, fillers: nil, write: copies.write) == nil)
+    #expect(await copyPart(.myNotes, of: id, saver: saver, store: store, fillers: nil, write: copies.write).value == nil)
     #expect(try await store.load(id).body.myNotes == "Ship Friday \n\nAsk about beta  \n" && !saver.hasPending)
     #expect(copies.given.map(\.plain) == ["Ship Friday \n\nAsk about beta"] && copies.given.map(\.formatted.string) == ["Ship Friday \n\nAsk about beta"])
     let folder = try store.folder(id)
     try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path) // the next save fails
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
     saver.typed(id: id, text: "unsaved")
-    #expect(await copyPart(.myNotes, of: id, saver: saver, store: store, fillers: nil, write: copies.write) == S.noteCopyUnsavedMac())
+    #expect(await copyPart(.myNotes, of: id, saver: saver, store: store, fillers: nil, write: copies.write).value == S.noteCopyUnsavedMac())
     #expect(copies.given.count == 1 && saver.failed.contains(id))
+}
+
+// spec: note R27: the formatted My notes hold each run of lines between blank lines as one paragraph, the first here holding both
+// its lines; the plain text keeps its line feeds
+@MainActor @Test(.timeLimit(.minutes(1))) func formattedMyNotesHoldEachRunAsOneParagraph() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    var note = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready)
+    note.body.myNotes = "First\ncontinued\n\nSecond"; try await store.save(note)
+    let copies = Copies()
+    #expect(await copyPart(.myNotes, of: note.header.id, saver: NoteSaver(store: store, delayMs: 60_000), store: store, fillers: nil,
+                           write: copies.write).value == nil)
+    let formatted = try #require(copies.given.first?.formatted), text = formatted.string as NSString
+    var paragraphs: [String] = []
+    text.enumerateSubstrings(in: NSRange(location: 0, length: text.length), options: .byParagraphs) { paragraph, _, _, _ in paragraphs.append(paragraph ?? "") }
+    #expect(copies.given.first?.plain == "First\ncontinued\n\nSecond")
+    #expect(paragraphs.filter { !$0.isEmpty } == ["First\u{2028}continued", "Second"])
 }
 
 // spec: note R27 R19 fillers R2: Copy transcript waits for a speaker's name still saving and copies the new name, in bold in the
@@ -1272,21 +1299,15 @@ private let nameLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAg
 @MainActor @Test(.timeLimit(.minutes(1))) func copyTranscriptWaitsForANameStillSavingAndStopsAtAFailedChange() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let store = try NoteStore(dir: dir, headerLimit: 262144)
-    var note = try await store.create(startMs: 1, title: "Call", startLocal: "2026-11-06 09:00", status: .ready)
-    note.header.recorded = [.microphone]; note.header.endMs = 2
-    note.body.speakers = [NoteSpeaker(id: "p2", name: "Person 2", color: 1, isMe: false)]
-    note.body.lines = [NoteLine(id: "l1", speaker: "p2", startMs: 75000, endMs: 76000, text: "Um, we ship."),
-                       NoteLine(id: "l2", speaker: "p2", startMs: 80000, endMs: 81000, text: "Uh.")]
-    try await store.save(note)
-    let id = note.header.id, saver = NoteSaver(store: store, delayMs: 60_000), copies = Copies(), fillers = ["um", "uh"]
+    let id = try await spokenNote(store), saver = NoteSaver(store: store, delayMs: 60_000), copies = Copies(), fillers = ["um", "uh"]
     var events: [String] = []
     let gate = AsyncGate()
-    let renaming = saver.change(of: id) {
+    let renaming = saver.change(of: id, transcript: true) {
         await gate.wait()
         let saved = try await store.renameSpeaker(id, speaker: "p2", to: "Ana"); events.append("renamed"); return saved
     }
-    // The click while the name is still being saved: the copy starts at once, before the save can end.
-    let copying = Task.immediate { await copyPart(.transcript, of: id, saver: saver, store: store, fillers: fillers, write: { copies.write($0, $1); events.append("copied") }) }
+    // The click while the name is still being saved.
+    let copying = copyPart(.transcript, of: id, saver: saver, store: store, fillers: fillers, write: { copies.write($0, $1); events.append("copied") })
     await gate.open()
     #expect(await copying.value == nil && events == ["renamed", "copied"])
     #expect(copies.given.map(\.plain) == ["Ana (1:15): We ship."] && copies.given.map(\.formatted.string) == ["Ana (1:15): We ship."])
@@ -1300,31 +1321,148 @@ private let nameLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAg
     }
     // A name still being saved at the click whose save fails: nothing is copied, and the page says so.
     let held = AsyncGate()
-    let first = saver.change(of: id) { await held.wait(); return try await store.renameSpeaker(id, speaker: "p2", to: "Bo") }
-    let failing = saver.change(of: id) { throw CocoaError(.fileWriteNoPermission) }
-    let refused = Task.immediate { await copyPart(.transcript, of: id, saver: saver, store: store, fillers: nil, write: copies.write) }
+    let first = saver.change(of: id, transcript: true) { await held.wait(); return try await store.renameSpeaker(id, speaker: "p2", to: "Bo") }
+    let failing = saver.change(of: id, transcript: true) { throw CocoaError(.fileWriteNoPermission) }
+    let refused = copyPart(.transcript, of: id, saver: saver, store: store, fillers: nil, write: copies.write)
     await held.open()
     #expect(await refused.value == S.noteChangeFailed() && copies.given.count == 1)
     let renamed = await first.value, failed = await failing.value
     #expect(renamed != nil && failed == nil)
     // That failure, before the next click, holds nothing back.
-    #expect(await copyPart(.transcript, of: id, saver: saver, store: store, fillers: nil, write: copies.write) == nil)
+    #expect(await copyPart(.transcript, of: id, saver: saver, store: store, fillers: nil, write: copies.write).value == nil)
     #expect(copies.given.map(\.plain).last == "Bo (1:15): Um, we ship.\nBo (1:20): Uh.")
 }
 
-// spec: note R27: More's Copy puts the part on the page's pasteboard writer and VoiceOver hears "Copied", with nothing shown;
-// a check launch's page has no writer, so it copies nothing, and a launch with no check has one
-@MainActor @Test(.timeLimit(.minutes(1))) func copyFromMoreIsAnnouncedAndACheckLaunchCopiesNothing() async throws {
+// spec: note R27 R19: what Copy transcript waits for is taken at its click: a change still saving at the click that fails before
+// the copy's work starts still refuses it, and a change asked for after the click is not waited for
+@MainActor @Test(.timeLimit(.minutes(1))) func copyTranscriptTakesTheChangesItWaitsForAtItsClick() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
-    let id = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready).header.id
-    var heard: [String] = []
-    runtime.ui.announce = { heard.append($0) }
-    runtime.saver.typed(id: id, text: "Ship it")
-    await copyFromMore(.myNotes, of: id, runtime: runtime)
-    #expect(runtime.copiedParts.map(\.plain) == ["Ship it"] && heard == [S.summaryCopied()] && runtime.ui.noteMessage.isEmpty)
-    for arguments in [["/Delia", "-DeliaCheckData", "/data", "-DeliaRunCheck", "/window.txt"], ["/Delia", "-DeliaUICheck", "/reports"]] {
-        #expect(NoteSummary(store: store, launch: arguments).copyParts == nil, "\(arguments)")
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let id = try await spokenNote(store), saver = NoteSaver(store: store, delayMs: 60_000), copies = Copies()
+    // The change fails in the first turn it gets, before the copy's own work runs.
+    let failing = saver.change(of: id, transcript: true) { throw CocoaError(.fileWriteNoPermission) }
+    let refused = copyPart(.transcript, of: id, saver: saver, store: store, fillers: nil, write: copies.write)
+    let failed = await failing.value
+    #expect(failed == nil)
+    #expect(await refused.value == S.noteChangeFailed() && copies.given.isEmpty)
+    // A change asked for after the click, held, is not waited for: the copy writes while it is still held.
+    let gate = AsyncGate(), before = copies.given.count
+    let copying = copyPart(.transcript, of: id, saver: saver, store: store, fillers: nil, write: copies.write)
+    let later = saver.change(of: id, transcript: true) { await gate.wait(); return try await store.renameSpeaker(id, speaker: "p2", to: "Late") }
+    let wrote = (try? await waitUntil { copies.given.count > before }) != nil
+    await gate.open(); _ = await later.value
+    #expect(wrote && copies.given.map(\.plain).last == "Person 2 (1:15): Um, we ship.\nPerson 2 (1:20): Uh.")
+    #expect(await copying.value == nil)
+}
+
+// spec: note R27 R18: a title's change still saving at the click does not hold Copy transcript, failing or not: the title is not
+// in it; and a note's entry of changes still saving goes with its last change
+@MainActor @Test(.timeLimit(.minutes(1))) func onlyNamesAndWordsHoldCopyTranscript() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let id = try await spokenNote(store), saver = NoteSaver(store: store, delayMs: 60_000), copies = Copies(), gate = AsyncGate()
+    let titling = saver.change(of: id) { await gate.wait(); throw CocoaError(.fileWriteNoPermission) } // as the title's field asks
+    let copying = copyPart(.transcript, of: id, saver: saver, store: store, fillers: nil, write: copies.write)
+    await gate.open()
+    #expect(await copying.value == nil && copies.given.count == 1)
+    let titled = await titling.value
+    _ = await saver.change(of: id, transcript: true) { try await store.renameSpeaker(id, speaker: "p2", to: "Ana") }.value
+    _ = await saver.change(of: id, transcript: true) { throw CocoaError(.fileWriteNoPermission) }.value
+    #expect(titled == nil && saver.running.isEmpty)
+}
+
+// More's Copy through the app's runtime, one test at a time (each builds a whole runtime).
+@MainActor @Suite(.serialized) struct CopyFromMore {
+    // spec: note R27: More's Copy puts the part on the page's pasteboard writer and VoiceOver hears "Copied", with nothing shown;
+    // a copy that fails says why on the page and is not announced; a check launch's page, with its writer left out, copies,
+    // says and announces nothing, and a launch with no check has a writer
+    @Test(.timeLimit(.minutes(1))) func copyFromMoreIsAnnouncedFailsAloudAndACheckLaunchCopiesNothing() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        let id = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready).header.id
+        var heard: [String] = []
+        runtime.ui.announce = { heard.append($0) }
+        runtime.saver.typed(id: id, text: "Ship it")
+        await copyFromMore(.myNotes, of: id, runtime: runtime).value
+        #expect(runtime.copiedParts.map(\.plain) == ["Ship it"] && heard == [S.summaryCopied()] && runtime.ui.noteMessage.isEmpty)
+        let folder = try store.folder(id)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path) // the next save fails
+        runtime.saver.typed(id: id, text: "Ship it today")
+        await copyFromMore(.myNotes, of: id, runtime: runtime).value
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        #expect(runtime.ui.noteMessage == S.noteCopyUnsavedMac() && heard == [S.summaryCopied()] && runtime.copiedParts.count == 1)
+        for arguments in [["/Delia", "-DeliaCheckData", "/data", "-DeliaRunCheck", "/window.txt"], ["/Delia", "-DeliaUICheck", "/reports"]] {
+            #expect(NoteSummary(store: store, launch: arguments).copyParts == nil, "\(arguments)")
+        }
+        #expect(NoteSummary(store: store, launch: ["/Delia"]).copyParts != nil)
+        // The check launch's writer, on My notes with text: nothing is written, said or announced.
+        runtime.noteSummary.copyParts = NoteSummary(store: store, launch: ["/Delia", "-DeliaUICheck", "/reports"]).copyParts
+        await copyFromMore(.myNotes, of: id, runtime: runtime).value
+        #expect(try await store.load(id).body.myNotes == "Ship it today")
+        #expect(heard == [S.summaryCopied()] && runtime.copiedParts.count == 1 && runtime.ui.noteMessage.isEmpty)
     }
-    #expect(NoteSummary(store: store, launch: ["/Delia"]).copyParts != nil)
+
+    // spec: note R27: a copy belongs to its click: a newer copy ends it, so only that one writes; the page showing another note
+    // ends it, so once its wait ends it writes, says and announces nothing there; a change dropped as its note went to the Trash
+    // says nothing on the page the Trash moved to
+    @Test(.timeLimit(.minutes(1))) func aCopyEndsAtANewerCopyAnotherNoteOrTheTrash() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, saver = runtime.saver
+        let a = try await spokenNote(store, startMs: 1000), b = try await spokenNote(store, startMs: 2000)
+        await runtime.library.reload(); await runtime.library.select(a)
+        var heard: [String] = []
+        runtime.ui.announce = { heard.append($0) }
+        // Two copies, the first held on a name still being saved: only the second writes, and "Copied" is heard once.
+        let named = AsyncGate()
+        let renaming = saver.change(of: a, transcript: true) { await named.wait(); return try await store.renameSpeaker(a, speaker: "p2", to: "Ana") }
+        let first = copyFromMore(.transcript, of: a, runtime: runtime)
+        saver.typed(id: a, text: "Ship it")
+        let second = copyFromMore(.myNotes, of: a, runtime: runtime)
+        await named.open(); _ = await renaming.value; await first.value; await second.value
+        #expect(runtime.copiedParts.map(\.plain) == ["Ship it"] && heard == [S.summaryCopied()])
+        // Note A's copy held on its save while the page shows note B: it writes and announces nothing, and a save that fails says
+        // nothing on B's page.
+        let write = saver.write
+        for fails in [false, true] {
+            let saving = AsyncGate()
+            saver.write = { id, text in await saving.wait(); if fails { throw CocoaError(.fileWriteNoPermission) }; return try await write(id, text) }
+            await runtime.library.select(a)
+            saver.typed(id: a, text: fails ? "Ship it later" : "Ship it now")
+            let held = copyFromMore(.myNotes, of: a, runtime: runtime)
+            await runtime.library.select(b)
+            runtime.ui.noteMessage = "B's line"
+            await saving.open(); await held.value
+            #expect(runtime.copiedParts.count == 1 && heard == [S.summaryCopied()] && runtime.ui.noteMessage == "B's line", "fails: \(fails)")
+        }
+        saver.write = write; await saver.flush()
+        // A change dropped as its note went to the Trash: the page the Trash moved to hears and shows nothing of it.
+        await runtime.library.select(a)
+        let holding = AsyncGate()
+        let before = saver.change(of: a, transcript: true) { await holding.wait(); return try await store.renameSpeaker(a, speaker: "p2", to: "Bo") }
+        let dropped = saver.change(of: a, transcript: true) { try await store.renameSpeaker(a, speaker: "p2", to: "Cy") }
+        let copying = copyFromMore(.transcript, of: a, runtime: runtime)
+        runtime.library.trash([a])
+        #expect(runtime.library.selection == .note(b))
+        runtime.ui.noteMessage = "B's line"
+        runtime.library.didTrash(a) // as the move at the notice's end says: what is queued of the note is dropped
+        await holding.open(); _ = await before.value
+        let gone = await dropped.value
+        await copying.value
+        #expect(gone == nil && runtime.copiedParts.count == 1 && heard == [S.summaryCopied()] && runtime.ui.noteMessage == "B's line")
+        runtime.library.dropTrash() // the notice's timer goes with the test
+    }
+
+    // spec: note R27 R19 R20: Copy transcript first ends a line's words and a speaker's name still being typed in its note, as
+    // Return would, so what was typed is saved and then copied
+    @Test(.timeLimit(.minutes(1))) func copyTranscriptEndsTheFieldsStillBeingTypedFirst() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, saver = runtime.saver
+        let id = try await spokenNote(store)
+        // As the fields register themselves while they are open: ending one queues its save.
+        runtime.ui.openEdits["line " + id] = { saver.change(of: id, transcript: true) { try await store.editLine(id, line: "l1", text: "We ship today.") } }
+        runtime.ui.openEdits["speaker " + id] = { saver.change(of: id, transcript: true) { try await store.renameSpeaker(id, speaker: "p2", to: "Ana") } }
+        #expect(runtime.appSettings.value.hideFillers) // the line of a filler word alone goes
+        await copyFromMore(.transcript, of: id, runtime: runtime).value
+        #expect(runtime.copiedParts.map(\.plain) == ["Ana (1:15): We ship today."])
+    }
 }

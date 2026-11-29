@@ -90,6 +90,7 @@ import Observation
         didSet {
             guard selection != oldValue else { return }
             loadToken = UUID() // every navigation invalidates an outstanding read
+            copies += 1 // and ends a copy still waiting (note R27)
             askOpen = nil; chosen = []
             if selection != focusMyNotes.map(Selection.note) { focusMyNotes = nil }
             if selection != focusTitle.map(Selection.note) { focusTitle = nil }
@@ -100,6 +101,15 @@ import Observation
             case .page, nil: selected = nil; loadFailed = nil
             }
         }
+    }
+    /// Note R27: counts each Copy of a note's part and each navigation, so a copy lasts until the next of either.
+    @ObservationIgnored private var copies = 0
+    /// Note R27: a Copy of a note's part clicked now, and whether it is still its turn: a newer copy, or the page showing another
+    /// note or page, ends it; so does the note going to the Trash, which moves the page off it.
+    func copyTurn() -> @MainActor () -> Bool {
+        copies += 1
+        let mine = copies
+        return { [weak self] in self?.copies == mine }
     }
     /// Set by the app: the note the page shows is handed to the transcription's model.
     var didSelect: (StoredNote) -> Void = { _ in }

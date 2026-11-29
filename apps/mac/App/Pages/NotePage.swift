@@ -386,8 +386,8 @@ private struct CopyPartButtons: View {
     var body: some View {
         let model = runtime.transcription.transcript, fillers = runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil
         let offers = copyOffers(myNotes: myNotes, lines: model.noteID == id ? model.lines : [], fillers: fillers)
-        if offers.notes { Button(S.noteCopyNotes(), systemImage: "doc.on.doc") { Task { await copyFromMore(.myNotes, of: id, runtime: runtime) } } }
-        if offers.transcript { Button(S.noteCopyTranscript(), systemImage: "doc.on.doc") { Task { await copyFromMore(.transcript, of: id, runtime: runtime) } } }
+        if offers.notes { Button(S.noteCopyNotes(), systemImage: "doc.on.doc") { copyFromMore(.myNotes, of: id, runtime: runtime) } }
+        if offers.transcript { Button(S.noteCopyTranscript(), systemImage: "doc.on.doc") { copyFromMore(.transcript, of: id, runtime: runtime) } }
     }
 }
 
