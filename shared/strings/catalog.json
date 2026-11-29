@@ -4051,7 +4051,8 @@
       "ru": "Delia напишет резюме сама, когда звонок закончится.",
       "es": "Delia escribirá el resumen sola cuando termine la llamada.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.waiting.queue": {
@@ -4059,7 +4060,8 @@
       "ru": "Delia напишет резюме сама после заметок, которые стоят раньше.",
       "es": "Delia escribirá el resumen sola después de las notas anteriores.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.writing": {

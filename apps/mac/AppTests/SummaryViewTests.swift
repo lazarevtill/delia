@@ -157,6 +157,28 @@ extension FocusedPageTests {
         #expect(shownTemplate(picked: nil, saved: at, listed: ["general"], start: "general") == "general")
     }
 
+    // spec: summary R24: a ready note whose automatic summary waits says so under Write summary: after the notes before it, or
+    // once the call ends while the call holds an engine on this Mac; nothing once it is written
+    @Test(.timeLimit(.minutes(1))) func aWaitingNoteSaysWhenItsSummaryIsWritten() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(state: .off), runtime = try summaryRuntime(dir, model: model)
+        defer { runtime.detection.follow(false) }
+        let first = try await readySummaryNote(runtime), second = try await readySummaryNote(runtime)
+        runtime.auto.begin()
+        madeReady(runtime.auto, try await runtime.recording.store.load(first))
+        madeReady(runtime.auto, try await runtime.recording.store.load(second))
+        let window = try await page(runtime, second); defer { window.close() }
+        try await waitUntil { shows(window, S.summaryWaitingQueue()) }
+        #expect(!shows(window, S.summaryWaitingCall()))
+        try await startCall(runtime)
+        try await waitUntil { shows(window, S.summaryWaitingCall()) && !shows(window, S.summaryWaitingQueue()) }
+        try await endCall(runtime)
+        try await waitUntil { shows(window, S.summaryWaitingQueue()) }
+        model.set(.ready)
+        try await waitUntil { runtime.summaries.saved[second] == 1 && shows(window, S.summaryRewrite()) }
+        #expect(!shows(window, S.summaryWaitingQueue()) && !shows(window, S.summaryWaitingCall()))
+    }
+
     // spec: summary R16: the line under Write summary says what goes where before any click: nothing for Apple Intelligence,
     // a server on this Mac as such, another server by its host, or a service by its name
     @Test(.timeLimit(.minutes(1))) func theLineUnderWriteSaysWhatGoesWhere() async throws {
