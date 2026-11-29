@@ -95,6 +95,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
+| #229 | Recording R46 (Windows): while a recording runs, the sidebar's foot names it with its time on every page but Notes showing its note, and opens it; `tray.recording` and `tray.paused` are now also the sidebar's words | Nothing: the Mac's island and menu bar show a recording from anywhere. |
 | #228 | Note R7 (Windows): Ctrl+A on a Notes row chooses every note the list shows | Nothing: the Mac has ⌘A. |
 | #221 | Note R17, R22 (Windows): Home's Recent notes rows have a menu with Rename and Delete | Nothing: the Mac's Recent notes rows already have Rename and Move to Trash. |
 | #220 | Note R14 (Windows): New note and Ctrl+N make a new draft; shortcuts R7 adds Ctrl+N and a `window` case to `shared/fixtures/shortcuts/combinations.json`, pending for the Mac; `note.new` gains `windows` | Nothing: the Mac has New note and ⌘N. |
