@@ -26,6 +26,9 @@ export interface Drafts {
  * that reads `text` follows each change typed (note R27's Copy). */
 export function drafts(save: (id: string, text: string) => Promise<void>, delayMs: number): Drafts {
   const unsaved = new SvelteMap<string, string>();
+  // The text each note's last save wrote, so `text` gives it until the page's read of the note catches up. Only this
+  // editor writes My notes, so it is the note's text from then on.
+  const written = new SvelteMap<string, string>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const listeners = new Map<string, (error: string | null) => void>();
   let queue = Promise.resolve();
@@ -42,6 +45,7 @@ export function drafts(save: (id: string, text: string) => Promise<void>, delayM
       let error: string | null = null;
       try {
         await save(id, text);
+        written.set(id, text);
         if (unsaved.get(id) === text) {
           unsaved.delete(id);
         }
@@ -54,7 +58,7 @@ export function drafts(save: (id: string, text: string) => Promise<void>, delayM
   }
 
   return {
-    text: (id, saved) => unsaved.get(id) ?? saved,
+    text: (id, saved) => unsaved.get(id) ?? written.get(id) ?? saved,
     edit(id, text) {
       unsaved.set(id, text);
       if (!timers.has(id)) {

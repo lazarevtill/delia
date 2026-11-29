@@ -352,12 +352,15 @@
   }
   // The note whose text Copy put on the clipboard last, until another tab shows.
   let copied = $state<string | null>(null);
+  // Only the newest Copy writes the clipboard, so one waiting for a save never replaces a later one.
+  let copyRuns = 0;
   /** Copies one part as saved: the changes still saving go first, as for the export (R4). */
   async function copy(what: NoteTab) {
     if (detail === null) {
       return;
     }
     const id = detail.id;
+    const mine = ++copyRuns;
     error = null;
     try {
       let text: Copied;
@@ -375,7 +378,7 @@
               ? copyNotes(note.myNotes)
               : copyTranscript(note, hideFillers);
       }
-      if (text.plain !== "") {
+      if (text.plain !== "" && mine === copyRuns) {
         await toClipboard(text);
         copied = id;
       }
