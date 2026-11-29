@@ -96,6 +96,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
 | (this PR) | Note R7 (Windows): in a window 900 px wide or less, Notes shows the list or the note, with All notes (`notes.all`, Windows only) to go back; the note reads in a column of at most 860 px | Nothing: the Mac's window has its own split view. |
+| #231 | Summary R14, R24 (Windows): a first summary being written shows its shape; a ready note whose automatic run waits says why on its Summary tab, the call or the notes before it (`summary.waiting.call`, `summary.waiting.queue`, Windows only) | Nothing required. To match, if wanted: say on the Mac's note page that its automatic summary waits for the call to end or for the notes before it. |
 | #229 | Recording R46 (Windows): while a recording runs, the sidebar's foot names it with its time on every page but Notes showing its note, and opens it; `tray.recording` and `tray.paused` are now also the sidebar's words | Nothing: the Mac's island and menu bar show a recording from anywhere. |
 | #228 | Note R7 (Windows): Ctrl+A on a Notes row chooses every note the list shows | Nothing: the Mac has ⌘A. |
 | #221 | Note R17, R22 (Windows): Home's Recent notes rows have a menu with Rename and Delete | Nothing: the Mac's Recent notes rows already have Rename and Move to Trash. |

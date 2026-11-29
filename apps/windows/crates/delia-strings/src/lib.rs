@@ -2473,6 +2473,20 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_waiting_call() -> String {
+        let en = "Delia writes the summary by itself once the call ends.";
+        let ru = "Delia напишет резюме сама, когда звонок закончится.";
+        let es = "Delia escribirá el resumen sola cuando termine la llamada.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_waiting_queue() -> String {
+        let en = "Delia writes the summary by itself after the notes before it.";
+        let ru = "Delia напишет резюме сама после заметок, которые стоят раньше.";
+        let es = "Delia escribirá el resumen sola después de las notas anteriores.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_writing() -> String {
         let en = "Writing…";
         let ru = "Пишу…";

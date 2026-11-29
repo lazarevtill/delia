@@ -2085,6 +2085,18 @@ export const S = {
     const es = "Cancelar";
     return pick(en, ru, es);
   },
+  summaryWaitingCall(): string {
+    const en = "Delia writes the summary by itself once the call ends.";
+    const ru = "Delia напишет резюме сама, когда звонок закончится.";
+    const es = "Delia escribirá el resumen sola cuando termine la llamada.";
+    return pick(en, ru, es);
+  },
+  summaryWaitingQueue(): string {
+    const en = "Delia writes the summary by itself after the notes before it.";
+    const ru = "Delia напишет резюме сама после заметок, которые стоят раньше.";
+    const es = "Delia escribirá el resumen sola después de las notas anteriores.";
+    return pick(en, ru, es);
+  },
   summaryWriting(): string {
     const en = "Writing…";
     const ru = "Пишу…";
