@@ -186,3 +186,11 @@ private func transcriptLines(_ markdown: String, _ heading: String) -> String {
     #expect(copiedNotes("Plan \u{301}\u{2003}\n") == "Plan \u{301}")
     #expect(copiedNotes("") == nil && copiedNotes(" \n\t\u{2003}\r\n") == nil)
 }
+
+// spec: note R27: the formatted My notes hold each run of lines between blank lines as one paragraph: inside a run a line feed is a
+// line separator (U+2028); the blank lines between runs, white space alone included, stay as typed
+@Test func formattedMyNotesMakeEachRunOneParagraph() {
+    #expect(formattedNotes("First\ncontinued\n\nSecond") == "First\u{2028}continued\n\nSecond")
+    #expect(formattedNotes("\n  One\ntwo\n \t\nThree\nfour\nfive") == "\n  One\u{2028}two\n \t\nThree\u{2028}four\u{2028}five")
+    #expect(formattedNotes("Only") == "Only" && formattedNotes("") == "" && formattedNotes("a\n\n") == "a\n\n")
+}

@@ -81,6 +81,20 @@ public func copiedNotes(_ text: String) -> String? {
 }
 
 // spec: note R27
+/// Note R27: My notes as their formatted copy holds them: each run of lines between blank lines is one paragraph, its line feeds
+/// line separators (U+2028), and the blank lines between runs stay as typed. A blank line holds White_Space scalars alone.
+public func formattedNotes(_ notes: String) -> String {
+    let lines = notes.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false)
+    let text = lines.map { $0.contains { !$0.properties.isWhitespace } }
+    var out = String.UnicodeScalarView()
+    for (index, line) in lines.enumerated() {
+        if index > 0 { out.append(text[index - 1] && text[index] ? "\u{2028}" : "\n") }
+        out.append(contentsOf: line)
+    }
+    return String(out)
+}
+
+// spec: note R27
 /// Note R27: the transcript as Copy transcript takes it: a line each, `Speaker (1:15): words`, as the export writes a line (R4)
 /// without its bold marks, and each line's speaker in UTF-16, as AppKit counts, to be bold in the formatted text. With
 /// `fillers`, the filler words hidden, each line goes without them and a line left with no word goes, as in the export
