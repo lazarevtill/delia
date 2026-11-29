@@ -131,8 +131,18 @@ pub(crate) enum Wait {
     Queue,
 }
 
-/// R24: what the note's automatic run waits for now, or None while it waits for none, as when it runs or has none.
-pub(crate) fn wait_of(id: &str) -> Option<Wait> {
+/// R24: what the note's automatic run waits for now, or None while it waits for none, as when it runs or has none, or
+/// while the engine chosen in `settings` no longer writes by itself, as after its switch was turned off during a call,
+/// so a note never says a summary is coming that its run would skip (R25).
+pub(crate) fn wait_of(id: &str, settings: &Settings) -> Option<Wait> {
+    let writes_now = settings
+        .summary_engine
+        .as_deref()
+        .and_then(|chosen| summary::engine(settings, chosen).ok())
+        .is_some_and(|engine| writes(settings, &engine));
+    if !writes_now {
+        return None;
+    }
     QUEUE.lock().unwrap().wait(id, crate::call::on())
 }
 
@@ -410,6 +420,8 @@ fn pump<H: Host>(host: &H) {
             return;
         }
         QUEUE.lock().unwrap().ended(&id);
+        // Its page no longer says it waits, as when a pause or the switch turned off dropped it.
+        host.changed(&id);
     }
 }
 
@@ -912,6 +924,16 @@ mod tests {
         assert_eq!(queue.next(false).as_deref(), Some("1"));
         queue.running = Some("1".into());
         assert_eq!(queue.wait("1", false), None, "its run goes on");
+    }
+
+    // spec: summary R24 R25. A waiting note says so only while the engine chosen writes by itself.
+    #[test]
+    fn a_note_says_it_waits_only_while_the_engine_chosen_writes_by_itself() {
+        let _turn = serial();
+        super::QUEUE.lock().unwrap().waiting.push_back("w1".into());
+        let none = delia_store::settings::Settings::default();
+        assert_eq!(super::wait_of("w1", &none), None, "no engine chosen");
+        super::QUEUE.lock().unwrap().waiting.retain(|id| id != "w1");
     }
 
     // spec: summary R24 recording R45

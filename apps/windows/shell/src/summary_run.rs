@@ -307,7 +307,7 @@ pub fn notes_summary(state: State<NotesState>, id: String) -> Result<SummaryView
         summary: file.summary,
         follow_ups: file.follow_ups,
         running: RUNS.lock().unwrap().get(&id).map(|r| r.kind.clone()),
-        waiting: crate::summary_auto::wait_of(&id),
+        waiting: crate::summary_auto::wait_of(&id, &state.settings.lock().unwrap()),
         failure: failure(&id),
         newer,
     })
