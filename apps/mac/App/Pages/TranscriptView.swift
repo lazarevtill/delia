@@ -301,7 +301,7 @@ struct TranscriptView: View {
         /// The clip view's bounds origin minus SwiftUI's visible y, both read at the same geometry: the insets between
         /// the two coordinate spaces.
         private var inset: CGFloat = 0
-        /// SwiftUI's visible y at the last geometry, the view's place in the viewport's space.
+        /// SwiftUI's visible y, the view's place in the viewport's space: at the last geometry, moved with each scroll run since.
         private var seenY: CGFloat = 0
         func seen(_ visibleY: CGFloat) { if let clip = view?.contentView { inset = clip.bounds.minY - visibleY; seenY = visibleY } }
         /// Each request numbered: a scroll queued runs only while it is still the newest one asked and not dropped.
@@ -327,9 +327,11 @@ struct TranscriptView: View {
             let before = clip.bounds.minY, origin = clip.constrainBoundsRect(wanted).origin
             clip.scroll(to: origin)
             view.reflectScrolledClipView(clip)
-            // Stopped short, in the clip's own space; then the view's y is its last one moved as far as the clip moved, which holds
-            // also when the clip's bounds shifted against SwiftUI's space since the last geometry, as when the content shrank.
-            if y != .greatestFiniteMagnitude { landed(y, abs(origin.y - wanted.minY) > 1 ? seenY + origin.y - before : y) }
+            // The view's y moves as far as the clip moved, kept in step until the next geometry says where it is, which holds also
+            // when the clip's bounds shifted against SwiftUI's space since the last geometry, as when the content shrank, and for
+            // two scrolls before that geometry. Stopped short is decided in the clip's own space.
+            seenY += origin.y - before
+            if y != .greatestFiniteMagnitude { landed(y, abs(origin.y - wanted.minY) > 1 ? seenY : y) }
         }
     }
     /// An empty view inside the scroll content that hands its enclosing AppKit scroll view to the scroller.

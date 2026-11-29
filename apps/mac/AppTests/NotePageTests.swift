@@ -599,6 +599,23 @@ import Testing
     #expect(v.pending == nil && v.requestedY == nil && asked.last == 400, "asked \(asked)")
 }
 
+// spec: recording R34: two scrolls run before the next geometry pass: the second's stop, short of a y past the content's end,
+// is told where the clip stops, the view's place kept in step with the first scroll, not the place before it
+@MainActor @Test func twoScrollsBeforeTheNextGeometryReportWhereTheClipStops() async {
+    let view = NSScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+    view.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 2000))
+    let scroller = TranscriptView.Scroller()
+    var landed: [[CGFloat]] = []
+    scroller.view = view; scroller.landed = { landed.append([$0, $1]) }
+    scroller.seen(0)
+    scroller.request(800)
+    await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } // after the queued scroll
+    scroller.request(1990)
+    await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
+    let end = 2000 - view.contentView.bounds.height
+    #expect(view.contentView.bounds.minY == end && landed == [[800, 800], [1990, end]], "stopped at \(view.contentView.bounds.minY), told \(landed)")
+}
+
 // spec: recording R34 note R26: a scroll asked, then superseded by another before it ran, does nothing, so the view goes to the
 // newest y only; a restore ended before its scroll ran leaves that scroll doing nothing too
 @MainActor @Test func aSupersededScrollDoesNothing() async {
