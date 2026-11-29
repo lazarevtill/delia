@@ -68,10 +68,11 @@ import Observation
     /// so nothing is kept from it until the next open. The kept anchors stay.
     func close() {
         noteID = nil; pending = nil; awaitingLayout = nil; requestedY = nil; requestedBottom = false
+        scroll = { _ in }; dropScrolls = {}; settled = {} // the window's view is going; the next one shown wires its own
     }
     /// Note R26: the restore under way is over, as a find's match already in view supersedes it: nothing more is asked for it,
-    /// and a scroll it asked that has not run yet does nothing.
-    func cancel() { pending = nil; awaitingLayout = nil; requestedY = nil; dropScrolls() }
+    /// a scroll it asked that has not run yet does nothing, and the place the view is at is kept and published, as at a completion.
+    func cancel() { pending = nil; awaitingLayout = nil; requestedY = nil; dropScrolls(); keepPlace(visible); settled() }
     /// Lines came or went throughout the transcript, as filler words shown or hidden (fillers R2): every frame may be from the
     /// layout before, so they are dropped, and the open generation makes every row drawn measure again, also rows whose frame
     /// did not change and a restore to the bottom, which bumps no restore generation. Called as the switch is saved, before the

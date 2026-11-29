@@ -429,6 +429,32 @@ import Testing
     #expect(v.anchor == ViewportAnchor(timeMs: 8000, offset: 32), "the place saved: \(String(describing: v.anchor))")
 }
 
+// spec: recording R34 note R26: a restore ended because it is no longer needed, as a find's match already in view, keeps and
+// publishes the place the view is at, as a completed one does; the scroll view's report of a scroll is refused for a restore
+// whose row has not measured (the y asked an estimate) and for a y it no longer asks
+@MainActor @Test func aRestoreEndedEarlyKeepsThePlaceAndTheScrollViewsReportIsForTheYAskedLast() {
+    let v = TranscriptViewport()
+    var published = 0
+    v.settled = { published += 1 }
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for (i, line) in lines.enumerated() where i < 6 { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(16 + i * 40), width: 300, height: 40)) }
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 432)
+    v.restore(.anchor(lineID: "l9", offset: 0), lines: lines) // no frame: an estimate asked
+    let estimate = try? #require(v.requestedY)
+    v.landed(asked: estimate ?? 0, at: 0) // the row has not measured: the report ends nothing
+    #expect(v.pending != nil, "not ended by the report of an estimate")
+    v.viewport(CGRect(x: 0, y: 96, width: 300, height: 100), contentHeight: 432) // the view moved meanwhile
+    v.cancel()
+    #expect(v.pending == nil && v.anchor == ViewportAnchor(timeMs: 2000, offset: 0) && published == 1, "kept and published: \(String(describing: v.anchor)), \(published)")
+    v.restore(.anchor(lineID: "l1", offset: 0), lines: lines)
+    v.rowFrame("l1", CGRect(x: 0, y: 56, width: 300, height: 40)) // y 56 asked
+    v.restore(.anchor(lineID: "l4", offset: 0), lines: lines)
+    v.rowFrame("l4", CGRect(x: 0, y: 176, width: 300, height: 40)) // y 176 asked now
+    v.landed(asked: 56, at: 40) // the report of the scroll asked before
+    #expect(v.pending != nil && v.requestedY == 176, "not ended by the report of a y no longer asked")
+}
+
 // spec: recording R34: a row measured in a new layout before the content's new height: the restore is not ended by the old
 // height, which put the view at the end, but where the scroll view stops after the layout, the grown content's end
 @MainActor @Test func aRestoreEndsWhereTheScrollViewStopsNotByAnOlderContentHeight() {

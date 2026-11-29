@@ -70,6 +70,30 @@ import Testing
     #expect(viewport.pending == nil && viewport.requestedY == nil, "completed by the row's own measurement")
 }
 
+// spec: recording R34: a transcript view taken down leaves nothing of it held: its scroller is freed, as the viewport's and the
+// scroller's stored callbacks hold the view's parts weakly, not the view's value
+@MainActor @Test(.timeLimit(.minutes(1))) func aTranscriptViewTakenDownIsFreed() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    var note = try await store.create(startMs: 1000, title: "t", startLocal: "2026-11-06 10:00", status: .ready)
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    note.body.lines = (0..<40).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 500), endMs: Int64($0 * 500 + 400), text: "Line \($0)") }
+    try await store.save(note)
+    await runtime.library.select(note.header.id)
+    final class Weak { weak var object: AnyObject?; init(_ object: AnyObject) { self.object = object } }
+    var made: [Weak] = []
+    transcriptScrollerMade = { made.append(Weak($0)) }
+    defer { transcriptScrollerMade = nil }
+    var window: NSWindow? = show(TranscriptView(runtime: runtime, noteID: note.header.id), width: 320, height: 240)
+    try await until { runtime.viewport.frames["l0"] != nil }
+    try await settle()
+    #expect(made.contains { $0.object != nil }, "the view's scroller lives while it shows")
+    let host = Weak(try #require(window?.contentView))
+    autoreleasepool { window?.makeFirstResponder(nil); window?.contentView = nil; window?.close(); window = nil }
+    try await until { made.allSatisfy { $0.object == nil } }
+    #expect(made.allSatisfy { $0.object == nil }, "\(made.filter { $0.object != nil }.count) of \(made.count) scrollers still held, the hosting view \(host.object == nil ? "freed" : "held")")
+}
+
 // spec: recording R34: an open measures the rows and the content height again, as the window's rows can report before
 // the page opens the note, so the reader's place and whether the view is at the bottom are known before any scroll
 @MainActor @Test(.timeLimit(.minutes(1))) func anOpenMeasuresTheRowsAndTheHeightAgain() async throws {

@@ -162,14 +162,15 @@ struct TranscriptView: View {
         // A view made again, as the transcript moving between the inspector and the page, keeps the reader's place: it shows a
         // match only for a find no view has shown yet (note R26).
         .onAppear {
-            shown = true; wire(); viewport.open(noteID, lines: lines)
+            shown = true; scroller.noteID = noteID; wire(); viewport.open(noteID, lines: lines)
             DispatchQueue.main.async { if find.revealRequests != find.servedReveal { revealMatch() } }
         }
         // After the layout this change brings, as the find bar showing, so the view's geometry is the one the reader sees.
         .onChange(of: find.revealRequests) { DispatchQueue.main.async { revealMatch() } }
-        .onDisappear { shown = false; runtime.ui.openEdits["line " + noteID] = nil }
+        .onDisappear { shown = false; scroller.noteID = nil; scroller.landed = { _, _ in }; runtime.ui.openEdits["line " + noteID] = nil }
         .onChange(of: noteID) { old, _ in
-            runtime.ui.openEdits["line " + old] = nil; naming = nil; editingLine = nil; held.place = nil; viewport.open(noteID, lines: lines)
+            runtime.ui.openEdits["line " + old] = nil; naming = nil; editingLine = nil; held.place = nil; scroller.noteID = noteID
+            viewport.open(noteID, lines: lines)
         }
         // While an edit is open, Transcribe Again can finish it first.
         .onChange(of: editingLine, initial: true) {
@@ -288,6 +289,13 @@ struct TranscriptView: View {
     /// asked for while the rows move can be dropped, and its own write-back can move the view.
     @MainActor final class Scroller {
         weak var view: NSScrollView?
+        /// The note of the view this scroller belongs to, while that view shows; nil once it goes.
+        var noteID: String?
+        /// That view is the one shown: it shows and its note is the selection.
+        func shows(_ runtime: AppRuntime) -> Bool { noteID.map { runtime.library.selection == .note($0) } ?? false }
+        #if DEBUG
+        init() { transcriptScrollerMade?(self) }
+        #endif
         /// The y asked for last, until the view's geometry arrives there (the bottom has none).
         var target: CGFloat?
         /// The clip view's bounds origin minus SwiftUI's visible y, both read at the same geometry: the insets between
@@ -334,17 +342,24 @@ struct TranscriptView: View {
     private struct RowMeasure: Equatable { var frame: CGRect; var generation: Int; var opened: Int }
     /// The content's height plus the open generation, so an open measures it again.
     private struct ContentMeasure: Equatable { var height: CGFloat; var opened: Int }
-    /// The viewport asks this view's scroller and hears where its scrolls stop, and this view publishes the place a restore settles
-    /// at, while it is the one shown.
+    /// The viewport asks this view's scroller and hears where its scrolls stop, and the place a restore settles at is published,
+    /// while this view is the one shown. Each stored callback holds the scroller and the runtime weakly and reads the view's note
+    /// from the scroller when called, so none keeps the view, its scroller or the runtime, or answers for a note it left.
     private func wire() {
-        viewport.scroll = scroller.request; viewport.dropScrolls = scroller.cancel
-        scroller.landed = { asked, y in if current { viewport.landed(asked: asked, at: y) } }
-        viewport.settled = { if current { publishAnchor() } }
+        let viewport = viewport, scroller = scroller
+        viewport.scroll = { [weak scroller] in scroller?.request($0) }; viewport.dropScrolls = { [weak scroller] in scroller?.cancel() }
+        scroller.landed = { [weak scroller, weak runtime = runtime] asked, y in
+            if let scroller, let runtime, scroller.shows(runtime) { runtime.viewport.landed(asked: asked, at: y) }
+        }
+        viewport.settled = { [weak scroller, weak runtime = runtime] in
+            if let scroller, let runtime, scroller.shows(runtime) { Self.publish(runtime) }
+        }
     }
     /// The publisher snapshots these right before `apply` (plan 3): the bottom state and the first visible line.
-    private func publishAnchor() {
-        runtime.transcription.atBottom = viewport.atBottom
-        runtime.transcription.anchor = viewport.anchor
+    private func publishAnchor() { Self.publish(runtime) }
+    private static func publish(_ runtime: AppRuntime) {
+        runtime.transcription.atBottom = runtime.viewport.atBottom
+        runtime.transcription.anchor = runtime.viewport.anchor
     }
     /// The note file's colour index over the brand tokens that pass contrast in both modes (docs/brand/colours.md);
     /// with Increase Contrast every name is in the text colour, still told apart by the name itself.
@@ -385,6 +400,8 @@ struct TranscriptView: View {
 @MainActor var lineRowMarked: ((String, String, [Find.Mark]) -> Void)?
 /// Called each time a find bar's field is made, for the find's tests; nil outside them.
 @MainActor var findFieldMade: (() -> Void)?
+/// Called with each transcript scroller made, for the tests that it is freed with its view; nil outside them.
+@MainActor var transcriptScrollerMade: ((AnyObject) -> Void)?
 #endif
 
 /// One line: its time, its speaker in the note's colour, and its words, selectable and copyable, without their filler words
