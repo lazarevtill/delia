@@ -78,6 +78,7 @@ struct NotePage: View {
                 }
                 .disabled(!canExport(note.header))
                 Menu(S.noteMore(), systemImage: "ellipsis.circle") {
+                    CopyPartButtons(runtime: runtime, id: note.header.id, myNotes: text)
                     WebhookSendButton(runtime: runtime, header: note.header)
                     TrashButton(library: library, headers: [note.header])
                 }
@@ -373,6 +374,20 @@ private struct CollectionPick: View {
             }
             .fixedSize().font(.caption)
         }
+    }
+}
+
+/// Note R27: More's Copy My notes and Copy transcript, each only while its part has text: My notes as typed in the editor, the
+/// transcript while it shows a line. Only this view reads the transcript's lines, so a live line lays out nothing else.
+private struct CopyPartButtons: View {
+    let runtime: AppRuntime
+    let id: String
+    let myNotes: String
+    var body: some View {
+        let model = runtime.transcription.transcript, fillers = runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil
+        let offers = copyOffers(myNotes: myNotes, lines: model.noteID == id ? model.lines : [], fillers: fillers)
+        if offers.notes { Button(S.noteCopyNotes(), systemImage: "doc.on.doc") { Task { await copyFromMore(.myNotes, of: id, runtime: runtime) } } }
+        if offers.transcript { Button(S.noteCopyTranscript(), systemImage: "doc.on.doc") { Task { await copyFromMore(.transcript, of: id, runtime: runtime) } } }
     }
 }
 

@@ -2923,7 +2923,8 @@
       "ru": "Копировать «Мои заметки»",
       "es": "Copiar Mis notas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.copy.transcript": {
@@ -2931,7 +2932,16 @@
       "ru": "Копировать расшифровку",
       "es": "Copiar transcripción",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "note.copy.unsaved-mac": {
+      "en": "Delia couldn't save My notes, so nothing was copied; try again in a moment.",
+      "ru": "Delia не смогла сохранить «Мои заметки», поэтому ничего не скопировано; попробуйте ещё раз чуть позже.",
+      "es": "Delia no pudo guardar Mis notas, así que no se copió nada; inténtalo de nuevo en un momento.",
+      "platforms": [
+        "mac"
       ]
     },
     "note.copy.more": {

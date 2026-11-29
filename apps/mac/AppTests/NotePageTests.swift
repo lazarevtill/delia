@@ -1225,3 +1225,106 @@ private let nameLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAg
     held.answer("A", .none); await a.value
     #expect(stops.last?.id == "B" && stops.last?.read == .callEnded)
 }
+
+// spec: note R27 fillers R2: More offers Copy My notes while My notes as typed hold more than blank space, and Copy transcript
+// while the transcript shows a line, a line of filler words alone not counting while they are hidden
+@MainActor @Test func moreOffersEachCopyOnlyWhileItsPartHasText() {
+    let line = { (text: String) in NoteLine(id: text, speaker: "me", startMs: 0, endMs: 1, text: text) }
+    let fillers = ["um", "uh"]
+    #expect(copyOffers(myNotes: "", lines: [], fillers: nil) == (false, false))
+    #expect(copyOffers(myNotes: " \n\t\u{2003}\r\n", lines: [], fillers: fillers) == (false, false))
+    #expect(copyOffers(myNotes: "  Plan", lines: [], fillers: nil) == (true, false))
+    #expect(copyOffers(myNotes: "", lines: [line("Hello.")], fillers: fillers) == (false, true))
+    #expect(copyOffers(myNotes: "Plan", lines: [line("Hello.")], fillers: nil) == (true, true))
+    #expect(copyOffers(myNotes: "", lines: [line("Um, uh.")], fillers: fillers) == (false, false))
+    #expect(copyOffers(myNotes: "", lines: [line("Um, uh.")], fillers: nil) == (false, true))
+    #expect(copyOffers(myNotes: "", lines: [line("Uh."), line("We ship.")], fillers: fillers) == (false, true))
+}
+
+/// What a test's pasteboard writer was given, one entry per call.
+@MainActor private final class Copies {
+    var given: [(plain: String, formatted: NSAttributedString)] = []
+    var write: @MainActor (String, NSAttributedString) -> Void { { [unowned self] in given.append(($0, $1)) } }
+}
+
+// spec: note R27 R11: Copy My notes saves the typing not saved yet first and copies the saved text without its trailing white
+// space, plain and formatted in one call; a save that fails copies nothing and says why
+@MainActor @Test(.timeLimit(.minutes(1))) func copyMyNotesWaitsForItsSaveAndCopiesNothingWhenItFails() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let id = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready).header.id
+    let saver = NoteSaver(store: store, delayMs: 60_000), copies = Copies() // no autosave delay elapses in this test
+    saver.typed(id: id, text: "Ship Friday \n\nAsk about beta  \n")
+    #expect(await copyPart(.myNotes, of: id, saver: saver, store: store, fillers: nil, write: copies.write) == nil)
+    #expect(try await store.load(id).body.myNotes == "Ship Friday \n\nAsk about beta  \n" && !saver.hasPending)
+    #expect(copies.given.map(\.plain) == ["Ship Friday \n\nAsk about beta"] && copies.given.map(\.formatted.string) == ["Ship Friday \n\nAsk about beta"])
+    let folder = try store.folder(id)
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path) // the next save fails
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+    saver.typed(id: id, text: "unsaved")
+    #expect(await copyPart(.myNotes, of: id, saver: saver, store: store, fillers: nil, write: copies.write) == S.noteCopyUnsavedMac())
+    #expect(copies.given.count == 1 && saver.failed.contains(id))
+}
+
+// spec: note R27 R19 fillers R2: Copy transcript waits for a speaker's name still saving and copies the new name, in bold in the
+// formatted text, without filler words while they are hidden; a change still saving at the click that fails copies nothing and
+// says so, while one that failed before the click holds nothing back
+@MainActor @Test(.timeLimit(.minutes(1))) func copyTranscriptWaitsForANameStillSavingAndStopsAtAFailedChange() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    var note = try await store.create(startMs: 1, title: "Call", startLocal: "2026-11-06 09:00", status: .ready)
+    note.header.recorded = [.microphone]; note.header.endMs = 2
+    note.body.speakers = [NoteSpeaker(id: "p2", name: "Person 2", color: 1, isMe: false)]
+    note.body.lines = [NoteLine(id: "l1", speaker: "p2", startMs: 75000, endMs: 76000, text: "Um, we ship."),
+                       NoteLine(id: "l2", speaker: "p2", startMs: 80000, endMs: 81000, text: "Uh.")]
+    try await store.save(note)
+    let id = note.header.id, saver = NoteSaver(store: store, delayMs: 60_000), copies = Copies(), fillers = ["um", "uh"]
+    var events: [String] = []
+    let gate = AsyncGate()
+    let renaming = saver.change(of: id) {
+        await gate.wait()
+        let saved = try await store.renameSpeaker(id, speaker: "p2", to: "Ana"); events.append("renamed"); return saved
+    }
+    // The click while the name is still being saved: the copy starts at once, before the save can end.
+    let copying = Task.immediate { await copyPart(.transcript, of: id, saver: saver, store: store, fillers: fillers, write: { copies.write($0, $1); events.append("copied") }) }
+    await gate.open()
+    #expect(await copying.value == nil && events == ["renamed", "copied"])
+    #expect(copies.given.map(\.plain) == ["Ana (1:15): We ship."] && copies.given.map(\.formatted.string) == ["Ana (1:15): We ship."])
+    _ = await renaming.value
+    // The formatted text, as the pasteboard's RTF too, has the speaker in bold and nothing else.
+    let formatted = try #require(copies.given.first?.formatted)
+    let rtf = try #require(formatted.rtf(from: NSRange(location: 0, length: formatted.length), documentAttributes: [:]))
+    for text in [formatted, try #require(NSAttributedString(rtf: rtf, documentAttributes: nil))] {
+        let bold = { (at: Int) in ((text.attribute(.font, at: at, effectiveRange: nil) as? NSFont)?.fontDescriptor.symbolicTraits.contains(.bold)) ?? false }
+        #expect(text.string == "Ana (1:15): We ship." && (0..<3).allSatisfy(bold) && !(3..<text.length).contains(where: bold))
+    }
+    // A name still being saved at the click whose save fails: nothing is copied, and the page says so.
+    let held = AsyncGate()
+    let first = saver.change(of: id) { await held.wait(); return try await store.renameSpeaker(id, speaker: "p2", to: "Bo") }
+    let failing = saver.change(of: id) { throw CocoaError(.fileWriteNoPermission) }
+    let refused = Task.immediate { await copyPart(.transcript, of: id, saver: saver, store: store, fillers: nil, write: copies.write) }
+    await held.open()
+    #expect(await refused.value == S.noteChangeFailed() && copies.given.count == 1)
+    let renamed = await first.value, failed = await failing.value
+    #expect(renamed != nil && failed == nil)
+    // That failure, before the next click, holds nothing back.
+    #expect(await copyPart(.transcript, of: id, saver: saver, store: store, fillers: nil, write: copies.write) == nil)
+    #expect(copies.given.map(\.plain).last == "Bo (1:15): Um, we ship.\nBo (1:20): Uh.")
+}
+
+// spec: note R27: More's Copy puts the part on the page's pasteboard writer and VoiceOver hears "Copied", with nothing shown;
+// a check launch's page has no writer, so it copies nothing, and a launch with no check has one
+@MainActor @Test(.timeLimit(.minutes(1))) func copyFromMoreIsAnnouncedAndACheckLaunchCopiesNothing() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+    let id = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready).header.id
+    var heard: [String] = []
+    runtime.ui.announce = { heard.append($0) }
+    runtime.saver.typed(id: id, text: "Ship it")
+    await copyFromMore(.myNotes, of: id, runtime: runtime)
+    #expect(runtime.copiedParts.map(\.plain) == ["Ship it"] && heard == [S.summaryCopied()] && runtime.ui.noteMessage.isEmpty)
+    for arguments in [["/Delia", "-DeliaCheckData", "/data", "-DeliaRunCheck", "/window.txt"], ["/Delia", "-DeliaUICheck", "/reports"]] {
+        #expect(NoteSummary(store: store, launch: arguments).copyParts == nil, "\(arguments)")
+    }
+    #expect(NoteSummary(store: store, launch: ["/Delia"]).copyParts != nil)
+}

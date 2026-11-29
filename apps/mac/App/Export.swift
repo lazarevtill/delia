@@ -94,3 +94,67 @@ enum ExportPreparation { case ready(StoredNote, summary: String?), failed(String
         return S.noteExportFailed()
     }
 }
+
+
+/// Note R27: the part of a note More's Copy takes.
+enum NotePart { case myNotes, transcript }
+
+/// Note R27: which of Copy My notes and Copy transcript More offers: My notes while they hold more than blank space as typed,
+/// the transcript while it shows a line, a line of filler words alone not counting while they are hidden (`fillers`, fillers R2).
+func copyOffers(myNotes: String, lines: [NoteLine], fillers: [String]?) -> (notes: Bool, transcript: Bool) {
+    (trimmedNotes(myNotes) != nil, lines.contains { line in fillers.map { !onlyFillers(line.text, fillers: $0) } ?? true })
+}
+
+/// Note R27: Copy My notes or Copy transcript of note `id`, from the note as saved: My notes once the typing not saved yet is
+/// saved through the one chain, the transcript once the changes to its names and words asked for before the click are, each
+/// copying nothing and saying why when that save failed; then `write` gets the plain text and the formatted text in one call.
+/// The page's message: nil once copied, empty when nothing was, as in a check launch, whose page has no `write`.
+@MainActor func copyPart(_ part: NotePart, of id: String, saver: NoteSaver, store: NoteStore, fillers: [String]?,
+                         write: (@MainActor (String, NSAttributedString) -> Void)?) async -> String? {
+    switch part {
+    case .myNotes:
+        await saver.flush()
+        if saver.failed.contains(id) { return S.noteCopyUnsavedMac() }
+    case .transcript:
+        if !(await saver.settle(id)) { return S.noteChangeFailed() }
+    }
+    let note: StoredNote
+    do { note = try await store.load(id) }
+    catch { appLog.error("copy-load-failed \((error as NSError).code, privacy: .public)"); return S.noteActionFailed() }
+    let (text, bold) = switch part {
+    case .myNotes: (copiedNotes(note.body.myNotes) ?? "", [NSRange]())
+    case .transcript: copiedTranscript(speakers: note.body.speakers, lines: note.body.lines, fillers: fillers)
+    }
+    guard !text.isEmpty, let write else { return "" }
+    write(text, formattedCopy(text, bold: bold))
+    return nil
+}
+
+/// Note R27: the formatted text beside `text`, its characters exactly `text`'s, in the user's font for documents, `bold` in its
+/// bold. Each line is a paragraph of its own, so the blank lines between My notes' runs keep them apart.
+@MainActor func formattedCopy(_ text: String, bold: [NSRange]) -> NSAttributedString {
+    let font = NSFont.userFont(ofSize: 0) ?? .systemFont(ofSize: 0)
+    let out = NSMutableAttributedString(string: text, attributes: [.font: font])
+    for range in bold { out.addAttribute(.font, value: NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask), range: range) }
+    return out
+}
+
+/// Note R27: a copy on the pasteboard in one write, the plain text and the formatted text as RTF, the Mac's own rich type, which
+/// its apps read and its browsers turn into HTML for a web page, so no HTML is written.
+@MainActor func pasteboardCopy(_ plain: String, _ formatted: NSAttributedString) {
+    let item = NSPasteboardItem()
+    item.setString(plain, forType: .string)
+    if let rtf = formatted.rtf(from: NSRange(location: 0, length: formatted.length), documentAttributes: [:]) { item.setData(rtf, forType: .rtf) }
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.writeObjects([item])
+}
+
+/// Note R27: More's Copy My notes or Copy transcript of note `id`: VoiceOver hears "Copied" once it is copied, and nothing on the
+/// page changes, as the system's own Copy shows nothing; else the page says why.
+@MainActor func copyFromMore(_ part: NotePart, of id: String, runtime: AppRuntime) async {
+    let fillers = runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil
+    switch await copyPart(part, of: id, saver: runtime.saver, store: runtime.recording.store, fillers: fillers, write: runtime.noteSummary.copyParts) {
+    case nil: runtime.ui.announce(S.summaryCopied())
+    case let message?: runtime.ui.noteMessage = message
+    }
+}
