@@ -24,7 +24,7 @@
   import { afterTrash, canExport, emptyNotes, recordInto, waiting } from "../lib/notes.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { WINDOW, windowCommand } from "../lib/shortcuts.ts";
-  import { noteOf } from "../lib/view.ts";
+  import { noteOf, withList } from "../lib/view.ts";
   import { S } from "../lib/strings.ts";
   import RecordControl from "../components/RecordControl.svelte";
   import Import from "../components/Import.svelte";
@@ -32,7 +32,7 @@
   import SetupSummary from "../components/SetupSummary.svelte";
   import NoteList from "../components/NoteList.svelte";
   import NoteSearch from "../components/NoteSearch.svelte";
-  import NoteDetail, { openingNote, showOnOpen } from "../components/NoteDetail.svelte";
+  import NoteDetail, { openCount, showOnOpen } from "../components/NoteDetail.svelte";
   import { noteDeletes } from "../components/DeleteNotice.svelte";
   import { markQueue } from "../lib/marks.ts";
   import { editQueue, editsSaved } from "../lib/edits.ts";
@@ -189,10 +189,18 @@
   // note picked, made or opened from elsewhere shows the note; All notes shows the list again, on that note's row.
   const narrow = new MediaQuery("max-width: 900px");
   let pane = $state<"list" | "note">(newNoteAsked ? "note" : "list");
+  let seenOpens = untrack(() => openCount());
   $effect(() => {
-    if (openingNote() !== null) {
+    if (openCount() !== seenOpens) {
+      seenOpens = openCount();
       pane = "note";
     }
+  });
+  // While the list alone shows, no note is shown: Record and the global shortcut make a new note instead of recording
+  // into a draft the list hides (R14, shortcuts R4), which the URL tells the shell.
+  const listOnly = $derived(narrow.current && pane === "list");
+  $effect(() => {
+    history.replaceState(null, "", withList(new URL(location.href), listOnly));
   });
   function allNotes() {
     pane = "list";
@@ -217,14 +225,15 @@
 
   function pick(id: string) {
     renaming = null;
-    if (narrow.current && pane === "list") {
-      // The row picked goes with the list: the note's title takes the focus, the page at its top.
-      pane = "note";
+    const fromList = narrow.current && pane === "list";
+    pane = "note";
+    onSelect(id);
+    if (fromList) {
+      // The row picked goes with the list: the note's title takes the focus, the page at its top. Asked after the
+      // selection, which drops any open request before it.
       showOnOpen({ note: id, ms: null });
       void tick().then(() => detailSection?.closest("main")?.scrollTo({ top: 0 }));
     }
-    pane = "note";
-    onSelect(id);
     const main = detailSection?.closest("main");
     if (detailSection && main && detailSection.getBoundingClientRect().top < main.getBoundingClientRect().top) {
       detailSection.scrollIntoView({ block: "start" });
@@ -301,12 +310,12 @@
 <!-- One row: Record, which is the recording card while a call records, Import, and the search with Filters; it wraps in
      a narrow window. -->
 <div class="toolbar" bind:this={toolbar}>
-  <RecordControl bind:this={recordControl} {status} {micDenied} into={recordInto(detail)} compact bind:pending bind:error />
+  <RecordControl bind:this={recordControl} {status} {micDenied} into={recordInto(listOnly ? null : detail)} compact bind:pending bind:error />
   <button type="button" onclick={newNote} title={WINDOW.newNote.text} aria-keyshortcuts={WINDOW.newNote.aria}>
     {S.noteNew()}
   </button>
   <Import />
-  <div class="search" oninput={toList} onchange={toList}>
+  <div class="search" onfocusin={toList} oninput={toList}>
     <NoteSearch bind:this={noteSearch} {list} {saved} {collections} bind:collection bind:listed bind:searched bind:error />
   </div>
 </div>

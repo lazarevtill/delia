@@ -33,6 +33,18 @@ export function withNote(url: URL, note: string): string {
   return next.href;
 }
 
+/** `url` saying whether Notes shows its list alone, in a narrow window (note R7), so the shell's global Record makes a
+ * new note instead of recording into a draft the list hides (`list=1`); for `history.replaceState`. */
+export function withList(url: URL, list: boolean): string {
+  const next = new URL(url);
+  if (list) {
+    next.searchParams.set("list", "1");
+  } else {
+    next.searchParams.delete("list");
+  }
+  return next.href;
+}
+
 /** After Back or Forward: `url` with the note still shown, for `history.replaceState`, or null when it names that note
  * already or none is shown. History changes the page, not the shown note, and a window made again opens at the URL. */
 export function followingShown(url: URL, shown: string | null): string | null {
