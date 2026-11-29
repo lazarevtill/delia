@@ -320,9 +320,12 @@
   // Note R27: Copy and its menu. Whether the ready note shown has a summary, read again when it changes; the rest is
   // read off the note and what My notes holds as typed.
   let summaryOf = $state<{ note: string; has: boolean }>({ note: "", has: false });
+  let summaryRead = 0;
   async function loadSummary(id: string) {
+    // Only the newest read counts, so one that answers late never takes back a summary saved since.
+    const mine = ++summaryRead;
     const view = await invoke<SummaryView>("notes_summary", { id }).catch(() => null);
-    if (view !== null && detail?.id === id) {
+    if (view !== null && mine === summaryRead && detail?.id === id) {
       summaryOf = { note: id, has: view.summary !== null };
     }
   }
