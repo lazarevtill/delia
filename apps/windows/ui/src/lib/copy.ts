@@ -83,8 +83,9 @@ export function clipboardTurn(): () => boolean {
   return () => mine === turns;
 }
 
-/** Puts `copied` on the clipboard as plain and formatted text, or plain alone where the WebView takes no HTML. */
-export async function toClipboard(copied: Copied): Promise<void> {
+/** Puts `copied` on the clipboard as plain and formatted text, or plain alone where the WebView takes no HTML, while
+ * its copy still has the turn (`current`). */
+export async function toClipboard(copied: Copied, current: () => boolean): Promise<void> {
   try {
     await navigator.clipboard.write([
       new ClipboardItem({
@@ -93,6 +94,8 @@ export async function toClipboard(copied: Copied): Promise<void> {
       }),
     ]);
   } catch {
-    await navigator.clipboard.writeText(copied.plain);
+    if (current()) {
+      await navigator.clipboard.writeText(copied.plain);
+    }
   }
 }

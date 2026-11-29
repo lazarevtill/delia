@@ -388,7 +388,7 @@
               : copyTranscript(note, hideFillers);
       }
       if (text.plain !== "" && current()) {
-        await toClipboard(text);
+        await toClipboard(text, current);
         copied = id;
       }
     } catch (e) {
