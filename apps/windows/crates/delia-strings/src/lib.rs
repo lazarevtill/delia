@@ -338,6 +338,13 @@ pub mod s {
         fill(pick(en, ru, es), &[a0, a1])
     }
 
+    pub fn notes_all() -> String {
+        let en = "All notes";
+        let ru = "Все заметки";
+        let es = "Todas las notas";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn notes_empty() -> String {
         let en = "Your calls will show up here.";
         let ru = "Здесь появятся ваши звонки.";

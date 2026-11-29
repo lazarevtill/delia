@@ -255,6 +255,12 @@ export const S = {
     const es = "{0}.{1} GB";
     return fill(pick(en, ru, es), [a0, a1]);
   },
+  notesAll(): string {
+    const en = "All notes";
+    const ru = "Все заметки";
+    const es = "Todas las notas";
+    return pick(en, ru, es);
+  },
   notesEmpty(): string {
     const en = "Your calls will show up here.";
     const ru = "Здесь появятся ваши звонки.";

@@ -19,7 +19,7 @@
   import type { Page } from "./lib/view.ts";
   import { showOnOpen } from "./components/NoteDetail.svelte";
   import Home from "./pages/Home.svelte";
-  import Notes, { askNewNote } from "./pages/Notes.svelte";
+  import Notes, { askNewNote, notesListAlone, showNotesList } from "./pages/Notes.svelte";
   import Settings from "./pages/Settings.svelte";
   import Setup from "./pages/Setup.svelte";
   import SidebarSearch from "./components/SidebarSearch.svelte";
@@ -68,7 +68,7 @@
   // Note R24: the sidebar's line of what is transcribed, from the list and the last report; its text holds no time.
   const busy = $derived(activity(list.notes, progress, steps));
   // Recording R46: the recording, named at the sidebar's foot on every page but the one showing its note.
-  const recordingFoot = $derived(recordingElsewhere(status, page, shownDetail?.id ?? null));
+  const recordingFoot = $derived(recordingElsewhere(status, page, notesListAlone() ? null : (shownDetail?.id ?? null)));
   // Setup R20: microphone access is off in Windows' privacy settings, as the last check found it.
   let micDenied = $state(false);
 
@@ -311,6 +311,7 @@
       onclick={() => {
         if (item === "notes") {
           collection = "";
+          showNotesList();
         }
       }}
     >
@@ -331,7 +332,10 @@
             title={item.name}
             aria-label={S.settingsCollectionsItem(item.name, String(counted[item.id]))}
             aria-current={page === "notes" && collection === item.id ? "page" : undefined}
-            onclick={() => (collection = item.id)}
+            onclick={() => {
+              collection = item.id;
+              showNotesList();
+            }}
           >
             <span class="icon" aria-hidden="true">&#xE8B7;</span>
             <span class="name">{item.name}</span>

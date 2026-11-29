@@ -25,6 +25,9 @@ struct AutoTicket: Equatable {
     let engine: String?, base: String, model: String, consents: Int
 }
 
+/// R24: what holds a waiting note's automatic run back, as its page says.
+enum AutoWait: Equatable { case call, queue }
+
 @MainActor @Observable final class SummaryAuto {
     private typealias Entry = (ticket: AutoTicket, sorted: Task<Bool, Never>, tries: Int)
     /// R26: why automatic runs are paused, and who was asked; nil once Settings moved since (`SummaryEngines.moves`).
@@ -36,6 +39,18 @@ struct AutoTicket: Equatable {
     private(set) var waiting: [String] = []
     /// The note being admitted or written.
     var current: String? { active?.id }
+    /// R24's Mac line: what holds note `id`, waiting while its engine writes by itself: a call while that engine writes on this
+    /// Mac, else a note before it or another note's run; nil for a note not waiting, while Apple's model cannot write yet, or
+    /// for the first note held by anything else.
+    func wait(_ id: String) -> AutoWait? {
+        guard let index = waiting.firstIndex(of: id), let entry = entries[id], holds(entry.ticket),
+              case .success(let snapshot) = engines.snapshot() else { return nil }
+        // shortcut: the model's state is read, not observed, so Apple Intelligence turned off during a call leaves an open page's
+        // line until the call ends or the page shows again; observe the state if that ever matters.
+        if case .apple(let model) = snapshot, model.state != .ready { return nil }
+        if call() && snapshot.onThisMac { return .call }
+        return index > 0 || (active.map { $0.id != id } ?? false) ? .queue : nil
+    }
     private var pause: (problem: SummaryProblem, writer: RunWriter, moves: Int)?
     /// The listener of the model's states and of Delia becoming active, only while the first note waits for the model.
     @ObservationIgnored private(set) var listening: Task<Void, Never>?
@@ -44,8 +59,9 @@ struct AutoTicket: Equatable {
     @ObservationIgnored private var tickets: [String: AutoTicket] = [:]
     /// Each waiting note's ticket, its sorting and the runs it has left after a change meanwhile.
     @ObservationIgnored private var entries: [String: Entry] = [:]
-    /// The note being admitted or written, its gate, the count of moves when it was admitted, and why it was stopped.
-    @ObservationIgnored private var active: (id: String, gate: RunGate, moves: Int, stop: AutoStop?)?
+    /// The note being admitted or written, its gate, the count of moves when it was admitted, and why it was stopped; observed,
+    /// as a page's `wait` reads it.
+    private var active: (id: String, gate: RunGate, moves: Int, stop: AutoStop?)?
     /// Notes Apple's model answered busy, admitted only by an admission event after that answer (ruling 7).
     @ObservationIgnored private var busy: Set<String> = []
     @ObservationIgnored private var opened = false
@@ -128,6 +144,7 @@ struct AutoTicket: Equatable {
         guard !closed else { return }
         closed = true
         if let active { stop(active.id, .quit) }
+        entries = [:]; waiting = []; busy = []
         listen(false)
     }
 

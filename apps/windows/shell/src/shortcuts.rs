@@ -174,9 +174,10 @@ fn record_or_stop(
     }
 }
 
-/// R4: the note a window at `url` shows in Notes, which Record records into when it is a draft (note R14).
+/// R4: the note a window at `url` shows in Notes, which Record records into when it is a draft (note R14); none while
+/// a narrow window shows the list alone (`list`, note R7).
 fn shown_note(url: &Url) -> Option<String> {
-    if url.fragment() != Some("notes") {
+    if url.fragment() != Some("notes") || url.query_pairs().any(|(name, _)| name == "list") {
         return None;
     }
     url.query_pairs()
@@ -653,6 +654,13 @@ mod tests {
         // Home and Settings keep the last note in the query, and show no note.
         assert_eq!(
             shown_note(&url("http://tauri.localhost/index.html?note=1762419600000")),
+            None
+        );
+        // spec: note R7. A narrow window showing the list alone shows no note.
+        assert_eq!(
+            shown_note(&url(
+                "http://tauri.localhost/index.html?note=1762419600000&list=1#notes"
+            )),
             None
         );
         assert_eq!(

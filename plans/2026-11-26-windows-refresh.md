@@ -20,7 +20,7 @@
   - a "…" menu: Re-transcribe, Send to webhook, Delete. *(Re-transcribe and Delete: #232; Send to webhook stays under the summary.)*
 - [x] Copy My notes and Copy transcript, as plain and as formatted text (note R27; #232). **Mac**
 - [ ] A quiet footer line: where the note is kept, where its summary was written ("Written on this PC" or the host), its length, and the Ask button. A remote engine's "sends to" line stays where a click sends.
-- [ ] A reading column of about 860 px. Under 900 px one pane at a time, with Back, instead of stacking.
+- [x] A reading column of about 860 px. Under 900 px one pane at a time, with Back, instead of stacking (note R7; #234).
 - [x] Empty states: Notes with no note shows the mascot, one line and Record. A note with no summary yet says what will happen and when. *(Notes with no note, and Clear filters when none match: #206; a waiting automatic summary: #231.)*
 - [x] A recording elsewhere: a small "Recording 12:04" button at the sidebar's foot on every page; a click opens the note (recording R46; #229).
 

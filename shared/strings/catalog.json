@@ -292,6 +292,14 @@
       "ru": "{0},{1} ГБ",
       "es": "{0}.{1} GB"
     },
+    "notes.all": {
+      "en": "All notes",
+      "ru": "Все заметки",
+      "es": "Todas las notas",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.empty": {
       "en": "Your calls will show up here.",
       "ru": "Здесь появятся ваши звонки.",
@@ -4076,7 +4084,8 @@
       "ru": "Delia напишет резюме сама, когда звонок закончится.",
       "es": "Delia escribirá el resumen sola cuando termine la llamada.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.waiting.queue": {
@@ -4084,7 +4093,8 @@
       "ru": "Delia напишет резюме сама после заметок, которые стоят раньше.",
       "es": "Delia escribirá el resumen sola después de las notas anteriores.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.writing": {

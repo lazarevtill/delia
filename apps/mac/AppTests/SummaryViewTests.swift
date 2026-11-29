@@ -157,6 +157,32 @@ extension FocusedPageTests {
         #expect(shownTemplate(picked: nil, saved: at, listed: ["general"], start: "general") == "general")
     }
 
+    // spec: summary R24: a ready note whose automatic summary waits says so under Write summary: after the notes before it, or
+    // once the call ends while the call holds an engine on this Mac; not while a run of its own goes on, nor once it has a
+    // summary
+    @Test(.timeLimit(.minutes(1))) func aWaitingNoteSaysWhenItsSummaryIsWritten() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model)
+        defer { runtime.detection.follow(false) }
+        let first = try await readySummaryNote(runtime), second = try await readySummaryNote(runtime)
+        runtime.auto.begin()
+        model.hold()
+        madeReady(runtime.auto, try await runtime.recording.store.load(first))
+        madeReady(runtime.auto, try await runtime.recording.store.load(second))
+        try await waitUntil { model.requests.count == 1 && runtime.auto.current == first }
+        let window = try await page(runtime, second); defer { window.close() }
+        try await waitUntil { shows(window, S.summaryWaitingQueue()) }
+        #expect(!shows(window, S.summaryWaitingCall()))
+        try await startCall(runtime) // the first note's run stops and goes back first
+        try await waitUntil { shows(window, S.summaryWaitingCall()) && !shows(window, S.summaryWaitingQueue()) }
+        #expect(pressAccessibilityElement(window, label: S.summaryWriteMac())) // a click still runs during the call
+        try await waitUntil { shows(window, S.summaryWriting()) && !shows(window, S.summaryWaitingCall()) }
+        model.release()
+        try await waitUntil { runtime.summaries.saved[second] == 1 && shows(window, S.summaryRewrite()) }
+        #expect(runtime.auto.waiting == [first, second] && runtime.auto.wait(second) == .call, "both still queued while the call is on")
+        #expect(!shows(window, S.summaryWaitingQueue()) && !shows(window, S.summaryWaitingCall()))
+    }
+
     // spec: summary R16: the line under Write summary says what goes where before any click: nothing for Apple Intelligence,
     // a server on this Mac as such, another server by its host, or a service by its name
     @Test(.timeLimit(.minutes(1))) func theLineUnderWriteSaysWhatGoesWhere() async throws {

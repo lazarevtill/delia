@@ -3,9 +3,26 @@
   // it, its title takes the focus (search R3) and the moment it opens at, if any, shows (ask R8).
   let opening = $state<{ note: string; ms: number | null; rename?: boolean } | null>(null);
 
+  // How many notes were opened from elsewhere, which Notes follows to show the note in a narrow window (note R7); a
+  // count, as the page takes `opening` back once it shows the note.
+  let opened = $state(0);
+
+  /** The note being opened from elsewhere until the page shows it, or null. */
+  export function openingNote(): string | null {
+    return opening?.note ?? null;
+  }
+
+  /** How many notes were opened from elsewhere so far. */
+  export function openCount(): number {
+    return opened;
+  }
+
   /** Shows `opened` as a note opened from elsewhere; null for one picked in the list, which keeps the focus there. */
-  export function showOnOpen(opened: { note: string; ms: number | null; rename?: boolean } | null) {
-    opening = opened;
+  export function showOnOpen(next: { note: string; ms: number | null; rename?: boolean } | null) {
+    opening = next;
+    if (next !== null) {
+      opened++;
+    }
   }
 </script>
 
@@ -85,6 +102,7 @@
     ondelete,
     onAction,
     onSelect,
+    shown = true,
   }: {
     detail: NoteFile | null;
     status: StatusView;
@@ -103,6 +121,8 @@
     ondelete: (id: string) => void;
     onAction: (action: Action, id: string) => void;
     onSelect: (id: string) => void;
+    /** Whether the page shows the note, which a narrow window's list alone hides; its keys act only then (note R7). */
+    shown?: boolean;
   } = $props();
 
   // Playback R2: the line being heard, marked in the transcript while the player plays.
@@ -182,7 +202,7 @@
 
   /** Note R26, shortcuts R7: Ctrl+F finds in the transcript, selecting Transcript first; a draft has none. */
   function onKey(event: KeyboardEvent) {
-    if (windowCommand(event) === "find" && detail !== null && detail.status !== "draft") {
+    if (shown && windowCommand(event) === "find" && detail !== null && detail.status !== "draft") {
       // The bar reads where the focus is before the tab's change can move it.
       void finder?.find();
       tabs?.select("transcript");
@@ -221,7 +241,8 @@
     title?.rename();
   }
   $effect(() => {
-    if (opening !== null && detail?.id === opening.note && tabs !== null) {
+    // Only once the page shows the note, so its title can take the focus (note R7).
+    if (opening !== null && shown && detail?.id === opening.note && tabs !== null) {
       const { ms, rename } = opening;
       opening = null;
       // Note R22: Home's Rename opens the title's field instead.
