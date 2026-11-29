@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { copyNotes, copySummary, copyTranscript, copyTarget } from "../src/lib/copy.ts";
+import { clipboardTurn, copyNotes, copySummary, copyTranscript, copyTarget } from "../src/lib/copy.ts";
 import type { NoteFile } from "../src/lib/note-file.ts";
 
 const shared = (path: string) => readFileSync(new URL(`../../../../shared/fixtures/note/${path}`, import.meta.url), "utf-8");
@@ -71,4 +71,13 @@ test("Copy takes the shown tab's text, else the first there is", () => {
   assert.equal(copyTarget("summary", { ...has, summary: false }), "notes");
   assert.equal(copyTarget("notes", { summary: false, notes: false, transcript: true }), "transcript");
   assert.equal(copyTarget("summary", { summary: false, notes: false, transcript: false }), null);
+});
+
+// spec: note R27. Only the newest copy writes the clipboard: one that waited for a save loses its turn to a later one.
+test("a later copy takes the clipboard's turn", () => {
+  const first = clipboardTurn();
+  assert.equal(first(), true);
+  const second = clipboardTurn();
+  assert.equal(first(), false, "a copy started since");
+  assert.equal(second(), true);
 });

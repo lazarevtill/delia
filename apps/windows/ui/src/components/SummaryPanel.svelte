@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import { clipboardTurn } from "../lib/copy.ts";
   import { S } from "../lib/strings.ts";
   import {
     type EngineView,
@@ -161,6 +162,8 @@
   }
 
   async function copy(key: string, text: string) {
+    // A Copy of the command bar still waiting for a save writes nothing after this one (note R27).
+    clipboardTurn();
     try {
       await navigator.clipboard.writeText(text);
       copied = key;

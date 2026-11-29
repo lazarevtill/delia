@@ -74,6 +74,15 @@ export function copyTarget(shown: NoteTab, has: Record<NoteTab, boolean>): NoteT
   return has[shown] ? shown : (NOTE_TABS.find((tab) => has[tab]) ?? null);
 }
 
+let turns = 0;
+
+/** A copy's turn at the clipboard, taken as it starts: whether no copy started since, so one that waited for a save never
+ * replaces a later one, from any Copy of the page. */
+export function clipboardTurn(): () => boolean {
+  const mine = ++turns;
+  return () => mine === turns;
+}
+
 /** Puts `copied` on the clipboard as plain and formatted text, or plain alone where the WebView takes no HTML. */
 export async function toClipboard(copied: Copied): Promise<void> {
   try {

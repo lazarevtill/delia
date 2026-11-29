@@ -58,7 +58,15 @@
   import { askRetranscribe, editsSaved, noteShown } from "../lib/edits.ts";
   import MenuButton, { type MenuItem } from "./MenuButton.svelte";
   import { myNotes } from "./MyNotes.svelte";
-  import { copyNotes, copySummary, copyTarget, copyTranscript, toClipboard, type Copied } from "../lib/copy.ts";
+  import {
+    clipboardTurn,
+    copyNotes,
+    copySummary,
+    copyTarget,
+    copyTranscript,
+    toClipboard,
+    type Copied,
+  } from "../lib/copy.ts";
   import type { SummaryView } from "../lib/summary.ts";
 
   let {
@@ -355,15 +363,13 @@
   }
   // The note whose text Copy put on the clipboard last, until another tab shows.
   let copied = $state<string | null>(null);
-  // Only the newest Copy writes the clipboard, so one waiting for a save never replaces a later one.
-  let copyRuns = 0;
   /** Copies one part as saved: the changes still saving go first, as for the export (R4). */
   async function copy(what: NoteTab) {
     if (detail === null) {
       return;
     }
     const id = detail.id;
-    const mine = ++copyRuns;
+    const current = clipboardTurn();
     error = null;
     try {
       let text: Copied;
@@ -381,7 +387,7 @@
               ? copyNotes(note.myNotes)
               : copyTranscript(note, hideFillers);
       }
-      if (text.plain !== "" && mine === copyRuns) {
+      if (text.plain !== "" && current()) {
         await toClipboard(text);
         copied = id;
       }
