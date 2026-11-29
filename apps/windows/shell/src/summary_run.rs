@@ -303,11 +303,15 @@ pub fn notes_summary(state: State<NotesState>, id: String) -> Result<SummaryView
         Loaded::File(file) => file,
         _ => SummaryFile::default(),
     };
+    // One lock at a time: a settings change holds the settings while it stops the runs.
+    let running = RUNS.lock().unwrap().get(&id).map(|r| r.kind.clone());
+    let settings = state.settings.lock().unwrap().clone();
+    let waiting = crate::summary_auto::wait_of(&id, &settings);
     Ok(SummaryView {
         summary: file.summary,
         follow_ups: file.follow_ups,
-        running: RUNS.lock().unwrap().get(&id).map(|r| r.kind.clone()),
-        waiting: crate::summary_auto::wait_of(&id, &state.settings.lock().unwrap()),
+        running,
+        waiting,
         failure: failure(&id),
         newer,
     })

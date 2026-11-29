@@ -399,6 +399,8 @@ fn enqueue<H: Host>(host: &H, id: &str, here: bool) {
         summary_run::cancel_auto(id, Stop::Ready);
     }
     pump(host);
+    // Its page, which may have read it before it joined, says now that it waits.
+    host.changed(id);
 }
 
 /// R24: starts the next note's run while none goes on and no call is on; a note that may not run now, as one with a
