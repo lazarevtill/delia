@@ -17,7 +17,7 @@
   // and Record instead of the list and the note.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
   import type { CollectionsView } from "../lib/collections.ts";
@@ -203,8 +203,26 @@
     });
   }
 
+  // A search or a filter typed or chosen, or a collection picked in the sidebar, shows the list, whose results changed.
+  function toList() {
+    pane = "list";
+  }
+  let shownCollection = untrack(() => collection);
+  $effect(() => {
+    if (collection !== shownCollection) {
+      shownCollection = collection;
+      toList();
+    }
+  });
+
   function pick(id: string) {
     renaming = null;
+    if (narrow.current && pane === "list") {
+      // The row picked goes with the list: the note's title takes the focus, the page at its top.
+      pane = "note";
+      showOnOpen({ note: id, ms: null });
+      void tick().then(() => detailSection?.closest("main")?.scrollTo({ top: 0 }));
+    }
     pane = "note";
     onSelect(id);
     const main = detailSection?.closest("main");
@@ -235,7 +253,12 @@
       }
     });
     if (next !== null) {
-      pick(next);
+      if (fromPage || !narrow.current) {
+        pick(next);
+      } else {
+        // A delete in the list of a narrow window keeps the list, the next row taking the focus there.
+        onSelect(next);
+      }
       if (fromPage) {
         showOnOpen({ note: next, ms: null });
       }
@@ -283,7 +306,9 @@
     {S.noteNew()}
   </button>
   <Import />
-  <NoteSearch bind:this={noteSearch} {list} {saved} {collections} bind:collection bind:listed bind:searched bind:error />
+  <div class="search" oninput={toList} onchange={toList}>
+    <NoteSearch bind:this={noteSearch} {list} {saved} {collections} bind:collection bind:listed bind:searched bind:error />
+  </div>
 </div>
 {#if error}
   <p class="error" role="alert">{error}</p>
@@ -372,8 +397,9 @@
       align-items: stretch;
     }
   }
-  /* The list's place in the row, its own width kept. */
-  .pane {
+  /* The list's place in the row, its own width kept, and the search's in the toolbar. */
+  .pane,
+  .search {
     display: contents;
   }
   /* The note in a reading column of about 860 px. */

@@ -481,6 +481,7 @@
       position: static;
       width: auto;
       max-height: none;
+      overflow: visible;
     }
   }
   /* A list item: the subtle fill on hover, when shown and when chosen, with the selection indicator at the start of
