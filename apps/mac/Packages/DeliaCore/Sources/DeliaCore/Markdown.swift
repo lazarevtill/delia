@@ -48,7 +48,7 @@ public func markdownExport(title: String, startLocal: String, startMs: Int64, en
     out += "\n"
     if let notes = trimmedNotes(myNotes) { out += "\n## " + labels.myNotes + "\n\n" + notes + "\n" }
     if let summary = summary.flatMap(trimmedNotes) { out += "\n## " + labels.summary + "\n\n" + nested(summary) + "\n" }
-    let name = { (line: NoteLine) in speakers.first { $0.id == line.speaker }?.name ?? line.speaker }
+    let name = { speakerName($0, speakers) }
     let marked = lines.compactMap { line in
         marks.first { $0.line == line.id && $0.startMs == line.startMs }.map { mark in
             "- **" + name(line) + "** (" + clockText(line.startMs) + "): " + line.text + (mark.comment.map { " — " + $0 } ?? "")
@@ -60,7 +60,44 @@ public func markdownExport(title: String, startLocal: String, startMs: Int64, en
         out += lines.map { line in "**" + name(line) + "** (" + clockText(line.startMs) + "): " + line.text }.joined(separator: "\n\n")
         out += "\n"
     }
-    return out.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map(trimmedEnd).joined(separator: "\n")
+    return trimmedLines(out)
+}
+
+/// A line's speaker as the export names it (R4): the note's name for that speaker, else the line's speaker id.
+private func speakerName(_ line: NoteLine, _ speakers: [NoteSpeaker]) -> String {
+    speakers.first { $0.id == line.speaker }?.name ?? line.speaker
+}
+
+/// `text` split at U+000A, each piece without the White_Space scalars at its end, as every line the export writes (R4).
+private func trimmedLines(_ text: String) -> String {
+    text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map(trimmedEnd).joined(separator: "\n")
+}
+
+// spec: note R27
+/// Note R27: My notes as Copy My notes takes them: as typed, without the White_Space scalars at their end; nil when they hold
+/// no text.
+public func copiedNotes(_ text: String) -> String? {
+    trimmedNotes(text) == nil ? nil : trimmedEnd(text.unicodeScalars[...])
+}
+
+// spec: note R27
+/// Note R27: the transcript as Copy transcript takes it: a line each, `Speaker (1:15): words`, as the export writes a line (R4)
+/// without its bold marks, and each line's speaker in UTF-16, as AppKit counts, to be bold in the formatted text. With
+/// `fillers`, the filler words hidden, each line goes without them and a line left with no word goes, as in the export
+/// (fillers R2).
+public func copiedTranscript(speakers: [NoteSpeaker], lines: [NoteLine], fillers: [String]?) -> (text: String, bold: [NSRange]) {
+    var shown: [String] = [], bold: [NSRange] = [], at = 0
+    for line in lines {
+        let words = fillers.map { withoutFillers(line.text, fillers: $0) } ?? line.text
+        if fillers != nil, words.isEmpty { continue }
+        let rest = trimmedLines(" (" + clockText(line.startMs) + "): " + words)
+        // The trim never reaches back past the parenthesis, so what it keeps before `rest` is the name.
+        let whole = trimmedLines(speakerName(line, speakers) + rest)
+        bold.append(NSRange(location: at, length: whole.utf16.count - rest.utf16.count))
+        at += whole.utf16.count + 1
+        shown.append(whole)
+    }
+    return (shown.joined(separator: "\n"), bold)
 }
 
 /// My notes, or a summary, from the start of their first line with text, so its indent stays, to their last text: the blank
