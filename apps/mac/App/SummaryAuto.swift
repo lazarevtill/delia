@@ -40,13 +40,14 @@ enum AutoWait: Equatable { case call, queue }
     /// The note being admitted or written.
     var current: String? { active?.id }
     /// R24's Mac line: what holds note `id`, waiting while its engine writes by itself: a call while that engine writes on this
-    /// Mac, else a note before it or the one being written; nil for a note not waiting, or first and held by nothing else, as
-    /// by Apple's model getting ready.
+    /// Mac, else a note before it or another note's run; nil for a note not waiting, while Apple's model cannot write yet, or
+    /// for the first note held by anything else.
     func wait(_ id: String) -> AutoWait? {
         guard let index = waiting.firstIndex(of: id), let entry = entries[id], holds(entry.ticket),
               case .success(let snapshot) = engines.snapshot() else { return nil }
+        if case .apple(let model) = snapshot, model.state != .ready { return nil }
         if call() && snapshot.onThisMac { return .call }
-        return index > 0 || active != nil ? .queue : nil
+        return index > 0 || (active.map { $0.id != id } ?? false) ? .queue : nil
     }
     private var pause: (problem: SummaryProblem, writer: RunWriter, moves: Int)?
     /// The listener of the model's states and of Delia becoming active, only while the first note waits for the model.
@@ -141,6 +142,7 @@ enum AutoWait: Equatable { case call, queue }
         guard !closed else { return }
         closed = true
         if let active { stop(active.id, .quit) }
+        entries = [:]; waiting = []; busy = []
         listen(false)
     }
 
