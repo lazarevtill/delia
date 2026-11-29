@@ -183,7 +183,11 @@ import Observation
     /// whose row measured ends there, also when the view did not move and no geometry pass follows.
     func landed(asked: CGFloat, at y: CGFloat) {
         guard pending != nil, awaitingLayout == nil, let requested = requestedY, abs(requested - asked) <= 1, abs(y - asked) > 1 else { return }
-        requestedY = nil; complete(at: y)
+        // The view is where the scroll view stopped before a geometry pass says so: that place, not the one before, is the
+        // view's, kept and published; the pass that reports it later changes nothing.
+        pending = nil; awaitingLayout = nil; requestedY = nil
+        viewport(CGRect(origin: CGPoint(x: visible.minX, y: y), size: visible.size), contentHeight: contentHeight)
+        settled()
     }
     /// The reader's place, kept per note: the row at the top edge, its time and the view's offset into it.
     private func keepPlace(_ rect: CGRect) {

@@ -455,6 +455,28 @@ import Testing
     #expect(v.pending != nil && v.requestedY == 176, "not ended by the report of a y no longer asked")
 }
 
+// spec: recording R34: a restore ended where the scroll view stopped, before the geometry pass that reports the view there,
+// keeps and publishes the place at the stop, with that place's bottom state and first line; that pass then changes nothing
+@MainActor @Test func aRestoreEndedWhereTheScrollViewStoppedKeepsThatPlace() {
+    let v = TranscriptViewport()
+    var asked: [CGFloat] = [], published: [ViewportAnchor?] = []
+    v.scroll = { asked.append($0) }
+    v.settled = { published.append(v.anchor) }
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(16 + i * 40), width: 300, height: 40)) }
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 432) // at the top
+    v.restore(.anchor(lineID: "l9", offset: 20), lines: lines)
+    v.rowFrame("l9", CGRect(x: 0, y: 376, width: 300, height: 40)) // y 396 asked
+    let count = asked.count
+    v.landed(asked: 396, at: 332) // the scroll view stops at its end, 332, before any geometry pass reports it
+    let there = ViewportAnchor(timeMs: 7000, offset: 36)
+    #expect(v.pending == nil && v.anchor == there && published == [there], "kept and published: \(String(describing: v.anchor)), \(published)")
+    #expect(v.atBottom && v.firstVisibleID == "l7" && v.visible.minY == 332 && v.visible.height == 100)
+    v.viewport(CGRect(x: 0, y: 332, width: 300, height: 100), contentHeight: 432) // the geometry pass for the same place
+    #expect(v.anchor == there && v.atBottom && asked.count == count && published == [there], "nothing changes: asked \(asked)")
+}
+
 // spec: recording R34: a row measured in a new layout before the content's new height: the restore is not ended by the old
 // height, which put the view at the end, but where the scroll view stops after the layout, the grown content's end
 @MainActor @Test func aRestoreEndsWhereTheScrollViewStopsNotByAnOlderContentHeight() {

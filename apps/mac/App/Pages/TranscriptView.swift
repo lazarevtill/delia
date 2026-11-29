@@ -301,7 +301,9 @@ struct TranscriptView: View {
         /// The clip view's bounds origin minus SwiftUI's visible y, both read at the same geometry: the insets between
         /// the two coordinate spaces.
         private var inset: CGFloat = 0
-        func seen(_ visibleY: CGFloat) { if let clip = view?.contentView { inset = clip.bounds.minY - visibleY } }
+        /// SwiftUI's visible y at the last geometry, the view's place in the viewport's space.
+        private var seenY: CGFloat = 0
+        func seen(_ visibleY: CGFloat) { if let clip = view?.contentView { inset = clip.bounds.minY - visibleY; seenY = visibleY } }
         /// Each request numbered: a scroll queued runs only while it is still the newest one asked and not dropped.
         private var asked = 0
         /// Scrolls to `y` once the layout that asked for it is done, so the content has its new height.
@@ -312,7 +314,8 @@ struct TranscriptView: View {
         }
         /// The scrolls asked that have not run yet do nothing.
         func cancel() { asked += 1; target = nil }
-        /// Told of each scroll it runs to a y: the y asked and the one the scroll view stopped at, in the same space.
+        /// Told of each scroll it runs to a y: the y asked and, in the same space, the one the scroll view stopped at, the y asked
+        /// when it got there.
         var landed: (CGFloat, CGFloat) -> Void = { _, _ in }
         /// Scrolls so the visible rect starts at `y` in the content's own space, kept within the content.
         private func scroll(to y: CGFloat) {
@@ -321,10 +324,12 @@ struct TranscriptView: View {
             // The bottom: past the content's end, which the clip view brings back to its last position.
             let bottom = view.documentView?.frame.height ?? 0
             let wanted = NSRect(origin: NSPoint(x: clip.bounds.minX, y: y == .greatestFiniteMagnitude ? bottom : y + inset), size: clip.bounds.size)
-            let origin = clip.constrainBoundsRect(wanted).origin
+            let before = clip.bounds.minY, origin = clip.constrainBoundsRect(wanted).origin
             clip.scroll(to: origin)
             view.reflectScrolledClipView(clip)
-            if y != .greatestFiniteMagnitude { landed(y, origin.y - inset) }
+            // Stopped short, in the clip's own space; then the view's y is its last one moved as far as the clip moved, which holds
+            // also when the clip's bounds shifted against SwiftUI's space since the last geometry, as when the content shrank.
+            if y != .greatestFiniteMagnitude { landed(y, abs(origin.y - wanted.minY) > 1 ? seenY + origin.y - before : y) }
         }
     }
     /// An empty view inside the scroll content that hands its enclosing AppKit scroll view to the scroller.
