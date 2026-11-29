@@ -353,12 +353,17 @@
     void stop.then(() => (summaryHeard = true));
     return () => void stop.then((unlisten) => unlisten());
   });
+  // Whether a line of the note shown shows, apart from what My notes hold, so typing never reads the transcript again;
+  // it stops at the first line that does.
+  const transcriptShows = $derived(
+    detail !== null && detail.lines.some((l) => (hideFillers ? withoutFillers(l.text) : l.text).trim() !== ""),
+  );
   /** What the note shown has to copy now. */
   function copyable(note: NoteFile): Record<NoteTab, boolean> {
     return {
       summary: note.status === "ready" && summaryOf.note === note.id && summaryOf.has,
       notes: myNotes.text(note.id, note.myNotes).trim() !== "",
-      transcript: copyTranscript(note, hideFillers).plain !== "",
+      transcript: transcriptShows,
     };
   }
   // The note whose text Copy put on the clipboard last, until another tab shows.
