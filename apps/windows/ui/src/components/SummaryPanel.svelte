@@ -215,7 +215,7 @@
     // R24: what a waiting note says changes with the call.
     const waitChanged = listen("summary-wait-changed", () => void load());
     const collectionsChanged = listen("collections-changed", () => void load());
-    void Promise.all([stop, templatesChanged, collectionsChanged]).then(() => load());
+    void Promise.all([stop, templatesChanged, waitChanged, collectionsChanged]).then(() => load());
     return () => {
       void stop.then((unlisten) => unlisten());
       void templatesChanged.then((unlisten) => unlisten());
