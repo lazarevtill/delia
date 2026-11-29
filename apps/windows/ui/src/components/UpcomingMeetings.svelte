@@ -13,6 +13,7 @@
   import calendarConfig from "../../../../../shared/config/calendar.json" with { type: "json" };
   import { type CalendarView, nextChange, nextMidnight, overlapsOf, todaysMeetings } from "../lib/calendar.ts";
   import type { StatusView } from "../lib/note-file.ts";
+  import { clipboardTurn } from "../lib/copy.ts";
   import { S } from "../lib/strings.ts";
   import { startText, windowDateLocale } from "../lib/notes.ts";
   import {
@@ -238,6 +239,8 @@
       return;
     }
     try {
+      // A Copy of the note page still waiting for a save writes nothing after this one (note R27).
+      clipboardTurn();
       await navigator.clipboard.writeText(answer.text);
       copied = true;
     } catch (e) {

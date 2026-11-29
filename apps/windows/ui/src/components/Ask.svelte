@@ -7,6 +7,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import config from "../../../../../shared/config/ask.json" with { type: "json" };
+  import { clipboardTurn } from "../lib/copy.ts";
   import { S } from "../lib/strings.ts";
   import { startText } from "../lib/notes.ts";
   import { cites } from "../lib/sources.ts";
@@ -177,6 +178,8 @@
       return;
     }
     try {
+      // A Copy of the note page still waiting for a save writes nothing after this one (note R27).
+      clipboardTurn();
       await navigator.clipboard.writeText(answer.text);
       copied = true;
     } catch (e) {

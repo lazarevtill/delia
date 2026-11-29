@@ -55,7 +55,19 @@
   import Transcript from "./Transcript.svelte";
   import NoteTabs from "./NoteTabs.svelte";
   import { labels as speakerLabels } from "../lib/speakers.ts";
-  import { askRetranscribe, noteShown } from "../lib/edits.ts";
+  import { askRetranscribe, editsSaved, noteShown } from "../lib/edits.ts";
+  import MenuButton, { type MenuItem } from "./MenuButton.svelte";
+  import { myNotes } from "./MyNotes.svelte";
+  import {
+    clipboardTurn,
+    copyNotes,
+    copySummary,
+    copyTarget,
+    copyTranscript,
+    toClipboard,
+    type Copied,
+  } from "../lib/copy.ts";
+  import type { SummaryView } from "../lib/summary.ts";
 
   let {
     detail,
@@ -251,8 +263,8 @@
     return () => void stop.then((unlisten) => unlisten());
   });
 
-  // Re-transcribe in the command bar, which takes the focus back after its question's Cancel.
-  let againAsker = $state<HTMLButtonElement | null>(null);
+  // The command bar's More, whose Re-transcribe takes the focus back after its question's Cancel.
+  let more = $state<MenuButton | null>(null);
 
   // Note R20: the note whose transcript Re-transcribe closed to changes while it decides, and the question it waits on,
   // which asks on the page with the focus on its answer; leaving the note is Cancel.
@@ -313,6 +325,133 @@
     }).catch((e: unknown) => (error = String(e)));
   }
 
+  // Note R27: Copy and its menu. Whether the ready note shown has a summary, read again when it changes; the rest is
+  // read off the note and what My notes holds as typed.
+  let summaryOf = $state<{ note: string; has: boolean }>({ note: "", has: false });
+  let summaryRead = 0;
+  async function loadSummary(id: string) {
+    // Only the newest read counts, so one that answers late never takes back a summary saved since.
+    const mine = ++summaryRead;
+    const view = await invoke<SummaryView>("notes_summary", { id }).catch(() => null);
+    if (view !== null && mine === summaryRead && detail?.id === id) {
+      summaryOf = { note: id, has: view.summary !== null };
+    }
+  }
+  // The listener is up before the first read, so a summary saved meanwhile is never missed.
+  let summaryHeard = $state(false);
+  $effect(() => {
+    if (summaryHeard && detail !== null && detail.status === "ready") {
+      void loadSummary(detail.id);
+    }
+  });
+  onMount(() => {
+    const stop = listen<string>("summary-changed", (event) => {
+      if (detail !== null && event.payload === detail.id) {
+        void loadSummary(detail.id);
+      }
+    });
+    void stop.then(() => (summaryHeard = true));
+    return () => void stop.then((unlisten) => unlisten());
+  });
+  // Whether a line of the note shown shows, apart from what My notes hold, so typing never reads the transcript again;
+  // it stops at the first line that does.
+  const transcriptShows = $derived(
+    detail !== null && detail.lines.some((l) => (hideFillers ? withoutFillers(l.text) : l.text).trim() !== ""),
+  );
+  /** What the note shown has to copy now. */
+  function copyable(note: NoteFile): Record<NoteTab, boolean> {
+    return {
+      summary: note.status === "ready" && summaryOf.note === note.id && summaryOf.has,
+      notes: myNotes.text(note.id, note.myNotes).trim() !== "",
+      transcript: transcriptShows,
+    };
+  }
+  // The note whose text Copy put on the clipboard last, until another tab shows.
+  let copied = $state<string | null>(null);
+  /** Copies one part as saved: the changes still saving go first, as for the export (R4). */
+  async function copy(what: NoteTab) {
+    if (detail === null) {
+      return;
+    }
+    const id = detail.id;
+    const current = clipboardTurn();
+    error = null;
+    try {
+      let text: Copied;
+      if (what === "summary") {
+        text = copySummary((await invoke<SummaryView>("notes_summary", { id })).summary?.text ?? "");
+      } else {
+        if (what === "notes" ? !(await myNotes.saved(id)) : !(await editsSaved(id))) {
+          throw what === "notes" ? S.notesMyNotesUnsaved() : S.noteChangeFailed();
+        }
+        const note = await invoke<NoteFile | null>("notes_get", { id });
+        text =
+          note === null
+            ? { plain: "", html: "" }
+            : what === "notes"
+              ? copyNotes(note.myNotes)
+              : copyTranscript(note, hideFillers);
+      }
+      if (text.plain !== "" && current()) {
+        await toClipboard(text, current);
+        copied = id;
+      }
+    } catch (e) {
+      error = String(e);
+    }
+  }
+  function copyShown() {
+    const what = detail === null ? null : copyTarget(tabs?.current() ?? "summary", copyable(detail));
+    if (what !== null) {
+      void copy(what);
+    }
+  }
+  function copyMenu(): MenuItem[] {
+    if (detail === null) {
+      return [];
+    }
+    const id = detail.id;
+    const has = copyable(detail);
+    const items: MenuItem[] = [];
+    if (has.summary) {
+      items.push({ label: S.noteCopySummary(), onselect: () => void copy("summary") });
+    }
+    if (has.notes) {
+      items.push({ label: S.noteCopyNotes(), onselect: () => void copy("notes") });
+    }
+    if (has.transcript) {
+      items.push({ label: S.noteCopyTranscript(), onselect: () => void copy("transcript") });
+    }
+    if (canExport(detail)) {
+      items.push({
+        label: S.notesActionExport(),
+        shortcut: WINDOW.export,
+        apart: items.length > 0,
+        onselect: () => {
+          if (!pending) {
+            onexport(id);
+          }
+        },
+      });
+    }
+    return items;
+  }
+  /** More: Re-transcribe while it can run, and Delete, which moves to the Recycle Bin after its Undo notice. */
+  function moreMenu(): MenuItem[] {
+    if (detail === null) {
+      return [];
+    }
+    const id = detail.id;
+    const items: MenuItem[] = [];
+    if (retranscribable && !pending && closed !== id) {
+      items.push({ label: S.notesActionRetranscribe(), onselect: () => retranscribe(id) });
+    }
+    if (canTrash(detail)) {
+      items.push({ label: S.noteDelete(), apart: items.length > 0, onselect: () => ondelete(id) });
+    }
+    return items;
+  }
+
   function retry(id: string) {
     void act(() => invoke("notes_retry", { id }));
   }
@@ -337,6 +476,7 @@
   // that panel scrolls: shown again, it follows the live lines if it did, else comes back where it was.
   let transcriptPlace: { note: string; follow: boolean; top: number } | null = null;
   function tabShown(tab: NoteTab) {
+    copied = null;
     if (detail?.status !== "recording") {
       transcriptPlace = null;
       return;
@@ -443,40 +583,32 @@
         ></progress>
       </div>
     {/if}
-    <!-- The command bar, one row: Export, Re-transcribe, and Delete, which moves to the Recycle Bin after its Undo
-         notice, set apart at its end; short labels, each with its whole meaning as its name or tooltip. Re-transcribe's
-         question opens under it, and its Cancel gives the focus back to Re-transcribe. -->
-    {#if canExport(detail) || retranscribable || canTrash(detail)}
-      <div class="commands">
-        {#if canExport(detail)}
-          <button
-            type="button"
-            onclick={() => onexport(detail.id)}
-            aria-disabled={pending}
-            aria-label={S.notesActionExport()}
-            title={WINDOW.export.text}
-            aria-keyshortcuts={WINDOW.export.aria}
-          >
-            {S.notesActionExportShort()}
+    <!-- The command bar, one row (R27): Copy, which copies the tab shown, and its menu of each part and Export, then
+         More with Re-transcribe and Delete, set apart at its end. Re-transcribe's question opens under it, and its
+         Cancel gives the focus back to More. -->
+    {@const copies = copyable(detail)}
+    {@const canCopy = copies.summary || copies.notes || copies.transcript}
+    <div class="commands">
+      {#if canCopy || canExport(detail)}
+        <span class="pair">
+          <button type="button" class="joined" onclick={copyShown} aria-disabled={!canCopy}>
+            <span class="icon" aria-hidden="true">{"\uE8C8"}</span>
+            {copied === detail.id ? S.summaryCopied() : S.summaryCopy()}
           </button>
-        {/if}
-        {#if retranscribable}
-          <button
-            type="button"
-            bind:this={againAsker}
-            onclick={() => retranscribe(detail.id)}
-            aria-disabled={pending || closed === detail.id}
-          >
-            {S.notesActionRetranscribe()}
-          </button>
-        {/if}
-        {#if canTrash(detail)}
-          <button type="button" class="recycle" title={S.noteRecycle()} onclick={() => ondelete(detail.id)}>
-            {S.noteDelete()}
-          </button>
-        {/if}
-      </div>
-    {/if}
+          <MenuButton split label={S.noteCopyMore()} title={S.noteCopyMore()} menu={copyMenu}>
+            <span class="icon chevron" aria-hidden="true">{"\uE70D"}</span>
+          </MenuButton>
+        </span>
+      {/if}
+      {#if retranscribable || canTrash(detail)}
+        <span class="end">
+          <MenuButton bind:this={more} label={S.noteMore()} title={S.noteMore()} menu={moreMenu}>
+            <span class="icon" aria-hidden="true">{"\uE712"}</span>
+          </MenuButton>
+        </span>
+      {/if}
+      <span class="copied" role="status">{copied === detail.id ? S.summaryCopied() : ""}</span>
+    </div>
     {#if retranscribable && asking !== null && asking.id === detail.id}
       {@const { answer } = asking}
       <div class="ask" role="group" aria-labelledby="retranscribe-ask">
@@ -488,7 +620,7 @@
           type="button"
           onclick={() => {
             answer(false);
-            againAsker?.focus();
+            more?.focus();
           }}
         >
           {S.noteCancel()}
@@ -591,9 +723,31 @@
     gap: 8px;
     margin-top: 8px;
   }
-  /* Set apart at the bar's end. */
-  .commands .recycle {
+  /* More, set apart at the bar's end. */
+  .commands .end {
     margin-left: auto;
+  }
+  /* Copy and its arrow, one split button. */
+  .pair {
+    display: inline-flex;
+  }
+  .joined {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .chevron {
+    font-size: 12px;
+  }
+  /* Said to screen readers only; the button already shows it. */
+  .copied {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .ask {
     display: flex;

@@ -1,5 +1,6 @@
 // The My notes autosave of the note page (docs/specs/note.md R12): each note's text not saved yet, saved a while after
 // the first change, one save at a time.
+import { SvelteMap } from "svelte/reactivity";
 import config from "../../../../../shared/config/notes.json" with { type: "json" };
 
 /** How long after the first change not saved yet My notes are saved. */
@@ -21,9 +22,13 @@ export interface Drafts {
   watch(id: string, listener: (error: string | null) => void): () => void;
 }
 
-/** The drafts of every note, kept here and not in an editor, so a text whose save failed outlives its editor. */
+/** The drafts of every note, kept here and not in an editor, so a text whose save failed outlives its editor; a page
+ * that reads `text` follows each change typed (note R27's Copy). */
 export function drafts(save: (id: string, text: string) => Promise<void>, delayMs: number): Drafts {
-  const unsaved = new Map<string, string>();
+  const unsaved = new SvelteMap<string, string>();
+  // The text each note's last save wrote, so `text` gives it until the page's read of the note catches up. Only this
+  // editor writes My notes, so it is the note's text from then on.
+  const written = new SvelteMap<string, string>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const listeners = new Map<string, (error: string | null) => void>();
   let queue = Promise.resolve();
@@ -40,6 +45,7 @@ export function drafts(save: (id: string, text: string) => Promise<void>, delayM
       let error: string | null = null;
       try {
         await save(id, text);
+        written.set(id, text);
         if (unsaved.get(id) === text) {
           unsaved.delete(id);
         }
@@ -52,7 +58,7 @@ export function drafts(save: (id: string, text: string) => Promise<void>, delayM
   }
 
   return {
-    text: (id, saved) => unsaved.get(id) ?? saved,
+    text: (id, saved) => unsaved.get(id) ?? written.get(id) ?? saved,
     edit(id, text) {
       unsaved.set(id, text);
       if (!timers.has(id)) {
