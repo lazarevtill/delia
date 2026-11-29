@@ -8,6 +8,7 @@ import {
   WINDOW,
   captureCommands,
   endsOnWindowBlur,
+  chooseAllKey,
   ignoreHeld,
   recorded,
   undoKey,
@@ -104,6 +105,18 @@ test("Ctrl+Z alone, outside a text field, is the delete notice's Undo, shown as 
   assert.equal(undoKey(keys({ keyCode: 90, ctrlKey: true, isComposing: true }), false), false, "an input method composes");
   assert.equal(undoKey(keys({ keyCode: 90 }), false), false, "Z alone");
   assert.equal(windowKey(keys({ keyCode: 90, ctrlKey: true })), null, "WebView2 keeps Ctrl+Z for its fields");
+});
+
+// spec: note R7. Ctrl+A on a Notes row chooses every note the list shows: the A key on any layout, as a Cyrillic
+// layout's Ф, held or not, never with another modifier (AltGr types) or while an input method composes.
+test("Ctrl+A chooses every listed note", () => {
+  assert.equal(chooseAllKey(keys({ keyCode: 65, ctrlKey: true })), true);
+  assert.equal(chooseAllKey(keys({ keyCode: 65, ctrlKey: true, repeat: true })), true, "a held key chooses them again");
+  assert.equal(chooseAllKey(keys({ keyCode: 65, ctrlKey: true, shiftKey: true })), false, "Ctrl+Shift+A");
+  assert.equal(chooseAllKey(keys({ keyCode: 65, ctrlKey: true, altKey: true })), false, "AltGr types");
+  assert.equal(chooseAllKey(keys({ keyCode: 65, ctrlKey: true, isComposing: true })), false, "an input method composes");
+  assert.equal(chooseAllKey(keys({ keyCode: 65 })), false, "A alone");
+  assert.equal(windowKey(keys({ keyCode: 65, ctrlKey: true })), null, "not a window shortcut: a text field selects its text");
 });
 
 // spec: shortcuts R5. Leaving the window, as for another program, ends the recording and gives the old combination
