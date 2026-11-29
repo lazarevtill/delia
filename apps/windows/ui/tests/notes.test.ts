@@ -51,7 +51,6 @@ import type { StepState, StepView } from "../src/lib/setup.ts";
 import { S } from "../src/lib/strings.ts";
 import events from "./fixtures/events.json" with { type: "json" };
 import notesConfig from "../../../../shared/config/notes.json" with { type: "json" };
-import catalog from "../../../../shared/strings/catalog.json" with { type: "json" };
 
 function fixture(): NoteFile {
   const path = new URL("../../../../shared/fixtures/note/valid/ready-call.json", import.meta.url);
@@ -144,14 +143,6 @@ test("noteWarnings gives one line per warning, microphone first, a warning of bo
   assert.deepEqual(noteWarnings(note), [{ code: "interrupted", kinds: ["system"] }]);
   note.sources = note.sources.map((source) => ({ ...source, warnings: [] }));
   assert.deepEqual(noteWarnings(note), []);
-});
-
-// spec: note R23
-test("Export's accessible name starts with its visible label in every language", () => {
-  for (const language of ["en", "ru", "es"] as const) {
-    const short = catalog.strings["notes.action.export-short"][language];
-    assert.ok(catalog.strings["notes.action.export"][language].startsWith(short), language);
-  }
 });
 
 // spec: note R23

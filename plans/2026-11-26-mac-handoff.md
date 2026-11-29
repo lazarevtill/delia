@@ -95,6 +95,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
+| (this PR) | Note R23, R27 (Windows): the note page's command bar is Copy, a split button that copies the tab shown and whose menu copies the summary, My notes or the transcript as plain and formatted text and has Export as Markdown, and More with Re-transcribe and Delete; `note.copy.*` added and `note.more` gains `windows`; the Windows-only `notes.action.export-short` removed; shortcuts R8 | Nothing required. To match, if wanted: Copy My notes and Copy transcript on the Mac's note page, the transcript a line each as the export writes it, plain and formatted (R27's rules are in `apps/windows/ui/src/lib/copy.ts`). |
 | #221 | Note R17, R22 (Windows): Home's Recent notes rows have a menu with Rename and Delete | Nothing: the Mac's Recent notes rows already have Rename and Move to Trash. |
 | #220 | Note R14 (Windows): New note and Ctrl+N make a new draft; shortcuts R7 adds Ctrl+N and a `window` case to `shared/fixtures/shortcuts/combinations.json`, pending for the Mac; `note.new` gains `windows` | Nothing: the Mac has New note and ⌘N. |
 | #219 | Note R7 (Windows): a row's menu has Rename for one note, opening its title as R18's click does (`note.rename`, already both apps') | Nothing: the Mac's row menu already has Rename. |

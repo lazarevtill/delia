@@ -622,14 +622,6 @@
         "windows"
       ]
     },
-    "notes.action.export-short": {
-      "en": "Export",
-      "ru": "Экспорт",
-      "es": "Exportar",
-      "platforms": [
-        "windows"
-      ]
-    },
     "note.export": {
       "en": "Export as Text…",
       "ru": "Экспорт в текстовый файл…",
@@ -2918,12 +2910,45 @@
         "windows"
       ]
     },
+    "note.copy.summary": {
+      "en": "Copy summary",
+      "ru": "Копировать резюме",
+      "es": "Copiar resumen",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.copy.notes": {
+      "en": "Copy My notes",
+      "ru": "Копировать «Мои заметки»",
+      "es": "Copiar Mis notas",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.copy.transcript": {
+      "en": "Copy transcript",
+      "ru": "Копировать расшифровку",
+      "es": "Copiar transcripción",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.copy.more": {
+      "en": "More ways to copy",
+      "ru": "Другие способы копирования",
+      "es": "Más formas de copiar",
+      "platforms": [
+        "windows"
+      ]
+    },
     "note.more": {
       "en": "More",
       "ru": "Ещё",
       "es": "Más",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "note.change-failed": {
