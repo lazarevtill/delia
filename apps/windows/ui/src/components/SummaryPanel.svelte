@@ -144,6 +144,8 @@
   async function openMail(text: string) {
     error = null;
     mailNote = null;
+    // Its turn at the clipboard starts at the click, so a later copy anywhere wins (note R27).
+    const current = clipboardTurn();
     try {
       // The people as the page shows them: changes still saving go first.
       if (!(await peopleQueue.saved(id))) {
@@ -151,8 +153,7 @@
       }
       const meeting = await invoke<{ attendees: string[] }>("notes_meeting", { id });
       const draft = mailDraft(text, meeting.attendees);
-      if (draft.cut) {
-        clipboardTurn();
+      if (draft.cut && current()) {
         await navigator.clipboard.writeText(text);
         mailNote = S.summaryOpenMailLong();
       }
