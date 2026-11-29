@@ -62,6 +62,8 @@
   const shownDetail = $derived(detail !== null && deleting.hidden.has(detail.id) ? null : detail);
   // Recording R32: whether the shown note's audio is still in its folder, asked with the note.
   let audioKept = $state(false);
+  // Recording R31: whether any of its audio is left, as a file Delete audio could not move.
+  let audioLeft = $state(false);
   // Note R25: why the shown note's recording stopped by itself, asked with the note.
   let stopped = $state<string | null>(null);
   let progress = $state<ProgressView | null>(null);
@@ -139,7 +141,7 @@
 
   // Commands answer in any order: two changes in a row ask twice, and only the newer answer is shown.
   const askList = latest<{ notes: NoteListItem[]; unreadable: number }>();
-  const askDetail = latest<[NoteFile | null, boolean, string | null]>();
+  const askDetail = latest<[NoteFile | null, boolean, string | null, boolean]>();
 
   async function reloadList() {
     const answer = await askList(() => invoke("notes_list"));
@@ -155,10 +157,11 @@
         invoke<NoteFile | null>("notes_get", { id }),
         invoke<boolean>("notes_audio_kept", { id }),
         invoke<string | null>("notes_stopped", { id }),
+        invoke<boolean>("notes_audio_left", { id }),
       ]),
     );
     if (answer !== undefined) {
-      [detail, audioKept, stopped] = answer;
+      [detail, audioKept, stopped, audioLeft] = answer;
     }
   }
 
@@ -415,6 +418,7 @@
       {listLoaded}
       detail={shownDetail}
       {audioKept}
+      {audioLeft}
       {stopped}
       {progress}
       {steps}

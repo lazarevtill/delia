@@ -62,6 +62,7 @@
     listLoaded,
     detail,
     audioKept,
+    audioLeft,
     stopped,
     progress,
     steps,
@@ -76,6 +77,7 @@
     listLoaded: boolean;
     detail: NoteFile | null;
     audioKept: boolean;
+    audioLeft: boolean;
     stopped: string | null;
     progress: ProgressView | null;
     steps: StepView[];
@@ -398,6 +400,7 @@
         {status}
         {progress}
         {audioKept}
+        {audioLeft}
         {stopped}
         waiting={detailWaiting}
         {editError}

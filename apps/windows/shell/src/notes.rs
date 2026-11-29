@@ -420,6 +420,12 @@ pub fn notes_audio_kept(state: State<NotesState>, id: String) -> bool {
     state.notes.audio_kept(&id)
 }
 
+/// Recording R31: whether any of the note's audio files is still in its folder, as one Delete audio left of two.
+#[tauri::command(async)]
+pub fn notes_audio_left(state: State<NotesState>, id: String) -> bool {
+    state.notes.audio_left(&id)
+}
+
 /// Note R25: the line that says why a recording stopped by itself, "Stopped by itself: the call ended at 11:42", its
 /// note's end in local `HH:MM`, as the pill and the notification show it.
 pub(crate) fn stop_line(reason: StopReason, end_ms: i64) -> String {

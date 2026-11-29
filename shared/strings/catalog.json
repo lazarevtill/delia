@@ -5939,6 +5939,14 @@
         "windows"
       ]
     },
+    "playback.audio-left": {
+      "en": "Part of this call's audio is still on this PC.",
+      "ru": "Часть аудио этого звонка ещё на этом ПК.",
+      "es": "Parte del audio de esta llamada sigue en este PC.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "playback.player": {
       "en": "Recording",
       "ru": "Запись",

@@ -3691,6 +3691,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn playback_audio_left() -> String {
+        let en = "Part of this call's audio is still on this PC.";
+        let ru = "Часть аудио этого звонка ещё на этом ПК.";
+        let es = "Parte del audio de esta llamada sigue en este PC.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn playback_player() -> String {
         let en = "Recording";
         let ru = "Запись";

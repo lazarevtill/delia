@@ -1552,6 +1552,13 @@ impl Notes {
         self.inner.audio_kept(id)
     }
 
+    /// R31: whether any of the note's audio files is in its folder, as one a move or a sweep left of two.
+    pub fn audio_left(&self, id: &str) -> bool {
+        [SourceKind::Microphone, SourceKind::System]
+            .into_iter()
+            .any(|kind| self.inner.store.audio_path(id, kind).is_file())
+    }
+
     /// R32: transcribes a ready note again from its kept audio.
     pub fn retranscribe(&self, id: &str) -> Result<(), ActionError> {
         match self.inner.status(id) {
@@ -2874,6 +2881,7 @@ mod tests {
             Err(TrashError::Failed(_))
         ));
         assert!(mic.is_file());
+        assert!(notes.audio_left(&id), "a file is there");
         // Only the files that are there move; the note stays ready, with its folder.
         let mut moved = Vec::new();
         notes
@@ -2884,6 +2892,7 @@ mod tests {
             .unwrap();
         assert_eq!(moved, vec![mic.clone()]);
         assert!(!mic.exists() && !system.exists());
+        assert!(!notes.audio_left(&id), "none left");
         assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Ready);
         assert!(root.join(&id).join("note.json").is_file());
         // With no audio left, nothing moves.

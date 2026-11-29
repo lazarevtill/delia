@@ -91,6 +91,7 @@
     status,
     progress,
     audioKept,
+    audioLeft,
     stopped,
     waiting,
     editError,
@@ -108,6 +109,8 @@
     status: StatusView;
     progress: ProgressView | null;
     audioKept: boolean;
+    /** Recording R31: whether any of its audio files is left. */
+    audioLeft: boolean;
     /** Note R25: why the note's recording stopped by itself, or null. */
     stopped: string | null;
     waiting: { step: string; label: string; action: Action | null } | null;
@@ -677,12 +680,19 @@
             <p class="meta" role="status">{S.playbackAudioDeleted()}</p>
           {:else}
             <p class="error" role="alert">{failed}</p>
+          {/if}
+        {/if}
+        {#if !playable && detail.status === "ready" && audioLeft}
+          <!-- Recording R31: a file left of the audio, as one Delete audio could not move or a sweep could not delete,
+               with Delete audio for it, whenever the note shows. -->
+          <p class="meta">
+            {S.playbackAudioLeft()}
             <button
               type="button"
               aria-disabled={audioDeleting() !== null}
               onclick={() => void deleteAudio(detail.id)}>{S.playbackDeleteAudio()}</button
             >
-          {/if}
+          </p>
         {/if}
         {#if detail.status === "ready"}
           <SpeakerInsights note={detail} {playable} />

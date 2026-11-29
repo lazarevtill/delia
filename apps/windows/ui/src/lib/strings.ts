@@ -3129,6 +3129,12 @@ export const S = {
     const es = "Más para la grabación";
     return pick(en, ru, es);
   },
+  playbackAudioLeft(): string {
+    const en = "Part of this call's audio is still on this PC.";
+    const ru = "Часть аудио этого звонка ещё на этом ПК.";
+    const es = "Parte del audio de esta llamada sigue en este PC.";
+    return pick(en, ru, es);
+  },
   playbackPlayer(): string {
     const en = "Recording";
     const ru = "Запись";
