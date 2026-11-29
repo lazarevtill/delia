@@ -117,6 +117,8 @@ export interface SummaryView {
   summary: SavedAnswer | null;
   followUps: Record<string, SavedAnswer>;
   running: string | null;
+  /** R24: what the note's automatic run waits for: a call on, or the notes saved ready before it; null for none. */
+  waiting: "call" | "queue" | null;
   failure: string | null;
   newer: boolean;
 }

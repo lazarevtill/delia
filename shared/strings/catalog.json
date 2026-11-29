@@ -4046,6 +4046,22 @@
         "mac"
       ]
     },
+    "summary.waiting.call": {
+      "en": "Delia writes the summary by itself once the call ends.",
+      "ru": "Delia напишет резюме сама, когда звонок закончится.",
+      "es": "Delia escribirá el resumen sola cuando termine la llamada.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.waiting.queue": {
+      "en": "Delia writes the summary by itself after the notes before it.",
+      "ru": "Delia напишет резюме сама после заметок, которые стоят раньше.",
+      "es": "Delia escribirá el resumen sola después de las notas anteriores.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.writing": {
       "en": "Writing…",
       "ru": "Пишу…",
