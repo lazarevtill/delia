@@ -143,6 +143,7 @@ The Mac session fills this in: each merged pull request that touched a shared fi
 
 | Pull request | What it changed in shared files | What Windows does |
 |---|---|---|
+| #230 | Recording R46 placed after R45's `Mac:` paragraph, which #229's insert had made read as R46's; no text changed | Nothing; a rule added after one with a `Mac:` paragraph goes after that paragraph. |
 | #227 | Fillers R2 and note R26, recording R34 Mac lines: the Mac's transcript keeps the reader on the same line when hiding fillers makes it shorter than their place in it, and its restore of the reader's place completes where the scroll view stops | Nothing. |
 | #225 | Note R7, R17, What the user sees for the Mac: VoiceOver hears Undo (new Mac-only `notes.notice.restored-mac`, `notes.notice.restored-many-mac`); the Trash failure alert names at most `trashNamed` notes, new in `shared/config/notes.json` and read only by the Mac; the Mac's note page shows the call's length; `docs/architecture/configuration.md`'s `notes.json` row | Nothing. |
 | #224 | Recording R45 and R30, detection R7, summary R24 and note R24 Mac lines: the Mac's background work waits while a call is on; `notes.stage.paused` gains `mac` | Nothing. |
