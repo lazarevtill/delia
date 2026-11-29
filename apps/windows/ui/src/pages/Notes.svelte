@@ -18,6 +18,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount, tick } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
   import type { CollectionsView } from "../lib/collections.ts";
   import { afterTrash, canExport, emptyNotes, recordInto, waiting } from "../lib/notes.ts";
@@ -31,7 +32,7 @@
   import SetupSummary from "../components/SetupSummary.svelte";
   import NoteList from "../components/NoteList.svelte";
   import NoteSearch from "../components/NoteSearch.svelte";
-  import NoteDetail, { showOnOpen } from "../components/NoteDetail.svelte";
+  import NoteDetail, { openingNote, showOnOpen } from "../components/NoteDetail.svelte";
   import { noteDeletes } from "../components/DeleteNotice.svelte";
   import { markQueue } from "../lib/marks.ts";
   import { editQueue, editsSaved } from "../lib/edits.ts";
@@ -184,8 +185,27 @@
     };
   });
 
+  // Note R7: in a window 900 px wide or less, one pane at a time: the list, or the note with All notes above it. A
+  // note picked, made or opened from elsewhere shows the note; All notes shows the list again, on that note's row.
+  const narrow = new MediaQuery("max-width: 900px");
+  let pane = $state<"list" | "note">(newNoteAsked ? "note" : "list");
+  $effect(() => {
+    if (openingNote() !== null) {
+      pane = "note";
+    }
+  });
+  function allNotes() {
+    pane = "list";
+    const id = detail?.id;
+    void tick().then(() => {
+      const row = id === undefined ? null : document.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(id)}"]`);
+      (row ?? document.querySelector<HTMLElement>("[data-note-id]"))?.focus();
+    });
+  }
+
   function pick(id: string) {
     renaming = null;
+    pane = "note";
     onSelect(id);
     const main = detailSection?.closest("main");
     if (detailSection && main && detailSection.getBoundingClientRect().top < main.getBoundingClientRect().top) {
@@ -288,21 +308,28 @@
   </section>
 {:else}
   <div class="columns">
-    <NoteList
-      {list}
-      {listed}
-      unmatched={empty === "unmatched"}
-      selected={detail?.id}
-      {steps}
-      {progress}
-      onpick={pick}
-      ondelete={remove}
-      onrename={rename}
-      onclear={() => noteSearch?.clear()}
-      bind:error
-    />
+    <div class="pane" class:gone={narrow.current && pane === "note"}>
+      <NoteList
+        {list}
+        {listed}
+        unmatched={empty === "unmatched"}
+        selected={detail?.id}
+        {steps}
+        {progress}
+        onpick={pick}
+        ondelete={remove}
+        onrename={rename}
+        onclear={() => noteSearch?.clear()}
+        bind:error
+      />
+    </div>
 
-    <section class="detail" bind:this={detailSection}>
+    <section class="detail" class:gone={narrow.current && pane === "list"} bind:this={detailSection}>
+      {#if narrow.current}
+        <button type="button" class="back" onclick={allNotes}>
+          <span class="icon" aria-hidden="true">{"\uE72B"}</span>{S.notesAll()}
+        </button>
+      {/if}
       <NoteDetail
         bind:this={noteDetail}
         {detail}
@@ -338,16 +365,33 @@
     gap: 24px;
     align-items: flex-start;
   }
-  /* A narrow window: the list above the note, each the page's width. */
+  /* A narrow window: one pane at a time, the page's width. */
   @media (max-width: 900px) {
     .columns {
       flex-direction: column;
       align-items: stretch;
     }
   }
+  /* The list's place in the row, its own width kept. */
+  .pane {
+    display: contents;
+  }
+  /* The note in a reading column of about 860 px. */
   .detail {
     flex: 1;
     min-width: 0;
+    max-width: 860px;
+  }
+  /* Note R7: the pane a narrow window does not show. */
+  .gone {
+    display: none;
+  }
+  /* All notes, above the note in a narrow window. */
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
   }
   /* No note yet: the mascot, the line and Record, centred in the page under the toolbar. */
   .first {

@@ -3,6 +3,11 @@
   // it, its title takes the focus (search R3) and the moment it opens at, if any, shows (ask R8).
   let opening = $state<{ note: string; ms: number | null; rename?: boolean } | null>(null);
 
+  /** The note being opened from elsewhere until the page shows it, or null. */
+  export function openingNote(): string | null {
+    return opening?.note ?? null;
+  }
+
   /** Shows `opened` as a note opened from elsewhere; null for one picked in the list, which keeps the focus there. */
   export function showOnOpen(opened: { note: string; ms: number | null; rename?: boolean } | null) {
     opening = opened;
