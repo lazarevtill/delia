@@ -46,7 +46,7 @@
   import SummaryPanel from "./SummaryPanel.svelte";
   import WebhookSend from "./WebhookSend.svelte";
   import SpeakerInsights from "./SpeakerInsights.svelte";
-  import Player from "./Player.svelte";
+  import Player, { audioDeletedOf } from "./Player.svelte";
   import { lineAt, player } from "../lib/player.ts";
   import { NO_MARKS, markQueue, type MarksView } from "../lib/marks.ts";
   import { lineForTime } from "../lib/times.ts";
@@ -648,6 +648,8 @@
       {#snippet transcript()}
         {#if playable}
           <Player id={detail.id} />
+        {:else if audioDeletedOf() === detail.id}
+          <p class="meta" role="status">{S.playbackAudioDeleted()}</p>
         {/if}
         {#if detail.status === "ready"}
           <SpeakerInsights note={detail} {playable} />
