@@ -3063,6 +3063,30 @@ export const S = {
     const es = "Enviado.";
     return pick(en, ru, es);
   },
+  playbackDeleteAudio(): string {
+    const en = "Delete audio";
+    const ru = "Удалить аудио";
+    const es = "Eliminar audio";
+    return pick(en, ru, es);
+  },
+  playbackDeleteAudioFailed(): string {
+    const en = "Delia couldn't move this call's audio to the Recycle Bin.";
+    const ru = "Delia не смогла переместить аудио этого звонка в корзину.";
+    const es = "Delia no pudo mover el audio de esta llamada a la Papelera de reciclaje.";
+    return pick(en, ru, es);
+  },
+  playbackAudioDeleted(): string {
+    const en = "Audio moved to the Recycle Bin. The transcript stays.";
+    const ru = "Аудио перемещено в корзину. Расшифровка осталась.";
+    const es = "El audio se movió a la Papelera de reciclaje. La transcripción se queda.";
+    return pick(en, ru, es);
+  },
+  playbackMore(): string {
+    const en = "More for the recording";
+    const ru = "Ещё для записи";
+    const es = "Más para la grabación";
+    return pick(en, ru, es);
+  },
   playbackPlayer(): string {
     const en = "Recording";
     const ru = "Запись";
