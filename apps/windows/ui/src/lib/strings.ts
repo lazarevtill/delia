@@ -549,12 +549,6 @@ export const S = {
     const es = "Exportar como Markdown";
     return pick(en, ru, es);
   },
-  notesActionExportShort(): string {
-    const en = "Export";
-    const ru = "Экспорт";
-    const es = "Exportar";
-    return pick(en, ru, es);
-  },
   notesExported(a0: string): string {
     const en = "Saved to {0}";
     const ru = "Сохранено: {0}";
@@ -1693,6 +1687,36 @@ export const S = {
     const en = "Title";
     const ru = "Название";
     const es = "Título";
+    return pick(en, ru, es);
+  },
+  noteCopySummary(): string {
+    const en = "Copy summary";
+    const ru = "Копировать резюме";
+    const es = "Copiar resumen";
+    return pick(en, ru, es);
+  },
+  noteCopyNotes(): string {
+    const en = "Copy My notes";
+    const ru = "Копировать «Мои заметки»";
+    const es = "Copiar Mis notas";
+    return pick(en, ru, es);
+  },
+  noteCopyTranscript(): string {
+    const en = "Copy transcript";
+    const ru = "Копировать расшифровку";
+    const es = "Copiar transcripción";
+    return pick(en, ru, es);
+  },
+  noteCopyMore(): string {
+    const en = "More ways to copy";
+    const ru = "Другие способы копирования";
+    const es = "Más formas de copiar";
+    return pick(en, ru, es);
+  },
+  noteMore(): string {
+    const en = "More";
+    const ru = "Ещё";
+    const es = "Más";
     return pick(en, ru, es);
   },
   noteChangeFailed(): string {

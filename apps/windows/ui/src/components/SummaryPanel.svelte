@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import { clipboardTurn } from "../lib/copy.ts";
   import { S } from "../lib/strings.ts";
   import {
     type EngineView,
@@ -143,6 +144,8 @@
   async function openMail(text: string) {
     error = null;
     mailNote = null;
+    // Its turn at the clipboard starts at the click, so a later copy anywhere wins (note R27).
+    const current = clipboardTurn();
     try {
       // The people as the page shows them: changes still saving go first.
       if (!(await peopleQueue.saved(id))) {
@@ -150,7 +153,7 @@
       }
       const meeting = await invoke<{ attendees: string[] }>("notes_meeting", { id });
       const draft = mailDraft(text, meeting.attendees);
-      if (draft.cut) {
+      if (draft.cut && current()) {
         await navigator.clipboard.writeText(text);
         mailNote = S.summaryOpenMailLong();
       }
@@ -161,6 +164,8 @@
   }
 
   async function copy(key: string, text: string) {
+    // A Copy of the command bar still waiting for a save writes nothing after this one (note R27).
+    clipboardTurn();
     try {
       await navigator.clipboard.writeText(text);
       copied = key;

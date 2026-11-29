@@ -16,6 +16,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { pillSwitch } from "../lib/pill.ts";
   import { appName, connectedLine, pasteLine, type AppRow, type Connected, type McpView } from "../lib/ai-apps.ts";
+  import { clipboardTurn } from "../lib/copy.ts";
   import { S } from "../lib/strings.ts";
 
   let on = $state<boolean | null>(null);
@@ -62,8 +63,10 @@
   // Turned on first, as Connect does; nothing is copied unless that was saved.
   async function copy(row: AppRow) {
     error = null;
+    // Its turn at the clipboard starts at the click, so a later copy anywhere wins (note R27).
+    const current = clipboardTurn();
     try {
-      if (await saved.change(true)) {
+      if ((await saved.change(true)) && current()) {
         await navigator.clipboard.writeText(row.copy);
         outcomes[row.id] = "copied";
       }

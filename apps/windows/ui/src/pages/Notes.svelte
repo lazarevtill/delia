@@ -13,7 +13,7 @@
   // Note R7: the sidebar's Notes or a collection shows a narrow window's list, also when picked before Notes showed.
   let listAsked = false;
   let showList: (() => void) | null = null;
-  export function askList() {
+  export function showNotesList() {
     if (showList !== null) {
       showList();
     } else {

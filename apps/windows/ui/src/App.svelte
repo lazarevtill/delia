@@ -19,7 +19,7 @@
   import type { Page } from "./lib/view.ts";
   import { showOnOpen } from "./components/NoteDetail.svelte";
   import Home from "./pages/Home.svelte";
-  import Notes, { askList, askNewNote, notesListAlone } from "./pages/Notes.svelte";
+  import Notes, { askNewNote, notesListAlone, showNotesList } from "./pages/Notes.svelte";
   import Settings from "./pages/Settings.svelte";
   import Setup from "./pages/Setup.svelte";
   import SidebarSearch from "./components/SidebarSearch.svelte";
@@ -311,7 +311,7 @@
       onclick={() => {
         if (item === "notes") {
           collection = "";
-          askList();
+          showNotesList();
         }
       }}
     >
@@ -334,7 +334,7 @@
             aria-current={page === "notes" && collection === item.id ? "page" : undefined}
             onclick={() => {
               collection = item.id;
-              askList();
+              showNotesList();
             }}
           >
             <span class="icon" aria-hidden="true">&#xE8B7;</span>

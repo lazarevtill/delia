@@ -681,13 +681,6 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
-    pub fn notes_action_export_short() -> String {
-        let en = "Export";
-        let ru = "Экспорт";
-        let es = "Exportar";
-        pick(en, ru, es).to_string()
-    }
-
     pub fn notes_exported(a0: &str) -> String {
         let en = "Saved to {0}";
         let ru = "Сохранено: {0}";
@@ -2015,6 +2008,41 @@ pub mod s {
         let en = "Title";
         let ru = "Название";
         let es = "Título";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_copy_summary() -> String {
+        let en = "Copy summary";
+        let ru = "Копировать резюме";
+        let es = "Copiar resumen";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_copy_notes() -> String {
+        let en = "Copy My notes";
+        let ru = "Копировать «Мои заметки»";
+        let es = "Copiar Mis notas";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_copy_transcript() -> String {
+        let en = "Copy transcript";
+        let ru = "Копировать расшифровку";
+        let es = "Copiar transcripción";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_copy_more() -> String {
+        let en = "More ways to copy";
+        let ru = "Другие способы копирования";
+        let es = "Más formas de copiar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_more() -> String {
+        let en = "More";
+        let ru = "Ещё";
+        let es = "Más";
         pick(en, ru, es).to_string()
     }
 
