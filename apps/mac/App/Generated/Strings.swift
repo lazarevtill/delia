@@ -2444,6 +2444,20 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryWaitingCall() -> String {
+        let en = "Delia writes the summary by itself once the call ends."
+        let ru = "Delia напишет резюме сама, когда звонок закончится."
+        let es = "Delia escribirá el resumen sola cuando termine la llamada."
+        return pick(en, ru, es)
+    }
+
+    static func summaryWaitingQueue() -> String {
+        let en = "Delia writes the summary by itself after the notes before it."
+        let ru = "Delia напишет резюме сама после заметок, которые стоят раньше."
+        let es = "Delia escribirá el resumen sola después de las notas anteriores."
+        return pick(en, ru, es)
+    }
+
     static func summaryWriting() -> String {
         let en = "Writing…"
         let ru = "Пишу…"

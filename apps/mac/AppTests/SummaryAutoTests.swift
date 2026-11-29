@@ -238,6 +238,94 @@ private final class QuietModel: TextModel {
         #expect(model.requests.count == 1 && auto.waiting.isEmpty)
     }
 
+    // spec: summary R24: a note waiting for its automatic run says what holds it: the notes before it, or a call while its
+    // engine writes on this Mac; the note being written says nothing, and nor does any once the queue is done
+    @Test(.timeLimit(.minutes(1))) func aWaitingNoteSaysWhatHoldsIt() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        defer { runtime.detection.follow(false) }
+        let first = try await named(runtime, "First call."), second = try await named(runtime, "Second call.")
+        let a = first.header.id, b = second.header.id
+        model.hold()
+        madeReady(auto, first); madeReady(auto, second)
+        try await waitUntil { model.requests.count == 1 }
+        #expect(auto.current == a && auto.wait(a) == nil && auto.wait(b) == .queue)
+        try await startCall(runtime)
+        try await waitUntil { auto.current == nil && auto.waiting == [a, b] }
+        #expect(auto.wait(a) == .call && auto.wait(b) == .call)
+        model.release()
+        try await endCall(runtime)
+        try await waitUntil { runtime.summaries.saved[b] == 1 }
+        try await settled(auto)
+        #expect(auto.wait(a) == nil && auto.wait(b) == nil)
+    }
+
+    // spec: summary R24: while Apple's model cannot write yet, no waiting note says a wait of R24's, a call or not
+    @Test(.timeLimit(.minutes(1))) func notesHeldByTheModelSayNoWait() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(state: .off), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        defer { runtime.detection.follow(false) }
+        let first = try await named(runtime, "First call."), second = try await named(runtime, "Second call.")
+        let a = first.header.id, b = second.header.id
+        madeReady(auto, first); madeReady(auto, second)
+        #expect(auto.waiting == [a, b] && auto.current == nil && auto.wait(a) == nil && auto.wait(b) == nil)
+        try await startCall(runtime)
+        #expect(auto.wait(a) == nil && auto.wait(b) == nil)
+        model.set(.downloading)
+        #expect(auto.wait(a) == nil && auto.wait(b) == nil)
+        try await endCall(runtime)
+        model.set(.ready)
+        try await waitUntil { runtime.summaries.saved[a] == 1 && runtime.summaries.saved[b] == 1 }
+    }
+
+    // spec: summary R24: Quit closes the queue, so no note says it waits any more
+    @Test(.timeLimit(.minutes(1))) func closingEmptiesTheQueueSoNoNoteSaysItWaits() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let first = try await named(runtime, "First call."), second = try await named(runtime, "Second call.")
+        model.hold()
+        madeReady(auto, first); madeReady(auto, second)
+        try await waitUntil { model.requests.count == 1 }
+        #expect(auto.wait(second.header.id) == .queue)
+        auto.close()
+        #expect(auto.waiting.isEmpty && auto.wait(second.header.id) == nil)
+        model.release()
+        try await settled(auto)
+    }
+
+    // spec: summary R24: a note queued again behind its own run, which is stopping, has no note before it
+    @Test(.timeLimit(.minutes(1))) func aNoteQueuedBehindItsOwnStoppingRunSaysNoWait() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let note = try await autoNote(runtime), id = note.header.id
+        model.hold()
+        madeReady(auto, note)
+        try await waitUntil { model.requests.count == 1 }
+        auto.notReady(id, status: .processing) // as Transcribe Again does
+        madeReady(auto, note)
+        #expect(auto.waiting == [id] && auto.current == id && auto.wait(id) == nil)
+        model.release()
+        try await waitUntil { runtime.summaries.saved[id] == 1 }
+    }
+
+    // spec: summary R24: during a call, a note behind another for an engine on another computer waits for the notes before it,
+    // not for the call
+    @Test(.timeLimit(.minutes(1))) func aNoteForAnEngineOnAnotherComputerNeverWaitsForTheCall() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine)
+        try await elsewhere(runtime)
+        let auto = autoQueue(runtime)
+        defer { runtime.detection.follow(false) }
+        try await startCall(runtime)
+        let first = try await named(runtime, "First call."), second = try await named(runtime, "Second call.")
+        engine.hold()
+        madeReady(auto, first); madeReady(auto, second)
+        try await waitUntil { engine.sent.count == 1 }
+        #expect(auto.current == first.header.id && auto.wait(first.header.id) == nil && auto.wait(second.header.id) == .queue)
+        engine.release()
+        try await waitUntil { runtime.summaries.saved[second.header.id] == 1 }
+    }
+
     // spec: summary R24: an engine on another computer keeps writing during a recording
     @Test(.timeLimit(.minutes(1))) func anEngineOnAnotherComputerKeepsWritingDuringARecording() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

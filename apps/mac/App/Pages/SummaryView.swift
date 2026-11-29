@@ -127,6 +127,10 @@ struct SummaryView: View {
             }
         }
         .font(.caption).foregroundStyle(.secondary)
+        // R24: a ready note with no summary whose automatic run waits says what for.
+        if run == nil, file?.summary == nil, let wait = runtime.auto.wait(id) {
+            Text(wait == .call ? S.summaryWaitingCall() : S.summaryWaitingQueue()).font(.caption).foregroundStyle(.secondary)
+        }
         // Ruling 3: Write again replaces the summary shown, and so its ticks.
         if run == nil, let summary = file?.summary, runtime.noteSummary.ticked(summary.text) {
             Text(S.summaryRewriteTicksMac()).font(.caption).foregroundStyle(.secondary)
