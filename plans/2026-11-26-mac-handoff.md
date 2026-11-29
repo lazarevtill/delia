@@ -96,6 +96,8 @@ Current state, one line per pull request, newest first. A line is removed once t
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
 | (this PR) | Note R7 (Windows): in a window 900 px wide or less, Notes shows the list or the note, with All notes (`notes.all`, Windows only) to go back; the note reads in a column of at most 860 px | Nothing: the Mac's window has its own split view. |
+| #229 | Recording R46 (Windows): while a recording runs, the sidebar's foot names it with its time on every page but Notes showing its note, and opens it; `tray.recording` and `tray.paused` are now also the sidebar's words | Nothing: the Mac's island and menu bar show a recording from anywhere. |
+| #228 | Note R7 (Windows): Ctrl+A on a Notes row chooses every note the list shows | Nothing: the Mac has ⌘A. |
 | #221 | Note R17, R22 (Windows): Home's Recent notes rows have a menu with Rename and Delete | Nothing: the Mac's Recent notes rows already have Rename and Move to Trash. |
 | #220 | Note R14 (Windows): New note and Ctrl+N make a new draft; shortcuts R7 adds Ctrl+N and a `window` case to `shared/fixtures/shortcuts/combinations.json`, pending for the Mac; `note.new` gains `windows` | Nothing: the Mac has New note and ⌘N. |
 | #219 | Note R7 (Windows): a row's menu has Rename for one note, opening its title as R18's click does (`note.rename`, already both apps') | Nothing: the Mac's row menu already has Rename. |
@@ -142,6 +144,7 @@ The Mac session fills this in: each merged pull request that touched a shared fi
 
 | Pull request | What it changed in shared files | What Windows does |
 |---|---|---|
+| #230 | Recording R46 placed after R45's `Mac:` paragraph, which #229's insert had made read as R46's; no text changed | Nothing; a rule added after one with a `Mac:` paragraph goes after that paragraph. |
 | #227 | Fillers R2 and note R26, recording R34 Mac lines: the Mac's transcript keeps the reader on the same line when hiding fillers makes it shorter than their place in it, and its restore of the reader's place completes where the scroll view stops | Nothing. |
 | #225 | Note R7, R17, What the user sees for the Mac: VoiceOver hears Undo (new Mac-only `notes.notice.restored-mac`, `notes.notice.restored-many-mac`); the Trash failure alert names at most `trashNamed` notes, new in `shared/config/notes.json` and read only by the Mac; the Mac's note page shows the call's length; `docs/architecture/configuration.md`'s `notes.json` row | Nothing. |
 | #224 | Recording R45 and R30, detection R7, summary R24 and note R24 Mac lines: the Mac's background work waits while a call is on; `notes.stage.paused` gains `mac` | Nothing. |

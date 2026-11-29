@@ -24,6 +24,7 @@
   } from "../lib/notes.ts";
   import { NO_COLLECTIONS, collectionOf, type CollectionsView } from "../lib/collections.ts";
   import { latestRead } from "../lib/summary.ts";
+  import { chooseAllKey } from "../lib/shortcuts.ts";
   import type { StepView } from "../lib/setup.ts";
   import { S } from "../lib/strings.ts";
 
@@ -163,8 +164,8 @@
     }
   }
 
-  // R7: Delete deletes, Ctrl+Space chooses the row or takes it out, Shift+Up and Shift+Down choose up to the row above
-  // or below and move there.
+  // R7: Delete deletes, Ctrl+Space chooses the row or takes it out, Ctrl+A chooses every row, Shift+Up and Shift+Down
+  // choose up to the row above or below and move there.
   function rowKey(event: KeyboardEvent, note: NoteListItem) {
     const { key, ctrlKey, shiftKey, altKey, metaKey } = event;
     if (altKey || metaKey) {
@@ -182,6 +183,11 @@
       // Before the button's own Space, which would open the note.
       event.preventDefault();
       toggle(note.id);
+    } else if (chooseAllKey(event)) {
+      // Before WebView2's own Ctrl+A, which would select the page's text.
+      event.preventDefault();
+      chosen = listed.map((n) => n.id);
+      choosing = true;
     } else if ((key === "ArrowUp" || key === "ArrowDown") && shiftKey && !ctrlKey) {
       event.preventDefault();
       const to = listed[listed.findIndex((n) => n.id === note.id) + (key === "ArrowUp" ? -1 : 1)];

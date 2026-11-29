@@ -11,7 +11,7 @@
   import { COMPLETE_AT_LAUNCH, newest } from "./lib/setup.ts";
   import type { Action, SetupChanged, StepView } from "./lib/setup.ts";
   import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "./lib/note-file.ts";
-  import { activity, latest, newerStatus } from "./lib/notes.ts";
+  import { activity, latest, newerStatus, recordingElsewhere } from "./lib/notes.ts";
   import { followPermissions } from "./lib/permissions.ts";
   import { S } from "./lib/strings.ts";
   import { WINDOW, windowCommand, windowKey } from "./lib/shortcuts.ts";
@@ -67,6 +67,8 @@
   let progress = $state<ProgressView | null>(null);
   // Note R24: the sidebar's line of what is transcribed, from the list and the last report; its text holds no time.
   const busy = $derived(activity(list.notes, progress, steps));
+  // Recording R46: the recording, named at the sidebar's foot on every page but the one showing its note.
+  const recordingFoot = $derived(recordingElsewhere(status, page, shownDetail?.id ?? null));
   // Setup R20: microphone access is off in Windows' privacy settings, as the last check found it.
   let micDenied = $state(false);
 
@@ -378,6 +380,20 @@
       </form>
     {/if}
   </section>
+  <!-- Recording R46: the recording, at the pane's foot, opening its note; its time is no live region, so it is read only
+       when the button is. -->
+  {#if recordingFoot !== null}
+    {@const { id, text } = recordingFoot}
+    <button
+      type="button"
+      class="recording"
+      class:paused={status.paused}
+      title={list.notes.find((n) => n.id === id)?.title}
+      onclick={() => openNote(id)}
+    >
+      <span class="dot" aria-hidden="true"></span>{text}
+    </button>
+  {/if}
   <!-- Note R24: at the pane's foot, opening the note it names; not a live region, so no stage is read out by itself. -->
   {#if busy !== null}
     {@const { note, text } = busy}
@@ -520,6 +536,40 @@
   }
   nav > a[aria-current="page"] {
     anchor-name: --current-page;
+  }
+  /* Recording R46: the recording at the pane's foot, its time in tabular figures, a coral dot before it, hollow while
+     paused; the activity line comes under it. */
+  .recording {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: auto 4px 0;
+    padding: 6px 12px;
+    border: none;
+    background: transparent;
+    font-variant-numeric: tabular-nums;
+    text-align: left;
+  }
+  .recording:hover {
+    background: var(--fill-subtle-hover);
+  }
+  .recording:active {
+    background: var(--fill-subtle-pressed);
+  }
+  .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    box-sizing: border-box;
+    border: 2px solid var(--delia-coral);
+    border-radius: 50%;
+    background: var(--delia-coral);
+  }
+  .paused .dot {
+    background: transparent;
+  }
+  .recording + .activity {
+    margin-top: 0;
   }
   /* Note R24: a quiet line in Caption type, as wide as the pane and wrapping, at its foot. */
   .activity {
