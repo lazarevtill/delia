@@ -45,6 +45,8 @@ enum AutoWait: Equatable { case call, queue }
     func wait(_ id: String) -> AutoWait? {
         guard let index = waiting.firstIndex(of: id), let entry = entries[id], holds(entry.ticket),
               case .success(let snapshot) = engines.snapshot() else { return nil }
+        // shortcut: the model's state is read, not observed, so Apple Intelligence turned off during a call leaves an open page's
+        // line until the call ends or the page shows again; observe the state if that ever matters.
         if case .apple(let model) = snapshot, model.state != .ready { return nil }
         if call() && snapshot.onThisMac { return .call }
         return index > 0 || (active.map { $0.id != id } ?? false) ? .queue : nil
