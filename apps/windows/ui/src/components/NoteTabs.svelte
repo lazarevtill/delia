@@ -56,6 +56,11 @@
   const shown = $derived(tabs.includes(tab) ? tab : openTab(status, undefined));
   const names = { summary: S.noteTabSummary(), notes: S.noteTabNotes(), transcript: S.noteTabTranscript() };
 
+  /** The tab shown. */
+  export function current(): NoteTab {
+    return shown;
+  }
+
   /** Shows `next`, kept as the user's choice for this note. The focus never stays in the panel it hides: it goes to
    * `next`'s tab, as after a time in the summary or an answer (summary R22). */
   export function select(next: NoteTab) {

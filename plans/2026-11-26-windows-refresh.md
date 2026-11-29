@@ -16,13 +16,13 @@
 - [x] Summary tab: the summary first and alone. Template, Rewrite, the follow-ups and Suggest speaker names sit in a quiet row under it (#211).
 - [ ] Header: a large title; People and Collection as compact buttons that open flyouts (people R3, collections R5); a date button once a note can be linked to an event.
 - [ ] Command bar:
-  - a **Copy** split button: summary, My notes, transcript, Export as Markdown;
-  - a "…" menu: Re-transcribe, Send to webhook, Delete.
-- [ ] Copy My notes and Copy transcript, as plain and as formatted text (note R4). **Mac**
+  - a **Copy** split button: summary, My notes, transcript, Export as Markdown; *(#232)*
+  - a "…" menu: Re-transcribe, Send to webhook, Delete. *(Re-transcribe and Delete: #232; Send to webhook stays under the summary.)*
+- [x] Copy My notes and Copy transcript, as plain and as formatted text (note R27; #232). **Mac**
 - [ ] A quiet footer line: where the note is kept, where its summary was written ("Written on this PC" or the host), its length, and the Ask button. A remote engine's "sends to" line stays where a click sends.
 - [ ] A reading column of about 860 px. Under 900 px one pane at a time, with Back, instead of stacking.
-- [ ] Empty states: Notes with no note shows the mascot, one line and Record. A note with no summary yet says what will happen and when. *(Notes with no note, and Clear filters when none match: #206.)*
-- [ ] A recording elsewhere: a small "Recording 12:04" button at the sidebar's foot on every page; a click opens the note.
+- [x] Empty states: Notes with no note shows the mascot, one line and Record. A note with no summary yet says what will happen and when. *(Notes with no note, and Clear filters when none match: #206; a waiting automatic summary: #231.)*
+- [x] A recording elsewhere: a small "Recording 12:04" button at the sidebar's foot on every page; a click opens the note (recording R46; #229).
 
 ### 2. Quiet actions
 
@@ -30,7 +30,7 @@
 - [x] Find in the transcript, Ctrl+F: next, previous and a counter (note R26, shortcuts R7; #173). **Mac**
 - [x] The notes list grouped by day (Today, Yesterday, the weekday, then dates), with people and the collection in each row; a right-click menu with Move to collection and Delete (note R7, R21; #182).
 - [x] Motion: three duration tokens and one curve in `app.css` with Windows' own values (83, 167 and 250 ms). Tab panels, flyouts and menus fade; the tab indicator and the pane's indicator slide. All of it is off under reduced motion (`docs/brand/motion.md`; #206).
-- [ ] A skeleton for the summary while it is written; everything else keeps the progress bars.
+- [x] A skeleton for the summary while it is written; everything else keeps the progress bars (summary R14; #231).
 - [ ] A "Let everyone know you are recording" line on the pill, once per new recording, on by default with a switch (recording R40). **Mac**
 - [ ] Delete only a note's audio, from the player's "…", and keep the note (recording R31). **Mac**
 
@@ -72,7 +72,7 @@
 - [x] More meeting apps in `shared/config/detection.json`: WhatsApp, Opera, Opera GX, Vivaldi, and Webex's `webexhost` and `atmgr` (detection R1; #205). *Arc is left out: its maker ends it on 2026-12-22.* **Mac**
 - [ ] Resume recording into a ready note, as the undo for a wrong automatic stop (recording R1 to R12, R36; a note schema step). **Mac**
 - [x] A microphone picker on Windows: Automatic plus each device, kept across launches, and a line when the chosen one is missing (recording R15, R16, R41). *(#215)*
-- [ ] Live lines on the pill: hovering the recording pill shows the last lines (recording R40).
+- [x] Live lines on the pill: hovering the recording pill shows the last lines (recording R40).
 - [ ] Next meeting and the five recent notes in the tray menu (recording R37). **Mac**
 - [ ] Faster live lines: partial words while a stretch is still open (recording R34). *Measure first.*
 - [ ] Compact kept audio (Opus) once a note is ready (recording R13, R31, R32; playback R1). *Only on measured need.*

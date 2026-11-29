@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node --test ui/tests/setup.test.ts ui/tests/notes.test.ts ui/tests/view.test.ts ui/tests/my-notes.test.ts ui/tests/login.test.ts ui/tests/pill.test.ts ui/tests/appearance.test.ts ui/tests/shortcuts.test.ts ui/tests/permissions.test.ts ui/tests/markdown.test.ts ui/tests/summary.test.ts ui/tests/tick.test.ts ui/tests/people.test.ts ui/tests/calendar.test.ts ui/tests/mailto.test.ts ui/tests/fillers.test.ts ui/tests/search.test.ts ui/tests/player.test.ts ui/tests/import.test.ts ui/tests/collections.test.ts ui/tests/times.test.ts ui/tests/sources.test.ts ui/tests/marks.test.ts ui/tests/speakers.test.ts ui/tests/edits.test.ts ui/tests/find.test.ts ui/tests/deletes.test.ts ui/tests/ai-apps.test.ts ui/tests/microphone.test.ts scripts/test-counts.test.mjs scripts/deepmerge.test.mjs",
+    "test": "node --test ui/tests/setup.test.ts ui/tests/notes.test.ts ui/tests/view.test.ts ui/tests/my-notes.test.ts ui/tests/login.test.ts ui/tests/pill.test.ts ui/tests/appearance.test.ts ui/tests/shortcuts.test.ts ui/tests/permissions.test.ts ui/tests/markdown.test.ts ui/tests/summary.test.ts ui/tests/tick.test.ts ui/tests/people.test.ts ui/tests/calendar.test.ts ui/tests/mailto.test.ts ui/tests/fillers.test.ts ui/tests/search.test.ts ui/tests/player.test.ts ui/tests/import.test.ts ui/tests/collections.test.ts ui/tests/times.test.ts ui/tests/sources.test.ts ui/tests/marks.test.ts ui/tests/speakers.test.ts ui/tests/edits.test.ts ui/tests/find.test.ts ui/tests/deletes.test.ts ui/tests/ai-apps.test.ts ui/tests/microphone.test.ts ui/tests/copy.test.ts scripts/test-counts.test.mjs scripts/deepmerge.test.mjs",
     "check": "svelte-check",
     "tauri": "tauri"
   },

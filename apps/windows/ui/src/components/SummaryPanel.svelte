@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import { clipboardTurn } from "../lib/copy.ts";
   import { S } from "../lib/strings.ts";
   import {
     type EngineView,
@@ -143,6 +144,8 @@
   async function openMail(text: string) {
     error = null;
     mailNote = null;
+    // Its turn at the clipboard starts at the click, so a later copy anywhere wins (note R27).
+    const current = clipboardTurn();
     try {
       // The people as the page shows them: changes still saving go first.
       if (!(await peopleQueue.saved(id))) {
@@ -150,7 +153,7 @@
       }
       const meeting = await invoke<{ attendees: string[] }>("notes_meeting", { id });
       const draft = mailDraft(text, meeting.attendees);
-      if (draft.cut) {
+      if (draft.cut && current()) {
         await navigator.clipboard.writeText(text);
         mailNote = S.summaryOpenMailLong();
       }
@@ -161,6 +164,8 @@
   }
 
   async function copy(key: string, text: string) {
+    // A Copy of the command bar still waiting for a save writes nothing after this one (note R27).
+    clipboardTurn();
     try {
       await navigator.clipboard.writeText(text);
       copied = key;
@@ -212,11 +217,14 @@
       }
     });
     const templatesChanged = listen("templates-changed", () => void load());
+    // R24: what a waiting note says changes with the call.
+    const waitChanged = listen("summary-wait-changed", () => void load());
     const collectionsChanged = listen("collections-changed", () => void load());
-    void Promise.all([stop, templatesChanged, collectionsChanged]).then(() => load());
+    void Promise.all([stop, templatesChanged, waitChanged, collectionsChanged]).then(() => load());
     return () => {
       void stop.then((unlisten) => unlisten());
       void templatesChanged.then((unlisten) => unlisten());
+      void waitChanged.then((unlisten) => unlisten());
       void collectionsChanged.then((unlisten) => unlisten());
       void localChanged.then((unlisten) => unlisten());
     };
@@ -228,6 +236,16 @@
   {#if view !== null}
     {@const sendable = host !== null && !view.newer && !missing}
     <!-- The summary first, what a ready note is opened for; writing it again, and where it goes, under it. -->
+    {#if !view.summary && view.running === "summary"}
+      <!-- R14: while the first summary is written, the shape of one in its place, hidden from screen readers, which hear
+           the status under it. -->
+      <div class="skeleton" aria-hidden="true">
+        <span></span><span></span><span></span><span></span>
+      </div>
+    {:else if !view.summary && view.running === null && view.waiting !== null && !view.newer}
+      <!-- R24: a ready note without a summary yet says when Delia writes it by itself. -->
+      <p class="detail" role="status">{view.waiting === "call" ? S.summaryWaitingCall() : S.summaryWaitingQueue()}</p>
+    {/if}
     {#if view.summary}
       {@const { text, createdMs } = view.summary}
       <div class="answer">
@@ -345,6 +363,25 @@
 </section>
 
 <style>
+  /* R14: a summary's shape while the first one is written: a heading's bar, then three lines, the last one short. */
+  .skeleton {
+    display: grid;
+    gap: 10px;
+    max-width: 560px;
+    margin: 4px 0 16px;
+  }
+  .skeleton span {
+    height: 12px;
+    border-radius: var(--radius-control);
+    background: var(--fill-subtle-hover);
+  }
+  .skeleton span:first-child {
+    width: 40%;
+    height: 16px;
+  }
+  .skeleton span:last-child {
+    width: 70%;
+  }
   .summary {
     margin: 12px 0 16px;
   }

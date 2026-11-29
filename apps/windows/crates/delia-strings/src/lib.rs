@@ -674,13 +674,6 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
-    pub fn notes_action_export_short() -> String {
-        let en = "Export";
-        let ru = "Экспорт";
-        let es = "Exportar";
-        pick(en, ru, es).to_string()
-    }
-
     pub fn notes_exported(a0: &str) -> String {
         let en = "Saved to {0}";
         let ru = "Сохранено: {0}";
@@ -2011,6 +2004,41 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn note_copy_summary() -> String {
+        let en = "Copy summary";
+        let ru = "Копировать резюме";
+        let es = "Copiar resumen";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_copy_notes() -> String {
+        let en = "Copy My notes";
+        let ru = "Копировать «Мои заметки»";
+        let es = "Copiar Mis notas";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_copy_transcript() -> String {
+        let en = "Copy transcript";
+        let ru = "Копировать расшифровку";
+        let es = "Copiar transcripción";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_copy_more() -> String {
+        let en = "More ways to copy";
+        let ru = "Другие способы копирования";
+        let es = "Más formas de copiar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_more() -> String {
+        let en = "More";
+        let ru = "Ещё";
+        let es = "Más";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn note_change_failed() -> String {
         let en = "Delia couldn't save that change; try again.";
         let ru = "Delia не смогла сохранить это изменение; попробуйте ещё раз.";
@@ -2463,6 +2491,20 @@ pub mod s {
         let en = "Cancel";
         let ru = "Отменить";
         let es = "Cancelar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_waiting_call() -> String {
+        let en = "Delia writes the summary by itself once the call ends.";
+        let ru = "Delia напишет резюме сама, когда звонок закончится.";
+        let es = "Delia escribirá el resumen sola cuando termine la llamada.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_waiting_queue() -> String {
+        let en = "Delia writes the summary by itself after the notes before it.";
+        let ru = "Delia напишет резюме сама после заметок, которые стоят раньше.";
+        let es = "Delia escribirá el resumen sola después de las notas anteriores.";
         pick(en, ru, es).to_string()
     }
 
