@@ -9,6 +9,23 @@
       newNoteAsked = true;
     }
   }
+
+  // Note R7: the sidebar's Notes or a collection shows a narrow window's list, also when picked before Notes showed.
+  let listAsked = false;
+  let showList: (() => void) | null = null;
+  export function askList() {
+    if (showList !== null) {
+      showList();
+    } else {
+      listAsked = true;
+    }
+  }
+
+  // Whether a narrow window's Notes shows its list alone, so no note is shown (recording R46's sidebar button).
+  let listAlone = $state(false);
+  export function notesListAlone(): boolean {
+    return listAlone;
+  }
 </script>
 
 <script lang="ts">
@@ -193,8 +210,19 @@
   // elsewhere before it showed, or a new note asked for; on the list with no note selected.
   const at = new URL(location.href);
   let pane = $state<"list" | "note">(
-    newNoteAsked || openingNote() !== null || (noteOf(at) !== null && !at.searchParams.has("list")) ? "note" : "list",
+    !listAsked &&
+      (newNoteAsked || openingNote() !== null || (noteOf(at) !== null && !at.searchParams.has("list")))
+      ? "note"
+      : "list",
   );
+  listAsked = false;
+  onMount(() => {
+    showList = toList;
+    return () => {
+      showList = null;
+      listAlone = false;
+    };
+  });
   let seenOpens = untrack(() => openCount());
   $effect(() => {
     if (openCount() !== seenOpens) {
@@ -207,6 +235,7 @@
   const listOnly = $derived(narrow.current && pane === "list");
   $effect(() => {
     history.replaceState(null, "", withList(new URL(location.href), listOnly));
+    listAlone = listOnly;
   });
   function allNotes() {
     pane = "list";
@@ -221,13 +250,6 @@
   function toList() {
     pane = "list";
   }
-  let shownCollection = untrack(() => collection);
-  $effect(() => {
-    if (collection !== shownCollection) {
-      shownCollection = collection;
-      toList();
-    }
-  });
 
   function pick(id: string, focusTitle = true) {
     renaming = null;

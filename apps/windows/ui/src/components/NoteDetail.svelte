@@ -229,7 +229,8 @@
     title?.rename();
   }
   $effect(() => {
-    if (opening !== null && detail?.id === opening.note && tabs !== null) {
+    // Only once the page shows the note, so its title can take the focus (note R7).
+    if (opening !== null && shown && detail?.id === opening.note && tabs !== null) {
       const { ms, rename } = opening;
       opening = null;
       // Note R22: Home's Rename opens the title's field instead.
