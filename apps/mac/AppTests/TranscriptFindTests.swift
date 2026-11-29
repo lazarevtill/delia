@@ -357,6 +357,43 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
                 "the reader's place: \(viewport.visible.minY), not \(read)")
     }
 
+    // spec: note R26 recording R34: a match at the end of a tall last line, whose middle is below the last place the view can
+    // scroll to, is brought into view at the transcript's end, and its restore ends there: the reader's next scroll stays
+    @Test func aMatchAtTheEndOfATallLastLineEndsItsRestoreAtTheEnd() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        let broken = String(repeating: "x\n", count: 100) + "needle " + String(repeating: "word ", count: 2000) + "needle"
+        var note = try await store.create(startMs: 1000, title: "Long", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 1000 + 300 * 500
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        note.body.lines = (0..<300).map { line("l\($0)", Int64($0 * 500), $0 == 299 ? broken : "Line \($0)") }
+        try await store.save(note)
+        await runtime.library.select(note.header.id)
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        let viewport = runtime.viewport, find = runtime.ui.find
+        find.announce = { _ in }
+        try await until { viewport.frames["l0"] != nil && window.contentView.flatMap(myNotes) != nil }
+        window.makeFirstResponder(try #require(window.contentView.flatMap(myNotes)))
+        findCommand(runtime)
+        try await until { findEditor(window) != nil }
+        try #require(findEditor(window)).insertText("needle", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await until({ findMatchShown(runtime) }, { findState(runtime) })
+        find.go(1)
+        try await until({ (find.current?.range.lowerBound ?? 0) > 1000 && findMatchShown(runtime) }, { findState(runtime) })
+        try await turns(10)
+        // The reader scrolls up, through the transcript's own scroll view.
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let content = try #require(window.contentView)
+        let scroll = try #require(scrolls(content).max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) })
+        let read = viewport.visible.minY - 500
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: scroll.contentView.bounds.minY - 500))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await turns(20)
+        #expect(abs(viewport.visible.minY - read) <= 1 && viewport.pending == nil, "the reader's place: \(read), not \(findState(runtime))")
+    }
+
     // spec: note R26: a match in a line whose words are being edited, which shows no marked words to measure, is placed once by
     // its share of the line; the reader's scroll after that stays when the edit ends and the line's marked words appear
     @Test func aMatchInALineBeingEditedIsPlacedOnceAndLeftThere() async throws {

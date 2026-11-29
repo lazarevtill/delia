@@ -120,7 +120,7 @@ struct TranscriptView: View {
         .onScrollGeometryChange(for: CGRect.self) { unobscured($0.visibleRect, top: $0.contentInsets.top) } action: { _, rect in
             scroller.seen(rect.minY)
             guard current else { return }
-            viewport.scroll = scroller.request; viewport.dropScrolls = scroller.cancel // the view reporting geometry is the one on screen
+            wire() // the view reporting geometry is the one on screen
             if let target = scroller.target, abs(rect.minY - target) <= 1 { viewport.applied(at: rect.minY); scroller.target = nil }
             viewport.viewport(rect, contentHeight: viewport.contentHeight); publishAnchor()
         }
@@ -141,14 +141,17 @@ struct TranscriptView: View {
         }
         // A saved change of Hide filler words keeps the reader on their row at its offset, or the nearest row shown when theirs
         // goes (fillers R2): the place is taken now, before the new rows are laid out, and restored once they are, as the lazy
-        // stack moves the reader's row only then. With no row shown now, the place from before the rows went stays.
+        // stack moves the reader's row only then. Every frame, from the layout before, is dropped now too, so the rows the new
+        // layout measures before the restore, the reader's own among them, are the restore's, and it never goes by the lazy
+        // stack's own estimate of the content to where no row is drawn. With no row shown now, the place from before stays.
         .onChange(of: fillers != nil) {
             if let first = viewport.firstVisibleID {
                 // The offset measured for that row; a row going from view has lost its frame already, and comes back at its top.
                 held.place = (viewport.atBottom, first, viewport.frames[first].map { Double(viewport.visible.minY - $0.minY) } ?? 0)
             }
             guard let place = held.place else { return }
-            DispatchQueue.main.async { restorePlace(atBottom: place.atBottom, first: place.first, offset: place.offset, relaidOut: true) }
+            if current { viewport.relaidOut() }
+            DispatchQueue.main.async { restorePlace(atBottom: place.atBottom, first: place.first, offset: place.offset, relaid: true) }
         }
         // No animation: the reader's place moves only as far as it must, which also honours Reduce Motion.
         .safeAreaInset(edge: .bottom) {
@@ -159,14 +162,15 @@ struct TranscriptView: View {
         // A view made again, as the transcript moving between the inspector and the page, keeps the reader's place: it shows a
         // match only for a find no view has shown yet (note R26).
         .onAppear {
-            shown = true; viewport.scroll = scroller.request; viewport.dropScrolls = scroller.cancel; viewport.open(noteID, lines: lines)
+            shown = true; scroller.noteID = noteID; wire(); viewport.open(noteID, lines: lines)
             DispatchQueue.main.async { if find.revealRequests != find.servedReveal { revealMatch() } }
         }
         // After the layout this change brings, as the find bar showing, so the view's geometry is the one the reader sees.
         .onChange(of: find.revealRequests) { DispatchQueue.main.async { revealMatch() } }
-        .onDisappear { shown = false; runtime.ui.openEdits["line " + noteID] = nil }
+        .onDisappear { shown = false; scroller.noteID = nil; scroller.landed = { _, _ in }; runtime.ui.openEdits["line " + noteID] = nil }
         .onChange(of: noteID) { old, _ in
-            runtime.ui.openEdits["line " + old] = nil; naming = nil; editingLine = nil; held.place = nil; viewport.open(noteID, lines: lines)
+            runtime.ui.openEdits["line " + old] = nil; naming = nil; editingLine = nil; held.place = nil; scroller.noteID = noteID
+            viewport.open(noteID, lines: lines)
         }
         // While an edit is open, Transcribe Again can finish it first.
         .onChange(of: editingLine, initial: true) {
@@ -269,29 +273,37 @@ struct TranscriptView: View {
     private func keepingPlace(_ change: () -> Void) {
         let atBottom = viewport.atBottom, first = viewport.firstVisibleID
         let offset = first.flatMap { viewport.frames[$0] }.map { Double(viewport.visible.minY - $0.minY) }
-        change()
+        change(); viewport.relaidInPlace()
         restorePlace(atBottom: atBottom, first: first, offset: offset)
     }
     /// The reader's place from before a change, restored among the lines shown after it: a line no longer shown, as one
-    /// edited down to filler words, gives its place to the nearest one shown (fillers R2). After lines came or went
-    /// throughout (`relaidOut`), every frame from before is dropped, so the restore goes by estimate until the rows measure.
-    private func restorePlace(atBottom: Bool, first: String?, offset: Double?, relaidOut: Bool = false) {
+    /// edited down to filler words, gives its place to the nearest one shown (fillers R2). `relaid`: after Hide filler words'
+    /// new layout (`TranscriptViewport.relaidOut`).
+    private func restorePlace(atBottom: Bool, first: String?, offset: Double?, relaid: Bool = false) {
         guard current else { return }
-        if relaidOut { viewport.relaidOut() }
         let lines = shownLines(fillers)
         if atBottom { viewport.restore(.bottom, lines: lines) }
-        else if let first, let offset { viewport.restore(shownFollow(.anchor(lineID: first, offset: offset), shown: lines, all: model.lines), lines: lines) }
+        else if let first, let offset { viewport.restore(shownFollow(.anchor(lineID: first, offset: offset), shown: lines, all: model.lines), lines: lines, relaid: relaid) }
     }
     /// The AppKit scroll view SwiftUI hosts the transcript in. A restore scrolls it directly: a SwiftUI scroll position
     /// asked for while the rows move can be dropped, and its own write-back can move the view.
     @MainActor final class Scroller {
         weak var view: NSScrollView?
+        /// The note of the view this scroller belongs to, while that view shows; nil once it goes.
+        var noteID: String?
+        /// That view is the one shown: it shows and its note is the selection.
+        func shows(_ runtime: AppRuntime) -> Bool { noteID.map { runtime.library.selection == .note($0) } ?? false }
+        #if DEBUG
+        init() { transcriptScrollerMade?(self) }
+        #endif
         /// The y asked for last, until the view's geometry arrives there (the bottom has none).
         var target: CGFloat?
         /// The clip view's bounds origin minus SwiftUI's visible y, both read at the same geometry: the insets between
         /// the two coordinate spaces.
         private var inset: CGFloat = 0
-        func seen(_ visibleY: CGFloat) { if let clip = view?.contentView { inset = clip.bounds.minY - visibleY } }
+        /// SwiftUI's visible y, the view's place in the viewport's space: at the last geometry, moved with each scroll run since.
+        private var seenY: CGFloat = 0
+        func seen(_ visibleY: CGFloat) { if let clip = view?.contentView { inset = clip.bounds.minY - visibleY; seenY = visibleY } }
         /// Each request numbered: a scroll queued runs only while it is still the newest one asked and not dropped.
         private var asked = 0
         /// Scrolls to `y` once the layout that asked for it is done, so the content has its new height.
@@ -302,6 +314,9 @@ struct TranscriptView: View {
         }
         /// The scrolls asked that have not run yet do nothing.
         func cancel() { asked += 1; target = nil }
+        /// Told of each scroll it runs to a y: the y asked and, in the same space, the one the scroll view stopped at, the y asked
+        /// when it got there.
+        var landed: (CGFloat, CGFloat) -> Void = { _, _ in }
         /// Scrolls so the visible rect starts at `y` in the content's own space, kept within the content.
         private func scroll(to y: CGFloat) {
             guard let view else { return }
@@ -309,8 +324,14 @@ struct TranscriptView: View {
             // The bottom: past the content's end, which the clip view brings back to its last position.
             let bottom = view.documentView?.frame.height ?? 0
             let wanted = NSRect(origin: NSPoint(x: clip.bounds.minX, y: y == .greatestFiniteMagnitude ? bottom : y + inset), size: clip.bounds.size)
-            clip.scroll(to: clip.constrainBoundsRect(wanted).origin)
+            let before = clip.bounds.minY, origin = clip.constrainBoundsRect(wanted).origin
+            clip.scroll(to: origin)
             view.reflectScrolledClipView(clip)
+            // The view's y moves as far as the clip moved, kept in step until the next geometry says where it is, which holds also
+            // when the clip's bounds shifted against SwiftUI's space since the last geometry, as when the content shrank, and for
+            // two scrolls before that geometry. Stopped short is decided in the clip's own space.
+            seenY += origin.y - before
+            if y != .greatestFiniteMagnitude { landed(y, abs(origin.y - wanted.minY) > 1 ? seenY : y) }
         }
     }
     /// An empty view inside the scroll content that hands its enclosing AppKit scroll view to the scroller.
@@ -328,10 +349,24 @@ struct TranscriptView: View {
     private struct RowMeasure: Equatable { var frame: CGRect; var generation: Int; var opened: Int }
     /// The content's height plus the open generation, so an open measures it again.
     private struct ContentMeasure: Equatable { var height: CGFloat; var opened: Int }
+    /// The viewport asks this view's scroller and hears where its scrolls stop, and the place a restore settles at is published,
+    /// while this view is the one shown. Each stored callback holds the scroller and the runtime weakly and reads the view's note
+    /// from the scroller when called, so none keeps the view, its scroller or the runtime, or answers for a note it left.
+    private func wire() {
+        let viewport = viewport, scroller = scroller
+        viewport.scroll = { [weak scroller] in scroller?.request($0) }; viewport.dropScrolls = { [weak scroller] in scroller?.cancel() }
+        scroller.landed = { [weak scroller, weak runtime = runtime] asked, y in
+            if let scroller, let runtime, scroller.shows(runtime) { runtime.viewport.landed(asked: asked, at: y) }
+        }
+        viewport.settled = { [weak scroller, weak runtime = runtime] in
+            if let scroller, let runtime, scroller.shows(runtime) { Self.publish(runtime) }
+        }
+    }
     /// The publisher snapshots these right before `apply` (plan 3): the bottom state and the first visible line.
-    private func publishAnchor() {
-        runtime.transcription.atBottom = viewport.atBottom
-        runtime.transcription.anchor = viewport.anchor
+    private func publishAnchor() { Self.publish(runtime) }
+    private static func publish(_ runtime: AppRuntime) {
+        runtime.transcription.atBottom = runtime.viewport.atBottom
+        runtime.transcription.anchor = runtime.viewport.anchor
     }
     /// The note file's colour index over the brand tokens that pass contrast in both modes (docs/brand/colours.md);
     /// with Increase Contrast every name is in the text colour, still told apart by the name itself.
@@ -372,6 +407,8 @@ struct TranscriptView: View {
 @MainActor var lineRowMarked: ((String, String, [Find.Mark]) -> Void)?
 /// Called each time a find bar's field is made, for the find's tests; nil outside them.
 @MainActor var findFieldMade: (() -> Void)?
+/// Called with each transcript scroller made, for the tests that it is freed with its view; nil outside them.
+@MainActor var transcriptScrollerMade: ((AnyObject) -> Void)?
 #endif
 
 /// One line: its time, its speaker in the note's colour, and its words, selectable and copyable, without their filler words

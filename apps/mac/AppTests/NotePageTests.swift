@@ -369,6 +369,195 @@ import Testing
     #expect(v.anchor == ViewportAnchor(timeMs: 0, offset: 34))
 }
 
+// spec: recording R34 note R26 fillers R2: a restore asked below the last place the view can scroll to, as the reader's place in
+// a tall last line that hiding filler words made shorter, completes with the view at the content's end, also when its row
+// measures there after the view's last geometry, which then never comes; the reader's scroll after it is never asked back
+@MainActor @Test func aRestorePastTheEndCompletesWhenItsRowMeasuresThere() {
+    let v = TranscriptViewport()
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(16 + i * 40), width: 300, height: i == 9 ? 200 : 40)) }
+    v.viewport(CGRect(x: 0, y: 392, width: 300, height: 200), contentHeight: 592) // at the end
+    v.restore(.anchor(lineID: "l9", offset: 100), lines: lines) // y 476, past 392, the last y the view can take
+    v.rowFrame("l9", CGRect(x: 0, y: 376, width: 300, height: 200)) // re-measured in place, and no geometry after it
+    #expect(v.pending != nil && asked == [476], "asked of the scroll view: \(asked)")
+    v.landed(asked: 476, at: 392) // which stops at its last place, with no geometry pass as the view does not move
+    #expect(v.pending == nil && v.requestedY == nil && asked == [476], "at the end: asked \(asked)")
+    v.viewport(CGRect(x: 0, y: 100, width: 300, height: 200), contentHeight: 592) // the reader scrolls up
+    #expect(asked == [476] && v.anchor == ViewportAnchor(timeMs: 2000, offset: 4), "the reader's scroll stays: asked \(asked)")
+}
+
+// spec: recording R34 fillers R2: an anchor's offset deeper than its row is now, as the reader's line made shorter by hiding its
+// filler words, keeps the reader on that row with its end in view, never on a later one
+@MainActor @Test func anOffsetDeeperThanItsRowIsHeldAtTheRowsEnd() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    // l2 is 300 points high, every other row 40.
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(16 + i * 40 + (i > 2 ? 260 : 0)), width: 300, height: i == 2 ? 300 : 40)) }
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 732)
+    v.restore(.anchor(lineID: "l2", offset: 500), lines: lines) // 500 points into a row now 300 high
+    v.rowFrame("l2", CGRect(x: 0, y: 96, width: 300, height: 300))
+    #expect(v.requestedY == 296 && v.pending != nil, "its last 100 points in view, not \(String(describing: v.requestedY))")
+    v.viewport(CGRect(x: 0, y: 296, width: 300, height: 100), contentHeight: 732)
+    #expect(v.pending == nil && v.firstVisibleID == "l2" && v.anchor == ViewportAnchor(timeMs: 2000, offset: 200))
+    // A row shorter than the view is shown whole from its top.
+    v.restore(.anchor(lineID: "l5", offset: 500), lines: lines) // 500 points into a row 40 high, at 476
+    v.rowFrame("l5", CGRect(x: 0, y: 476, width: 300, height: 40))
+    #expect(v.requestedY == 476, "its top, not \(String(describing: v.requestedY))")
+}
+
+// spec: recording R34: a restore asked below the place the scroll view stops at, 8 points short of the content's end, completes
+// where the scroll view says it stopped, also with no geometry after it as the view does not move; the reader's place is saved
+// then, as at any completion
+@MainActor @Test func aRestoreCompletesAtTheBottomTheScrollViewStopsAt() {
+    let v = TranscriptViewport()
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    v.rowFrame("l9", CGRect(x: 0, y: 945, width: 300, height: 39))
+    v.viewport(CGRect(x: 0, y: 892, width: 300, height: 100), contentHeight: 1000) // the scroll view's end, 8 points short
+    v.rowFrame("l8", CGRect(x: 0, y: 860, width: 300, height: 39)) // measured with no geometry after it
+    v.restore(.anchor(lineID: "l9", offset: 20), lines: lines) // y 965, below 892, the last y the view can take
+    v.rowFrame("l9", CGRect(x: 0, y: 945, width: 300, height: 39))
+    #expect(v.pending != nil && asked == [965], "asked of the scroll view: \(asked)")
+    v.landed(asked: 965, at: 892)
+    #expect(v.pending == nil && v.requestedY == nil && asked == [965], "at the bottom: asked \(asked)")
+    #expect(v.anchor == ViewportAnchor(timeMs: 8000, offset: 32), "the place saved: \(String(describing: v.anchor))")
+}
+
+// spec: recording R34 note R26: a restore ended because it is no longer needed, as a find's match already in view, keeps and
+// publishes the place the view is at, as a completed one does; the scroll view's report of a scroll is refused for a restore
+// whose row has not measured (the y asked an estimate) and for a y it no longer asks
+@MainActor @Test func aRestoreEndedEarlyKeepsThePlaceAndTheScrollViewsReportIsForTheYAskedLast() {
+    let v = TranscriptViewport()
+    var published = 0
+    v.settled = { published += 1 }
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for (i, line) in lines.enumerated() where i < 6 { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(16 + i * 40), width: 300, height: 40)) }
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 432)
+    v.restore(.anchor(lineID: "l9", offset: 0), lines: lines) // no frame: an estimate asked
+    let estimate = try? #require(v.requestedY)
+    v.landed(asked: estimate ?? 0, at: 0) // the row has not measured: the report ends nothing
+    #expect(v.pending != nil, "not ended by the report of an estimate")
+    v.viewport(CGRect(x: 0, y: 96, width: 300, height: 100), contentHeight: 432) // the view moved meanwhile
+    v.cancel()
+    #expect(v.pending == nil && v.anchor == ViewportAnchor(timeMs: 2000, offset: 0) && published == 1, "kept and published: \(String(describing: v.anchor)), \(published)")
+    v.restore(.anchor(lineID: "l1", offset: 0), lines: lines)
+    v.rowFrame("l1", CGRect(x: 0, y: 56, width: 300, height: 40)) // y 56 asked
+    v.restore(.anchor(lineID: "l4", offset: 0), lines: lines)
+    v.rowFrame("l4", CGRect(x: 0, y: 176, width: 300, height: 40)) // y 176 asked now
+    v.landed(asked: 56, at: 40) // the report of the scroll asked before
+    #expect(v.pending != nil && v.requestedY == 176, "not ended by the report of a y no longer asked")
+}
+
+// spec: recording R34: a restore ended where the scroll view stopped, before the geometry pass that reports the view there,
+// keeps and publishes the place at the stop, with that place's bottom state and first line; that pass then changes nothing
+@MainActor @Test func aRestoreEndedWhereTheScrollViewStoppedKeepsThatPlace() {
+    let v = TranscriptViewport()
+    var asked: [CGFloat] = [], published: [ViewportAnchor?] = []
+    v.scroll = { asked.append($0) }
+    v.settled = { published.append(v.anchor) }
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(16 + i * 40), width: 300, height: 40)) }
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 432) // at the top
+    v.restore(.anchor(lineID: "l9", offset: 20), lines: lines)
+    v.rowFrame("l9", CGRect(x: 0, y: 376, width: 300, height: 40)) // y 396 asked
+    let count = asked.count
+    v.landed(asked: 396, at: 332) // the scroll view stops at its end, 332, before any geometry pass reports it
+    let there = ViewportAnchor(timeMs: 7000, offset: 36)
+    #expect(v.pending == nil && v.anchor == there && published == [there], "kept and published: \(String(describing: v.anchor)), \(published)")
+    #expect(v.atBottom && v.firstVisibleID == "l7" && v.visible.minY == 332 && v.visible.height == 100)
+    v.viewport(CGRect(x: 0, y: 332, width: 300, height: 100), contentHeight: 432) // the geometry pass for the same place
+    #expect(v.anchor == there && v.atBottom && asked.count == count && published == [there], "nothing changes: asked \(asked)")
+}
+
+// spec: recording R34: a row measured in a new layout before the content's new height: the restore is not ended by the old
+// height, which put the view at the end, but where the scroll view stops after the layout, the grown content's end
+@MainActor @Test func aRestoreEndsWhereTheScrollViewStopsNotByAnOlderContentHeight() {
+    let v = TranscriptViewport()
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    v.rowFrame("l9", CGRect(x: 0, y: 945, width: 300, height: 39))
+    v.viewport(CGRect(x: 0, y: 900, width: 300, height: 100), contentHeight: 1000) // at the end
+    v.restore(.anchor(lineID: "l9", offset: 20), lines: lines)
+    v.rowFrame("l9", CGRect(x: 0, y: 1045, width: 300, height: 39)) // the new layout's row, before its content height
+    #expect(v.pending != nil && v.requestedY == 1065, "not ended at the old end: \(String(describing: v.requestedY))")
+    v.landed(asked: 1065, at: 1000) // the scroll view, after the layout, reaches the grown content's end
+    #expect(v.pending == nil && v.requestedY == nil)
+}
+
+// spec: recording R34 fillers R2: a row's frame is trusted as a restore's measurement only in the layout it was measured in: a
+// line added above it (a live line), a new width or its words edited shorter take it out, so the restore waits for the row's
+// new frame instead of ending where the view is, and goes by it, the edited line whole from its top
+@MainActor @Test func aFrameIsTrustedOnlyInTheLayoutItWasMeasuredIn() {
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    // l5 is 2000 points high, at 216, every other row 40; the view, 200 high, holds 284 points into it.
+    func reading() -> TranscriptViewport {
+        let v = TranscriptViewport()
+        v.open("n", lines: lines)
+        for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(16 + i * 40 + (i > 5 ? 1960 : 0)), width: 300, height: i == 5 ? 2000 : 40)) }
+        v.viewport(CGRect(x: 0, y: 500, width: 300, height: 200), contentHeight: 2472)
+        return v
+    }
+    let live = NoteLine(id: "a1", speaker: "me", startMs: 2500, endMs: 2900, text: "a live line")
+    let added = Array(lines[..<3]) + [live] + Array(lines[3...])
+    var v = reading()
+    v.restore(.anchor(lineID: "l5", offset: 284), lines: added)
+    #expect(v.pending != nil, "a line added above: not ended on the frame from before it")
+    v.rowFrame("l5", CGRect(x: 0, y: 256, width: 300, height: 2000)) // 40 points lower
+    #expect(v.requestedY == 540 && v.pending != nil, "by the new frame: \(String(describing: v.requestedY))")
+    v = reading()
+    v.viewport(CGRect(x: 0, y: 500, width: 250, height: 200), contentHeight: 2472) // a narrower view
+    v.restore(.anchor(lineID: "l5", offset: 284), lines: lines)
+    #expect(v.pending != nil, "a new width: not ended on the frame from before it")
+    v.rowFrame("l5", CGRect(x: 0, y: 216, width: 250, height: 2400))
+    #expect(v.pending == nil && v.requestedY == nil, "by the new frame, where the view is")
+    v = reading()
+    var edited = lines
+    edited[5] = NoteLine(id: "l5", speaker: "me", startMs: 5000, endMs: 5900, text: "one short line now")
+    v.restore(.anchor(lineID: "l5", offset: 284), lines: edited) // the place read from the frame before the edit, where the view is
+    #expect(v.pending != nil, "its words edited: not ended on the frame from before the edit")
+    v.rowFrame("l5", CGRect(x: 0, y: 216, width: 300, height: 40))
+    #expect(v.requestedY == 216 && v.pending != nil, "the edited line whole from its top: \(String(describing: v.requestedY))")
+}
+
+// spec: recording R34 fillers R2: after a new layout, a row holding the whole view, as a line far taller than the view once filler
+// words are hidden, which the lazy stack may not measure again until the view moves: every restore until the layout is replaced
+// takes the frame that layout gave it as its own measurement, so two restores in turn both complete with no further
+// measurement. After the switch, a row that does not hold the view is reached by estimate as before.
+@MainActor @Test func everyRestoreGoesByTheFrameOfARowHoldingTheView() {
+    let v = TranscriptViewport()
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    // l5 is 2000 points high, every other row 40.
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(16 + i * 40 + (i > 5 ? 1960 : 0)), width: 300, height: i == 5 ? 2000 : 40)) }
+    v.viewport(CGRect(x: 0, y: 500, width: 300, height: 200), contentHeight: 2472)
+    v.relaidOut()
+    v.rowFrame("l5", CGRect(x: 0, y: 216, width: 300, height: 1000)) // the new layout's frame, holding the view
+    v.restore(.anchor(lineID: "l5", offset: 284), lines: lines, relaid: true) // the switch's restore: y 500, where the view is
+    #expect(v.pending == nil && v.requestedY == nil && asked.isEmpty, "the switch's restore: asked \(asked)")
+    v.restore(.anchor(lineID: "l5", offset: 384), lines: lines) // another, as a live update's, with no measurement after it
+    #expect(v.requestedY == 600 && v.pending != nil, "asked from the row's frame: \(String(describing: v.requestedY))")
+    v.viewport(CGRect(x: 0, y: 600, width: 300, height: 200), contentHeight: 1512)
+    #expect(v.pending == nil && v.requestedY == nil, "and completed where the view arrives")
+    v.restore(.anchor(lineID: "l5", offset: 384), lines: lines) // and again, already there
+    #expect(v.pending == nil && v.requestedY == nil)
+    v.relaidOut()
+    v.rowFrame("l4", CGRect(x: 0, y: 176, width: 300, height: 40)) // a row of the new layout that does not hold the view
+    v.restore(.anchor(lineID: "l4", offset: 0), lines: lines, relaid: true)
+    #expect(v.frames.isEmpty && v.pending != nil && v.requestedY == v.estimatedY("l4"), "the new layout's other frames dropped: by estimate")
+}
+
 // spec: recording R34 note R26: the lazy stack lays out again by estimate the rows it does not show, so a row's frame from
 // before a restore can be stale: a row measured in the restore drops the older frames out of order with it, and the row the
 // restore waits for, its frame dropped, is reached by an estimate between the measured rows on either side of it
@@ -408,6 +597,23 @@ import Testing
     v.rowFrame("l3", CGRect(x: 0, y: 400, width: 300, height: 40)) // a row reported where it only passes through: an estimate asked
     v.rowFrame("l8", CGRect(x: 0, y: 400, width: 300, height: 40)) // then the row, where the view is
     #expect(v.pending == nil && v.requestedY == nil && asked.last == 400, "asked \(asked)")
+}
+
+// spec: recording R34: two scrolls run before the next geometry pass: the second's stop, short of a y past the content's end,
+// is told where the clip stops, the view's place kept in step with the first scroll, not the place before it
+@MainActor @Test func twoScrollsBeforeTheNextGeometryReportWhereTheClipStops() async {
+    let view = NSScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+    view.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 2000))
+    let scroller = TranscriptView.Scroller()
+    var landed: [[CGFloat]] = []
+    scroller.view = view; scroller.landed = { landed.append([$0, $1]) }
+    scroller.seen(0)
+    scroller.request(800)
+    await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } // after the queued scroll
+    scroller.request(1990)
+    await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
+    let end = 2000 - view.contentView.bounds.height
+    #expect(view.contentView.bounds.minY == end && landed == [[800, 800], [1990, end]], "stopped at \(view.contentView.bounds.minY), told \(landed)")
 }
 
 // spec: recording R34 note R26: a scroll asked, then superseded by another before it ran, does nothing, so the view goes to the

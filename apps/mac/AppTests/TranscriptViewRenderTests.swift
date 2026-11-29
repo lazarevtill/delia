@@ -61,9 +61,37 @@ import Testing
     // In a test process (no application run loop) SwiftUI lays the lazy rows out and reports their frames through the
     // generation-stamped measurement, but delivers no scroll geometry; the scroll paths are the UI check's.
     #expect(viewport.frames["l0"] != nil && viewport.frames["l30"] == nil && viewport.estimatedY("l39") > 240)
-    viewport.restore(.anchor(lineID: "l0", offset: 0), lines: model.lines)
+    // A restore to a row in view, where the view is: nothing moves, so only the measurement its generation asks of the drawn
+    // row can complete it; no frame is given by hand.
+    viewport.viewport(CGRect(x: 0, y: 0, width: 320, height: 240), contentHeight: 2000)
+    viewport.restore(.anchor(lineID: "l1", offset: Double(-(viewport.frames["l1"]?.minY ?? 0))), lines: model.lines)
+    #expect(viewport.pending != nil && viewport.restoreGeneration == 1)
+    try await until { viewport.pending == nil }
+    #expect(viewport.pending == nil && viewport.requestedY == nil, "completed by the row's own measurement")
+}
+
+// spec: recording R34: a transcript view taken down leaves nothing of it held: its scroller is freed, as the viewport's and the
+// scroller's stored callbacks hold the view's parts weakly, not the view's value
+@MainActor @Test(.timeLimit(.minutes(1))) func aTranscriptViewTakenDownIsFreed() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    var note = try await store.create(startMs: 1000, title: "t", startLocal: "2026-11-06 10:00", status: .ready)
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    note.body.lines = (0..<40).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 500), endMs: Int64($0 * 500 + 400), text: "Line \($0)") }
+    try await store.save(note)
+    await runtime.library.select(note.header.id)
+    final class Weak { weak var object: AnyObject?; init(_ object: AnyObject) { self.object = object } }
+    var made: [Weak] = []
+    transcriptScrollerMade = { made.append(Weak($0)) }
+    defer { transcriptScrollerMade = nil }
+    var window: NSWindow? = show(TranscriptView(runtime: runtime, noteID: note.header.id), width: 320, height: 240)
+    try await until { runtime.viewport.frames["l0"] != nil }
     try await settle()
-    #expect(viewport.frames["l0"] != nil && viewport.restoreGeneration == 1)
+    #expect(made.contains { $0.object != nil }, "the view's scroller lives while it shows")
+    let host = Weak(try #require(window?.contentView))
+    autoreleasepool { window?.makeFirstResponder(nil); window?.contentView = nil; window?.close(); window = nil }
+    try await until { made.allSatisfy { $0.object == nil } }
+    #expect(made.allSatisfy { $0.object == nil }, "\(made.filter { $0.object != nil }.count) of \(made.count) scrollers still held, the hosting view \(host.object == nil ? "freed" : "held")")
 }
 
 // spec: recording R34: an open measures the rows and the content height again, as the window's rows can report before
@@ -957,6 +985,105 @@ private func noon(_ day: Int) -> Date {
         func back() -> Bool { viewport.pending == nil && viewport.requestedY == nil && top(window, label + "Um, line 295").map { abs($0 - mark) <= 1 } ?? false }
         try await until(back)
         #expect(back(), "line 295 is back at \(mark), not \(String(describing: top(window, label + "Um, line 295")))")
+    }
+
+    // spec: recording R34 fillers R2: the reader half way down a tall line near the end, which hiding filler words makes shorter,
+    // is restored as far as the content allows, at its end, where the restore ends: the reader's next scroll stays. Through the
+    // transcript's own scroll view; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func aPlacePastTheEndAfterASwitchEndsTheRestoreAtTheEnd() async throws {
+        let tall = String(repeating: "um, word ", count: 2000)
+        let (runtime, window, _, dir) = try await page(300, at: 297, hide: false, text: { $0 == 297 ? tall : "Line \($0)" })
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport
+        try await read(runtime, "l297", offset: Double(try #require(viewport.frames["l297"]).height / 2))
+        let generation = viewport.restoreGeneration
+        try await runtime.appSettings.update { $0.hideFillers = true }
+        func state() -> String {
+            "visible \(viewport.visible) content \(viewport.contentHeight) pending \(String(describing: viewport.pending)) requested \(String(describing: viewport.requestedY))"
+        }
+        try await until { viewport.restoreGeneration > generation && viewport.pending == nil && viewport.requestedY == nil }
+        #expect(viewport.pending == nil && viewport.atBottom, "the restore ends at the content's end: \(state())")
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let content = try #require(window.contentView)
+        let scroll = try #require(scrolls(content).max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) })
+        let read = viewport.visible.minY - 300
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: scroll.contentView.bounds.minY - 300))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await settle()
+        #expect(abs(viewport.visible.minY - read) <= 1 && viewport.pending == nil, "the reader's place: \(read), not \(state())")
+    }
+
+    /// A page of 300 lines with filler words shown, line `at` a very long line of them (`text`), the reader on line `reader` at
+    /// `offset` (from its height) into it; then Hide filler words is switched on. Waits until the restore after the switch has
+    /// ended with `reader` the reader's line, settles, and checks that again, as the new layout can report a row first where it
+    /// only passes through.
+    private func switchKeepsTheReader(at: Int, reader: Int, offset: (CGFloat) -> CGFloat, text: String = String(repeating: "um, word ", count: 2000),
+                                      sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        let (runtime, window, _, dir) = try await page(300, at: reader, hide: false, text: { $0 == at ? text : "Line \($0)" })
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport, id = "l\(reader)"
+        try await read(runtime, id, offset: Double(offset(try #require(viewport.frames[id]).height)))
+        let generation = viewport.restoreGeneration
+        try await runtime.appSettings.update { $0.hideFillers = true }
+        func kept() -> Bool {
+            viewport.restoreGeneration > generation && viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == id
+        }
+        func state() -> String {
+            "visible \(viewport.visible) content \(viewport.contentHeight) pending \(String(describing: viewport.pending)) requested "
+                + "\(String(describing: viewport.requestedY)) first \(String(describing: viewport.firstVisibleID)) rows \(viewport.frames.count)"
+        }
+        try await until(kept)
+        #expect(kept(), "line \(reader) shows and the restore is over: \(state())", sourceLocation: sourceLocation)
+        try await settle()
+        #expect(kept(), "and still, settled: \(state())", sourceLocation: sourceLocation)
+    }
+
+    // spec: recording R34: a restore completed by its row's own measurement, with no scroll after it, publishes the place it
+    // settled at to the live follow, so a live line published next, from the transcription's own snapshot, keeps the reader there,
+    // not at the place a geometry pass published while the restore was still under way. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func aRestoreCompletedByItsRowPublishesThePlaceTheLiveFollowReads() async throws {
+        let (runtime, window, id, dir) = try await page(300, at: 150, offset: 12)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport, model = runtime.transcription.transcript
+        // What a geometry pass published while a restore was under way: the place from before it.
+        runtime.transcription.anchor = ViewportAnchor(timeMs: 50_000, offset: 0); runtime.transcription.atBottom = false
+        let row = try #require(viewport.frames["l150"])
+        viewport.restore(.anchor(lineID: "l150", offset: Double(viewport.visible.minY - row.minY)), lines: model.lines) // where the view is
+        try await until { viewport.pending == nil }
+        let settled = try #require(viewport.anchor)
+        #expect(viewport.pending == nil && runtime.transcription.anchor == settled,
+                "published \(String(describing: runtime.transcription.anchor)), settled \(settled)")
+        let stamp = try #require(model.stamp(id))
+        let added = NoteLine(id: "live-1", speaker: "me", startMs: 200_000, endMs: 200_400, text: "a live line")
+        model.apply(.append([added], model.speakers), stamp: stamp, wasAtBottom: runtime.transcription.atBottom, anchor: runtime.transcription.anchor)
+        #expect(model.follow == followAction(wasAtBottom: false, anchor: settled, lines: model.lines), "the live line keeps the settled place")
+    }
+
+    // spec: fillers R2 recording R34: hiding filler words with the reader far down a very long line of them near the end keeps,
+    // for the restore, the frame the new layout gave that line, which holds the whole view, so it never goes by the lazy stack's
+    // own estimate of the content to where no row is drawn: the line shows and the restore ends. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func hidingFillersDeepInALongLineNearTheEndNeverLeavesAnEmptyView() async throws {
+        try await switchKeepsTheReader(at: 297, reader: 297, offset: { $0 * 0.8 })
+    }
+
+    // spec: fillers R2 recording R34: the reader's line, made shorter than their offset in it by hiding its filler words, keeps
+    // the reader, with its end in view, never carried onto a later line. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func hidingFillersInTheReadersLineBelowTheirOffsetKeepsThemOnIt() async throws {
+        try await switchKeepsTheReader(at: 150, reader: 150, offset: { $0 * 0.8 })
+    }
+
+    // spec: fillers R2 recording R34: the other places around a very long line of filler words, which the new layout does not
+    // make the only row in view: the short line just above it near the end at its top, the line's last screen in the middle
+    // of the transcript, a line of filler words and one word, one short line once they are hidden, and the long line first,
+    // read from the very top, above its row's top. Each restore ends on the reader's line, never in an empty view. No input
+    // is sent.
+    @Test(.timeLimit(.minutes(1)), arguments: [0, 1, 2, 3]) func hidingFillersAroundALongLineOfThemKeepsTheReader(place: Int) async throws {
+        switch place {
+        case 0: try await switchKeepsTheReader(at: 297, reader: 296, offset: { _ in 0 })
+        case 1: try await switchKeepsTheReader(at: 150, reader: 150, offset: { $0 - 300 })
+        case 3: try await switchKeepsTheReader(at: 0, reader: 0, offset: { _ in -16 }) // the first line, read from the very top
+        default: try await switchKeepsTheReader(at: 150, reader: 150, offset: { $0 * 0.8 }, text: String(repeating: "um, ", count: 2000) + "word")
+        }
     }
 
     // spec: recording R34 insights R2: with Speaker insights open, the reader's line is the first one below the panel, not one
