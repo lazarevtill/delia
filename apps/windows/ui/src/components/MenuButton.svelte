@@ -13,7 +13,8 @@
 <script lang="ts">
   // A command bar's button that opens a menu under it (WinUI's DropDownButton and a SplitButton's arrow): a click,
   // Enter, Space or Down opens it on its first item; Up, Down, Home and End move, Enter or a click runs an item, Esc and
-  // Tab close it and give the focus back to the button, as does a run item; a click elsewhere closes it.
+  // Tab close it and give the focus back to the button, as does a run item; a click elsewhere, a scroll of the page or
+  // a new window size closes it.
   import { tick, type Snippet } from "svelte";
   import { tabAfterKey } from "../lib/notes.ts";
 
@@ -75,6 +76,26 @@
       button?.focus();
     }
   }
+
+  // A scroll of the page under it, or a new window size, closes the menu, which would stay where it was, and leaves the
+  // focus where it is; a scroll of the menu itself, taller than the window, keeps it.
+  $effect(() => {
+    if (!open) {
+      return;
+    }
+    const away = (event: Event) => {
+      if (!box?.contains(event.target as Node)) {
+        open = false;
+      }
+    };
+    const resized = () => (open = false);
+    document.addEventListener("scroll", away, true);
+    window.addEventListener("resize", resized);
+    return () => {
+      document.removeEventListener("scroll", away, true);
+      window.removeEventListener("resize", resized);
+    };
+  });
 
   function buttonKey(event: KeyboardEvent) {
     if (event.key === "ArrowDown" && !open) {
