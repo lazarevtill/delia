@@ -50,6 +50,13 @@ export function undoKey(keys: Keys, typing: boolean): boolean {
   return keyCode === UNDO.keyCode && ctrlKey && !altKey && !shiftKey && !metaKey && !repeat && !isComposing && !typing;
 }
 
+/** docs/specs/note.md R7: whether a key press on a Notes row chooses every note the list shows: Ctrl+A with no other
+ * modifier, held or not, never while an input method composes. Not in `WINDOW`: a text field selects its own text. */
+export function chooseAllKey(keys: Keys): boolean {
+  const { keyCode, ctrlKey, altKey, shiftKey, metaKey, isComposing } = keys;
+  return keyCode === 65 && ctrlKey && !altKey && !shiftKey && !metaKey && !isComposing;
+}
+
 function pick(keys: Keys): Keys {
   const { keyCode, ctrlKey, altKey, shiftKey, metaKey, repeat, isComposing } = keys;
   return { keyCode, ctrlKey, altKey, shiftKey, metaKey, repeat, isComposing };

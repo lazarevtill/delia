@@ -39,6 +39,7 @@ import {
   statusLabel,
   transcribeBar,
   recordInto,
+  recordingElsewhere,
   startsInMyNotes,
   stoppedLine,
   waiting,
@@ -638,4 +639,15 @@ test("a note that stopped by itself at its call's end says so with its end in lo
   assert.equal(stoppedLine(null, at(11, 42)), null, "a note that did not stop by itself");
   assert.equal(stoppedLine("call-ended", null), null, "no end yet");
   assert.equal(stoppedLine("quiet", at(11, 42)), null, "a reason this version does not know");
+});
+
+// spec: recording R46. While a recording runs, the sidebar's foot names it with its time, paused or not, on every page
+// but the one showing its note, which has its own controls.
+test("the sidebar names a recording shown elsewhere", () => {
+  const status = { seq: 1, recording: "7", elapsedMs: 724_000, paused: false, sources: [], progress: null } as StatusView;
+  assert.deepEqual(recordingElsewhere(status, "home", null), { id: "7", text: S.trayRecording("12:04") });
+  assert.deepEqual(recordingElsewhere(status, "notes", "3"), { id: "7", text: S.trayRecording("12:04") });
+  assert.deepEqual(recordingElsewhere({ ...status, paused: true }, "settings", "7"), { id: "7", text: S.trayPaused("12:04") });
+  assert.equal(recordingElsewhere(status, "notes", "7"), null, "Notes shows its note");
+  assert.equal(recordingElsewhere({ ...status, recording: null }, "home", null), null, "no recording");
 });
