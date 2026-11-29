@@ -378,7 +378,7 @@ private struct CollectionPick: View {
 }
 
 /// Note R27: More's Copy My notes and Copy transcript, each only while its part has text: My notes as typed in the editor, the
-/// transcript while it shows a line. Only this view reads the transcript's lines, so a live line lays out nothing else.
+/// transcript while it shows a line. It reads the transcript's lines itself, so a live line evaluates no more than these items.
 private struct CopyPartButtons: View {
     let runtime: AppRuntime
     let id: String

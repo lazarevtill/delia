@@ -2,7 +2,8 @@
 // chain, and the file is written whole from a snapshot of the saved note, off the main actor; the note never changes.
 // While Hide filler words is on, the lines go without their filler words (docs/specs/fillers.md R2). The lines highlighted
 // go under Highlights, once the highlight changes asked for are saved (docs/specs/marks.md R3), and the saved summary after My
-// notes (docs/specs/summary.md R17).
+// notes (docs/specs/summary.md R17). Copy My notes and Copy transcript read the saved note the same way
+// (docs/specs/note.md R27).
 
 import AppKit
 import DeliaCore
@@ -94,7 +95,6 @@ enum ExportPreparation { case ready(StoredNote, summary: String?), failed(String
         return S.noteExportFailed()
     }
 }
-
 
 /// Note R27: the part of a note More's Copy takes.
 enum NotePart { case myNotes, transcript }
