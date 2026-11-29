@@ -13,7 +13,7 @@ use delia_core::log::log;
 use delia_core::note::Language;
 use delia_core::summary::{clean_title, own_title};
 use delia_net::summary::{auto_on, base_url};
-use delia_store::settings::Settings;
+use delia_store::settings::{Settings, save_settings};
 use delia_store::summary_file::Loaded;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -204,9 +204,75 @@ pub(crate) fn release<H: Host>(host: &H) {
 
 /// R30: the user chose another engine: the notes held for the engine on this PC get nothing, those released for it and
 /// still waiting for their run included, so choosing it again does not bring them back.
-pub(crate) fn drop_held() {
+pub(crate) fn drop_held<H: Host>(host: &H) {
     HELD.lock().unwrap().clear();
     QUEUE.lock().unwrap().drop_released();
+    keep_none(host);
+}
+
+/// R24, R30: keeps whether the engine on this PC still owes `id` its summary in `settings.json`, so a quit before its
+/// run leaves it for the next launch; nothing is saved while the file could not be read (setup R28).
+fn keep<H: Host>(host: &H, id: &str, owed: bool) {
+    let state = host.notes_state();
+    let mut settings = state.settings.lock().unwrap();
+    if settings.unreadable || settings.summary_auto_waiting.iter().any(|w| w == id) == owed {
+        return;
+    }
+    let mut changed = settings.clone();
+    if owed {
+        changed.summary_auto_waiting.push(id.to_string());
+    } else {
+        changed.summary_auto_waiting.retain(|w| w != id);
+    }
+    match save_settings(&state.data_dir, &changed) {
+        Ok(()) => *settings = changed,
+        Err(e) => log(
+            "could not keep the notes waiting for a summary",
+            &[("error", &e)],
+        ),
+    }
+}
+
+/// R24, R30: no note is owed a summary any more, as once another engine is chosen.
+fn keep_none<H: Host>(host: &H) {
+    let state = host.notes_state();
+    let mut settings = state.settings.lock().unwrap();
+    if settings.unreadable || settings.summary_auto_waiting.is_empty() {
+        return;
+    }
+    let changed = Settings {
+        summary_auto_waiting: Vec::new(),
+        ..settings.clone()
+    };
+    match save_settings(&state.data_dir, &changed) {
+        Ok(()) => *settings = changed,
+        Err(e) => log(
+            "could not keep the notes waiting for a summary",
+            &[("error", &e)],
+        ),
+    }
+}
+
+/// R24, R30: at launch, the notes a quit left owed a summary by the engine on this PC wait again, in their order,
+/// while that engine still writes by itself; with any other engine they get nothing, as a launch never sends a call.
+fn resume_owed<H: Host>(host: &H) {
+    let owed = host
+        .notes_state()
+        .settings
+        .lock()
+        .unwrap()
+        .summary_auto_waiting
+        .clone();
+    if owed.is_empty() {
+        return;
+    }
+    if !for_this_pc(host) {
+        keep_none(host);
+        return;
+    }
+    for id in owed {
+        queue(host, &id);
+    }
 }
 
 /// R30: whether a note saved ready now is for the engine on this PC: it writes the note by itself, as the engine or the
@@ -314,6 +380,7 @@ pub(crate) fn became_ready(app: &AppHandle, id: &str) {
 
 /// R24: the notes are open: the notes saved ready meanwhile are queued now.
 pub(crate) fn notes_opened(app: &AppHandle) {
+    resume_owed(app);
     let parked = PARKED.lock().unwrap().take().unwrap_or_default();
     for id in parked {
         queue(app, &id);
@@ -382,8 +449,12 @@ fn enqueue<H: Host>(host: &H, id: &str, here: bool) {
     if PAUSED.lock().unwrap().why.is_some() {
         return;
     }
-    // R30: one the engine on this PC is to write waits for its file.
-    if for_this_pc(host) && hold(host, id) {
+    // R30: one the engine on this PC is to write is owed its summary until its run ends, and waits for its file.
+    let this_pc = for_this_pc(host);
+    if this_pc || here {
+        keep(host, id, true);
+    }
+    if this_pc && hold(host, id) {
         return;
     }
     let running = {
@@ -422,6 +493,7 @@ fn pump<H: Host>(host: &H) {
             return;
         }
         QUEUE.lock().unwrap().ended(&id);
+        keep(host, &id, false);
         // Its page no longer says it waits, as when a pause or the switch turned off dropped it.
         host.changed(&id);
     }
@@ -454,7 +526,15 @@ pub(crate) fn ended<H: Host>(
 
 /// R24: an automatic run ended and its note's slot is free: the next note runs.
 pub(crate) fn done<H: Host>(host: &H, id: &str) {
-    QUEUE.lock().unwrap().ended(id);
+    let waits = {
+        let mut queue = QUEUE.lock().unwrap();
+        queue.ended(id);
+        queue.waiting.iter().any(|waiting| waiting == id)
+    };
+    // Owed no more once its run ended, unless it waits again, as after a call stopped it or it changed.
+    if !waits {
+        keep(host, id, false);
+    }
     pump(host);
 }
 
@@ -1835,6 +1915,41 @@ mod tests {
         crate::summary::choose_engine(&host, Some("delia".into())).unwrap();
         assert_eq!(held(), Vec::<String>::new());
         assert_eq!(waiting(), [ids[0].clone()]);
+        *super::QUEUE.lock().unwrap() = Queue::default();
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R30. A note the engine on this PC owes a summary is kept in the settings, so the next launch
+    // queues it again, only while that engine still writes; once another is chosen it gets nothing.
+    #[test]
+    fn a_note_a_quit_left_owed_by_this_pc_waits_again_at_the_next_launch() {
+        let _one = crate::local_engine::tests::one();
+        let (host, ids, root) = app(
+            "owed",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        let state = host.notes_state();
+        *state.settings.lock().unwrap() = delia_store::settings::Settings {
+            summary_default_pending: true,
+            ..delia_store::settings::Settings::default()
+        };
+        host.set_local_file(false);
+        ready(&host, &ids[0]);
+        assert_eq!(held(), [ids[0].clone()]);
+        let owed = || state.settings.lock().unwrap().summary_auto_waiting.clone();
+        assert_eq!(owed(), [ids[0].clone()]);
+        // A new launch: memory holds nothing, the settings keep the note.
+        super::HELD.lock().unwrap().clear();
+        super::resume_owed(&host);
+        assert_eq!(held(), [ids[0].clone()]);
+        // Another engine chosen: the note gets nothing, and the next launch queues nothing.
+        crate::summary::choose_engine(&host, Some("custom".into())).unwrap();
+        assert!(owed().is_empty());
+        super::HELD.lock().unwrap().clear();
+        super::resume_owed(&host);
+        assert!(held().is_empty() && waiting().is_empty());
         *super::QUEUE.lock().unwrap() = Queue::default();
         drop(host);
         let _ = std::fs::remove_dir_all(&root);

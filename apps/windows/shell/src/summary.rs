@@ -332,7 +332,7 @@ fn choose<H: Host>(app: &H, engine: Option<String>, by_default: bool) -> Result<
     drop(settings);
     // R30: the notes saved ready for the engine on this PC get nothing once the user chose another.
     if !by_default && engine.as_deref() != Some(on_this_pc_id()) {
-        crate::summary_auto::drop_held();
+        crate::summary_auto::drop_held(app);
     }
     // R25: an automatic run of the engine it had stops.
     crate::summary_run::cancel_autos();
