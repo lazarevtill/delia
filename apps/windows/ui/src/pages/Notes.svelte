@@ -32,7 +32,7 @@
   import SetupSummary from "../components/SetupSummary.svelte";
   import NoteList from "../components/NoteList.svelte";
   import NoteSearch from "../components/NoteSearch.svelte";
-  import NoteDetail, { openCount, showOnOpen } from "../components/NoteDetail.svelte";
+  import NoteDetail, { openCount, openingNote, showOnOpen } from "../components/NoteDetail.svelte";
   import { noteDeletes } from "../components/DeleteNotice.svelte";
   import { markQueue } from "../lib/marks.ts";
   import { editQueue, editsSaved } from "../lib/edits.ts";
@@ -169,7 +169,8 @@
   async function newNote() {
     error = null;
     try {
-      pick(await invoke<string>("notes_new"));
+      // My notes take the focus in a new draft, not its title.
+      pick(await invoke<string>("notes_new"), false);
     } catch (e) {
       error = String(e);
     }
@@ -188,7 +189,12 @@
   // Note R7: in a window 900 px wide or less, one pane at a time: the list, or the note with All notes above it. A
   // note picked, made or opened from elsewhere shows the note; All notes shows the list again, on that note's row.
   const narrow = new MediaQuery("max-width: 900px");
-  let pane = $state<"list" | "note">(newNoteAsked ? "note" : "list");
+  // Notes comes back on the pane it was left on, which the URL keeps (`list`), and on the note for a note opened from
+  // elsewhere before it showed, or a new note asked for; on the list with no note selected.
+  const at = new URL(location.href);
+  let pane = $state<"list" | "note">(
+    newNoteAsked || openingNote() !== null || (noteOf(at) !== null && !at.searchParams.has("list")) ? "note" : "list",
+  );
   let seenOpens = untrack(() => openCount());
   $effect(() => {
     if (openCount() !== seenOpens) {
@@ -223,9 +229,9 @@
     }
   });
 
-  function pick(id: string) {
+  function pick(id: string, focusTitle = true) {
     renaming = null;
-    const fromList = narrow.current && pane === "list";
+    const fromList = narrow.current && pane === "list" && focusTitle;
     pane = "note";
     onSelect(id);
     if (fromList) {
@@ -242,7 +248,7 @@
 
   // Shortcuts R7: Ctrl+E is Export, for the ready note shown only.
   function onKey(event: KeyboardEvent) {
-    if (windowCommand(event) === "export" && detail !== null && canExport(detail)) {
+    if (windowCommand(event) === "export" && !listOnly && detail !== null && canExport(detail)) {
       exportNote(detail.id);
     }
   }
@@ -381,6 +387,7 @@
         ondelete={(id) => remove([id], true)}
         {onAction}
         {onSelect}
+        shown={!listOnly}
       />
     </section>
   </div>
