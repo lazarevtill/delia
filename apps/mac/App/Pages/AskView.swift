@@ -118,7 +118,7 @@ struct AskView: View {
                 }
                 let done = copied == answer.text
                 Button(done ? S.askCopied() : S.askCopy()) {
-                    runtime.noteSummary.copy(answer.text); copied = answer.text
+                    copyOnPage(answer.text, runtime: runtime); copied = answer.text
                     AccessibilityNotification.Announcement(S.askCopied()).post()
                 }
                 .accessibilityValue(done ? S.askCopied() : "")

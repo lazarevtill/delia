@@ -1452,6 +1452,24 @@ private let nameLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAg
         runtime.library.dropTrash() // the notice's timer goes with the test
     }
 
+    // spec: note R27 summary R16: every Copy on the note page takes the copy turn: a More copy still waiting on a speaker's name
+    // ends at an answer's Copy, so the answer is what the pasteboard got last, and the More copy announces nothing
+    @Test(.timeLimit(.minutes(1))) func anAnswersCopyEndsAMoreCopyStillWaiting() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        let id = try await spokenNote(store)
+        var heard: [String] = [], written: [String] = []
+        runtime.ui.announce = { heard.append($0) }
+        runtime.noteSummary.copy = { written.append($0) }
+        runtime.noteSummary.copyParts = { plain, _ in written.append(plain) }
+        let named = AsyncGate()
+        let renaming = runtime.saver.change(of: id, transcript: true) { await named.wait(); return try await store.renameSpeaker(id, speaker: "p2", to: "Ana") }
+        let copying = copyFromMore(.transcript, of: id, runtime: runtime)
+        copyOnPage("We ship on Friday.", runtime: runtime) // the Copy beside an answer
+        await named.open(); _ = await renaming.value; await copying.value
+        #expect(written == ["We ship on Friday."] && heard.isEmpty)
+    }
+
     // spec: note R27 R19 R20: Copy transcript first ends a line's words and a speaker's name still being typed in its note, as
     // Return would, so what was typed is saved and then copied
     @Test(.timeLimit(.minutes(1))) func copyTranscriptEndsTheFieldsStillBeingTypedFirst() async throws {

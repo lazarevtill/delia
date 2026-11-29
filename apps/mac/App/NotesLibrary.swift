@@ -102,7 +102,7 @@ import Observation
             }
         }
     }
-    /// Note R27: counts each Copy of a note's part and each navigation, so a copy lasts until the next of either.
+    /// Note R27: counts each Copy on the page and each navigation, so a More copy lasts until the next of either.
     @ObservationIgnored private var copies = 0
     /// Note R27: a Copy of a note's part clicked now, and whether it is still its turn: a newer copy, or the page showing another
     /// note or page, ends it; so does the note going to the Trash, which moves the page off it.

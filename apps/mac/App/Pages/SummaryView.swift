@@ -218,7 +218,7 @@ struct SummaryView: View {
             HStack {
                 let done = copied?.key == key && copied?.text == saved.text
                 Button(done ? S.summaryCopied() : S.summaryCopy()) {
-                    runtime.noteSummary.copy(saved.text); copied = (key, saved.text)
+                    copyOnPage(saved.text, runtime: runtime); copied = (key, saved.text)
                     AccessibilityNotification.Announcement(S.summaryCopied()).post()
                 }
                 // VoiceOver hears what each Copy takes, and that it took it.

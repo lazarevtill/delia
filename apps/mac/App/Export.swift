@@ -152,6 +152,13 @@ func copyOffers(myNotes: String, lines: [NoteLine], fillers: [String]?) -> (note
     NSPasteboard.general.writeObjects([item])
 }
 
+/// Note R27: a Copy on the page other than More's, as the one beside a summary's or an Ask's answer: it takes the copy turn
+/// first, so a More copy still waiting never lands after it, then puts `text` on the pasteboard.
+@MainActor func copyOnPage(_ text: String, runtime: AppRuntime) {
+    _ = runtime.library.copyTurn()
+    runtime.noteSummary.copy(text)
+}
+
 /// Note R27: More's Copy My notes or Copy transcript of note `id`, clicked now: VoiceOver hears "Copied" once it is copied, and
 /// nothing on the page changes, as the system's own Copy shows nothing; else the page says why. A newer copy or another note or
 /// page shown meanwhile ends it, and then it copies, says and announces nothing.
