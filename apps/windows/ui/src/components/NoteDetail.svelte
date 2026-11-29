@@ -46,7 +46,7 @@
   import SummaryPanel from "./SummaryPanel.svelte";
   import WebhookSend from "./WebhookSend.svelte";
   import SpeakerInsights from "./SpeakerInsights.svelte";
-  import Player, { audioDeletedOf } from "./Player.svelte";
+  import Player, { audioDeleting, audioDeletion, deleteAudio } from "./Player.svelte";
   import { lineAt, player } from "../lib/player.ts";
   import { NO_MARKS, markQueue, type MarksView } from "../lib/marks.ts";
   import { lineForTime } from "../lib/times.ts";
@@ -648,8 +648,20 @@
       {#snippet transcript()}
         {#if playable}
           <Player id={detail.id} />
-        {:else if audioDeletedOf() === detail.id}
-          <p class="meta" role="status">{S.playbackAudioDeleted()}</p>
+        {:else if audioDeletion()?.note === detail.id}
+          {@const { error: failed } = audioDeletion()!}
+          <!-- Recording R31: where the player was, the audio moved, or why not with Delete audio again for what is
+               left, as when one of its two files went and the other did not. -->
+          {#if failed === null}
+            <p class="meta" role="status">{S.playbackAudioDeleted()}</p>
+          {:else}
+            <p class="error" role="alert">{failed}</p>
+            <button
+              type="button"
+              aria-disabled={audioDeleting() !== null}
+              onclick={() => void deleteAudio(detail.id)}>{S.playbackDeleteAudio()}</button
+            >
+          {/if}
         {/if}
         {#if detail.status === "ready"}
           <SpeakerInsights note={detail} {playable} />

@@ -1,15 +1,42 @@
 <script lang="ts" module>
-  // Recording R31: the note whose audio Delete audio moved last; its page says so where the player was.
-  let deletedFor = $state<string | null>(null);
-  export function audioDeletedOf(): string | null {
-    return deletedFor;
+  import { invoke } from "@tauri-apps/api/core";
+
+  // Recording R31: Delete audio's last outcome, kept with the note it was asked for, outside the player, which goes
+  // once the page hears the note changed: moved, or why not, with Delete audio again for what is left.
+  let deletion = $state<{ note: string; error: string | null } | null>(null);
+  let deleting = $state<string | null>(null);
+  const windowNumber = (globalThis as { deliaWindow?: number }).deliaWindow ?? 0;
+
+  export function audioDeletion(): { note: string; error: string | null } | null {
+    return deletion;
+  }
+  export function audioDeleting(): string | null {
+    return deleting;
+  }
+
+  /** Moves `note`'s audio to the Recycle Bin, once at a time; whether it went. */
+  export async function deleteAudio(note: string): Promise<boolean> {
+    if (deleting !== null) {
+      return false;
+    }
+    deleting = note;
+    deletion = null;
+    try {
+      await invoke("notes_audio_recycle", { id: note, window: windowNumber });
+      deletion = { note, error: null };
+      return true;
+    } catch (e) {
+      deletion = { note, error: String(e) };
+      return false;
+    } finally {
+      deleting = null;
+    }
   }
 </script>
 
 <script lang="ts">
   // A ready note's recording (docs/specs/playback.md R2): the system's audio controls over the two tracks the shell
   // mixes, a speed from 1x to 2x, and the page's one player, which the transcript and the insights play through.
-  import { invoke } from "@tauri-apps/api/core";
   import { onDestroy } from "svelte";
   import { SPEEDS, audioUrl, player } from "../lib/player.ts";
   import { S } from "../lib/strings.ts";
@@ -17,29 +44,15 @@
 
   let { id }: { id: string } = $props();
 
-  // Recording R31: Delete audio, in the player's More, moves the note's audio to the Recycle Bin and keeps the note;
-  // the player goes once the page hears the note changed. What it says stays with the note it was asked for.
-  const windowNumber = (globalThis as { deliaWindow?: number }).deliaWindow ?? 0;
-  let deleting = $state(false);
-  let error = $state<string | null>(null);
-  async function deleteAudio() {
-    if (deleting) {
-      return;
-    }
-    deleting = true;
-    error = null;
-    // Stopped and let go first, so nothing reads the files while they move.
+  // Recording R31: Delete audio, in the player's More: the player stops and lets go first, so nothing reads the files
+  // while they move, and takes them up again when nothing moved.
+  async function deleteHere() {
+    const note = id;
     audio?.pause();
     audio?.removeAttribute("src");
     audio?.load();
-    try {
-      await invoke("notes_audio_recycle", { id, window: windowNumber });
-      deletedFor = id;
-    } catch (e) {
-      error = String(e);
-      audio?.setAttribute("src", audioUrl(id));
-    } finally {
-      deleting = false;
+    if (!(await deleteAudio(note)) && audio !== null && id === note) {
+      audio.setAttribute("src", audioUrl(note));
     }
   }
 
@@ -90,15 +103,15 @@
     <MenuButton
       label={S.playbackMore()}
       title={S.playbackMore()}
-      disabled={deleting}
-      menu={() => [{ label: S.playbackDeleteAudio(), onselect: () => void deleteAudio() }]}
+      disabled={audioDeleting() !== null}
+      menu={() => [{ label: S.playbackDeleteAudio(), onselect: () => void deleteHere() }]}
     >
       <span class="icon" aria-hidden="true">{"\uE712"}</span>
     </MenuButton>
   {/if}
 </div>
-{#if error !== null}
-  <p class="error" role="alert">{error}</p>
+{#if deletion !== null && deletion.note === id && deletion.error !== null}
+  <p class="error" role="alert">{deletion.error}</p>
 {/if}
 
 <style>
