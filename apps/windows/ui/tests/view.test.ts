@@ -2,7 +2,7 @@
 // (docs/platforms/windows.md).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { followingShown, noteOf, pageOf, sidebar, withNote } from "../src/lib/view.ts";
+import { followingShown, noteOf, pageOf, sidebar, withList, withNote } from "../src/lib/view.ts";
 import type { StepState, StepView } from "../src/lib/setup.ts";
 
 function step(id: string, state: StepState): StepView {
@@ -58,4 +58,14 @@ test("after Back or Forward the URL names the note still shown, so a window made
   // Nothing to change.
   assert.equal(followingShown(new URL(`http://tauri.localhost/index.html?note=${b}#notes`), b), null);
   assert.equal(followingShown(home, null), null);
+});
+
+// spec: note R7, shortcuts R4. A narrow window showing the list alone says so in its URL, keeping the note and the page.
+test("the URL says when Notes shows its list alone", () => {
+  const shown = new URL("http://tauri.localhost/index.html?note=17#notes");
+  const list = new URL(withList(shown, true));
+  assert.equal(list.searchParams.get("list"), "1");
+  assert.equal(noteOf(list), "17");
+  assert.equal(pageOf(list), "notes");
+  assert.equal(new URL(withList(list, false)).href, shown.href);
 });

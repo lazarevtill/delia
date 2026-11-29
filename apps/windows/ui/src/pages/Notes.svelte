@@ -9,6 +9,23 @@
       newNoteAsked = true;
     }
   }
+
+  // Note R7: the sidebar's Notes or a collection shows a narrow window's list, also when picked before Notes showed.
+  let listAsked = false;
+  let showList: (() => void) | null = null;
+  export function showNotesList() {
+    if (showList !== null) {
+      showList();
+    } else {
+      listAsked = true;
+    }
+  }
+
+  // Whether a narrow window's Notes shows its list alone, so no note is shown (recording R46's sidebar button).
+  let listAlone = $state(false);
+  export function notesListAlone(): boolean {
+    return listAlone;
+  }
 </script>
 
 <script lang="ts">
@@ -17,13 +34,14 @@
   // and Record instead of the list and the note.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
   import type { CollectionsView } from "../lib/collections.ts";
   import { afterTrash, canExport, emptyNotes, recordInto, waiting } from "../lib/notes.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { WINDOW, windowCommand } from "../lib/shortcuts.ts";
-  import { noteOf } from "../lib/view.ts";
+  import { noteOf, withList } from "../lib/view.ts";
   import { S } from "../lib/strings.ts";
   import RecordControl from "../components/RecordControl.svelte";
   import Import from "../components/Import.svelte";
@@ -31,7 +49,7 @@
   import SetupSummary from "../components/SetupSummary.svelte";
   import NoteList from "../components/NoteList.svelte";
   import NoteSearch from "../components/NoteSearch.svelte";
-  import NoteDetail, { showOnOpen } from "../components/NoteDetail.svelte";
+  import NoteDetail, { openCount, openingNote, showOnOpen } from "../components/NoteDetail.svelte";
   import { noteDeletes } from "../components/DeleteNotice.svelte";
   import { markQueue } from "../lib/marks.ts";
   import { editQueue, editsSaved } from "../lib/edits.ts";
@@ -168,7 +186,8 @@
   async function newNote() {
     error = null;
     try {
-      pick(await invoke<string>("notes_new"));
+      // My notes take the focus in a new draft, not its title.
+      pick(await invoke<string>("notes_new"), false);
     } catch (e) {
       error = String(e);
     }
@@ -184,9 +203,65 @@
     };
   });
 
-  function pick(id: string) {
+  // Note R7: in a window 900 px wide or less, one pane at a time: the list, or the note with All notes above it. A
+  // note picked, made or opened from elsewhere shows the note; All notes shows the list again, on that note's row.
+  const narrow = new MediaQuery("max-width: 900px");
+  // Notes comes back on the pane it was left on, which the URL keeps (`list`), and on the note for a note opened from
+  // elsewhere before it showed, or a new note asked for; on the list with no note selected.
+  const at = new URL(location.href);
+  let pane = $state<"list" | "note">(
+    !listAsked &&
+      (newNoteAsked || openingNote() !== null || (noteOf(at) !== null && !at.searchParams.has("list")))
+      ? "note"
+      : "list",
+  );
+  listAsked = false;
+  onMount(() => {
+    showList = toList;
+    return () => {
+      showList = null;
+      listAlone = false;
+    };
+  });
+  let seenOpens = untrack(() => openCount());
+  $effect(() => {
+    if (openCount() !== seenOpens) {
+      seenOpens = openCount();
+      pane = "note";
+    }
+  });
+  // While the list alone shows, no note is shown: Record and the global shortcut make a new note instead of recording
+  // into a draft the list hides (R14, shortcuts R4), which the URL tells the shell.
+  const listOnly = $derived(narrow.current && pane === "list");
+  $effect(() => {
+    history.replaceState(null, "", withList(new URL(location.href), listOnly));
+    listAlone = listOnly;
+  });
+  function allNotes() {
+    pane = "list";
+    const id = detail?.id;
+    void tick().then(() => {
+      const row = id === undefined ? null : document.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(id)}"]`);
+      (row ?? document.querySelector<HTMLElement>("[data-note-id]"))?.focus();
+    });
+  }
+
+  // A search or a filter typed or chosen, or a collection picked in the sidebar, shows the list, whose results changed.
+  function toList() {
+    pane = "list";
+  }
+
+  function pick(id: string, focusTitle = true) {
     renaming = null;
+    const fromList = narrow.current && pane === "list" && focusTitle;
+    pane = "note";
     onSelect(id);
+    if (fromList) {
+      // The row picked goes with the list: the note's title takes the focus, the page at its top. Asked after the
+      // selection, which drops any open request before it.
+      showOnOpen({ note: id, ms: null });
+      void tick().then(() => detailSection?.closest("main")?.scrollTo({ top: 0 }));
+    }
     const main = detailSection?.closest("main");
     if (detailSection && main && detailSection.getBoundingClientRect().top < main.getBoundingClientRect().top) {
       detailSection.scrollIntoView({ block: "start" });
@@ -195,7 +270,7 @@
 
   // Shortcuts R7: Ctrl+E is Export, for the ready note shown only.
   function onKey(event: KeyboardEvent) {
-    if (windowCommand(event) === "export" && detail !== null && canExport(detail)) {
+    if (windowCommand(event) === "export" && !listOnly && detail !== null && canExport(detail)) {
       exportNote(detail.id);
     }
   }
@@ -215,7 +290,12 @@
       }
     });
     if (next !== null) {
-      pick(next);
+      if (fromPage || !narrow.current) {
+        pick(next);
+      } else {
+        // A delete in the list of a narrow window keeps the list, the next row taking the focus there.
+        onSelect(next);
+      }
       if (fromPage) {
         showOnOpen({ note: next, ms: null });
       }
@@ -258,12 +338,14 @@
 <!-- One row: Record, which is the recording card while a call records, Import, and the search with Filters; it wraps in
      a narrow window. -->
 <div class="toolbar" bind:this={toolbar}>
-  <RecordControl bind:this={recordControl} {status} {micDenied} into={recordInto(detail)} compact bind:pending bind:error />
+  <RecordControl bind:this={recordControl} {status} {micDenied} into={recordInto(listOnly ? null : detail)} compact bind:pending bind:error />
   <button type="button" onclick={newNote} title={WINDOW.newNote.text} aria-keyshortcuts={WINDOW.newNote.aria}>
     {S.noteNew()}
   </button>
   <Import />
-  <NoteSearch bind:this={noteSearch} {list} {saved} {collections} bind:collection bind:listed bind:searched bind:error />
+  <div class="search" onfocusin={toList} oninput={toList}>
+    <NoteSearch bind:this={noteSearch} {list} {saved} {collections} bind:collection bind:listed bind:searched bind:error />
+  </div>
 </div>
 {#if error}
   <p class="error" role="alert">{error}</p>
@@ -288,21 +370,28 @@
   </section>
 {:else}
   <div class="columns">
-    <NoteList
-      {list}
-      {listed}
-      unmatched={empty === "unmatched"}
-      selected={detail?.id}
-      {steps}
-      {progress}
-      onpick={pick}
-      ondelete={remove}
-      onrename={rename}
-      onclear={() => noteSearch?.clear()}
-      bind:error
-    />
+    <div class="pane" class:gone={narrow.current && pane === "note"}>
+      <NoteList
+        {list}
+        {listed}
+        unmatched={empty === "unmatched"}
+        selected={detail?.id}
+        {steps}
+        {progress}
+        onpick={pick}
+        ondelete={remove}
+        onrename={rename}
+        onclear={() => noteSearch?.clear()}
+        bind:error
+      />
+    </div>
 
-    <section class="detail" bind:this={detailSection}>
+    <section class="detail" class:gone={narrow.current && pane === "list"} bind:this={detailSection}>
+      {#if narrow.current}
+        <button type="button" class="back" onclick={allNotes}>
+          <span class="icon" aria-hidden="true">{"\uE72B"}</span>{S.notesAll()}
+        </button>
+      {/if}
       <NoteDetail
         bind:this={noteDetail}
         {detail}
@@ -320,6 +409,7 @@
         ondelete={(id) => remove([id], true)}
         {onAction}
         {onSelect}
+        shown={!listOnly}
       />
     </section>
   </div>
@@ -338,16 +428,34 @@
     gap: 24px;
     align-items: flex-start;
   }
-  /* A narrow window: the list above the note, each the page's width. */
+  /* A narrow window: one pane at a time, the page's width. */
   @media (max-width: 900px) {
     .columns {
       flex-direction: column;
       align-items: stretch;
     }
   }
+  /* The list's place in the row, its own width kept, and the search's in the toolbar. */
+  .pane,
+  .search {
+    display: contents;
+  }
+  /* The note in a reading column of about 860 px. */
   .detail {
     flex: 1;
     min-width: 0;
+    max-width: 860px;
+  }
+  /* Note R7: the pane a narrow window does not show. */
+  .gone {
+    display: none;
+  }
+  /* All notes, above the note in a narrow window. */
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
   }
   /* No note yet: the mascot, the line and Record, centred in the page under the toolbar. */
   .first {

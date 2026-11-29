@@ -475,14 +475,13 @@
   .note:focus-visible {
     outline-offset: -2px;
   }
-  /* A narrow window: the list above the note, each the page's width. */
+  /* A narrow window: the list is the page's one pane, in its flow and as wide as it, scrolling with it. */
   @media (max-width: 900px) {
-    /* The list stays in the page's flow, its rows within 55 % of the window's height, scrolling on their own, so the
-       note it opens shows below it at once. */
     .list {
       position: static;
       width: auto;
-      max-height: 55vh;
+      max-height: none;
+      overflow: visible;
     }
   }
   /* A list item: the subtle fill on hover, when shown and when chosen, with the selection indicator at the start of
