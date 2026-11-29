@@ -329,8 +329,10 @@
       summaryOf = { note: id, has: view.summary !== null };
     }
   }
+  // The listener is up before the first read, so a summary saved meanwhile is never missed.
+  let summaryHeard = $state(false);
   $effect(() => {
-    if (detail !== null && detail.status === "ready") {
+    if (summaryHeard && detail !== null && detail.status === "ready") {
       void loadSummary(detail.id);
     }
   });
@@ -340,6 +342,7 @@
         void loadSummary(detail.id);
       }
     });
+    void stop.then(() => (summaryHeard = true));
     return () => void stop.then((unlisten) => unlisten());
   });
   /** What the note shown has to copy now. */
