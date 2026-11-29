@@ -123,7 +123,9 @@ test("a failed save says why, keeps the text and is tried again", async (t) => {
   await settle();
   assert.deepEqual(calls.map((c) => c.text), ["Мои заметки", "Мои заметки", "Мои заметки"]);
   assert.equal(heard.at(-1), null, "saved");
-  assert.equal(notes.text("a", "from the note"), "from the note", "no draft left");
+  // spec: note R12, R27. No draft is left; the text the save wrote is the note's, also before the page reads it again.
+  assert.equal(notes.text("a", "saved before"), "Мои заметки", "the text written, before the note is read again");
+  assert.equal(notes.text("b", "from the note"), "from the note", "a note never written here");
 });
 
 // spec: note R12
