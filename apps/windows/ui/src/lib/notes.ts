@@ -462,6 +462,21 @@ export function rowMeta(
     : S.notesMetaStatus(start, lengthText(minutes(note.startMs, note.endMs)), nowLabel(note, steps, progress));
 }
 
+/** Recording R46: the sidebar's button while a recording runs, its note and "Recording 12:04" or "Paused 12:04", on
+ * every page but Notes showing that note (`shown`), which has its own controls; null otherwise. */
+export function recordingElsewhere(
+  status: StatusView,
+  page: string,
+  shown: string | null,
+): { id: string; text: string } | null {
+  const id = status.recording;
+  if (id === null || (page === "notes" && shown === id)) {
+    return null;
+  }
+  const time = clock(status.elapsedMs);
+  return { id, text: status.paused ? S.trayPaused(time) : S.trayRecording(time) };
+}
+
 /** Note R24: the sidebar's line while notes are transcribed: the note transcribed now, else the first one listed, what
  * it is at and how many more wait; null while none is. It holds no time, so it changes only with a stage or a count. */
 export function activity(
