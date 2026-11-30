@@ -64,12 +64,14 @@ func launchUsesRealAudio(arguments: [String], environment: [String: String], har
 }
 
 /// A check launch's Trash (note R17): a folder in its own data folder, so a check never moves anything into, or out of, the
-/// user's Trash. The real Trash is an owner check.
+/// user's Trash. A note's folder goes in by its id, and one of its WAVs as `<id>-<name>`, so two notes' files never meet
+/// (recording R31). The real Trash is an owner check.
 func checkTrash(_ root: URL) -> @Sendable (URL) throws -> URL? {
     { item in
         let bin = root.appending(path: "check-trash", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
-        let target = bin.appending(path: item.lastPathComponent, directoryHint: .isDirectory)
+        let target = item.hasDirectoryPath ? bin.appending(path: item.lastPathComponent, directoryHint: .isDirectory)
+            : bin.appending(path: item.deletingLastPathComponent().lastPathComponent + "-" + item.lastPathComponent)
         try FileManager.default.moveItem(at: item, to: target)
         return target
     }

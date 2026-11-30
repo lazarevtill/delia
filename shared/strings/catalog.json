@@ -5922,7 +5922,8 @@
       "ru": "Удалить аудио",
       "es": "Eliminar audio",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "playback.delete-audio-failed": {
@@ -5933,12 +5934,28 @@
         "windows"
       ]
     },
+    "playback.delete-audio-failed-mac": {
+      "en": "Delia couldn't move this call's audio to the Trash.",
+      "ru": "Delia не смогла переместить аудио этого звонка в Корзину.",
+      "es": "Delia no pudo mover el audio de esta llamada a la Papelera.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "playback.audio-deleted": {
       "en": "Audio moved to the Recycle Bin. The transcript stays.",
       "ru": "Аудио перемещено в корзину. Расшифровка осталась.",
       "es": "El audio se movió a la Papelera de reciclaje. La transcripción se queda.",
       "platforms": [
         "windows"
+      ]
+    },
+    "playback.audio-deleted-mac": {
+      "en": "Audio moved to the Trash; the transcript stays.",
+      "ru": "Аудио перемещено в Корзину; расшифровка осталась.",
+      "es": "El audio se movió a la Papelera; la transcripción se queda.",
+      "platforms": [
+        "mac"
       ]
     },
     "playback.more": {
@@ -5955,6 +5972,14 @@
       "es": "Parte del audio de esta llamada sigue en este PC.",
       "platforms": [
         "windows"
+      ]
+    },
+    "playback.audio-left-mac": {
+      "en": "Part of this call's audio is still on this Mac.",
+      "ru": "Часть аудио этого звонка ещё на этом Mac.",
+      "es": "Parte del audio de esta llamada sigue en este Mac.",
+      "platforms": [
+        "mac"
       ]
     },
     "playback.player": {

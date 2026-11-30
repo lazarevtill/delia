@@ -95,6 +95,13 @@ import Testing
     let moved = try #require(try checkTrash(root)(note))
     #expect(moved == root.appending(path: "check-trash/1000", directoryHint: .isDirectory))
     #expect(FileManager.default.fileExists(atPath: moved.appending(path: "note.json").path) && !FileManager.default.fileExists(atPath: note.path))
+    // spec: recording R31: a note's WAV goes there by its note, so two notes' files of one name both go
+    for id in ["2000", "3000"] {
+        let folder = root.appending(path: "notes/\(id)", directoryHint: .isDirectory), wav = folder.appending(path: "mic.wav")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(id.utf8).write(to: wav)
+        #expect(try checkTrash(root)(wav) == root.appending(path: "check-trash/\(id)-mic.wav") && !FileManager.default.fileExists(atPath: wav.path))
+    }
 }
 
 // spec: summary R24, recording R44: the UI check names its `auto` step once, last, so no step before it sees an automatic summary,
