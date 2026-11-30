@@ -257,6 +257,11 @@ fn owed_still(id: &str) -> bool {
         || HELD.lock().unwrap().iter().any(|held| held == id)
 }
 
+/// R24: `owed_still`, or its run going on, as one a queue's next turn started after its last run ended.
+fn owed_or_running(id: &str) -> bool {
+    owed_still(id) || QUEUE.lock().unwrap().running.as_deref() == Some(id)
+}
+
 /// R24, R30: no note is owed a summary any more, as once another engine is chosen.
 fn keep_none<H: Host>(host: &H) {
     let state = host.notes_state();
@@ -569,8 +574,8 @@ pub(crate) fn done<H: Host>(host: &H, id: &str) {
         let _owed = OWED.lock().unwrap();
         QUEUE.lock().unwrap().ended(id);
         // Owed no more once its run ended, unless it waits again, as after a call stopped it or it changed, or waits
-        // for the file.
-        if !owed_still(id) {
+        // for the file, or the next turn already started it again.
+        if !owed_or_running(id) {
             keep(host, id, false);
         }
     }

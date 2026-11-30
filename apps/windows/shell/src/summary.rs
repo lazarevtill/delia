@@ -403,6 +403,10 @@ pub(crate) fn set_auto<H: Host>(
         credentials::delete(&credentials::target(id))
             .map_err(|e| s::summary_error_key(&e.to_string()))?;
     }
+    // R24, R25: the engine on this PC turned off, or moved, owes nothing more, in the same save.
+    if id == on_this_pc_id() && (!on || before.base != now.base || before.model != now.model) {
+        changed.summary_auto_waiting.clear();
+    }
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;
     drop(settings);
