@@ -458,7 +458,7 @@ func deleteAudioOffered(_ header: NoteHeader, onDisk: Bool) -> Bool { header.sta
             ui.audioOnDisk[id] = result.left
             recording.retentionChanged([AudioAvailability(id: id, audioKept: result.kept)])
             if !result.failed.isEmpty { appLog.error("delete-audio-failed \(result.failed.map(\.rawValue).joined(separator: " "), privacy: .public)") }
-            // Nothing there, as after a second click or files gone meanwhile, says nothing: the page's state is all that changes.
+            // Nothing there, as after a second click or files gone meanwhile, says nothing and takes away an earlier click's line.
             message = !result.failed.isEmpty ? S.playbackDeleteAudioFailedMac() : result.moved.isEmpty ? nil : S.playbackAudioDeletedMac()
         } catch {
             appLog.error("delete-audio-refused \((error as NSError).code, privacy: .public)")
@@ -466,6 +466,7 @@ func deleteAudioOffered(_ header: NoteHeader, onDisk: Bool) -> Bool { header.sta
         }
         ui.audioDeletes[id, default: 0] += 1
         if let message { say(message) }
+        else if library.selection == .note(id) { ui.noteMessage = "" } // what an earlier click said no longer holds
     }
 }
 

@@ -322,12 +322,12 @@ final class FakeTransport: Transport {
         runtime.ui.noteMessage = "This page's line"
         await deleteAudio(kept, runtime: runtime).value // the page shows the note being written
         #expect(runtime.ui.noteMessage == "This page's line" && heard.count == 2 && there(folder).isEmpty)
-        // spec: recording R31: a Delete audio that finds nothing there, as a second click or files gone meanwhile, says nothing and
-        // takes the item and the leftover line away
+        // spec: recording R31: a Delete audio that finds nothing there, as a second click or files gone meanwhile, says nothing,
+        // takes away what an earlier click said, and takes the item and the leftover line away
         await runtime.library.select(kept)
-        runtime.ui.noteMessage = "Kept's line"; runtime.ui.audioOnDisk[kept] = true // as the page read it before the files went
+        runtime.ui.noteMessage = S.playbackDeleteAudioFailedMac(); runtime.ui.audioOnDisk[kept] = true // as before the files went
         await deleteAudio(kept, runtime: runtime).value
-        #expect(runtime.ui.noteMessage == "Kept's line" && heard.count == 2 && runtime.ui.audioOnDisk[kept] == false)
+        #expect(runtime.ui.noteMessage.isEmpty && heard.count == 2 && runtime.ui.audioOnDisk[kept] == false)
     }
 
     // spec: recording R31 note R17: while a failed Stop still holds the note's capture, Delete audio is off with Move to Trash's
