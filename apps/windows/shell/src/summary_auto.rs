@@ -1964,7 +1964,11 @@ mod tests {
         let state = host.notes_state();
         let owed = || state.settings.lock().unwrap().summary_auto_waiting.clone();
         state.settings.lock().unwrap().summary_auto_waiting = vec![ids[0].clone()];
-        super::QUEUE.lock().unwrap().waiting.push_back(ids[0].clone());
+        super::QUEUE
+            .lock()
+            .unwrap()
+            .waiting
+            .push_back(ids[0].clone());
         super::cancelled(&host, &ids[0]);
         assert_eq!(owed(), [ids[0].clone()], "it waits again");
         *super::QUEUE.lock().unwrap() = Queue::default();
