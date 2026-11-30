@@ -443,6 +443,44 @@ extension FocusedPageTests {
         #expect(!shows(window, S.summaryOpenMailLongMac()))
     }
 
+    // spec: summary R21 note R27: the long email put on the pasteboard is a copy of its own: a More copy still waiting ends at the
+    // email's click and never lands after it, and a More copy clicked while the email waits for the call's people ends the email's
+    @Test(.timeLimit(.minutes(1))) func aLongEmailsCopyTakesTheCopyTurn() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(reply: { system, _ in
+            .success(system.contains("follow-up email") ? emailText + String(repeating: " More.", count: 500) : summaryText)
+        })
+        let runtime = try summaryRuntime(dir, model: model), store = runtime.recording.store, holding = PeopleHold()
+        holding.install(runtime.people)
+        let id = try await readySummaryNote(runtime)
+        let window = try await page(runtime, id, height: 2600); defer { window.close() } // the long email whole, with its buttons
+        try await write(runtime, window, id)
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmailMac()))
+        try await waitUntil { shows(window, "More. More.") && shows(window, S.summaryOpenMailMac()) }
+        var heard: [String] = []
+        runtime.ui.announce = { heard.append($0) }
+        // Copy transcript waits on a line's words still saving; the email is opened meanwhile.
+        let words = AsyncGate()
+        let saving = runtime.saver.change(of: id, transcript: true) { await words.wait(); return try await store.load(id) }
+        let copying = copyFromMore(.transcript, of: id, runtime: runtime)
+        #expect(pressAccessibilityElement(window, label: S.summaryOpenMailMac()))
+        try await waitUntil { runtime.opened.count == 1 }
+        await words.open(); _ = await saving.value; await copying.value
+        #expect(runtime.copied.count == 1 && runtime.copied.last?.hasPrefix(emailText) == true)
+        #expect(runtime.copiedParts.isEmpty && heard.isEmpty, "the transcript's copy ended at the email's click")
+        // The email waits for the call's people; Copy transcript clicked meanwhile is what the pasteboard keeps.
+        holding.value = true
+        let adding = runtime.people.add(id, "ana@example.com")
+        try await waitUntil { holding.held == 1 }
+        #expect(pressAccessibilityElement(window, label: S.summaryOpenMailMac()))
+        await copyFromMore(.transcript, of: id, runtime: runtime).value
+        holding.value = false
+        _ = await adding.value
+        try await waitUntil { runtime.opened.count == 2 }
+        #expect(runtime.copied.count == 1 && runtime.copiedParts.count == 1 && heard == [S.summaryCopied()],
+                "the email's copy ended at the newer click")
+    }
+
     // spec: summary R16: a read that began before a save, or a tick, and answers after it never brings the earlier answer back
     @Test(.timeLimit(.minutes(1))) func anOpeningReadThatAnswersLateNeverBringsBackTheEarlierAnswer() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
