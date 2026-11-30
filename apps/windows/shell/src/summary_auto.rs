@@ -270,8 +270,9 @@ fn resume_owed<H: Host>(host: &H) {
         keep_none(host);
         return;
     }
+    // Bound to the engine on this PC, as a note released for its file is, so choosing another drops them (R30).
     for id in owed {
-        queue(host, &id);
+        enqueue(host, &id, true);
     }
 }
 
@@ -492,8 +493,15 @@ fn pump<H: Host>(host: &H) {
         if summary_run::start_auto(host, &id, here).is_ok() {
             return;
         }
-        QUEUE.lock().unwrap().ended(&id);
-        keep(host, &id, false);
+        let deferred = {
+            let mut queue = QUEUE.lock().unwrap();
+            queue.ended(&id);
+            queue.waiting.iter().any(|waiting| waiting == &id)
+        } || HELD.lock().unwrap().iter().any(|held| held == &id);
+        // Owed no more once dropped; one its start put back to wait, as for a call or the file, stays owed.
+        if !deferred {
+            keep(host, &id, false);
+        }
         // Its page no longer says it waits, as when a pause or the switch turned off dropped it.
         host.changed(&id);
     }
@@ -1944,9 +1952,18 @@ mod tests {
         super::HELD.lock().unwrap().clear();
         super::resume_owed(&host);
         assert_eq!(held(), [ids[0].clone()]);
+        // With the file in place and a call on, it waits bound to this PC, so another engine drops it.
+        super::HELD.lock().unwrap().clear();
+        host.set_local_file(true);
+        host.set_recording(true);
+        crate::summary::choose_engine(&host, Some("delia".into())).unwrap();
+        super::resume_owed(&host);
+        assert_eq!(waiting(), [ids[0].clone()]);
+        assert!(super::QUEUE.lock().unwrap().here.contains(&ids[0]));
         // Another engine chosen: the note gets nothing, and the next launch queues nothing.
         crate::summary::choose_engine(&host, Some("custom".into())).unwrap();
         assert!(owed().is_empty());
+        assert!(waiting().is_empty(), "dropped from the queue too");
         super::HELD.lock().unwrap().clear();
         super::resume_owed(&host);
         assert!(held().is_empty() && waiting().is_empty());
