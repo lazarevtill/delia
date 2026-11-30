@@ -1,0 +1,119 @@
+{
+  "rules": [
+    "R34"
+  ],
+  "cases": [
+    {
+      "name": "quiet on both tracks counts from the last speech to the least examined end",
+      "steps": [
+        {
+          "track": 0,
+          "start": 0,
+          "end": 10000,
+          "spokeUntil": 8000,
+          "failed": false,
+          "quiet": 2000
+        },
+        {
+          "track": 1,
+          "start": 0,
+          "end": 12000,
+          "spokeUntil": null,
+          "failed": false,
+          "quiet": 2000
+        },
+        {
+          "track": 0,
+          "start": 10000,
+          "end": 70000,
+          "spokeUntil": null,
+          "failed": false,
+          "quiet": 4000
+        },
+        {
+          "track": 1,
+          "start": 12000,
+          "end": 70000,
+          "spokeUntil": null,
+          "failed": false,
+          "quiet": 62000
+        }
+      ]
+    },
+    {
+      "name": "speech on either track starts the quiet again",
+      "steps": [
+        {
+          "track": 0,
+          "start": 0,
+          "end": 60000,
+          "spokeUntil": null,
+          "failed": false,
+          "quiet": 60000
+        },
+        {
+          "track": 1,
+          "start": 0,
+          "end": 60000,
+          "spokeUntil": 50000,
+          "failed": false,
+          "quiet": 10000
+        }
+      ]
+    },
+    {
+      "name": "a stretch that could not be decoded starts the quiet again at its end",
+      "steps": [
+        {
+          "track": 0,
+          "start": 0,
+          "end": 30000,
+          "spokeUntil": null,
+          "failed": false,
+          "quiet": 30000
+        },
+        {
+          "track": 0,
+          "start": 30000,
+          "end": 40000,
+          "spokeUntil": null,
+          "failed": true,
+          "quiet": 0
+        },
+        {
+          "track": 0,
+          "start": 40000,
+          "end": 100000,
+          "spokeUntil": null,
+          "failed": false,
+          "quiet": 60000
+        }
+      ]
+    },
+    {
+      "name": "a gap in a track's audio, as a Pause leaves, starts the quiet again at the next stretch",
+      "steps": [
+        {
+          "track": 0,
+          "start": 0,
+          "end": 30000,
+          "spokeUntil": null,
+          "failed": false,
+          "quiet": 30000
+        },
+        {
+          "track": 0,
+          "start": 90000,
+          "end": 100000,
+          "spokeUntil": null,
+          "failed": false,
+          "quiet": 10000
+        }
+      ]
+    },
+    {
+      "name": "nothing examined is no quiet",
+      "steps": []
+    }
+  ]
+}

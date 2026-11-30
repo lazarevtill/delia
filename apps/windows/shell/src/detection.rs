@@ -109,6 +109,12 @@ fn publish(generation: u64, apps: &[&str], open: bool) {
     }
 }
 
+/// Recording R34: whether a listed meeting app held the microphone at the running runner's last read.
+pub(crate) fn holding_any() -> bool {
+    let holding = HOLDING.lock().unwrap();
+    holding.0 == GENERATION.load(Ordering::SeqCst) && !holding.1.is_empty()
+}
+
 /// Recording R45: whether a call is on for detection: an episode was open at the running runner's last step (R2), so
 /// an app that lets go of the microphone for a moment is still in its call.
 pub(crate) fn in_call() -> bool {

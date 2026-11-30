@@ -69,6 +69,8 @@ pub enum NotesEvent {
     Progress(Progress),
     Recorder(RecorderStatus),
     NeedsEngine,
+    /// Recording R34: the recording of this note has been quiet for `quietStopMinutes`, as its live transcript found it.
+    Quiet(String),
 }
 
 /// Why a recording did not start (R25). A missing engine is never one (R30).
@@ -1192,6 +1194,8 @@ impl Notes {
             .name(format!("delia-live-{number}"))
             .spawn(move || {
                 let interval = Duration::from_millis(audio_config().live.interval_ms);
+                let quiet_stop_ms = audio_config().live.quiet_stop_minutes * 60_000;
+                let mut quiet = delia_core::quiet::QuietClock::default();
                 let mut decoder = None;
                 let mut next_line = 1;
                 loop {
@@ -1212,6 +1216,11 @@ impl Notes {
                     let Some(decoder) = decoder.as_ref() else {
                         continue; // R30: no live lines before the engine is installed
                     };
+                    // R34: a recording quiet for `quietStopMinutes` by the stretches examined so far: the app decides
+                    // whether it stops, as a meeting app holding the microphone keeps it going.
+                    if quiet_stop_ms > 0 && quiet.quiet_ms() >= quiet_stop_ms {
+                        (inner.emit)(NotesEvent::Quiet(id.clone()));
+                    }
                     for kind in [SourceKind::Microphone, SourceKind::System] {
                         let stretch = {
                             let slot = inner.recorder.lock().unwrap();
@@ -1224,10 +1233,18 @@ impl Notes {
                         let Some((start, samples)) = stretch else {
                             continue;
                         };
+                        // R34: what the live transcript examined, for the quiet that stops a recording.
+                        let track = usize::from(kind == SourceKind::System);
+                        let from_ms = (start * 1000.0).round() as u64;
+                        let to_ms = from_ms
+                            + samples.len() as u64 * 1000 / u64::from(delia_audio::SAMPLE_RATE);
                         // A stretch that fails to decode is left to the final run.
                         let Some(words) = decoder.decode(&samples, start) else {
+                            quiet.heard(track, from_ms, to_ms, None, true);
                             continue;
                         };
+                        let spoke = words.last().map(|last| (last.end * 1000.0).round() as u64);
+                        quiet.heard(track, from_ms, to_ms, spoke, false);
                         let (Some(first), Some(last)) = (words.first(), words.last()) else {
                             continue;
                         };
@@ -1394,6 +1411,32 @@ impl Notes {
             Err(e) => log("could not save why a recording stopped", &[("error", &e)]),
         }
         Ok(HandOver::Started(new_id))
+    }
+
+    /// Recording R34: the recording of `id`, while it is that note's and not paused, stops whole after a long quiet,
+    /// as Stop stops it, with why in its stop file (note R25); whether it stopped.
+    pub fn stop_after_quiet(&self, id: &str) -> Result<bool, ActionError> {
+        let live = {
+            let mut slot = self.inner.recorder.lock().unwrap();
+            match slot.take() {
+                None => return Err(ActionError::NotRecording),
+                Some(live) if live.recorder.id != id || live.recorder.paused() => {
+                    *slot = Some(live);
+                    return Ok(false);
+                }
+                Some(live) => live,
+            }
+        };
+        let (now, now_ms) = (Instant::now(), delia_store::now_ms());
+        self.end(live, now, now_ms, None);
+        let why = StopFile {
+            reason: StopReason::Quiet,
+        };
+        match self.inner.store.save_stop(id, &why) {
+            Ok(()) => (self.inner.emit)(NotesEvent::Changed(id.to_string())),
+            Err(e) => log("could not save why a recording stopped", &[("error", &e)]),
+        }
+        Ok(true)
     }
 
     /// Ends a recording taken out of the recorder's slot at Stop's instant: its devices, its watch and live threads,
