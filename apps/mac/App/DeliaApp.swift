@@ -242,7 +242,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             // R24 to R27: the consent taken before each ready save, Settings' moves, and a check launch keeping nothing until the
             // UI check's own step asks for it.
             let auto = SummaryAuto(runner: summaries, engines: engines, templates: templates, collections: collections, store: store,
-                                   call: { transcription.callOn }, retries: summaryConfig.autoRetries, keeps: !isCheckLaunch(ProcessInfo.processInfo.arguments))
+                                   settings: appSettings, call: { transcription.callOn }, retries: summaryConfig.autoRetries, keeps: !isCheckLaunch(ProcessInfo.processInfo.arguments))
             engines.moved = { [weak auto] in auto?.settingsMoved(stops: $0) }
             templates.changed = { [weak engines] in engines?.pauseMoved() }
             transcription.beforeReady = { [weak auto] in auto?.ticket($0) }

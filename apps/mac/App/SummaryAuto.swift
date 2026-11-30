@@ -3,7 +3,9 @@
 // and named by `SummaryRunner.writeAuto`, one note at a time, in order. No timer and no poll: the queue moves only on its
 // admission events, a note published ready, the call ending (recording R45), a change of Settings, Apple's model's states and
 // Delia becoming active, the last two read only while the first note waits for the model. A call, Cancel, the Trash,
-// the switch, a change that stops runs, Transcribe Again and Quit each win. Memory only: Quit drops the queue and the pause.
+// the switch, a change that stops runs, Transcribe Again and Quit each win. Quit drops the queue and the pause, which live in
+// memory; the notes Apple's model still owes are kept in `settings.json` (`summaryAutoWaiting`) and wait again at the next
+// launch while it is the engine and writes by itself.
 
 import AppKit
 import DeliaCore
@@ -59,25 +61,30 @@ enum AutoWait: Equatable { case call, queue }
     @ObservationIgnored private var tickets: [String: AutoTicket] = [:]
     /// Each waiting note's ticket, its sorting and the runs it has left after a change meanwhile.
     @ObservationIgnored private var entries: [String: Entry] = [:]
-    /// The note being admitted or written, its gate, the count of moves when it was admitted, and why it was stopped; observed,
-    /// as a page's `wait` reads it.
-    private var active: (id: String, gate: RunGate, moves: Int, stop: AutoStop?)?
+    /// The note being admitted or written, its gate, the count of moves when it was admitted, why it was stopped, and whether
+    /// Apple's model writes it; observed, as a page's `wait` reads it.
+    private var active: (id: String, gate: RunGate, moves: Int, stop: AutoStop?, apple: Bool)?
     /// Notes Apple's model answered busy, admitted only by an admission event after that answer (ruling 7).
     @ObservationIgnored private var busy: Set<String> = []
     @ObservationIgnored private var opened = false
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var begun = false
+    /// R24: the notes Apple's model owed at the last Quit, as `settings.json` held them, until the queue opens; and the list as
+    /// last kept, so it is written only when it changes. Both stay empty in a check launch, which neither reads nor writes it.
+    @ObservationIgnored private var resumable: [String] = []
+    @ObservationIgnored private var kept: [String] = []
     private let runner: SummaryRunner, engines: SummaryEngines, templates: NoteTemplates, collections: NoteCollections
-    private let store: NoteStore, retries: Int, keeps: Bool
+    private let store: NoteStore, settings: AppSettings, retries: Int, keeps: Bool
     /// Whether the call is on (`TranscriptionApp.callOn`, recording R45): a recording, or a meeting app's call detection sees.
     private let call: @MainActor () -> Bool
 
     /// `retries` is `autoRetries`; `keeps` is false for a check launch, which keeps nothing until the UI check's `auto` step
     /// calls `begin()` (ruling 13).
     init(runner: SummaryRunner, engines: SummaryEngines, templates: NoteTemplates, collections: NoteCollections, store: NoteStore,
-         call: @escaping @MainActor () -> Bool, retries: Int, keeps: Bool) {
+         settings: AppSettings, call: @escaping @MainActor () -> Bool, retries: Int, keeps: Bool) {
         self.runner = runner; self.engines = engines; self.templates = templates; self.collections = collections; self.store = store
-        self.call = call; self.retries = retries; self.keeps = keeps
+        self.settings = settings; self.call = call; self.retries = retries; self.keeps = keeps
+        if keeps { resumable = settings.value.summaryAutoWaiting; kept = resumable }
         runner.autoStopped = { [weak self] id, reason in self?.stopped(id, reason) }
     }
 
@@ -86,10 +93,7 @@ enum AutoWait: Equatable { case call, queue }
     /// Ruling 6: called before a run saves note `id` ready: the consent in effect now, kept for the note's publication.
     func ticket(_ id: String) {
         guard keeping else { return }
-        let chosen = engines.chosen
-        tickets[id] = engines.auto(chosen)
-            ? AutoTicket(engine: chosen.id, base: chosen.base, model: chosen.model, consents: engines.consents)
-            : AutoTicket(engine: nil, base: "", model: "", consents: engines.consents)
+        tickets[id] = consent()
     }
     /// R24: note `note` was published ready, `sorted` its sorting; queued only with a ticket that is the consent in effect now.
     /// Another note becoming ready is an admission event.
@@ -113,8 +117,20 @@ enum AutoWait: Equatable { case call, queue }
         tickets[id] = nil
         drop(id); stop(id, .trash); pump()
     }
-    /// Ruling 13: the launch's reads of the notes, the templates and the collections have ended.
-    func open() { opened = true; pump() }
+    /// Ruling 13: the launch's reads of the notes, the templates and the collections have ended. R24: the notes Apple's model
+    /// owed at the last Quit wait again, first, in their order, each with the consent in effect now, while Apple's model writes
+    /// by itself, else they are let go; a run skips one gone, not ready or with a summary by its turn.
+    func open() {
+        opened = true
+        let owed = resumable, now = consent()
+        resumable = []
+        if now.engine == SummaryEngines.apple, !closed {
+            let back = owed.filter { entries[$0] == nil && active?.id != $0 }, sorted = Task { true } // sorted at their ready save
+            for id in back { entries[id] = (now, sorted, retries) }
+            waiting.insert(contentsOf: back, at: 0)
+        }
+        pump()
+    }
     /// The UI check's `auto` step: the queue keeps notes from now on, until `stop()`.
     func begin() { begun = true; opened = true; pump() }
     func stop() {
@@ -148,6 +164,26 @@ enum AutoWait: Equatable { case call, queue }
         listen(false)
     }
 
+    /// The consent in effect now (ruling 6): the engine chosen with its saved address and AI, or none when it writes nothing
+    /// by itself.
+    private func consent() -> AutoTicket {
+        let chosen = engines.chosen
+        return engines.auto(chosen)
+            ? AutoTicket(engine: chosen.id, base: chosen.base, model: chosen.model, consents: engines.consents)
+            : AutoTicket(engine: nil, base: "", model: "", consents: engines.consents)
+    }
+    /// R24: the notes Apple's model still owes, in their order: the launch's until the queue opens, the one being admitted or
+    /// written unless something but a call stopped it, then the waiting ones; saved only when they change, and never after
+    /// Quit, which leaves them as they were.
+    private func keepOwed() {
+        guard keeps, !closed else { return }
+        var owed = resumable
+        if let active, active.apple, active.stop == nil || active.stop == .recording { owed.append(active.id) }
+        for id in waiting where entries[id]?.ticket.engine == SummaryEngines.apple && !owed.contains(id) { owed.append(id) }
+        guard owed != kept else { return }
+        kept = owed
+        settings.keep { $0.summaryAutoWaiting = owed }
+    }
     /// An admission event: a note the model answered busy may be asked again.
     private func event() { busy = []; pump() }
     private func drop(_ id: String) {
@@ -180,6 +216,7 @@ enum AutoWait: Equatable { case call, queue }
     /// Ruling 10: the first note is admitted only while the queue is open, nothing is paused, its ticket holds, no call
     /// is in the way of an engine on this Mac, it is not marked busy and Apple's model, when it is the engine, is ready.
     private func pump() {
+        defer { keepOwed() }
         while active == nil, opened, !closed, paused == nil, let id = waiting.first {
             guard let entry = entries[id], holds(entry.ticket), case .success(let snapshot) = engines.snapshot() else { drop(id); continue }
             if call() && snapshot.onThisMac { break }
@@ -201,7 +238,7 @@ enum AutoWait: Equatable { case call, queue }
     /// checked again, then its run started with the engine its ticket names.
     private func admit(_ id: String, _ entry: Entry) {
         let gate = RunGate()
-        active = (id, gate, engines.moves, nil)
+        active = (id, gate, engines.moves, nil, entry.ticket.engine == SummaryEngines.apple)
         waiting.removeFirst(); entries[id] = nil
         Task {
             _ = await entry.sorted.value

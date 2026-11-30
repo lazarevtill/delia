@@ -218,7 +218,7 @@ private final class CallDecoder:SpeechEngine,Sendable {
         func queue()->TranscriptionCoordinator {transcription(store,DecoderPool(plans:[:],factory:{_ in Hello()}),transcribed:IntegrationSignal())}
         func summaries()->SummaryAuto {
             SummaryAuto(runner:runtime.summaries,engines:runtime.engines,templates:runtime.templates,collections:runtime.collections,store:store,
-                        call:{false},retries:0,keeps:false)
+                        settings:runtime.appSettings,call:{false},retries:0,keeps:false)
         }
         let kept=MeetingDetection(rules:rules,watch:{_ in ({},nil)}),keptQueue=queue(),keptSummaries=summaries()
         weak var detection:MeetingDetection?,coordinator:TranscriptionCoordinator?,auto:SummaryAuto?

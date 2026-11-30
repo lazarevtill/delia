@@ -155,7 +155,7 @@ import Synchronization
         templates.load()
         summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, people: people, config: summaryConfig, mac: summaryMac)
         let auto = SummaryAuto(runner: summaries, engines: engines, templates: templates, collections: collections, store: store,
-                               call: { transcription.callOn }, retries: summaryConfig.autoRetries, keeps: false)
+                               settings: appSettings, call: { transcription.callOn }, retries: summaryConfig.autoRetries, keeps: false)
         self.auto = auto
         engines.moved = { [weak auto] in auto?.settingsMoved(stops: $0) }
         templates.changed = { [weak engines] in engines?.pauseMoved() }
