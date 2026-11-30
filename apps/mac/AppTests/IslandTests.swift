@@ -1190,3 +1190,57 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
         #expect(island.phase != .ready(noteID: "n2"))
     }
 }
+
+/// The island panel shown on `screen`, a stand-in screen off the real ones that only one test's island uses.
+@MainActor private func islandPanel(on screen: ScreenInfo) -> NSWindow? {
+    NSApp.windows.first { $0 is IslandPanel && $0.isVisible && $0.contentView != nil && screen.frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.minY)) }
+}
+/// Whether the island's button labelled `label` can be pressed, from its panel's accessibility; nil when there is none.
+@MainActor private func islandEnabled(_ panel: NSWindow, _ label: String) -> Bool? {
+    var found: Bool?
+    _ = accessibilityNodes(panel, stop: { node, object in
+        guard node.role == "AXButton", node.label == label else { return false }
+        found = object.value(forKey: "accessibilityEnabled") as? Bool; return true
+    })
+    return found
+}
+
+// spec: recording R36 R40: on the Mac, the recording's island follows the controller as the window's controls do: while the
+// devices open its Pause is dimmed and its Stop is live; a Stop then is taken and both are dimmed until the recording ends;
+// while it records both are live. Through the test runtime's controller over a stand-in device, its island off screen.
+@MainActor @Test(.timeLimit(.minutes(1))) func theRecordingIslandsStopAndPauseFollowTheRecording() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), recording = runtime.recording, island = runtime.island
+    let away = ScreenInfo(id: 9, frame: CGRect(x: -12000, y: 0, width: 1512, height: 982), notch: CGRect(x: -12000 + 656, y: 950, width: 200, height: 32), builtin: true)
+    island.screens = { [away] }; island.pointer = { nil }
+    soundingRecording(runtime)
+    let configure = recording.configure, hold = StartHold()
+    recording.configure = { session in await configure(session); await hold.hold() } // no session yet: the devices wait
+    // The app's own observation shows the feed's summary on the island; the test runtime leaves that to the test.
+    func shown() throws -> NSWindow {
+        island.showRecording(try #require(runtime.feed.summary)); island.visibilityChanged(true); island.pointerInside(true)
+        return try #require(islandPanel(on: away))
+    }
+    NSApp.finishLaunching(); askOwnAccessibility()
+    recording.record()
+    try await until { hold.entered }
+    var panel = try shown()
+    defer { island.hide() }
+    try await until { islandEnabled(panel, S.recordStop()) == true && islandEnabled(panel, S.recordPause()) == false }
+    #expect(islandEnabled(panel, S.recordStop()) == true && islandEnabled(panel, S.recordPause()) == false)
+    recording.stop()
+    try await until { islandEnabled(panel, S.recordStop()) == false }
+    #expect(islandEnabled(panel, S.recordStop()) == false && islandEnabled(panel, S.recordPause()) == false)
+    hold.release()
+    try await until { recording.state == .idle }
+    island.hide()
+    recording.configure = configure
+    recording.record()
+    try await until { recording.state == .recording }
+    panel = try shown()
+    try await until { islandEnabled(panel, S.recordStop()) == true && islandEnabled(panel, S.recordPause()) == true }
+    #expect(islandEnabled(panel, S.recordStop()) == true && islandEnabled(panel, S.recordPause()) == true)
+    recording.stop()
+    try await until { recording.state == .idle }
+}

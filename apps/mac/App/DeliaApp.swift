@@ -208,7 +208,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let island = IslandController(presence: mascot.presence,
                 actions: IslandActions(stop: { recording.stop() }, pause: { recording.pause() }, resume: { recording.resume() }),
                 makeView: { AnyView(IslandView(island: $0, art: mascot.art, colours: mascot.colours,
-                                               microphone: MicrophoneLine(list: microphones, settings: appSettings))) })
+                                               microphone: MicrophoneLine(list: microphones, settings: appSettings), recording: recording)) })
             island.levels = { try await recording.readLevels() }
             let collections = NoteCollections(store: CollectionsStore(dir: dir, limits: collectionLimits), limits: collectionLimits, work: settingsWork)
             let collectionsRead = collections.load()

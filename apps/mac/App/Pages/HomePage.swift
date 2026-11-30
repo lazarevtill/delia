@@ -99,7 +99,7 @@ private struct Recorder: View {
                     Label(active ? S.recordStop() : S.recordStart(), systemImage: active ? "stop.fill" : "circle.fill")
                 }
                 .buttonStyle(PillButtonStyle(fill: hexColor(active ? mode.recording : mode.accent), ink: hexColor(scheme == .dark ? mode.bg : mode.surface)))
-                .disabled(recording.state == .stopping)
+                .disabled(recording.stopAsked)
                 if recording.state == .recording {
                     Button(recording.pauseState == .paused ? S.recordResume() : S.recordPause()) {
                         if recording.pauseState == .paused { recording.resume() } else { recording.pause() }

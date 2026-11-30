@@ -1864,3 +1864,32 @@ private final class Writes: Sendable {
     #expect(!controller.pausedOnce)
     controller.stop(); try await rig.idle()
 }
+
+// spec: recording R36 R40: while the devices open Pause is held and Stop is taken; from a Stop, while the recording waits for
+// its devices or stops, neither does anything more, and the Stop's time is its click's; once it ends nothing is held
+@MainActor @Test(.timeLimit(.minutes(1))) func aStopTakenHoldsStopAndPauseUntilTheRecordingEnds() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let rig = try CallEndRig(dir), controller = rig.controller, gate = ReplyGate(), configure = controller.configure
+    controller.configure = { session in await configure(session); await gate.hold() } // no session yet: the devices wait
+    #expect(!controller.stopAsked && !controller.pauseHeld)
+    controller.record()
+    try await waitFor { await gate.entered }
+    #expect(controller.state == .starting && !controller.stopAsked && controller.pauseHeld && controller.stopMs == nil)
+    controller.pause()
+    #expect(controller.pauseState == .running)
+    let before = nowMs()
+    controller.stop()
+    let after = nowMs()
+    #expect(controller.state == .starting && controller.stopAsked && controller.pauseHeld)
+    #expect(controller.stopMs.map { (before...after).contains($0) } == true)
+    await gate.release()
+    try await rig.idle()
+    #expect(!controller.stopAsked && !controller.pauseHeld && controller.stopMs == nil)
+    controller.configure = configure
+    _ = try await rig.record()
+    #expect(!controller.stopAsked && !controller.pauseHeld)
+    controller.stop()
+    #expect(controller.state == .stopping && controller.stopAsked && controller.pauseHeld)
+    try await rig.idle()
+    #expect(!controller.stopAsked && !controller.pauseHeld && controller.stopMs == nil)
+}

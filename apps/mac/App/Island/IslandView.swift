@@ -13,6 +13,9 @@ struct IslandView: View {
     let colours: BrandColours
     /// The chosen microphone's line on the open resting island.
     var microphone: MicrophoneLine? = nil
+    /// The recording controller, whose Stop taken and Pause held the recording's island follows as the window's controls do
+    /// (recording R40); with none, as in a check's synthetic island, nothing is held.
+    var recording: RecordingController? = nil
     /// Tests set Increase Contrast and Reduce Motion through these, as a test cannot set the system's; the app reads them.
     var increasedContrast: Bool? = nil
     var reducedMotion: Bool? = nil
@@ -186,7 +189,9 @@ struct IslandView: View {
         Spacer(minLength: 0)
         HStack(spacing: 6) {
             Button(S.recordStop()) { island.actions.stop() }.buttonStyle(IslandCapsule(primary: true, strong: strong, sizes: sizes))
+                .disabled(recording?.stopAsked == true)
             Button(r.paused ? S.recordResume() : S.recordPause()) { island.togglePause() }.buttonStyle(IslandCapsule(primary: false, strong: strong, sizes: sizes))
+                .disabled(recording?.pauseHeld == true)
             Button(S.islandOpen()) { island.actions.open(r.noteID) }.buttonStyle(IslandCapsule(primary: false, strong: strong, sizes: sizes))
         }
         .layoutPriority(1)
@@ -277,11 +282,12 @@ struct IslandShape: Shape {
 }
 
 /// The island's capsules: white with black text for the main action, dark grey with white text for the others; with
-/// Increase Contrast the dark ones are outlined.
+/// Increase Contrast the dark ones are outlined. One that cannot act is dimmed.
 private struct IslandCapsule: ButtonStyle {
     let primary: Bool
     let strong: Bool
     let sizes: IslandSizes
+    @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
@@ -290,6 +296,7 @@ private struct IslandCapsule: ButtonStyle {
             .background(Capsule().fill(primary ? Color.white : Color.white.opacity(0.12)).opacity(configuration.isPressed ? 0.7 : 1))
             .overlay { if strong && !primary { Capsule().strokeBorder(Color.white.opacity(0.7), lineWidth: 1) } }
             .contentShape(Capsule())
+            .opacity(enabled ? 1 : 0.4) // dimmed, as a system button is
     }
 }
 
