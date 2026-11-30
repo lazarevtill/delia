@@ -52,6 +52,9 @@ struct MacSettings: Codable, Equatable, Sendable {
     /// The entries of `summaryAuto` this version cannot read, as the JSON they parsed to: written back with that value through
     /// every save and off for their engine, until `setAuto` replaces one.
     private(set) var summaryAutoHeld: [String: HeldJSON] = [:]
+    /// The ready notes Apple's model still owes an automatic summary, in their queue order, kept across a quit; written only
+    /// while there is one (summary R24, `SummaryAuto`).
+    var summaryAutoWaiting: [String] = []
     init() {}
     /// R25: engine `id`'s entry: its host and switch, off for an entry this version cannot read, nil for none.
     func autoChoice(_ id: String) -> (host: String?, on: Bool)? {
@@ -63,7 +66,7 @@ struct MacSettings: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
         case detectMeetings, recordMeetings, readyNotification, hideFillers, audioBudgetGb, keepAudioDays, retentionUnknown, webhookFormat
-        case summaryEngine, summaryEngines, summaryTemplate, mcpServer, summaryAuto
+        case summaryEngine, summaryEngines, summaryTemplate, mcpServer, summaryAuto, summaryAutoWaiting
     }
     // A file from before a key existed keeps its other values and takes that key's default.
     init(from decoder: any Decoder) throws {
@@ -96,6 +99,8 @@ struct MacSettings: Codable, Equatable, Sendable {
         for (id, value) in (try? c.decodeIfPresent([String: HeldJSON].self, forKey: .summaryAuto)) ?? [:] {
             if let choice = AutoChoice(value) { summaryAuto[id] = choice } else { summaryAutoHeld[id] = value }
         }
+        // A value of another shape is none, never a file set aside.
+        summaryAutoWaiting = (try? c.decodeIfPresent([String].self, forKey: .summaryAutoWaiting)) ?? []
     }
     // Automatic is written as `"microphone": null`.
     func encode(to encoder: any Encoder) throws {
@@ -121,6 +126,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encode(summaryTemplate, forKey: .summaryTemplate)
         try c.encode(mcpServer, forKey: .mcpServer)
         try c.encode(summaryAutoHeld.merging(summaryAuto.mapValues(\.json)) { $1 }, forKey: .summaryAuto)
+        if !summaryAutoWaiting.isEmpty { try c.encode(summaryAutoWaiting, forKey: .summaryAutoWaiting) }
     }
 }
 
