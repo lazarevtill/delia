@@ -631,7 +631,7 @@ test("a note that stopped by itself at its call's end says so with its end in lo
   assert.equal(stoppedLine("call-ended", at(9, 5)), S.notesStoppedCallEnded("09:05"), "two digits each");
   assert.equal(stoppedLine(null, at(11, 42)), null, "a note that did not stop by itself");
   assert.equal(stoppedLine("call-ended", null), null, "no end yet");
-  assert.equal(stoppedLine("quiet", at(11, 42)), null, "a reason this version does not know");
+  assert.equal(stoppedLine("some-later-reason", at(11, 42)), null, "a reason this version does not know");
 });
 
 // spec: recording R46. While a recording runs, the sidebar's foot names it with its time, paused or not, on every page
