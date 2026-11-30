@@ -375,4 +375,34 @@ final class FakeTransport: Transport {
         try await waitUntil { runtime.player.noteID == whole && runtime.player.player != nil }
         #expect(!shows(S.playbackAudioLeftMac()) && there(folder).count == 2)
     }
+
+    // spec: recording R31: a Delete audio whose result lands while another note shows leaves that note's player as it is: the same
+    // player at its place, with its lines chosen for a clip. In a window of the test process, off screen; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func aDeleteAudioLandingWhileAnotherNoteShowsLeavesItsPlayer() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        runtime.player.start = { _ in } // nothing is heard
+        let (a, _) = try await recorded(store, startMs: 1000)
+        let (b, _) = try await recorded(store, startMs: 2000)
+        await runtime.library.reload(); await runtime.library.select(b)
+        let window = page(runtime); defer { window.close() }
+        try await waitUntil { runtime.player.noteID == b && runtime.player.player != nil }
+        let shown = try #require(runtime.player.player)
+        runtime.player.toggleClip("l1")
+        await deleteAudio(a, runtime: runtime).value
+        try await Task.sleep(for: .milliseconds(500)) // the page's tasks run on what changed
+        #expect(runtime.player.player === shown && runtime.player.noteID == b && runtime.player.clip == ["l1"])
+        #expect(runtime.transcription.availability[a] == false)
+    }
+
+    /// The note page of the note selected, in a window of the test process, off screen; no input is sent.
+    private func page(_ runtime: AppRuntime) -> NSWindow {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: NotePage(runtime: runtime, library: runtime.library))
+        window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless()
+        NSApp.finishLaunching(); askOwnAccessibility()
+        return window
+    }
 }

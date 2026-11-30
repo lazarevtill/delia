@@ -18,8 +18,9 @@ import SwiftUI
     var noteMessage = ""
     /// Recording R31: whether a WAV of a note the page showed is in its folder, as last read or as its Delete audio left it.
     var audioOnDisk: [String: Bool] = [:]
-    /// Recording R31: counts the Delete audio clicks that ended, so the page's player opens again over audio no move took.
-    var audioDeletes = 0
+    /// Recording R31: counts the Delete audio clicks that ended, by note, so that note's player alone opens again over audio no
+    /// move took.
+    var audioDeletes: [String: Int] = [:]
     /// The find bar of the note page's transcript (note R26).
     let find = TranscriptFind()
     /// The line a time last showed in its note's transcript, marked there while no line is heard (summary R22).

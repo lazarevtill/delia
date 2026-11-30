@@ -119,8 +119,8 @@ struct NotePage: View {
             }
             // The player over the note's kept recording, loaded while the page shows a ready note whose audio is kept, and let go,
             // paused first, when another note shows, the audio goes or the page does (playback R2); loaded again once a Delete
-            // audio that let it go ends with the audio still kept (recording R31).
-            .task(id: [playerKey(note), String(runtime.ui.audioDeletes)]) {
+            // audio of this note that let it go ends with the audio still kept, never another note's (recording R31).
+            .task(id: [playerKey(note), String(runtime.ui.audioDeletes[note.header.id] ?? 0)]) {
                 guard let key = playerKey(note), let folder = try? runtime.recording.store.folder(key) else { runtime.player.close(owner: playerOwner); return }
                 await runtime.player.open(key, tracks: note.header.recorded.map { folder.appending(path: $0.file) }, owner: playerOwner)
             }
@@ -461,7 +461,7 @@ func deleteAudioOffered(_ header: NoteHeader, onDisk: Bool) -> Bool { header.sta
             appLog.error("delete-audio-refused \((error as NSError).code, privacy: .public)")
             message = actionFailureText(error)
         }
-        ui.audioDeletes += 1
+        ui.audioDeletes[id, default: 0] += 1
         say(message)
     }
 }
