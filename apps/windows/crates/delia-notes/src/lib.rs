@@ -1338,15 +1338,18 @@ impl Notes {
         start_local: String,
     ) -> Result<HandOver, StartError> {
         let ours = |slot: &Option<Live>| {
-            slot.as_ref().is_some_and(|live| {
-                live.recorder.id == id
-                    && !live.recorder.paused()
-                    && !(inferred && live.recorder.paused_once)
-            })
+            slot.as_ref()
+                .filter(|live| {
+                    live.recorder.id == id
+                        && !live.recorder.paused()
+                        && !(inferred && live.recorder.paused_once)
+                })
+                .map(|live| live.recorder.pauses)
         };
-        if !ours(&self.inner.recorder.lock().unwrap()) {
+        // R36: a Pause between here and the swap, also one resumed since, gives the handover up.
+        let Some(pauses) = ours(&self.inner.recorder.lock().unwrap()) else {
             return Ok(HandOver::Refused);
-        }
+        };
         if self.inner.starting.swap(true, Ordering::SeqCst) {
             return Err(StartError::AlreadyRecording);
         }
@@ -1357,11 +1360,18 @@ impl Notes {
         let (live, workers) = self.live_for(recorder, awake);
         let old = {
             let mut slot = self.inner.recorder.lock().unwrap();
-            if !ours(&slot) {
+            if ours(&slot) != Some(pauses) {
                 drop(slot);
                 let mut live = live;
                 live.recorder.stop_tracks(Instant::now());
                 self.inner.undo(&begun);
+                // The new note was listed as it opened: it goes from the list too.
+                self.inner
+                    .notes
+                    .lock()
+                    .unwrap()
+                    .retain(|n| n.header.id != new_id);
+                (self.inner.emit)(NotesEvent::Changed(new_id));
                 return Ok(HandOver::Refused);
             }
             let old = slot.take();
