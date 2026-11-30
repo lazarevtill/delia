@@ -540,8 +540,9 @@ private struct TrayLabel: View {
     private func windowVisibilityChanged() {
         AppRuntime.shared.ui.windowOnScreen = window.map { $0.occlusionState.contains(.visible) && !$0.isMiniaturized } ?? false
     }
-    /// Quit waits for a recording to stop and the settings changes to be saved and applied, then saves My notes; a save
-    /// that still fails asks Retry or Quit Anyway.
+    /// Quit waits for a recording to stop and the settings changes to be saved and applied, then saves My notes, then waits
+    /// for the saves `AppSettings.keep` was asked for before it (`AppSettings.settle`); a My notes save that still fails asks
+    /// Retry or Quit Anyway.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let runtime = AppRuntime.shared
         guard closeThenMustWait(runtime) else { return .terminateNow }
