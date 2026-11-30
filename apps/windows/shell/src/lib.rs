@@ -87,6 +87,8 @@ pub fn run() {
             notes::notes_get,
             notes::notes_start,
             notes::notes_new,
+            notes::notes_audio_recycle,
+            notes::notes_audio_left,
             notes::notes_stop,
             notes::notes_pause,
             notes::notes_resume,

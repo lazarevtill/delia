@@ -55,7 +55,7 @@ Rules that are on `main` for Windows and not yet the Mac's, most useful first. S
 - the engine's key never kept or shown (summary R6): the Mac already masks a key in a failure, drops a message that still holds it, and refuses an answer that repeats it;
 - setup's step count on Home, Setup in the sidebar, launch at login's Run value, Google sign-in and tokens (calendar R1, R5 to R9): Windows-only by design.
 
-**The owner's device checks** in [Mac](../docs/platforms/mac.md#owner-checks) are all PENDING. They need a person at the Mac; no session runs them or marks them passed.
+**The owner's device checks** in [Mac](../docs/platforms/mac.md#owner-checks) are PENDING, but for the fresh read on the real audio server, which the Mac session ran at the owner's request and recorded as passed in #236. They need a person at the Mac; a session runs one only when the owner asks, and only one that needs no click, key, dialog or device.
 
 ## 4. In flight on Windows
 
@@ -63,7 +63,6 @@ On branches or decided, not on `main` yet. Do not build these on the Mac ahead o
 
 ### On branches
 
-- **Delete audio** (`windows/delete-audio`, recording R31): Delete audio in the player's More moves a ready note's audio to the Recycle Bin and keeps the note; a file left behind offers Delete audio again. Windows-only strings. The Mac after it merges: nothing required.
 - **A summary a quit left** (`windows/auto-resume`, summary R24): the notes the engine on this PC still owes an automatic summary are kept in Windows' `settings.json` (`summaryAutoWaiting`) and summarized at the next launch while that engine still writes by itself; never with any other engine. The Mac after it merges: nothing required; its Apple model notes are its own.
 
 ### Decided by the Windows session (2026-11-30), not built yet
@@ -91,6 +90,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
 | (this PR) | Summary R24 (Windows): a note the engine on this PC owes an automatic summary is kept in Windows' `settings.json` (`summaryAutoWaiting`), so the next launch summarizes it while that engine still writes by itself; never with another engine | Nothing: the Mac's Apple model notes are its own; to match, if wanted, the Mac could keep the notes its on-device model still owes a summary across a quit. |
+| #238 | Recording R31 (Windows): Delete audio in the player's More moves a ready note's audio to the Recycle Bin and keeps the note; `playback.delete-audio`, `playback.delete-audio-failed`, `playback.audio-deleted` and `playback.more` added for Windows | Nothing required. To match, if wanted: a Delete audio on the Mac's player that moves the note's audio to the Trash and keeps the note. |
 | #234 | Note R7 (Windows): in a window 900 px wide or less, Notes shows the list or the note, with All notes (`notes.all`, Windows only) to go back; the note reads in a column of at most 860 px | Nothing: the Mac's window has its own split view. |
 | #232 | Note R23, R27 (Windows): the note page's command bar is Copy, a split button that copies the tab shown and whose menu copies the summary, My notes or the transcript as plain and formatted text and has Export as Markdown, and More with Re-transcribe and Delete; `note.copy.*` added and `note.more` gains `windows`; the Windows-only `notes.action.export-short` removed; shortcuts R8 | Done in #235: Copy My notes and Copy transcript in the note page's More menu, as plain text and RTF, each after its saves; the summary keeps the Copy beside each answer. |
 | #231 | Summary R14, R24 (Windows): a first summary being written shows its shape; a ready note whose automatic run waits says why on its Summary tab, the call or the notes before it (`summary.waiting.call`, `summary.waiting.queue`, Windows only) | Done in #233: under Write summary, a waiting note says it waits for the call while the call holds an engine on this Mac, else for the notes before it; nothing while Apple Intelligence cannot write yet. |

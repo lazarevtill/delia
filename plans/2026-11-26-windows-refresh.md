@@ -32,7 +32,7 @@
 - [x] Motion: three duration tokens and one curve in `app.css` with Windows' own values (83, 167 and 250 ms). Tab panels, flyouts and menus fade; the tab indicator and the pane's indicator slide. All of it is off under reduced motion (`docs/brand/motion.md`; #206).
 - [x] A skeleton for the summary while it is written; everything else keeps the progress bars (summary R14; #231).
 - [ ] A "Let everyone know you are recording" line on the pill, once per new recording, on by default with a switch (recording R40). **Mac**
-- [ ] Delete only a note's audio, from the player's "…", and keep the note (recording R31). **Mac**
+- [x] Delete only a note's audio, from the player's "…", and keep the note (recording R31; #238). **Mac**
 
 ### 3. Ask
 

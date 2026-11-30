@@ -420,6 +420,12 @@ pub fn notes_audio_kept(state: State<NotesState>, id: String) -> bool {
     state.notes.audio_kept(&id)
 }
 
+/// Recording R31: whether any of the note's audio files is still in its folder, as one Delete audio left of two.
+#[tauri::command(async)]
+pub fn notes_audio_left(state: State<NotesState>, id: String) -> bool {
+    state.notes.audio_left(&id)
+}
+
 /// Note R25: the line that says why a recording stopped by itself, "Stopped by itself: the call ended at 11:42", its
 /// note's end in local `HH:MM`, as the pill and the notification show it.
 pub(crate) fn stop_line(reason: StopReason, end_ms: i64) -> String {
@@ -637,6 +643,45 @@ pub fn notes_insights(state: State<NotesState>, id: String) -> Result<Vec<Insigh
             segments: it.segments,
         })
         .collect())
+}
+
+/// Recording R31: Delete audio: the ready note's audio files to the Recycle Bin, where File Explorer can put them back;
+/// the note stays, with its transcript, summary and highlights. Refused while the note records, waits or is written.
+#[tauri::command(async)]
+pub async fn notes_audio_recycle(
+    app: AppHandle,
+    state: State<'_, NotesState>,
+    id: String,
+    window: u64,
+) -> Result<(), String> {
+    if !crate::trash_allowed(&app, window) {
+        return Err(s::playback_delete_audio_failed());
+    }
+    let notes = Arc::clone(&state.notes);
+    // Windows' question before it would delete instead belongs to Delia's window.
+    let owner = app
+        .get_webview_window("main")
+        .and_then(|window| window.hwnd().ok())
+        .map(|hwnd| hwnd.0 as isize)
+        .unwrap_or(0);
+    tauri::async_runtime::spawn_blocking(move || {
+        notes
+            .recycle_audio(&id, |file| crate::recycle::recycle(file, owner))
+            .map_err(|e| match e {
+                TrashError::NoNote => s::notes_error_gone(),
+                TrashError::Recording => s::note_trash_recording(),
+                TrashError::Writing => s::note_trash_writing(),
+                TrashError::Failed(detail) => {
+                    log(
+                        "could not move a note's audio to the Recycle Bin",
+                        &[("error", &detail)],
+                    );
+                    s::playback_delete_audio_failed()
+                }
+            })
+    })
+    .await
+    .map_err(join_error)?
 }
 
 /// Note R17: moves the note's folder to the Recycle Bin when a delete's notice ends; refused while it records, is being
