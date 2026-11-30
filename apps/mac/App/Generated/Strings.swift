@@ -3434,7 +3434,7 @@ enum S {
     static func playbackAudioDeletedMac() -> String {
         let en = "Audio moved to the Trash; the transcript stays."
         let ru = "Аудио перемещено в Корзину; расшифровка осталась."
-        let es = "El audio se movió a la Papelera; la transcripción se queda."
+        let es = "El audio se movió a la Papelera; la transcripción se conserva."
         return pick(en, ru, es)
     }
 

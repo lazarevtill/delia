@@ -5953,7 +5953,7 @@
     "playback.audio-deleted-mac": {
       "en": "Audio moved to the Trash; the transcript stays.",
       "ru": "Аудио перемещено в Корзину; расшифровка осталась.",
-      "es": "El audio se movió a la Papelera; la transcripción se queda.",
+      "es": "El audio se movió a la Papelera; la transcripción se conserva.",
       "platforms": [
         "mac"
       ]
