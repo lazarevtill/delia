@@ -100,15 +100,16 @@
         {/each}
       </select>
     </label>
-    <MenuButton
-      label={S.playbackMore()}
-      title={S.playbackMore()}
-      disabled={audioDeleting() !== null}
-      menu={() => [{ label: S.playbackDeleteAudio(), onselect: () => void deleteHere() }]}
-    >
-      <span class="icon" aria-hidden="true">{"\uE712"}</span>
-    </MenuButton>
   {/if}
+  <!-- Its More stays when the recording cannot be played, so its audio can still go. -->
+  <MenuButton
+    label={S.playbackMore()}
+    title={S.playbackMore()}
+    disabled={audioDeleting() !== null}
+    menu={() => [{ label: S.playbackDeleteAudio(), onselect: () => void deleteHere() }]}
+  >
+    <span class="icon" aria-hidden="true">{"\uE712"}</span>
+  </MenuButton>
 </div>
 {#if deletion !== null && deletion.note === id && deletion.error !== null}
   <p class="error" role="alert">{deletion.error}</p>

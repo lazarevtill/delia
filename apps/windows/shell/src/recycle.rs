@@ -23,6 +23,16 @@ pub(crate) fn recycle(folder: &Path, owner: isize) -> io::Result<()> {
         let name = folder
             .file_name()
             .ok_or_else(|| io::Error::other("a note folder has a name"))?;
+        // A note's audio file keeps its note's folder in its name, so two notes' `mic.wav` never meet in the bin.
+        let name = match folder.parent().and_then(Path::file_name) {
+            Some(note) if folder.is_file() => {
+                let mut named = note.to_os_string();
+                named.push("-");
+                named.push(name);
+                named
+            }
+            _ => name.to_os_string(),
+        };
         return std::fs::rename(folder, bin.join(name));
     }
     // The list of paths ends with two NULs.
