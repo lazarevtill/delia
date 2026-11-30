@@ -273,6 +273,15 @@ pub(crate) enum Ended {
 /// R14: why a note's last run wrote nothing, until its next run starts; memory only.
 static FAILED: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
 
+/// The tests' notes reuse their ids, so each test starts with no failure kept from another's.
+#[cfg(test)]
+pub(crate) fn forget_failures() {
+    FAILED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clear();
+}
+
 /// R14: why the note's last run wrote nothing, if it did.
 pub(crate) fn failure(id: &str) -> Option<String> {
     FAILED.lock().unwrap().get(id).cloned()
