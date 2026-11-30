@@ -1244,3 +1244,33 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
     recording.stop()
     try await until { recording.state == .idle }
 }
+
+// spec: recording R40: on the Mac, once a Stop is taken the island's time stops at the Stop and says the recording is saving,
+// open and closed, while it waits for its devices
+@MainActor @Test(.timeLimit(.minutes(1))) func theRecordingIslandsTimeStopsAtTheStop() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), recording = runtime.recording, island = runtime.island
+    let away = ScreenInfo(id: 9, frame: CGRect(x: -16000, y: 0, width: 1512, height: 982), notch: CGRect(x: -16000 + 656, y: 950, width: 200, height: 32), builtin: true)
+    island.screens = { [away] }; island.pointer = { nil }
+    soundingRecording(runtime)
+    let configure = recording.configure, hold = StartHold()
+    recording.configure = { session in await configure(session); await hold.hold() }
+    NSApp.finishLaunching(); askOwnAccessibility()
+    recording.record()
+    try await until { hold.entered }
+    let summary = try #require(runtime.feed.summary)
+    island.showRecording(summary); island.visibilityChanged(true); island.pointerInside(true)
+    defer { island.hide() }
+    let panel = try #require(islandPanel(on: away))
+    recording.stop()
+    let stopMs = try #require(recording.stopMs), saving = S.recordSavingElapsed(clockText(max(0, stopMs - summary.startMs)))
+    func says(_ text: String) -> Bool { UIRunCheckRules.shows(accessibilityNodes(panel), text) }
+    try await until { says(saving) && nowMs() > stopMs + 1100 } // a running clock would be a second on by then
+    #expect(says(saving))
+    island.pointerInside(false) // the closed island shows the same time
+    try await until { !island.hoverCardVisible && says(saving) }
+    #expect(says(saving))
+    hold.release()
+    try await until { recording.state == .idle }
+}

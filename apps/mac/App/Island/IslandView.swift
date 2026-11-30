@@ -79,11 +79,14 @@ struct IslandView: View {
             Color.clear.frame(width: middle)
             ZStack(alignment: .trailing) { // a slot of its own even when empty, so she stays left of the notch
                 if let r = island.recording {
-                    VStack(alignment: .trailing, spacing: 0) { // "Paused" above the time, so an hour's time fits in any language
-                        if r.paused {
-                            Text(S.recordPaused()).font(.system(size: 9, weight: .medium)).foregroundStyle(secondary).accessibilityHidden(true)
+                    let stopMs = recording?.stopMs
+                    // "Paused", or "Saving" once a Stop is taken, above the time, so an hour's time fits in any language.
+                    VStack(alignment: .trailing, spacing: 0) {
+                        if stopMs != nil || r.paused {
+                            Text(stopMs != nil ? S.notesStageSaving() : S.recordPaused())
+                                .font(.system(size: 9, weight: .medium)).foregroundStyle(secondary).accessibilityHidden(true)
                         }
-                        ElapsedText(startMs: r.startMs, paused: r.paused, visible: island.visible, compact: true,
+                        ElapsedText(startMs: r.startMs, endMs: stopMs, paused: r.paused, visible: island.visible, compact: true,
                                     font: .system(size: 12, weight: .medium, design: .monospaced))
                             .foregroundStyle(.white)
                     }
@@ -157,14 +160,15 @@ struct IslandView: View {
     }
 
     /// The recording: its time, the newest live line, each source's state, level and warnings, and Stop, Pause or
-    /// Resume, and Open note.
+    /// Resume, and Open note. Once a Stop is taken it says "Saving", its time stopped at the Stop.
     @ViewBuilder private func recordingCard(_ r: RecordingSummary) -> some View {
-        let line = r.liveWarning != nil ? S.noteLiveStopped() : r.newestLine
+        let line = r.liveWarning != nil ? S.noteLiveStopped() : r.newestLine, stopMs = recording?.stopMs
         HStack(spacing: 6) {
-            Circle().fill(r.paused ? secondary : red).frame(width: 7, height: 7).accessibilityHidden(true)
-            Text(r.paused ? S.recordPaused() : S.notesStatusRecording()).font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+            Circle().fill(r.paused || stopMs != nil ? secondary : red).frame(width: 7, height: 7).accessibilityHidden(true)
+            Text(stopMs != nil ? S.notesStageSaving() : r.paused ? S.recordPaused() : S.notesStatusRecording())
+                .font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
                 .accessibilityHidden(true) // the time reads the whole line
-            ElapsedText(startMs: r.startMs, paused: r.paused, visible: island.visible, compact: true, font: .system(size: 12, design: .monospaced))
+            ElapsedText(startMs: r.startMs, endMs: stopMs, paused: r.paused, visible: island.visible, compact: true, font: .system(size: 12, design: .monospaced))
                 .foregroundStyle(secondary)
         }
         .lineLimit(1)

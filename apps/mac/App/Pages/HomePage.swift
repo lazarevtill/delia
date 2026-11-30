@@ -110,7 +110,8 @@ private struct Recorder: View {
             .padding(.top, 24)
             Group {
                 if active, let summary = runtime.feed.summary {
-                    ElapsedText(startMs: summary.startMs, paused: recording.pauseState == .paused, visible: visible, font: .callout.monospacedDigit())
+                    ElapsedText(startMs: summary.startMs, endMs: recording.stopMs, paused: recording.pauseState == .paused, visible: visible,
+                                font: .callout.monospacedDigit())
                         .foregroundStyle(.secondary)
                 } else {
                     Text(runtime.recordShortcut.display).font(.callout.monospaced()).foregroundStyle(.secondary)

@@ -446,3 +446,17 @@ private func todaysMeetings() -> [RawEvent] {
     hold.release()
     try await waitUntil { runtime.recording.state == .idle && enabled(window, S.recordStart()) == true }
 }
+
+// spec: recording R40: once a Stop is taken, Home's time stops at the Stop and says the recording is saving
+@MainActor @Test(.timeLimit(.minutes(1))) func homesTimeStopsAtTheStop() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), hold = StartHold()
+    let window = try await homeStarting(runtime, hold); defer { window.close() }
+    let startMs = try #require(runtime.feed.summary?.startMs)
+    runtime.recording.stop()
+    let stopMs = try #require(runtime.recording.stopMs), saving = S.recordSavingElapsed(clockText(max(0, stopMs - startMs)))
+    try await waitUntil { UIRunCheckRules.shows(accessibilityNodes(window), saving) && nowMs() > stopMs + 1100 } // a running clock is on by then
+    #expect(UIRunCheckRules.shows(accessibilityNodes(window), saving))
+    hold.release()
+    try await waitUntil { runtime.recording.state == .idle }
+}
