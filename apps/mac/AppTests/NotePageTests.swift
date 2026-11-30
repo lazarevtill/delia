@@ -1391,6 +1391,9 @@ private let nameLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAg
         await copyFromMore(.myNotes, of: id, runtime: runtime).value
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
         #expect(runtime.ui.noteMessage == S.noteCopyUnsavedMac() && heard == [S.summaryCopied()] && runtime.copiedParts.count == 1)
+        // Tried again once the save can go: copied, and the message of the copy that failed goes.
+        await copyFromMore(.myNotes, of: id, runtime: runtime).value
+        #expect(runtime.copiedParts.map(\.plain).last == "Ship it today" && heard.count == 2 && runtime.ui.noteMessage.isEmpty)
         for arguments in [["/Delia", "-DeliaCheckData", "/data", "-DeliaRunCheck", "/window.txt"], ["/Delia", "-DeliaUICheck", "/reports"]] {
             #expect(NoteSummary(store: store, launch: arguments).copyParts == nil, "\(arguments)")
         }
@@ -1399,7 +1402,7 @@ private let nameLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAg
         runtime.noteSummary.copyParts = NoteSummary(store: store, launch: ["/Delia", "-DeliaUICheck", "/reports"]).copyParts
         await copyFromMore(.myNotes, of: id, runtime: runtime).value
         #expect(try await store.load(id).body.myNotes == "Ship it today")
-        #expect(heard == [S.summaryCopied()] && runtime.copiedParts.count == 1 && runtime.ui.noteMessage.isEmpty)
+        #expect(heard.count == 2 && runtime.copiedParts.count == 2 && runtime.ui.noteMessage.isEmpty)
     }
 
     // spec: note R27: a copy belongs to its click: a newer copy ends it, so only that one writes; the page showing another note

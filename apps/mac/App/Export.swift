@@ -160,7 +160,8 @@ func copyOffers(myNotes: String, lines: [NoteLine], fillers: [String]?) -> (note
 }
 
 /// Note R27: More's Copy My notes or Copy transcript of note `id`, clicked now: VoiceOver hears "Copied" once it is copied, and
-/// nothing on the page changes, as the system's own Copy shows nothing; else the page says why. A newer copy or another note or
+/// nothing on the page shows it, as the system's own Copy shows nothing, but the message of a copy that failed goes; else the
+/// page says why. A newer copy or another note or
 /// page shown meanwhile ends it, and then it copies, says and announces nothing.
 @MainActor @discardableResult func copyFromMore(_ part: NotePart, of id: String, runtime: AppRuntime) -> Task<Void, Never> {
     let ui = runtime.ui, current = runtime.library.copyTurn()
@@ -172,6 +173,7 @@ func copyOffers(myNotes: String, lines: [NoteLine], fillers: [String]?) -> (note
     return Task {
         let message = await copying.value
         guard current() else { return } // a copy whose turn ended says and announces nothing
-        if let message { ui.noteMessage = message } else { ui.announce(S.summaryCopied()) }
+        ui.noteMessage = message ?? "" // a copy made takes away what one that failed said
+        if message == nil { ui.announce(S.summaryCopied()) }
     }
 }
