@@ -257,7 +257,8 @@ impl Detector {
                         let since = episode.since;
                         let owner = self.owner.take()?;
                         if !running.paused {
-                            let next = next_call(rules, &self.episodes, holding, since);
+                            let next =
+                                next_call(rules, &self.episodes, holding, since, &owner.note);
                             if free(&owner.app) || next.is_some() {
                                 return Some(Action::Stop {
                                     note: owner.note,
@@ -297,7 +298,7 @@ impl Detector {
             }
         })?;
         let left = left?;
-        let next = next_call(rules, &self.episodes, holding, since);
+        let next = next_call(rules, &self.episodes, holding, since, running.note);
         (free(app) || next.is_some()).then(|| Action::Stop {
             note: running.note.to_string(),
             left,
@@ -360,21 +361,28 @@ impl Detector {
 }
 
 /// R5's continuation: the first app in the file's order whose episode holds the microphone now, began after the call's
-/// episode began at `after`, so it is another call that started during the recording, and held it for `sustain_ms`.
+/// episode began at `after` and while the recording of `note` ran, as its first step with that recording was its own
+/// first, so it is another call that started during the recording, and held it for `sustain_ms`.
 fn next_call(
     rules: &Rules,
     episodes: &BTreeMap<String, Episode>,
     holding: &[&str],
     after: u64,
+    note: &str,
 ) -> Option<String> {
     rules
         .apps
         .iter()
         .find(|app| {
             holding.contains(&app.name.as_str())
-                && episodes
-                    .get(&app.name)
-                    .is_some_and(|episode| episode.sustained && episode.since > after)
+                && episodes.get(&app.name).is_some_and(|episode| {
+                    episode.sustained
+                        && episode.since > after
+                        && episode
+                            .call
+                            .as_ref()
+                            .is_some_and(|call| call.note == note && call.from <= episode.since)
+                })
         })
         .map(|app| app.name.clone())
 }

@@ -1,5 +1,7 @@
 {
-  "rules": ["R5"],
+  "rules": [
+    "R5"
+  ],
   "config": {
     "sustainSeconds": 5,
     "graceSeconds": 20,
@@ -7,45 +9,443 @@
     "minKeptSeconds": 30,
     "callMinSeconds": 120,
     "apps": [
-      {"name": "Teams", "windows": ["ms-teams", "teams"], "browser": false},
-      {"name": "Chrome", "windows": ["chrome"], "browser": true}
+      {
+        "name": "Teams",
+        "windows": [
+          "ms-teams",
+          "teams"
+        ],
+        "browser": false
+      },
+      {
+        "name": "Chrome",
+        "windows": [
+          "chrome"
+        ],
+        "browser": true
+      }
     ]
   },
   "cases": [
-    {"name": "a recording detection started stops at its call's end and the call another app began during it goes on in a new note", "automatic": true, "steps": [
-      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
-      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
-      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
-      {"at": 6000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
-      {"at": 100000, "holding": ["Teams", "Chrome"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
-      {"at": 300000, "holding": ["Chrome"], "recording": {"note": "n1", "paused": false}, "action": null, "next": 320000},
-      {"at": 320000, "holding": ["Chrome"], "recording": {"note": "n1", "paused": false}, "action": "stop n1 then Chrome", "left": 300000, "inferred": false, "next": null},
-      {"at": 321000, "owns": {"app": "Chrome", "note": "n2"}},
-      {"at": 322000, "holding": ["Chrome"], "recording": {"note": "n2", "paused": false}, "action": null, "next": null},
-      {"at": 500000, "holding": [], "recording": {"note": "n2", "paused": false}, "action": null, "next": 520000},
-      {"at": 520000, "holding": [], "recording": {"note": "n2", "paused": false}, "action": "stop n2", "left": 500000, "inferred": false, "next": null}
-    ]},
-    {"name": "a recording a call corroborates stops at that call's end and the call another app began during it goes on in a new note", "automatic": false, "steps": [
-      {"at": 0, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
-      {"at": 10000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
-      {"at": 200000, "holding": ["Teams", "Chrome"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 10}, "action": null, "next": null},
-      {"at": 400000, "holding": ["Chrome"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 30}, "action": null, "next": 420000},
-      {"at": 420000, "holding": ["Chrome"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 30}, "action": "stop m1 then Chrome", "left": 400000, "inferred": true, "next": null}
-    ]},
-    {"name": "an app that took the microphone with the call is no next call: nothing stops while it holds it", "automatic": false, "steps": [
-      {"at": 0, "holding": [], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
-      {"at": 10000, "holding": ["Teams", "Chrome"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 0}, "action": null, "next": null},
-      {"at": 200000, "holding": ["Chrome"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 12}, "action": null, "next": 220000},
-      {"at": 220000, "holding": ["Chrome"], "recording": {"note": "m1", "paused": false, "pausedOnce": false, "othersLines": 14}, "action": null, "next": null}
-    ]},
-    {"name": "a paused recording neither stops nor goes on in a new note", "automatic": true, "steps": [
-      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
-      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
-      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
-      {"at": 6000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
-      {"at": 100000, "holding": ["Teams", "Chrome"], "recording": {"note": "n1", "paused": true}, "action": null, "next": null},
-      {"at": 300000, "holding": ["Chrome"], "recording": {"note": "n1", "paused": true}, "action": null, "next": 320000},
-      {"at": 320000, "holding": ["Chrome"], "recording": {"note": "n1", "paused": true}, "action": null, "next": null}
-    ]}
+    {
+      "name": "a recording detection started stops at its call's end and the call another app began during it goes on in a new note",
+      "automatic": true,
+      "steps": [
+        {
+          "at": 0,
+          "holding": [
+            "Teams"
+          ],
+          "action": null,
+          "next": 5000
+        },
+        {
+          "at": 5000,
+          "holding": [
+            "Teams"
+          ],
+          "action": "start Teams",
+          "next": null
+        },
+        {
+          "at": 5000,
+          "owns": {
+            "app": "Teams",
+            "note": "n1"
+          }
+        },
+        {
+          "at": 6000,
+          "holding": [
+            "Teams"
+          ],
+          "recording": {
+            "note": "n1",
+            "paused": false
+          },
+          "action": null,
+          "next": null
+        },
+        {
+          "at": 100000,
+          "holding": [
+            "Teams",
+            "Chrome"
+          ],
+          "recording": {
+            "note": "n1",
+            "paused": false
+          },
+          "action": null,
+          "next": null
+        },
+        {
+          "at": 300000,
+          "holding": [
+            "Chrome"
+          ],
+          "recording": {
+            "note": "n1",
+            "paused": false
+          },
+          "action": null,
+          "next": 320000
+        },
+        {
+          "at": 320000,
+          "holding": [
+            "Chrome"
+          ],
+          "recording": {
+            "note": "n1",
+            "paused": false
+          },
+          "action": "stop n1 then Chrome",
+          "left": 300000,
+          "inferred": false,
+          "next": null
+        },
+        {
+          "at": 321000,
+          "owns": {
+            "app": "Chrome",
+            "note": "n2"
+          }
+        },
+        {
+          "at": 322000,
+          "holding": [
+            "Chrome"
+          ],
+          "recording": {
+            "note": "n2",
+            "paused": false
+          },
+          "action": null,
+          "next": null
+        },
+        {
+          "at": 500000,
+          "holding": [],
+          "recording": {
+            "note": "n2",
+            "paused": false
+          },
+          "action": null,
+          "next": 520000
+        },
+        {
+          "at": 520000,
+          "holding": [],
+          "recording": {
+            "note": "n2",
+            "paused": false
+          },
+          "action": "stop n2",
+          "left": 500000,
+          "inferred": false,
+          "next": null
+        }
+      ]
+    },
+    {
+      "name": "a recording a call corroborates stops at that call's end and the call another app began during it goes on in a new note",
+      "automatic": false,
+      "steps": [
+        {
+          "at": 0,
+          "holding": [],
+          "recording": {
+            "note": "m1",
+            "paused": false,
+            "pausedOnce": false,
+            "othersLines": 0
+          },
+          "action": null,
+          "next": null
+        },
+        {
+          "at": 10000,
+          "holding": [
+            "Teams"
+          ],
+          "recording": {
+            "note": "m1",
+            "paused": false,
+            "pausedOnce": false,
+            "othersLines": 0
+          },
+          "action": null,
+          "next": null
+        },
+        {
+          "at": 200000,
+          "holding": [
+            "Teams",
+            "Chrome"
+          ],
+          "recording": {
+            "note": "m1",
+            "paused": false,
+            "pausedOnce": false,
+            "othersLines": 10
+          },
+          "action": null,
+          "next": null
+        },
+        {
+          "at": 400000,
+          "holding": [
+            "Chrome"
+          ],
+          "recording": {
+            "note": "m1",
+            "paused": false,
+            "pausedOnce": false,
+            "othersLines": 30
+          },
+          "action": null,
+          "next": 420000
+        },
+        {
+          "at": 420000,
+          "holding": [
+            "Chrome"
+          ],
+          "recording": {
+            "note": "m1",
+            "paused": false,
+            "pausedOnce": false,
+            "othersLines": 30
+          },
+          "action": "stop m1 then Chrome",
+          "left": 400000,
+          "inferred": true,
+          "next": null
+        }
+      ]
+    },
+    {
+      "name": "an app that took the microphone with the call is no next call: nothing stops while it holds it",
+      "automatic": false,
+      "steps": [
+        {
+          "at": 0,
+          "holding": [],
+          "recording": {
+            "note": "m1",
+            "paused": false,
+            "pausedOnce": false,
+            "othersLines": 0
+          },
+          "action": null,
+          "next": null
+        },
+        {
+          "at": 10000,
+          "holding": [
+            "Teams",
+            "Chrome"
+          ],
+          "recording": {
+            "note": "m1",
+            "paused": false,
+            "pausedOnce": false,
+            "othersLines": 0
+          },
+          "action": null,
+          "next": null
+        },
+        {
+          "at": 200000,
+          "holding": [
+            "Chrome"
+          ],
+          "recording": {
+            "note": "m1",
+            "paused": false,
+            "pausedOnce": false,
+            "othersLines": 12
+          },
+          "action": null,
+          "next": 220000
+        },
+        {
+          "at": 220000,
+          "holding": [
+            "Chrome"
+          ],
+          "recording": {
+            "note": "m1",
+            "paused": false,
+            "pausedOnce": false,
+            "othersLines": 14
+          },
+          "action": null,
+          "next": null
+        }
+      ]
+    },
+    {
+      "name": "a paused recording neither stops nor goes on in a new note",
+      "automatic": true,
+      "steps": [
+        {
+          "at": 0,
+          "holding": [
+            "Teams"
+          ],
+          "action": null,
+          "next": 5000
+        },
+        {
+          "at": 5000,
+          "holding": [
+            "Teams"
+          ],
+          "action": "start Teams",
+          "next": null
+        },
+        {
+          "at": 5000,
+          "owns": {
+            "app": "Teams",
+            "note": "n1"
+          }
+        },
+        {
+          "at": 6000,
+          "holding": [
+            "Teams"
+          ],
+          "recording": {
+            "note": "n1",
+            "paused": false
+          },
+          "action": null,
+          "next": null
+        },
+        {
+          "at": 100000,
+          "holding": [
+            "Teams",
+            "Chrome"
+          ],
+          "recording": {
+            "note": "n1",
+            "paused": true
+          },
+          "action": null,
+          "next": null
+        },
+        {
+          "at": 300000,
+          "holding": [
+            "Chrome"
+          ],
+          "recording": {
+            "note": "n1",
+            "paused": true
+          },
+          "action": null,
+          "next": 320000
+        },
+        {
+          "at": 320000,
+          "holding": [
+            "Chrome"
+          ],
+          "recording": {
+            "note": "n1",
+            "paused": true
+          },
+          "action": null,
+          "next": null
+        }
+      ]
+    },
+    {
+      "name": "an app that held the microphone before the recording began is no next call, also once it outlasts the recording's call",
+      "automatic": false,
+      "steps": [
+        {
+          "at": 0,
+          "holding": [
+            "Teams"
+          ],
+          "action": null,
+          "next": 5000
+        },
+        {
+          "at": 5000,
+          "holding": [
+            "Teams"
+          ],
+          "action": "prompt Teams",
+          "next": null
+        },
+        {
+          "at": 10000,
+          "holding": [
+            "Teams",
+            "Chrome"
+          ],
+          "action": null,
+          "next": 15000
+        },
+        {
+          "at": 15000,
+          "holding": [
+            "Teams",
+            "Chrome"
+          ],
+          "action": "prompt Chrome",
+          "next": null
+        },
+        {
+          "at": 60000,
+          "holding": [
+            "Teams",
+            "Chrome"
+          ],
+          "recording": {
+            "note": "m1",
+            "paused": false,
+            "pausedOnce": false,
+            "othersLines": 0
+          },
+          "action": null,
+          "next": null
+        },
+        {
+          "at": 400000,
+          "holding": [
+            "Chrome"
+          ],
+          "recording": {
+            "note": "m1",
+            "paused": false,
+            "pausedOnce": false,
+            "othersLines": 30
+          },
+          "action": null,
+          "next": 420000
+        },
+        {
+          "at": 420000,
+          "holding": [
+            "Chrome"
+          ],
+          "recording": {
+            "note": "m1",
+            "paused": false,
+            "pausedOnce": false,
+            "othersLines": 30
+          },
+          "action": null,
+          "next": null
+        }
+      ]
+    }
   ]
 }

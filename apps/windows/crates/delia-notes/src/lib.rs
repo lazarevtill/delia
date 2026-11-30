@@ -1374,13 +1374,15 @@ impl Notes {
                 (self.inner.emit)(NotesEvent::Changed(new_id));
                 return Ok(HandOver::Refused);
             }
+            // Its end is the moment of the swap, read under the slot's lock, so a Pause or Stop right after it, which
+            // reaches the new recording, never leaves the old one more than it held then.
+            let at = (Instant::now(), delia_store::now_ms());
             let old = slot.take();
             *slot = Some(live);
-            old
+            old.map(|old| (old, at))
         };
         self.spawn_workers(&new_id, workers);
-        if let Some(old) = old {
-            let (now, now_ms) = (Instant::now(), delia_store::now_ms());
+        if let Some((old, (now, now_ms))) = old {
             self.end(old, now, now_ms, None);
         }
         // Note R25: it stopped at its call's end.

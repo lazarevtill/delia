@@ -2161,8 +2161,10 @@ pub(crate) fn prompt(app: &AppHandle, offer: Option<Offer>) {
 /// shows a calendar heads-up, which keeps its place; a notification tells it then.
 pub(crate) fn stopped(app: &AppHandle, note: String, line: String) {
     let offer = Offer::Stopped { note, line };
-    let pill = app.state::<NotesState>().settings.lock().unwrap().show_pill;
-    if pill {
+    let state = app.state::<NotesState>();
+    let pill = state.settings.lock().unwrap().show_pill;
+    // The pill shows a recording first, as the one a continuation started (detection R5): a notification tells it then.
+    if pill && state.notes.status().recording.is_none() {
         prompt(app, Some(offer));
     } else {
         notify(app, offer);
