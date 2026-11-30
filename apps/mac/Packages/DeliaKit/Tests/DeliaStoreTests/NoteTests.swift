@@ -842,6 +842,21 @@ private func binned(_ bin: URL) throws -> [String] { try FileManager.default.con
     #expect(try await store.load("2") == one)
 }
 
+// spec: recording R31: a symbolic link at a WAV's name is no WAV of the note: it is never handed to the Trash, never counted as
+// left, and the file it points to stays where it is
+@Test func deleteAudioLeavesALinkAtAWavsName() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, bin, seen) = try audioTrashingStore(dir)
+    _ = try await savedNote(store, status: .ready, startMs: 1)
+    let folder = try store.folder("1"), outside = dir.root.appending(path: "elsewhere.wav")
+    try FileManager.default.moveItem(at: folder.appending(path: CaptureSource.system.file), to: outside)
+    try FileManager.default.createSymbolicLink(at: folder.appending(path: CaptureSource.system.file), withDestinationURL: outside)
+    #expect(try await store.trashAudio("1") == AudioTrashResult(moved: [.microphone], failed: [], left: false, kept: false))
+    #expect(try binned(bin) == ["1-mic.wav"] && seen.asked.withLock { $0 } == ["1-mic.wav"])
+    #expect(!store.audioFilesLeft("1") && FileManager.default.fileExists(atPath: outside.path))
+}
+
 // spec: recording R31: Delete audio is refused while the note records or is written, checked in the turn of its moves, and
 // moves nothing
 @Test func deleteAudioIsRefusedWhileTheNoteRecordsOrIsWritten() async throws {

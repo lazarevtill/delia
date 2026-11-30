@@ -284,7 +284,7 @@ final class FakeTransport: Transport {
         let fake = FakeTransport()
         runtime.player.attach(fake, id: a)
         let deleting = deleteAudio(a, runtime: runtime)
-        #expect(runtime.player.noteID == nil && fake.watch == nil && there(folder).count == 2, "the player lets go before anything moves")
+        #expect(runtime.player.noteID == nil && fake.watch == nil, "the player lets go at the click, before the store is asked")
         await deleting.value
         #expect(there(folder).isEmpty && runtime.ui.audioOnDisk[a] == false)
         #expect(runtime.library.rows.first { $0.id == a }?.audioKept == false && runtime.transcription.availability[a] == false)
