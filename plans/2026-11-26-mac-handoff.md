@@ -141,6 +141,7 @@ The Mac session fills this in: each merged pull request that touched a shared fi
 
 | Pull request | What it changed in shared files | What Windows does |
 |---|---|---|
+| #242 | None; this page only: the stale #238 row in Windows → Mac, which #241's merge of `main` brought back, dropped | When merging `main` into a branch, keep this page's rows as `main` has them. |
 | #240 | Recording R31's Mac text, playback and note R17 Mac lines: Delete audio in the note page's More; `playback.delete-audio` gains `mac`, new `playback.audio-deleted-mac`, `playback.delete-audio-failed-mac` and `playback.audio-left-mac` | Nothing. |
 | #235 | Note R27's Mac line: More's Copy My notes and Copy transcript; `note.copy.notes` and `note.copy.transcript` gain `mac`, new `note.copy.unsaved-mac`; summary R21's Mac line: a too-long email's copy takes the same copy turn | Nothing. |
 | #233 | Summary R24's Mac line: the note page says what a waiting automatic summary waits for; `summary.waiting.call` and `summary.waiting.queue` gain `mac` | Nothing. |
