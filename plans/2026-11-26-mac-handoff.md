@@ -63,7 +63,6 @@ On branches or decided, not on `main` yet. Do not build these on the Mac ahead o
 
 ### On branches
 
-- **A summary a quit left** (`windows/auto-resume`, summary R24): the notes the engine on this PC still owes an automatic summary are kept in Windows' `settings.json` (`summaryAutoWaiting`) and summarized at the next launch while that engine still writes by itself; never with any other engine. The Mac after it merges: nothing required; its Apple model notes are its own.
 
 ### Decided by the Windows session (2026-11-30), not built yet
 
@@ -88,7 +87,8 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
-| (this PR) | Detection R5 (Windows): when the recording's call ends while another listed app holds the microphone in a call that began during the recording and held it `sustainSeconds`, the recording stops whole and a new note records that call at once, with no offer; `Action::Stop` gains `next`; a new fixture area `shared/fixtures/continue/` (`detector.json`), listed for the Mac in `pending.json`; the existing `detection` and `auto-stop` cases are unchanged | Nothing required: the Mac stops only once no listed app holds the microphone. To match, if wanted: start the new note at the island's next-call offer without asking, then replay `continue/detector.json` and take it off `pending.json`. |
+| #243 | Detection R5 (Windows): when the recording's call ends while another listed app holds the microphone in a call that began during the recording and held it `sustainSeconds`, the recording stops whole and a new note records that call at once, with no offer; `Action::Stop` gains `next`; a new fixture area `shared/fixtures/continue/` (`detector.json`), listed for the Mac in `pending.json`; the existing `detection` and `auto-stop` cases are unchanged | Nothing required: the Mac stops only once no listed app holds the microphone. To match, if wanted: start the new note at the island's next-call offer without asking, then replay `continue/detector.json` and take it off `pending.json`. |
+| #241 | Summary R24 (Windows): a note the engine on this PC owes an automatic summary is kept in Windows' `settings.json` (`summaryAutoWaiting`), so the next launch summarizes it while that engine still writes by itself; never with another engine | Nothing: the Mac's Apple model notes are its own; to match, if wanted, the Mac could keep the notes its on-device model still owes a summary across a quit. |
 | #238 | Recording R31 (Windows): Delete audio in the player's More moves a ready note's audio to the Recycle Bin and keeps the note; `playback.delete-audio`, `playback.delete-audio-failed`, `playback.audio-deleted` and `playback.more` added for Windows | Done in #240: Delete audio in the Mac note page's More moves the note's audio to the Trash and keeps the note. |
 | #234 | Note R7 (Windows): in a window 900 px wide or less, Notes shows the list or the note, with All notes (`notes.all`, Windows only) to go back; the note reads in a column of at most 860 px | Nothing: the Mac's window has its own split view. |
 | #232 | Note R23, R27 (Windows): the note page's command bar is Copy, a split button that copies the tab shown and whose menu copies the summary, My notes or the transcript as plain and formatted text and has Export as Markdown, and More with Re-transcribe and Delete; `note.copy.*` added and `note.more` gains `windows`; the Windows-only `notes.action.export-short` removed; shortcuts R8 | Done in #235: Copy My notes and Copy transcript in the note page's More menu, as plain text and RTF, each after its saves; the summary keeps the Copy beside each answer. |
@@ -141,6 +141,7 @@ The Mac session fills this in: each merged pull request that touched a shared fi
 
 | Pull request | What it changed in shared files | What Windows does |
 |---|---|---|
+| #242 | None; this page only: the stale #238 row in Windows → Mac, which #241's merge of `main` brought back, dropped | When merging `main` into a branch, keep this page's rows as `main` has them. |
 | #240 | Recording R31's Mac text, playback and note R17 Mac lines: Delete audio in the note page's More; `playback.delete-audio` gains `mac`, new `playback.audio-deleted-mac`, `playback.delete-audio-failed-mac` and `playback.audio-left-mac` | Nothing. |
 | #235 | Note R27's Mac line: More's Copy My notes and Copy transcript; `note.copy.notes` and `note.copy.transcript` gain `mac`, new `note.copy.unsaved-mac`; summary R21's Mac line: a too-long email's copy takes the same copy turn | Nothing. |
 | #233 | Summary R24's Mac line: the note page says what a waiting automatic summary waits for; `summary.waiting.call` and `summary.waiting.queue` gain `mac` | Nothing. |

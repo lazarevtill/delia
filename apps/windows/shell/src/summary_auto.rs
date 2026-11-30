@@ -13,7 +13,7 @@ use delia_core::log::log;
 use delia_core::note::Language;
 use delia_core::summary::{clean_title, own_title};
 use delia_net::summary::{auto_on, base_url};
-use delia_store::settings::Settings;
+use delia_store::settings::{Settings, save_settings};
 use delia_store::summary_file::Loaded;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -54,6 +54,12 @@ struct Queue {
     tries: BTreeMap<String, usize>,
     /// R30: the notes released for the file of the engine on this PC, which run only on it.
     here: BTreeSet<String>,
+    /// R24: each note's last time saved ready, numbered, so a Cancel of its run frees what it is owed only when no
+    /// later Ready queued it again.
+    turns: BTreeMap<String, u64>,
+    turn: u64,
+    /// R24: the turn of the note whose run goes on, as it was when the run took it.
+    running_turn: Option<u64>,
 }
 
 impl Queue {
@@ -64,6 +70,7 @@ impl Queue {
             self.waiting.push_back(id.to_string());
         }
         self.tries.remove(id);
+        self.next_turn(id);
         self.running.as_deref() == Some(id)
     }
 
@@ -78,7 +85,14 @@ impl Queue {
         if !self.waiting.iter().any(|waiting| waiting == id) {
             self.waiting.push_back(id.to_string());
         }
+        self.next_turn(id);
         true
+    }
+
+    /// R24: the note is queued again, a new turn, so a Cancel read before it frees nothing it is owed now.
+    fn next_turn(&mut self, id: &str) {
+        self.turn += 1;
+        self.turns.insert(id.to_string(), self.turn);
     }
 
     /// R24: the next note to try, while no run goes on and no call is on (recording R45).
@@ -151,6 +165,9 @@ static QUEUE: Mutex<Queue> = Mutex::new(Queue {
     running: None,
     tries: BTreeMap::new(),
     here: BTreeSet::new(),
+    turns: BTreeMap::new(),
+    turn: 0,
+    running_turn: None,
 });
 
 /// R24: an automatic run of the note was dropped because the note changed while it ran: whether the note runs again by
@@ -204,9 +221,116 @@ pub(crate) fn release<H: Host>(host: &H) {
 
 /// R30: the user chose another engine: the notes held for the engine on this PC get nothing, those released for it and
 /// still waiting for their run included, so choosing it again does not bring them back.
-pub(crate) fn drop_held() {
+pub(crate) fn drop_held<H: Host>(host: &H) {
     HELD.lock().unwrap().clear();
     QUEUE.lock().unwrap().drop_released();
+    keep_none(host);
+}
+
+/// R24, R30: keeps whether the engine on this PC still owes `id` its summary in `settings.json`, so a quit before its
+/// run leaves it for the next launch; nothing is saved while the file could not be read (setup R28).
+fn keep<H: Host>(host: &H, id: &str, owed: bool) {
+    let state = host.notes_state();
+    let mut settings = state.settings.lock().unwrap();
+    if settings.unreadable || settings.summary_auto_waiting.iter().any(|w| w == id) == owed {
+        return;
+    }
+    let mut changed = settings.clone();
+    if owed {
+        changed.summary_auto_waiting.push(id.to_string());
+    } else {
+        changed.summary_auto_waiting.retain(|w| w != id);
+    }
+    match save_settings(&state.data_dir, &changed) {
+        Ok(()) => *settings = changed,
+        Err(e) => log(
+            "could not keep the notes waiting for a summary",
+            &[("error", &e)],
+        ),
+    }
+}
+
+/// R24: what is owed and what waits change together, so a note queued again as its run ends is never dropped from
+/// `settings.json` by that end. Taken before the queue, the held notes and the settings, and never while one is held.
+static OWED: Mutex<()> = Mutex::new(());
+
+/// R24: the note's last turn in the queue.
+fn turn_of(id: &str) -> Option<u64> {
+    QUEUE.lock().unwrap().turns.get(id).copied()
+}
+
+/// R24: the turn of the note's automatic run going on, as it was when the run took the note; none while none does.
+pub(crate) fn running_turn(id: &str) -> Option<u64> {
+    let queue = QUEUE.lock().unwrap();
+    (queue.running.as_deref() == Some(id)).then_some(queue.running_turn)?
+}
+
+/// R24: the user cancelled the note's automatic run, queued at `turn`: it is owed nothing more, unless it was queued
+/// again since, by a Ready, as Re-transcribe gives, a call or a change, or it waits, for its turn or the file.
+pub(crate) fn cancelled<H: Host>(host: &H, id: &str, turn: Option<u64>) {
+    let _owed = OWED.lock().unwrap();
+    if turn_of(id) == turn && !owed_still(id) {
+        keep(host, id, false);
+    }
+}
+
+/// R24: whether the note waits for its automatic run, for its turn or for the file of the engine on this PC.
+fn owed_still(id: &str) -> bool {
+    QUEUE
+        .lock()
+        .unwrap()
+        .waiting
+        .iter()
+        .any(|waiting| waiting == id)
+        || HELD.lock().unwrap().iter().any(|held| held == id)
+}
+
+/// R24: `owed_still`, or its run going on, as one a queue's next turn started after its last run ended.
+fn owed_or_running(id: &str) -> bool {
+    owed_still(id) || QUEUE.lock().unwrap().running.as_deref() == Some(id)
+}
+
+/// R24, R30: no note is owed a summary any more, as once another engine is chosen.
+fn keep_none<H: Host>(host: &H) {
+    let state = host.notes_state();
+    let mut settings = state.settings.lock().unwrap();
+    if settings.unreadable || settings.summary_auto_waiting.is_empty() {
+        return;
+    }
+    let changed = Settings {
+        summary_auto_waiting: Vec::new(),
+        ..settings.clone()
+    };
+    match save_settings(&state.data_dir, &changed) {
+        Ok(()) => *settings = changed,
+        Err(e) => log(
+            "could not keep the notes waiting for a summary",
+            &[("error", &e)],
+        ),
+    }
+}
+
+/// R24, R30: at launch, the notes a quit left owed a summary by the engine on this PC wait again, in their order,
+/// while that engine still writes by itself; with any other engine they get nothing, as a launch never sends a call.
+fn resume_owed<H: Host>(host: &H) {
+    let owed = host
+        .notes_state()
+        .settings
+        .lock()
+        .unwrap()
+        .summary_auto_waiting
+        .clone();
+    if owed.is_empty() {
+        return;
+    }
+    if !for_this_pc(host) {
+        keep_none(host);
+        return;
+    }
+    // Bound to the engine on this PC, as a note released for its file is, so choosing another drops them (R30).
+    for id in owed {
+        enqueue(host, &id, true);
+    }
 }
 
 /// R30: whether a note saved ready now is for the engine on this PC: it writes the note by itself, as the engine or the
@@ -314,6 +438,7 @@ pub(crate) fn became_ready(app: &AppHandle, id: &str) {
 
 /// R24: the notes are open: the notes saved ready meanwhile are queued now.
 pub(crate) fn notes_opened(app: &AppHandle) {
+    resume_owed(app);
     let parked = PARKED.lock().unwrap().take().unwrap_or_default();
     for id in parked {
         queue(app, &id);
@@ -344,11 +469,15 @@ fn turned<H: Host>(host: &H, on: bool, recording: bool) {
     }
     // Only a run the call itself stops waits again: one the user cancelled, or a change of Settings stopped, before the
     // call started stays stopped.
-    let running = QUEUE.lock().unwrap().running.clone();
-    if let Some(id) = running
-        && summary_run::cancel_auto(&id, Stop::Call)
+    // Under `OWED`, so the run's end, which may come between the two, finds it waiting and keeps it owed.
     {
-        wait_again(&id);
+        let _owed = OWED.lock().unwrap();
+        let running = QUEUE.lock().unwrap().running.clone();
+        if let Some(id) = running
+            && summary_run::cancel_auto(&id, Stop::Call)
+        {
+            wait_again(&id);
+        }
     }
     // R28: then a recording that starts ends the program on this PC, so it never competes with the call, and a call only
     // detection sees ends it while no run or request the user clicked holds it; the run it stopped ends as stopped, not
@@ -368,6 +497,7 @@ pub(crate) fn wait_again(id: &str) {
     if !queue.waiting.iter().any(|waiting| waiting == id) {
         queue.waiting.push_front(id.to_string());
     }
+    queue.next_turn(id);
 }
 
 /// R24: the note waits for its run; a Ready of the note whose automatic run goes on, as after Re-transcribe, stops that
@@ -382,11 +512,16 @@ fn enqueue<H: Host>(host: &H, id: &str, here: bool) {
     if PAUSED.lock().unwrap().why.is_some() {
         return;
     }
-    // R30: one the engine on this PC is to write waits for its file.
-    if for_this_pc(host) && hold(host, id) {
-        return;
-    }
+    // R30: one the engine on this PC is to write is owed its summary until its run ends, and waits for its file.
+    let this_pc = for_this_pc(host);
     let running = {
+        let _owed = OWED.lock().unwrap();
+        if this_pc || here {
+            keep(host, id, true);
+        }
+        if this_pc && hold(host, id) {
+            return;
+        }
         let mut queue = QUEUE.lock().unwrap();
         if here {
             queue.here.insert(id.to_string());
@@ -415,13 +550,24 @@ fn pump<H: Host>(host: &H) {
                 return;
             };
             queue.running = Some(id.clone());
+            queue.running_turn = queue.turns.get(&id).copied();
             let here = queue.here.contains(&id);
             (id, here)
         };
         if summary_run::start_auto(host, &id, here).is_ok() {
             return;
         }
-        QUEUE.lock().unwrap().ended(&id);
+        let _owed = OWED.lock().unwrap();
+        let deferred = {
+            let mut queue = QUEUE.lock().unwrap();
+            queue.ended(&id);
+            queue.waiting.iter().any(|waiting| waiting == &id)
+        } || HELD.lock().unwrap().iter().any(|held| held == &id);
+        // Owed no more once dropped; one its start put back to wait, as for a call or the file, stays owed.
+        if !deferred {
+            keep(host, &id, false);
+        }
+        drop(_owed);
         // Its page no longer says it waits, as when a pause or the switch turned off dropped it.
         host.changed(&id);
     }
@@ -454,7 +600,15 @@ pub(crate) fn ended<H: Host>(
 
 /// R24: an automatic run ended and its note's slot is free: the next note runs.
 pub(crate) fn done<H: Host>(host: &H, id: &str) {
-    QUEUE.lock().unwrap().ended(id);
+    {
+        let _owed = OWED.lock().unwrap();
+        QUEUE.lock().unwrap().ended(id);
+        // Owed no more once its run ended, unless it waits again, as after a call stopped it or it changed, or waits
+        // for the file, or the next turn already started it again.
+        if !owed_or_running(id) {
+            keep(host, id, false);
+        }
+    }
     pump(host);
 }
 
@@ -1333,7 +1487,7 @@ mod tests {
         *engine.hold.lock().unwrap() = Some("summary");
         ready(&host, &ids[0]);
         engine.next();
-        crate::summary_run::notes_summary_cancel(ids[0].clone());
+        crate::summary_run::cancel_run(&ids[0]);
         // A recording starts while the cancelled request still waits for its answer.
         host.set_recording(true);
         turned(&host, true, true);
@@ -1835,6 +1989,90 @@ mod tests {
         crate::summary::choose_engine(&host, Some("delia".into())).unwrap();
         assert_eq!(held(), Vec::<String>::new());
         assert_eq!(waiting(), [ids[0].clone()]);
+        *super::QUEUE.lock().unwrap() = Queue::default();
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24. A cancelled automatic run is owed nothing more, unless its note waits again.
+    #[test]
+    fn a_cancelled_automatic_run_is_owed_nothing_more_unless_it_waits_again() {
+        let _turn = serial();
+        let (host, ids, root) = app(
+            "cancel-owed",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        let state = host.notes_state();
+        let owed = || state.settings.lock().unwrap().summary_auto_waiting.clone();
+        state.settings.lock().unwrap().summary_auto_waiting = vec![ids[0].clone()];
+        super::QUEUE
+            .lock()
+            .unwrap()
+            .waiting
+            .push_back(ids[0].clone());
+        let turn = super::turn_of(&ids[0]);
+        super::cancelled(&host, &ids[0], turn);
+        assert_eq!(owed(), [ids[0].clone()], "it waits again");
+        *super::QUEUE.lock().unwrap() = Queue::default();
+        super::HELD.lock().unwrap().push(ids[0].clone());
+        super::cancelled(&host, &ids[0], turn);
+        assert_eq!(owed(), [ids[0].clone()], "it waits for the file");
+        super::HELD.lock().unwrap().clear();
+        super::QUEUE.lock().unwrap().ready(&ids[0]);
+        super::QUEUE.lock().unwrap().waiting.clear();
+        super::cancelled(&host, &ids[0], turn);
+        assert_eq!(
+            owed(),
+            [ids[0].clone()],
+            "saved ready again since the Cancel"
+        );
+        let turn = super::turn_of(&ids[0]);
+        super::cancelled(&host, &ids[0], turn);
+        assert!(owed().is_empty());
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24 R30. A note the engine on this PC owes a summary is kept in the settings, so the next launch
+    // queues it again, only while that engine still writes; once another is chosen it gets nothing.
+    #[test]
+    fn a_note_a_quit_left_owed_by_this_pc_waits_again_at_the_next_launch() {
+        let _one = crate::local_engine::tests::one();
+        let (host, ids, root) = app(
+            "owed",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        let state = host.notes_state();
+        *state.settings.lock().unwrap() = delia_store::settings::Settings {
+            summary_default_pending: true,
+            ..delia_store::settings::Settings::default()
+        };
+        host.set_local_file(false);
+        ready(&host, &ids[0]);
+        assert_eq!(held(), [ids[0].clone()]);
+        let owed = || state.settings.lock().unwrap().summary_auto_waiting.clone();
+        assert_eq!(owed(), [ids[0].clone()]);
+        // A new launch: memory holds nothing, the settings keep the note.
+        super::HELD.lock().unwrap().clear();
+        super::resume_owed(&host);
+        assert_eq!(held(), [ids[0].clone()]);
+        // With the file in place and a call on, it waits bound to this PC, so another engine drops it.
+        super::HELD.lock().unwrap().clear();
+        host.set_local_file(true);
+        host.set_recording(true);
+        crate::summary::choose_engine(&host, Some("delia".into())).unwrap();
+        super::resume_owed(&host);
+        assert_eq!(waiting(), [ids[0].clone()]);
+        assert!(super::QUEUE.lock().unwrap().here.contains(&ids[0]));
+        // Another engine chosen: the note gets nothing, and the next launch queues nothing.
+        crate::summary::choose_engine(&host, Some("custom".into())).unwrap();
+        assert!(owed().is_empty());
+        assert!(waiting().is_empty(), "dropped from the queue too");
+        super::HELD.lock().unwrap().clear();
+        super::resume_owed(&host);
+        assert!(held().is_empty() && waiting().is_empty());
         *super::QUEUE.lock().unwrap() = Queue::default();
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
