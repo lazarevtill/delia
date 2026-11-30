@@ -79,6 +79,21 @@ pub enum StartError {
     Io(String),
 }
 
+/// Detection R5's continuation: the new note that took the recording over, or none, as the slot no longer held that
+/// recording unpaused.
+#[derive(Debug, PartialEq, Eq)]
+pub enum HandOver {
+    Started(String),
+    Refused,
+}
+
+/// What a recording's watch and live threads take once it is in the slot.
+struct Workers {
+    wake_rx: mpsc::Receiver<()>,
+    live_wake_rx: mpsc::Receiver<()>,
+    others: Arc<AtomicU64>,
+}
+
 /// Why a note action was refused; the app words it.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ActionError {
@@ -996,11 +1011,51 @@ impl Notes {
             speakers: Vec::new(),
             lines: Vec::new(),
         };
+        let (begun, recorder, awake) = self.open_note(recording, into)?;
+        let id = begun.id().to_string();
+        // The recording is in its slot before its watch thread starts, whose first tick would otherwise find no
+        // recording and end; a Stop in between wakes the thread, which then ends at once.
+        let (live, workers) = self.live_for(recorder, awake);
+        *self.inner.recorder.lock().unwrap() = Some(live);
+        self.spawn_workers(&id, workers);
+        (self.inner.emit)(NotesEvent::Recorder(self.status()));
+        Ok(id)
+    }
+
+    /// A new recording's note, `title` at the local `start_local`, begun with its devices open (R25).
+    fn open_new(
+        &self,
+        title: String,
+        start_local: String,
+    ) -> Result<(Begun, Recorder, Box<dyn Send>), StartError> {
+        let recording = Note {
+            id: String::new(),
+            title,
+            start_ms: delia_store::now_ms(),
+            end_ms: None,
+            start_local,
+            status: NoteStatus::Recording,
+            language: delia_core::note::Language::Auto,
+            error: None,
+            my_notes: String::new(),
+            edited: false,
+            sources: Vec::new(),
+            speakers: Vec::new(),
+            lines: Vec::new(),
+        };
+        self.open_note(recording, None)
+    }
+
+    /// Begins `recording`'s note, into the draft `into` if any, and opens its devices; a failure leaves no note.
+    fn open_note(
+        &self,
+        recording: Note,
+        into: Option<&str>,
+    ) -> Result<(Begun, Recorder, Box<dyn Send>), StartError> {
         // R38: from the click, so the PC does not sleep while the devices open; every failed start below drops it.
         let awake = self.inner.power.keep_awake();
         let begun = self.inner.begin(recording, into)?;
-        let id = begun.id().to_string();
-        let mut recorder = match (self.inner.open)(&self.inner.store, &id) {
+        let mut recorder = match (self.inner.open)(&self.inner.store, begun.id()) {
             Ok(recorder) => recorder,
             Err(e) => {
                 self.inner.undo(&begun);
@@ -1018,12 +1073,15 @@ impl Notes {
         if !self.inner.engines.installed() {
             (self.inner.emit)(NotesEvent::NeedsEngine);
         }
-        // The recording is in its slot before its watch thread starts, whose first tick would otherwise find no
-        // recording and end; a Stop in between wakes the thread, which then ends at once.
+        Ok((begun, recorder, awake))
+    }
+
+    /// The slot's entry for a recording, and what its watch and live threads take once it is in the slot.
+    fn live_for(&self, recorder: Recorder, awake: Box<dyn Send>) -> (Live, Workers) {
         let (wake, wake_rx) = mpsc::sync_channel::<()>(1);
         let (live_wake, live_wake_rx) = mpsc::sync_channel::<()>(1);
         let others = Arc::<AtomicU64>::default();
-        *self.inner.recorder.lock().unwrap() = Some(Live {
+        let live = Live {
             recorder,
             wake,
             monitor: None,
@@ -1031,9 +1089,21 @@ impl Notes {
             live: None,
             others: Arc::clone(&others),
             _awake: awake,
-        });
-        let monitor = self.spawn_monitor(id.clone(), wake_rx);
-        let live_thread = self.spawn_live(id.clone(), live_wake_rx, others);
+        };
+        (
+            live,
+            Workers {
+                wake_rx,
+                live_wake_rx,
+                others,
+            },
+        )
+    }
+
+    /// Starts the watch and live threads of the recording of `id`, now in the slot.
+    fn spawn_workers(&self, id: &str, workers: Workers) {
+        let monitor = self.spawn_monitor(id.to_string(), workers.wake_rx);
+        let live_thread = self.spawn_live(id.to_string(), workers.live_wake_rx, workers.others);
         if let Some(live) = self
             .inner
             .recorder
@@ -1045,8 +1115,6 @@ impl Notes {
             live.monitor = Some(monitor);
             live.live = Some(live_thread);
         }
-        (self.inner.emit)(NotesEvent::Recorder(self.status()));
-        Ok(id)
     }
 
     /// R16, R23: every `monitorIntervalMs`, reopen what failed and report; new warnings land in the note.
@@ -1256,48 +1324,55 @@ impl Notes {
         Ok(true)
     }
 
-    /// Detection R5's continuation: the recording of `id`, while it is that note's and not paused, or for an `inferred`
-    /// stop never paused, hands over to the one `next` starts, then ends whole at that moment, so no moment of the call
-    /// goes unrecorded between the two notes, which may share the moment the new devices took to open. A `next` that
-    /// fails gives the recording back, which goes on as before. None when the recording was not that note's or paused.
-    pub fn hand_over<T, E>(
+    /// Detection R5's continuation: a new note titled `title` starts recording while the recording of `id` goes on in
+    /// the slot, so a Stop or a Pause meanwhile still reaches it; once the new devices are open, the two swap in one
+    /// step, while that recording is still the slot's, not paused, or for an `inferred` stop never paused, and it then
+    /// ends whole, so no moment of the call goes unrecorded between the two notes, which share the moment the devices
+    /// took to open. `Refused` when the slot does not hold that recording so, before or at the swap; then, as when the
+    /// new note cannot start, the recording goes on as it was.
+    pub fn hand_over(
         &self,
         id: &str,
         inferred: bool,
-        next: impl FnOnce() -> Result<T, E>,
-    ) -> Result<Option<Result<T, E>>, ActionError> {
-        let live = {
+        title: String,
+        start_local: String,
+    ) -> Result<HandOver, StartError> {
+        let ours = |slot: &Option<Live>| {
+            slot.as_ref().is_some_and(|live| {
+                live.recorder.id == id
+                    && !live.recorder.paused()
+                    && !(inferred && live.recorder.paused_once)
+            })
+        };
+        if !ours(&self.inner.recorder.lock().unwrap()) {
+            return Ok(HandOver::Refused);
+        }
+        if self.inner.starting.swap(true, Ordering::SeqCst) {
+            return Err(StartError::AlreadyRecording);
+        }
+        let opened = self.open_new(title, start_local);
+        self.inner.starting.store(false, Ordering::SeqCst);
+        let (begun, recorder, awake) = opened?;
+        let new_id = begun.id().to_string();
+        let (live, workers) = self.live_for(recorder, awake);
+        let old = {
             let mut slot = self.inner.recorder.lock().unwrap();
-            match slot.take() {
-                None => return Err(ActionError::NotRecording),
-                Some(live)
-                    if live.recorder.id != id
-                        || live.recorder.paused()
-                        || (inferred && live.recorder.paused_once) =>
-                {
-                    *slot = Some(live);
-                    return Ok(None);
-                }
-                Some(live) => live,
+            if !ours(&slot) {
+                drop(slot);
+                let mut live = live;
+                live.recorder.stop_tracks(Instant::now());
+                self.inner.undo(&begun);
+                return Ok(HandOver::Refused);
             }
+            let old = slot.take();
+            *slot = Some(live);
+            old
         };
-        let started = match next() {
-            Ok(started) => started,
-            Err(e) => {
-                let mut slot = self.inner.recorder.lock().unwrap();
-                if slot.is_none() {
-                    *slot = Some(live);
-                } else {
-                    // Something else took the slot meanwhile: this recording ends, as a Stop would end it.
-                    drop(slot);
-                    let (now, now_ms) = (Instant::now(), delia_store::now_ms());
-                    self.end(live, now, now_ms, None);
-                }
-                return Ok(Some(Err(e)));
-            }
-        };
-        let (now, now_ms) = (Instant::now(), delia_store::now_ms());
-        self.end(live, now, now_ms, None);
+        self.spawn_workers(&new_id, workers);
+        if let Some(old) = old {
+            let (now, now_ms) = (Instant::now(), delia_store::now_ms());
+            self.end(old, now, now_ms, None);
+        }
         // Note R25: it stopped at its call's end.
         let why = StopFile {
             reason: StopReason::CallEnded,
@@ -1306,7 +1381,7 @@ impl Notes {
             Ok(()) => (self.inner.emit)(NotesEvent::Changed(id.to_string())),
             Err(e) => log("could not save why a recording stopped", &[("error", &e)]),
         }
-        Ok(Some(Ok(started)))
+        Ok(HandOver::Started(new_id))
     }
 
     /// Ends a recording taken out of the recorder's slot at Stop's instant: its devices, its watch and live threads,
@@ -1750,9 +1825,9 @@ impl Notes {
 #[cfg(test)]
 mod tests {
     use super::{
-        ActionError, Begun, Decoder, Engines, Held, Labels, Live, Notes, Open, Opening, Power,
-        Recorder, SpeechEngines, StartError, TrashError, add_live_line, opened_sources, pin_stop,
-        runner,
+        ActionError, Begun, Decoder, Engines, HandOver, Held, Labels, Live, Notes, Open, Opening,
+        Power, Recorder, SpeechEngines, StartError, TrashError, add_live_line, opened_sources,
+        pin_stop, runner,
     };
     use delia_audio::{TrackStatus, WavWriter};
     use delia_core::detection::Rules;
@@ -2193,48 +2268,54 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
-    // spec: detection R5. A continuation starts the next recording while the slot is free, then ends the note whole;
-    // a next that fails gives the recording back.
+    // spec: detection R5. A continuation takes over only the slot's unpaused recording of its note, and one whose new
+    // note cannot start leaves that recording in the slot, going on as it was. Its swap itself needs devices: the
+    // owner checks it on the PC.
     #[test]
-    fn a_continuation_hands_the_recording_over_before_its_note_ends_whole() {
+    fn a_continuation_leaves_the_recording_going_on_when_it_is_refused_or_cannot_start() {
         let (root, notes, _) = counted_notes(
             "hand-over",
             Arc::new(Parakeet(AtomicBool::new(false))),
             |store, id| Recorder::start_with(store, id, |_| None),
         );
-        assert!(matches!(
-            notes.hand_over("n1", false, || Ok::<(), ()>(())),
-            Err(ActionError::NotRecording)
-        ));
+        let take = |id: &str, inferred| {
+            notes.hand_over(
+                id,
+                inferred,
+                "Chrome · 11-30 10:00".into(),
+                "2026-11-30 10:00".into(),
+            )
+        };
+        assert_eq!(take("n1", false), Ok(HandOver::Refused), "no recording");
         let id = recording_in_slot(&notes);
-        assert!(matches!(
-            notes.hand_over("another", false, || Ok::<(), ()>(())),
-            Ok(None)
-        ));
-        assert!(matches!(
-            notes.hand_over(&id, false, || Err::<(), _>("refused")),
-            Ok(Some(Err("refused")))
-        ));
+        let listed = notes.list().0.len();
         assert_eq!(
-            notes.status().recording.as_deref(),
-            Some(id.as_str()),
-            "given back"
+            take("another", false),
+            Ok(HandOver::Refused),
+            "another note's"
         );
-        let mut seen = None;
-        let got = notes.hand_over(&id, false, || {
-            seen = Some(notes.status().recording);
-            Ok::<u8, ()>(7)
-        });
-        assert!(matches!(got, Ok(Some(Ok(7)))));
-        assert_eq!(seen, Some(None), "the slot is free for the next recording");
-        assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Processing);
-        assert!(
-            notes
-                .store()
-                .read_stop(&id)
-                .unwrap()
-                .is_some_and(|stop| stop.reason == StopReason::CallEnded)
+        notes
+            .inner
+            .recorder
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .recorder
+            .paused_once = true;
+        assert_eq!(
+            take(&id, true),
+            Ok(HandOver::Refused),
+            "an inferred stop of one paused once"
         );
+        // No device opens here, so the new note cannot start: none is left, and the recording goes on.
+        assert_eq!(take(&id, false), Err(StartError::NoAudio));
+        assert_eq!(notes.status().recording.as_deref(), Some(id.as_str()));
+        assert_eq!(notes.list().0.len(), listed, "the new note is undone");
+        assert!(notes.store().read_stop(&id).unwrap().is_none());
+        notes.pause().unwrap();
+        assert_eq!(take(&id, false), Ok(HandOver::Refused), "a paused one");
+        notes.stop().unwrap();
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
         let _ = std::fs::remove_dir_all(root);

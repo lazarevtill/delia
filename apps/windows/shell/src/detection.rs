@@ -512,22 +512,22 @@ fn stop(
         // R5's continuation: the next call's note starts first, inside this runner's fence, and the note ends whole
         // as it does, the next call's start being in its last seconds.
         if let Some(next) = next {
-            match notes.hand_over(&note, inferred, || notes::record_meeting(&handle, &next)) {
-                Ok(Some(Ok(started))) => {
+            match notes::continue_meeting(&handle, &note, inferred, &next) {
+                Ok(Some(started)) => {
                     stopped(&handle, &note);
                     wake(Wake::Owns {
                         app: next,
                         note: started,
                     });
                 }
-                // The new note could not start: the recording goes on as before, no one's, and the user is told why.
-                Ok(Some(Err(text))) => {
+                Ok(None) => wake(Wake::Refused(note)),
+                // The new note could not start: the recording goes on as before, no one's, and the user is told why,
+                // once this runner's fence is let go, as the dialog waits for a click.
+                Err(text) => {
                     wake(Wake::Refused(note));
+                    drop(_fence);
                     crate::error_dialog(&text);
                 }
-                Ok(None) => wake(Wake::Refused(note)),
-                Err(ActionError::NotRecording) => {}
-                Err(e) => crate::error_dialog(&notes::action_error(e)),
             }
             return;
         }
