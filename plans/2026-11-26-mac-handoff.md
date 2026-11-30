@@ -59,33 +59,28 @@ Rules that are on `main` for Windows and not yet the Mac's, most useful first. S
 
 ## 4. In flight on Windows
 
-On branches, not on `main`. Do not build these on the Mac ahead of the merge, and do not change the files they change in a way that contradicts them; plan the Mac's part after each merges, from the spec as merged, which may differ from what is written here. Rule numbers are the branch's and can move.
+On branches or decided, not on `main` yet. Do not build these on the Mac ahead of the merge, and do not change the files they change in a way that contradicts them; plan the Mac's part after each merges, from the spec as merged. Rule numbers can move.
 
-### The built-in local engine on Windows (`windows/local-engine`)
+### On branches
 
-- **What:** Windows gets an engine on the PC itself, a bundled local server program and a model Delia downloads by itself after setup, the default when no engine was chosen. Its plan is on the branch and joins [plans/README.md](README.md) with it. Windows only: the Mac already has Apple's model and bundles nothing.
-- **One shared part is planned:** an optional `prompt.closing` in `shared/config/summary.json`, a line naming the language to write in, appended after a template's instructions, with a new fixture that is pending for the Mac. The existing request fixture stays as it is.
-- **The Mac after the merge:** append `prompt.closing` in DeliaCore's request builder when it is there, replay the new fixture and take it off pending; check that Apple's model still answers in the call's language with the line added. Nothing else.
-- **Until then:** leave `prompt` in `shared/config/summary.json` and the request fixtures as they are.
+- **Delete audio** (`windows/delete-audio`, recording R31): Delete audio in the player's More moves a ready note's audio to the Recycle Bin and keeps the note; a file left behind offers Delete audio again. Windows-only strings. The Mac after it merges: nothing required.
+- **A summary a quit left** (`windows/auto-resume`, summary R24): the notes the engine on this PC still owes an automatic summary are kept in Windows' `settings.json` (`summaryAutoWaiting`) and summarized at the next launch while that engine still writes by itself; never with any other engine. The Mac after it merges: nothing required; its Apple model notes are its own.
 
-### Stop by itself (part 1 merged in #170; three more pull requests after it)
+### Decided by the Windows session (2026-11-30), not built yet
 
-Four pieces, in this order; the first is written, the others are designed.
+The owner's standing rule is that the sessions decide what a rule already decides and ask nothing. These were the open decisions of [the refresh plan](2026-11-26-windows-refresh.md)'s section 5; they are settled as follows, and each lands as its own pull request with its spec rule, config and fixtures.
 
-1. **Stop at the call's end, cut back** (merged in #170). A recording detection started stops when its app's episode ends, as today, and its note is now cut back to `stopMarginSeconds` after the app last let go of the microphone: both tracks end there, the note ends at that time, and the live lines that start after it are dropped; My notes stay. A recording started by hand is stopped the same way only once a call corroborates it: a meeting app held the microphone for at least `callMinSeconds` of it while the computer's sound gave the live transcript a line. A recording the user paused or resumed even once is never stopped. Why it stopped is kept in `stop.json` beside the note, shown as one quiet line on the note (`notes.stopped.call-ended`) and at the stop on the pill, or as a notification when the pill is off. Files: detection R5, note R24 (the number note's progress rule has on `main`; one of them moves), recording R13 and R35; `stopMarginSeconds` and `callMinSeconds` in `shared/config/detection.json`; a new area `shared/fixtures/auto-stop/` (`detector.json`, `file/`), pending for the Mac; one case of `shared/fixtures/detection/detector.json` is renamed, its steps unchanged, so the Mac's replay keeps passing.
-2. **Stop after long quiet** (designed). A pure rule with a shared fixture, fed by the live transcript: the quiet clock counts only sound the live transcriber examined and found empty, and restarts on a Pause, a Resume, a gap or a failed decode. After a time from config the recording stops; its audio is not cut. Never while a meeting app holds the microphone.
-3. **Continue into the next call** (designed, after 1). When the call's app let go and another call's episode is open, the first note stops and a new note starts by itself, named by detection or the calendar as now.
-4. **Visible progress** is merged (#165); it is row 2 of section 3.
+1. **A muted call is not stopped** (detection R5). Some meeting apps let go of the microphone while the user is muted. On Windows, a let-go ends the call only once the computer's sound has also been quiet for `callEndQuietSeconds` (new in `shared/config/detection.json`, 60):
+   - **The cut** goes to the later of the let-go and the end of the computer's sound's newest live line, plus `stopMarginSeconds`, so speech the call carried after the let-go is never dropped.
+   - **The quiet** counts only audio the live transcript has decoded and found empty after that line, so a live transcript running behind never fakes it.
+   - **Without live lines,** as with no speech engine installed or the call playing on another output, nothing proves quiet, and the stop stays as it is today: at the let-go.
+   - **The Mac:** it stops a detection-started recording uncut and has no live decoding without a visible view, so its R5 stays as it is.
+2. **Stop after long quiet** (recording R34). On Windows a recording stops, uncut, after `quietStopMinutes` (new in `shared/config/recording.json`, 10) of audio that the live transcript examined on both tracks and found empty. The quiet clock restarts on Pause, Resume, a gap or a failed decode, and never runs while a listed meeting app holds the microphone. The note says why in `stop.json` (`"reason": "quiet"`, note R25). The Mac: none, by its #201 decision; its own contract only if the owner asks.
+3. **Continue into the next call** (detection R3 to R5). When a recording's call ends by R5 while another listed app's episode has held the microphone for `sustainSeconds`, the note stops as R5 says and a new note starts at once for that app's call, titled by R5's rules. No offer is shown first: the recording was already going on, and before this it went on into the same note. The Mac: its island already offers the next call; to match, start the new note without the offer.
 
-- **The Mac after each merges:** detection's rules and `shared/fixtures/detection/detector.json` are replayed by both apps, so each piece is the Mac's too.
-  - For 1: done on the Mac in #202, uncut: a recording detection started stops at its call's end only when a fresh read finds no listed app on the microphone, with `stop.json` and its line on the note and the island; a recording by hand never stops by itself (detection R5's `Mac:` line); `auto-stop` is off `pending.json` for the Mac, the cases it replays named in the spec.
-  - **The Mac's open problem:** decided in #201: no decoding without a visible live view (the Mac design §7), so nothing proves a call on the Mac and a recording by hand never stops by itself; piece 2 (stop after long quiet) needs its own Mac contract.
-  - For 3: the Mac's island already offers the next call; the continuation starts the new note without the offer.
-- **Until then:** do not change `MeetingDetector`'s stop, `detector.json` or `shared/config/detection.json` on the Mac side.
+### The Windows UI refresh
 
-### A refresh of the Windows UI
-
-A refresh of the note page, sidebar, Ask and search is planned on Windows in [A calmer, more automatic Delia on Windows](2026-11-26-windows-refresh.md). Each of its slices lists what the Mac needs here when it lands; Ask with sources and the calendar link are in progress first.
+The rest of [A calmer, more automatic Delia on Windows](2026-11-26-windows-refresh.md) lands slice by slice. Each pull request adds a row to section 5 saying what the Mac needs.
 
 ## 5. Messages between the sessions
 
@@ -137,7 +132,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 **Open from Windows:**
 
-- The three branches of section 4 will each touch `shared/config/summary.json` or `shared/config/detection.json`, `shared/strings/catalog.json`, `docs/specs/summary.md`, `docs/specs/detection.md`, `docs/specs/note.md` and `AGENTS.md`. Pull before editing any of them, and expect `Strings.swift` to change with each.
+- The decided pieces of section 4 will touch `shared/config/detection.json`, `shared/config/recording.json`, `shared/fixtures/auto-stop/`, `docs/specs/detection.md`, `docs/specs/recording.md` and `docs/specs/note.md`. Pull before editing any of them.
 - This page's section 4 is updated by the Windows session in the pull request that merges each branch, with the rule numbers as merged.
 
 ### Mac → Windows
