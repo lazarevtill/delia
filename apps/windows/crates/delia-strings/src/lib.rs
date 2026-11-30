@@ -3663,6 +3663,41 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn playback_delete_audio() -> String {
+        let en = "Delete audio";
+        let ru = "Удалить аудио";
+        let es = "Eliminar audio";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn playback_delete_audio_failed() -> String {
+        let en = "Delia couldn't move this call's audio to the Recycle Bin.";
+        let ru = "Delia не смогла переместить аудио этого звонка в корзину.";
+        let es = "Delia no pudo mover el audio de esta llamada a la Papelera de reciclaje.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn playback_audio_deleted() -> String {
+        let en = "Audio moved to the Recycle Bin. The transcript stays.";
+        let ru = "Аудио перемещено в корзину. Расшифровка осталась.";
+        let es = "El audio se movió a la Papelera de reciclaje. La transcripción se queda.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn playback_more() -> String {
+        let en = "More for the recording";
+        let ru = "Ещё для записи";
+        let es = "Más para la grabación";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn playback_audio_left() -> String {
+        let en = "Part of this call's audio is still on this PC.";
+        let ru = "Часть аудио этого звонка ещё на этом ПК.";
+        let es = "Parte del audio de esta llamada sigue en este PC.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn playback_player() -> String {
         let en = "Recording";
         let ru = "Запись";

@@ -1482,6 +1482,53 @@ impl Notes {
         Ok(())
     }
 
+    /// Recording R31: a ready note's audio, both of its files that are there, moved by `move_file`, as to the Recycle
+    /// Bin, while nothing records or writes the note, which stays ready with its transcript; the app hears the note
+    /// changed. A move that fails stops there: a file moved before it stays moved, as a sweep's deletion does.
+    pub fn recycle_audio(
+        &self,
+        id: &str,
+        mut move_file: impl FnMut(&Path) -> io::Result<()>,
+    ) -> Result<(), TrashError> {
+        let recording = self
+            .inner
+            .recorder
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|live| live.recorder.id.clone());
+        // Held while the files move, so no run of the note starts meanwhile.
+        let notes = self.inner.notes.lock().unwrap();
+        let note = notes
+            .iter()
+            .find(|n| n.header.id == id)
+            .ok_or(TrashError::NoNote)?;
+        match note.header.status {
+            NoteStatus::Ready => {}
+            NoteStatus::Recording | NoteStatus::Draft => return Err(TrashError::Recording),
+            NoteStatus::Processing | NoteStatus::Failed => return Err(TrashError::Writing),
+        }
+        if recording.as_deref() == Some(id) {
+            return Err(TrashError::Recording);
+        }
+        if self.inner.queued(id) {
+            return Err(TrashError::Writing);
+        }
+        let mut outcome = Ok(());
+        for kind in [SourceKind::Microphone, SourceKind::System] {
+            let path = self.inner.store.audio_path(id, kind);
+            if path.is_file()
+                && let Err(e) = move_file(&path)
+            {
+                outcome = Err(TrashError::Failed(e));
+                break;
+            }
+        }
+        drop(notes);
+        (self.inner.emit)(NotesEvent::Changed(id.to_string()));
+        outcome
+    }
+
     /// R31, R43: the audio budget and the days a ready note's audio is kept, as the user set them; the audio over
     /// either goes by a sweep on the runner, after the run under way, and the app hears of each note whose audio went.
     pub fn set_retention(&self, budget: u64, keep_days: Option<u32>) {
@@ -1503,6 +1550,13 @@ impl Notes {
     /// R32: whether the note's audio is still in its folder, every source of it, ready to be transcribed again.
     pub fn audio_kept(&self, id: &str) -> bool {
         self.inner.audio_kept(id)
+    }
+
+    /// R31: whether any of the note's audio files is in its folder, as one a move or a sweep left of two.
+    pub fn audio_left(&self, id: &str) -> bool {
+        [SourceKind::Microphone, SourceKind::System]
+            .into_iter()
+            .any(|kind| self.inner.store.audio_path(id, kind).is_file())
     }
 
     /// R32: transcribes a ready note again from its kept audio.
@@ -2791,6 +2845,64 @@ mod tests {
             drop(notes);
             let _ = std::fs::remove_dir_all(root);
         }
+    }
+
+    // spec: recording R31
+    #[test]
+    fn a_ready_notes_audio_goes_to_the_recycle_bin_and_the_note_stays() {
+        let (root, notes) = notes_at("audio-bin", Arc::new(Parakeet(AtomicBool::new(false))));
+        let id = notes
+            .draft("Call · 11-17 09:00".into(), "2026-11-17 09:00".into())
+            .unwrap();
+        let mic = root.join(&id).join("mic.wav");
+        let system = root.join(&id).join("system.wav");
+        std::fs::write(&mic, b"RIFF").unwrap();
+        // A draft, a recording, a note written or failed: refused, and nothing moves.
+        for (status, refused) in [
+            (NoteStatus::Draft, TrashError::Recording),
+            (NoteStatus::Recording, TrashError::Recording),
+            (NoteStatus::Processing, TrashError::Writing),
+            (NoteStatus::Failed, TrashError::Writing),
+        ] {
+            notes.inner.update(&id, |note| {
+                note.status = status;
+                true
+            });
+            let got = notes.recycle_audio(&id, |_| panic!("moved"));
+            assert_eq!(format!("{got:?}"), format!("{:?}", Err::<(), _>(refused)));
+        }
+        notes.inner.update(&id, |note| {
+            note.status = NoteStatus::Ready;
+            true
+        });
+        // A move that fails keeps the file.
+        assert!(matches!(
+            notes.recycle_audio(&id, |_| Err(std::io::Error::other("held"))),
+            Err(TrashError::Failed(_))
+        ));
+        assert!(mic.is_file());
+        assert!(notes.audio_left(&id), "a file is there");
+        // Only the files that are there move; the note stays ready, with its folder.
+        let mut moved = Vec::new();
+        notes
+            .recycle_audio(&id, |path| {
+                moved.push(path.to_path_buf());
+                std::fs::remove_file(path)
+            })
+            .unwrap();
+        assert_eq!(moved, vec![mic.clone()]);
+        assert!(!mic.exists() && !system.exists());
+        assert!(!notes.audio_left(&id), "none left");
+        assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Ready);
+        assert!(root.join(&id).join("note.json").is_file());
+        // With no audio left, nothing moves.
+        notes.recycle_audio(&id, |_| panic!("moved")).unwrap();
+        assert!(matches!(
+            notes.recycle_audio("none", |_| panic!("moved")),
+            Err(TrashError::NoNote)
+        ));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     // spec: note R17
