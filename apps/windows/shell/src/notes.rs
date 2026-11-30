@@ -11,8 +11,8 @@ use delia_core::log::log;
 use delia_core::markdown::MarkdownLabels;
 use delia_core::note::NoteHeader;
 use delia_notes::{
-    ActionError, Labels, Notes, NotesEvent, Progress, RecorderStatus, SpeechEngines, StartError,
-    SystemRequired, TrashError,
+    ActionError, HandOver, Labels, Notes, NotesEvent, Progress, RecorderStatus, SpeechEngines,
+    StartError, SystemRequired, TrashError,
 };
 use delia_store::DataDir;
 use delia_store::note_file::write_note;
@@ -502,13 +502,43 @@ pub(crate) fn record(
 /// calendar event under way or about to start, the app's own call's first (calendar R2, R10), as the tray's Record
 /// makes one otherwise. It blocks while the devices open.
 pub(crate) fn record_meeting(app: &AppHandle, meeting: &str) -> Result<String, String> {
+    let (title, stamp, taken) = meeting_title(app, meeting);
+    started(app, title, stamp, None, taken)
+}
+
+/// Detection R5's continuation: a new note for `meeting`'s call, titled as the prompt's Record titles it, takes the
+/// recording of `from` over; `None` when that recording is no longer the slot's unpaused one, and the words of a new
+/// note that could not start, the recording going on as it was.
+pub(crate) fn continue_meeting(
+    app: &AppHandle,
+    from: &str,
+    inferred: bool,
+    meeting: &str,
+) -> Result<Option<String>, String> {
+    let (title, stamp, taken) = meeting_title(app, meeting);
+    let notes = Arc::clone(&app.state::<NotesState>().notes);
+    let over = crate::call::starting(app, || notes.hand_over(from, inferred, title, stamp))
+        .map_err(start_error)?;
+    let HandOver::Started(id) = over else {
+        return Ok(None);
+    };
+    if let Some(event) = taken {
+        crate::people::take_event(&notes, &id, &event);
+        let _ = app.emit("meeting-changed", &Changed { id: &id });
+    }
+    Ok(Some(id))
+}
+
+/// A recording's title for `meeting`'s call: its calendar event's, else the app's name and the local start; with the
+/// stamp and the event it took (detection R5, calendar R10).
+fn meeting_title(app: &AppHandle, meeting: &str) -> (String, String, Option<Event>) {
     let taken = crate::calendar::event_for(app, None, Some(meeting));
     let stamp = local_stamp();
     let title = match &taken {
         Some(event) => event.title.clone(),
         None => s::notes_title_app(meeting, stamp.get(5..).unwrap_or(&stamp)),
     };
-    started(app, title, stamp, None, taken)
+    (title, stamp, taken)
 }
 
 /// Starts the recording; its note's meeting file then takes the event it took, if any (calendar R10, people R4).

@@ -53,11 +53,13 @@ pub enum Action {
     /// R4: a recording for this app's episode, with no question.
     Start(String),
     /// R5: the recording of this note ends with its app's episode, which let go of the microphone at `left`; `inferred`
-    /// when no one started it this way, so it stops only while the user never paused it.
+    /// when no one started it this way, so it stops only while the user never paused it. `next` names the app whose
+    /// call began during the recording and goes on, which a new note records at once (R5's continuation).
     Stop {
         note: String,
         left: u64,
         inferred: bool,
+        next: Option<String>,
     },
 }
 
@@ -249,14 +251,22 @@ impl Detector {
             match recording {
                 Some(running) if running.note == owner.note => {
                     owner.seen = true;
-                    if let Some(left) = ended.get(&owner.app).and_then(|episode| episode.left) {
+                    if let Some(episode) = ended.get(&owner.app)
+                        && let Some(left) = episode.left
+                    {
+                        let since = episode.since;
                         let owner = self.owner.take()?;
-                        if !running.paused && free(&owner.app) {
-                            return Some(Action::Stop {
-                                note: owner.note,
-                                left,
-                                inferred: false,
-                            });
+                        if !running.paused {
+                            let next =
+                                next_call(rules, &self.episodes, holding, since, &owner.note);
+                            if free(&owner.app) || next.is_some() {
+                                return Some(Action::Stop {
+                                    note: owner.note,
+                                    left,
+                                    inferred: false,
+                                    next,
+                                });
+                            }
                         }
                     }
                 }
@@ -275,19 +285,25 @@ impl Detector {
                     && call.lines_held > call.lines_from
             })
         };
-        // The call's app and its let-go when its episode ended now, `None` while it is open.
-        let (app, left) = rules.apps.iter().find_map(|app| {
+        // The call's app, its let-go when its episode ended now, `None` while it is open, and its episode's start.
+        let (app, left, since) = rules.apps.iter().find_map(|app| {
             match (ended.get(&app.name), self.episodes.get(&app.name)) {
-                (Some(episode), _) if corroborated(episode) => Some((&app.name, episode.left)),
-                (_, Some(episode)) if corroborated(episode) => Some((&app.name, None)),
+                (Some(episode), _) if corroborated(episode) => {
+                    Some((&app.name, episode.left, episode.since))
+                }
+                (_, Some(episode)) if corroborated(episode) => {
+                    Some((&app.name, None, episode.since))
+                }
                 _ => None,
             }
         })?;
         let left = left?;
-        free(app).then(|| Action::Stop {
+        let next = next_call(rules, &self.episodes, holding, since, running.note);
+        (free(app) || next.is_some()).then(|| Action::Stop {
             note: running.note.to_string(),
             left,
             inferred: true,
+            next,
         })
     }
 
@@ -342,6 +358,33 @@ impl Detector {
             })
             .min()
     }
+}
+
+/// R5's continuation: the first app in the file's order whose episode holds the microphone now, began after the call's
+/// episode began at `after` and while the recording of `note` ran, as its first step with that recording was its own
+/// first, so it is another call that started during the recording, and held it for `sustain_ms`.
+fn next_call(
+    rules: &Rules,
+    episodes: &BTreeMap<String, Episode>,
+    holding: &[&str],
+    after: u64,
+    note: &str,
+) -> Option<String> {
+    rules
+        .apps
+        .iter()
+        .find(|app| {
+            holding.contains(&app.name.as_str())
+                && episodes.get(&app.name).is_some_and(|episode| {
+                    episode.sustained
+                        && episode.since > after
+                        && episode
+                            .call
+                            .as_ref()
+                            .is_some_and(|call| call.note == note && call.from <= episode.since)
+                })
+        })
+        .map(|app| app.name.clone())
 }
 
 /// R5: where a stop at a call's end cuts its recording, in ms from the recording's origin: `left` the app's let-go,

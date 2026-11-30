@@ -1,5 +1,5 @@
-//! Replays `shared/fixtures/detection/detector.json` and `shared/fixtures/auto-stop/detector.json`
-//! (docs/specs/detection.md, section Fixtures).
+//! Replays `shared/fixtures/detection/detector.json`, `shared/fixtures/auto-stop/detector.json` and
+//! `shared/fixtures/continue/detector.json` (docs/specs/detection.md, section Fixtures).
 // spec: detection R1 R2 R3 R4 R5
 
 use delia_core::detection::{Action, Detector, MeetingApp, Rules, Running, cut_at, holding};
@@ -131,6 +131,13 @@ fn auto_stop() -> Fixture {
     .expect("auto-stop/detector.json")
 }
 
+fn continuation() -> Fixture {
+    serde_json::from_str(include_str!(
+        "../../../../../shared/fixtures/continue/detector.json"
+    ))
+    .expect("continue/detector.json")
+}
+
 fn rules(config: &Config) -> Rules {
     Rules {
         sustain_ms: config.sustain_seconds * 1000,
@@ -154,6 +161,11 @@ fn spelled(action: &Option<Action>) -> Option<String> {
     action.as_ref().map(|action| match action {
         Action::Prompt(app) => format!("prompt {app}"),
         Action::Start(app) => format!("start {app}"),
+        Action::Stop {
+            note,
+            next: Some(next),
+            ..
+        } => format!("stop {note} then {next}"),
         Action::Stop { note, .. } => format!("stop {note}"),
     })
 }
@@ -182,6 +194,12 @@ fn the_detector_offers_starts_and_stops_as_each_case_says() {
 #[test]
 fn a_call_ends_its_recording_cut_back_to_its_apps_let_go() {
     replay(&auto_stop(), true);
+}
+
+// spec: detection R5. A call that began during the recording goes on in a new note when the recording's call ends.
+#[test]
+fn a_call_begun_during_the_recording_goes_on_in_a_new_note() {
+    replay(&continuation(), true);
 }
 
 // spec: detection R5
