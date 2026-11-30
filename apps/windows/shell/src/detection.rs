@@ -407,9 +407,11 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 note,
                 left,
                 inferred,
+                next,
             }) => {
-                let left = on_clock(started, left);
-                stop(app, note, left, inferred, rules.clone(), generation);
+                // R5's continuation keeps the note whole, as the next call's start is in its last seconds.
+                let left = on_clock(started, if next.is_some() { now } else { left });
+                stop(app, note, left, inferred, next, rules.clone(), generation);
             }
             None => {}
         }
@@ -491,23 +493,32 @@ impl Drop for Ended {
 
 /// R5: the recording ends with its meeting, as Stop does, cut back where `rules` say from its app's let-go `left`, only
 /// while it is that note's and not paused, or for an `inferred` stop never paused, and only while runner `generation`
-/// is the running one, checked as it stops (R6).
+/// is the running one, checked as it stops (R6). With `next`, the call that began during it and goes on, a new note
+/// records that call at once, as the prompt's Record does (R5's continuation).
 fn stop(
     app: &AppHandle,
     note: String,
     left: Instant,
     inferred: bool,
+    next: Option<String>,
     rules: Rules,
     generation: u64,
 ) {
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(_fence) = current(generation) else {
+        let Some(fence) = current(generation) else {
             return;
         };
         let notes = &handle.state::<NotesState>().notes;
         match notes.stop_running_at(&note, left, inferred, &rules) {
-            Ok(true) => stopped(&handle, &note),
+            Ok(true) => {
+                stopped(&handle, &note);
+                // Out of the fence, which `record` takes again to give the new note to this runner.
+                drop(fence);
+                if let Some(next) = next {
+                    record(&handle, &next, generation, false);
+                }
+            }
             // A Pause came first; the runner learns it, as a Resume may come before its next step sees the Pause.
             Ok(false) => wake(Wake::Refused(note)),
             Err(ActionError::NotRecording) => {}
