@@ -193,4 +193,6 @@ private func transcriptLines(_ markdown: String, _ heading: String) -> String {
     #expect(formattedNotes("First\ncontinued\n\nSecond") == "First\u{2028}continued\n\nSecond")
     #expect(formattedNotes("\n  One\ntwo\n \t\nThree\nfour\nfive") == "\n  One\u{2028}two\n \t\nThree\u{2028}four\u{2028}five")
     #expect(formattedNotes("Only") == "Only" && formattedNotes("") == "" && formattedNotes("a\n\n") == "a\n\n")
+    // A carriage return before a line feed inside a run goes with it, as AppKit ends a paragraph at either; the plain copy keeps it.
+    #expect(formattedNotes("First\r\ncontinued\r\n\r\nSecond") == "First\u{2028}continued\r\n\r\nSecond")
 }

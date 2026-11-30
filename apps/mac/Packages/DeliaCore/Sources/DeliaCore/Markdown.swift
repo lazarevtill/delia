@@ -81,15 +81,17 @@ public func copiedNotes(_ text: String) -> String? {
 }
 
 // spec: note R27
-/// Note R27: My notes as their formatted copy holds them: each run of lines between blank lines is one paragraph, its line feeds
-/// line separators (U+2028), and the blank lines between runs stay as typed. A blank line holds White_Space scalars alone.
+/// Note R27: My notes as their formatted copy holds them: each run of lines between blank lines is one paragraph, its line feeds,
+/// with a carriage return before one, line separators (U+2028), and the blank lines between runs stay as typed. A blank line
+/// holds White_Space scalars alone.
 public func formattedNotes(_ notes: String) -> String {
     let lines = notes.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false)
     let text = lines.map { $0.contains { !$0.properties.isWhitespace } }
     var out = String.UnicodeScalarView()
     for (index, line) in lines.enumerated() {
+        let joined = index + 1 < lines.count && text[index] && text[index + 1]
         if index > 0 { out.append(text[index - 1] && text[index] ? "\u{2028}" : "\n") }
-        out.append(contentsOf: line)
+        out.append(contentsOf: joined && line.last == "\r" ? line.dropLast() : line)
     }
     return String(out)
 }
