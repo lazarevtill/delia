@@ -233,6 +233,24 @@ fn keep<H: Host>(host: &H, id: &str, owed: bool) {
     }
 }
 
+/// R24: what is owed and what waits change together, so a note queued again as its run ends is never dropped from
+/// `settings.json` by that end. Taken before the queue, the held notes and the settings, and never while one is held.
+static OWED: Mutex<()> = Mutex::new(());
+
+/// R24: the user cancelled the note's automatic run: it is owed nothing more, unless it waits again.
+pub(crate) fn cancelled<H: Host>(host: &H, id: &str) {
+    let _owed = OWED.lock().unwrap();
+    if !QUEUE
+        .lock()
+        .unwrap()
+        .waiting
+        .iter()
+        .any(|waiting| waiting == id)
+    {
+        keep(host, id, false);
+    }
+}
+
 /// R24, R30: no note is owed a summary any more, as once another engine is chosen.
 fn keep_none<H: Host>(host: &H) {
     let state = host.notes_state();
@@ -452,13 +470,14 @@ fn enqueue<H: Host>(host: &H, id: &str, here: bool) {
     }
     // R30: one the engine on this PC is to write is owed its summary until its run ends, and waits for its file.
     let this_pc = for_this_pc(host);
-    if this_pc || here {
-        keep(host, id, true);
-    }
-    if this_pc && hold(host, id) {
-        return;
-    }
     let running = {
+        let _owed = OWED.lock().unwrap();
+        if this_pc || here {
+            keep(host, id, true);
+        }
+        if this_pc && hold(host, id) {
+            return;
+        }
         let mut queue = QUEUE.lock().unwrap();
         if here {
             queue.here.insert(id.to_string());
@@ -493,6 +512,7 @@ fn pump<H: Host>(host: &H) {
         if summary_run::start_auto(host, &id, here).is_ok() {
             return;
         }
+        let _owed = OWED.lock().unwrap();
         let deferred = {
             let mut queue = QUEUE.lock().unwrap();
             queue.ended(&id);
@@ -502,6 +522,7 @@ fn pump<H: Host>(host: &H) {
         if !deferred {
             keep(host, &id, false);
         }
+        drop(_owed);
         // Its page no longer says it waits, as when a pause or the switch turned off dropped it.
         host.changed(&id);
     }
@@ -534,14 +555,17 @@ pub(crate) fn ended<H: Host>(
 
 /// R24: an automatic run ended and its note's slot is free: the next note runs.
 pub(crate) fn done<H: Host>(host: &H, id: &str) {
-    let waits = {
-        let mut queue = QUEUE.lock().unwrap();
-        queue.ended(id);
-        queue.waiting.iter().any(|waiting| waiting == id)
-    };
-    // Owed no more once its run ended, unless it waits again, as after a call stopped it or it changed.
-    if !waits {
-        keep(host, id, false);
+    {
+        let _owed = OWED.lock().unwrap();
+        let waits = {
+            let mut queue = QUEUE.lock().unwrap();
+            queue.ended(id);
+            queue.waiting.iter().any(|waiting| waiting == id)
+        };
+        // Owed no more once its run ended, unless it waits again, as after a call stopped it or it changed.
+        if !waits {
+            keep(host, id, false);
+        }
     }
     pump(host);
 }
@@ -1421,7 +1445,7 @@ mod tests {
         *engine.hold.lock().unwrap() = Some("summary");
         ready(&host, &ids[0]);
         engine.next();
-        crate::summary_run::notes_summary_cancel(ids[0].clone());
+        crate::summary_run::cancel_run(&ids[0]);
         // A recording starts while the cancelled request still waits for its answer.
         host.set_recording(true);
         turned(&host, true, true);
@@ -1924,6 +1948,28 @@ mod tests {
         assert_eq!(held(), Vec::<String>::new());
         assert_eq!(waiting(), [ids[0].clone()]);
         *super::QUEUE.lock().unwrap() = Queue::default();
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R24. A cancelled automatic run is owed nothing more, unless its note waits again.
+    #[test]
+    fn a_cancelled_automatic_run_is_owed_nothing_more_unless_it_waits_again() {
+        let _turn = serial();
+        let (host, ids, root) = app(
+            "cancel-owed",
+            "http://127.0.0.1:9",
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        let state = host.notes_state();
+        let owed = || state.settings.lock().unwrap().summary_auto_waiting.clone();
+        state.settings.lock().unwrap().summary_auto_waiting = vec![ids[0].clone()];
+        super::QUEUE.lock().unwrap().waiting.push_back(ids[0].clone());
+        super::cancelled(&host, &ids[0]);
+        assert_eq!(owed(), [ids[0].clone()], "it waits again");
+        *super::QUEUE.lock().unwrap() = Queue::default();
+        super::cancelled(&host, &ids[0]);
+        assert!(owed().is_empty());
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }

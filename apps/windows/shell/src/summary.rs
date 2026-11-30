@@ -323,6 +323,10 @@ fn choose<H: Host>(app: &H, engine: Option<String>, by_default: bool) -> Result<
     // R30: any choice ends a Download and use in the same save, so a later choice always wins and a save that fails
     // leaves both as they were.
     changed.summary_use_pending = false;
+    // R24, R30: a choice of the user's of another engine leaves the engine on this PC owing nothing, in the same save.
+    if !by_default && engine.as_deref() != Some(on_this_pc_id()) {
+        changed.summary_auto_waiting.clear();
+    }
     if let Some(id) = &engine {
         changed = consented(changed, id);
     }
