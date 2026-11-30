@@ -952,6 +952,7 @@ pub(crate) mod testing {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .why = None;
+        crate::summary_run::forget_failures();
         let store = NoteStore::at(root.join("notes")).unwrap();
         let ids = notes
             .iter()
