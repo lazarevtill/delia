@@ -232,16 +232,18 @@ struct SummaryView: View {
     }
     /// R21: the email of note `id`, as the click took it, as a draft in the mail app, addressed to the call's people who are
     /// addresses, read as saved once the changes queued are saved, never as the page shows them now; nothing opens when the
-    /// last change failed. A text too long for a mail link goes on the pasteboard whole, and the page says so. Only a
+    /// last change failed. A text too long for a mail link goes on the pasteboard whole, and the page says so, while it is
+    /// still the copy's turn (note R27): a newer Copy ends it, and a More copy still waiting ends at this click. Only a
     /// `mailto:` link within the limit is opened.
     private func mail(_ id: String, _ text: String) {
         let limits = runtime.engines.config.mailto, people = runtime.people, store = runtime.recording.store, summary = runtime.noteSummary
+        let current = runtime.library.copyTurn()
         Task {
             guard await people.settle(id) else { mailUnsaved = text; return }
             let saved = if case .file(let file)? = try? await store.meeting(id, limits: people.limits) { file.attendees } else { [String]() }
             let draft = mailDraft(text, people: saved, subjectLabels: limits.subjectLabels, maxChars: limits.maxChars)
-            mailUnsaved = nil; mailLong = draft.cut ? text : nil
-            if draft.cut { summary.copy(text) }
+            mailUnsaved = nil; mailLong = draft.cut && current() ? text : nil
+            if mailLong != nil { summary.copy(text) }
             guard draft.url.hasPrefix("mailto:"), draft.url.utf8.count <= limits.maxChars, let url = URL(string: draft.url) else { return }
             summary.openLink(url)
         }
