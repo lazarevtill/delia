@@ -75,6 +75,10 @@ pub struct Settings {
     /// true by it, and false in the same save as any choice of an engine and by Remove, so a later choice always wins
     /// and a save that fails leaves both as they were; false in a file without it.
     pub summary_use_pending: bool,
+    /// Summary R24, R30: the ready notes the engine on this PC is to summarize by itself and has not yet, in their
+    /// order, so a quit before their runs leaves them for the next launch; empty in a file without it, and an entry
+    /// that is not text is dropped.
+    pub summary_auto_waiting: Vec<String>,
     /// R28: `settings.json` was there but still held by another program at launch, so these are the defaults, and
     /// this launch saves nothing that would replace what the file holds.
     pub unreadable: bool,
@@ -105,6 +109,7 @@ impl Default for Settings {
             language: None,
             summary_default_pending: false,
             summary_use_pending: false,
+            summary_auto_waiting: Vec::new(),
             unreadable: false,
         }
     }
@@ -249,6 +254,9 @@ struct File {
     /// Missing in a file written before the field: no Download and use waits.
     #[serde(default)]
     summary_use_pending: bool,
+    /// Missing in a file written before the field, or not a list: no note waits.
+    #[serde(default)]
+    summary_auto_waiting: Option<serde_json::Value>,
 }
 
 fn shown() -> bool {
@@ -341,6 +349,16 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             language: file.language.and_then(|v| v.as_str().map(str::to_string)),
             summary_default_pending: file.summary_default_pending,
             summary_use_pending: file.summary_use_pending,
+            summary_auto_waiting: file
+                .summary_auto_waiting
+                .and_then(|v| v.as_array().cloned())
+                .map(|items| {
+                    items
+                        .into_iter()
+                        .filter_map(|i| i.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default(),
             unreadable: false,
         };
         Some((settings, before_switch))
@@ -422,6 +440,7 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         language: settings.language.clone().map(Into::into),
         summary_default_pending: settings.summary_default_pending,
         summary_use_pending: settings.summary_use_pending,
+        summary_auto_waiting: Some(settings.summary_auto_waiting.clone().into()),
     };
     write_json(&dir.root().join(FILE), &file)
 }
@@ -491,7 +510,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"summaryAuto\": {},\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true,\n  \"microphone\": null,\n  \"recordCallSound\": true,\n  \"tipHeadphonesDismissed\": false,\n  \"theme\": null,\n  \"language\": null,\n  \"summaryDefaultPending\": false,\n  \"summaryUsePending\": false\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"summaryAuto\": {},\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true,\n  \"microphone\": null,\n  \"recordCallSound\": true,\n  \"tipHeadphonesDismissed\": false,\n  \"theme\": null,\n  \"language\": null,\n  \"summaryDefaultPending\": false,\n  \"summaryUsePending\": false,\n  \"summaryAutoWaiting\": []\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
@@ -733,6 +752,7 @@ mod tests {
                 language: None,
                 summary_default_pending: false,
                 summary_use_pending: false,
+                summary_auto_waiting: Vec::new(),
                 unreadable: false,
             }
         );
@@ -854,6 +874,7 @@ mod tests {
                     language: None,
                     summary_default_pending: false,
                     summary_use_pending: false,
+                    summary_auto_waiting: Vec::new(),
                     unreadable: false,
                 },
                 "{value}"

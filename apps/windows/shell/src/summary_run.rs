@@ -344,19 +344,30 @@ pub(crate) fn start_auto<H: Host>(host: &H, id: &str, here: bool) -> Result<(), 
 /// R14: stops the note's run after the request it is waiting for; that answer and every later one are not saved. A run
 /// already saving its answer goes on.
 #[tauri::command(async)]
-pub fn notes_summary_cancel(id: String) {
-    let on_this_pc = match RUNS.lock().unwrap().get_mut(&id) {
+pub fn notes_summary_cancel(app: AppHandle, id: String) {
+    // R24: an automatic run the user cancelled is owed nothing more, also when Delia quits before it ends.
+    // The turn of the run this Cancel stops, read before it, as that run's end may start the note's next turn at once.
+    let turn = crate::summary_auto::running_turn(&id);
+    if cancel_run(&id) {
+        crate::summary_auto::cancelled(&app, &id, turn);
+    }
+}
+
+/// R14: `notes_summary_cancel`'s stop of the note's run; whether it stopped an automatic one.
+pub(crate) fn cancel_run(id: &str) -> bool {
+    let (on_this_pc, auto) = match RUNS.lock().unwrap().get_mut(id) {
         Some(run) if !run.committing => {
             stop(run, Stop::User);
-            run.on_this_pc
+            (run.on_this_pc, run.auto)
         }
-        _ => None,
+        _ => (None, false),
     };
     // R28: the request it waits for ends with the program, only while that request holds the program's slot; the
     // next request starts it again.
     if let Some(ticket) = on_this_pc {
         crate::local_engine::end_for(ticket);
     }
+    auto
 }
 
 /// R30: Remove: every run on this PC stops as Cancel does, before the program ends, so none ends as a failure.
@@ -1049,12 +1060,12 @@ mod tests {
         };
         // Cancelled while it waited: it may not save.
         start("test-cancel-first");
-        super::notes_summary_cancel("test-cancel-first".into());
+        super::cancel_run("test-cancel-first");
         assert!(!may_commit("test-cancel-first"));
         // Committing first: a later Cancel is too late and is not taken.
         let cancel = start("test-commit-first");
         assert!(may_commit("test-commit-first"));
-        super::notes_summary_cancel("test-commit-first".into());
+        super::cancel_run("test-commit-first");
         assert!(!cancel.load(Ordering::SeqCst));
         // A run that is gone may not save.
         assert!(!may_commit("test-no-run"));
@@ -1195,7 +1206,7 @@ mod tests {
                 on_this_pc: None,
             },
         );
-        super::notes_summary_cancel(id.into());
+        super::cancel_run(id);
         super::reopen(id);
         assert!(!quiet.load(Ordering::SeqCst));
         RUNS.lock().unwrap().remove(id);

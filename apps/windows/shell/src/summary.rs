@@ -323,6 +323,10 @@ fn choose<H: Host>(app: &H, engine: Option<String>, by_default: bool) -> Result<
     // R30: any choice ends a Download and use in the same save, so a later choice always wins and a save that fails
     // leaves both as they were.
     changed.summary_use_pending = false;
+    // R24, R30: a choice of the user's of another engine leaves the engine on this PC owing nothing, in the same save.
+    if !by_default && engine.as_deref() != Some(on_this_pc_id()) {
+        changed.summary_auto_waiting.clear();
+    }
     if let Some(id) = &engine {
         changed = consented(changed, id);
     }
@@ -332,7 +336,7 @@ fn choose<H: Host>(app: &H, engine: Option<String>, by_default: bool) -> Result<
     drop(settings);
     // R30: the notes saved ready for the engine on this PC get nothing once the user chose another.
     if !by_default && engine.as_deref() != Some(on_this_pc_id()) {
-        crate::summary_auto::drop_held();
+        crate::summary_auto::drop_held(app);
     }
     // R25: an automatic run of the engine it had stops.
     crate::summary_run::cancel_autos();
@@ -398,6 +402,10 @@ pub(crate) fn set_auto<H: Host>(
     if drop_key {
         credentials::delete(&credentials::target(id))
             .map_err(|e| s::summary_error_key(&e.to_string()))?;
+    }
+    // R24, R25: the engine on this PC turned off, or moved, owes nothing more, in the same save.
+    if id == on_this_pc_id() && (!on || before.base != now.base || before.model != now.model) {
+        changed.summary_auto_waiting.clear();
     }
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;

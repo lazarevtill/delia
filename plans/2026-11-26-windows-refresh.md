@@ -49,7 +49,7 @@
 
 - [x] The built-in engine "On this PC": its download, its default, the language line (summary R2, R28 to R30; #174; see [its plan](2026-11-25-windows-local-engine.md)).
 - [ ] The summary streams as it is written; the old summary stays until the first word (summary R4 to R6, R16). **Mac**
-- [ ] With the built-in engine, a note a quit left without a summary gets one at the next launch. With a remote engine, R24 stays: a launch never sends old calls (summary R24).
+- [x] With the built-in engine, a note a quit left without a summary gets one at the next launch. With a remote engine, R24 stays: a launch never sends old calls (summary R24; #241).
 - [ ] A summary and a question never start while the live transcript of a recording is behind (summary R24).
 - [ ] A one-off instruction on Rewrite ("shorter", "in Spanish") (summary R14). **Mac**
 - [ ] "Part 2 of 5" while a long call is summarised in parts (summary R3). **Mac**
