@@ -55,7 +55,7 @@ Rules that are on `main` for Windows and not yet the Mac's, most useful first. S
 - the engine's key never kept or shown (summary R6): the Mac already masks a key in a failure, drops a message that still holds it, and refuses an answer that repeats it;
 - setup's step count on Home, Setup in the sidebar, launch at login's Run value, Google sign-in and tokens (calendar R1, R5 to R9): Windows-only by design.
 
-**The owner's device checks** in [Mac](../docs/platforms/mac.md#owner-checks) are all PENDING. They need a person at the Mac; no session runs them or marks them passed.
+**The owner's device checks** in [Mac](../docs/platforms/mac.md#owner-checks) are PENDING, but for the fresh read on the real audio server, which the Mac session ran at the owner's request and recorded as passed in #236. They need a person at the Mac; a session runs one only when the owner asks, and only one that needs no click, key, dialog or device.
 
 ## 4. In flight on Windows
 
