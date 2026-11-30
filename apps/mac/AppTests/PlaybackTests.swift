@@ -322,6 +322,12 @@ final class FakeTransport: Transport {
         runtime.ui.noteMessage = "This page's line"
         await deleteAudio(kept, runtime: runtime).value // the page shows the note being written
         #expect(runtime.ui.noteMessage == "This page's line" && heard.count == 2 && there(folder).isEmpty)
+        // spec: recording R31: a Delete audio that finds nothing there, as a second click or files gone meanwhile, says nothing and
+        // takes the item and the leftover line away
+        await runtime.library.select(kept)
+        runtime.ui.noteMessage = "Kept's line"; runtime.ui.audioOnDisk[kept] = true // as the page read it before the files went
+        await deleteAudio(kept, runtime: runtime).value
+        #expect(runtime.ui.noteMessage == "Kept's line" && heard.count == 2 && runtime.ui.audioOnDisk[kept] == false)
     }
 
     // spec: recording R31 note R17: while a failed Stop still holds the note's capture, Delete audio is off with Move to Trash's
@@ -393,6 +399,22 @@ final class FakeTransport: Transport {
         try await Task.sleep(for: .milliseconds(500)) // the page's tasks run on what changed
         #expect(runtime.player.player === shown && runtime.player.noteID == b && runtime.player.clip == ["l1"])
         #expect(runtime.transcription.availability[a] == false)
+    }
+
+    // spec: recording R31: a sweep that takes a note's last leftover WAV while its page shows takes the leftover line away, though
+    // its audio was not kept before either. In a window of the test process, off screen; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func aSweepThatTakesTheLastLeftoverTakesItsLineAway() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        let (left, folder) = try await recorded(store, startMs: 1000, wavs: [.microphone])
+        await runtime.library.reload(); await runtime.library.select(left)
+        let window = page(runtime); defer { window.close() }
+        let shows = { (text: String) in UIRunCheckRules.shows(accessibilityNodes(window), text) }
+        try await waitUntil { shows(S.playbackAudioLeftMac()) && runtime.transcription.availability[left] == false }
+        runtime.recording.retentionLimits = { (0, nil) } // every ready note's audio goes
+        await runtime.recording.sweepAudio()
+        #expect(there(folder).isEmpty)
+        try await waitUntil { !shows(S.playbackAudioLeftMac()) && shows(S.playbackGone()) && runtime.ui.audioOnDisk[left] == false }
     }
 
     /// The note page of the note selected, in a window of the test process, off screen; no input is sent.

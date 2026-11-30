@@ -110,9 +110,11 @@ struct NotePage: View {
                 let store = runtime.recording.store
                 await stops.load(note.header.id) { id in await Task.detached { store.readStop(id) }.value }
             }
-            // Whether a WAV of the note is in its folder, read again for each note, status and change of its kept audio the page
-            // shows, off the main actor; Delete audio sets it too (recording R31).
-            .task(id: [note.header.id, "\(note.header.status)", String(describing: runtime.transcription.availability[note.header.id])]) {
+            // Whether a WAV of the note is in its folder, read again, off the main actor, for each note and status the page shows,
+            // each change of its kept audio and each sweep's or Delete audio's result that names it, even one that leaves its audio
+            // not kept; Delete audio sets it from its result first (recording R31).
+            .task(id: [note.header.id, "\(note.header.status)", String(describing: runtime.transcription.availability[note.header.id]),
+                       String(runtime.transcription.retained[note.header.id] ?? 0)]) {
                 let store = runtime.recording.store, ui = runtime.ui, id = note.header.id
                 let onDisk = await Task.detached { store.audioFilesLeft(id) }.value
                 if !Task.isCancelled { ui.audioOnDisk[id] = onDisk }
@@ -450,19 +452,20 @@ func deleteAudioOffered(_ header: NoteHeader, onDisk: Bool) -> Bool { header.sta
     if let refusal = deleteAudioRefusal(id, library: library) { say(refusal); return Task {} }
     if runtime.player.noteID == id { runtime.player.close() }
     return Task {
-        let message: String
+        let message: String?
         do {
             let result = try await store.trashAudio(id)
             ui.audioOnDisk[id] = result.left
             recording.retentionChanged([AudioAvailability(id: id, audioKept: result.kept)])
             if !result.failed.isEmpty { appLog.error("delete-audio-failed \(result.failed.map(\.rawValue).joined(separator: " "), privacy: .public)") }
-            message = result.failed.isEmpty ? S.playbackAudioDeletedMac() : S.playbackDeleteAudioFailedMac()
+            // Nothing there, as after a second click or files gone meanwhile, says nothing: the page's state is all that changes.
+            message = !result.failed.isEmpty ? S.playbackDeleteAudioFailedMac() : result.moved.isEmpty ? nil : S.playbackAudioDeletedMac()
         } catch {
             appLog.error("delete-audio-refused \((error as NSError).code, privacy: .public)")
             message = actionFailureText(error)
         }
         ui.audioDeletes[id, default: 0] += 1
-        say(message)
+        if let message { say(message) }
     }
 }
 
