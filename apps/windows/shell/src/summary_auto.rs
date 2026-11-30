@@ -54,6 +54,10 @@ struct Queue {
     tries: BTreeMap<String, usize>,
     /// R30: the notes released for the file of the engine on this PC, which run only on it.
     here: BTreeSet<String>,
+    /// R24: each note's last time saved ready, numbered, so a Cancel of its run frees what it is owed only when no
+    /// later Ready queued it again.
+    turns: BTreeMap<String, u64>,
+    turn: u64,
 }
 
 impl Queue {
@@ -64,6 +68,8 @@ impl Queue {
             self.waiting.push_back(id.to_string());
         }
         self.tries.remove(id);
+        self.turn += 1;
+        self.turns.insert(id.to_string(), self.turn);
         self.running.as_deref() == Some(id)
     }
 
@@ -151,6 +157,8 @@ static QUEUE: Mutex<Queue> = Mutex::new(Queue {
     running: None,
     tries: BTreeMap::new(),
     here: BTreeSet::new(),
+    turns: BTreeMap::new(),
+    turn: 0,
 });
 
 /// R24: an automatic run of the note was dropped because the note changed while it ran: whether the note runs again by
@@ -237,11 +245,16 @@ fn keep<H: Host>(host: &H, id: &str, owed: bool) {
 /// `settings.json` by that end. Taken before the queue, the held notes and the settings, and never while one is held.
 static OWED: Mutex<()> = Mutex::new(());
 
-/// R24: the user cancelled the note's automatic run `run`: it is owed nothing more, unless it waits again, for its turn
-/// or the file, or another run of it began meanwhile, as one Re-transcribe queued.
-pub(crate) fn cancelled<H: Host>(host: &H, id: &str, run: &std::sync::Arc<AtomicBool>) {
+/// R24: the note's last time saved ready, as numbered when the user's Cancel came.
+pub(crate) fn turn_of(id: &str) -> Option<u64> {
+    QUEUE.lock().unwrap().turns.get(id).copied()
+}
+
+/// R24: the user cancelled the note's automatic run, saved ready at `turn`: it is owed nothing more, unless a later
+/// Ready queued it again, as Re-transcribe does, or it waits again, for its turn or the file.
+pub(crate) fn cancelled<H: Host>(host: &H, id: &str, turn: Option<u64>) {
     let _owed = OWED.lock().unwrap();
-    if !owed_still(id) && !summary_run::replaced(id, run) {
+    if turn_of(id) == turn && !owed_still(id) {
         keep(host, id, false);
     }
 }
@@ -1981,15 +1994,24 @@ mod tests {
             .unwrap()
             .waiting
             .push_back(ids[0].clone());
-        let run = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-        super::cancelled(&host, &ids[0], &run);
+        let turn = super::turn_of(&ids[0]);
+        super::cancelled(&host, &ids[0], turn);
         assert_eq!(owed(), [ids[0].clone()], "it waits again");
         *super::QUEUE.lock().unwrap() = Queue::default();
         super::HELD.lock().unwrap().push(ids[0].clone());
-        super::cancelled(&host, &ids[0], &run);
+        super::cancelled(&host, &ids[0], turn);
         assert_eq!(owed(), [ids[0].clone()], "it waits for the file");
         super::HELD.lock().unwrap().clear();
-        super::cancelled(&host, &ids[0], &run);
+        super::QUEUE.lock().unwrap().ready(&ids[0]);
+        super::QUEUE.lock().unwrap().waiting.clear();
+        super::cancelled(&host, &ids[0], turn);
+        assert_eq!(
+            owed(),
+            [ids[0].clone()],
+            "saved ready again since the Cancel"
+        );
+        let turn = super::turn_of(&ids[0]);
+        super::cancelled(&host, &ids[0], turn);
         assert!(owed().is_empty());
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
