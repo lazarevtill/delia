@@ -260,7 +260,7 @@ struct TranscriptView: View {
     /// so the reader stays where they are; a failure says so on the page.
     private func change(_ write: @escaping @MainActor () async throws -> StoredNote) {
         guard let stamp = model.stamp(noteID) else { return }
-        let note = noteID, saving = runtime.saver.change(of: note, write), ui = runtime.ui, model = model, library = runtime.library
+        let note = noteID, saving = runtime.saver.change(of: note, transcript: true, write), ui = runtime.ui, model = model, library = runtime.library
         Task {
             if let saved = await saving.value { keepingPlace { model.edited(saved, stamp: stamp) } }
             else if !library.isTrashed(note) { ui.noteMessage = S.noteChangeFailed() } // a note in the Trash failed nothing (note R17)

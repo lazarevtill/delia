@@ -1702,6 +1702,27 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func noteCopyNotes() -> String {
+        let en = "Copy My notes"
+        let ru = "Копировать «Мои заметки»"
+        let es = "Copiar Mis notas"
+        return pick(en, ru, es)
+    }
+
+    static func noteCopyTranscript() -> String {
+        let en = "Copy transcript"
+        let ru = "Копировать расшифровку"
+        let es = "Copiar transcripción"
+        return pick(en, ru, es)
+    }
+
+    static func noteCopyUnsavedMac() -> String {
+        let en = "Delia couldn't save My notes, so nothing was copied; try again in a moment."
+        let ru = "Delia не смогла сохранить «Мои заметки», поэтому ничего не скопировано; попробуйте ещё раз чуть позже."
+        let es = "Delia no pudo guardar Mis notas, así que no se copió nada; inténtalo de nuevo en un momento."
+        return pick(en, ru, es)
+    }
+
     static func noteMore() -> String {
         let en = "More"
         let ru = "Ещё"

@@ -71,9 +71,12 @@ import Synchronization
     private(set) lazy var noteSummary: NoteSummary = {
         let summary = NoteSummary(store: recording.store, launch: [])
         summary.copy = { [weak self] in self?.copied.append($0) }; summary.openLink = { [weak self] in self?.opened.append($0) }
+        summary.copyParts = { [weak self] in self?.copiedParts.append(($0, $1)) }
         return summary
     }()
     var copied: [String] = [], opened: [URL] = []
+    /// What Copy My notes and Copy transcript gave the pasteboard, plain and formatted (note R27).
+    var copiedParts: [(plain: String, formatted: NSAttributedString)] = []
     private(set) lazy var hotKeys = HotKey.Registry { [weak self] in if let self { toggleRecording(self, library) } }
     /// Launch at login over stand-ins, so the host never registers with macOS.
     let login: LaunchAtLogin
