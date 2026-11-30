@@ -60,15 +60,17 @@ public enum MeetingAction: Equatable, Sendable {
     case prompt(String)
     /// R4: a recording for this app's episode, with no question.
     case start(String)
-    /// R5: the recording with this id, which the detector owns, ends with its app's episode.
-    case stop(String)
+    /// R5: the recording with this id, which the detector owns, ends with its app's episode; `next` names the app whose call
+    /// began during the recording and goes on, which a new note records once it stopped (R5's continuation).
+    case stop(String, next: String? = nil)
 }
 
 /// The episodes open now, and the recording detection started.
 public struct MeetingDetector: Sendable {
     /// An app's episode (R2): when it started, when the app let go of the microphone if it does not hold it now, whether
-    /// it was offered (R3), and whether it held the microphone at its `sustainMs` or after, which makes it a call (recording R45).
-    private struct Episode: Sendable { var since: Int; var left: Int?; var offered = false; var call = false }
+    /// it was offered (R3), whether it held the microphone at its `sustainMs` or after, which makes it a call (recording R45),
+    /// and the recording its first step saw running, so it began during that one (R5's continuation).
+    private struct Episode: Sendable { var since: Int; var left: Int?; var offered = false; var call = false; var during: String? }
     /// The recording detection started: its app, its id, and whether a step saw it run, as the recorder may report it
     /// after the start that gave it.
     private struct Owner: Sendable { let app: String; let recording: String; var seen = false }
@@ -82,23 +84,30 @@ public struct MeetingDetector: Sendable {
                               automatic: Bool) -> MeetingAction? {
         // R2: let go for `graceMs`, the episode is over, also when the moment passed unseen and the app holds the
         // microphone again now, which is then a new episode.
-        let ended = episodes.filter { $0.value.left.map { now >= $0 + rules.graceMs } ?? false }.map(\.key)
-        for app in ended { episodes[app] = nil }
-        for app in holding { episodes[app, default: Episode(since: now)].left = nil }
+        let ended = episodes.filter { $0.value.left.map { now >= $0 + rules.graceMs } ?? false }
+        for app in ended.keys { episodes[app] = nil }
+        for app in holding { episodes[app, default: Episode(since: now, during: recording?.id)].left = nil }
         for (app, episode) in episodes where episode.left == nil && !holding.contains(app) { episodes[app]?.left = now }
         // Recording R45: held now, at its sustain moment or after it, as an offer waits for (R3), whatever the offer did.
         for app in holding where now >= (episodes[app]?.since ?? now) + rules.sustainMs { episodes[app]?.call = true }
         // R3: an episode that sees a recording counts as offered, also one that starts in the step that stops it.
         if recording != nil { for app in episodes.keys { episodes[app]?.offered = true } }
         // R5: the owned recording stops with its app's episode, unless paused, only while no other listed app holds the
-        // microphone, and on the Mac never once the user paused it; one that ended, or another running, is no one's, and so
-        // is the owned one from that end on.
+        // microphone or another call began during it, which goes on, and on the Mac never once the user paused it; one that
+        // ended, or another running, is no one's, and so is the owned one from that end on.
         if let current = owner {
             if let recording, recording.id == current.recording {
                 owner?.seen = true
-                if ended.contains(current.app) {
+                if let call = ended[current.app] {
                     owner = nil
-                    if !recording.paused, !recording.pausedOnce, !holding.contains(where: { $0 != current.app }) { return .stop(current.recording) }
+                    guard !recording.paused, !recording.pausedOnce else { return nil }
+                    if !holding.contains(where: { $0 != current.app }) { return .stop(current.recording) }
+                    // R5's continuation: the first app in the file's order holding the microphone in a call that began after
+                    // this one, while this recording ran.
+                    let next = rules.apps.first { app in
+                        holding.contains(app.name) && episodes[app.name].map { $0.call && $0.since > call.since && $0.during == current.recording } == true
+                    }
+                    if let next { return .stop(current.recording, next: next.name) }
                 }
             } else if recording != nil || current.seen {
                 owner = nil

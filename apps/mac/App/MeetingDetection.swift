@@ -112,13 +112,13 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         case .start(let app)?: if let id = start(app) { detector.own(app, recording: id) }
         // R5: still that recording, not paused and never paused, as it is stopped; with a fresh read, only once it finds no
         // listed app on the microphone.
-        case .stop(let id)?:
+        case .stop(let id, nil)?:
             guard running() == RunningRecording(id: id, paused: false, pausedOnce: false) else { break }
             guard let recheck else { stopAtCallEnd(id); break }
             asked = (id, !holding.isEmpty)
             let token = generation
             recheck { answer in Task { @MainActor [weak self] in self?.answered(answer, id: id, token) } }
-        case nil: break
+        case .stop?, nil: break // a stop that goes on in a new note waits for R5's continuation in the runner
         }
         call(detector.inCall)
         wait(from: at)
