@@ -927,7 +927,7 @@ private final class QuietModel: TextModel {
         let again = autoQueue(relaunched, open: false)
         next.hold()
         madeReady(again, third)
-        #expect(again.waiting == [c] && again.current == nil)
+        #expect(again.waiting == [a, b, c] && again.current == nil)
         await openAfterLaunchReads(again, listing: { await relaunched.library.reload() }, reads: [])
         #expect(again.current == a && again.waiting == [b, c])
         next.release()
@@ -959,8 +959,9 @@ private final class QuietModel: TextModel {
         }
     }
 
-    // spec: summary R24: at the next launch, a listed note gone, not ready, or with a summary written by a click meanwhile is
-    // skipped when its turn comes, sending nothing, and leaves the list; the note after them is written
+    // spec: summary R24: at the next launch, a listed note gone, an id that names no note or is no note's id, a note not ready,
+    // or one with a summary written by a click meanwhile is skipped when its turn comes, sending nothing, and leaves the list;
+    // the note after them is written
     @Test(.timeLimit(.minutes(1))) func aListedNoteGoneNotReadyOrSummarisedIsSkippedAndLeavesTheList() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let model = titling(), runtime = try summaryRuntime(dir, model: model), store = runtime.recording.store
@@ -971,13 +972,48 @@ private final class QuietModel: TextModel {
         #expect(runtime.summaries.write(summarised, template: "general") == nil)
         try await waitUntil { runtime.summaries.saved[summarised] == 1 && runtime.summaries.running[summarised] == nil }
         let written = try await named(runtime, "Owed call.").header.id, before = model.requests.count
-        try await runtime.appSettings.update { $0.summaryAutoWaiting = [gone, notReady, summarised, written] }
+        try await runtime.appSettings.update { $0.summaryAutoWaiting = [gone, "123456789012345", "not/an id", notReady, summarised, written] }
         let auto = autoQueue(runtime)
         try await waitUntil { runtime.summaries.saved[written] == 1 }
         try await settled(auto)
         try await waitUntil { savedOwed(dir) == nil }
         let asked = model.requests.dropFirst(before).filter { !$0.system.hasPrefix("You name meetings") }.map(\.user)
         #expect(asked.count == 1 && asked[0].contains("Owed") && runtime.summaries.saved[summarised] == 1)
+    }
+
+    // spec: summary R24: Cancel takes its note off the list as it is accepted, so a Quit before the cancelled run's task
+    // ends leaves the list without it, and a new queue over the same settings queues nothing
+    @Test(.timeLimit(.minutes(1))) func cancelThenQuitBeforeTheRunEndsLeavesTheNoteOffTheList() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let note = try await autoNote(runtime), id = note.header.id
+        model.hold()
+        madeReady(auto, note)
+        try await waitUntil { model.requests.count == 1 && savedOwed(dir) == [id] }
+        runtime.summaries.cancel(id)
+        auto.close() // Quit, in the same turn: the cancelled run's task has not ended
+        try await waitUntil { owed(runtime).isEmpty && savedOwed(dir) == nil }
+        let next = autoQueue(runtime)
+        for _ in 0..<200 { await Task.yield() }
+        #expect(next.waiting.isEmpty && next.current == nil && model.requests.count == 1)
+        model.release()
+    }
+
+    // spec: summary R24 R25: a change of consent after Quit still empties the list Quit left: Apple's switch turned off while
+    // Quit waits
+    @Test(.timeLimit(.minutes(1))) func aChangeOfConsentAfterQuitStillEmptiesTheList() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime)
+        let note = try await autoNote(runtime), id = note.header.id
+        model.hold()
+        madeReady(auto, note)
+        try await waitUntil { model.requests.count == 1 && savedOwed(dir) == [id] }
+        auto.close()
+        for _ in 0..<200 { await Task.yield() }
+        #expect(savedOwed(dir) == [id])
+        #expect(await runtime.engines.setAuto(SummaryEngines.apple, on: false))
+        try await waitUntil { owed(runtime).isEmpty && savedOwed(dir) == nil }
+        model.release()
     }
 
     // spec: summary R24: Quit waits for the list's write asked for just before it: held on the settings worker, it makes Quit
@@ -1004,6 +1040,85 @@ private final class QuietModel: TextModel {
         #expect(await quitting.value && finished)
         #expect(savedOwed(dir) == [id] && !quitMustWait(runtime))
         model.release()
+    }
+
+    // spec: summary R24 R25: a choice made while the launch's reads still go wins: Apple's switch turned off then on, or another
+    // engine chosen then Apple's model again, before the queue opens queues none of the listed notes and empties the list
+    @Test(.timeLimit(.minutes(1))) func aChoiceBeforeTheQueueOpensWinsOverTheList() async throws {
+        for change in ["switch", "engine"] {
+            let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+            let model = titling(), engine = FakeEngine(), runtime = try summaryRuntime(dir, model: model, engine: engine)
+            let ids = try await [autoNote(runtime), autoNote(runtime)].map(\.header.id)
+            try await runtime.appSettings.update { $0.summaryAutoWaiting = ids }
+            let auto = autoQueue(runtime, open: false)
+            if change == "switch" {
+                #expect(await runtime.engines.setAuto(SummaryEngines.apple, on: false))
+                #expect(await runtime.engines.setAuto(SummaryEngines.apple, on: true))
+            } else {
+                try await server(runtime, "http://192.168.1.5:11434/v1")
+                await runtime.engines.choose(SummaryEngines.apple)
+            }
+            auto.open()
+            try await waitUntil { savedOwed(dir) == nil }
+            for _ in 0..<200 { await Task.yield() }
+            #expect(auto.waiting.isEmpty && auto.current == nil && model.requests.isEmpty && engine.sent.isEmpty && owed(runtime).isEmpty, "\(change)")
+        }
+    }
+
+    // spec: summary R24 R25: during a session, Apple's switch turned off, or another engine chosen, empties the list at once,
+    // the note being written included, and turning it back on brings none of them back
+    @Test(.timeLimit(.minutes(1))) func theSwitchOffOrAnotherEngineEmptiesTheListDuringASession() async throws {
+        for change in ["switch", "engine"] {
+            let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+            let model = titling(), engine = FakeEngine(), runtime = try summaryRuntime(dir, model: model, engine: engine)
+            let auto = autoQueue(runtime)
+            let first = try await named(runtime, "First call."), second = try await named(runtime, "Second call.")
+            model.hold()
+            madeReady(auto, first); madeReady(auto, second)
+            try await waitUntil { model.requests.count == 1 && savedOwed(dir) == [first.header.id, second.header.id] }
+            if change == "switch" { #expect(await runtime.engines.setAuto(SummaryEngines.apple, on: false)) }
+            else { try await server(runtime, "http://192.168.1.5:11434/v1") }
+            try await waitUntil { owed(runtime).isEmpty && savedOwed(dir) == nil }
+            if change == "switch" { #expect(await runtime.engines.setAuto(SummaryEngines.apple, on: true)) }
+            else { await runtime.engines.choose(SummaryEngines.apple) }
+            auto.callEnded()
+            for _ in 0..<200 { await Task.yield() }
+            #expect(auto.waiting.isEmpty && owed(runtime).isEmpty && savedOwed(dir) == nil, "\(change)")
+            model.release()
+            try await settled(auto)
+            #expect(model.requests.count == 1 && engine.sent.isEmpty, "\(change)")
+        }
+    }
+
+    // spec: summary R24: a Quit before the queue opens keeps the list as it was read, and runs none of it
+    @Test(.timeLimit(.minutes(1))) func quitBeforeTheQueueOpensKeepsTheListAsRead() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model)
+        let ids = try await [autoNote(runtime), autoNote(runtime)].map(\.header.id)
+        try await runtime.appSettings.update { $0.summaryAutoWaiting = ids }
+        let auto = autoQueue(runtime, open: false)
+        auto.close()
+        auto.open()
+        for _ in 0..<200 { await Task.yield() }
+        #expect(auto.waiting.isEmpty && auto.current == nil && model.requests.isEmpty)
+        #expect(owed(runtime) == ids && savedOwed(dir) == ids)
+    }
+
+    // spec: summary R24: a repeated id in the file is kept once, in its first place
+    @Test(.timeLimit(.minutes(1))) func aRepeatedIdInTheFileIsKeptOnceInItsFirstPlace() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model)
+        let a = try await named(runtime, "First call.").header.id, b = try await named(runtime, "Second call.").header.id
+        try await runtime.appSettings.update { $0.summaryAutoWaiting = [a, b, a] }
+        model.hold()
+        let auto = autoQueue(runtime)
+        #expect(auto.current == a && auto.waiting == [b])
+        try await waitUntil { savedOwed(dir) == [a, b] }
+        model.release()
+        try await waitUntil { runtime.summaries.saved[b] == 1 }
+        try await settled(auto)
+        try await waitUntil { savedOwed(dir) == nil }
+        #expect(model.requests.filter { !$0.system.hasPrefix("You name meetings") }.count == 2)
     }
 
     // spec: summary R24 R25: a note queued for any other engine, a server on this Mac included, is never kept

@@ -69,10 +69,10 @@ enum AutoWait: Equatable { case call, queue }
     @ObservationIgnored private var opened = false
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var begun = false
-    /// R24: the notes Apple's model owed at the last Quit, as `settings.json` held them, until the queue opens; and the list as
-    /// last kept, so it is written only when it changes. Both stay empty in a check launch, which neither reads nor writes it.
-    @ObservationIgnored private var resumable: [String] = []
+    /// R24: the notes Apple's model still owes as last kept, so the list is written only when it changes, and the count of
+    /// consent changes at Quit; a check launch neither reads nor writes the list.
     @ObservationIgnored private var kept: [String] = []
+    @ObservationIgnored private var consentsAtQuit = 0
     private let runner: SummaryRunner, engines: SummaryEngines, templates: NoteTemplates, collections: NoteCollections
     private let store: NoteStore, settings: AppSettings, retries: Int, keeps: Bool
     /// Whether the call is on (`TranscriptionApp.callOn`, recording R45): a recording, or a meeting app's call detection sees.
@@ -84,8 +84,16 @@ enum AutoWait: Equatable { case call, queue }
          settings: AppSettings, call: @escaping @MainActor () -> Bool, retries: Int, keeps: Bool) {
         self.runner = runner; self.engines = engines; self.templates = templates; self.collections = collections; self.store = store
         self.settings = settings; self.call = call; self.retries = retries; self.keeps = keeps
-        if keeps { resumable = settings.value.summaryAutoWaiting; kept = resumable }
         runner.autoStopped = { [weak self] id, reason in self?.stopped(id, reason) }
+        // R24: the notes Apple's model owed at the last Quit wait again, first, in their order, a repeated one in its first
+        // place, with the consent in effect as Delia starts, so a change of it before they run drops them as it drops any
+        // waiting note; with any other consent the list empties. A run skips one gone, not ready or with a summary by its turn.
+        guard keeps else { return }
+        kept = settings.value.summaryAutoWaiting
+        let now = consent(), sorted = Task { true } // sorted at their ready save
+        var listed = Set<String>()
+        for id in kept where now.engine == SummaryEngines.apple && listed.insert(id).inserted { entries[id] = (now, sorted, retries); waiting.append(id) }
+        keepOwed()
     }
 
     private var keeping: Bool { (keeps || begun) && !closed }
@@ -117,26 +125,14 @@ enum AutoWait: Equatable { case call, queue }
         tickets[id] = nil
         drop(id); stop(id, .trash); pump()
     }
-    /// Ruling 13: the launch's reads of the notes, the templates and the collections have ended. R24: the notes Apple's model
-    /// owed at the last Quit wait again, first, in their order, each with the consent in effect now, while Apple's model writes
-    /// by itself, else they are let go; a run skips one gone, not ready or with a summary by its turn.
-    func open() {
-        opened = true
-        let owed = resumable, now = consent()
-        resumable = []
-        if now.engine == SummaryEngines.apple, !closed {
-            let back = owed.filter { entries[$0] == nil && active?.id != $0 }, sorted = Task { true } // sorted at their ready save
-            for id in back { entries[id] = (now, sorted, retries) }
-            waiting.insert(contentsOf: back, at: 0)
-        }
-        pump()
-    }
+    /// Ruling 13: the launch's reads of the notes, the templates and the collections have ended.
+    func open() { opened = true; pump() }
     /// The UI check's `auto` step: the queue keeps notes from now on, until `stop()`.
     func begin() { begun = true; opened = true; pump() }
     func stop() {
         begun = false
-        if let active { stop(active.id, .settings) }
         tickets = [:]; entries = [:]; waiting = []; busy = []
+        if let active { stop(active.id, .settings) }
         pump()
     }
     /// Ruling 5: a call starts, a recording or one detection sees (recording R45): a run with an engine on this Mac, being sorted
@@ -150,15 +146,15 @@ enum AutoWait: Equatable { case call, queue }
     /// no longer the consent in effect.
     func settingsMoved(stops: Bool) {
         if stops {
-            if let active { stop(active.id, .settings) }
             for id in waiting where !(entries[id].map { holds($0.ticket) } ?? false) { drop(id) }
+            if let active { stop(active.id, .settings) }
         }
         event()
     }
     /// Quit: admission ends for good and the run going on stops; closing twice is closing once.
     func close() {
         guard !closed else { return }
-        closed = true
+        closed = true; consentsAtQuit = engines.consents
         if let active { stop(active.id, .quit) }
         entries = [:]; waiting = []; busy = []
         listen(false)
@@ -172,14 +168,18 @@ enum AutoWait: Equatable { case call, queue }
             ? AutoTicket(engine: chosen.id, base: chosen.base, model: chosen.model, consents: engines.consents)
             : AutoTicket(engine: nil, base: "", model: "", consents: engines.consents)
     }
-    /// R24: the notes Apple's model still owes, in their order: the launch's until the queue opens, the one being admitted or
-    /// written unless something but a call stopped it, then the waiting ones; saved only when they change, and never after
-    /// Quit, which leaves them as they were.
+    /// R24: the notes Apple's model still owes, in their order: the one being admitted or written unless something but a call
+    /// stopped it, then the waiting ones; saved only when they change. Quit leaves them as they were, until a change of consent
+    /// after it empties them.
     private func keepOwed() {
-        guard keeps, !closed else { return }
-        var owed = resumable
-        if let active, active.apple, active.stop == nil || active.stop == .recording { owed.append(active.id) }
-        for id in waiting where entries[id]?.ticket.engine == SummaryEngines.apple && !owed.contains(id) { owed.append(id) }
+        guard keeps else { return }
+        var owed: [String] = [], listed = Set<String>()
+        if closed {
+            guard engines.consents != consentsAtQuit else { return }
+        } else {
+            if let active, active.apple, active.stop == nil || active.stop == .recording { owed.append(active.id); listed.insert(active.id) }
+            for id in waiting where entries[id]?.ticket.engine == SummaryEngines.apple && listed.insert(id).inserted { owed.append(id) }
+        }
         guard owed != kept else { return }
         kept = owed
         settings.keep { $0.summaryAutoWaiting = owed }
@@ -201,6 +201,7 @@ enum AutoWait: Equatable { case call, queue }
         guard active?.id == id else { return }
         if active?.stop == nil { active?.stop = reason }
         active?.gate.close()
+        keepOwed() // R24: the stop is taken off the list as it is accepted, not once the run's task ends
     }
     /// Whether `ticket` is the consent in effect now and its engine writes by itself (ruling 6).
     private func holds(_ ticket: AutoTicket) -> Bool {
