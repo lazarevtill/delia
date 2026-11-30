@@ -28,6 +28,8 @@ struct TransferSettings:Decodable {
     let transcript=TranscriptModel(),progress=ProgressModel()
     private(set) var retentionFailures:[String]=[]
     private(set) var availability:[String:Bool]=[:]
+    /// Counts each sweep's or Delete audio's result that names a note, so its page reads its leftover files again (recording R31).
+    private(set) var retained:[String:Int]=[:]
     private(set) var gaps:[CaptureSource:Int]=[:]
     /// Samples per source of live windows that stayed blank after their recovery decode.
     private(set) var blanks:[CaptureSource:Int]=[:]
@@ -128,7 +130,7 @@ struct TransferSettings:Decodable {
             availability[note.header.id]=kept;availabilityChanged(note.header.id,kept)
         }
     }
-    private func retention(_ values:[AudioAvailability]){for value in values{availability[value.id]=value.audioKept;availabilityChanged(value.id,value.audioKept)}}
+    private func retention(_ values:[AudioAvailability]){for value in values{availability[value.id]=value.audioKept;retained[value.id,default:0]+=1;availabilityChanged(value.id,value.audioKept)}}
     private func receive(_ event:RunProgress) {progress.receive(event)}
     // The coordinator shows a saved note in the selected transcript itself (observe); the list and audio state follow here.
     private func receive(_ note:StoredNote) {noteSaved(note);refreshAvailability(note)}

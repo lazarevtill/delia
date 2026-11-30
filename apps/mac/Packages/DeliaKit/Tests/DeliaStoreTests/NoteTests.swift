@@ -799,6 +799,99 @@ private func trashingStore(_ dir: DataDir, fail: Bool = false) throws -> (NoteSt
     #expect(try await refusing.load(kept.header.id) == kept)
 }
 
+/// What a test's Trash was asked for, as `<note id>-<name>`, and the file names it refuses.
+private final class AudioBin: Sendable { let asked = Mutex<[String]>([]), refused = Mutex<Set<String>>([]) }
+/// A store whose Trash is a folder of the test's own, so no test ever fills the user's Trash: it takes each file as
+/// `<note id>-<name>`, and refuses the file names in `refused`.
+private func audioTrashingStore(_ dir: DataDir) throws -> (store: NoteStore, bin: URL, seen: AudioBin) {
+    let bin = dir.root.appending(path: "trash", directoryHint: .isDirectory), seen = AudioBin()
+    try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+    let store = try NoteStore(dir: dir, headerLimit: 262144, trashItem: { url in
+        let name = url.deletingLastPathComponent().lastPathComponent + "-" + url.lastPathComponent
+        seen.asked.withLock { $0.append(name) }
+        if seen.refused.withLock({ $0.contains(url.lastPathComponent) }) { throw CocoaError(.fileWriteNoPermission) }
+        try FileManager.default.moveItem(at: url, to: bin.appending(path: name))
+        return bin.appending(path: name)
+    })
+    return (store, bin, seen)
+}
+private func binned(_ bin: URL) throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: bin.path).sorted() }
+
+// spec: recording R31: Delete audio moves each WAV of a ready note that is in its folder to the Trash, and only those: both of a
+// whole recording, after which its audio is no longer kept; the one a note still has; none, asking the Trash nothing, for a note
+// with none there. The note itself stays as it was.
+@Test func deleteAudioMovesEachWavThereOfAReadyNoteToTheTrash() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, bin, seen) = try audioTrashingStore(dir)
+    let whole = try await savedNote(store, status: .ready, startMs: 1)
+    #expect(try await store.audioKept(whole.header) && store.audioFilesLeft("1"))
+    #expect(try await store.trashAudio("1") == AudioTrashResult(moved: [.microphone, .system], failed: [], left: false, kept: false))
+    #expect(try binned(bin) == ["1-mic.wav", "1-system.wav"])
+    #expect(try await !store.audioKept(whole.header) && !store.audioFilesLeft("1"))
+    #expect(try await store.load("1") == whole, "the note, its transcript and My notes stay")
+    let one = try await savedNote(store, status: .ready, startMs: 2)
+    try FileManager.default.removeItem(at: store.folder("2").appending(path: CaptureSource.microphone.file)) // as a sweep left it
+    #expect(try await store.trashAudio("2") == AudioTrashResult(moved: [.system], failed: [], left: false, kept: false))
+    #expect(try binned(bin) == ["1-mic.wav", "1-system.wav", "2-system.wav"])
+    let before = seen.asked.withLock { $0 }
+    #expect(try await store.trashAudio("2") == AudioTrashResult(moved: [], failed: [], left: false, kept: false))
+    let draft = try await store.create(startMs: 3, title: "New note", startLocal: "2026-11-30 09:00", status: .ready)
+    #expect(try await store.trashAudio(draft.header.id) == AudioTrashResult(moved: [], failed: [], left: false, kept: false))
+    #expect(seen.asked.withLock { $0 } == before, "nothing there asks the Trash nothing")
+    #expect(try await store.load("2") == one)
+}
+
+// spec: recording R31: a symbolic link at a WAV's name is no WAV of the note: it is never handed to the Trash, never counted as
+// left, and the file it points to stays where it is
+@Test func deleteAudioLeavesALinkAtAWavsName() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, bin, seen) = try audioTrashingStore(dir)
+    _ = try await savedNote(store, status: .ready, startMs: 1)
+    let folder = try store.folder("1"), outside = dir.root.appending(path: "elsewhere.wav")
+    try FileManager.default.moveItem(at: folder.appending(path: CaptureSource.system.file), to: outside)
+    try FileManager.default.createSymbolicLink(at: folder.appending(path: CaptureSource.system.file), withDestinationURL: outside)
+    #expect(try await store.trashAudio("1") == AudioTrashResult(moved: [.microphone], failed: [], left: false, kept: false))
+    #expect(try binned(bin) == ["1-mic.wav"] && seen.asked.withLock { $0 } == ["1-mic.wav"])
+    #expect(!store.audioFilesLeft("1") && FileManager.default.fileExists(atPath: outside.path))
+}
+
+// spec: recording R31: Delete audio is refused while the note records or is written, checked in the turn of its moves, and
+// moves nothing
+@Test func deleteAudioIsRefusedWhileTheNoteRecordsOrIsWritten() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, bin, seen) = try audioTrashingStore(dir)
+    for (ms, status) in [(Int64(1), NoteStatus.recording), (2, .processing)] {
+        let note = try await savedNote(store, status: status, startMs: ms)
+        await #expect(throws: RunStoreError.invalidState) { _ = try await store.trashAudio(note.header.id) }
+        #expect(try await store.audioKept(note.header))
+        #expect(try await store.load(note.header.id) == note)
+    }
+    #expect(try binned(bin).isEmpty && seen.asked.withLock { $0 }.isEmpty)
+}
+
+// spec: recording R31: each WAV is moved on its own: one whose move fails is reported by its source and stays, the other still
+// goes, and the result says a WAV is still in the folder; a later Delete audio takes what is left
+@Test func deleteAudioMovesEachWavOnItsOwnAndReportsTheOneThatFailed() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, bin, seen) = try audioTrashingStore(dir)
+    let note = try await savedNote(store, status: .ready, startMs: 1)
+    seen.refused.withLock { $0 = [CaptureSource.microphone.file] }
+    #expect(try await store.trashAudio("1") == AudioTrashResult(moved: [.system], failed: [.microphone], left: true, kept: false))
+    #expect(try binned(bin) == ["1-system.wav"] && FileManager.default.fileExists(atPath: store.folder("1").appending(path: "mic.wav").path))
+    #expect(try await !store.audioKept(note.header) && store.audioFilesLeft("1"))
+    seen.refused.withLock { $0 = [] }
+    #expect(try await store.trashAudio("1") == AudioTrashResult(moved: [.microphone], failed: [], left: false, kept: false))
+    #expect(try binned(bin) == ["1-mic.wav", "1-system.wav"] && !store.audioFilesLeft("1"))
+    // Both refused: nothing moves and the audio is still kept.
+    _ = try await savedNote(store, status: .ready, startMs: 2)
+    seen.refused.withLock { $0 = [CaptureSource.microphone.file, CaptureSource.system.file] }
+    #expect(try await store.trashAudio("2") == AudioTrashResult(moved: [], failed: [.microphone, .system], left: true, kept: true))
+}
+
 // spec: note R18: a title saved while the recording's and the transcription's saves land: every one survives, in any order
 @Test func aTitleAndTheRecordingAndRunSavesNeverUndoEachOther() async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
