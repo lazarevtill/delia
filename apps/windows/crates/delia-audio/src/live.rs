@@ -160,7 +160,11 @@ mod tests {
         live.append_silence(RATE * 2, &p);
         assert_eq!(live.examined().1, RATE * 5, "a gap's silence is no one's");
         live.append(&vec![0.0; RATE * 40], &p);
-        assert_eq!(live.examined().1, RATE * 15, "dropped before it was reached");
+        assert_eq!(
+            live.examined().1,
+            RATE * 15,
+            "dropped before it was reached"
+        );
     }
 
     // spec: recording R34
