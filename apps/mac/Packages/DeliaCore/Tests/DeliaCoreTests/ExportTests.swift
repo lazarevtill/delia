@@ -111,3 +111,88 @@ private struct SummaryExportCase: Decodable {
         #expect(shown == words, "\(language)")
     }
 }
+
+// spec: note R27 R4: Copy transcript's lines are the export's transcript lines, a line each, without the bold marks, byte for
+// byte, for every export fixture and for lines the export cuts at a line feed and trims
+@Test func copiedTranscriptLinesAreTheExportsLinesWithoutTheirBoldMarks() throws {
+    let folder = fixtures.appending(path: "export")
+    let cases = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".json") }.sorted()
+    #expect(cases.count >= 3)
+    for name in cases {
+        let decoder = JSONDecoder()
+        let c = try decoder.decode(ExportCase.self, from: Data(contentsOf: folder.appending(path: name)))
+        let note = try decoder.decode(WindowsNote.self, from: Data(contentsOf: fixtures.appending(path: c.note)))
+        let speakers = note.speakers.map { NoteSpeaker(id: $0.id, name: $0.name, color: 0, isMe: $0.id == "me") }
+        let lines = note.lines.map { NoteLine(id: $0.id, speaker: $0.speaker, startMs: $0.startMs, endMs: $0.endMs, text: $0.text) }
+        let exported = try String(contentsOf: fixtures.appending(path: c.markdown), encoding: .utf8)
+        let copied = copiedTranscript(speakers: speakers, lines: lines, fillers: nil).text
+        #expect(Data(copied.utf8) == Data(transcriptLines(exported, c.labels.transcript).utf8), "\(name)")
+        #expect(lines.isEmpty || !copied.isEmpty, "\(name)")
+    }
+    // A name and words that hold a line feed, a carriage return, trailing white space or an accented space, words that are
+    // empty, and a speaker the note does not name.
+    let speakers = [NoteSpeaker(id: "me", name: "Me \nAna ", color: 0, isMe: true)]
+    let lines = [NoteLine(id: "a", speaker: "me", startMs: 0, endMs: 1, text: "one  \r\ntwo \u{301}  "),
+                 NoteLine(id: "b", speaker: "p9", startMs: 3_725_000, endMs: 3_726_000, text: ""),
+                 NoteLine(id: "c", speaker: "me", startMs: 75000, endMs: 76000, text: "  \nlast")]
+    let exported = markdownExport(title: "t", startLocal: "", startMs: 0, endMs: nil, myNotes: "", speakers: speakers, lines: lines, labels: english)
+    let copied = copiedTranscript(speakers: speakers, lines: lines, fillers: nil).text
+    #expect(Data(copied.utf8) == Data(transcriptLines(exported, english.transcript).utf8))
+    #expect(Data(copied.utf8) == Data("Me\nAna  (0:00): one\ntwo \u{301}\np9 (1:02:05):\nMe\nAna  (1:15):\nlast".utf8))
+}
+
+/// The export's transcript section, its lines joined by line feeds, each without the `**` around its speaker.
+private func transcriptLines(_ markdown: String, _ heading: String) -> String {
+    guard let section = markdown.components(separatedBy: "\n## " + heading + "\n\n").dropFirst().first else { return "" }
+    return section.dropLast().components(separatedBy: "\n\n").map { line in
+        guard line.hasPrefix("**"), let end = line.range(of: "** (", options: .literal) else { return line }
+        return line[line.index(line.startIndex, offsetBy: 2)..<end.lowerBound] + " (" + line[end.upperBound...]
+    }.joined(separator: "\n")
+}
+
+// spec: note R27 fillers R2: while filler words are hidden, each line goes without them and a line of nothing else goes, as in
+// the export; shown, every word stays
+@Test func copiedTranscriptLeavesOutFillerWordsWhileTheyAreHidden() {
+    let speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    let lines = [NoteLine(id: "l1", speaker: "me", startMs: 0, endMs: 1000, text: "Um, we ship on Friday."),
+                 NoteLine(id: "l2", speaker: "me", startMs: 2000, endMs: 3000, text: "Uh..."),
+                 NoteLine(id: "l3", speaker: "me", startMs: 4000, endMs: 5000, text: "Thanks.")]
+    #expect(copiedTranscript(speakers: speakers, lines: lines, fillers: ["um", "uh"]).text == "Me (0:00): We ship on Friday.\nMe (0:04): Thanks.")
+    #expect(copiedTranscript(speakers: speakers, lines: lines, fillers: nil).text == "Me (0:00): Um, we ship on Friday.\nMe (0:02): Uh...\nMe (0:04): Thanks.")
+    #expect(copiedTranscript(speakers: speakers, lines: [lines[1]], fillers: ["um", "uh"]).text == "")
+}
+
+// spec: note R27: the bold of the formatted text covers each line's speaker name, in UTF-16 as AppKit counts, and nothing else
+@Test func theBoldRangesCoverEachSpeakerNameAndNothingElse() {
+    let speakers = [NoteSpeaker(id: "me", name: "Я 🚀", color: 0, isMe: true), NoteSpeaker(id: "p2", name: "Ana Ruiz", color: 1, isMe: false)]
+    let lines = [NoteLine(id: "l1", speaker: "me", startMs: 0, endMs: 1, text: "Привет 😀"),
+                 NoteLine(id: "l2", speaker: "p2", startMs: 75000, endMs: 76000, text: "Ana Ruiz here"),
+                 NoteLine(id: "l3", speaker: "p3", startMs: 80000, endMs: 81000, text: "Hi")]
+    let copied = copiedTranscript(speakers: speakers, lines: lines, fillers: nil)
+    #expect(copied.text == "Я 🚀 (0:00): Привет 😀\nAna Ruiz (1:15): Ana Ruiz here\np3 (1:20): Hi")
+    let text = copied.text as NSString
+    #expect(copied.bold.map { text.substring(with: $0) } == ["Я 🚀", "Ana Ruiz", "p3"])
+    #expect(copied.bold.map(\.location) == [0, text.range(of: "Ana").location, text.range(of: "p3").location])
+    // A name that holds a line feed and trailing white space is bold as the trim leaves it.
+    let odd = copiedTranscript(speakers: [NoteSpeaker(id: "me", name: "Me \nAna ", color: 0, isMe: true)],
+                               lines: [NoteLine(id: "l1", speaker: "me", startMs: 0, endMs: 1, text: "hi")], fillers: nil)
+    #expect(odd.text == "Me\nAna  (0:00): hi" && odd.bold.map { (odd.text as NSString).substring(with: $0) } == ["Me\nAna "])
+}
+
+// spec: note R27: My notes are copied as typed, their leading lines, inner spaces and the blank lines between their runs kept,
+// without the White_Space scalars at their end; blank ones copy nothing
+@Test func myNotesAreCopiedAsTypedWithoutTheirTrailingWhiteSpace() {
+    #expect(copiedNotes("\n  First\nSecond \n\n\nThird \t\r\n \n") == "\n  First\nSecond \n\n\nThird")
+    #expect(copiedNotes("Plan \u{301}\u{2003}\n") == "Plan \u{301}")
+    #expect(copiedNotes("") == nil && copiedNotes(" \n\t\u{2003}\r\n") == nil)
+}
+
+// spec: note R27: the formatted My notes hold each run of lines between blank lines as one paragraph: inside a run a line feed is a
+// line separator (U+2028); the blank lines between runs, white space alone included, stay as typed
+@Test func formattedMyNotesMakeEachRunOneParagraph() {
+    #expect(formattedNotes("First\ncontinued\n\nSecond") == "First\u{2028}continued\n\nSecond")
+    #expect(formattedNotes("\n  One\ntwo\n \t\nThree\nfour\nfive") == "\n  One\u{2028}two\n \t\nThree\u{2028}four\u{2028}five")
+    #expect(formattedNotes("Only") == "Only" && formattedNotes("") == "" && formattedNotes("a\n\n") == "a\n\n")
+    // A carriage return before a line feed inside a run goes with it, as AppKit ends a paragraph at either; the plain copy keeps it.
+    #expect(formattedNotes("First\r\ncontinued\r\n\r\nSecond") == "First\u{2028}continued\r\n\r\nSecond")
+}

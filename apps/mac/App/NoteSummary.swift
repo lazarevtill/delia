@@ -2,7 +2,8 @@
 // The note page's summary file (R16): read for the note shown, and again each time a run or a tick saves it; only the newest
 // read of that note shows, so a read that answers late never brings back an earlier answer and one of the note shown before
 // never shows on the next. Each answer is read into the rows the page draws once, off the main actor, as the file is read,
-// never while a view is drawn. A copy and a link go through `copy` and `openLink`, which a test or a check launch holds.
+// never while a view is drawn. A copy and a link go through `copy`, `copyParts` and `openLink`, which a test or a check launch
+// holds.
 
 import AppKit
 import DeliaCore
@@ -22,6 +23,9 @@ import Observation
     @ObservationIgnored var copy: @MainActor (String) -> Void = { text in
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
     }
+    /// Puts More's Copy My notes or Copy transcript on the pasteboard, plain and formatted in one write (note R27); none in a
+    /// check launch.
+    @ObservationIgnored var copyParts: (@MainActor (String, NSAttributedString) -> Void)? = pasteboardCopy
     /// Opens a link Delia made itself or keeps in its config: a mail draft, Apple Intelligence's settings or a key page.
     @ObservationIgnored var openLink: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
     /// A check launch's page, whichever check it runs (`isCheckLaunch`): it opens no link and leaves the pasteboard alone.
@@ -34,7 +38,7 @@ import Observation
     init(store: NoteStore, launch: [String]) {
         reader = { try await store.summary($0) }
         holdsOutside = isCheckLaunch(launch)
-        if holdsOutside { copy = { _ in }; openLink = { _ in } }
+        if holdsOutside { copy = { _ in }; copyParts = nil; openLink = { _ in } }
     }
 
     /// Reads note `id`'s summary file; a read started before it, or for another note, is dropped when it answers. A file
