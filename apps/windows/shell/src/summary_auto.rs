@@ -436,11 +436,15 @@ fn turned<H: Host>(host: &H, on: bool, recording: bool) {
     }
     // Only a run the call itself stops waits again: one the user cancelled, or a change of Settings stopped, before the
     // call started stays stopped.
-    let running = QUEUE.lock().unwrap().running.clone();
-    if let Some(id) = running
-        && summary_run::cancel_auto(&id, Stop::Call)
+    // Under `OWED`, so the run's end, which may come between the two, finds it waiting and keeps it owed.
     {
-        wait_again(&id);
+        let _owed = OWED.lock().unwrap();
+        let running = QUEUE.lock().unwrap().running.clone();
+        if let Some(id) = running
+            && summary_run::cancel_auto(&id, Stop::Call)
+        {
+            wait_again(&id);
+        }
     }
     // R28: then a recording that starts ends the program on this PC, so it never competes with the call, and a call only
     // detection sees ends it while no run or request the user clicked holds it; the run it stopped ends as stopped, not
