@@ -70,6 +70,9 @@ struct Channel {
     /// A write failed and the WAV has not been brought back yet (R17).
     broken: bool,
     live: Arc<Mutex<LiveBuffer>>,
+    /// R34: a gap in this track's audio is quiet for the live transcript, as a loopback with nothing playing sends no
+    /// packets, rather than audio no one examined, as a microphone's gap is.
+    gap_is_quiet: bool,
 }
 
 /// The sample at `at` on the recording's timeline.
@@ -99,6 +102,7 @@ impl Channel {
             total: 0,
             broken: false,
             live: Arc::default(),
+            gap_is_quiet: false,
         })
     }
 
@@ -154,7 +158,7 @@ impl Channel {
                 let n = (target - self.total).min(silence.len());
                 writer.write(&silence[..n])?;
                 self.total += n;
-                lock(&self.live).append_silence(n, &live_params);
+                lock(&self.live).append_silence(n, &live_params, !self.gap_is_quiet);
             }
         }
         let overlap = if self.total > target + tolerance {
@@ -236,7 +240,8 @@ impl Track {
 
     /// The track with its writer running and no device.
     fn new(source: Source, origin: Instant, wav: &Path) -> io::Result<Track> {
-        let channel = Channel::new(wav)?;
+        let mut channel = Channel::new(wav)?;
+        channel.gap_is_quiet = source == Source::System;
         let live = Arc::clone(&channel.live);
         let ring = Arc::new(Ring::new(
             config().writer_queue,
@@ -281,12 +286,12 @@ impl Track {
 
     /// R34: the source's newest stretch for the live transcript, as (its start in seconds on the recording's timeline,
     /// its samples), once it ends on a pause or reaches `maxSeconds`.
-    /// R34: how far the live transcript examined this track's audio, and where its latest unexamined stretch ended, in
-    /// seconds on the timeline.
-    pub fn live_examined(&self) -> (f64, f64) {
-        let (examined, broken) = lock(&self.live).examined();
+    /// R34: how far the live transcript examined this track's audio, where its latest unexamined stretch ended, in
+    /// seconds on the timeline, and whether nothing of it waits to be examined.
+    pub fn live_examined(&self) -> (f64, f64, bool) {
+        let (examined, broken, caught_up) = lock(&self.live).examined();
         let seconds = |at: usize| at as f64 / f64::from(SAMPLE_RATE);
-        (seconds(examined), seconds(broken))
+        (seconds(examined), seconds(broken), caught_up)
     }
 
     pub fn take_live_chunk(&self) -> Option<(f64, Vec<f32>)> {

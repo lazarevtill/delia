@@ -448,6 +448,10 @@ fn stop_quiet(app: &AppHandle, id: String, pauses: u32) {
     }
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        // Looked at again as it stops, as a meeting app may have taken the microphone meanwhile.
+        if crate::detection::holding_any() {
+            return;
+        }
         let notes = &handle.state::<NotesState>().notes;
         if let Ok(true) = notes.stop_after_quiet(&id, pauses)
             && let Some(end) = notes.get(&id).and_then(|n| n.end_ms)

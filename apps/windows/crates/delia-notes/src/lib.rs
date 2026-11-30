@@ -1232,15 +1232,22 @@ impl Notes {
                         (live.recorder.pauses, live.recorder.paused(), examined)
                     };
                     let (pauses, paused, examined) = seen;
+                    let ms = |s: f64| (s * 1000.0).round() as u64;
                     if pauses != pauses_seen {
+                        // The quiet starts again where the tracks are at the Pause, not at the timeline's start.
                         pauses_seen = pauses;
-                        quiet = delia_core::quiet::QuietClock::default();
+                        let at = examined.iter().flatten().map(|&(at, _, _)| ms(at)).max();
+                        quiet = delia_core::quiet::QuietClock::starting(
+                            at.unwrap_or(0).max(quiet.furthest()),
+                        );
                     }
                     for (track, reached) in examined.into_iter().enumerate() {
-                        if let Some((examined, broken)) = reached {
-                            let ms = |s: f64| (s * 1000.0).round() as u64;
-                            quiet.reached(track, ms(examined), ms(broken));
-                        }
+                        quiet.reached(
+                            track,
+                            reached.map(|(examined, broken, caught_up)| {
+                                (ms(examined), ms(broken), caught_up)
+                            }),
+                        );
                     }
                     if !paused && quiet_stop_ms > 0 && quiet.quiet_ms() >= quiet_stop_ms {
                         (inner.emit)(NotesEvent::Quiet(id.clone(), pauses));

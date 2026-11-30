@@ -10,7 +10,8 @@
           "reached": {
             "track": 0,
             "examined": 10000,
-            "broken": 0
+            "broken": 0,
+            "caughtUp": false
           },
           "quiet": 10000
         },
@@ -22,7 +23,8 @@
           "reached": {
             "track": 1,
             "examined": 12000,
-            "broken": 0
+            "broken": 0,
+            "caughtUp": false
           },
           "quiet": 2000
         },
@@ -30,7 +32,8 @@
           "reached": {
             "track": 0,
             "examined": 70000,
-            "broken": 0
+            "broken": 0,
+            "caughtUp": false
           },
           "quiet": 4000
         },
@@ -38,7 +41,8 @@
           "reached": {
             "track": 1,
             "examined": 70000,
-            "broken": 0
+            "broken": 0,
+            "caughtUp": false
           },
           "quiet": 62000
         }
@@ -51,7 +55,8 @@
           "reached": {
             "track": 0,
             "examined": 60000,
-            "broken": 0
+            "broken": 0,
+            "caughtUp": false
           },
           "quiet": 60000
         },
@@ -63,20 +68,22 @@
           "reached": {
             "track": 0,
             "examined": 100000,
-            "broken": 0
+            "broken": 0,
+            "caughtUp": false
           },
           "quiet": 50000
         }
       ]
     },
     {
-      "name": "a stretch no one examined, as a Pause leaves, starts the quiet again at its end",
+      "name": "a stretch no one examined starts the quiet again at its end",
       "steps": [
         {
           "reached": {
             "track": 0,
             "examined": 30000,
-            "broken": 0
+            "broken": 0,
+            "caughtUp": false
           },
           "quiet": 30000
         },
@@ -84,7 +91,8 @@
           "reached": {
             "track": 0,
             "examined": 100000,
-            "broken": 90000
+            "broken": 90000,
+            "caughtUp": false
           },
           "quiet": 10000
         }
@@ -97,9 +105,83 @@
           "reached": {
             "track": 0,
             "examined": 602000,
-            "broken": 570000
+            "broken": 570000,
+            "caughtUp": false
           },
           "quiet": 32000
+        }
+      ]
+    },
+    {
+      "name": "a track that caught up, as a loopback with nothing playing, holds the others back no more",
+      "steps": [
+        {
+          "reached": {
+            "track": 1,
+            "examined": 0,
+            "broken": 0,
+            "caughtUp": true
+          },
+          "quiet": 0
+        },
+        {
+          "reached": {
+            "track": 0,
+            "examined": 600000,
+            "broken": 0,
+            "caughtUp": false
+          },
+          "quiet": 600000
+        }
+      ]
+    },
+    {
+      "name": "a track with audio still to examine holds the quiet at what it examined",
+      "steps": [
+        {
+          "reached": {
+            "track": 1,
+            "examined": 100000,
+            "broken": 0,
+            "caughtUp": false
+          },
+          "quiet": 100000
+        },
+        {
+          "reached": {
+            "track": 0,
+            "examined": 600000,
+            "broken": 0,
+            "caughtUp": true
+          },
+          "quiet": 100000
+        }
+      ]
+    },
+    {
+      "name": "a track no longer recorded counts no more",
+      "steps": [
+        {
+          "reached": {
+            "track": 1,
+            "examined": 100000,
+            "broken": 0,
+            "caughtUp": false
+          },
+          "quiet": 100000
+        },
+        {
+          "reached": {
+            "track": 0,
+            "examined": 600000,
+            "broken": 0,
+            "caughtUp": false
+          },
+          "quiet": 100000
+        },
+        {
+          "gone": 1,
+          "quiet": 600000
         }
       ]
     },

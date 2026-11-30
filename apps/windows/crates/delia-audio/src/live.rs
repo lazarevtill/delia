@@ -46,7 +46,7 @@ impl LiveBuffer {
 
     /// Digital silence the WAV got for a gap on the timeline. Silence older than the newest `keep` samples is never
     /// held, however long the gap.
-    pub(crate) fn append_silence(&mut self, count: usize, p: &LiveParams) {
+    pub(crate) fn append_silence(&mut self, count: usize, p: &LiveParams, unexamined: bool) {
         self.ended = false;
         let dropped = count.saturating_sub(p.keep);
         if dropped > 0 {
@@ -56,13 +56,15 @@ impl LiveBuffer {
         self.samples
             .resize(self.samples.len() + count - dropped, 0.0);
         self.trim(p);
-        self.broken = self.end();
+        if unexamined {
+            self.broken = self.end();
+        }
     }
 
-    /// R34: how far the stretches handed out or skipped as quiet reach, and where the latest unexamined stretch ended,
-    /// as timeline positions.
-    pub(crate) fn examined(&self) -> (usize, usize) {
-        (self.next, self.broken)
+    /// R34: how far the stretches handed out or skipped as quiet reach, where the latest unexamined stretch ended, and
+    /// whether nothing waits to be examined, as timeline positions.
+    pub(crate) fn examined(&self) -> (usize, usize, bool) {
+        (self.next, self.broken, self.next >= self.end())
     }
 
     /// The timeline position after the newest sample.
@@ -156,15 +158,22 @@ mod tests {
         let mut live = LiveBuffer::default();
         live.append(&vec![0.0; RATE * 3], &p);
         assert_eq!(live.take(&p), None, "a quiet stretch is skipped");
-        assert_eq!(live.examined(), (RATE * 3, 0));
-        live.append_silence(RATE * 2, &p);
-        assert_eq!(live.examined().1, RATE * 5, "a gap's silence is no one's");
+        assert_eq!(live.examined(), (RATE * 3, 0, true));
+        live.append_silence(RATE * 2, &p, false);
+        assert_eq!(live.examined().1, 0, "a loopback's idle gap is quiet");
+        live.append_silence(RATE * 2, &p, true);
+        assert_eq!(
+            live.examined().1,
+            RATE * 7,
+            "a microphone's gap is no one's"
+        );
         live.append(&vec![0.0; RATE * 40], &p);
         assert_eq!(
             live.examined().1,
-            RATE * 15,
+            RATE * 17,
             "dropped before it was reached"
         );
+        assert!(!live.examined().2, "audio waits to be examined");
     }
 
     // spec: recording R34
@@ -231,7 +240,7 @@ mod tests {
         live.rewind(RATE * 50);
         assert_eq!(live.end(), RATE * 50);
         // A gap longer than `keep` holds only its newest `keep` of silence, which is skipped.
-        live.append_silence(RATE * 100, &p);
+        live.append_silence(RATE * 100, &p, true);
         assert_eq!((live.len(), live.end()), (p.keep, RATE * 150));
         assert_eq!(live.take(&p), None);
     }
