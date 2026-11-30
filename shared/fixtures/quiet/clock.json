@@ -4,190 +4,51 @@
   ],
   "cases": [
     {
-      "name": "quiet on both tracks counts from the last speech to the least examined position",
+      "name": "the quiet counts from the last speech to now",
       "steps": [
-        {
-          "reached": {
-            "track": 0,
-            "examined": 10000,
-            "broken": 0,
-            "caughtUp": false
-          },
-          "quiet": 10000
-        },
         {
           "spoke": 8000,
+          "now": 10000,
           "quiet": 2000
         },
         {
-          "reached": {
-            "track": 1,
-            "examined": 12000,
-            "broken": 0,
-            "caughtUp": false
-          },
-          "quiet": 2000
-        },
-        {
-          "reached": {
-            "track": 0,
-            "examined": 70000,
-            "broken": 0,
-            "caughtUp": false
-          },
-          "quiet": 4000
-        },
-        {
-          "reached": {
-            "track": 1,
-            "examined": 70000,
-            "broken": 0,
-            "caughtUp": false
-          },
-          "quiet": 62000
+          "now": 608000,
+          "quiet": 600000
         }
       ]
     },
     {
-      "name": "speech on either track, or a stretch that could not be decoded, starts the quiet again",
+      "name": "later speech starts it again, and earlier speech decoded late does not move it back",
       "steps": [
-        {
-          "reached": {
-            "track": 0,
-            "examined": 60000,
-            "broken": 0,
-            "caughtUp": false
-          },
-          "quiet": 60000
-        },
         {
           "spoke": 50000,
+          "now": 60000,
           "quiet": 10000
         },
         {
-          "reached": {
-            "track": 0,
-            "examined": 100000,
-            "broken": 0,
-            "caughtUp": false
-          },
-          "quiet": 50000
+          "spoke": 30000,
+          "now": 70000,
+          "quiet": 20000
         }
       ]
     },
     {
-      "name": "a stretch no one examined starts the quiet again at its end",
+      "name": "a moment the live transcript could not vouch for, as a Pause, a lost source or one behind, starts it again",
       "steps": [
         {
-          "reached": {
-            "track": 0,
-            "examined": 30000,
-            "broken": 0,
-            "caughtUp": false
-          },
-          "quiet": 30000
+          "now": 300000,
+          "quiet": 300000
         },
         {
-          "reached": {
-            "track": 0,
-            "examined": 100000,
-            "broken": 90000,
-            "caughtUp": false
-          },
-          "quiet": 10000
-        }
-      ]
-    },
-    {
-      "name": "audio dropped before the live transcript reached it, as before its engine loaded, counts from where it resumed",
-      "steps": [
-        {
-          "reached": {
-            "track": 0,
-            "examined": 602000,
-            "broken": 570000,
-            "caughtUp": false
-          },
-          "quiet": 32000
-        }
-      ]
-    },
-    {
-      "name": "a track that caught up, as a loopback with nothing playing, holds the others back no more",
-      "steps": [
-        {
-          "reached": {
-            "track": 1,
-            "examined": 0,
-            "broken": 0,
-            "caughtUp": true
-          },
+          "restart": 300000,
+          "now": 300000,
           "quiet": 0
         },
         {
-          "reached": {
-            "track": 0,
-            "examined": 600000,
-            "broken": 0,
-            "caughtUp": false
-          },
+          "now": 900000,
           "quiet": 600000
         }
       ]
-    },
-    {
-      "name": "a track with audio still to examine holds the quiet at what it examined",
-      "steps": [
-        {
-          "reached": {
-            "track": 1,
-            "examined": 100000,
-            "broken": 0,
-            "caughtUp": false
-          },
-          "quiet": 100000
-        },
-        {
-          "reached": {
-            "track": 0,
-            "examined": 600000,
-            "broken": 0,
-            "caughtUp": true
-          },
-          "quiet": 100000
-        }
-      ]
-    },
-    {
-      "name": "a track no longer recorded counts no more",
-      "steps": [
-        {
-          "reached": {
-            "track": 1,
-            "examined": 100000,
-            "broken": 0,
-            "caughtUp": false
-          },
-          "quiet": 100000
-        },
-        {
-          "reached": {
-            "track": 0,
-            "examined": 600000,
-            "broken": 0,
-            "caughtUp": false
-          },
-          "quiet": 100000
-        },
-        {
-          "gone": 1,
-          "quiet": 600000
-        }
-      ]
-    },
-    {
-      "name": "nothing examined is no quiet",
-      "steps": []
     }
   ]
 }

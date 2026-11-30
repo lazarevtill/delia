@@ -24,26 +24,15 @@ struct Case {
 #[serde(deny_unknown_fields)]
 struct Step {
     #[serde(default)]
-    reached: Option<Reached>,
-    #[serde(default)]
     spoke: Option<u64>,
     #[serde(default)]
-    gone: Option<usize>,
+    restart: Option<u64>,
+    now: u64,
     quiet: u64,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-#[serde(rename_all = "camelCase")]
-struct Reached {
-    track: usize,
-    examined: u64,
-    broken: u64,
-    caught_up: bool,
-}
-
 #[test]
-fn the_quiet_counts_only_audio_the_live_transcript_examined_and_found_empty() {
+fn the_quiet_counts_from_the_last_speech_or_the_last_moment_it_could_not_be_vouched_for() {
     let fixture: Fixture = serde_json::from_str(include_str!(
         "../../../../../shared/fixtures/quiet/clock.json"
     ))
@@ -51,21 +40,19 @@ fn the_quiet_counts_only_audio_the_live_transcript_examined_and_found_empty() {
     assert!(!fixture.cases.is_empty());
     for case in &fixture.cases {
         let mut clock = QuietClock::default();
-        assert_eq!(clock.quiet_ms(), 0, "{}: nothing examined", case.name);
         for (index, step) in case.steps.iter().enumerate() {
-            if let Some(reached) = &step.reached {
-                clock.reached(
-                    reached.track,
-                    Some((reached.examined, reached.broken, reached.caught_up)),
-                );
-            }
-            if let Some(track) = step.gone {
-                clock.reached(track, None);
-            }
             if let Some(until) = step.spoke {
                 clock.spoke(until);
             }
-            assert_eq!(clock.quiet_ms(), step.quiet, "{}: step {index}", case.name);
+            if let Some(at) = step.restart {
+                clock.restart(at);
+            }
+            assert_eq!(
+                clock.quiet_ms(step.now),
+                step.quiet,
+                "{}: step {index}",
+                case.name
+            );
         }
     }
 }

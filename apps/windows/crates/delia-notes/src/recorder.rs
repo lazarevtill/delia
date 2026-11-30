@@ -269,14 +269,13 @@ impl Recorder {
 
     /// R34: the newest stretch of a source for the live transcript; none for the computer's sound while it has no
     /// track.
-    /// R34: how far the live transcript examined the source's audio, where its latest unexamined stretch ended, and
-    /// whether it caught up; none for the computer's sound while it is not recorded.
-    pub(crate) fn live_examined(&self, source: SourceKind) -> Option<(f64, f64, bool)> {
-        match source {
-            SourceKind::Microphone => Some(self.microphone.live_examined()),
-            SourceKind::System if self.call_sound => self.system.as_ref().map(Track::live_examined),
-            SourceKind::System => None,
-        }
+    /// R34: whether the live transcript can vouch for the quiet now: every source recorded is connected and none has
+    /// more than `most` seconds of audio waiting for it.
+    pub(crate) fn live_vouches(&self, most: f64) -> bool {
+        let system = self.system.as_ref().filter(|_| self.call_sound);
+        std::iter::once(&self.microphone)
+            .chain(system)
+            .all(|track| track.status().connected && track.live_pending() <= most)
     }
 
     pub(crate) fn take_live_chunk(&self, source: SourceKind) -> Option<(f64, Vec<f32>)> {

@@ -1218,38 +1218,26 @@ impl Notes {
                     let Some(decoder) = decoder.as_ref() else {
                         continue; // R30: no live lines before the engine is installed
                     };
-                    // R34: how far each track was examined, skipped quiet stretches included, and where its latest
-                    // unexamined stretch ended; a Pause starts the quiet again. A recording quiet for
+                    // R34: the quiet the live transcript can vouch for: none during a Pause, while a source is not
+                    // connected or while one is behind by more than a stretch can be; a recording quiet for
                     // `quietStopMinutes` lets the app decide whether it stops, as a meeting app holding the microphone
-                    // keeps it going; the Pauses so far go with it, so a stop that a Pause and Resume overtook is none.
+                    // keeps it going, with its Pauses so far, so a stop a Pause and Resume overtook is none.
                     let seen = {
                         let slot = inner.recorder.lock().unwrap();
                         let Some(live) = slot.as_ref().filter(|live| live.recorder.id == id) else {
                             return;
                         };
-                        let examined = [SourceKind::Microphone, SourceKind::System]
-                            .map(|kind| live.recorder.live_examined(kind));
-                        (live.recorder.pauses, live.recorder.paused(), examined)
+                        let recorder = &live.recorder;
+                        let vouches = !recorder.paused()
+                            && recorder.live_vouches(audio_config().live.max_seconds);
+                        (recorder.pauses, vouches, recorder.elapsed_ms())
                     };
-                    let (pauses, paused, examined) = seen;
-                    let ms = |s: f64| (s * 1000.0).round() as u64;
-                    if pauses != pauses_seen {
-                        // The quiet starts again where the tracks are at the Pause, not at the timeline's start.
+                    let (pauses, vouches, now) = seen;
+                    if pauses != pauses_seen || !vouches {
                         pauses_seen = pauses;
-                        let at = examined.iter().flatten().map(|&(at, _, _)| ms(at)).max();
-                        quiet = delia_core::quiet::QuietClock::starting(
-                            at.unwrap_or(0).max(quiet.furthest()),
-                        );
+                        quiet.restart(now);
                     }
-                    for (track, reached) in examined.into_iter().enumerate() {
-                        quiet.reached(
-                            track,
-                            reached.map(|(examined, broken, caught_up)| {
-                                (ms(examined), ms(broken), caught_up)
-                            }),
-                        );
-                    }
-                    if !paused && quiet_stop_ms > 0 && quiet.quiet_ms() >= quiet_stop_ms {
+                    if vouches && quiet_stop_ms > 0 && quiet.quiet_ms(now) >= quiet_stop_ms {
                         (inner.emit)(NotesEvent::Quiet(id.clone(), pauses));
                     }
                     for kind in [SourceKind::Microphone, SourceKind::System] {

@@ -27,9 +27,6 @@ pub(crate) struct LiveBuffer {
     next: usize,
     /// R36: no audio follows until Resume, so the stretch in progress ends at `end()`.
     ended: bool,
-    /// R34: the end of the latest stretch of the timeline no one examined: a gap filled with digital silence, as a
-    /// Pause or a lost device leaves, or samples dropped before they were handed out or skipped.
-    broken: usize,
 }
 
 impl LiveBuffer {
@@ -46,7 +43,7 @@ impl LiveBuffer {
 
     /// Digital silence the WAV got for a gap on the timeline. Silence older than the newest `keep` samples is never
     /// held, however long the gap.
-    pub(crate) fn append_silence(&mut self, count: usize, p: &LiveParams, unexamined: bool) {
+    pub(crate) fn append_silence(&mut self, count: usize, p: &LiveParams) {
         self.ended = false;
         let dropped = count.saturating_sub(p.keep);
         if dropped > 0 {
@@ -56,15 +53,11 @@ impl LiveBuffer {
         self.samples
             .resize(self.samples.len() + count - dropped, 0.0);
         self.trim(p);
-        if unexamined {
-            self.broken = self.end();
-        }
     }
 
-    /// R34: how far the stretches handed out or skipped as quiet reach, where the latest unexamined stretch ended, and
-    /// whether nothing waits to be examined, as timeline positions.
-    pub(crate) fn examined(&self) -> (usize, usize, bool) {
-        (self.next, self.broken, self.next >= self.end())
+    /// R34: how many samples wait to be handed out or skipped, as the live transcript has not reached them yet.
+    pub(crate) fn pending(&self) -> usize {
+        self.end().saturating_sub(self.next.max(self.start))
     }
 
     /// The timeline position after the newest sample.
@@ -88,9 +81,6 @@ impl LiveBuffer {
             let dropped = self.samples.len() - p.keep;
             self.samples.drain(..dropped);
             self.start += dropped;
-            if self.next < self.start {
-                self.broken = self.broken.max(self.start);
-            }
         }
     }
 
@@ -150,30 +140,16 @@ mod tests {
         }
     }
 
-    // spec: recording R34. What the live transcript examined, quiet stretches skipped included, and where the latest
-    // stretch no one examined ended: a gap's silence, or samples dropped before they were reached.
+    // spec: recording R34. What waits for the live transcript: none once a quiet stretch is skipped.
     #[test]
-    fn the_buffer_says_how_far_it_was_examined_and_where_a_gap_ended() {
+    fn the_buffer_says_how_much_waits_for_the_live_transcript() {
         let p = params();
         let mut live = LiveBuffer::default();
-        live.append(&vec![0.0; RATE * 3], &p);
+        live.append(&vec![0.0; RATE], &p);
+        assert_eq!(live.pending(), RATE, "under minSeconds, not reached yet");
+        live.append(&vec![0.0; RATE * 2], &p);
         assert_eq!(live.take(&p), None, "a quiet stretch is skipped");
-        assert_eq!(live.examined(), (RATE * 3, 0, true));
-        live.append_silence(RATE * 2, &p, false);
-        assert_eq!(live.examined().1, 0, "a loopback's idle gap is quiet");
-        live.append_silence(RATE * 2, &p, true);
-        assert_eq!(
-            live.examined().1,
-            RATE * 7,
-            "a microphone's gap is no one's"
-        );
-        live.append(&vec![0.0; RATE * 40], &p);
-        assert_eq!(
-            live.examined().1,
-            RATE * 17,
-            "dropped before it was reached"
-        );
-        assert!(!live.examined().2, "audio waits to be examined");
+        assert_eq!(live.pending(), 0);
     }
 
     // spec: recording R34
@@ -240,7 +216,7 @@ mod tests {
         live.rewind(RATE * 50);
         assert_eq!(live.end(), RATE * 50);
         // A gap longer than `keep` holds only its newest `keep` of silence, which is skipped.
-        live.append_silence(RATE * 100, &p, true);
+        live.append_silence(RATE * 100, &p);
         assert_eq!((live.len(), live.end()), (p.keep, RATE * 150));
         assert_eq!(live.take(&p), None);
     }
