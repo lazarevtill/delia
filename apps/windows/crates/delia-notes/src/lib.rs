@@ -1256,6 +1256,59 @@ impl Notes {
         Ok(true)
     }
 
+    /// Detection R5's continuation: the recording of `id`, while it is that note's and not paused, or for an `inferred`
+    /// stop never paused, hands over to the one `next` starts, then ends whole at that moment, so no moment of the call
+    /// goes unrecorded between the two notes, which may share the moment the new devices took to open. A `next` that
+    /// fails gives the recording back, which goes on as before. None when the recording was not that note's or paused.
+    pub fn hand_over<T, E>(
+        &self,
+        id: &str,
+        inferred: bool,
+        next: impl FnOnce() -> Result<T, E>,
+    ) -> Result<Option<Result<T, E>>, ActionError> {
+        let live = {
+            let mut slot = self.inner.recorder.lock().unwrap();
+            match slot.take() {
+                None => return Err(ActionError::NotRecording),
+                Some(live)
+                    if live.recorder.id != id
+                        || live.recorder.paused()
+                        || (inferred && live.recorder.paused_once) =>
+                {
+                    *slot = Some(live);
+                    return Ok(None);
+                }
+                Some(live) => live,
+            }
+        };
+        let started = match next() {
+            Ok(started) => started,
+            Err(e) => {
+                let mut slot = self.inner.recorder.lock().unwrap();
+                if slot.is_none() {
+                    *slot = Some(live);
+                } else {
+                    // Something else took the slot meanwhile: this recording ends, as a Stop would end it.
+                    drop(slot);
+                    let (now, now_ms) = (Instant::now(), delia_store::now_ms());
+                    self.end(live, now, now_ms, None);
+                }
+                return Ok(Some(Err(e)));
+            }
+        };
+        let (now, now_ms) = (Instant::now(), delia_store::now_ms());
+        self.end(live, now, now_ms, None);
+        // Note R25: it stopped at its call's end.
+        let why = StopFile {
+            reason: StopReason::CallEnded,
+        };
+        match self.inner.store.save_stop(id, &why) {
+            Ok(()) => (self.inner.emit)(NotesEvent::Changed(id.to_string())),
+            Err(e) => log("could not save why a recording stopped", &[("error", &e)]),
+        }
+        Ok(Some(Ok(started)))
+    }
+
     /// Ends a recording taken out of the recorder's slot at Stop's instant: its devices, its watch and live threads,
     /// its note saved processing, and its transcript queued.
     /// A `cut`, in ms on the timeline, also drops the live lines that end after it (detection R5).
@@ -1280,7 +1333,8 @@ impl Notes {
             pin_stop(note, end_ms, sources)
         });
         self.inner.queue(runner::Job::Stop(id));
-        (self.inner.emit)(NotesEvent::Recorder(RecorderStatus::default()));
+        // The recorder as it is now: none, or the recording a continuation started before this one ended.
+        (self.inner.emit)(NotesEvent::Recorder(self.status()));
     }
 
     /// R36: closes both devices; the recording keeps its note and its timeline, and Stop still ends it. Pause while
@@ -2134,6 +2188,53 @@ mod tests {
         );
         assert_eq!(notes.status().recording, None);
         assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Processing);
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: detection R5. A continuation starts the next recording while the slot is free, then ends the note whole;
+    // a next that fails gives the recording back.
+    #[test]
+    fn a_continuation_hands_the_recording_over_before_its_note_ends_whole() {
+        let (root, notes, _) = counted_notes(
+            "hand-over",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        assert!(matches!(
+            notes.hand_over("n1", false, || Ok::<(), ()>(())),
+            Err(ActionError::NotRecording)
+        ));
+        let id = recording_in_slot(&notes);
+        assert!(matches!(
+            notes.hand_over("another", false, || Ok::<(), ()>(())),
+            Ok(None)
+        ));
+        assert!(matches!(
+            notes.hand_over(&id, false, || Err::<(), _>("refused")),
+            Ok(Some(Err("refused")))
+        ));
+        assert_eq!(
+            notes.status().recording.as_deref(),
+            Some(id.as_str()),
+            "given back"
+        );
+        let mut seen = None;
+        let got = notes.hand_over(&id, false, || {
+            seen = Some(notes.status().recording);
+            Ok::<u8, ()>(7)
+        });
+        assert!(matches!(got, Ok(Some(Ok(7)))));
+        assert_eq!(seen, Some(None), "the slot is free for the next recording");
+        assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Processing);
+        assert!(
+            notes
+                .store()
+                .read_stop(&id)
+                .unwrap()
+                .is_some_and(|stop| stop.reason == StopReason::CallEnded)
+        );
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
         let _ = std::fs::remove_dir_all(root);

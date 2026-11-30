@@ -409,8 +409,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 inferred,
                 next,
             }) => {
-                // R5's continuation keeps the note whole, as the next call's start is in its last seconds.
-                let left = on_clock(started, if next.is_some() { now } else { left });
+                let left = on_clock(started, left);
                 stop(app, note, left, inferred, next, rules.clone(), generation);
             }
             None => {}
@@ -506,19 +505,34 @@ fn stop(
 ) {
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(fence) = current(generation) else {
+        let Some(_fence) = current(generation) else {
             return;
         };
         let notes = &handle.state::<NotesState>().notes;
-        match notes.stop_running_at(&note, left, inferred, &rules) {
-            Ok(true) => {
-                stopped(&handle, &note);
-                // Out of the fence, which `record` takes again to give the new note to this runner.
-                drop(fence);
-                if let Some(next) = next {
-                    record(&handle, &next, generation, false);
+        // R5's continuation: the next call's note starts first, inside this runner's fence, and the note ends whole
+        // as it does, the next call's start being in its last seconds.
+        if let Some(next) = next {
+            match notes.hand_over(&note, inferred, || notes::record_meeting(&handle, &next)) {
+                Ok(Some(Ok(started))) => {
+                    stopped(&handle, &note);
+                    wake(Wake::Owns {
+                        app: next,
+                        note: started,
+                    });
                 }
+                // The new note could not start: the recording goes on as before, no one's, and the user is told why.
+                Ok(Some(Err(text))) => {
+                    wake(Wake::Refused(note));
+                    crate::error_dialog(&text);
+                }
+                Ok(None) => wake(Wake::Refused(note)),
+                Err(ActionError::NotRecording) => {}
+                Err(e) => crate::error_dialog(&notes::action_error(e)),
             }
+            return;
+        }
+        match notes.stop_running_at(&note, left, inferred, &rules) {
+            Ok(true) => stopped(&handle, &note),
             // A Pause came first; the runner learns it, as a Resume may come before its next step sees the Pause.
             Ok(false) => wake(Wake::Refused(note)),
             Err(ActionError::NotRecording) => {}
