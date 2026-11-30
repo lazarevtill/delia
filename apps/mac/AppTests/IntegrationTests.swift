@@ -202,3 +202,33 @@ import DeliaStore
     #expect(note.header.status == .processing && runtime.recording.store.readStop(id) == .callEnded)
     #expect(island.prompt == .stopped(StoppedCall(noteID: id, endMs: try #require(note.header.endMs))))
 }
+// The same wiring with Teams' call begun during Zoom's: when Zoom's ends, its note stops whole and keeps why, and a new note records
+// Teams' call at once, named after it, whose start ends the island's line (note R25).
+// spec: detection R5, spec: note R25
+@Test(.timeLimit(.minutes(1))) @MainActor func aCallBegunDuringTheRecordingGoesOnInANewNote() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), island = runtime.island, detection = runtime.detection
+    island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -7344, y: 950, width: 200, height: 32), builtin: true)] }
+    island.pointer = { nil }; island.announce = { _ in } // off screen, and nothing is announced
+    defer { island.hide(); detection.follow(false) }
+    soundingRecording(runtime)
+    detection.automatic = { true }
+    detection.follow(true)
+    runtime.microphoneWatch.tell?(["us.zoom.xos"])
+    try await waitUntil { detection.wakeAt == 5000 && runtime.detectionSleeper.asleep == [5000] }
+    runtime.detectionClock.ms = 5000; runtime.detectionSleeper.wakeAll()
+    try await waitUntil { runtime.recording.state == .recording }
+    let zoom = try #require(runtime.recording.lastID)
+    runtime.detectionClock.ms = 6000; runtime.microphoneWatch.tell?(["us.zoom.xos", "com.microsoft.teams2"])
+    try await waitUntil { detection.wakeAt == 11000 && runtime.detectionSleeper.asleep == [5000] }
+    runtime.detectionClock.ms = 11000; runtime.detectionSleeper.wakeAll()
+    try await waitUntil { detection.inCall && runtime.detectionSleeper.asleep.isEmpty }
+    runtime.detectionClock.ms = 20000; runtime.microphoneWatch.tell?(["com.microsoft.teams2"])
+    try await waitUntil { detection.wakeAt == 40000 && runtime.detectionSleeper.asleep == [20000] }
+    runtime.detectionClock.ms = 40000; runtime.detectionSleeper.wakeAll()
+    try await waitUntil { runtime.recording.state == .recording && runtime.recording.lastID != zoom }
+    let teams = try #require(runtime.recording.lastID)
+    #expect(try await runtime.recording.store.load(zoom).header.status == .processing && runtime.recording.store.readStop(zoom) == .callEnded)
+    #expect(try await runtime.recording.store.load(teams).header.title.hasPrefix(S.notesTitleApp("Teams", "")) && island.prompt == nil)
+    runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
+}
