@@ -407,9 +407,10 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 note,
                 left,
                 inferred,
+                next,
             }) => {
                 let left = on_clock(started, left);
-                stop(app, note, left, inferred, rules.clone(), generation);
+                stop(app, note, left, inferred, next, rules.clone(), generation);
             }
             None => {}
         }
@@ -491,12 +492,14 @@ impl Drop for Ended {
 
 /// R5: the recording ends with its meeting, as Stop does, cut back where `rules` say from its app's let-go `left`, only
 /// while it is that note's and not paused, or for an `inferred` stop never paused, and only while runner `generation`
-/// is the running one, checked as it stops (R6).
+/// is the running one, checked as it stops (R6). With `next`, the call that began during it and goes on, a new note
+/// records that call at once, as the prompt's Record does (R5's continuation).
 fn stop(
     app: &AppHandle,
     note: String,
     left: Instant,
     inferred: bool,
+    next: Option<String>,
     rules: Rules,
     generation: u64,
 ) {
@@ -506,6 +509,28 @@ fn stop(
             return;
         };
         let notes = &handle.state::<NotesState>().notes;
+        // R5's continuation: the next call's note starts first, inside this runner's fence, and the note ends whole
+        // as it does, the next call's start being in its last seconds.
+        if let Some(next) = next {
+            match notes::continue_meeting(&handle, &note, inferred, &next) {
+                Ok(Some(started)) => {
+                    stopped(&handle, &note);
+                    wake(Wake::Owns {
+                        app: next,
+                        note: started,
+                    });
+                }
+                Ok(None) => wake(Wake::Refused(note)),
+                // The new note could not start: the recording goes on as before, no one's, and the user is told why,
+                // once this runner's fence is let go, as the dialog waits for a click.
+                Err(text) => {
+                    wake(Wake::Refused(note));
+                    drop(_fence);
+                    crate::error_dialog(&text);
+                }
+            }
+            return;
+        }
         match notes.stop_running_at(&note, left, inferred, &rules) {
             Ok(true) => stopped(&handle, &note),
             // A Pause came first; the runner learns it, as a Resume may come before its next step sees the Pause.

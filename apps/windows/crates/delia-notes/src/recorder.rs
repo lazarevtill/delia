@@ -33,6 +33,8 @@ pub(crate) struct Recorder {
     watch: Option<DeviceWatch>,
     /// R36: the user paused it at some moment (detection R5).
     pub(crate) paused_once: bool,
+    /// R36: how often it was paused, so a Pause and Resume during a continuation's start stops it (detection R5).
+    pub(crate) pauses: u32,
 }
 
 impl Recorder {
@@ -109,6 +111,7 @@ impl Recorder {
             system_failed: false,
             watch: None,
             paused_once: false,
+            pauses: 0,
         })
     }
 
@@ -233,6 +236,7 @@ impl Recorder {
     /// Pause while paused changes nothing.
     pub(crate) fn pause(&mut self) {
         self.paused_once = true;
+        self.pauses += 1;
         let at = self.origin.elapsed();
         for track in self.tracks_mut() {
             track.pause_at(at);
