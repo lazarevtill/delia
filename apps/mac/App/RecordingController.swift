@@ -59,6 +59,9 @@ import os
     var noteChanged: (StoredNote) -> Void = { _ in }
     var didBecomeIdle: (() -> Void)?
     var willStart: (() -> Void)?
+    /// Told at each Stop, the stop at a call's end's and Quit's included, and at a Record asked while a recording runs or stops,
+    /// before either acts: the next call detection would go on in once this recording stopped no longer does (detection R5).
+    var stopOrRecordAsked: (() -> Void)?
     var didFinishStarting: (() -> Void)?
     /// What the controls say about recording: one plain sentence each, from the catalog; codes go only to the log.
     enum Notice: CaseIterable {
@@ -157,7 +160,7 @@ import os
     /// detection starts it (detection R5). `event` is the calendar meeting a Record of a meeting names (calendar R10); the
     /// meeting taken names the note in place of the app or the time.
     func record(into draft: String? = nil, meeting: String? = nil, event: String? = nil) {
-        guard state == .idle else { return }
+        guard state == .idle else { stopOrRecordAsked?(); return }
         let clock = CaptureClock(), startMs = nowMs(), token = UUID().uuidString
         generation = token; sequence = 0; note = nil; snapshots = []; attached = nil; pendingPauses = []; pausedOnce = false; stopsAtCallEnd = nil
         state = .starting; notice = nil; stopTick = nil; explicitlyPaused = false
@@ -287,6 +290,7 @@ import os
     }
     func stop() {
         let tick = mach_continuous_time() // spec: recording R13: before any wait
+        stopOrRecordAsked?()
         guard state == .starting || state == .recording else { return }
         stopsAtCallEnd = nil // the user's Stop, also over a stop at the call's end still pending
         transcription?.stopAccepting()

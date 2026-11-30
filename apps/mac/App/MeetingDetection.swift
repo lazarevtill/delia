@@ -106,6 +106,8 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         guard holding.contains(going.app), detector.episodeStart(going.app) == going.since, let started = start(going.app) else { return }
         detector.own(going.app, recording: started)
     }
+    /// R5's continuation is dropped: a Stop, Quit's included, or a Record came before the old note's stop ended.
+    func dropContinuation() { continuing = nil }
     /// The prompt's Not now, also its time up; only for the offer still open.
     func dismiss(_ offered: MeetingOffer) { if offer == offered { offer = nil } }
     /// Calendar R2: the link hosts of a recording's call: of `app`, the app whose offer it records, or with none of the first
@@ -170,8 +172,8 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     }
     /// R5: the stop at a call's end, and with `next` the call that goes on once the recording stopped by itself.
     private func stop(_ id: String, then next: (app: String, since: Int)?) {
+        stopAtCallEnd(id) // Stop's own, which drops the continuation pending, so this one is kept after it; it ends later
         continuing = next.map { (id, $0.app, $0.since) }
-        stopAtCallEnd(id)
     }
     /// Steps at each change of the recording, while this start of detection lasts.
     private func followRecording(_ token: Int) {
@@ -272,10 +274,11 @@ func continuousMilliseconds() -> @Sendable () -> Int {
 
 /// R5, note R25: the app's wiring of the stop at a call's end: detection's stop is the recording's own `stopAtCallEnd`, and the
 /// note it leaves, stopped and saved, is told on the island with its end, then to detection, whose call that goes on starts its
-/// note. A recording starting drops the notes-ready waiting behind that line first, in Record's own turn, before the earlier work
+/// note unless a Stop, Quit's included, or a Record came meanwhile. A recording starting drops the notes-ready waiting behind that line first, in Record's own turn, before the earlier work
 /// (`connectHeadsUp`) ends the line. `DeliaApp.swift` and the test host both call it, after `connectHeadsUp`.
 @MainActor func connectStopByItself(_ detection: MeetingDetection, recording: RecordingController, island: IslandController) {
     detection.stopAtCallEnd = { recording.stopAtCallEnd(id: $0) }
+    recording.stopOrRecordAsked = { [weak detection] in detection?.dropContinuation() }
     let starting = recording.willStart
     recording.willStart = { island.dropWaitingReady(); starting?() }
     // Weak: the recording would hold itself and detection, which holds it.
