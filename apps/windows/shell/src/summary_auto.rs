@@ -68,8 +68,7 @@ impl Queue {
             self.waiting.push_back(id.to_string());
         }
         self.tries.remove(id);
-        self.turn += 1;
-        self.turns.insert(id.to_string(), self.turn);
+        self.next_turn(id);
         self.running.as_deref() == Some(id)
     }
 
@@ -84,7 +83,14 @@ impl Queue {
         if !self.waiting.iter().any(|waiting| waiting == id) {
             self.waiting.push_back(id.to_string());
         }
+        self.next_turn(id);
         true
+    }
+
+    /// R24: the note is queued again, a new turn, so a Cancel read before it frees nothing it is owed now.
+    fn next_turn(&mut self, id: &str) {
+        self.turn += 1;
+        self.turns.insert(id.to_string(), self.turn);
     }
 
     /// R24: the next note to try, while no run goes on and no call is on (recording R45).
@@ -250,8 +256,8 @@ pub(crate) fn turn_of(id: &str) -> Option<u64> {
     QUEUE.lock().unwrap().turns.get(id).copied()
 }
 
-/// R24: the user cancelled the note's automatic run, saved ready at `turn`: it is owed nothing more, unless a later
-/// Ready queued it again, as Re-transcribe does, or it waits again, for its turn or the file.
+/// R24: the user cancelled the note's automatic run, queued at `turn`: it is owed nothing more, unless it was queued
+/// again since, by a Ready, as Re-transcribe gives, a call or a change, or it waits, for its turn or the file.
 pub(crate) fn cancelled<H: Host>(host: &H, id: &str, turn: Option<u64>) {
     let _owed = OWED.lock().unwrap();
     if turn_of(id) == turn && !owed_still(id) {
@@ -482,6 +488,7 @@ pub(crate) fn wait_again(id: &str) {
     if !queue.waiting.iter().any(|waiting| waiting == id) {
         queue.waiting.push_front(id.to_string());
     }
+    queue.next_turn(id);
 }
 
 /// R24: the note waits for its run; a Ready of the note whose automatic run goes on, as after Re-transcribe, stops that
