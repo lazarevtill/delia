@@ -89,7 +89,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
-| #238 | Recording R31 (Windows): Delete audio in the player's More moves a ready note's audio to the Recycle Bin and keeps the note; `playback.delete-audio`, `playback.delete-audio-failed`, `playback.audio-deleted` and `playback.more` added for Windows | Nothing required. To match, if wanted: a Delete audio on the Mac's player that moves the note's audio to the Trash and keeps the note. |
+| #238 | Recording R31 (Windows): Delete audio in the player's More moves a ready note's audio to the Recycle Bin and keeps the note; `playback.delete-audio`, `playback.delete-audio-failed`, `playback.audio-deleted` and `playback.more` added for Windows | Done in #240: Delete audio in the Mac note page's More moves the note's audio to the Trash and keeps the note. |
 | #234 | Note R7 (Windows): in a window 900 px wide or less, Notes shows the list or the note, with All notes (`notes.all`, Windows only) to go back; the note reads in a column of at most 860 px | Nothing: the Mac's window has its own split view. |
 | #232 | Note R23, R27 (Windows): the note page's command bar is Copy, a split button that copies the tab shown and whose menu copies the summary, My notes or the transcript as plain and formatted text and has Export as Markdown, and More with Re-transcribe and Delete; `note.copy.*` added and `note.more` gains `windows`; the Windows-only `notes.action.export-short` removed; shortcuts R8 | Done in #235: Copy My notes and Copy transcript in the note page's More menu, as plain text and RTF, each after its saves; the summary keeps the Copy beside each answer. |
 | #231 | Summary R14, R24 (Windows): a first summary being written shows its shape; a ready note whose automatic run waits says why on its Summary tab, the call or the notes before it (`summary.waiting.call`, `summary.waiting.queue`, Windows only) | Done in #233: under Write summary, a waiting note says it waits for the call while the call holds an engine on this Mac, else for the notes before it; nothing while Apple Intelligence cannot write yet. |
@@ -141,6 +141,7 @@ The Mac session fills this in: each merged pull request that touched a shared fi
 
 | Pull request | What it changed in shared files | What Windows does |
 |---|---|---|
+| #240 | Recording R31's Mac text, playback and note R17 Mac lines: Delete audio in the note page's More; `playback.delete-audio` gains `mac`, new `playback.audio-deleted-mac`, `playback.delete-audio-failed-mac` and `playback.audio-left-mac` | Nothing. |
 | #235 | Note R27's Mac line: More's Copy My notes and Copy transcript; `note.copy.notes` and `note.copy.transcript` gain `mac`, new `note.copy.unsaved-mac`; summary R21's Mac line: a too-long email's copy takes the same copy turn | Nothing. |
 | #233 | Summary R24's Mac line: the note page says what a waiting automatic summary waits for; `summary.waiting.call` and `summary.waiting.queue` gain `mac` | Nothing. |
 | #230 | Recording R46 placed after R45's `Mac:` paragraph, which #229's insert had made read as R46's; no text changed | Nothing; a rule added after one with a `Mac:` paragraph goes after that paragraph. |
