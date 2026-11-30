@@ -61,9 +61,10 @@ enum AutoWait: Equatable { case call, queue }
     @ObservationIgnored private var tickets: [String: AutoTicket] = [:]
     /// Each waiting note's ticket, its sorting and the runs it has left after a change meanwhile.
     @ObservationIgnored private var entries: [String: Entry] = [:]
-    /// The note being admitted or written, its gate, the count of moves when it was admitted, why it was stopped, and whether
-    /// Apple's model writes it; observed, as a page's `wait` reads it.
-    private var active: (id: String, gate: RunGate, moves: Int, stop: AutoStop?, apple: Bool)?
+    /// The note being admitted or written, its gate, the count of moves when it was admitted, why it was stopped first, whether
+    /// Apple's model writes it, and whether a stop that takes it off the queue came, also after a call's; observed, as a page's
+    /// `wait` reads it.
+    private var active: (id: String, gate: RunGate, moves: Int, stop: AutoStop?, apple: Bool, left: Bool)?
     /// Notes Apple's model answered busy, admitted only by an admission event after that answer (ruling 7).
     @ObservationIgnored private var busy: Set<String> = []
     @ObservationIgnored private var opened = false
@@ -177,7 +178,7 @@ enum AutoWait: Equatable { case call, queue }
         if closed {
             guard engines.consents != consentsAtQuit else { return }
         } else {
-            if let active, active.apple, active.stop == nil || active.stop == .recording { owed.append(active.id); listed.insert(active.id) }
+            if let active, active.apple, !active.left { owed.append(active.id); listed.insert(active.id) }
             for id in waiting where entries[id]?.ticket.engine == SummaryEngines.apple && listed.insert(id).inserted { owed.append(id) }
         }
         guard owed != kept else { return }
@@ -200,6 +201,7 @@ enum AutoWait: Equatable { case call, queue }
     private func stopped(_ id: String, _ reason: AutoStop) {
         guard active?.id == id else { return }
         if active?.stop == nil { active?.stop = reason }
+        if reason != .recording && reason != .quit { active?.left = true }
         active?.gate.close()
         keepOwed() // R24: the stop is taken off the list as it is accepted, not once the run's task ends
     }
@@ -239,7 +241,7 @@ enum AutoWait: Equatable { case call, queue }
     /// checked again, then its run started with the engine its ticket names.
     private func admit(_ id: String, _ entry: Entry) {
         let gate = RunGate()
-        active = (id, gate, engines.moves, nil, entry.ticket.engine == SummaryEngines.apple)
+        active = (id, gate, engines.moves, nil, entry.ticket.engine == SummaryEngines.apple, false)
         waiting.removeFirst(); entries[id] = nil
         Task {
             _ = await entry.sorted.value
@@ -257,7 +259,9 @@ enum AutoWait: Equatable { case call, queue }
     private func ended(_ id: String, _ entry: Entry, _ end: AutoEnd, snapshot: EngineSnapshot?) {
         guard let done = active, done.id == id else { return pump() }
         active = nil
-        // Ruling 3: a run stopped for any reason but a call goes nowhere, also when its save then came back changed.
+        // Ruling 3: a run stopped for any reason but a call goes nowhere, also when its save then came back changed, and so does
+        // one a call stopped first once a later stop took its note off (R24).
+        if done.left { return pump() }
         if let stop = done.stop, stop != .recording { return pump() }
         let back = { (first: Bool, tries: Int) in
             guard self.entries[id] == nil, !self.closed else { return }

@@ -999,6 +999,43 @@ private final class QuietModel: TextModel {
         model.release()
     }
 
+    // spec: summary R24 R25 recording R45: a run a call stopped first, while its note was being sorted, leaves the list once
+    // a later stop takes its note off, here Apple's switch turned off and on again; a Quit before the run's task ends keeps
+    // it off, and a new queue over the same settings queues nothing
+    @Test(.timeLimit(.minutes(1))) func aLaterStopAfterACallsStopTakesTheNoteOffTheListBeforeQuit() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime), sorting = AsyncGate()
+        let note = try await autoNote(runtime), id = note.header.id
+        madeReady(auto, note, sorted: heldSorting(sorting))
+        try await waitUntil { auto.current == id && savedOwed(dir) == [id] }
+        auto.callStarts() // as a recording's start or a call detection sees tells it
+        #expect(await runtime.engines.setAuto(SummaryEngines.apple, on: false))
+        #expect(await runtime.engines.setAuto(SummaryEngines.apple, on: true))
+        auto.close() // Quit, with the run's task still waiting for its sorting
+        try await waitUntil { owed(runtime).isEmpty && savedOwed(dir) == nil }
+        let next = autoQueue(runtime)
+        for _ in 0..<200 { await Task.yield() }
+        #expect(next.waiting.isEmpty && next.current == nil && model.requests.isEmpty)
+        await sorting.open()
+    }
+
+    // spec: summary R24 note R17 recording R45: once Move to Trash stops a run a call stopped first, its note leaves the list at
+    // once, and the run's end never puts it back
+    @Test(.timeLimit(.minutes(1))) func aRunACallStoppedFirstIsNotPutBackOnceTheTrashStopsIt() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), auto = autoQueue(runtime), sorting = AsyncGate()
+        let note = try await autoNote(runtime), id = note.header.id
+        madeReady(auto, note, sorted: heldSorting(sorting))
+        try await waitUntil { auto.current == id && savedOwed(dir) == [id] }
+        auto.callStarts()
+        runtime.summaries.forget(id); auto.trashed(id) // as the library's Trash does
+        try await waitUntil { owed(runtime).isEmpty && savedOwed(dir) == nil }
+        await sorting.open()
+        try await settled(auto)
+        for _ in 0..<200 { await Task.yield() }
+        #expect(auto.waiting.isEmpty && auto.current == nil && model.requests.isEmpty && owed(runtime).isEmpty)
+    }
+
     // spec: summary R24 R25: a change of consent after Quit still empties the list Quit left: Apple's switch turned off while
     // Quit waits
     @Test(.timeLimit(.minutes(1))) func aChangeOfConsentAfterQuitStillEmptiesTheList() async throws {
