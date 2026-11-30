@@ -269,6 +269,14 @@ impl Recorder {
 
     /// R34: the newest stretch of a source for the live transcript; none for the computer's sound while it has no
     /// track.
+    /// R34: how far the live transcript examined the source's audio, and where its latest unexamined stretch ended.
+    pub(crate) fn live_examined(&self, source: SourceKind) -> Option<(f64, f64)> {
+        match source {
+            SourceKind::Microphone => Some(self.microphone.live_examined()),
+            SourceKind::System => self.system.as_ref().map(Track::live_examined),
+        }
+    }
+
     pub(crate) fn take_live_chunk(&self, source: SourceKind) -> Option<(f64, Vec<f32>)> {
         match source {
             SourceKind::Microphone => self.microphone.take_live_chunk(),

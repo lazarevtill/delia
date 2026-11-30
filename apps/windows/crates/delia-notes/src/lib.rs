@@ -69,8 +69,9 @@ pub enum NotesEvent {
     Progress(Progress),
     Recorder(RecorderStatus),
     NeedsEngine,
-    /// Recording R34: the recording of this note has been quiet for `quietStopMinutes`, as its live transcript found it.
-    Quiet(String),
+    /// Recording R34: the recording of this note has been quiet for `quietStopMinutes`, as its live transcript found it,
+    /// after so many Pauses.
+    Quiet(String, u32),
 }
 
 /// Why a recording did not start (R25). A missing engine is never one (R30).
@@ -1196,6 +1197,7 @@ impl Notes {
                 let interval = Duration::from_millis(audio_config().live.interval_ms);
                 let quiet_stop_ms = audio_config().live.quiet_stop_minutes * 60_000;
                 let mut quiet = delia_core::quiet::QuietClock::default();
+                let mut pauses_seen = 0;
                 let mut decoder = None;
                 let mut next_line = 1;
                 loop {
@@ -1216,10 +1218,32 @@ impl Notes {
                     let Some(decoder) = decoder.as_ref() else {
                         continue; // R30: no live lines before the engine is installed
                     };
-                    // R34: a recording quiet for `quietStopMinutes` by the stretches examined so far: the app decides
-                    // whether it stops, as a meeting app holding the microphone keeps it going.
-                    if quiet_stop_ms > 0 && quiet.quiet_ms() >= quiet_stop_ms {
-                        (inner.emit)(NotesEvent::Quiet(id.clone()));
+                    // R34: how far each track was examined, skipped quiet stretches included, and where its latest
+                    // unexamined stretch ended; a Pause starts the quiet again. A recording quiet for
+                    // `quietStopMinutes` lets the app decide whether it stops, as a meeting app holding the microphone
+                    // keeps it going; the Pauses so far go with it, so a stop that a Pause and Resume overtook is none.
+                    let seen = {
+                        let slot = inner.recorder.lock().unwrap();
+                        let Some(live) = slot.as_ref().filter(|live| live.recorder.id == id) else {
+                            return;
+                        };
+                        let examined = [SourceKind::Microphone, SourceKind::System]
+                            .map(|kind| live.recorder.live_examined(kind));
+                        (live.recorder.pauses, live.recorder.paused(), examined)
+                    };
+                    let (pauses, paused, examined) = seen;
+                    if pauses != pauses_seen {
+                        pauses_seen = pauses;
+                        quiet = delia_core::quiet::QuietClock::default();
+                    }
+                    for (track, reached) in examined.into_iter().enumerate() {
+                        if let Some((examined, broken)) = reached {
+                            let ms = |s: f64| (s * 1000.0).round() as u64;
+                            quiet.reached(track, ms(examined), ms(broken));
+                        }
+                    }
+                    if !paused && quiet_stop_ms > 0 && quiet.quiet_ms() >= quiet_stop_ms {
+                        (inner.emit)(NotesEvent::Quiet(id.clone(), pauses));
                     }
                     for kind in [SourceKind::Microphone, SourceKind::System] {
                         let stretch = {
@@ -1233,18 +1257,16 @@ impl Notes {
                         let Some((start, samples)) = stretch else {
                             continue;
                         };
-                        // R34: what the live transcript examined, for the quiet that stops a recording.
-                        let track = usize::from(kind == SourceKind::System);
-                        let from_ms = (start * 1000.0).round() as u64;
-                        let to_ms = from_ms
-                            + samples.len() as u64 * 1000 / u64::from(delia_audio::SAMPLE_RATE);
-                        // A stretch that fails to decode is left to the final run.
+                        // A stretch that fails to decode is left to the final run; for R34's quiet it is no quiet.
                         let Some(words) = decoder.decode(&samples, start) else {
-                            quiet.heard(track, from_ms, to_ms, None, true);
+                            let end =
+                                start + samples.len() as f64 / f64::from(delia_audio::SAMPLE_RATE);
+                            quiet.spoke((end * 1000.0).round() as u64);
                             continue;
                         };
-                        let spoke = words.last().map(|last| (last.end * 1000.0).round() as u64);
-                        quiet.heard(track, from_ms, to_ms, spoke, false);
+                        if let Some(last) = words.last() {
+                            quiet.spoke((last.end * 1000.0).round() as u64);
+                        }
                         let (Some(first), Some(last)) = (words.first(), words.last()) else {
                             continue;
                         };
@@ -1415,12 +1437,16 @@ impl Notes {
 
     /// Recording R34: the recording of `id`, while it is that note's and not paused, stops whole after a long quiet,
     /// as Stop stops it, with why in its stop file (note R25); whether it stopped.
-    pub fn stop_after_quiet(&self, id: &str) -> Result<bool, ActionError> {
+    pub fn stop_after_quiet(&self, id: &str, pauses: u32) -> Result<bool, ActionError> {
         let live = {
             let mut slot = self.inner.recorder.lock().unwrap();
             match slot.take() {
                 None => return Err(ActionError::NotRecording),
-                Some(live) if live.recorder.id != id || live.recorder.paused() => {
+                Some(live)
+                    if live.recorder.id != id
+                        || live.recorder.paused()
+                        || live.recorder.pauses != pauses =>
+                {
                     *slot = Some(live);
                     return Ok(false);
                 }

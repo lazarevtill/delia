@@ -21,14 +21,21 @@ struct Case {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct Step {
-    track: usize,
-    start: u64,
-    end: u64,
-    spoke_until: Option<u64>,
-    failed: bool,
+    #[serde(default)]
+    reached: Option<Reached>,
+    #[serde(default)]
+    spoke: Option<u64>,
     quiet: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reached {
+    track: usize,
+    examined: u64,
+    broken: u64,
 }
 
 #[test]
@@ -42,13 +49,12 @@ fn the_quiet_counts_only_audio_the_live_transcript_examined_and_found_empty() {
         let mut clock = QuietClock::default();
         assert_eq!(clock.quiet_ms(), 0, "{}: nothing examined", case.name);
         for (index, step) in case.steps.iter().enumerate() {
-            clock.heard(
-                step.track,
-                step.start,
-                step.end,
-                step.spoke_until,
-                step.failed,
-            );
+            if let Some(reached) = &step.reached {
+                clock.reached(reached.track, reached.examined, reached.broken);
+            }
+            if let Some(until) = step.spoke {
+                clock.spoke(until);
+            }
             assert_eq!(clock.quiet_ms(), step.quiet, "{}: step {index}", case.name);
         }
     }

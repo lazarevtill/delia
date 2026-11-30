@@ -281,6 +281,14 @@ impl Track {
 
     /// R34: the source's newest stretch for the live transcript, as (its start in seconds on the recording's timeline,
     /// its samples), once it ends on a pause or reaches `maxSeconds`.
+    /// R34: how far the live transcript examined this track's audio, and where its latest unexamined stretch ended, in
+    /// seconds on the timeline.
+    pub fn live_examined(&self) -> (f64, f64) {
+        let (examined, broken) = lock(&self.live).examined();
+        let seconds = |at: usize| at as f64 / f64::from(SAMPLE_RATE);
+        (seconds(examined), seconds(broken))
+    }
+
     pub fn take_live_chunk(&self) -> Option<(f64, Vec<f32>)> {
         lock(&self.live)
             .take(&live_params())

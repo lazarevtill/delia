@@ -27,6 +27,9 @@ pub(crate) struct LiveBuffer {
     next: usize,
     /// R36: no audio follows until Resume, so the stretch in progress ends at `end()`.
     ended: bool,
+    /// R34: the end of the latest stretch of the timeline no one examined: a gap filled with digital silence, as a
+    /// Pause or a lost device leaves, or samples dropped before they were handed out or skipped.
+    broken: usize,
 }
 
 impl LiveBuffer {
@@ -53,6 +56,13 @@ impl LiveBuffer {
         self.samples
             .resize(self.samples.len() + count - dropped, 0.0);
         self.trim(p);
+        self.broken = self.end();
+    }
+
+    /// R34: how far the stretches handed out or skipped as quiet reach, and where the latest unexamined stretch ended,
+    /// as timeline positions.
+    pub(crate) fn examined(&self) -> (usize, usize) {
+        (self.next, self.broken)
     }
 
     /// The timeline position after the newest sample.
@@ -76,6 +86,9 @@ impl LiveBuffer {
             let dropped = self.samples.len() - p.keep;
             self.samples.drain(..dropped);
             self.start += dropped;
+            if self.next < self.start {
+                self.broken = self.broken.max(self.start);
+            }
         }
     }
 
@@ -133,6 +146,21 @@ mod tests {
             cut_window: RATE / 10,
             cut_search: RATE * 8,
         }
+    }
+
+    // spec: recording R34. What the live transcript examined, quiet stretches skipped included, and where the latest
+    // stretch no one examined ended: a gap's silence, or samples dropped before they were reached.
+    #[test]
+    fn the_buffer_says_how_far_it_was_examined_and_where_a_gap_ended() {
+        let p = params();
+        let mut live = LiveBuffer::default();
+        live.append(&vec![0.0; RATE * 3], &p);
+        assert_eq!(live.take(&p), None, "a quiet stretch is skipped");
+        assert_eq!(live.examined(), (RATE * 3, 0));
+        live.append_silence(RATE * 2, &p);
+        assert_eq!(live.examined().1, RATE * 5, "a gap's silence is no one's");
+        live.append(&vec![0.0; RATE * 40], &p);
+        assert_eq!(live.examined().1, RATE * 15, "dropped before it was reached");
     }
 
     // spec: recording R34

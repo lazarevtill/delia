@@ -4,110 +4,102 @@
   ],
   "cases": [
     {
-      "name": "quiet on both tracks counts from the last speech to the least examined end",
+      "name": "quiet on both tracks counts from the last speech to the least examined position",
       "steps": [
         {
-          "track": 0,
-          "start": 0,
-          "end": 10000,
-          "spokeUntil": 8000,
-          "failed": false,
+          "reached": {
+            "track": 0,
+            "examined": 10000,
+            "broken": 0
+          },
+          "quiet": 10000
+        },
+        {
+          "spoke": 8000,
           "quiet": 2000
         },
         {
-          "track": 1,
-          "start": 0,
-          "end": 12000,
-          "spokeUntil": null,
-          "failed": false,
+          "reached": {
+            "track": 1,
+            "examined": 12000,
+            "broken": 0
+          },
           "quiet": 2000
         },
         {
-          "track": 0,
-          "start": 10000,
-          "end": 70000,
-          "spokeUntil": null,
-          "failed": false,
+          "reached": {
+            "track": 0,
+            "examined": 70000,
+            "broken": 0
+          },
           "quiet": 4000
         },
         {
-          "track": 1,
-          "start": 12000,
-          "end": 70000,
-          "spokeUntil": null,
-          "failed": false,
+          "reached": {
+            "track": 1,
+            "examined": 70000,
+            "broken": 0
+          },
           "quiet": 62000
         }
       ]
     },
     {
-      "name": "speech on either track starts the quiet again",
+      "name": "speech on either track, or a stretch that could not be decoded, starts the quiet again",
       "steps": [
         {
-          "track": 0,
-          "start": 0,
-          "end": 60000,
-          "spokeUntil": null,
-          "failed": false,
+          "reached": {
+            "track": 0,
+            "examined": 60000,
+            "broken": 0
+          },
           "quiet": 60000
         },
         {
-          "track": 1,
-          "start": 0,
-          "end": 60000,
-          "spokeUntil": 50000,
-          "failed": false,
+          "spoke": 50000,
+          "quiet": 10000
+        },
+        {
+          "reached": {
+            "track": 0,
+            "examined": 100000,
+            "broken": 0
+          },
+          "quiet": 50000
+        }
+      ]
+    },
+    {
+      "name": "a stretch no one examined, as a Pause leaves, starts the quiet again at its end",
+      "steps": [
+        {
+          "reached": {
+            "track": 0,
+            "examined": 30000,
+            "broken": 0
+          },
+          "quiet": 30000
+        },
+        {
+          "reached": {
+            "track": 0,
+            "examined": 100000,
+            "broken": 90000
+          },
           "quiet": 10000
         }
       ]
     },
     {
-      "name": "a stretch that could not be decoded starts the quiet again at its end",
+      "name": "audio dropped before the live transcript reached it, as before its engine loaded, counts from where it resumed",
       "steps": [
         {
-          "track": 0,
-          "start": 0,
-          "end": 30000,
-          "spokeUntil": null,
-          "failed": false,
-          "quiet": 30000
-        },
-        {
-          "track": 0,
-          "start": 30000,
-          "end": 40000,
-          "spokeUntil": null,
-          "failed": true,
-          "quiet": 0
-        },
-        {
-          "track": 0,
-          "start": 40000,
-          "end": 100000,
-          "spokeUntil": null,
-          "failed": false,
-          "quiet": 60000
-        }
-      ]
-    },
-    {
-      "name": "a gap in a track's audio, as a Pause leaves, starts the quiet again at the next stretch",
-      "steps": [
-        {
-          "track": 0,
-          "start": 0,
-          "end": 30000,
-          "spokeUntil": null,
-          "failed": false,
-          "quiet": 30000
-        },
-        {
-          "track": 0,
-          "start": 90000,
-          "end": 100000,
-          "spokeUntil": null,
-          "failed": false,
-          "quiet": 10000
+          "reached": {
+            "track": 0,
+            "examined": 602000,
+            "broken": 570000
+          },
+          "quiet": 32000
         }
       ]
     },
