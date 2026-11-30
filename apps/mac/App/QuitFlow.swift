@@ -14,12 +14,12 @@ enum QuitChoice { case retry, quitAnyway }
     }
 }
 
-/// Whether Quit has anything to wait for: a recording, settings changes still being saved and applied, My notes, or a
-/// title, speaker or line change being saved. A title, a line's words or a speaker's name still being typed ends first,
+/// Whether Quit has anything to wait for: a recording, settings changes still being saved and applied, Delia's own settings
+/// saves (`AppSettings.keep`), My notes, or a title, speaker or line change being saved. A title, a line's words or a speaker's name still being typed ends first,
 /// as Return would end it, so its save is queued and counted (note R12, R18 to R20).
 @MainActor func quitMustWait(_ runtime: AppRuntime) -> Bool {
     runtime.ui.finishEdits()
-    return runtime.recording.state != .idle || !runtime.settingsWork.isEmpty || runtime.saver.hasPending
+    return runtime.recording.state != .idle || !runtime.settingsWork.isEmpty || runtime.appSettings.keeping || runtime.saver.hasPending
 }
 
 /// Quit's first step (summary R24): admission of automatic summaries closes at once and the run going on stops, also on the
@@ -32,13 +32,16 @@ enum QuitChoice { case retry, quitAnyway }
 }
 
 /// Quit's wait: a recording stops and ends, the settings changes are saved and applied, then My notes are saved
-/// (`flushBeforeQuit`). True when the app may terminate.
+/// (`flushBeforeQuit`), then Delia's own settings saves asked for so far end, the automatic summary's list among them
+/// (summary R24). True when the app may terminate.
 @MainActor func settleBeforeQuit(runtime: AppRuntime, ask: () -> QuitChoice) async -> Bool {
     let recording = runtime.recording
     if recording.state != .idle { recording.stop() }
     while recording.state != .idle { try? await Task.sleep(for: .milliseconds(recording.config.mac.writerPollMs)) }
     await runtime.settingsWork.settle()
-    return await flushBeforeQuit(saver: runtime.saver, ask: ask)
+    let allowed = await flushBeforeQuit(saver: runtime.saver, ask: ask)
+    await runtime.appSettings.settle()
+    return allowed
 }
 
 /// The alert of `flushBeforeQuit` in the app.

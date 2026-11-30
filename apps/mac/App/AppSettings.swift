@@ -193,6 +193,10 @@ struct EngineSetting: Codable, Equatable, Sendable {
     /// Saves take turns, in the order they were asked for, each starting from the setting the one before left.
     private var saving = false
     private var turns: [CheckedContinuation<Void, Never>] = []
+    /// The saves `keep` asked for that have not ended, so Quit waits for them.
+    @ObservationIgnored private var keeps: [UUID: Task<Void, Never>] = [:]
+    /// Whether a save `keep` asked for has not ended yet.
+    var keeping: Bool { !keeps.isEmpty }
     /// Told each saved setting the moment it is taken, on the main actor, before `update` returns (detection R6).
     @ObservationIgnored var saved: @MainActor (MacSettings) -> Void = { _ in }
 
@@ -269,7 +273,9 @@ struct EngineSetting: Codable, Equatable, Sendable {
     /// Delia's own bookkeeping, not the user's choice: taken and saved in its turn, with nobody waiting; a save that
     /// fails is logged, and the next save writes it.
     func keep(_ change: @escaping (inout MacSettings) -> Void) {
-        Task {
+        let id = UUID()
+        keeps[id] = Task {
+            defer { keeps[id] = nil }
             await turn(); defer { done() }
             var next = value; change(&next)
             guard next != value else { return }
@@ -278,6 +284,9 @@ struct EngineSetting: Codable, Equatable, Sendable {
             do { try await disk.write(next, to: file) } catch { log.error("settings-keep-failed") }
         }
     }
+    /// Returns once every save `keep` asked for before it has ended, written or failed; never waits for one asked for later,
+    /// so Quit's wait ends (summary R24).
+    func settle() async { for save in Array(keeps.values) { await save.value } }
 }
 
 /// The settings file's one writer, off the main actor.

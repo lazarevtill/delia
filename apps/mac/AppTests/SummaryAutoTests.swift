@@ -980,6 +980,32 @@ private final class QuietModel: TextModel {
         #expect(asked.count == 1 && asked[0].contains("Owed") && runtime.summaries.saved[summarised] == 1)
     }
 
+    // spec: summary R24: Quit waits for the list's write asked for just before it: held on the settings worker, it makes Quit
+    // wait, and it is on disk when Quit's settle returns
+    @Test(.timeLimit(.minutes(1))) func quitWaitsForTheListsWriteAskedForJustBeforeIt() async throws {
+        let dir = try launchedBefore(tempDir()); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let holding = Shared(false), held = Shared(false), release = DispatchSemaphore(value: 0), model = titling()
+        defer { holding.value = false; release.signal() }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, settingsWrite: { data, url in
+            if holding.value { holding.value = false; held.value = true; release.wait() }
+            try writeAtomic(data, to: url)
+        }, textModel: model)
+        let auto = autoQueue(runtime), note = try await autoNote(runtime), id = note.header.id
+        model.hold(); holding.value = true
+        madeReady(auto, note) // the list's write is asked for, and held on the settings worker
+        auto.close()
+        #expect(quitMustWait(runtime), "the list's write is pending")
+        var finished = false
+        let quitting = Task { let allowed = await settleBeforeQuit(runtime: runtime) { Issue.record("asked about My notes"); return .quitAnyway }; finished = true; return allowed }
+        try await waitUntil { held.value }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!finished, "Quit waits while the list is being written")
+        release.signal()
+        #expect(await quitting.value && finished)
+        #expect(savedOwed(dir) == [id] && !quitMustWait(runtime))
+        model.release()
+    }
+
     // spec: summary R24 R25: a note queued for any other engine, a server on this Mac included, is never kept
     @Test(.timeLimit(.minutes(1))) func aNoteQueuedForAnotherEngineIsNeverKept() async throws {
         for base in ["http://localhost:11434/v1", "http://192.168.1.5:11434/v1"] {
