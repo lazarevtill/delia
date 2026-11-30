@@ -3417,6 +3417,34 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func playbackDeleteAudio() -> String {
+        let en = "Delete audio"
+        let ru = "Удалить аудио"
+        let es = "Eliminar audio"
+        return pick(en, ru, es)
+    }
+
+    static func playbackDeleteAudioFailedMac() -> String {
+        let en = "Delia couldn't move this call's audio to the Trash."
+        let ru = "Delia не смогла переместить аудио этого звонка в Корзину."
+        let es = "Delia no pudo mover el audio de esta llamada a la Papelera."
+        return pick(en, ru, es)
+    }
+
+    static func playbackAudioDeletedMac() -> String {
+        let en = "Audio moved to the Trash; the transcript stays."
+        let ru = "Аудио перемещено в Корзину; расшифровка осталась."
+        let es = "El audio se movió a la Papelera; la transcripción se conserva."
+        return pick(en, ru, es)
+    }
+
+    static func playbackAudioLeftMac() -> String {
+        let en = "Part of this call's audio is still on this Mac."
+        let ru = "Часть аудио этого звонка ещё на этом Mac."
+        let es = "Parte del audio de esta llamada sigue en este Mac."
+        return pick(en, ru, es)
+    }
+
     static func playbackPlayer() -> String {
         let en = "Recording"
         let ru = "Запись"

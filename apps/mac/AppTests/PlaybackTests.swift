@@ -240,3 +240,191 @@ final class FakeTransport: Transport {
     #expect(clipPlace(.cancel, free) == nil && clipPlace(.OK, nil) == nil)
 }
 
+
+// spec: recording R31: More offers Delete audio only for a ready note while a WAV of it is in its folder, its whole audio or a
+// file left; never while it records, is written or failed, and never for a note with none there
+@MainActor @Test func deleteAudioIsOfferedOnlyForAReadyNoteWithAWavInItsFolder() {
+    var header = NoteHeader(id: "1", title: "Call", startMs: 1, startLocal: "2026-11-30 09:00")
+    header.recorded = [.microphone, .system]; header.endMs = 2
+    for status in [NoteStatus.recording, .processing, .failed, .ready] {
+        header.status = status
+        #expect(deleteAudioOffered(header, onDisk: true) == (status == .ready) && !deleteAudioOffered(header, onDisk: false), "\(status)")
+    }
+}
+
+// Delete audio through the app's runtime, one test at a time (each builds a whole runtime). Nothing is heard and nothing goes to
+// the user's Trash: the runtime's store moves into a folder of the test's own.
+@MainActor @Suite(.serialized) struct DeleteAudio {
+    /// A ready recorded note at `startMs` with a second of silence for each of `wavs`, and its folder.
+    private func recorded(_ store: NoteStore, startMs: Int64, wavs: [CaptureSource] = CaptureSource.allCases,
+                          status: NoteStatus = .ready) async throws -> (String, URL) {
+        var note = try await store.create(startMs: startMs, title: "Call", startLocal: "2026-11-30 09:00", status: .ready)
+        note.header.recorded = [.microphone, .system]; note.header.endMs = startMs + 1000; note.header.stopSamples = sampleRate
+        note.header.status = status
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        note.body.lines = [NoteLine(id: "l1", speaker: "me", startMs: 0, endMs: 900, text: "We ship.")]
+        let id = try await store.save(note).header.id, folder = try store.folder(id)
+        for source in wavs { try writeWav(Array(repeating: 0, count: sampleRate), to: folder.appending(path: source.file)) }
+        return (id, folder)
+    }
+    private func there(_ folder: URL) -> [String] { CaptureSource.allCases.map(\.file).filter { FileManager.default.fileExists(atPath: folder.appending(path: $0).path) } }
+
+    // spec: recording R31: the click lets the player go first when it has the note, before anything moves, and leaves it when it
+    // has another; the WAVs go to the Trash, the notes list's row and the page lose the audio at once, and the page says so,
+    // which VoiceOver hears
+    @Test(.timeLimit(.minutes(1))) func deleteAudioLetsThePlayerGoFirstAndTheNoteLosesItsAudio() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        let (a, folder) = try await recorded(store, startMs: 1000)
+        await runtime.library.reload(); await runtime.library.select(a)
+        try await waitUntil { runtime.transcription.availability[a] == true }
+        #expect(runtime.library.rows.first { $0.id == a }?.audioKept == true)
+        var heard: [String] = []
+        runtime.ui.announce = { heard.append($0) }
+        let fake = FakeTransport()
+        runtime.player.attach(fake, id: a)
+        let deleting = deleteAudio(a, runtime: runtime)
+        #expect(runtime.player.noteID == nil && fake.watch == nil, "the player lets go at the click, before the store is asked")
+        await deleting.value
+        #expect(there(folder).isEmpty && runtime.ui.audioOnDisk[a] == false)
+        #expect(runtime.library.rows.first { $0.id == a }?.audioKept == false && runtime.transcription.availability[a] == false)
+        #expect(runtime.ui.noteMessage == S.playbackAudioDeletedMac() && heard == [S.playbackAudioDeletedMac()])
+        #expect(try await store.load(a).body.lines.map(\.text) == ["We ship."], "the transcript stays")
+        // The player has another note: it stays.
+        let (b, _) = try await recorded(store, startMs: 2000)
+        await runtime.library.select(b)
+        let other = FakeTransport()
+        runtime.player.attach(other, id: a)
+        await deleteAudio(b, runtime: runtime).value
+        #expect(runtime.player.noteID == a && other.watch != nil && runtime.transcription.availability[b] == false)
+    }
+
+    // spec: recording R31: a move that fails says so, what moved stays moved and the audio still kept stays kept; a note no longer
+    // ready is refused with the page's word for a note that changed; each is heard; and a page showing another note by then says
+    // and announces nothing of it
+    @Test(.timeLimit(.minutes(1))) func deleteAudioSaysWhenAMoveFailsOrTheNoteChanged() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        let (kept, folder) = try await recorded(store, startMs: 1000)
+        let (writing, _) = try await recorded(store, startMs: 2000, status: .processing)
+        await runtime.library.reload(); await runtime.library.select(kept)
+        try await waitUntil { runtime.transcription.availability[kept] == true }
+        var heard: [String] = []
+        runtime.ui.announce = { heard.append($0) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path) // no file can leave it
+        await deleteAudio(kept, runtime: runtime).value
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        #expect(runtime.ui.noteMessage == S.playbackDeleteAudioFailedMac() && heard == [S.playbackDeleteAudioFailedMac()])
+        #expect(there(folder).count == 2 && runtime.ui.audioOnDisk[kept] == true && runtime.transcription.availability[kept] == true)
+        await runtime.library.select(writing)
+        await deleteAudio(writing, runtime: runtime).value
+        #expect(runtime.ui.noteMessage == S.noteChanged() && heard.last == S.noteChanged() && heard.count == 2)
+        runtime.ui.noteMessage = "This page's line"
+        await deleteAudio(kept, runtime: runtime).value // the page shows the note being written
+        #expect(runtime.ui.noteMessage == "This page's line" && heard.count == 2 && there(folder).isEmpty)
+        // spec: recording R31: a Delete audio that finds nothing there, as a second click or files gone meanwhile, says nothing,
+        // takes away what an earlier click said, and takes the item and the leftover line away
+        await runtime.library.select(kept)
+        runtime.ui.noteMessage = S.playbackDeleteAudioFailedMac(); runtime.ui.audioOnDisk[kept] = true // as before the files went
+        await deleteAudio(kept, runtime: runtime).value
+        #expect(runtime.ui.noteMessage.isEmpty && heard.count == 2 && runtime.ui.audioOnDisk[kept] == false)
+    }
+
+    // spec: recording R31 note R17: while a failed Stop still holds the note's capture, Delete audio is off with Move to Trash's
+    // reason, and a click moves nothing, leaves the player, and says that reason, which VoiceOver hears
+    @Test(.timeLimit(.minutes(1))) func deleteAudioMovesNothingWhileAFailedStopHoldsTheCapture() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        let (id, folder) = try await recorded(store, startMs: 1000)
+        await runtime.library.reload(); await runtime.library.select(id)
+        try await waitUntil { runtime.transcription.availability[id] == true }
+        var heard: [String] = []
+        runtime.ui.announce = { heard.append($0) }
+        runtime.library.captureRetained = { $0 == id } // as a failed Stop leaves it until the next Record finishes it
+        #expect(deleteAudioRefusal(id, library: runtime.library) == S.noteTrashSaving())
+        let fake = FakeTransport()
+        runtime.player.attach(fake, id: id)
+        await deleteAudio(id, runtime: runtime).value
+        #expect(there(folder).count == 2 && runtime.player.noteID == id && fake.watch != nil)
+        #expect(runtime.ui.noteMessage == S.noteTrashSaving() && heard == [S.noteTrashSaving()] && runtime.transcription.availability[id] == true)
+        runtime.library.captureRetained = { _ in false }
+        #expect(deleteAudioRefusal(id, library: runtime.library) == nil)
+    }
+
+    // spec: recording R31: where the player would be, a ready note with one of its WAVs left says part of its audio is still on
+    // this Mac, until Delete audio takes it; and the page's player opens again over audio a failed move left whole. In a window of
+    // the test process, off screen; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func theLeftoverLineGoesWithDeleteAudioAndThePlayerComesBackAfterAFailedMove() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        let (left, _) = try await recorded(store, startMs: 1000, wavs: [.microphone])
+        let (whole, folder) = try await recorded(store, startMs: 2000)
+        await runtime.library.reload(); await runtime.library.select(left)
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: NotePage(runtime: runtime, library: runtime.library))
+        window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless()
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        let shows = { (text: String) in UIRunCheckRules.shows(accessibilityNodes(window), text) }
+        try await waitUntil { shows(S.playbackAudioLeftMac()) && !shows(S.playbackGone()) }
+        await deleteAudio(left, runtime: runtime).value
+        try await waitUntil { !shows(S.playbackAudioLeftMac()) && shows(S.playbackGone()) }
+        await runtime.library.select(whole)
+        try await waitUntil { runtime.player.noteID == whole && runtime.player.player != nil }
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        let deleting = deleteAudio(whole, runtime: runtime)
+        #expect(runtime.player.noteID == nil)
+        await deleting.value
+        try await waitUntil { runtime.player.noteID == whole && runtime.player.player != nil }
+        #expect(!shows(S.playbackAudioLeftMac()) && there(folder).count == 2)
+    }
+
+    // spec: recording R31: a Delete audio whose result lands while another note shows leaves that note's player as it is: the same
+    // player at its place, with its lines chosen for a clip. In a window of the test process, off screen; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func aDeleteAudioLandingWhileAnotherNoteShowsLeavesItsPlayer() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        runtime.player.start = { _ in } // nothing is heard
+        let (a, _) = try await recorded(store, startMs: 1000)
+        let (b, _) = try await recorded(store, startMs: 2000)
+        await runtime.library.reload(); await runtime.library.select(b)
+        let window = page(runtime); defer { window.close() }
+        try await waitUntil { runtime.player.noteID == b && runtime.player.player != nil }
+        let shown = try #require(runtime.player.player)
+        runtime.player.toggleClip("l1")
+        await deleteAudio(a, runtime: runtime).value
+        try await Task.sleep(for: .milliseconds(500)) // the page's tasks run on what changed
+        #expect(runtime.player.player === shown && runtime.player.noteID == b && runtime.player.clip == ["l1"])
+        #expect(runtime.transcription.availability[a] == false)
+    }
+
+    // spec: recording R31: a sweep that takes a note's last leftover WAV while its page shows takes the leftover line away, though
+    // its audio was not kept before either. In a window of the test process, off screen; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func aSweepThatTakesTheLastLeftoverTakesItsLineAway() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        let (left, folder) = try await recorded(store, startMs: 1000, wavs: [.microphone])
+        await runtime.library.reload(); await runtime.library.select(left)
+        let window = page(runtime); defer { window.close() }
+        let shows = { (text: String) in UIRunCheckRules.shows(accessibilityNodes(window), text) }
+        try await waitUntil { shows(S.playbackAudioLeftMac()) && runtime.transcription.availability[left] == false }
+        runtime.recording.retentionLimits = { (0, nil) } // every ready note's audio goes
+        await runtime.recording.sweepAudio()
+        #expect(there(folder).isEmpty)
+        try await waitUntil { !shows(S.playbackAudioLeftMac()) && shows(S.playbackGone()) && runtime.ui.audioOnDisk[left] == false }
+    }
+
+    /// The note page of the note selected, in a window of the test process, off screen; no input is sent.
+    private func page(_ runtime: AppRuntime) -> NSWindow {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: NotePage(runtime: runtime, library: runtime.library))
+        window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless()
+        NSApp.finishLaunching(); askOwnAccessibility()
+        return window
+    }
+}

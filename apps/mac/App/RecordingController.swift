@@ -98,7 +98,7 @@ import os
     let name: String
     /// Told of each capture transition; it only schedules work, so Record and Stop never wait for a model.
     var transcription: TranscriptionCoordinator?
-    /// Which notes keep their audio after the launch sweep, or the one a change of the audio Settings keep starts.
+    /// Which notes keep their audio after the launch sweep, the one a change of the audio Settings starts, or a Delete audio.
     var retentionChanged: ([AudioAvailability]) -> Void = { _ in }
     /// The sweep's budget and the start before which a ready note's audio goes (recording R31, R43), read at each sweep;
     /// `audioRetentionBytes` alone unless the app sets it from Settings (`connectRetention`).

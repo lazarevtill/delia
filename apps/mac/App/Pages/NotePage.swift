@@ -80,6 +80,7 @@ struct NotePage: View {
                 Menu(S.noteMore(), systemImage: "ellipsis.circle") {
                     CopyPartButtons(runtime: runtime, id: note.header.id, myNotes: text)
                     WebhookSendButton(runtime: runtime, header: note.header)
+                    DeleteAudioButton(runtime: runtime, header: note.header)
                     TrashButton(library: library, headers: [note.header])
                 }
             }
@@ -109,9 +110,19 @@ struct NotePage: View {
                 let store = runtime.recording.store
                 await stops.load(note.header.id) { id in await Task.detached { store.readStop(id) }.value }
             }
+            // Whether a WAV of the note is in its folder, read again, off the main actor, for each note and status the page shows,
+            // each change of its kept audio and each sweep's or Delete audio's result that names it, even one that leaves its audio
+            // not kept; Delete audio sets it from its result first (recording R31).
+            .task(id: [note.header.id, "\(note.header.status)", String(describing: runtime.transcription.availability[note.header.id]),
+                       String(runtime.transcription.retained[note.header.id] ?? 0)]) {
+                let store = runtime.recording.store, ui = runtime.ui, id = note.header.id
+                let onDisk = await Task.detached { store.audioFilesLeft(id) }.value
+                if !Task.isCancelled { ui.audioOnDisk[id] = onDisk }
+            }
             // The player over the note's kept recording, loaded while the page shows a ready note whose audio is kept, and let go,
-            // paused first, when another note shows, the audio goes or the page does (playback R2).
-            .task(id: playerKey(note)) {
+            // paused first, when another note shows, the audio goes or the page does (playback R2); loaded again once a Delete
+            // audio of this note that let it go ends with the audio still kept, never another note's (recording R31).
+            .task(id: [playerKey(note), String(runtime.ui.audioDeletes[note.header.id] ?? 0)]) {
                 guard let key = playerKey(note), let folder = try? runtime.recording.store.folder(key) else { runtime.player.close(owner: playerOwner); return }
                 await runtime.player.open(key, tracks: note.header.recorded.map { folder.appending(path: $0.file) }, owner: playerOwner)
             }
@@ -401,6 +412,61 @@ struct TrashButton: View {
         Button(S.noteTrash(), systemImage: "trash") { library.trash(headers.map(\.id)) }
             .disabled(refusal != nil)
             .help(refusal ?? "")
+    }
+}
+
+/// Recording R31: More's Delete audio, for a ready note while a WAV of it is in its folder. It asks nothing, as Move to Trash asks
+/// nothing: Finder's Put Back brings the files back. It is off with Move to Trash's reason while a failed Stop holds the files.
+struct DeleteAudioButton: View {
+    let runtime: AppRuntime
+    let header: NoteHeader
+    var body: some View {
+        if deleteAudioOffered(header, onDisk: runtime.ui.audioOnDisk[header.id] == true) {
+            let refusal = deleteAudioRefusal(header.id, library: runtime.library)
+            Button(S.playbackDeleteAudio(), systemImage: "waveform.slash") { deleteAudio(header.id, runtime: runtime) }
+                .disabled(refusal != nil)
+                .help(refusal ?? "")
+        }
+    }
+}
+
+/// Recording R31, note R17: why Delete audio moves nothing now: a failed Stop still holds the note's capture until the next
+/// Record finishes it, as Move to Trash says; nil when it can go.
+@MainActor func deleteAudioRefusal(_ id: String, library: NotesLibrary) -> String? { library.captureRetained(id) ? S.noteTrashSaving() : nil }
+
+/// Recording R31: Delete audio is offered for a ready note while a WAV of it is in its folder, its whole audio or a file left.
+func deleteAudioOffered(_ header: NoteHeader, onDisk: Bool) -> Bool { header.status == .ready && onDisk }
+
+/// Recording R31: Delete audio of note `id`, clicked now. The player lets go of the note first, if it has it, so nothing plays or
+/// holds its files; then the store moves each WAV in its folder to the Trash. Whether the audio is still kept reaches the notes
+/// list, the player bar, Save clip… and Re-transcribe as after a sweep, and the page's player opens again over audio no move took.
+/// While the page still shows the note, it says what happened, and VoiceOver hears it.
+@MainActor @discardableResult func deleteAudio(_ id: String, runtime: AppRuntime) -> Task<Void, Never> {
+    let store = runtime.recording.store, recording = runtime.recording, ui = runtime.ui, library = runtime.library
+    let say = { (message: String) in
+        guard library.selection == .note(id) else { return } // another page shows now
+        ui.noteMessage = message
+        ui.announce(message)
+    }
+    // Note R17: while a failed Stop holds the files they stay, and so does the player.
+    if let refusal = deleteAudioRefusal(id, library: library) { say(refusal); return Task {} }
+    if runtime.player.noteID == id { runtime.player.close() }
+    return Task {
+        let message: String?
+        do {
+            let result = try await store.trashAudio(id)
+            ui.audioOnDisk[id] = result.left
+            recording.retentionChanged([AudioAvailability(id: id, audioKept: result.kept)])
+            if !result.failed.isEmpty { appLog.error("delete-audio-failed \(result.failed.map(\.rawValue).joined(separator: " "), privacy: .public)") }
+            // Nothing there, as after a second click or files gone meanwhile, says nothing and takes away an earlier click's line.
+            message = !result.failed.isEmpty ? S.playbackDeleteAudioFailedMac() : result.moved.isEmpty ? nil : S.playbackAudioDeletedMac()
+        } catch {
+            appLog.error("delete-audio-refused \((error as NSError).code, privacy: .public)")
+            message = actionFailureText(error)
+        }
+        ui.audioDeletes[id, default: 0] += 1
+        if let message { say(message) }
+        else if library.selection == .note(id) { ui.noteMessage = "" } // what an earlier click said no longer holds
     }
 }
 
