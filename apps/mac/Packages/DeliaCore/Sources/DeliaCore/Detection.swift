@@ -121,6 +121,9 @@ public struct MeetingDetector: Sendable {
         return automatic && !first.browser ? .start(first.name) : .prompt(first.name)
     }
 
+    /// R5's continuation: when `app`'s episode open at the last step began, nil with none; a later episode is another call.
+    public func episodeStart(_ app: String) -> Int? { episodes[app]?.since }
+
     /// R5: the recording with this id belongs to `app`, as the prompt's Record or the automatic start gave it.
     public mutating func own(_ app: String, recording: String) { owner = Owner(app: app, recording: recording) }
 

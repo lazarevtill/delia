@@ -396,6 +396,7 @@ private let three = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     #expect(detector.step(teams, now: 10000, holding: ["Teams", "Chrome"], recording: running, automatic: true) == nil)
     #expect(detector.step(teams, now: 20000, holding: ["Chrome"], recording: running, automatic: true) == nil)
     #expect(detector.step(teams, now: 40000, holding: ["Chrome"], recording: running, automatic: true) == .stop("n1", next: "Chrome"))
+    #expect(detector.episodeStart("Chrome") == 10000 && detector.episodeStart("Teams") == nil, "the call that goes on is that episode")
     detector.own("Chrome", recording: "n2")
     let next = (id: "n2", paused: false, pausedOnce: false)
     #expect(detector.step(teams, now: 41000, holding: ["Chrome"], recording: next, automatic: true) == nil)

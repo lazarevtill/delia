@@ -832,6 +832,35 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(other.recorder.stops == 0 && other.watch.asked.isEmpty && other.recorder.now?.id == "r1")
 }
 
+// The next call must still be there when its note starts: Chrome let go and its grace passed while the old note stopped and saved,
+// it let go and holds the microphone no longer, or a new episode of it began after that end: no new note, nothing records.
+// spec: detection R5
+@MainActor @Test func aNextCallThatEndedWhileTheOldNoteStoppedStartsNothing() async throws {
+    let ended = try await goingOnRig(), away = try await goingOnRig(), again = try await goingOnRig()
+    for rig in [ended, away, again] {
+        rig.recorder.endsAtStop = false
+        rig.watch.answer(.holding(["com.google.Chrome.helper"])); try await rig.settled()
+        #expect(rig.recorder.stopped == ["r1"] && rig.recorder.now?.id == "r1", "under way")
+        try await rig.holding([], at: 41000)
+    }
+    try await ended.timer(at: 61000)
+    try await again.timer(at: 61000)
+    try await again.holding(["com.google.Chrome.helper"], at: 62000)
+    for rig in [ended, away, again] {
+        rig.recorder.stoppedByItself(); try await rig.settled()
+        #expect(rig.recorder.starts == ["Zoom"] && rig.recorder.now == nil)
+    }
+}
+
+// A fresh read with no listed app at all is a plain stop at the call's end: it does not show the next call's app on the
+// microphone, so no new note starts.
+// spec: detection R5
+@MainActor @Test func aReadWithNoListedAppStopsWithNoNewNote() async throws {
+    let rig = try await goingOnRig()
+    rig.watch.answer(.holding(["com.apple.Music"])); try await rig.settled()
+    #expect(rig.recorder.stopped == ["r1"] && rig.recorder.starts == ["Zoom"] && rig.recorder.now == nil && rig.vetoes.isEmpty)
+}
+
 // The next call's note starts only once the recording stopped by itself, stopped and saved: one that ended otherwise, as by the
 // user's Stop over the stop still pending or a save that failed, starts nothing, nor does one that stops after detection was
 // turned off, also when it was turned on again meanwhile (R6).
