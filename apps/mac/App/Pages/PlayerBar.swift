@@ -1,6 +1,6 @@
 // The note's recording under its title (docs/specs/playback.md R2, R4): the system's player with the speeds of
 // `playback.json`, and Save clip… for the lines chosen in the transcript; or, for a recorded note whose audio is no longer
-// kept, one line that says so.
+// kept, one line that says so, or that part of it is still on this Mac (recording R31).
 
 import AppKit
 import AVKit
@@ -29,7 +29,10 @@ struct PlayerBar: View {
             if player.partial { Text(S.playbackPartial()).font(.caption).foregroundStyle(.secondary) }
         } else if note.header.status == .ready, !note.header.isDraft,
                   runtime.transcription.availability[id] == false || player.unreadable == id {
-            Text(S.playbackGone()).font(.caption).foregroundStyle(.secondary)
+            // A WAV still in the folder of audio no longer kept, as a failed move or sweep leaves it; More's Delete audio takes it
+            // (recording R31).
+            let left = runtime.transcription.availability[id] == false && runtime.ui.audioOnDisk[id] == true
+            Text(left ? S.playbackAudioLeftMac() : S.playbackGone()).font(.caption).foregroundStyle(.secondary)
         }
     }
 }

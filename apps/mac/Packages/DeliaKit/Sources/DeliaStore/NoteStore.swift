@@ -27,6 +27,15 @@ public struct RetentionResult: Sendable {
     public var changed: [String] = []
     public var failures: [NoteStoreFailure] = []
 }
+/// What Delete audio did (recording R31): the sources whose WAV went to the Trash, those whose move failed, whether a WAV of
+/// the note is still in its folder, and whether its audio is still kept.
+public struct AudioTrashResult: Sendable, Equatable {
+    public var moved: [CaptureSource] = [], failed: [CaptureSource] = []
+    public var left = false, kept = false
+    public init(moved: [CaptureSource] = [], failed: [CaptureSource] = [], left: Bool = false, kept: Bool = false) {
+        self.moved = moved; self.failed = failed; self.left = left; self.kept = kept
+    }
+}
 public struct RecoveryResult: Sendable {
     public var pending: [ResumeCandidate] = []
     public var failures: [NoteStoreFailure] = []
@@ -372,6 +381,29 @@ public actor NoteStore {
         let status = try readHeader(dir).status
         guard status != .recording, status != .processing else { throw NoteFileError.invalid }
         return try trashItem(dir)
+    }
+    /// Recording R31: Delete audio moves each WAV of a ready note that is in its folder to the Trash, where Finder can put it
+    /// back, each on its own: a move that fails leaves that file and is reported by its source, one moved before it staying
+    /// moved. Refused with `invalidState`, moving nothing, unless the note is ready, checked in the same actor turn as the moves.
+    public func trashAudio(_ id: String) throws -> AudioTrashResult {
+        let dir = try folder(id), header = try readHeader(dir)
+        guard header.status == .ready else { throw RunStoreError.invalidState }
+        var result = AudioTrashResult()
+        for source in wavs(dir) {
+            do { _ = try trashItem(dir.appending(path: source.file)); result.moved.append(source) }
+            catch { result.failed.append(source) }
+        }
+        result.left = !wavs(dir).isEmpty; result.kept = try audioKeptOnDisk(header)
+        return result
+    }
+    /// Recording R31: a WAV of the note is in its folder, whole or a file a failed move or a sweep left; read off the actor.
+    public nonisolated func audioFilesLeft(_ id: String) -> Bool { (try? folder(id)).map { !wavs($0).isEmpty } ?? false }
+    /// The sources whose WAV is in `dir` as a plain file, never a link.
+    private nonisolated func wavs(_ dir: URL) -> [CaptureSource] {
+        CaptureSource.allCases.filter { source in
+            let v = try? dir.appending(path: source.file).resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            return v?.isRegularFile == true && v?.isSymbolicLink != true
+        }
     }
     /// Recording R31, and R43 with `before`: the ready notes' audio over `budget` goes, oldest first, and before that the
     /// audio of each ready note that started before `before`, whatever the budget.
