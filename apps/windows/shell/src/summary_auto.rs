@@ -58,6 +58,8 @@ struct Queue {
     /// later Ready queued it again.
     turns: BTreeMap<String, u64>,
     turn: u64,
+    /// R24: the turn of the note whose run goes on, as it was when the run took it.
+    running_turn: Option<u64>,
 }
 
 impl Queue {
@@ -165,6 +167,7 @@ static QUEUE: Mutex<Queue> = Mutex::new(Queue {
     here: BTreeSet::new(),
     turns: BTreeMap::new(),
     turn: 0,
+    running_turn: None,
 });
 
 /// R24: an automatic run of the note was dropped because the note changed while it ran: whether the note runs again by
@@ -251,9 +254,15 @@ fn keep<H: Host>(host: &H, id: &str, owed: bool) {
 /// `settings.json` by that end. Taken before the queue, the held notes and the settings, and never while one is held.
 static OWED: Mutex<()> = Mutex::new(());
 
-/// R24: the note's last time saved ready, as numbered when the user's Cancel came.
-pub(crate) fn turn_of(id: &str) -> Option<u64> {
+/// R24: the note's last turn in the queue.
+fn turn_of(id: &str) -> Option<u64> {
     QUEUE.lock().unwrap().turns.get(id).copied()
+}
+
+/// R24: the turn of the note's automatic run going on, as it was when the run took the note; none while none does.
+pub(crate) fn running_turn(id: &str) -> Option<u64> {
+    let queue = QUEUE.lock().unwrap();
+    (queue.running.as_deref() == Some(id)).then_some(queue.running_turn)?
 }
 
 /// R24: the user cancelled the note's automatic run, queued at `turn`: it is owed nothing more, unless it was queued
@@ -541,6 +550,7 @@ fn pump<H: Host>(host: &H) {
                 return;
             };
             queue.running = Some(id.clone());
+            queue.running_turn = queue.turns.get(&id).copied();
             let here = queue.here.contains(&id);
             (id, here)
         };

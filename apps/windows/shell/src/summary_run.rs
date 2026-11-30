@@ -346,8 +346,8 @@ pub(crate) fn start_auto<H: Host>(host: &H, id: &str, here: bool) -> Result<(), 
 #[tauri::command(async)]
 pub fn notes_summary_cancel(app: AppHandle, id: String) {
     // R24: an automatic run the user cancelled is owed nothing more, also when Delia quits before it ends.
-    // Read before the Cancel, as its run's end may queue the note's next turn at once.
-    let turn = crate::summary_auto::turn_of(&id);
+    // The turn of the run this Cancel stops, read before it, as that run's end may start the note's next turn at once.
+    let turn = crate::summary_auto::running_turn(&id);
     if cancel_run(&id) {
         crate::summary_auto::cancelled(&app, &id, turn);
     }
