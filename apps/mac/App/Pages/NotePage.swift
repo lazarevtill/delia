@@ -414,16 +414,23 @@ struct TrashButton: View {
 }
 
 /// Recording R31: More's Delete audio, for a ready note while a WAV of it is in its folder. It asks nothing, as Move to Trash asks
-/// nothing: Finder's Put Back brings the files back.
+/// nothing: Finder's Put Back brings the files back. It is off with Move to Trash's reason while a failed Stop holds the files.
 struct DeleteAudioButton: View {
     let runtime: AppRuntime
     let header: NoteHeader
     var body: some View {
         if deleteAudioOffered(header, onDisk: runtime.ui.audioOnDisk[header.id] == true) {
+            let refusal = deleteAudioRefusal(header.id, library: runtime.library)
             Button(S.playbackDeleteAudio(), systemImage: "waveform.slash") { deleteAudio(header.id, runtime: runtime) }
+                .disabled(refusal != nil)
+                .help(refusal ?? "")
         }
     }
 }
+
+/// Recording R31, note R17: why Delete audio moves nothing now: a failed Stop still holds the note's capture until the next
+/// Record finishes it, as Move to Trash says; nil when it can go.
+@MainActor func deleteAudioRefusal(_ id: String, library: NotesLibrary) -> String? { library.captureRetained(id) ? S.noteTrashSaving() : nil }
 
 /// Recording R31: Delete audio is offered for a ready note while a WAV of it is in its folder, its whole audio or a file left.
 func deleteAudioOffered(_ header: NoteHeader, onDisk: Bool) -> Bool { header.status == .ready && onDisk }
@@ -433,8 +440,15 @@ func deleteAudioOffered(_ header: NoteHeader, onDisk: Bool) -> Bool { header.sta
 /// list, the player bar, Save clip… and Re-transcribe as after a sweep, and the page's player opens again over audio no move took.
 /// While the page still shows the note, it says what happened, and VoiceOver hears it.
 @MainActor @discardableResult func deleteAudio(_ id: String, runtime: AppRuntime) -> Task<Void, Never> {
-    if runtime.player.noteID == id { runtime.player.close() }
     let store = runtime.recording.store, recording = runtime.recording, ui = runtime.ui, library = runtime.library
+    let say = { (message: String) in
+        guard library.selection == .note(id) else { return } // another page shows now
+        ui.noteMessage = message
+        ui.announce(message)
+    }
+    // Note R17: while a failed Stop holds the files they stay, and so does the player.
+    if let refusal = deleteAudioRefusal(id, library: library) { say(refusal); return Task {} }
+    if runtime.player.noteID == id { runtime.player.close() }
     return Task {
         let message: String
         do {
@@ -448,9 +462,7 @@ func deleteAudioOffered(_ header: NoteHeader, onDisk: Bool) -> Bool { header.sta
             message = actionFailureText(error)
         }
         ui.audioDeletes += 1
-        guard library.selection == .note(id) else { return } // another page shows now
-        ui.noteMessage = message
-        ui.announce(message)
+        say(message)
     }
 }
 

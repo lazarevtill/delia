@@ -324,6 +324,27 @@ final class FakeTransport: Transport {
         #expect(runtime.ui.noteMessage == "This page's line" && heard.count == 2 && there(folder).isEmpty)
     }
 
+    // spec: recording R31 note R17: while a failed Stop still holds the note's capture, Delete audio is off with Move to Trash's
+    // reason, and a click moves nothing, leaves the player, and says that reason, which VoiceOver hears
+    @Test(.timeLimit(.minutes(1))) func deleteAudioMovesNothingWhileAFailedStopHoldsTheCapture() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        let (id, folder) = try await recorded(store, startMs: 1000)
+        await runtime.library.reload(); await runtime.library.select(id)
+        try await waitUntil { runtime.transcription.availability[id] == true }
+        var heard: [String] = []
+        runtime.ui.announce = { heard.append($0) }
+        runtime.library.captureRetained = { $0 == id } // as a failed Stop leaves it until the next Record finishes it
+        #expect(deleteAudioRefusal(id, library: runtime.library) == S.noteTrashSaving())
+        let fake = FakeTransport()
+        runtime.player.attach(fake, id: id)
+        await deleteAudio(id, runtime: runtime).value
+        #expect(there(folder).count == 2 && runtime.player.noteID == id && fake.watch != nil)
+        #expect(runtime.ui.noteMessage == S.noteTrashSaving() && heard == [S.noteTrashSaving()] && runtime.transcription.availability[id] == true)
+        runtime.library.captureRetained = { _ in false }
+        #expect(deleteAudioRefusal(id, library: runtime.library) == nil)
+    }
+
     // spec: recording R31: where the player would be, a ready note with one of its WAVs left says part of its audio is still on
     // this Mac, until Delete audio takes it; and the page's player opens again over audio a failed move left whole. In a window of
     // the test process, off screen; no input is sent.
