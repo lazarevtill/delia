@@ -237,18 +237,24 @@ fn keep<H: Host>(host: &H, id: &str, owed: bool) {
 /// `settings.json` by that end. Taken before the queue, the held notes and the settings, and never while one is held.
 static OWED: Mutex<()> = Mutex::new(());
 
-/// R24: the user cancelled the note's automatic run: it is owed nothing more, unless it waits again.
-pub(crate) fn cancelled<H: Host>(host: &H, id: &str) {
+/// R24: the user cancelled the note's automatic run `run`: it is owed nothing more, unless it waits again, for its turn
+/// or the file, or another run of it began meanwhile, as one Re-transcribe queued.
+pub(crate) fn cancelled<H: Host>(host: &H, id: &str, run: &std::sync::Arc<AtomicBool>) {
     let _owed = OWED.lock().unwrap();
-    if !QUEUE
+    if !owed_still(id) && !summary_run::replaced(id, run) {
+        keep(host, id, false);
+    }
+}
+
+/// R24: whether the note waits for its automatic run, for its turn or for the file of the engine on this PC.
+fn owed_still(id: &str) -> bool {
+    QUEUE
         .lock()
         .unwrap()
         .waiting
         .iter()
         .any(|waiting| waiting == id)
-    {
-        keep(host, id, false);
-    }
+        || HELD.lock().unwrap().iter().any(|held| held == id)
 }
 
 /// R24, R30: no note is owed a summary any more, as once another engine is chosen.
@@ -557,13 +563,10 @@ pub(crate) fn ended<H: Host>(
 pub(crate) fn done<H: Host>(host: &H, id: &str) {
     {
         let _owed = OWED.lock().unwrap();
-        let waits = {
-            let mut queue = QUEUE.lock().unwrap();
-            queue.ended(id);
-            queue.waiting.iter().any(|waiting| waiting == id)
-        };
-        // Owed no more once its run ended, unless it waits again, as after a call stopped it or it changed.
-        if !waits {
+        QUEUE.lock().unwrap().ended(id);
+        // Owed no more once its run ended, unless it waits again, as after a call stopped it or it changed, or waits
+        // for the file.
+        if !owed_still(id) {
             keep(host, id, false);
         }
     }
@@ -1969,10 +1972,15 @@ mod tests {
             .unwrap()
             .waiting
             .push_back(ids[0].clone());
-        super::cancelled(&host, &ids[0]);
+        let run = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        super::cancelled(&host, &ids[0], &run);
         assert_eq!(owed(), [ids[0].clone()], "it waits again");
         *super::QUEUE.lock().unwrap() = Queue::default();
-        super::cancelled(&host, &ids[0]);
+        super::HELD.lock().unwrap().push(ids[0].clone());
+        super::cancelled(&host, &ids[0], &run);
+        assert_eq!(owed(), [ids[0].clone()], "it waits for the file");
+        super::HELD.lock().unwrap().clear();
+        super::cancelled(&host, &ids[0], &run);
         assert!(owed().is_empty());
         drop(host);
         let _ = std::fs::remove_dir_all(&root);

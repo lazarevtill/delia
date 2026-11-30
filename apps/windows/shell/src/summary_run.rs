@@ -346,19 +346,19 @@ pub(crate) fn start_auto<H: Host>(host: &H, id: &str, here: bool) -> Result<(), 
 #[tauri::command(async)]
 pub fn notes_summary_cancel(app: AppHandle, id: String) {
     // R24: an automatic run the user cancelled is owed nothing more, also when Delia quits before it ends.
-    if cancel_run(&id) {
-        crate::summary_auto::cancelled(&app, &id);
+    if let Some(run) = cancel_run(&id) {
+        crate::summary_auto::cancelled(&app, &id, &run);
     }
 }
 
-/// R14: `notes_summary_cancel`'s stop of the note's run; whether it stopped an automatic one.
-pub(crate) fn cancel_run(id: &str) -> bool {
+/// R14: `notes_summary_cancel`'s stop of the note's run; the automatic run it stopped, by its Cancel flag, or none.
+pub(crate) fn cancel_run(id: &str) -> Option<Arc<AtomicBool>> {
     let (on_this_pc, auto) = match RUNS.lock().unwrap().get_mut(id) {
         Some(run) if !run.committing => {
             stop(run, Stop::User);
-            (run.on_this_pc, run.auto)
+            (run.on_this_pc, run.auto.then(|| Arc::clone(&run.cancel)))
         }
-        _ => (None, false),
+        _ => (None, None),
     };
     // R28: the request it waits for ends with the program, only while that request holds the program's slot; the
     // next request starts it again.
@@ -366,6 +366,14 @@ pub(crate) fn cancel_run(id: &str) -> bool {
         crate::local_engine::end_for(ticket);
     }
     auto
+}
+
+/// R24: whether the note's run now is another than the one whose Cancel flag is `run`, as one Re-transcribe queued.
+pub(crate) fn replaced(id: &str, run: &Arc<AtomicBool>) -> bool {
+    RUNS.lock()
+        .unwrap()
+        .get(id)
+        .is_some_and(|now| !Arc::ptr_eq(&now.cancel, run))
 }
 
 /// R30: Remove: every run on this PC stops as Cancel does, before the program ends, so none ends as a failure.
