@@ -78,24 +78,44 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
 }
 
 // The next call's note starts with the line of the note it goes on from in place of its live line, until its first live line
-// replaces it; a carried line is used once, and a recording ending drops one no recording took.
+// replaces it or `promptSeconds` pass, whichever comes first, and a live failure drops it; a carried line is used once, and a
+// recording ending drops one no recording took.
 // spec: detection R5 note R25
-@MainActor @Test func aCarriedLineShowsUntilTheFirstLiveLine() {
-    let feed = RecordingFeed(), line = "Stopped by itself: the call ended at 11:42."
-    var note = StoredNote(header: NoteHeader(id: "r", title: "", startMs: 10, startLocal: "2026-11-06 09:00"))
-    feed.carry(line)
-    feed.noteChanged(note, starts: true)
+@MainActor @Test func aCarriedLineShowsUntilTheFirstLiveLineOrItsTime() async throws {
+    let line = "Stopped by itself: the call ended at 11:42."
+    func carried(_ id: String) -> (RecordingFeed, TestSleeper, StoredNote) {
+        let feed = RecordingFeed(), sleeper = TestSleeper()
+        feed.sleep = { try await sleeper.sleep($0) }
+        let note = StoredNote(header: NoteHeader(id: id, title: "", startMs: 10, startLocal: "2026-11-06 09:00"))
+        feed.carry(line, for: 30_000)
+        feed.noteChanged(note, starts: true)
+        return (feed, sleeper, note)
+    }
+    // The first live line replaces it; its time then changes nothing.
+    var (feed, sleeper, note) = carried("r")
     #expect(feed.summary?.newestLine == line)
     feed.noteChanged(note, starts: false)
     #expect(feed.summary?.newestLine == line, "a publication with no live line keeps it")
     note.body.lines = [NoteLine(id: "live-microphone-0", speaker: "me", startMs: 5000, endMs: 6000, text: "hello")]
     feed.noteChanged(note, starts: false)
     #expect(feed.summary?.newestLine == "hello")
+    for _ in 0..<20 { await Task.yield() }
+    sleeper.wakeAll(); for _ in 0..<20 { await Task.yield() }
+    #expect(feed.summary?.newestLine == "hello" && sleeper.asleep.isEmpty, "its time is over")
+    // Its time passes with no live line: it goes.
+    (feed, sleeper, note) = carried("s")
+    try await waitUntil { sleeper.asleep == [30_000] }
+    sleeper.wakeAll(); try await waitUntil { feed.summary?.newestLine == "" }
+    // A live failure drops it, so the failure's line shows in its place.
+    (feed, sleeper, note) = carried("t")
+    feed.liveWarning("live-failed")
+    #expect(feed.summary?.newestLine == "" && feed.summary?.liveWarning == "live-failed")
+    // Used once, and dropped by the end of a recording.
     feed.ended()
-    feed.noteChanged(StoredNote(header: NoteHeader(id: "s", title: "", startMs: 20, startLocal: "2026-11-06 09:01")), starts: true)
+    feed.noteChanged(StoredNote(header: NoteHeader(id: "u", title: "", startMs: 20, startLocal: "2026-11-06 09:01")), starts: true)
     #expect(feed.summary?.newestLine == "", "used once")
-    feed.carry(line); feed.ended()
-    feed.noteChanged(StoredNote(header: NoteHeader(id: "t", title: "", startMs: 30, startLocal: "2026-11-06 09:02")), starts: true)
+    feed.carry(line, for: 30_000); feed.ended()
+    feed.noteChanged(StoredNote(header: NoteHeader(id: "v", title: "", startMs: 30, startLocal: "2026-11-06 09:02")), starts: true)
     #expect(feed.summary?.newestLine == "", "dropped by the end of a recording")
 }
 

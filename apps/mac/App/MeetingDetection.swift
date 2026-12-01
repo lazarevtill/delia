@@ -295,7 +295,7 @@ func continuousMilliseconds() -> @Sendable () -> Int {
     recording.stoppedByItself = { [weak detection, weak recording] note in
         // Still the stopped recording's generation: nothing started since.
         if let recording, detection?.stoppedAtCallEnd(recording.generation) == true {
-            if let line = stopLine(.callEnded, endMs: note.header.endMs) { feed.carry(line); island.announce(line) }
+            if let line = stopLine(.callEnded, endMs: note.header.endMs) { feed.carry(line, for: island.promptMs); island.announce(line) }
         } else if let end = note.header.endMs { island.showStopped(StoppedCall(noteID: note.header.id, endMs: end)) }
     }
 }
