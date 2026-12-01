@@ -289,9 +289,10 @@ impl Track {
         lock(&self.live).pending() as f64 / f64::from(SAMPLE_RATE)
     }
 
-    /// R34: whether this track's audio waiting for the live transcript holds any sound, as speech not decoded yet may.
+    /// R34: whether this track's audio waiting for the live transcript holds any sound, as speech not decoded yet may,
+    /// or captured audio still waits for the writer, which may too.
     pub fn live_pending_audible(&self) -> bool {
-        lock(&self.live).pending_audible(&live_params())
+        self.ring.queued() || lock(&self.live).pending_audible(&live_params())
     }
 
     /// R34: every interruption of this track so far, each discontinuity, dropped packet and open counted, never reset.
@@ -309,9 +310,10 @@ impl Track {
 
     pub fn take_live_chunk(&self) -> Option<(f64, Vec<f32>)> {
         let mut live = lock(&self.live);
-        // R34: a loopback sends nothing while nothing plays, so its last stretch ends once it went idle.
-        if self.source == Source::System {
-            live.end_if_idle(Duration::from_millis(config().loopback_idle_ms));
+        // R34: a loopback sends nothing while nothing plays, so its last stretch ends once nothing came for as long as
+        // a stretch can last, well past the writer's polls.
+        if self.source == Source::System && !self.ring.queued() {
+            live.end_if_idle(Duration::from_secs_f64(config().live.max_seconds));
         }
         live.take(&live_params())
             .map(|(at, samples)| (at as f64 / f64::from(SAMPLE_RATE), samples))

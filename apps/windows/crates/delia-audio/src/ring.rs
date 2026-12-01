@@ -103,6 +103,11 @@ impl Ring {
         self.breaks.load(Ordering::Relaxed)
     }
 
+    /// R34: whether captured packets wait for the writer, so audio is on its way to the live transcript.
+    pub(crate) fn queued(&self) -> bool {
+        self.tail.load(Ordering::Acquire) != self.head.load(Ordering::Acquire)
+    }
+
     /// Whether a discontinuity was marked since the last call.
     pub(crate) fn take_interrupted(&self) -> bool {
         self.interrupted.swap(false, Ordering::Relaxed)

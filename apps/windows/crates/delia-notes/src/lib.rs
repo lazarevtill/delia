@@ -70,8 +70,8 @@ pub enum NotesEvent {
     Recorder(RecorderStatus),
     NeedsEngine,
     /// Recording R34: the recording of this note has been quiet for `quietStopMinutes`, as its live transcript found it,
-    /// after so many Pauses.
-    Quiet(String, u32),
+    /// after so many Pauses and interruptions.
+    Quiet(String, u32, u64),
 }
 
 /// Why a recording did not start (R25). A missing engine is never one (R30).
@@ -1310,7 +1310,7 @@ impl Notes {
                                 && quiet.quiet_ms(examined) >= quiet_stop_ms
                                 && !view.as_ref().is_some_and(|view| view.audible) =>
                         {
-                            (inner.emit)(NotesEvent::Quiet(id.clone(), pauses));
+                            (inner.emit)(NotesEvent::Quiet(id.clone(), pauses, interruptions_seen));
                         }
                         Some(_) => {}
                         None => quiet.restart(now),
@@ -1461,15 +1461,28 @@ impl Notes {
 
     /// Recording R34: the recording of `id`, while it is that note's and not paused, stops whole after a long quiet,
     /// as Stop stops it, with why in its stop file (note R25); whether it stopped.
-    pub fn stop_after_quiet(&self, id: &str, pauses: u32) -> Result<bool, ActionError> {
+    /// The quiet is looked at again under the recorder's lock as it stops: no Pause or interruption since it was judged,
+    /// and no sound waiting for the live transcript.
+    pub fn stop_after_quiet(
+        &self,
+        id: &str,
+        pauses: u32,
+        interruptions: u64,
+    ) -> Result<bool, ActionError> {
         let live = {
             let mut slot = self.inner.recorder.lock().unwrap();
+            let still = |live: &Live| {
+                live.recorder
+                    .live_quiet()
+                    .is_some_and(|view| view.interruptions == interruptions && !view.audible)
+            };
             match slot.take() {
                 None => return Err(ActionError::NotRecording),
                 Some(live)
                     if live.recorder.id != id
                         || live.recorder.paused()
-                        || live.recorder.pauses != pauses =>
+                        || live.recorder.pauses != pauses
+                        || !still(&live) =>
                 {
                     *slot = Some(live);
                     return Ok(false);
