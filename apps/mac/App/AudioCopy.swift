@@ -235,8 +235,9 @@ nonisolated func copyCall(_ header: NoteHeader, store: NoteStore, folder: AudioC
     @ObservationIgnored private var held: Set<String> = []
     @ObservationIgnored private var asked: [String: Int] = [:]
     /// Counts the folder choices, each twice, as it starts and once it is saved: a copy asked for under an earlier count is not
-    /// written, and its bookkeeping not taken.
+    /// written. A copy waits for a choice being saved before it looks.
     @ObservationIgnored private var choice = 0
+    @ObservationIgnored private var saving: Task<Bool, Never>?
     /// `part` is how many samples are mixed and written at a time and `leftoverHours` how long another install's unfinished copy
     /// stays; the copies owed from before are held from the sweep at once, before any sweep can run.
     init(store: NoteStore, settings: AppSettings, part: Int, leftoverHours: Int,
@@ -246,13 +247,13 @@ nonisolated func copyCall(_ header: NoteHeader, store: NoteStore, folder: AudioC
     }
     private func hold(_ id: String) { if held.insert(id).inserted { store.holdAudio(id) } }
     private func release(_ id: String) { if held.remove(id) != nil { store.releaseAudio(id) } }
-    /// Owed or no longer, saved as Delia's own bookkeeping, so Quit waits for it; a change asked under an earlier choice is not taken.
+    /// Owed or no longer, saved as Delia's own bookkeeping, so Quit waits for it. A copy owed while no folder is saved when its turn
+    /// comes, as one asked while Stop saving copies was being saved, is not taken; one asked under another folder is asked again
+    /// into the new one (`choose`), so its entry stands.
     private func owe(_ id: String, _ owed: Bool) {
-        let chosen = choice
-        settings.keep { [weak self] in
-            guard self?.choice == chosen else { return }
+        settings.keep {
             if !owed { $0.audioCopiesOwed.removeAll { $0.id == id } }
-            else if !$0.audioCopiesOwed.contains(where: { $0.id == id }) { $0.audioCopiesOwed.append(OwedCopy(id: id)) }
+            else if $0.audioCopyFolder != nil, !$0.audioCopiesOwed.contains(where: { $0.id == id }) { $0.audioCopiesOwed.append(OwedCopy(id: id)) }
         }
     }
     private func forget(_ id: String) { owe(id, false); release(id) }
@@ -292,6 +293,7 @@ nonisolated func copyCall(_ header: NoteHeader, store: NoteStore, folder: AudioC
         }
         let task = Task(priority: .background) {
             await before?.value
+            _ = await saving?.value
             defer { if asked[id] == chosen { asked[id] = nil } }
             guard chosen == choice else { return }
             let published = settings.value.audioCopiesOwed.first { $0.id == id }?.published
@@ -341,15 +343,20 @@ nonisolated func copyCall(_ header: NoteHeader, store: NoteStore, folder: AudioC
     /// from the files it opened. False when it could not be saved, which changes nothing.
     func choose(_ bookmark: Data?) async -> Bool {
         choice += 1
-        let mark = UUID().uuidString
-        var saved = true
-        do {
-            try await settings.update {
-                $0.audioCopyFolder = bookmark
-                if bookmark == nil { $0.audioCopiesOwed = [] } else { $0.audioCopyWriter = $0.audioCopyWriter ?? mark }
-            }
-        } catch { appLog.error("settings-save-failed"); saved = false }
-        choice += 1
+        let mark = UUID().uuidString, settings = settings
+        let save = Task { () -> Bool in
+            defer { choice += 1 }
+            do {
+                try await settings.update {
+                    $0.audioCopyFolder = bookmark
+                    if bookmark == nil { $0.audioCopiesOwed = [] } else { $0.audioCopyWriter = $0.audioCopyWriter ?? mark }
+                }
+                return true
+            } catch { appLog.error("settings-save-failed"); return false }
+        }
+        saving = save
+        let saved = await save.value
+        if saving == save { saving = nil }
         if saved && bookmark == nil {
             failed = [:]
             for id in held { store.releaseAudio(id) }
