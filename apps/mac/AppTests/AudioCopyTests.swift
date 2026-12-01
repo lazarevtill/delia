@@ -569,13 +569,15 @@ private final class Later: @unchecked Sendable { var run: () -> Void = {} }
     #expect(try files(url) == ["Weekly sync 2026-12-01 09.30 2.m4a", name] && Data(contentsOf: file) == there)
 }
 
-/// A settings write that waits, once armed, until the test lets it go, on the settings worker.
+/// The settings write that saves no folder, Stop saving copies' own, waits once armed until the test lets it go, on the settings
+/// worker; Delia's other saves meanwhile, which keep the folder, go through.
 private final class HeldWrite: @unchecked Sendable {
     private let armed = Mutex(false)
     private let entering = DispatchSemaphore(value: 0), proceeding = DispatchSemaphore(value: 0)
     func arm() { armed.withLock { $0 = true } }
     func write(_ data: Data, _ file: URL) throws {
-        if armed.withLock({ let was = $0; $0 = false; return was }) { entering.signal(); proceeding.wait() }
+        let noFolder = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["audioCopyFolder"] == nil
+        if noFolder, armed.withLock({ let was = $0; $0 = false; return was }) { entering.signal(); proceeding.wait() }
         try writeAtomic(data, to: file)
     }
     func entered() async { await withCheckedContinuation { done in DispatchQueue.global().async { self.entering.wait(); done.resume() } } }
