@@ -114,10 +114,13 @@ public enum CalendarRules {
         return events.first { same($0.id, named) }
     }
     /// Detection R5's continuation: the event R2 chooses for the next call's note among those with a link on its call's hosts
-    /// alone, never `besides`, the one the stopped note took; none with no such event.
-    public static func ofCall(_ events: [CalendarEvent], nowMs: Int64, leadMs: Int64, call: CalendarCall, besides: String?) -> CalendarEvent? {
-        let window = PreparedCall(call)
-        return choose(events.filter { e in window.links(e) && !(besides.map { same(e.id, $0) } ?? false) }, nowMs: nowMs, leadMs: leadMs, call: call)
+    /// alone, never `besides`, the one the stopped note took, while it has a link on the stopped call's hosts, its own call's
+    /// meeting; one taken by R2's fallback stays the next call's. None with no such event.
+    public static func ofCall(_ events: [CalendarEvent], nowMs: Int64, leadMs: Int64, call: CalendarCall,
+                              besides: (id: String, call: CalendarCall)?) -> CalendarEvent? {
+        let window = PreparedCall(call), stopped = besides.map { (id: $0.id, window: PreparedCall($0.call)) }
+        let theirs = { (e: CalendarEvent) in stopped.map { same(e.id, $0.id) && $0.window.links(e) } ?? false }
+        return choose(events.filter { window.links($0) && !theirs($0) }, nowMs: nowMs, leadMs: leadMs, call: call)
     }
     /// R4: the title a recording takes from its event: the event's, only while the recording still has the title Record gave
     /// it (`given`); a title the user typed, before or while the event was looked up, stays.

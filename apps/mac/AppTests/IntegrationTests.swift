@@ -310,3 +310,39 @@ import DeliaStore
     #expect(try await runtime.recording.store.load(chrome).header.title.hasPrefix(S.notesTitleApp("Chrome", "")))
     runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
 }
+// A meeting the stopped note took by R2's fallback, with no link of its own app's, stays the next call's: an ad hoc Zoom call takes
+// "Project review", whose link is Teams', and when Teams' call in it goes on in a new note, that note takes it, with its people and
+// agenda, through the app's calendar wiring.
+// spec: detection R5, spec: calendar R2
+@Test(.timeLimit(.minutes(1))) @MainActor func theNextCallsNoteTakesItsOwnMeetingWithItsPeople() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), island = runtime.island, detection = runtime.detection, now = nowMs()
+    island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -7344, y: 950, width: 200, height: 32), builtin: true)] }
+    island.pointer = { nil }; island.announce = { _ in } // off screen, and nothing is announced
+    defer { island.hide(); detection.follow(false) }
+    try await allowCalendar(runtime, [calendarMeeting("review", "Project review", start: now - 600_000, end: now + 3_000_000, people: ["Ana Ruiz"],
+                                                      notes: "Plan the launch. https://teams.microsoft.com/l/meetup-join/1")])
+    soundingRecording(runtime)
+    detection.automatic = { true }
+    detection.follow(true)
+    runtime.microphoneWatch.tell?(["us.zoom.xos"])
+    try await waitUntil { detection.wakeAt == 5000 && runtime.detectionSleeper.asleep == [5000] }
+    runtime.detectionClock.ms = 5000; runtime.detectionSleeper.wakeAll()
+    try await waitUntil { runtime.recording.state == .recording }
+    let zoom = try #require(runtime.recording.lastID)
+    runtime.detectionClock.ms = 6000; runtime.microphoneWatch.tell?(["us.zoom.xos", "com.microsoft.teams2"])
+    try await waitUntil { detection.wakeAt == 11000 && runtime.detectionSleeper.asleep == [5000] }
+    runtime.detectionClock.ms = 11000; runtime.detectionSleeper.wakeAll()
+    try await waitUntil { detection.inCall && runtime.detectionSleeper.asleep.isEmpty }
+    runtime.detectionClock.ms = 20000; runtime.microphoneWatch.tell?(["com.microsoft.teams2"])
+    try await waitUntil { detection.wakeAt == 40000 && runtime.detectionSleeper.asleep == [20000] }
+    runtime.detectionClock.ms = 40000; runtime.detectionSleeper.wakeAll()
+    try await waitUntil { runtime.recording.state == .recording && runtime.recording.lastID != zoom }
+    let teams = try #require(runtime.recording.lastID)
+    #expect(try await runtime.recording.store.load(zoom).header.title == "Project review")
+    #expect(try await runtime.recording.store.load(teams).header.title == "Project review")
+    func meeting() -> MeetingFile? { if case .file(let file) = runtime.recording.store.readMeeting(teams, limits: runtime.people.limits) { file } else { nil } }
+    try await waitUntil { meeting() != nil }
+    #expect(meeting()?.attendees.contains("Ana Ruiz") == true && meeting()?.agenda?.hasPrefix("Plan the launch.") == true)
+    runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
+}

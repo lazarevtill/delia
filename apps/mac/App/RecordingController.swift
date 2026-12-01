@@ -49,10 +49,11 @@ import os
     /// microphone; nil with no calendar. Asked in the click's own turn, so a read landing later changes nothing.
     var takeEvent: @MainActor (_ named: String?, _ app: String?, _ nowMs: Int64) -> CalendarEvent? = { _, _, _ in nil }
     /// Detection R5's continuation: the calendar meeting of the next call of the meeting app `app`, by its link hosts alone, never
-    /// `besides`, the one the stopped note took; nil with none or no calendar.
-    var takeCallEvent: @MainActor (_ app: String, _ nowMs: Int64, _ besides: String?) -> CalendarEvent? = { _, _, _ in nil }
-    /// The calendar meeting the last Record took, which the next call going on from it never takes (detection R5).
-    private var took: String?
+    /// `besides`, the one the stopped note took for its app, while that meeting is that app's call's; nil with none or no calendar.
+    var takeCallEvent: @MainActor (_ app: String, _ nowMs: Int64, _ besides: (id: String, app: String?)?) -> CalendarEvent? = { _, _, _ in nil }
+    /// The calendar meeting the last Record took and the meeting app it recorded, which the next call going on from it takes
+    /// only when that meeting was not that app's call's (detection R5).
+    private var took: (id: String, app: String?)?
     /// Fills note `note`'s meeting file with the meeting its recording took (people R4).
     var tookEvent: @MainActor (_ note: String, _ event: CalendarEvent) -> Void = { _, _ in }
     /// The meeting the current Record took, with its generation and without its links, until its note's meeting file is filled:
@@ -180,7 +181,7 @@ import os
         state = .starting; notice = nil; stopTick = nil; explicitlyPaused = false
         // Its links matter only to the choice, so the invitation's text is not kept beyond it (calendar R10).
         let chosen = (goesOn ? meeting.flatMap { takeCallEvent($0, startMs, took) } : takeEvent(event, meeting, startMs))?.withoutLinks
-        took = chosen?.id
+        took = chosen.map { ($0.id, meeting) }
         taken = chosen.map { (token, $0) }
         willStart?()
         transcription?.captureRequested()
