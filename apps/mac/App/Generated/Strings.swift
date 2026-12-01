@@ -330,6 +330,13 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func recordSavingElapsed(_ a0: String) -> String {
+        let en = "Saving · {0}"
+        let ru = "Сохранение · {0}"
+        let es = "Guardando · {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func recordSourceMicrophone() -> String {
         let en = "Microphone"
         let ru = "Микрофон"

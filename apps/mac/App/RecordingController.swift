@@ -13,7 +13,7 @@ import os
     private(set) var state: State = .idle {
         didSet {
             guard state == .idle && oldValue != .idle else { return }
-            pauseState = .running; explicitlyPaused = false; pendingPauses = []; taken = nil; pausedOnce = false; stopsAtCallEnd = nil
+            pauseState = .running; explicitlyPaused = false; pendingPauses = []; taken = nil; pausedOnce = false; stopsAtCallEnd = nil; stopMs = nil
             didBecomeIdle?(); transcription?.captureEnded()
         }
     }
@@ -98,6 +98,14 @@ import os
     /// A pause the user asked for, which a wake never resumes.
     private var explicitlyPaused = false
     private var stopTick: UInt64?
+    /// The wall clock at the Stop taken for this recording, read with its instant (R13); nil until one is taken and once it
+    /// ends. From then Stop and Pause do nothing more, so the controls show them dimmed and the elapsed time stopped there,
+    /// while it waits for its devices to open or stops (R36, R40).
+    private(set) var stopMs: Int64?
+    var stopAsked: Bool { stopMs != nil }
+    /// Whether Pause and Resume do nothing now: while the devices open and once a Stop is taken (R36, R40). At idle nothing is
+    /// held, as no recording shows.
+    var pauseHeld: Bool { state == .starting || stopAsked }
     private(set) var generation = ""
     private var sequence = 0
     private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "recording")
@@ -296,12 +304,12 @@ import os
         if value.lookupStalled { notice = .lookupStalled } else if notice == .lookupStalled { notice = nil }
     }
     func stop() {
-        let tick = mach_continuous_time() // spec: recording R13: before any wait
+        let tick = mach_continuous_time(), ms = nowMs() // spec: recording R13: before any wait
         stopOrRecordAsked?()
         guard state == .starting || state == .recording else { return }
         stopsAtCallEnd = nil // the user's Stop, also over a stop at the call's end still pending
         transcription?.stopAccepting()
-        stopTick = tick
+        stopTick = tick; stopMs = ms
         if session != nil { state = .stopping; Task { await finish(at: tick) } }
     }
     /// Detection R5: the stop at a call's end, for the recording `id` only, while it starts or records, is not paused now and
