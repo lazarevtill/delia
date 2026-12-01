@@ -286,6 +286,14 @@ impl Track {
         lock(&self.live).pending() as f64 / f64::from(SAMPLE_RATE)
     }
 
+    /// R34: how far the live transcript examined this track's audio, and where the latest stretch it never examined
+    /// ended, in seconds on the timeline.
+    pub fn live_examined(&self) -> (f64, f64) {
+        let (examined, lost) = lock(&self.live).examined();
+        let seconds = |at: usize| at as f64 / f64::from(SAMPLE_RATE);
+        (seconds(examined), seconds(lost))
+    }
+
     pub fn take_live_chunk(&self) -> Option<(f64, Vec<f32>)> {
         lock(&self.live)
             .take(&live_params())

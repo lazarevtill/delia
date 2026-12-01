@@ -1198,6 +1198,7 @@ impl Notes {
                 let quiet_stop_ms = audio_config().live.quiet_stop_minutes * 60_000;
                 let mut quiet = delia_core::quiet::QuietClock::default();
                 let mut pauses_seen = 0;
+                let mut interruptions_seen = 0;
                 let mut decoder = None;
                 let mut next_line = 1;
                 loop {
@@ -1264,9 +1265,11 @@ impl Notes {
                             others.fetch_add(1, Ordering::Relaxed);
                         }
                     }
-                    // R34: once this turn's stretches are examined, the quiet the live transcript can vouch for: none
-                    // during a Pause or while a source it records is not connected, and none past the audio still
-                    // waiting for it. A recording quiet for `quietStopMinutes` lets the app decide whether it stops, as
+                    // R34: once this turn's stretches are examined, the quiet the live transcript can vouch for, judged
+                    // on the microphone's examined audio, as the microphone sends audio whenever it records: none during
+                    // a Pause or while a source recorded is missing or not connected, none across audio it never
+                    // examined or an interruption, and none while the computer's sound waits for it longer than two
+                    // stretches can. A recording quiet for `quietStopMinutes` lets the app decide whether it stops, as
                     // a meeting app holding the microphone keeps it going, with its Pauses so far, so a stop a Pause and
                     // Resume overtook is none.
                     let seen = {
@@ -1275,22 +1278,39 @@ impl Notes {
                             return;
                         };
                         let recorder = &live.recorder;
-                        let vouches = !recorder.paused() && recorder.live_vouches();
                         (
                             recorder.pauses,
-                            vouches,
+                            recorder.live_quiet(),
                             recorder.elapsed_ms(),
-                            recorder.live_pending_ms(),
                         )
                     };
-                    let (pauses, vouches, now, pending) = seen;
-                    if pauses != pauses_seen || !vouches {
-                        pauses_seen = pauses;
-                        quiet.restart(now);
-                    }
-                    let examined = now.saturating_sub(pending);
-                    if vouches && quiet_stop_ms > 0 && quiet.quiet_ms(examined) >= quiet_stop_ms {
-                        (inner.emit)(NotesEvent::Quiet(id.clone(), pauses));
+                    let (pauses, view, now) = seen;
+                    let lagging = |view: &recorder::LiveQuiet| {
+                        view.others_pending > 2 * (audio_config().live.max_seconds * 1000.0) as u64
+                    };
+                    let examined = match &view {
+                        Some(view)
+                            if pauses == pauses_seen
+                                && view.interruptions == interruptions_seen
+                                && !lagging(view) =>
+                        {
+                            quiet.restart(view.lost);
+                            Some(view.examined)
+                        }
+                        _ => None,
+                    };
+                    pauses_seen = pauses;
+                    interruptions_seen = view
+                        .as_ref()
+                        .map_or(interruptions_seen, |view| view.interruptions);
+                    match examined {
+                        Some(examined)
+                            if quiet_stop_ms > 0 && quiet.quiet_ms(examined) >= quiet_stop_ms =>
+                        {
+                            (inner.emit)(NotesEvent::Quiet(id.clone(), pauses));
+                        }
+                        Some(_) => {}
+                        None => quiet.restart(now),
                     }
                 }
             })

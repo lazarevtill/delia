@@ -37,6 +37,14 @@ pub(crate) struct Recorder {
     pub(crate) pauses: u32,
 }
 
+/// R34: `Recorder::live_quiet`.
+pub(crate) struct LiveQuiet {
+    pub(crate) examined: u64,
+    pub(crate) lost: u64,
+    pub(crate) others_pending: u64,
+    pub(crate) interruptions: usize,
+}
+
 impl Recorder {
     /// Opens both sources on their current devices (R15, R41) into the note's folder, watching Windows' device
     /// notifications (R16). Only a WAV that can't be created is an `Io` error: the tracks that opened are stopped and
@@ -269,25 +277,34 @@ impl Recorder {
 
     /// R34: the newest stretch of a source for the live transcript; none for the computer's sound while it has no
     /// track.
-    /// R34: whether the live transcript can vouch for the quiet now: every source recorded is there and connected, the
-    /// computer's sound too while it is recorded.
-    pub(crate) fn live_vouches(&self) -> bool {
+    /// R34: what the quiet is judged by: how far the live transcript examined the microphone, which sends audio
+    /// whenever it records, and where the latest stretch of it never examined ended, in ms; the most audio the computer's
+    /// sound has waiting for it while it is recorded; and how often any source was interrupted or changed device, so
+    /// an interruption a reopen already mended still starts the quiet again. None while the live transcript cannot
+    /// vouch for the quiet: during a Pause, or while a source recorded is missing or not connected.
+    pub(crate) fn live_quiet(&self) -> Option<LiveQuiet> {
         let system = match (&self.system, self.call_sound) {
-            (_, false) => true,
-            (Some(system), true) => system.status().connected,
-            (None, true) => false,
+            (_, false) => None,
+            (Some(system), true) => Some(system),
+            (None, true) => return None,
         };
-        system && self.microphone.status().connected
-    }
-
-    /// R34: the most audio, in ms, any source recorded has waiting for the live transcript.
-    pub(crate) fn live_pending_ms(&self) -> u64 {
-        let system = self.system.as_ref().filter(|_| self.call_sound);
-        std::iter::once(&self.microphone)
-            .chain(system)
-            .map(|track| (track.live_pending() * 1000.0).round() as u64)
-            .max()
-            .unwrap_or(0)
+        let tracks = || std::iter::once(&self.microphone).chain(system);
+        if self.paused() || !tracks().all(|track| track.status().connected) {
+            return None;
+        }
+        let ms = |s: f64| (s * 1000.0).round() as u64;
+        let (examined, lost) = self.microphone.live_examined();
+        Some(LiveQuiet {
+            examined: ms(examined),
+            lost: ms(lost),
+            others_pending: system.map_or(0, |system| ms(system.live_pending())),
+            interruptions: tracks()
+                .map(|track| {
+                    let status = track.status();
+                    status.warnings.len() + status.devices.len()
+                })
+                .sum(),
+        })
     }
 
     pub(crate) fn take_live_chunk(&self, source: SourceKind) -> Option<(f64, Vec<f32>)> {

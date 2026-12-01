@@ -27,6 +27,9 @@ pub(crate) struct LiveBuffer {
     next: usize,
     /// R36: no audio follows until Resume, so the stretch in progress ends at `end()`.
     ended: bool,
+    /// R34: the end of the latest stretch the live transcript never examined: a gap filled with digital silence, or
+    /// samples dropped before they were handed out or skipped.
+    lost: usize,
 }
 
 impl LiveBuffer {
@@ -53,6 +56,13 @@ impl LiveBuffer {
         self.samples
             .resize(self.samples.len() + count - dropped, 0.0);
         self.trim(p);
+        self.lost = self.end();
+    }
+
+    /// R34: how far the live transcript examined this audio, stretches skipped as quiet included, and where the latest
+    /// stretch it never examined ended, as timeline positions.
+    pub(crate) fn examined(&self) -> (usize, usize) {
+        (self.next.max(self.start), self.lost)
     }
 
     /// R34: how many samples wait to be handed out or skipped, as the live transcript has not reached them yet.
@@ -81,6 +91,9 @@ impl LiveBuffer {
             let dropped = self.samples.len() - p.keep;
             self.samples.drain(..dropped);
             self.start += dropped;
+            if self.next < self.start {
+                self.lost = self.lost.max(self.start);
+            }
         }
     }
 
@@ -140,9 +153,10 @@ mod tests {
         }
     }
 
-    // spec: recording R34. What waits for the live transcript: none once a quiet stretch is skipped.
+    // spec: recording R34. What waits for the live transcript, how far it examined, quiet stretches skipped
+    // included, and where the latest stretch it never examined ended: a gap's silence, or samples dropped unread.
     #[test]
-    fn the_buffer_says_how_much_waits_for_the_live_transcript() {
+    fn the_buffer_says_what_the_live_transcript_examined_and_what_it_never_did() {
         let p = params();
         let mut live = LiveBuffer::default();
         live.append(&vec![0.0; RATE], &p);
@@ -150,6 +164,15 @@ mod tests {
         live.append(&vec![0.0; RATE * 2], &p);
         assert_eq!(live.take(&p), None, "a quiet stretch is skipped");
         assert_eq!(live.pending(), 0);
+        assert_eq!(live.examined(), (RATE * 3, 0));
+        live.append_silence(RATE * 2, &p);
+        assert_eq!(
+            live.examined().1,
+            RATE * 5,
+            "a gap's silence is never examined"
+        );
+        live.append(&vec![0.0; RATE * 40], &p);
+        assert_eq!(live.examined(), (RATE * 15, RATE * 15), "dropped unread");
     }
 
     // spec: recording R34
