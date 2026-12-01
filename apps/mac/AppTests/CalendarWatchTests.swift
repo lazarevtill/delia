@@ -752,14 +752,17 @@ final class FakeNotices: Sendable {
 @MainActor @Suite(.serialized) struct MeetingsPageReadTests {
     // spec: calendar R16: the page reads only while it shows with the window on screen: one read of its days, from `pastDays`
     // before today to `aheadDays` after it, as the shipped config gives them, when it shows and each time the window comes back,
-    // none while it is hidden; its meetings are Home's kind, so declined, all-day and another person's stay off
+    // none while it is hidden; its meetings are Home's kind, so declined, all-day and another person's stay off, and only those
+    // that start within its days are listed. Hidden, its meetings go
     @Test(.timeLimit(.minutes(1))) func thePageReadsItsDaysOnlyWhenItShows() async throws {
         let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let shipped = try JSONDecoder().decode(CalendarMacConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/calendar-mac.json")))
         #expect(shipped.pastDays == 30 && shipped.aheadDays == 7)
         let now = calendarDay + 9 * calendarHour, day: Int64 = 86_400_000
+        let range = meetingsPageRange(nowMs: now, pastDays: shipped.pastDays, aheadDays: shipped.aheadDays)
         let me = RawAttendee(name: "Me", address: "mailto:me@example.com", isUser: true, isRoom: false, declined: true)
         let rig = try CalendarRig(events: [
+            calendarMeeting("edge", "Across the first midnight", start: range.fromMs - 30 * calendarMinute, end: range.fromMs + 30 * calendarMinute),
             calendarMeeting("past", "Retro", start: now - 10 * day, end: now - 10 * day + calendarHour, people: ["Ana Ruiz"]),
             calendarMeeting("coming", "Planning", start: now + 3 * day, end: now + 3 * day + calendarHour),
             calendarMeeting("old", "Long ago", start: now - 40 * day, end: now - 40 * day + calendarHour),
@@ -770,7 +773,6 @@ final class FakeNotices: Sendable {
                      cancelled: false, url: nil, location: nil, notes: nil, organizer: nil, attendees: [me]),
         ])
         try await rig.start()
-        let range = meetingsPageRange(nowMs: now, pastDays: shipped.pastDays, aheadDays: shipped.aheadDays)
         func pageReads() -> Int { rig.source.reads.filter { $0.fromMs == range.fromMs && $0.toMs == range.toMs }.count }
         rig.watch.pageShown = true // the window is not on screen
         try await Task.sleep(for: .milliseconds(50))
@@ -782,6 +784,7 @@ final class FakeNotices: Sendable {
         rig.watch.windowOnScreen = false; rig.watch.windowOnScreen = true // the window comes back
         try await waitUntil { pageReads() == 2 }
         rig.watch.pageShown = false
+        #expect(rig.watch.pageEvents.isEmpty && rig.watch.pageDays.isEmpty && rig.watch.pageMs == 0)
         rig.watch.windowOnScreen = false; rig.watch.windowOnScreen = true
         rig.source.change() // Home's own read, as the calendar changed
         try await waitUntil { rig.published == 2 }
@@ -803,9 +806,10 @@ final class FakeNotices: Sendable {
         #expect(spring.fromMs == 1_771_801_200_000 && spring.toMs == 1_775_080_800_000)
     }
 
-    // spec: calendar R16: the page's meetings latest first under the day each starts on in the Mac's zone, so the coming days
-    // come first, then today, then the past; the days' headers are the Notes list's (note R7, R21)
-    @Test func thePagesMeetingsAreLatestFirstUnderTheirDays() {
+    // spec: calendar R16: the page's days latest first, each under the day it starts on in the Mac's zone, so the coming days
+    // come first, then today, then the past, and each day's meetings earliest first; the days' headers are the Notes list's
+    // (note R7, R21). The page opens at today, else at the nearest day before it, else at the nearest coming day
+    @Test func thePagesDaysAreLatestFirstAndEachDaysMeetingsEarliestFirst() throws {
         let day: Int64 = 86_400_000, hour = calendarHour
         let read = [meetingEvent("a", "Ten days ago", start: calendarDay - 10 * day + 9 * hour, end: calendarDay - 10 * day + 10 * hour),
                     meetingEvent("b", "Yesterday early", start: calendarDay - day + 8 * hour, end: calendarDay - day + 9 * hour),
@@ -814,11 +818,98 @@ final class FakeNotices: Sendable {
                     meetingEvent("e", "This afternoon", start: calendarDay + 15 * hour, end: calendarDay + 16 * hour),
                     meetingEvent("f", "In three days", start: calendarDay + 3 * day + 9 * hour, end: calendarDay + 3 * day + 10 * hour)]
         let days = meetingDays(read, zone: .gmt)
-        #expect(days.map(\.ids) == [["f"], ["e", "d"], ["c", "b"], ["a"]])
+        #expect(days.map(\.ids) == [["f"], ["d", "e"], ["b", "c"], ["a"]])
         var utc = Calendar(identifier: .gregorian); utc.timeZone = .gmt
         let headers = days.map { dayHeader($0.day, now: Date(timeIntervalSince1970: Double(calendarDay + 9 * hour) / 1000), calendar: utc,
                                            locale: Locale(identifier: "en_US"), today: "Today", yesterday: "Yesterday") }
         #expect(headers == ["November 11", "Today", "Yesterday", "October 29"])
+        #expect(meetingsOpenDay(days, today: "2025-11-08") == days[1].id)
+        #expect(meetingsOpenDay(days, today: "2025-11-10") == days[1].id, "no meeting today: the nearest day before it")
+        #expect(meetingsOpenDay(Array(days.prefix(1)), today: "2025-11-08") == days[0].id && meetingsOpenDay([], today: "2025-11-08") == nil)
+        // 23:00 on 7 November in Los Angeles is 07:00 on the 8th in GMT: the meeting is under the 7th, which the headers, read in
+        // the same zone at 01:00 on the 8th there, call Yesterday.
+        let losAngeles = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let late = meetingDays([meetingEvent("g", "Late call", start: calendarDay + 7 * hour, end: calendarDay + 8 * hour)], zone: losAngeles)
+        var local = Calendar(identifier: .gregorian); local.timeZone = losAngeles
+        #expect(late.map(\.day) == ["2025-11-07"])
+        #expect(dayHeader(late[0].day, now: Date(timeIntervalSince1970: Double(calendarDay + 9 * hour) / 1000), calendar: local,
+                          locale: Locale(identifier: "en_US"), today: "Today", yesterday: "Yesterday") == "Yesterday")
+    }
+
+    // spec: calendar R16: the rows follow the watch's own moments, with no read and no timer of the page's: a meeting says Now
+    // from its start, as its timer moves Home's list, and once it has ended offers nothing. Record only while Home lists the
+    // meeting, under way or today; Brief for every meeting under way or coming
+    @Test(.timeLimit(.minutes(1))) func thePagesRowsFollowTheClockWithNoRead() async throws {
+        let now = calendarDay + 9 * calendarHour, day: Int64 = 86_400_000
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + calendarHour, end: now + 90 * calendarMinute),
+                                           calendarMeeting("b", "Planning", start: now + 2 * day, end: now + 2 * day + calendarHour)])
+        rig.watch.windowOnScreen = true
+        try await rig.start()
+        rig.watch.pageShown = true
+        try await waitUntil { rig.watch.pageMs == now }
+        let sync = try #require(rig.watch.pageEvents.first { $0.title == "Sync" })
+        let plan = try #require(rig.watch.pageEvents.first { $0.title == "Planning" })
+        #expect(rig.watch.pageOffer(sync) == MeetingRowOffer(now: false, brief: true, record: true))
+        #expect(rig.watch.pageOffer(plan) == MeetingRowOffer(now: false, brief: true, record: false), "Record only today")
+        let reads = rig.source.reads.count
+        try await rig.fire() // Sync's heads-up
+        try await rig.fire() // Sync starts
+        #expect(rig.watch.pageOffer(sync) == MeetingRowOffer(now: true, brief: true, record: true))
+        try await rig.fire() // and ends
+        #expect(rig.watch.pageOffer(sync) == MeetingRowOffer() && rig.watch.pageOffer(plan) == MeetingRowOffer(now: false, brief: true, record: false))
+        #expect(rig.source.reads.count == reads)
+    }
+
+    // spec: calendar R16: while the page shows on screen it reads again at the calendar's change and when the time zone moves,
+    // so a meeting moved since is no longer the page's; hidden, it reads at neither and its meetings go
+    @Test(.timeLimit(.minutes(1))) func thePageReadsAgainWhenTheCalendarChangesWhileItShows() async throws {
+        let now = calendarDay + 9 * calendarHour, day: Int64 = 86_400_000
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Review", start: now + 2 * day, end: now + 2 * day + calendarHour)])
+        func pageReads() -> Int { rig.source.reads.filter { $0.fromMs < now - day }.count }
+        rig.watch.windowOnScreen = true
+        try await rig.start()
+        rig.watch.pageShown = true
+        try await waitUntil { rig.watch.pageMs == now }
+        let old = try #require(rig.watch.pageEvents.first).id
+        #expect(rig.watch.meeting(old)?.title == "Review")
+        rig.source.set(events: [calendarMeeting("a", "Review", start: now + 2 * day + calendarHour, end: now + 2 * day + 2 * calendarHour)])
+        rig.source.change()
+        try await waitUntil { pageReads() == 2 && rig.watch.pageEvents.count == 1 && rig.watch.pageEvents[0].id != old }
+        let moved = rig.watch.pageEvents[0].id
+        #expect(rig.watch.meeting(old) == nil && rig.watch.meeting(moved)?.title == "Review")
+        rig.notices.post(.zoneChanged)
+        try await waitUntil { pageReads() == 3 }
+        rig.watch.pageShown = false
+        #expect(rig.watch.pageEvents.isEmpty && rig.watch.meeting(moved) == nil)
+        rig.source.change(); rig.notices.post(.zoneChanged)
+        try await waitUntil { rig.published == 5 }
+        #expect(pageReads() == 3)
+    }
+
+    // spec: calendar R16: every meeting of the days is listed, also past `maxEvents`
+    @Test(.timeLimit(.minutes(1))) func everyMeetingOfTheDaysIsListedPastMaxEvents() async throws {
+        let now = calendarDay + 9 * calendarHour, config = try shippedCalendarConfig()
+        let past = (1...60).map { calendarMeeting("m\($0)", "Meeting \($0)", start: now - Int64($0) * 12 * calendarHour, end: now - Int64($0) * 12 * calendarHour + calendarHour) }
+        let rig = try CalendarRig(events: past)
+        rig.watch.windowOnScreen = true
+        try await rig.start()
+        rig.watch.pageShown = true
+        try await waitUntil { rig.watch.pageMs == now }
+        #expect(config.maxEvents < 60 && rig.watch.pageEvents.count == 60)
+    }
+
+    // spec: calendar R16: a read that fails says so, never that there are no meetings; the next one lists them again
+    @Test(.timeLimit(.minutes(1))) func aFailedReadOfThePageSaysSo() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Retro", start: now - 86_400_000, end: now - 86_400_000 + calendarHour)])
+        rig.watch.windowOnScreen = true
+        try await rig.start()
+        rig.source.failNextRead()
+        rig.watch.pageShown = true
+        try await waitUntil { rig.watch.pageMs == now }
+        #expect(rig.watch.pageFailed && rig.watch.pageEvents.isEmpty)
+        rig.source.change()
+        try await waitUntil { !rig.watch.pageFailed && rig.watch.pageEvents.count == 1 }
     }
 }
 

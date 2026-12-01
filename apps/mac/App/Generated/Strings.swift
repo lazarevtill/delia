@@ -2745,6 +2745,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func meetingsReadFailed() -> String {
+        let en = "Delia couldn't read your calendar just now."
+        let ru = "Delia не удалось прочитать ваш календарь."
+        let es = "Delia no pudo leer tu calendario ahora."
+        return pick(en, ru, es)
+    }
+
     static func briefButton() -> String {
         let en = "Brief"
         let ru = "Бриф"

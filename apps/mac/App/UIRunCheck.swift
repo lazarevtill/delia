@@ -1406,12 +1406,13 @@ struct UICheckConfig: Decodable {
     /// it: five meetings by the real clock, one in two days with a person, one under way, one three days ago, one five days ago
     /// and another person's, which the page never shows. The window comes back on screen as the watch hears it, and the page
     /// reads its days; the meeting of three days ago is brought to the newest synthetic note, as a recording's meeting file
-    /// takes it. The page must list the four under their days' headers, latest first, Brief and Record named with their titles
-    /// on the two that have not ended, one Open note on the recorded one, whose press opens its note, and none on the others;
-    /// VoiceOver reads each row with its time, its title and, for the recorded one, Recorded. The window coming back reads once
-    /// more. Taken back to not asked, it says the meetings show once Delia may read the calendar, with Show my meetings, and
-    /// asks nothing by itself; Show my meetings asks the stand-in, which answers at once, and the meetings come back. Refused,
-    /// it says so with Open System Settings, whose press reaches the link seam, which opens nothing. Record is never pressed.
+    /// takes it. The page must list the four under their days' headers, latest first, Brief named with its title on the two
+    /// that have not ended, Record only on the one under way, one Open note on the recorded one, whose press opens its note,
+    /// and none on the others; VoiceOver reads each row with its time, its title and, for the recorded one, Recorded. The
+    /// window coming back reads once more. Taken back to not asked, it says the meetings show once Delia may read the calendar,
+    /// with Show my meetings, and asks nothing by itself; Show my meetings asks the stand-in, which answers at once, and the
+    /// meetings come back. Refused, it says so with Open System Settings, whose press reaches the link seam, which opens
+    /// nothing. Record is never pressed.
     private func meetings(count: Int) async throws {
         step = "meetings"
         guard let fake = runtime.calendar.source as? FakeCalendarSource else { throw UICheckFailure.step("meetings-fake") }
@@ -1448,8 +1449,9 @@ struct UICheckConfig: Decodable {
         try require(order.count == 4 && order == order.sorted(), "meetings-order")
         let headers = starts.map { dayShown(localDay(Date(timeIntervalSince1970: Double($0) / 1000)), now: .now) }
         try require(headers.allSatisfy(texts().contains), "meetings-days")
-        let open = [S.briefLabel(coming), S.calendarMeetingRecord(coming), S.briefLabel(current), S.calendarMeetingRecord(current)]
-        let past = [S.briefLabel(recorded), S.calendarMeetingRecord(recorded), S.briefLabel(missed), S.calendarMeetingRecord(missed)]
+        let open = [S.briefLabel(coming), S.briefLabel(current), S.calendarMeetingRecord(current)]
+        let past = [S.calendarMeetingRecord(coming), S.briefLabel(recorded), S.calendarMeetingRecord(recorded), S.briefLabel(missed),
+                    S.calendarMeetingRecord(missed)]
         try require(open.allSatisfy(buttons().contains) && !buttons().contains(where: past.contains)
                     && buttons().filter { $0 == S.islandOpen() }.count == 1, "meetings-buttons")
         let rows = nodes().filter { $0.identifier == "external.meeting-row" }.map(\.label)
