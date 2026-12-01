@@ -878,7 +878,8 @@ final class FakeNotices: Sendable {
         let moved = rig.watch.pageEvents[0].id
         #expect(rig.watch.meeting(old) == nil && rig.watch.meeting(moved)?.title == "Review")
         rig.notices.post(.zoneChanged)
-        try await waitUntil { pageReads() == 3 }
+        // Landed, not only begun, so the notices below find no read under way to fold into.
+        try await waitUntil { pageReads() == 3 && rig.lines.filter { $0.hasPrefix("calendar-page-read ") }.count == 3 }
         rig.watch.pageShown = false
         #expect(rig.watch.pageEvents.isEmpty && rig.watch.meeting(moved) == nil)
         rig.source.change(); rig.notices.post(.zoneChanged)
