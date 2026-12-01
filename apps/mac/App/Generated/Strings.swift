@@ -2683,23 +2683,23 @@ enum S {
     }
 
     static func calendarUsageMac() -> String {
-        let en = "Delia reads your calendar on this Mac to show today's meetings and name your notes."
-        let ru = "Delia читает ваш календарь на этом Mac, чтобы показывать встречи на сегодня и называть заметки."
-        let es = "Delia lee tu calendario en esta Mac para mostrar las reuniones de hoy y poner nombre a tus notas."
+        let en = "Delia reads your calendar on this Mac to show your meetings and name your notes."
+        let ru = "Delia читает ваш календарь на этом Mac, чтобы показывать ваши встречи и называть заметки."
+        let es = "Delia lee tu calendario en esta Mac para mostrar tus reuniones y poner nombre a tus notas."
         return pick(en, ru, es)
     }
 
     static func calendarAllowedMac() -> String {
-        let en = "Delia shows today's meetings from the Calendar app on this Mac."
-        let ru = "Delia показывает встречи на сегодня из приложения «Календарь» на этом Mac."
-        let es = "Delia muestra las reuniones de hoy de la app Calendario de esta Mac."
+        let en = "Delia shows your meetings from the Calendar app on this Mac."
+        let ru = "Delia показывает ваши встречи из приложения «Календарь» на этом Mac."
+        let es = "Delia muestra tus reuniones de la app Calendario de esta Mac."
         return pick(en, ru, es)
     }
 
     static func calendarNotAskedMac() -> String {
-        let en = "Delia can show today's meetings from the Calendar app."
-        let ru = "Delia может показывать встречи на сегодня из приложения «Календарь»."
-        let es = "Delia puede mostrar las reuniones de hoy de la app Calendario."
+        let en = "Delia can show your meetings from the Calendar app."
+        let ru = "Delia может показывать ваши встречи из приложения «Календарь»."
+        let es = "Delia puede mostrar tus reuniones de la app Calendario."
         return pick(en, ru, es)
     }
 
