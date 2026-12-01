@@ -109,8 +109,11 @@ impl Ring {
     /// R34: whether captured packets wait for the writer, or one it took has not landed yet, so audio is on its way to
     /// the live transcript.
     pub(crate) fn queued(&self) -> bool {
-        self.in_flight.load(Ordering::Acquire)
-            || self.tail.load(Ordering::Acquire) != self.head.load(Ordering::Acquire)
+        // A packet that moved from the ring to the writer while this looked moved the tail, which the second read sees.
+        let tail = self.tail.load(Ordering::Acquire);
+        let flying = self.in_flight.load(Ordering::Acquire);
+        let head = self.head.load(Ordering::Acquire);
+        flying || tail != head || tail != self.tail.load(Ordering::Acquire)
     }
 
     /// R34: the packet the writer took reached the WAV and the live transcript.

@@ -70,8 +70,18 @@ pub enum NotesEvent {
     Recorder(RecorderStatus),
     NeedsEngine,
     /// Recording R34: the recording of this note has been quiet for `quietStopMinutes`, as its live transcript found it,
-    /// after so many Pauses, interruptions and stretches taken to decode.
-    Quiet(String, u32, u64, u64),
+    /// as its token says.
+    Quiet(String, QuietToken),
+}
+
+/// Recording R34: what a quiet stop was judged on, which must hold still as it stops: the Pauses, the interruptions,
+/// the stretches taken to decode and where the latest audio never examined ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuietToken {
+    pub pauses: u32,
+    pub interruptions: u64,
+    pub takes: u64,
+    pub lost: u64,
 }
 
 /// Why a recording did not start (R25). A missing engine is never one (R30).
@@ -1229,13 +1239,17 @@ impl Notes {
                             else {
                                 return;
                             };
-                            live.recorder.take_live_chunk(kind)
+                            let stretch = live.recorder.take_live_chunk(kind);
+                            // R34: sound that may be speech is to be decoded: a quiet stop judged before it is none,
+                            // counted under the lock a stop takes, so the stop never sees the stretch gone uncounted.
+                            if stretch.is_some() {
+                                inner.live_takes.fetch_add(1, Ordering::SeqCst);
+                            }
+                            stretch
                         };
                         let Some((start, samples)) = stretch else {
                             continue;
                         };
-                        // R34: sound that may be speech is being decoded: a quiet stop judged before it is none.
-                        inner.live_takes.fetch_add(1, Ordering::SeqCst);
                         // A stretch that fails to decode is left to the final run; for R34's quiet it is no quiet.
                         let Some(words) = decoder.decode(&samples, start) else {
                             let end =
@@ -1315,11 +1329,15 @@ impl Notes {
                                 && quiet.quiet_ms(examined) >= quiet_stop_ms
                                 && !view.as_ref().is_some_and(|view| view.audible) =>
                         {
+                            let lost = view.as_ref().map_or(0, |view| view.lost);
                             (inner.emit)(NotesEvent::Quiet(
                                 id.clone(),
-                                pauses,
-                                interruptions_seen,
-                                inner.live_takes.load(Ordering::SeqCst),
+                                QuietToken {
+                                    pauses,
+                                    interruptions: interruptions_seen,
+                                    takes: inner.live_takes.load(Ordering::SeqCst),
+                                    lost,
+                                },
                             ));
                         }
                         Some(_) => {}
@@ -1473,30 +1491,21 @@ impl Notes {
     /// as Stop stops it, with why in its stop file (note R25); whether it stopped.
     /// The quiet is looked at again under the recorder's lock as it stops: no Pause or interruption since it was judged,
     /// and no sound waiting for the live transcript.
-    pub fn stop_after_quiet(
-        &self,
-        id: &str,
-        pauses: u32,
-        interruptions: u64,
-        takes: u64,
-    ) -> Result<bool, ActionError> {
+    pub fn stop_after_quiet(&self, id: &str, token: QuietToken) -> Result<bool, ActionError> {
         let live = {
             let mut slot = self.inner.recorder.lock().unwrap();
             let still = |live: &Live| {
-                self.inner.live_takes.load(Ordering::SeqCst) == takes
-                    && live
-                        .recorder
-                        .live_quiet()
-                        .is_some_and(|view| view.interruptions == interruptions && !view.audible)
+                self.inner.live_takes.load(Ordering::SeqCst) == token.takes
+                    && live.recorder.pauses == token.pauses
+                    && live.recorder.live_quiet().is_some_and(|view| {
+                        view.interruptions == token.interruptions
+                            && view.lost == token.lost
+                            && !view.audible
+                    })
             };
             match slot.take() {
                 None => return Err(ActionError::NotRecording),
-                Some(live)
-                    if live.recorder.id != id
-                        || live.recorder.paused()
-                        || live.recorder.pauses != pauses
-                        || !still(&live) =>
-                {
+                Some(live) if live.recorder.id != id || live.recorder.paused() || !still(&live) => {
                     *slot = Some(live);
                     return Ok(false);
                 }
