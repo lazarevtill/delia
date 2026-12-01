@@ -217,6 +217,9 @@ nonisolated func copyCall(_ header: NoteHeader, store: NoteStore, folder: AudioC
     @ObservationIgnored private var saving: Task<Bool, Never>?
     /// The note whose copy is being written, which a folder choice lets end in its folder rather than asking it again.
     @ObservationIgnored private var writing: String?
+    /// The notes whose copy ended made or gone while Delia runs, known at once, while their entry's removal may still wait behind a
+    /// folder choice's save: that choice never asks them again. Owing one again takes it off.
+    @ObservationIgnored private var settled: Set<String> = []
     /// `part` is how many samples are mixed and written at a time and `leftoverHours` how long another install's unfinished copy
     /// stays; the copies owed from before are held from the sweep at once, before any sweep can run.
     init(store: NoteStore, settings: AppSettings, part: Int, leftoverHours: Int,
@@ -230,6 +233,7 @@ nonisolated func copyCall(_ header: NoteHeader, store: NoteStore, folder: AudioC
     /// comes, as one asked while Stop saving copies was being saved, is not taken; one asked under another folder is asked again
     /// into the new one (`choose`), so its entry stands.
     private func owe(_ id: String, _ owed: Bool) {
+        if owed { settled.remove(id) }
         settings.keep {
             if !owed { $0.audioCopiesOwed.removeAll { $0 == id } }
             else if $0.audioCopyFolder != nil, !$0.audioCopiesOwed.contains(id) { $0.audioCopiesOwed.append(id) }
@@ -275,6 +279,7 @@ nonisolated func copyCall(_ header: NoteHeader, store: NoteStore, folder: AudioC
                 await copyCall(header, store: store, folder: folder, name: name, writer: writer, part: part, leftover: leftover, write: write)
             }.value
             writing = nil
+            if outcome.end != .failed { settled.insert(id) }
             if let fresh = outcome.fresh { settings.keep { if $0.audioCopyFolder == folder.bookmark { $0.audioCopyFolder = fresh } } }
             if chosen == choice {
                 if outcome.end != .failed { forget(id) }
@@ -297,8 +302,10 @@ nonisolated func copyCall(_ header: NoteHeader, store: NoteStore, folder: AudioC
     /// as invalid included, stays owed and held: it has no page to say so.
     private func askAgain(_ ids: [String]) async {
         for id in ids {
-            do { copy(try await store.load(id).header) }
-            catch {
+            do {
+                let header = try await store.load(id).header
+                if !settled.contains(id) { copy(header) }
+            } catch {
                 if let folder = try? store.folder(id), FileManager.default.fileExists(atPath: folder.path) {
                     appLog.error("audio-copy-note-unreadable \((error as NSError).code, privacy: .public)")
                 } else { forget(id) }

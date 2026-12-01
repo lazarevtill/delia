@@ -594,15 +594,17 @@ private final class Later: @unchecked Sendable { var run: () -> Void = {} }
     #expect(await saved(runtime, dir).audioCopiesOwed.isEmpty && copies.failed.isEmpty)
 }
 
-/// The settings write that saves no folder, Stop saving copies' own, waits once armed until the test lets it go, on the settings
-/// worker; Delia's other saves meanwhile, which keep the folder, go through.
+/// The settings write of a folder choice, the one saving `folder` (none for Stop saving copies), waits once armed until the test
+/// lets it go, on the settings worker; Delia's other saves meanwhile, which keep the folder they found, go through.
 private final class HeldWrite: @unchecked Sendable {
-    private let armed = Mutex(false)
+    private let armed = Mutex<String??>(nil)
     private let entering = DispatchSemaphore(value: 0), proceeding = DispatchSemaphore(value: 0)
-    func arm() { armed.withLock { $0 = true } }
+    func arm(folder: Data? = nil) { armed.withLock { $0 = .some(folder?.base64EncodedString()) } }
     func write(_ data: Data, _ file: URL) throws {
-        let noFolder = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["audioCopyFolder"] == nil
-        if noFolder, armed.withLock({ let was = $0; $0 = false; return was }) { entering.signal(); proceeding.wait() }
+        let saved = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["audioCopyFolder"] as? String
+        if armed.withLock({ armed in guard case .some(let folder) = armed, folder == saved else { return false }; armed = nil; return true }) {
+            entering.signal(); proceeding.wait()
+        }
         try writeAtomic(data, to: file)
     }
     func entered() async { await withCheckedContinuation { done in DispatchQueue.global().async { self.entering.wait(); done.resume() } } }
@@ -740,4 +742,36 @@ private final class HeldWrite: @unchecked Sendable {
         try? Data("theirs".utf8).write(to: file.appending(path: "inside.txt"))
     })
     #expect(try Data(contentsOf: leftover.appending(path: "inside.txt")) == Data("theirs".utf8))
+}
+
+// A copy that ends while another folder's choice is being saved counts as made: the choice does not ask it again into the new
+// folder, also once the copy's own sweep took its audio, so there is no second file and no line saying it failed.
+// spec: recording R47
+@MainActor @Test(.timeLimit(.minutes(1))) func aCopyEndingWhileAFolderChoiceSavesIsNotAskedAgain() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (url, folder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
+    let (other, otherFolder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: other) }
+    let held = HeldWrite()
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false, settingsWrite: { try held.write($0, $1) })
+    let store = runtime.recording.store, writing = AsyncGate(), proceed = AsyncGate()
+    let copies = AudioCopies(store: store, settings: runtime.appSettings, part: 16000, leftoverHours: 24, write: { tracks, part, place, name, writer in
+        await writing.open(); await proceed.wait()
+        return try await writeCallCopy(tracks, part: part, in: place, name: name, writer: writer)
+    })
+    copies.sweep = { _ = try? await store.sweep(budget: 0) }
+    #expect(await copies.choose(folder.bookmark))
+    let note = try await recordedNote(store, start: 1, status: .ready)
+    let copy = try #require(copies.copy(note.header))
+    await writing.wait()
+    held.arm(folder: otherFolder.bookmark)
+    let choosing = Task { await copies.choose(otherFolder.bookmark) }
+    await held.entered()
+    await proceed.open(); await copy.value // made in the first folder, and its sweep took the audio
+    #expect(try !hasAudio(store, "1"))
+    held.release()
+    #expect(await choosing.value)
+    await copies.last?.value
+    let name = "Weekly sync 2026-12-01 09.30.m4a"
+    #expect(try files(url) == [name] && files(other).isEmpty && copies.failed.isEmpty)
+    #expect(await saved(runtime, dir).audioCopiesOwed.isEmpty)
 }
