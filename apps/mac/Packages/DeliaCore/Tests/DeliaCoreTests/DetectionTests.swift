@@ -470,17 +470,32 @@ private func sharedRules() throws -> MeetingRules {
     #expect(phone.processes.first == "com.apple.mobilephone" && !phone.browser && phone.linkHosts.isEmpty)
 }
 
-// The call service keeps the app it was given while it stays on the watch's lists, whatever opens, quits or joins them, so one
-// call keeps one name; a list without it lets it choose again when it comes back.
+// The call service counts for the app `given` names, whatever runs; with none it is chosen by the apps running, and `given`
+// keeps the choice, also across a list without it: the runner forgets it once that app's episode ended.
 // spec: detection R1
-@Test func theCallServiceKeepsItsAppWhileItStaysOnTheList() throws {
+@Test func theCallServiceCountsForTheAppItWasGiven() throws {
     let rules = try sharedRules(), both = ["com.apple.FaceTime", "com.apple.mobilephone"]
     var given: [String: String] = [:]
     #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: ["com.apple.mobilephone"], given: &given) == ["Phone"])
     #expect(meetingAppsHolding(rules, processes: ["com.apple.Music", "com.apple.avconferenced"], running: both, given: &given) == ["Phone"])
     #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: [], given: &given) == ["Phone"])
-    #expect(meetingAppsHolding(rules, processes: ["com.apple.Music"], running: both, given: &given).isEmpty && given.isEmpty)
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.Music"], running: both, given: &given).isEmpty)
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: both, given: &given) == ["Phone"])
+    given = [:]
     #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: both, given: &given) == ["FaceTime"])
     // Only a helper several apps share is kept.
     #expect(given == ["com.apple.avconferenced": "FaceTime"])
+}
+
+// R2: an app's episode is open while the app holds the microphone and until `graceMs` after its let-go, also when no step saw
+// that moment pass, by which the runner forgets the app it gave the call service.
+// spec: detection R1 R2
+@Test func anEpisodeIsOpenUntilGraceAfterItsLetGo() {
+    let rules = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [MeetingApp(name: "Phone", processes: ["p"], browser: false)])
+    var detector = MeetingDetector()
+    #expect(!detector.episodeOpen("Phone", now: 0, rules))
+    _ = detector.step(rules, now: 0, holding: ["Phone"], recording: nil, automatic: false)
+    #expect(detector.episodeOpen("Phone", now: 60000, rules))
+    _ = detector.step(rules, now: 60000, holding: [], recording: nil, automatic: false)
+    #expect(detector.episodeOpen("Phone", now: 79999, rules) && !detector.episodeOpen("Phone", now: 80000, rules))
 }

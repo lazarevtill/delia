@@ -49,12 +49,11 @@ public struct MeetingRules: Sendable, Equatable {
 
 /// R1: the apps holding the microphone, each once and in the rules' order, from the names of the processes that hold
 /// it; a name is compared without regard to case. A process listed under several apps, the Mac's call service under FaceTime
-/// and Phone, is a helper they share: it counts for the app `given` names for it, given at an earlier list that held it,
-/// else for the first of them whose own process, its first name, is among `running`, the apps running now, else for the
-/// first of them, which `given` then keeps; a helper not held now leaves `given`, so it chooses again when it comes back.
+/// and Phone, is a helper they share: it counts for the app `given` names for it, given at an earlier list, else for the
+/// first of them whose own process, its first name, is among `running`, the apps running now, else for the first of them,
+/// which `given` then keeps; the caller forgets it (the runner, once that app's episode ended).
 public func meetingAppsHolding(_ rules: MeetingRules, processes: [String], running: [String], given: inout [String: String]) -> [String] {
     let held = Set(processes.map { $0.lowercased() }), up = Set(running.map { $0.lowercased() })
-    given = given.filter { held.contains($0.key) }
     return rules.apps.filter { app in
         app.processes.contains { process in
             let id = process.lowercased()
@@ -133,6 +132,11 @@ public struct MeetingDetector: Sendable {
         // The others due now are covered by this offer.
         for (app, episode) in episodes where due(episode) { episodes[app]?.offered = true }
         return automatic && !first.browser ? .start(first.name) : .prompt(first.name)
+    }
+
+    /// R2: whether `app`'s episode open at the last step is still open at `now`: held, or let go less than `graceMs` before.
+    public func episodeOpen(_ app: String, now: Int, _ rules: MeetingRules) -> Bool {
+        episodes[app].map { episode in episode.left.map { now < $0 + rules.graceMs } ?? true } ?? false
     }
 
     /// R5's continuation: when `app`'s episode open at the last step began, nil with none; a later episode is another call.

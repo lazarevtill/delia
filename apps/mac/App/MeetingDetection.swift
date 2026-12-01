@@ -59,7 +59,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     @ObservationIgnored private var detector = MeetingDetector()
     /// The meeting apps holding the microphone, as the watch last told.
     @ObservationIgnored private var holding: [String] = []
-    /// R1: the app each helper several apps share was given at the watch's lists, the call service's, kept while it stays on them.
+    /// R1: the app each helper several apps share was given at the watch's lists, the call service's, kept while its episode lasts.
     @ObservationIgnored private var given: [String: String] = [:]
     @ObservationIgnored private var stopWatch: (@MainActor () -> Void)?
     /// The watch's fresh read, while this start of detection lasts; nil from a watch that cannot make one.
@@ -158,6 +158,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         guard on, token == generation else { return }
         // A watch the audio server refused rests until detection is turned on again or the next launch.
         guard let told else { return end() }
+        given = kept()
         holding = meetingAppsHolding(rules, processes: told, running: runningApps(), given: &given)
         if holding.contains(where: { $0 != asked?.next?.app }) { asked?.held = true }
         step()
@@ -174,13 +175,15 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         switch answer {
         case .failed: vetoed("stop-vetoed-read-failed")
         case .holding(let processes):
-            var kept = given // the call service keeps the app the watch's lists gave it; a read never changes it
-            let apps = meetingAppsHolding(rules, processes: processes, running: runningApps(), given: &kept)
+            var copy = kept() // the call service keeps the app the watch's lists gave it; a read never changes it
+            let apps = meetingAppsHolding(rules, processes: processes, running: runningApps(), given: &copy)
             if ask.held || apps.contains(where: { $0 != ask.next?.app }) { vetoed("stop-vetoed-held") }
             // A read without the next call's app on the microphone is a plain stop at the call's end.
             else { stop(id, then: ask.next.flatMap { apps.contains($0.app) ? $0 : nil }) }
         }
     }
+    /// R1: the apps given to the call service whose episode is still open now (R2); one whose episode ended is chosen again.
+    private func kept() -> [String: String] { given.filter { detector.episodeOpen($0.value, now: now(), rules) } }
     /// R5: the stop at a call's end, and with `next` the call that goes on once the recording stopped by itself.
     private func stop(_ id: String, then next: (app: String, since: Int)?) {
         stopAtCallEnd(id) // Stop's own, which drops the continuation pending, so this one is kept after it; it ends later

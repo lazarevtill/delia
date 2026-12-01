@@ -818,11 +818,11 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(rig.recorder.stopped == ["r1"] && rig.recorder.starts == ["Zoom", "Phone"] && rig.recorder.now?.id == "r2")
 }
 
-// One call keeps its app while the call service stays on the microphone: FaceTime opening and another process joining the
-// list neither offer FaceTime nor stop or split Phone's recording; once the call service left the list, it is chosen again
-// when it comes back, FaceTime's now.
+// One call keeps its app for its episode (R2): FaceTime opening, another process joining the list and a let-go of a moment
+// neither offer FaceTime nor stop or split Phone's recording; once Phone's episode ended, `graceSeconds` after the call service
+// let go, also with no step at that moment, it is chosen again when it comes back, FaceTime's now.
 // spec: detection R1
-@MainActor @Test func aCallKeepsItsAppWhileTheCallServiceStaysOnTheMicrophone() async throws {
+@MainActor @Test func aCallKeepsItsAppForItsEpisode() async throws {
     let idle = Rig()
     idle.running = ["com.apple.mobilephone"]
     idle.detection.follow(true)
@@ -831,11 +831,13 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(idle.detection.offer?.app == "Phone" && idle.detection.offer?.id == 1)
     idle.running.append("com.apple.FaceTime")
     try await idle.holding(["com.apple.Music", "com.apple.avconferenced"], at: 6000)
-    try await idle.timer(at: 11000)
-    #expect(idle.detection.offer?.app == "Phone" && idle.detection.offer?.id == 1)
     try await idle.holding(["com.apple.Music"], at: 12000)
     try await idle.holding(["com.apple.Music", "com.apple.avconferenced"], at: 13000)
     try await idle.timer(at: 18000)
+    #expect(idle.detection.offer?.app == "Phone" && idle.detection.offer?.id == 1)
+    try await idle.holding(["com.apple.Music"], at: 20000)
+    try await idle.holding(["com.apple.Music", "com.apple.avconferenced"], at: 40000)
+    try await idle.timer(at: 45000)
     #expect(idle.detection.offer?.app == "FaceTime" && idle.detection.offer?.id == 2)
 
     let rig = Rig()
@@ -846,8 +848,10 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(rig.recorder.starts == ["Phone"] && rig.recorder.now?.id == "r1")
     rig.running.append("com.apple.FaceTime")
     try await rig.holding(["com.apple.Music", "com.apple.avconferenced"], at: 6000)
-    try await rig.timer(at: 11000)
-    try await rig.timer(at: 26000)
+    try await rig.holding(["com.apple.Music"], at: 7000)
+    try await rig.holding(["com.apple.Music", "com.apple.avconferenced"], at: 8000)
+    try await rig.timer(at: 13000)
+    try await rig.timer(at: 28000)
     #expect(rig.recorder.stops == 0 && rig.watch.asked.isEmpty && rig.recorder.starts == ["Phone"] && rig.recorder.now?.id == "r1")
 }
 
