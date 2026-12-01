@@ -1,7 +1,9 @@
 // Meeting detection on the Mac (docs/specs/detection.md R1 to R7): while "Detect meetings" is on, the microphone's
 // watch, the recording's changes and the detector's next moment wake it, and nothing else. It offers a meeting on the
 // island, starts a recording with no question for a native app when "Record meetings automatically" is on, and stops
-// the recordings it started when their app's episode ends, once a fresh read of the microphone finds no listed app on it.
+// the recordings it started when their app's episode ends, once a fresh read of the microphone finds no listed app on it,
+// or only the app of a call that began during the recording, whose new note then starts once the old one stopped and saved,
+// while that call is still on the microphone and nothing asked to stop or record meanwhile.
 // Everything here runs on the main actor, so what it decides it does at once, or not at all once detection is off (R6).
 
 import DeliaAudio
@@ -40,6 +42,8 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     @ObservationIgnored var running: @MainActor () -> RunningRecording? = { nil }
     /// Record in a new note named after the meeting (R5); the id of the recording it started, nil if none started.
     @ObservationIgnored var start: @MainActor (String) -> String? = { _ in nil }
+    /// R5's continuation: Record of the next call in a new note, as `start`, taking only that call's own calendar meeting.
+    @ObservationIgnored var startNext: @MainActor (String) -> String? = { _ in nil }
     /// The stop at a call's end of the recording with this id (R5), which keeps why (note R25).
     @ObservationIgnored var stopAtCallEnd: @MainActor (String) -> Void = { _ in }
     /// Whether `recordMeetings` is on.
@@ -55,9 +59,14 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     @ObservationIgnored private var stopWatch: (@MainActor () -> Void)?
     /// The watch's fresh read, while this start of detection lasts; nil from a watch that cannot make one.
     @ObservationIgnored private var recheck: FreshReadAsk?
-    /// The stop waiting for the fresh read (R5): its recording, and whether a list the watch told since the ask, or the one
-    /// it had told at the ask, names a listed app.
-    @ObservationIgnored private var asked: (id: String, held: Bool)?
+    /// The stop waiting for the fresh read (R5): its recording, the call that goes on in a new note, if any, its app and when its
+    /// episode began, and whether a list the watch told since the ask, or the one it had told at the ask, names a listed app
+    /// other than that one.
+    @ObservationIgnored private var asked: (id: String, next: (app: String, since: Int)?, held: Bool)?
+    /// R5's continuation: the recording stopping at its call's end, and the call that goes on once it stopped by itself, its app
+    /// and its episode's start. Set after the stop is asked for, whether or not the controller took it; bound to that id, it can
+    /// start nothing for another, and the next stop or detection's end replaces or clears it.
+    @ObservationIgnored private var continuing: (id: String, app: String, since: Int)?
     @ObservationIgnored private var timer: Task<Void, Never>?
     /// Each start and each end takes the next number, so what an older watch, timer or observation brings is dropped.
     @ObservationIgnored private var generation = 0
@@ -91,6 +100,19 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         if offer == offered { offer = nil }
         if let id = start(offered.app), on { detector.own(offered.app, recording: id) }
     }
+    /// R5's continuation, told once the recording with this id stopped at its call's end and its note is saved (note R25): the
+    /// call that goes on records at once in a new note, as the prompt's Record records it, with no offer, and belongs to its app,
+    /// only while that call is still there: the same episode, on the microphone as the watch last told. A stop that ended
+    /// otherwise never tells it, and nothing starts once detection was turned off meanwhile (R6). True when the new note started.
+    @discardableResult func stoppedAtCallEnd(_ id: String) -> Bool {
+        guard on, let going = continuing, going.id == id else { return false }
+        continuing = nil
+        guard holding.contains(going.app), detector.episodeStart(going.app) == going.since, let started = startNext(going.app) else { return false }
+        detector.own(going.app, recording: started)
+        return true
+    }
+    /// R5's continuation is dropped: a Stop, Quit's included, or a Record came before the old note's stop ended.
+    func dropContinuation() { continuing = nil }
     /// The prompt's Not now, also its time up; only for the offer still open.
     func dismiss(_ offered: MeetingOffer) { if offer == offered { offer = nil } }
     /// Calendar R2: the link hosts of a recording's call: of `app`, the app whose offer it records, or with none of the first
@@ -111,11 +133,13 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         case .prompt(let app)?: offers += 1; offer = MeetingOffer(app: app, id: offers)
         case .start(let app)?: if let id = start(app) { detector.own(app, recording: id) }
         // R5: still that recording, not paused and never paused, as it is stopped; with a fresh read, only once it finds no
-        // listed app on the microphone.
-        case .stop(let id)?:
+        // listed app on the microphone but the next call's.
+        case .stop(let id, let next)?:
             guard running() == RunningRecording(id: id, paused: false, pausedOnce: false) else { break }
-            guard let recheck else { stopAtCallEnd(id); break }
-            asked = (id, !holding.isEmpty)
+            // The call that goes on is the next app's episode as it is now.
+            let call = next.flatMap { app in detector.episodeStart(app).map { (app: app, since: $0) } }
+            guard let recheck else { stop(id, then: call); break }
+            asked = (id, call, holding.contains { $0 != next })
             let token = generation
             recheck { answer in Task { @MainActor [weak self] in self?.answered(answer, id: id, token) } }
         case nil: break
@@ -130,13 +154,14 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         // A watch the audio server refused rests until detection is turned on again or the next launch.
         guard let told else { return end() }
         holding = meetingAppsHolding(rules, processes: told)
-        if !holding.isEmpty { asked?.held = true }
+        if holding.contains(where: { $0 != asked?.next?.app }) { asked?.held = true }
         step()
     }
     /// R5: the fresh read's answer decides only the stop it was asked for, while this start of detection lasts and that
     /// recording still runs, not paused and never paused; it is never a report, so it gives no app a let-go and opens no episode. A listed app
-    /// on the microphone, in the read or in a list the watch told since the ask, the recording's own app included, or a read
-    /// that failed cancels the stop, logged by its code; the recording, no longer the app's, runs on until the user stops it.
+    /// on the microphone other than the next call's, in the read or in a list the watch told since the ask, the recording's own
+    /// app included, or a read that failed cancels the stop and the new note, logged by its code; the recording, no longer the
+    /// app's, runs on until the user stops it.
     private func answered(_ answer: FreshRead, id: String, _ token: Int) {
         guard on, token == generation, let ask = asked, ask.id == id else { return }
         asked = nil
@@ -144,8 +169,16 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         switch answer {
         case .failed: vetoed("stop-vetoed-read-failed")
         case .holding(let processes):
-            if ask.held || !meetingAppsHolding(rules, processes: processes).isEmpty { vetoed("stop-vetoed-held") } else { stopAtCallEnd(id) }
+            let apps = meetingAppsHolding(rules, processes: processes)
+            if ask.held || apps.contains(where: { $0 != ask.next?.app }) { vetoed("stop-vetoed-held") }
+            // A read without the next call's app on the microphone is a plain stop at the call's end.
+            else { stop(id, then: ask.next.flatMap { apps.contains($0.app) ? $0 : nil }) }
         }
+    }
+    /// R5: the stop at a call's end, and with `next` the call that goes on once the recording stopped by itself.
+    private func stop(_ id: String, then next: (app: String, since: Int)?) {
+        stopAtCallEnd(id) // Stop's own, which drops the continuation pending, so this one is kept after it; it ends later
+        continuing = next.map { (id, $0.app, $0.since) }
     }
     /// Steps at each change of the recording, while this start of detection lasts.
     private func followRecording(_ token: Int) {
@@ -170,7 +203,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     }
     private func end() {
         generation += 1
-        stopWatch?(); stopWatch = nil; recheck = nil; asked = nil
+        stopWatch?(); stopWatch = nil; recheck = nil; asked = nil; continuing = nil
         timer?.cancel(); timer = nil; wakeAt = nil
         detector = MeetingDetector(); holding = []; offer = nil
         call(false)
@@ -225,11 +258,14 @@ func continuousMilliseconds() -> @Sendable () -> Int {
     detection.running = {
         recording.state == .idle ? nil : RunningRecording(id: recording.generation, paused: recording.paused, pausedOnce: recording.pausedOnce)
     }
-    detection.start = { meeting in
-        guard recording.state == .idle else { return nil }
-        recordFromIsland(recording, library: library, meeting: meeting, failed: failed)
-        return recording.state == .idle ? nil : recording.generation
+    func start(goesOn: Bool) -> @MainActor (String) -> String? {
+        { meeting in
+            guard recording.state == .idle else { return nil }
+            recordFromIsland(recording, library: library, meeting: meeting, goesOn: goesOn, failed: failed)
+            return recording.state == .idle ? nil : recording.generation
+        }
     }
+    detection.start = start(goesOn: false); detection.startNext = start(goesOn: true)
 }
 
 /// Recording R45: the app's wiring of the call detection sees: the notes read it with the recording (`TranscriptionApp.callOn`),
@@ -245,14 +281,22 @@ func continuousMilliseconds() -> @Sendable () -> Int {
 }
 
 /// R5, note R25: the app's wiring of the stop at a call's end: detection's stop is the recording's own `stopAtCallEnd`, and the
-/// note it leaves, stopped and saved, is told on the island with its end. A recording starting drops the notes-ready waiting
+/// note it leaves, stopped and saved, is told to detection, whose call that goes on starts its note unless a Stop, Quit's
+/// included, or a Record came meanwhile; then the note's line, from its end, shows on that new recording's card in place of its
+/// live line (`feed`), read out once, or else on the island as its prompt. A recording starting drops the notes-ready waiting
 /// behind that line first, in Record's own turn, before the earlier work (`connectHeadsUp`) ends the line. `DeliaApp.swift` and
 /// the test host both call it, after `connectHeadsUp`.
-@MainActor func connectStopByItself(_ detection: MeetingDetection, recording: RecordingController, island: IslandController) {
+@MainActor func connectStopByItself(_ detection: MeetingDetection, recording: RecordingController, island: IslandController,
+                                    feed: RecordingFeed) {
     detection.stopAtCallEnd = { recording.stopAtCallEnd(id: $0) }
+    recording.stopOrRecordAsked = { [weak detection] in detection?.dropContinuation() }
     let starting = recording.willStart
     recording.willStart = { island.dropWaitingReady(); starting?() }
-    recording.stoppedByItself = { note in
-        if let end = note.header.endMs { island.showStopped(StoppedCall(noteID: note.header.id, endMs: end)) }
+    // Weak: the recording would hold itself and detection, which holds it.
+    recording.stoppedByItself = { [weak detection, weak recording] note in
+        // Still the stopped recording's generation: nothing started since.
+        if let recording, detection?.stoppedAtCallEnd(recording.generation) == true {
+            if let line = stopLine(.callEnded, endMs: note.header.endMs) { feed.carry(line, for: island.promptMs); island.announce(line) }
+        } else if let end = note.header.endMs { island.showStopped(StoppedCall(noteID: note.header.id, endMs: end)) }
     }
 }

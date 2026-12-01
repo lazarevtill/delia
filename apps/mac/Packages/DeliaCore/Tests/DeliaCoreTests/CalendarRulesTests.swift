@@ -427,3 +427,24 @@ private func nextMidnight(_ ms: Int64, _ zone: String) throws -> Int64 {
     #expect(CalendarRules.readEnd(nowMs: now, windowHours: 1, nextMidnightMs: after, marginMinutes: 10) == after + 10 * 60_000)
     #expect(CalendarRules.readEnd(nowMs: now, windowHours: 1, nextMidnightMs: before, marginMinutes: 10) == before + 10 * 60_000)
 }
+
+// spec: detection R5 calendar R2: the next call's note takes only a meeting under way with a link on its own app's hosts, never
+// the stopped note's own call's meeting, one with a link on the stopped app's hosts; a meeting the stopped note took by R2's
+// fallback stays the next call's; none with no link there
+@Test func theNextCallTakesOnlyItsOwnLinkedMeeting() {
+    func event(_ id: String, _ link: String?) -> CalendarEvent {
+        CalendarEvent(id: id, title: id, startMs: -600_000, endMs: 3_600_000, conference: link != nil, attendees: [], agenda: "", links: link.map { [$0] } ?? [])
+    }
+    let events = [event("sync", "https://us02web.zoom.us/j/1"), event("lunch", nil), event("teams", "https://teams.microsoft.com/l/1")]
+    let zoom = CalendarCall(hosts: ["zoom.us"]), teams = CalendarCall(hosts: ["teams.microsoft.com"])
+    let browser = CalendarCall(hosts: ["meet.google.com", "teams.microsoft.com", "zoom.us"])
+    #expect(CalendarRules.ofCall(events, nowMs: 0, leadMs: 600_000, call: zoom, besides: nil)?.id == "sync")
+    #expect(CalendarRules.ofCall(events, nowMs: 0, leadMs: 600_000, call: zoom, besides: (id: "sync", call: zoom)) == nil)
+    #expect(CalendarRules.ofCall(events, nowMs: 0, leadMs: 600_000, call: browser, besides: (id: "sync", call: zoom))?.id == "teams")
+    #expect(CalendarRules.ofCall(events, nowMs: 0, leadMs: 600_000, call: teams, besides: (id: "teams", call: zoom))?.id == "teams",
+            "taken by the fallback, it was not the stopped call's own")
+    #expect(CalendarRules.ofCall(events, nowMs: 0, leadMs: 600_000, call: teams, besides: (id: "teams", call: browser)) == nil)
+    #expect(CalendarRules.ofCall(events, nowMs: 0, leadMs: 600_000, call: CalendarCall(hosts: ["webex.com"]), besides: nil) == nil)
+    #expect(CalendarRules.ofCall(events, nowMs: 0, leadMs: 600_000, call: CalendarCall(), besides: nil) == nil, "no host: no meeting")
+    #expect(CalendarRules.taken(events, named: nil, nowMs: 0, leadMs: 600_000, call: CalendarCall(hosts: ["webex.com"])) != nil, "where Record takes one")
+}
