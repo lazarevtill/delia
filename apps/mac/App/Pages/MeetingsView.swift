@@ -172,7 +172,7 @@ struct MeetingsPage: View {
                 if index > 0 { Divider() }
                 let notes = (recorded[meeting.id] ?? []).compactMap { rows[$0] }, offer = calendar.pageOffer(meeting)
                 MeetingRow(meeting: meeting, overlaps: [], started: offer.now, held: held, notes: notes, open: { library.selection = .note($0) },
-                           briefs: offer.brief, records: offer.record, record: { calendar.record(meeting) },
+                           briefs: offer.brief, records: offer.record, record: { calendar.recordFromPage(meeting) },
                            brief: { briefing = briefing == meeting.id ? nil : meeting.id })
                     .accessibilityLabel(meetingRowLabel(meeting, recorded: !notes.isEmpty)).accessibilityIdentifier("external.meeting-row")
                 // An open brief closes once its meeting stops offering Brief, as when it ended.

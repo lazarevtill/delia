@@ -516,8 +516,9 @@ private func todaysMeetings() -> [RawEvent] {
         try Data("not a meeting".utf8).write(to: store.folder(broken).appending(path: "meeting.json"))
         let earlier = try await call("Roadmap", at: now - 20 * day, people: ["Bob Lee"])
         runtime.library.trash([trashed])
-        var recorded: [String] = []
-        runtime.calendar.recordMeeting = { recorded.append($0) } // nothing records in the test process
+        var recorded: [String] = [], fromPage: [Bool] = []
+        // Nothing records in the test process; whether the click was the page's is read in its own turn, as the start takes it.
+        runtime.calendar.recordMeeting = { recorded.append($0); fromPage.append(runtime.calendar.recordingFromPage) }
         runtime.ui.windowOpen = true // a brief's plan is read only while the window is open
         let window = try await meetingsWindow(runtime); defer { window.close() }
         func buttons() -> [String] { accessibilityNodes(window).filter { $0.role == "AXButton" }.map(\.label) }
@@ -542,7 +543,7 @@ private func todaysMeetings() -> [RawEvent] {
         try await waitUntil { ask.plans[.brief(plan)]?.ids == [earlier] }
         #expect(pressAccessibilityElement(window, label: S.calendarMeetingRecord("Daily")))
         try await waitUntil { recorded.count == 1 }
-        #expect(runtime.recording.takeEvent(recorded[0], nil, now)?.title == "Daily")
+        #expect(fromPage == [true] && runtime.recording.takeEvent(recorded[0], nil, now)?.title == "Daily")
         #expect(pressAccessibilityElement(window, label: S.islandOpen()))
         try await waitUntil { runtime.library.selection == .note(weekly) && !runtime.calendar.pageShown }
     }
@@ -605,6 +606,27 @@ private func todaysMeetings() -> [RawEvent] {
         try await waitUntil { nowMs() > end && !buttons().contains(S.briefLabel("Sync")) && !buttons().contains(S.briefSend()) }
         await ask.send(scope, question: "", named: plan) // a Send drawn before the end
         #expect(ask.plans[scope]?.blocked == .gone && ask.answers[scope] == nil && model.requests.isEmpty)
+    }
+
+    // spec: calendar R16 R10 ask R5: a row's Brief and Record take the meeting as its own row shows it, when Home's read and the
+    // page's disagree about it: a row of the Meetings page the page's read, one of Home Home's
+    @Test(.timeLimit(.minutes(1))) func aRowsBriefAndRecordTakeTheReadItsRowShows() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), calendar = runtime.calendar
+        let now = nowMs(), start = now + 10 * calendarMinute
+        try await allowCalendar(runtime, [calendarMeeting("sync", "Sync", start: start, end: start + calendarHour, people: ["Ana Ruiz"])])
+        // The invitation changed; the page reads it, Home not yet, as when its change is still to come.
+        runtime.calendarSource.set(events: [calendarMeeting("sync", "Sync", start: start, end: start + calendarHour, people: ["Bob Lee"])])
+        calendar.windowOnScreen = true; calendar.pageShown = true
+        try await waitUntil { calendar.pageEvents.first?.attendees == ["Bob Lee"] }
+        let home = try #require(calendar.events.first { $0.title == "Sync" }), page = calendar.pageEvents[0]
+        #expect(home.attendees == ["Ana Ruiz"] && home.id == page.id)
+        #expect(runtime.ask.meetings().first { $0.id == page.id }?.attendees == ["Bob Lee"] && calendar.meeting(page.id)?.attendees == ["Bob Lee"])
+        var taken: [[String]?] = []
+        calendar.recordMeeting = { taken.append(runtime.recording.takeEvent($0, nil, now)?.attendees) } // in the click's own turn
+        calendar.recordFromPage(page)
+        calendar.record(home)
+        #expect(taken == [["Bob Lee"], ["Ana Ruiz"]])
     }
 
     // spec: calendar R16: a page row's Record and Brief take the page's latest read: a meeting moved since is not named, and once

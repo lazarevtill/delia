@@ -311,9 +311,18 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     /// Home's, the Meetings page's and the heads-up's Record (R10): that meeting, while it is among the last read's, else as a
     /// Record with none.
     func record(_ event: CalendarEvent) { recordMeeting(event.id) }
-    /// The meetings a brief can take (ask R5, R16): Home's last read's and, while the page shows, the Meetings page's, that have
-    /// not ended, so none is written for a meeting that has.
-    func briefMeetings() -> [CalendarEvent] { let at = now(); return (events + pageEvents).filter { $0.endMs > at } }
+    /// A Record clicked on the Meetings page is under way, in the click's own turn: it takes its meeting from the page's read,
+    /// the one its row shows (R16).
+    @ObservationIgnored private(set) var recordingFromPage = false
+    /// The Meetings page's Record (R10, R16): that meeting as the page last read it, while it is among that read.
+    func recordFromPage(_ event: CalendarEvent) {
+        recordingFromPage = true
+        defer { recordingFromPage = false }
+        recordMeeting(event.id)
+    }
+    /// The meetings a brief can take (ask R5, R16): while the Meetings page shows, its read's first, the ones its rows show, then
+    /// Home's last read's, that have not ended, so none is written for a meeting that has.
+    func briefMeetings() -> [CalendarEvent] { let at = now(); return (pageEvents + events).filter { $0.endMs > at } }
     /// A meeting a brief can take, by its id.
     func meeting(_ id: String) -> CalendarEvent? { briefMeetings().first { $0.id.unicodeScalars.elementsEqual(id.unicodeScalars) } }
     /// The heads-up's Record (R12): its meeting, looked up again at the click (R10), so one gone meanwhile records as with none,
@@ -509,7 +518,9 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     recording.takeEvent = { named, app, nowMs in
         guard calendar.allowed else { return nil }
         let call = CalendarCall(hosts: linkHosts(app), titles: [], overrunMs: overrun)
-        return CalendarRules.taken(calendar.events, named: named, nowMs: nowMs, leadMs: lead, call: call)
+        // A Record clicked on the Meetings page takes its meeting from the page's read, the one its row shows (R16).
+        let read = named != nil && calendar.recordingFromPage ? calendar.pageEvents : calendar.events
+        return CalendarRules.taken(read, named: named, nowMs: nowMs, leadMs: lead, call: call)
     }
     recording.takeCallEvent = { app, nowMs, besides in
         guard calendar.allowed else { return nil }
