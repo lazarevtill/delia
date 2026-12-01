@@ -2,7 +2,8 @@
 // watch, the recording's changes and the detector's next moment wake it, and nothing else. It offers a meeting on the
 // island, starts a recording with no question for a native app when "Record meetings automatically" is on, and stops
 // the recordings it started when their app's episode ends, once a fresh read of the microphone finds no listed app on it,
-// or only the app of a call that began during the recording, whose new note then starts once the old one stopped and saved.
+// or only the app of a call that began during the recording, whose new note then starts once the old one stopped and saved,
+// while that call is still on the microphone and nothing asked to stop or record meanwhile.
 // Everything here runs on the main actor, so what it decides it does at once, or not at all once detection is off (R6).
 
 import DeliaAudio
