@@ -38,14 +38,16 @@ let unfinishedCopy = ".delia-unfinished-copy-"
 
 /// R47: the unfinished copies left in `folder`, as when Delia quit or crashed while one was written: a plain file of that name
 /// this install wrote (`writer`), or another's not changed for `olderThan` seconds, as one whose Mac stopped writing it; never a
-/// folder or a link, and never another Mac's copy under way.
-nonisolated func removeLeftoverCopies(in folder: URL, writer: String, olderThan: TimeInterval, now: Date = Date()) {
+/// folder or a link, and never another Mac's copy under way. Each goes by `unlink`, which a folder refuses, so a folder put at that
+/// name meanwhile stays whole; `beforeRemove` is a test's.
+nonisolated func removeLeftoverCopies(in folder: URL, writer: String, olderThan: TimeInterval, now: Date = Date(),
+                                      beforeRemove: (URL) -> Void = { _ in }) {
     let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
     for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(unfinishedCopy) {
         let url = folder.appending(path: name)
         guard let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true, values.isSymbolicLink != true else { continue }
         let abandoned = values.contentModificationDate.map { now.timeIntervalSince($0) > olderThan } ?? false
-        if name.hasPrefix(unfinishedCopy + writer + "-") || abandoned { try? FileManager.default.removeItem(at: url) }
+        if name.hasPrefix(unfinishedCopy + writer + "-") || abandoned { beforeRemove(url); unlink(url.path) }
     }
 }
 
@@ -103,7 +105,7 @@ nonisolated func writeCallCopy(_ tracks: [FileHandle], part: Int, in folder: URL
         }
         return out
     } catch {
-        try? FileManager.default.removeItem(at: temp)
+        unlink(temp.path)
         throw error
     }
 }
@@ -138,7 +140,7 @@ nonisolated func publishCopy(_ temp: URL, in folder: URL, name: String, rename: 
             while let chunk = try reader.read(upToCount: 1 << 20), !chunk.isEmpty { try writer.write(contentsOf: chunk) }
             try flush(claim)
             Darwin.close(claim)
-            try? FileManager.default.removeItem(at: temp)
+            unlink(temp.path)
             return out
         } catch {
             ftruncate(claim, 0); Darwin.close(claim)
@@ -175,9 +177,9 @@ nonisolated func copyCall(_ header: NoteHeader, store: NoteStore, folder: AudioC
     do {
         let dir = try store.folder(header.id)
         let tracks = try openTracks(header.recorded.map { dir.appending(path: $0.file) })
-        guard !tracks.isEmpty, try await store.audioKept(header) else { return CopyOutcome(end: .gone, fresh: nil) }
+        guard try await store.audioKept(header) else { return CopyOutcome(end: .gone, fresh: nil) }
         // Every recorded source or no copy: one there but not readable as the recording's own fails, never a one-sided copy.
-        guard tracks.count == header.recorded.count else { throw CocoaError(.fileReadCorruptFile) }
+        guard !tracks.isEmpty, tracks.count == header.recorded.count else { throw CocoaError(.fileReadCorruptFile) }
         let place = try resolveFolder(folder)
         fresh = place.fresh
         removeLeftoverCopies(in: place.url, writer: writer, olderThan: leftover)
@@ -279,7 +281,7 @@ nonisolated func copyCall(_ header: NoteHeader, store: NoteStore, folder: AudioC
                 failed[id] = outcome.end == .copied ? nil : AudioCopyFolder(outcome.fresh) ?? folder
             } else if outcome.end != .failed {
                 forget(id) // made in the folder chosen when it started, or its audio gone: it is owed no more
-                if outcome.end == .gone { failed[id] = AudioCopyFolder(outcome.fresh) ?? folder }
+                if outcome.end == .gone, AudioCopyFolder(settings.value.audioCopyFolder) != nil { failed[id] = AudioCopyFolder(outcome.fresh) ?? folder }
             } else {
                 copy(header) // asked again into the folder chosen now, if there is one
             }
@@ -290,16 +292,15 @@ nonisolated func copyCall(_ header: NoteHeader, store: NoteStore, folder: AudioC
     }
     /// R47: Try again: the copy that failed, once more.
     @discardableResult func retry(_ header: NoteHeader) -> Task<Void, Never>? { copy(header) }
-    /// Asks again, in order, the copies owed and the ones held, as when a folder is chosen or at launch; a note whose files are not
-    /// there leaves the list, while one that is there and cannot be read stays owed and held and says so.
+    /// Asks again, in order, the copies owed and the ones held, as when a folder is chosen or at launch; a note whose folder is gone,
+    /// moved to the Trash or deleted, leaves the list, while one whose folder is there and whose note.json cannot be read, set aside
+    /// as invalid included, stays owed and held: it has no page to say so.
     private func askAgain(_ ids: [String]) async {
         for id in ids {
             do { copy(try await store.load(id).header) }
             catch {
-                let note = try? store.folder(id).appending(path: "note.json")
-                if let note, FileManager.default.fileExists(atPath: note.path) {
+                if let folder = try? store.folder(id), FileManager.default.fileExists(atPath: folder.path) {
                     appLog.error("audio-copy-note-unreadable \((error as NSError).code, privacy: .public)")
-                    if let folder = AudioCopyFolder(settings.value.audioCopyFolder) { failed[id] = folder }
                 } else { forget(id) }
             }
         }

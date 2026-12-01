@@ -633,40 +633,48 @@ private final class HeldWrite: @unchecked Sendable {
     #expect(AppSettings(dir: dir).value.audioCopiesOwed.isEmpty)
 }
 
-// At launch, an owed copy whose note is there but cannot be read stays owed and held and says so; only a note not there leaves the
-// list.
+// At launch, an owed copy whose note's folder is there stays owed and held, also when its note.json cannot be read or was set
+// aside as invalid; it has no page, so no line. Only a note whose folder is gone, moved to the Trash or deleted, leaves the list.
 // spec: recording R47 R22
 @MainActor @Test(.timeLimit(.minutes(1))) func anOwedCopyWhoseNoteCannotBeReadStaysOwed() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let (url, folder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
     let first = try AppRuntime(dir: dir, reconcileModels: false), store = first.recording.store
     #expect(await first.audioCopies.choose(folder.bookmark))
-    try await recordedNote(store, start: 1, status: .ready)
-    await first.audioCopies.owe(before: ["1"])
-    let file = try store.folder("1").appending(path: "note.json")
-    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
-    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path) }
+    for start in Int64(1)...3 { try await recordedNote(store, start: start, status: .ready) }
+    await first.audioCopies.owe(before: ["1", "2", "3"])
+    let unreadable = try store.folder("1").appending(path: "note.json")
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadable.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadable.path) }
+    try Data("{".utf8).write(to: store.folder("2").appending(path: "note.json")) // set aside as invalid when loaded
+    try FileManager.default.removeItem(at: store.folder("3"))
     let relaunch = try AppRuntime(dir: dir, reconcileModels: false)
     try await relaunch.recording.launch()
-    #expect(try relaunch.audioCopies.failed["1"] == folder && hasAudio(relaunch.recording.store, "1") && files(url).isEmpty)
-    #expect(await saved(relaunch, dir).audioCopiesOwed == ["1"])
+    #expect(try relaunch.audioCopies.failed.isEmpty && hasAudio(relaunch.recording.store, "1") && hasAudio(relaunch.recording.store, "2") && files(url).isEmpty)
+    #expect(await saved(relaunch, dir).audioCopiesOwed == ["1", "2"])
 }
 
-// A copy of a call whose every recorded source cannot be read is no copy: with one WAV's header not the recording's own, nothing
-// is written, the copy stays owed and its audio held, and the note says so.
+// A copy needs every recorded source: one there whose header is not the recording's own fails it, whether it is one of two, both,
+// or a microphone-only recording's one. Nothing is written, the copy stays owed and its audio held, and the note says so.
 // spec: recording R47
 @MainActor @Test(.timeLimit(.minutes(1))) func aCopyNeedsEveryRecordedSource() async throws {
-    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let (url, folder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
-    let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, copies = runtime.audioCopies
-    #expect(await copies.choose(folder.bookmark))
-    let note = try await recordedNote(store, start: 1, status: .ready)
-    let system = try store.folder("1").appending(path: "system.wav")
-    let damaged = try FileHandle(forWritingTo: system); try damaged.write(contentsOf: Data("not a wav header".utf8)); try damaged.close()
-    await (try #require(copies.copy(note.header))).value
-    #expect(try copies.failed["1"] == folder && files(url).isEmpty)
-    #expect(try await store.sweep(budget: 0).changed.isEmpty && hasAudio(store, "1"), "held")
-    #expect(await saved(runtime, dir).audioCopiesOwed == ["1"])
+    for (damaged, recorded) in [(["system.wav"], [CaptureSource.microphone, .system]), (["mic.wav", "system.wav"], [.microphone, .system]),
+                                (["mic.wav"], [.microphone])] {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let (url, folder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, copies = runtime.audioCopies
+        #expect(await copies.choose(folder.bookmark))
+        try await recordedNote(store, start: 1, status: .ready)
+        let note = try await store.update("1") { $0.header.recorded = recorded }
+        for name in damaged {
+            let file = try FileHandle(forWritingTo: store.folder("1").appending(path: name))
+            try file.write(contentsOf: Data("not a wav header".utf8)); try file.close()
+        }
+        await (try #require(copies.copy(note.header))).value
+        #expect(try copies.failed["1"] == folder && files(url).isEmpty, "\(damaged)")
+        #expect(try await store.sweep(budget: 0).changed.isEmpty && hasAudio(store, "1"), "held, \(damaged)")
+        #expect(await saved(runtime, dir).audioCopiesOwed == ["1"], "\(damaged)")
+    }
 }
 
 // The folder's own flush after the publish: a volume that refuses to flush a folder, as a network share, is passed over and the
@@ -717,4 +725,19 @@ private final class HeldWrite: @unchecked Sendable {
     await copies.last?.value
     #expect(try files(url).isEmpty && files(other) == ["Weekly sync 2026-12-01 09.30.m4a"] && copies.failed.isEmpty)
     #expect(await saved(runtime, dir).audioCopiesOwed.isEmpty)
+}
+
+// The cleanup of unfinished copies never removes a folder, also one put at a leftover's name after it was looked at: it unlinks,
+// which a folder refuses, so that folder stays with what is in it.
+// spec: recording R47
+@Test func aFolderPutAtALeftoversNameStaysWithItsContents() throws {
+    let (url, _) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
+    let leftover = url.appending(path: ".delia-unfinished-copy-w-1.m4a")
+    try Data("cut short".utf8).write(to: leftover)
+    removeLeftoverCopies(in: url, writer: "w", olderThan: 86_400, beforeRemove: { file in
+        try? FileManager.default.removeItem(at: file)
+        try? FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+        try? Data("theirs".utf8).write(to: file.appending(path: "inside.txt"))
+    })
+    #expect(try Data(contentsOf: leftover.appending(path: "inside.txt")) == Data("theirs".utf8))
 }
