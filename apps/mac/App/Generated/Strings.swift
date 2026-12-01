@@ -3207,6 +3207,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func settingsAudioBudgetUnlimitedMac() -> String {
+        let en = "No limit"
+        let ru = "Без ограничений"
+        let es = "Sin límite"
+        return pick(en, ru, es)
+    }
+
     static func settingsFillers() -> String {
         let en = "Hide filler words in transcripts"
         let ru = "Скрывать слова-паразиты в расшифровках"

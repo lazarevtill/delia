@@ -5595,6 +5595,14 @@
         "mac"
       ]
     },
+    "settings.audio-budget-unlimited-mac": {
+      "en": "No limit",
+      "ru": "Без ограничений",
+      "es": "Sin límite",
+      "platforms": [
+        "mac"
+      ]
+    },
     "settings.fillers": {
       "en": "Hide filler words in transcripts",
       "ru": "Скрывать слова-паразиты в расшифровках",
