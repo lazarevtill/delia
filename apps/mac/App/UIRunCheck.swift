@@ -1429,6 +1429,7 @@ struct UICheckConfig: Decodable {
         fake.set(events: [meeting("roadmap", coming, starts[0], attendees: [me, noor]), meeting("daily", current, starts[1]),
                           meeting("retro", recorded, starts[2]), meeting("interview", missed, starts[3]),
                           meeting("theirs", "Synthetic one to one", now - day, organizer: noor, attendees: [noor])])
+        fake.change() // as macOS tells a change, so Home's list, whose meetings have Record on the page, reads them too
         // The watch hears the window as it is again at the step's end.
         defer { calendar.windowOnScreen = runtime.ui.windowOnScreen }
         show()
@@ -1443,6 +1444,7 @@ struct UICheckConfig: Decodable {
         await runtime.people.take(note, event: retro).value
         try await until("meetings-list") {
             [coming, current, recorded, missed, "Noor Haddad"].allSatisfy(texts().contains) && buttons().contains(S.islandOpen())
+                && buttons().contains(S.calendarMeetingRecord(current))
         }
         try require(!texts().contains("Synthetic one to one"), "meetings-left-out")
         let order = [coming, current, recorded, missed].compactMap { texts().firstIndex(of: $0) }
