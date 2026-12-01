@@ -64,7 +64,8 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     /// other than that one.
     @ObservationIgnored private var asked: (id: String, next: (app: String, since: Int)?, held: Bool)?
     /// R5's continuation: the recording stopping at its call's end, and the call that goes on once it stopped by itself, its app
-    /// and its episode's start.
+    /// and its episode's start. Set after the stop is asked for, whether or not the controller took it; bound to that id, it can
+    /// start nothing for another, and the next stop or detection's end replaces or clears it.
     @ObservationIgnored private var continuing: (id: String, app: String, since: Int)?
     @ObservationIgnored private var timer: Task<Void, Never>?
     /// Each start and each end takes the next number, so what an older watch, timer or observation brings is dropped.
