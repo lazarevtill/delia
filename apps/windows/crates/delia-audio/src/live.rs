@@ -136,7 +136,8 @@ impl LiveBuffer {
             let from = self.next.max(self.start);
             self.next = from;
             let pending = &samples[from - self.start..];
-            if pending.len() < p.min.max(1) {
+            // A stretch shorter than `min` waits for more, unless its source ended it, as at a Pause or once idle.
+            if pending.is_empty() || (pending.len() < p.min && !self.ended) {
                 return None;
             }
             let quiet = |s: &[f32]| s.iter().all(|x| x.abs() < p.quiet_peak);
@@ -219,6 +220,15 @@ mod tests {
             live.take(&p).map(|(at, samples)| (at, samples.len())),
             Some((0, RATE * 2))
         );
+        live.append(&vec![0.5; RATE / 2], &p);
+        assert_eq!(live.take(&p), None, "new samples, not ended");
+        live.end_if_idle(std::time::Duration::ZERO);
+        assert_eq!(
+            live.take(&p).map(|(at, samples)| (at, samples.len())),
+            Some((RATE * 2, RATE / 2)),
+            "a tail under minSeconds too, once idle"
+        );
+        assert!(!live.pending_audible(&p));
     }
 
     // spec: recording R34
