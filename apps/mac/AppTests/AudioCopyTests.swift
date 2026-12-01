@@ -319,11 +319,18 @@ private func hasAudio(_ store: NoteStore, _ id: String) throws -> Bool {
     let pool = DecoderPool(plans: ["engine": ChunkPlan(maxSamples: 16000, quietWindow: 160, search: 1600)], factory: { _ in SaidHello() })
     let transcribed = IntegrationSignal(), coordinator = transcription(store, pool, transcribed: transcribed)
     await coordinator.models.request("engine")
+    // The engine is ready once its set has loaded, which a busy Mac can take a moment over.
+    func accept(_ purpose: RunPurpose) async throws {
+        while true {
+            do { return try await coordinator.accept(id: "2", purpose: purpose) }
+            catch let error as ModelAvailabilityError where error == .unavailable("engine") { try await Task.sleep(for: .milliseconds(20)) }
+        }
+    }
     _ = try await store.update("2") { $0.header.status = .failed }
-    try await coordinator.accept(id: "2", purpose: .retry)
+    try await accept(.retry)
     await transcribed.wait()
     while try await store.load("2").header.status != .ready { try await Task.sleep(for: .milliseconds(10)) }
-    try await coordinator.accept(id: "2", purpose: .retranscribe(.auto))
+    try await accept(.retranscribe(.auto))
     while try await store.load("2").header.status != .ready { try await Task.sleep(for: .milliseconds(10)) }
     try await Task.sleep(for: .milliseconds(100))
     await relaunch.audioCopies.last?.value
