@@ -1,4 +1,4 @@
-// The main window (Mac design 6, 12): the welcome screen until Get started, then a sidebar with Home and Notes, and the
+// The main window (Mac design 6, 12): the welcome screen until Get started, then a sidebar with Home, Meetings and Notes, and the
 // note as the document. While the window is open Delia is a regular app with a Dock icon; once it closes, Delia is only
 // its menu-bar icon again.
 
@@ -24,6 +24,7 @@ struct MainWindow: View {
                         case .page(.notes): NotesPage(runtime: runtime, library: library, search: runtime.search, collections: runtime.collections,
                                                        recording: runtime.feed.summary?.noteID, importer: runtime.importer,
                                                        transcription: runtime.transcription)
+                        case .page(.meetings): MeetingsPage(runtime: runtime, library: library)
                         case .note: NotePage(runtime: runtime, library: library)
                         }
                     }

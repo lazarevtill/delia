@@ -178,8 +178,8 @@ import Synchronization
         let detection = MeetingDetection(rules: try (json("config/detection.json") as DetectionConfig).macRules(),
                                          watch: { told in watch.start(told) }, now: { clock.ms }, sleep: { try await sleeper.sleep($0) })
         self.detection = detection; microphoneWatch = watch; detectionClock = clock; detectionSleeper = sleeper
-        connectCalendar(calendar, recording: recording, library: library, people: people, linkHosts: { detection.linkHosts(of: $0) }, showWindow: {})
-        ask.meetings = { [calendar] in calendar.events }
+        connectCalendar(calendar, recording: recording, library: library, people: people, ask: ask, linkHosts: { detection.linkHosts(of: $0) },
+                        showWindow: {})
         let art = mascot.art, colours = mascot.colours, settings = appSettings, controller = recording
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
         self.microphones = microphones

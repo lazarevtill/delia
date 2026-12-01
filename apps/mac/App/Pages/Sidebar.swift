@@ -3,7 +3,7 @@ import DeliaNotes
 import DeliaStore
 import SwiftUI
 
-/// Home and Notes (setup R13), the user's collections (collections R5), then Settings at the bottom, which opens the Settings
+/// Home, Meetings (calendar R16) and Notes (setup R13), the user's collections (collections R5), then Settings at the bottom, which opens the Settings
 /// window: Setup and Settings are not pages (setup R23). A note shows under Notes. While notes are transcribed, a line above
 /// Settings names the one transcribed now (note R24). The search field at the top lists, while it has the cursor and holds a
 /// word, the notes it finds in place of the pages (search R3).

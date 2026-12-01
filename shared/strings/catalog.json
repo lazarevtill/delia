@@ -24,6 +24,14 @@
       "ru": "Главная",
       "es": "Inicio"
     },
+    "page.meetings": {
+      "en": "Meetings",
+      "ru": "Встречи",
+      "es": "Reuniones",
+      "platforms": [
+        "mac"
+      ]
+    },
     "page.notes": {
       "en": "Notes",
       "ru": "Заметки",
@@ -4789,25 +4797,25 @@
       ]
     },
     "calendar.usage-mac": {
-      "en": "Delia reads your calendar on this Mac to show today's meetings and name your notes.",
-      "ru": "Delia читает ваш календарь на этом Mac, чтобы показывать встречи на сегодня и называть заметки.",
-      "es": "Delia lee tu calendario en esta Mac para mostrar las reuniones de hoy y poner nombre a tus notas.",
+      "en": "Delia reads your calendar on this Mac to show your meetings and name your notes.",
+      "ru": "Delia читает ваш календарь на этом Mac, чтобы показывать ваши встречи и называть заметки.",
+      "es": "Delia lee tu calendario en esta Mac para mostrar tus reuniones y poner nombre a tus notas.",
       "platforms": [
         "mac"
       ]
     },
     "calendar.allowed-mac": {
-      "en": "Delia shows today's meetings from the Calendar app on this Mac.",
-      "ru": "Delia показывает встречи на сегодня из приложения «Календарь» на этом Mac.",
-      "es": "Delia muestra las reuniones de hoy de la app Calendario de esta Mac.",
+      "en": "Delia shows your meetings from the Calendar app on this Mac.",
+      "ru": "Delia показывает ваши встречи из приложения «Календарь» на этом Mac.",
+      "es": "Delia muestra tus reuniones de la app Calendario de esta Mac.",
       "platforms": [
         "mac"
       ]
     },
     "calendar.not-asked-mac": {
-      "en": "Delia can show today's meetings from the Calendar app.",
-      "ru": "Delia может показывать встречи на сегодня из приложения «Календарь».",
-      "es": "Delia puede mostrar las reuniones de hoy de la app Calendario.",
+      "en": "Delia can show your meetings from the Calendar app.",
+      "ru": "Delia может показывать ваши встречи из приложения «Календарь».",
+      "es": "Delia puede mostrar tus reuniones de la app Calendario.",
       "platforms": [
         "mac"
       ]
@@ -4832,6 +4840,38 @@
       "en": "This Mac's settings don't let Delia read your calendar.",
       "ru": "Настройки этого Mac не позволяют Delia читать ваш календарь.",
       "es": "La configuración de esta Mac no permite que Delia lea tu calendario.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "meetings.none": {
+      "en": "No meetings in the last {0} days or the next {1}.",
+      "ru": "Нет встреч ни за последние {0} дней, ни на ближайшие {1}.",
+      "es": "No hay reuniones en los últimos {0} días ni en los próximos {1}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "meetings.not-asked": {
+      "en": "Your meetings show here once Delia may read your calendar.",
+      "ru": "Ваши встречи появятся здесь, когда Delia сможет читать ваш календарь.",
+      "es": "Tus reuniones aparecen aquí cuando Delia pueda leer tu calendario.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "meetings.recorded": {
+      "en": "Recorded",
+      "ru": "Записана",
+      "es": "Grabada",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "meetings.read-failed": {
+      "en": "Delia couldn't read your calendar just now.",
+      "ru": "Delia не удалось прочитать ваш календарь.",
+      "es": "Delia no pudo leer tu calendario ahora.",
       "platforms": [
         "mac"
       ]

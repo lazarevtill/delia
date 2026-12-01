@@ -1,9 +1,11 @@
 // Spec: docs/specs/calendar.md
-// The calendar on the Mac (the Mac's R9, R12): macOS Calendar read through one seam, `CalendarSource`, its events kept in
+// The calendar on the Mac (the Mac's R9, R12, R16): macOS Calendar read through one seam, `CalendarSource`, its events kept in
 // memory only. While macOS allows it, the calendar's change, the day changing, a wake and the clock or the time zone moving
 // each read it again, Delia becoming active looks at the permission again, and one one-shot timer is aimed at the next
-// heads-up still to give or, while the window is on screen, at the next start or end of a meeting Home lists. Nothing else
-// wakes it, and nothing but the active notification is followed while macOS does not allow it.
+// heads-up still to give or, while the window is on screen, at the next start or end of a meeting Home lists. The Meetings
+// page's days are read when the page shows on screen, when the window comes back to it and, while it shows, at each of those
+// changes; its rows follow Home's moments. Nothing else wakes it, and nothing but the active notification is followed while
+// macOS does not allow it.
 
 import AppKit
 import DeliaCore
@@ -11,12 +13,15 @@ import Foundation
 import Observation
 import Synchronization
 
-/// `shared/config/calendar-mac.json`: the Calendars pane, how much of a meeting's notes is its agenda, and how long its title
-/// may be. The way to the pane by hand is in the refused sentence's own words.
+/// `shared/config/calendar-mac.json`: the Calendars pane, how much of a meeting's notes is its agenda, how long its title may
+/// be, and how many days before and after today the Meetings page lists (R16). The way to the pane by hand is in the refused
+/// sentence's own words.
 struct CalendarMacConfig: Decodable {
     let settingsUrl: String
     let agendaChars: Int
     let titleChars: Int
+    let pastDays: Int
+    let aheadDays: Int
 }
 
 /// The calendar meetings about to start, as the island offers them in one heads-up (R12): their ids by start, their titles joined
@@ -143,6 +148,28 @@ func localDayEnd(_ ms: Int64) -> Int64 {
     return Int64((calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)).timeIntervalSince1970 * 1000)
 }
 
+/// R16: the Meetings page's days, whole local days in `calendar`'s zone however long: from the start of the day `pastDays`
+/// before the day of `nowMs` to the end of the day `aheadDays` after it.
+func meetingsPageRange(nowMs: Int64, pastDays: Int, aheadDays: Int, calendar: Calendar = .autoupdatingCurrent) -> (fromMs: Int64, toMs: Int64) {
+    let today = calendar.startOfDay(for: Date(timeIntervalSince1970: Double(nowMs) / 1000))
+    func start(_ days: Int) -> Int64 { Int64(((calendar.date(byAdding: .day, value: days, to: today) ?? today).timeIntervalSince1970 * 1000).rounded()) }
+    return (start(-pastDays), start(aheadDays + 1))
+}
+/// R16: `meetings`, by start as a read gives them, under the local day each starts on in `zone`, as the Notes list heads its
+/// notes (note R7): the latest day first, so the coming days come first, then today, then the past, and each day's meetings
+/// earliest first.
+func meetingDays(_ meetings: [CalendarEvent], zone: TimeZone = .current) -> [DayGroup] {
+    let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.timeZone = zone
+    formatter.dateFormat = "yyyy-MM-dd HH:mm"
+    return groupByDay(meetings.map { ($0.id, formatter.string(from: Date(timeIntervalSince1970: Double($0.startMs) / 1000))) }).reversed()
+}
+
+/// R16: what a Meetings page row offers: Now, Brief and Record.
+struct MeetingRowOffer: Equatable { var now = false, brief = false, record = false }
+/// R16: the day the page opens at, at its top: `today` (`YYYY-MM-DD`), else the nearest day before it, else the nearest coming
+/// day, so the coming days sit above it and the past below; none with no day.
+func meetingsOpenDay(_ days: [DayGroup], today: String) -> [String]? { (days.first { $0.day <= today } ?? days.last)?.id }
+
 /// Ruling 5 of the calendar plan: Home asks macOS for the calendar only once setup is complete and Get started was clicked, the
 /// microphone's and the call sound's dialogs are answered, the window is on screen showing Home with no sheet or other dialog
 /// open, nothing records or starts, and it is no check launch.
@@ -161,6 +188,35 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     /// midnight.
     private(set) var today: [CalendarEvent] = []
     private(set) var listedMs: Int64 = 0
+    /// The Meetings page's meetings (R16): those that start within its days as of its last read, by start, in memory only, and
+    /// only while the page shows and macOS allows the calendar.
+    private(set) var pageEvents: [CalendarEvent] = []
+    /// The same meetings under the days they start on: the latest day first, each day's meetings earliest first.
+    private(set) var pageDays: [DayGroup] = []
+    /// When the page's last read landed; 0 before one.
+    private(set) var pageMs: Int64 = 0
+    /// The page's last read failed, so it says the calendar could not be read.
+    private(set) var pageFailed = false
+    /// The Meetings page shows: it reads its days at once while the window is on screen, again each time the window comes back,
+    /// and while it shows at the calendar's change, the day changing, a wake and the clock or the time zone moving; never while
+    /// it is hidden and never on a timer. Hidden, its meetings go, so nothing falls back to them (R16).
+    var pageShown = false {
+        didSet {
+            guard pageShown != oldValue else { return }
+            if pageShown { readPage() } else { pageAgain = false; pageEvents = []; pageDays = []; pageMs = 0; pageFailed = false; refresh() }
+        }
+    }
+    /// The moment the page's rows are read against: its last read, or Home's list worked out again, at each read, at each start
+    /// or end of a meeting Home or the page lists today while the window is on screen, and when the window comes back (R16), so
+    /// it needs no timer of its own.
+    var pageClockMs: Int64 { max(listedMs, pageMs) }
+    /// R16: what the page's row of `meeting` offers at `pageClockMs`: Now while it is under way, Brief while it is under way or
+    /// coming, and Record only while Home lists it (R11), under way or today.
+    func pageOffer(_ meeting: CalendarEvent) -> MeetingRowOffer {
+        let at = pageClockMs
+        return MeetingRowOffer(now: meeting.startMs <= at && at < meeting.endMs, brief: at < meeting.endMs,
+                            record: today.contains { $0.id.unicodeScalars.elementsEqual(meeting.id.unicodeScalars) })
+    }
     /// Where the one timer is aimed, nil while none is armed.
     private(set) var wakeAt: Int64?
     /// The meeting the island offers as about to start (R12), nil while none: given when its moment comes and nothing records,
@@ -173,7 +229,7 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     var windowOnScreen = false {
         didSet {
             guard windowOnScreen != oldValue else { return }
-            if windowOnScreen { refresh() } else { aim(now()) }
+            if windowOnScreen { refresh(); readPage() } else { aim(now()) }
         }
     }
     let source: any CalendarSource
@@ -209,6 +265,8 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     @ObservationIgnored private var reading: Task<Void, Never>?
     /// Changes told while a read runs make one more read after it, never a queue.
     @ObservationIgnored private var again = false
+    /// The Meetings page asked for its read while another ran: it comes after it.
+    @ObservationIgnored private var pageAgain = false
     /// Each change of the permission takes the next number, so a read that began before it is dropped.
     @ObservationIgnored private var epoch = 0
 
@@ -250,8 +308,23 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         _ = look()
     }
 
-    /// Home's and the heads-up's Record (R10): that meeting, while it is among the last read's, else as a Record with none.
+    /// Home's, the Meetings page's and the heads-up's Record (R10): that meeting, while it is among the last read's, else as a
+    /// Record with none.
     func record(_ event: CalendarEvent) { recordMeeting(event.id) }
+    /// A Record clicked on the Meetings page is under way, in the click's own turn: it takes its meeting from the page's read,
+    /// the one its row shows (R16).
+    @ObservationIgnored private(set) var recordingFromPage = false
+    /// The Meetings page's Record (R10, R16): that meeting as the page last read it, while it is among that read.
+    func recordFromPage(_ event: CalendarEvent) {
+        recordingFromPage = true
+        defer { recordingFromPage = false }
+        recordMeeting(event.id)
+    }
+    /// The meetings a brief can take (ask R5, R16): while the Meetings page shows, its read's first, the ones its rows show, then
+    /// Home's last read's, that have not ended, so none is written for a meeting that has.
+    func briefMeetings() -> [CalendarEvent] { let at = now(); return (pageEvents + events).filter { $0.endMs > at } }
+    /// A meeting a brief can take, by its id.
+    func meeting(_ id: String) -> CalendarEvent? { briefMeetings().first { $0.id.unicodeScalars.elementsEqual(id.unicodeScalars) } }
     /// The heads-up's Record (R12): its meeting, looked up again at the click (R10), so one gone meanwhile records as with none,
     /// as the click is the user's choice; with several, which Record cannot tell apart, its Open Delia: the window on Home, where
     /// each has its Record. The offer goes while it is still the one open.
@@ -273,16 +346,19 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         return true
     }
     private func arm() {
-        followers = [follow(source.changes) { if !$0.look() { $0.read() } }]
-            + [CalendarNotifications.Kind.dayChanged, .woke, .clockChanged, .zoneChanged].map { follow(notifications.stream($0)) { $0.settle($0.now()); $0.read() } }
-        read()
+        followers = [follow(source.changes) { if !$0.look() { $0.read(); $0.readPage() } }]
+            + [CalendarNotifications.Kind.dayChanged, .woke, .clockChanged, .zoneChanged].map {
+                follow(notifications.stream($0)) { $0.settle($0.now()); $0.read(); $0.readPage() }
+            }
+        read(); readPage()
     }
-    /// Revoked: a read under way is dropped (`epoch` moved on), the events and the heads-up go, and nothing but the active
-    /// notification stays.
+    /// Revoked: a read under way is dropped (`epoch` moved on), the events, the page's and the heads-up go, and nothing but the
+    /// active notification stays.
     private func disarm() {
         followers.forEach { $0.cancel() }; followers = []
         timer?.cancel(); timer = nil; wakeAt = nil
         again = false; events = []; today = []; headsUp = nil
+        pageAgain = false; pageEvents = []; pageDays = []; pageMs = 0; pageFailed = false
     }
     private func follow(_ stream: AsyncStream<Void>, _ action: @escaping @MainActor (CalendarWatch) -> Void) -> Task<Void, Never> {
         Task { [weak self] in
@@ -327,7 +403,55 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         } else {
             log("calendar-read-dropped")
         }
-        if again { again = false; read() }
+        next()
+    }
+    /// The read asked for while another ran: Home's first, then the Meetings page's.
+    private func next() {
+        if again { again = false; read() } else if pageAgain { pageAgain = false; readPage() }
+    }
+
+    /// R16: the Meetings page's read of its days, in turn with Home's, every meeting that starts within them made off the main
+    /// actor, as the days bound it, and put under its day there; only while the page shows on screen and macOS allows the calendar.
+    private func readPage() {
+        guard allowed, pageShown, windowOnScreen else { return }
+        guard reading == nil else { pageAgain = true; return }
+        let at = now(), mine = epoch, source = source, mac = mac, meetings = meetings
+        var every = config
+        every.maxEvents = .max // every meeting of the page's days, which bound the read
+        let unbounded = every
+        let (from, to) = meetingsPageRange(nowMs: at, pastDays: mac.pastDays, aheadDays: mac.aheadDays)
+        reading = Task {
+            let result = await Task.detached(priority: .utility) { () -> Result<([CalendarEvent], [DayGroup]), any Error> in
+                do {
+                    // The source gives every event the days overlap: one that started before the first is not the page's.
+                    let made = meetings(try await source.events(fromMs: from, toMs: to), at, unbounded, mac).filter { $0.startMs >= from && $0.startMs < to }
+                    return .success((made, meetingDays(made)))
+                } catch { return .failure(error) }
+            }.value
+            finishedPage(result, mine)
+        }
+    }
+    /// Publishes the page's read as `finished` does Home's, only while the page shows; one that fails gives no meetings and
+    /// says so.
+    private func finishedPage(_ result: Result<([CalendarEvent], [DayGroup]), any Error>, _ mine: Int) {
+        reading = nil
+        if mine == epoch { _ = look() }
+        if mine == epoch, allowed, pageShown {
+            switch result {
+            case .success(let (made, days)):
+                pageEvents = made; pageDays = days; pageFailed = false
+                log("calendar-page-read \(made.count)")
+            case .failure:
+                pageEvents = []; pageDays = []; pageFailed = true
+                log("calendar-page-read-failed")
+            }
+            // Its rows read the moment it landed, and the timer takes its meetings of today, any moment due meanwhile given first.
+            pageMs = now()
+            refresh()
+        } else {
+            log("calendar-page-read-dropped")
+        }
+        next()
     }
 
     /// Home's list as of now, the heads-up shown checked against the events and the one due given, and the timer aimed again.
@@ -363,12 +487,12 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         }
     }
     /// The one timer, aimed at the nearest of the next heads-up still to give among the events read and, only while the window
-    /// is on screen, the next start or end of a meeting Home lists; never at the day's end, which the day's own notification
-    /// reads, and none when there is no such moment.
+    /// is on screen, the next start or end of a meeting Home lists or, while the Meetings page shows, one of today it lists
+    /// (R16); never at the day's end, which the day's own notification reads, and none when there is no such moment.
     private func aim(_ at: Int64) {
         timer?.cancel(); timer = nil; wakeAt = nil
         guard allowed else { return }
-        let end = dayEnd(at), change = windowOnScreen ? CalendarRules.nextChange(shown: today, nowMs: at, dayEndMs: end) : end
+        let end = dayEnd(at), change = windowOnScreen ? CalendarRules.nextChange(shown: today + pageEvents, nowMs: at, dayEndMs: end) : end
         let heads = CalendarRules.nextHeadsUp(events, nowMs: at, aheadMs: aheadMs, warned: warned)
         guard let next = [change < end ? change : nil, heads].compactMap({ $0 }).min() else { return }
         wakeAt = next
@@ -386,14 +510,18 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
 /// click's own turn, by what it knows of its call: the link hosts of its app (`linkHosts`, detection's), and no window's title,
 /// as macOS gives another app's window titles only with Screen Recording, which Delia never asks for; its note's meeting file is
 /// filled through the people's chain; a Record of a meeting records it as the island's Record does, showing the window on Home
-/// (`showWindow`) when its start fails, where it says why; a heads-up's Open Delia shows the window on Home too.
+/// (`showWindow`) when its start fails, where it says why; a heads-up's Open Delia shows the window on Home too. A brief's
+/// meeting is Home's last read's or, while the page shows, the Meetings page's, until it ends (ask R5, R16).
 @MainActor func connectCalendar(_ calendar: CalendarWatch, recording: RecordingController, library: NotesLibrary, people: NotePeople,
-                                linkHosts: @escaping @MainActor (_ app: String?) -> [String], showWindow: @escaping @MainActor () -> Void) {
+                                ask: AskRunner, linkHosts: @escaping @MainActor (_ app: String?) -> [String],
+                                showWindow: @escaping @MainActor () -> Void) {
     let lead = Int64(calendar.config.leadMinutes) * 60_000, overrun = Int64(calendar.config.overrunMinutes) * 60_000
     recording.takeEvent = { named, app, nowMs in
         guard calendar.allowed else { return nil }
         let call = CalendarCall(hosts: linkHosts(app), titles: [], overrunMs: overrun)
-        return CalendarRules.taken(calendar.events, named: named, nowMs: nowMs, leadMs: lead, call: call)
+        // A Record clicked on the Meetings page takes its meeting from the page's read, the one its row shows (R16).
+        let read = named != nil && calendar.recordingFromPage ? calendar.pageEvents : calendar.events
+        return CalendarRules.taken(read, named: named, nowMs: nowMs, leadMs: lead, call: call)
     }
     recording.takeCallEvent = { app, nowMs, besides in
         guard calendar.allowed else { return nil }
@@ -405,6 +533,7 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     calendar.recordMeeting = { id in recordFromIsland(recording, library: library, event: id, failed: showWindow) }
     calendar.openHome = { library.selection = .page(.home); showWindow() }
     calendar.busy = { recording.state != .idle }
+    ask.meetings = { calendar.briefMeetings() }
 }
 
 /// R12: the island shows the calendar's heads-up as its prompt, whose Record and Not now are the calendar's, an app's going to
