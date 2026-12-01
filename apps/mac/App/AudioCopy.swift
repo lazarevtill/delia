@@ -97,7 +97,10 @@ nonisolated func writeCallCopy(_ tracks: [FileHandle], part: Int, in folder: URL
         let place = Darwin.open(folder.path, O_RDONLY)
         guard place >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { Darwin.close(place) }
-        try flush(place)
+        // A volume that refuses to flush a folder, as a network share, is passed over: the copy's own bytes are on the disk.
+        do { try flush(place) } catch let error as POSIXError where error.code == .ENOTSUP || error.code == .EINVAL {
+            appLog.error("audio-copy-folder-flush \(error.code.rawValue, privacy: .public)")
+        }
         return out
     } catch {
         try? FileManager.default.removeItem(at: temp)
@@ -163,8 +166,9 @@ struct CopyOutcome: Sendable {
 typealias CopyWrite = @Sendable (_ tracks: [FileHandle], _ part: Int, _ folder: URL, _ name: String, _ writer: String) async throws -> URL
 
 /// R47: one copy, off the main actor: the note's tracks opened before its audio is checked to be kept, as Save clip… opens them,
-/// so a note whose audio is gone ends `gone` whatever the folder; then the folder found, the unfinished copies left there removed,
-/// and the copy written. A failure is logged by its code.
+/// so a note whose audio is gone ends `gone` whatever the folder, and one whose recorded source does not read as the recording's
+/// own fails; then the folder found, the unfinished copies left there removed, and the copy written. A failure is logged by its
+/// code.
 nonisolated func copyCall(_ header: NoteHeader, store: NoteStore, folder: AudioCopyFolder, name: String, writer: String, part: Int,
                           leftover: TimeInterval, write: CopyWrite) async -> CopyOutcome {
     var fresh: Data?
@@ -172,6 +176,8 @@ nonisolated func copyCall(_ header: NoteHeader, store: NoteStore, folder: AudioC
         let dir = try store.folder(header.id)
         let tracks = try openTracks(header.recorded.map { dir.appending(path: $0.file) })
         guard !tracks.isEmpty, try await store.audioKept(header) else { return CopyOutcome(end: .gone, fresh: nil) }
+        // Every recorded source or no copy: one there but not readable as the recording's own fails, never a one-sided copy.
+        guard tracks.count == header.recorded.count else { throw CocoaError(.fileReadCorruptFile) }
         let place = try resolveFolder(folder)
         fresh = place.fresh
         removeLeftoverCopies(in: place.url, writer: writer, olderThan: leftover)
@@ -273,6 +279,7 @@ nonisolated func copyCall(_ header: NoteHeader, store: NoteStore, folder: AudioC
                 failed[id] = outcome.end == .copied ? nil : AudioCopyFolder(outcome.fresh) ?? folder
             } else if outcome.end != .failed {
                 forget(id) // made in the folder chosen when it started, or its audio gone: it is owed no more
+                if outcome.end == .gone { failed[id] = AudioCopyFolder(outcome.fresh) ?? folder }
             } else {
                 copy(header) // asked again into the folder chosen now, if there is one
             }

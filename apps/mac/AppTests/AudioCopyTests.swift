@@ -651,3 +651,70 @@ private final class HeldWrite: @unchecked Sendable {
     #expect(try relaunch.audioCopies.failed["1"] == folder && hasAudio(relaunch.recording.store, "1") && files(url).isEmpty)
     #expect(await saved(relaunch, dir).audioCopiesOwed == ["1"])
 }
+
+// A copy of a call whose every recorded source cannot be read is no copy: with one WAV's header not the recording's own, nothing
+// is written, the copy stays owed and its audio held, and the note says so.
+// spec: recording R47
+@MainActor @Test(.timeLimit(.minutes(1))) func aCopyNeedsEveryRecordedSource() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (url, folder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, copies = runtime.audioCopies
+    #expect(await copies.choose(folder.bookmark))
+    let note = try await recordedNote(store, start: 1, status: .ready)
+    let system = try store.folder("1").appending(path: "system.wav")
+    let damaged = try FileHandle(forWritingTo: system); try damaged.write(contentsOf: Data("not a wav header".utf8)); try damaged.close()
+    await (try #require(copies.copy(note.header))).value
+    #expect(try copies.failed["1"] == folder && files(url).isEmpty)
+    #expect(try await store.sweep(budget: 0).changed.isEmpty && hasAudio(store, "1"), "held")
+    #expect(await saved(runtime, dir).audioCopiesOwed == ["1"])
+}
+
+// The folder's own flush after the publish: a volume that refuses to flush a folder, as a network share, is passed over and the
+// copy counts as made; any other failure keeps the copy owed. Either way the folder holds the one whole copy and nothing else.
+// spec: recording R47
+@MainActor @Test(.timeLimit(.minutes(1))) func aFolderThatCannotBeFlushedAfterThePublish() async throws {
+    for (error, made) in [(POSIXErrorCode.EINVAL, true), (.EIO, false)] {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let (url, folder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        let folderFlush: CopyFlush = { fd in
+            var info = stat(); fstat(fd, &info)
+            if info.st_mode & S_IFMT == S_IFDIR { throw POSIXError(error) }
+            try flushToDisk(fd)
+        }
+        let copies = AudioCopies(store: store, settings: runtime.appSettings, part: 16000, leftoverHours: 24, write: { tracks, part, place, name, writer in
+            try await writeCallCopy(tracks, part: part, in: place, name: name, writer: writer, flush: folderFlush)
+        })
+        #expect(await copies.choose(folder.bookmark))
+        let note = try await recordedNote(store, start: 1)
+        await (try #require(copies.copy(note.header))).value
+        let name = "Weekly sync 2026-12-01 09.30.m4a"
+        #expect(try files(url) == [name] && copyIsWhole(url.appending(path: name), frames: 32000))
+        let owed = await saved(runtime, dir).audioCopiesOwed
+        #expect(owed == (made ? [] : ["1"]) && (copies.failed["1"] == nil) == made, "\(error)")
+    }
+}
+
+// The copy being written when another folder is chosen fails: it is asked again into the folder chosen now, and nothing stays owed.
+// spec: recording R47
+@MainActor @Test(.timeLimit(.minutes(1))) func aCopyFailingAfterAnotherFolderWasChosenLandsInTheNewOne() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (url, folder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
+    let (other, otherFolder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: other) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+    let writing = AsyncGate(), proceed = AsyncGate(), calls = Mutex(0)
+    let copies = AudioCopies(store: store, settings: runtime.appSettings, part: 16000, leftoverHours: 24, write: { tracks, part, place, name, writer in
+        if calls.withLock({ $0 += 1; return $0 }) == 1 { await writing.open(); await proceed.wait(); throw POSIXError(.EIO) }
+        return try await writeCallCopy(tracks, part: part, in: place, name: name, writer: writer)
+    })
+    #expect(await copies.choose(folder.bookmark))
+    let note = try await recordedNote(store, start: 1)
+    copies.copy(note.header)
+    await writing.wait()
+    #expect(await copies.choose(otherFolder.bookmark))
+    await proceed.open()
+    while calls.withLock({ $0 }) < 2 { try await Task.sleep(for: .milliseconds(10)) }
+    await copies.last?.value
+    #expect(try files(url).isEmpty && files(other) == ["Weekly sync 2026-12-01 09.30.m4a"] && copies.failed.isEmpty)
+    #expect(await saved(runtime, dir).audioCopiesOwed.isEmpty)
+}
