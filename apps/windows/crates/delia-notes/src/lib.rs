@@ -1304,11 +1304,11 @@ impl Notes {
                         .as_ref()
                         .map_or(interruptions_seen, |view| view.interruptions);
                     match examined {
-                        // Not while the computer's sound holds sound not decoded yet, which may be speech.
+                        // Not while a source holds sound not decoded yet, which may be speech.
                         Some(examined)
                             if quiet_stop_ms > 0
                                 && quiet.quiet_ms(examined) >= quiet_stop_ms
-                                && !view.as_ref().is_some_and(|view| view.others_audible) =>
+                                && !view.as_ref().is_some_and(|view| view.audible) =>
                         {
                             (inner.emit)(NotesEvent::Quiet(id.clone(), pauses));
                         }

@@ -42,8 +42,8 @@ pub(crate) struct LiveQuiet {
     pub(crate) examined: u64,
     pub(crate) lost: u64,
     pub(crate) others_pending: u64,
-    /// The computer's sound waiting for the live transcript holds sound, as speech not decoded yet may.
-    pub(crate) others_audible: bool,
+    /// A source's audio waiting for the live transcript holds sound, as speech not decoded yet may.
+    pub(crate) audible: bool,
     pub(crate) interruptions: u64,
 }
 
@@ -296,11 +296,14 @@ impl Recorder {
         }
         let ms = |s: f64| (s * 1000.0).round() as u64;
         let (examined, lost) = self.microphone.live_examined();
+        // The computer's sound never examined, as words dropped before the live transcript reached them or a gap,
+        // starts the quiet again too.
+        let others_lost = system.map_or(0.0, |system| system.live_examined().1);
         Some(LiveQuiet {
             examined: ms(examined),
-            lost: ms(lost),
+            lost: ms(lost.max(others_lost)),
             others_pending: system.map_or(0, |system| ms(system.live_pending())),
-            others_audible: system.is_some_and(Track::live_pending_audible),
+            audible: tracks().any(Track::live_pending_audible),
             interruptions: tracks().map(Track::breaks).sum(),
         })
     }

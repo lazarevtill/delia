@@ -308,8 +308,12 @@ impl Track {
     }
 
     pub fn take_live_chunk(&self) -> Option<(f64, Vec<f32>)> {
-        lock(&self.live)
-            .take(&live_params())
+        let mut live = lock(&self.live);
+        // R34: a loopback sends nothing while nothing plays, so its last stretch ends once it went idle.
+        if self.source == Source::System {
+            live.end_if_idle(Duration::from_millis(config().loopback_idle_ms));
+        }
+        live.take(&live_params())
             .map(|(at, samples)| (at as f64 / f64::from(SAMPLE_RATE), samples))
     }
 

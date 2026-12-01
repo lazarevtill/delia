@@ -30,11 +30,14 @@ pub(crate) struct LiveBuffer {
     /// R34: the end of the latest stretch the live transcript never examined: a gap filled with digital silence, or
     /// samples dropped before they were handed out or skipped.
     lost: usize,
+    /// When samples last came, so a loopback that went idle ends its stretch in progress (R34).
+    appended: Option<std::time::Instant>,
 }
 
 impl LiveBuffer {
     pub(crate) fn append(&mut self, samples: &[f32], p: &LiveParams) {
         self.ended = false;
+        self.appended = Some(std::time::Instant::now());
         self.samples.extend(samples);
         self.trim(p);
     }
@@ -42,6 +45,14 @@ impl LiveBuffer {
     /// R36: the source paused, so the stretch in progress is complete as it is.
     pub(crate) fn end_stretch(&mut self) {
         self.ended = true;
+    }
+
+    /// R34: no samples came for `idle`, as from a loopback with nothing playing: the stretch in progress is complete as
+    /// it is, so its sound is examined and never waits for a pause that will not come.
+    pub(crate) fn end_if_idle(&mut self, idle: std::time::Duration) {
+        if self.appended.is_some_and(|at| at.elapsed() >= idle) {
+            self.ended = true;
+        }
     }
 
     /// Digital silence the WAV got for a gap on the timeline. Silence older than the newest `keep` samples is never
@@ -191,6 +202,22 @@ mod tests {
             live.examined(),
             (RATE * 31 / 2, RATE * 31 / 2),
             "dropped unread"
+        );
+    }
+
+    // spec: recording R34. A loopback gone idle ends its stretch in progress, so its last sound is examined.
+    #[test]
+    fn an_idle_source_ends_its_stretch_in_progress() {
+        let p = params();
+        let mut live = LiveBuffer::default();
+        live.append(&vec![0.5; RATE * 2], &p);
+        assert_eq!(live.take(&p), None, "no pause yet");
+        live.end_if_idle(std::time::Duration::from_secs(3600));
+        assert_eq!(live.take(&p), None, "not idle long enough");
+        live.end_if_idle(std::time::Duration::ZERO);
+        assert_eq!(
+            live.take(&p).map(|(at, samples)| (at, samples.len())),
+            Some((0, RATE * 2))
         );
     }
 
