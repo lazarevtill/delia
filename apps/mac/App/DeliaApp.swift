@@ -519,6 +519,7 @@ private struct TrayLabel: View {
     func windowDidEndSheet(_ notification: Notification) { AppRuntime.shared.ui.sheets = max(0, AppRuntime.shared.ui.sheets - 1) }
     func windowWillClose(_ notification: Notification) {
         AppRuntime.shared.ui.windowOnScreen = false; AppRuntime.shared.ui.windowOpen = false; AppRuntime.shared.ui.sheets = 0
+        AppRuntime.shared.calendar.pageShown = false // its meetings go with the window, whatever the views' teardown does (calendar R16)
         AppRuntime.shared.ask.leaveAll(); AppRuntime.shared.library.askOpen = nil // nothing of Ask stays for pages nobody sees
         AppRuntime.shared.viewport.close() // the views' teardown is not where the reader is
         AppRuntime.shared.search.suspend() // nothing searches, and no text is held, for a list nobody sees

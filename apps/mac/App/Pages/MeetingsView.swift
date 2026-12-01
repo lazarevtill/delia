@@ -108,7 +108,7 @@ struct MeetingsPage: View {
     @State private var briefing: String?
     /// The notes each meeting recorded, by its id, from one read of the calls' meeting files for each change of what they match.
     @State private var recorded: [String: [String]] = [:]
-    /// The page was taken to today once since it showed.
+    /// The page was taken to today since it showed or its list last emptied.
     @State private var opened = false
     /// The scans of the notes' meeting files, one at a time.
     @State private var scans = MeetingFileScans()
@@ -131,8 +131,10 @@ struct MeetingsPage: View {
                 .padding(.horizontal, 32).padding(.top, 16).padding(.bottom, 32)
                 .frame(maxWidth: .infinity)
             }
-            // Its first read since it showed takes it to today, once laid out; later reads leave the reader where they are.
+            // Its first read since it showed, or since its list emptied, takes it to today, once laid out; later reads leave the
+            // reader where they are.
             .onChange(of: calendar.pageMs) { _, read in
+                if read == 0 || calendar.pageDays.isEmpty { opened = false }
                 guard read != 0, !opened, let day = meetingsOpenDay(calendar.pageDays, today: localDay(clockDate(calendar))) else { return }
                 opened = true
                 Task { @MainActor in proxy.scrollTo(day, anchor: .top) }

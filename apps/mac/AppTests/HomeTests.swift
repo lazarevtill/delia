@@ -571,10 +571,16 @@ private func todaysMeetings() -> [RawEvent] {
             return rect
         }
         let today = dayShown(localDay(Date(timeIntervalSince1970: Double(now - 10 * calendarMinute) / 1000)), now: .now)
-        try await waitUntil {
+        func atToday() -> Bool {
             guard let header = frame({ $0.role == "AXHeading" && ($0.label == today || $0.value == today) }) else { return false }
             return header.minY > window.frame.minY && window.frame.maxY - header.maxY < 200
         }
+        try await waitUntil { atToday() }
+        // The list goes, as when macOS takes the calendar back, and comes back: it opens at today again.
+        runtime.calendarSource.set(permission: .refused); runtime.calendarSource.change()
+        try await waitUntil { UIRunCheckRules.shows(accessibilityNodes(window), S.calendarRefusedMac()) }
+        runtime.calendarSource.set(permission: .allowed); runtime.calendarNotices.post(.becameActive)
+        try await waitUntil { runtime.calendar.pageMs != 0 && atToday() }
     }
 
     // spec: calendar R16 ask R5: a brief row open on a meeting closes when the meeting ends, as its row stops offering Brief, and a
