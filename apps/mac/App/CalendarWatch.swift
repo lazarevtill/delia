@@ -311,9 +311,11 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     /// Home's, the Meetings page's and the heads-up's Record (R10): that meeting, while it is among the last read's, else as a
     /// Record with none.
     func record(_ event: CalendarEvent) { recordMeeting(event.id) }
-    /// A meeting of the last reads by its id, Home's first, then the Meetings page's while it shows: what a brief takes (ask R5,
-    /// R16).
-    func meeting(_ id: String) -> CalendarEvent? { (events + pageEvents).first { $0.id.unicodeScalars.elementsEqual(id.unicodeScalars) } }
+    /// The meetings a brief can take (ask R5, R16): Home's last read's and, while the page shows, the Meetings page's, that have
+    /// not ended, so none is written for a meeting that has.
+    func briefMeetings() -> [CalendarEvent] { let at = now(); return (events + pageEvents).filter { $0.endMs > at } }
+    /// A meeting a brief can take, by its id.
+    func meeting(_ id: String) -> CalendarEvent? { briefMeetings().first { $0.id.unicodeScalars.elementsEqual(id.unicodeScalars) } }
     /// The heads-up's Record (R12): its meeting, looked up again at the click (R10), so one gone meanwhile records as with none,
     /// as the click is the user's choice; with several, which Record cannot tell apart, its Open Delia: the window on Home, where
     /// each has its Record. The offer goes while it is still the one open.
@@ -499,7 +501,7 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
 /// as macOS gives another app's window titles only with Screen Recording, which Delia never asks for; its note's meeting file is
 /// filled through the people's chain; a Record of a meeting records it as the island's Record does, showing the window on Home
 /// (`showWindow`) when its start fails, where it says why; a heads-up's Open Delia shows the window on Home too. A brief's
-/// meeting is Home's last read's or, while the page shows, the Meetings page's (ask R5, R16).
+/// meeting is Home's last read's or, while the page shows, the Meetings page's, until it ends (ask R5, R16).
 @MainActor func connectCalendar(_ calendar: CalendarWatch, recording: RecordingController, library: NotesLibrary, people: NotePeople,
                                 ask: AskRunner, linkHosts: @escaping @MainActor (_ app: String?) -> [String],
                                 showWindow: @escaping @MainActor () -> Void) {
@@ -519,7 +521,7 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     calendar.recordMeeting = { id in recordFromIsland(recording, library: library, event: id, failed: showWindow) }
     calendar.openHome = { library.selection = .page(.home); showWindow() }
     calendar.busy = { recording.state != .idle }
-    ask.meetings = { calendar.events + calendar.pageEvents }
+    ask.meetings = { calendar.briefMeetings() }
 }
 
 /// R12: the island shows the calendar's heads-up as its prompt, whose Record and Not now are the calendar's, an app's going to

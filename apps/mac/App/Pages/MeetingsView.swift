@@ -175,7 +175,8 @@ struct MeetingsPage: View {
                            briefs: offer.brief, records: offer.record, record: { calendar.record(meeting) },
                            brief: { briefing = briefing == meeting.id ? nil : meeting.id })
                     .accessibilityLabel(meetingRowLabel(meeting, recorded: !notes.isEmpty)).accessibilityIdentifier("external.meeting-row")
-                if briefing == meeting.id {
+                // An open brief closes once its meeting stops offering Brief, as when it ended.
+                if briefing == meeting.id && offer.brief {
                     AskView(runtime: runtime, scope: .brief(meeting.id), close: { briefing = nil }).padding(.bottom, 10)
                 }
             }

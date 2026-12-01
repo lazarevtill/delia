@@ -561,6 +561,30 @@ private func todaysMeetings() -> [RawEvent] {
         }
     }
 
+    // spec: calendar R16 ask R5: a brief row open on a meeting closes when the meeting ends, as its row stops offering Brief, and a
+    // Send then refuses it as a meeting gone, sending nothing
+    @Test(.timeLimit(.minutes(1))) func anOpenBriefClosesWhenItsMeetingEnds() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(), runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model)
+        let store = runtime.recording.store, ask = runtime.ask, now = nowMs(), end = now + 4000
+        var note = try await store.create(startMs: 1000, title: "Budget call", startLocal: "2026-11-18 09:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 61_000; note.body.myNotes = "Lisbon first"
+        runtime.library.noteChanged(try await store.save(note))
+        _ = try await store.changePeople(note.header.id, limits: runtime.people.limits) { _ in MeetingFile(attendees: ["Ana Ruiz"]) }
+        try await allowCalendar(runtime, [calendarMeeting("sync", "Sync", start: now - 10 * calendarMinute, end: end, people: ["Ana Ruiz"])])
+        runtime.ui.windowOpen = true // a brief's plan is read only while the window is open
+        let window = try await meetingsWindow(runtime); defer { window.close() }
+        func buttons() -> [String] { accessibilityNodes(window).filter { $0.role == "AXButton" }.map(\.label) }
+        try await waitUntil { buttons().contains(S.briefLabel("Sync")) }
+        let scope = AskScope.brief(try #require(runtime.calendar.pageEvents.first).id)
+        #expect(pressAccessibilityElement(window, label: S.briefLabel("Sync")))
+        try await waitUntil { ask.plans[scope]?.ids == [note.header.id] && buttons().contains(S.briefSend()) }
+        let plan = try #require(ask.plans[scope])
+        try await waitUntil { nowMs() > end && !buttons().contains(S.briefLabel("Sync")) && !buttons().contains(S.briefSend()) }
+        await ask.send(scope, question: "", named: plan) // a Send drawn before the end
+        #expect(ask.plans[scope]?.blocked == .gone && ask.answers[scope] == nil && model.requests.isEmpty)
+    }
+
     // spec: calendar R16: a page row's Record and Brief take the page's latest read: a meeting moved since is not named, and once
     // the page hides, neither falls back to its meetings
     @Test(.timeLimit(.minutes(1))) func recordAndBriefTakeThePagesLatestReadOnly() async throws {
