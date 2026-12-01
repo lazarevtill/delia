@@ -1476,7 +1476,11 @@ struct UICheckConfig: Decodable {
         }
         try require(fake.asks == asks, "meetings-asks-nothing")
         try require(pressAccessibilityElement(w, label: S.calendarShowMac()), "meetings-show")
-        try await until("meetings-allowed") { fake.asks == asks + 1 && calendar.allowed && texts().contains(coming) }
+        try await until("meetings-allowed") { fake.asks == asks + 1 && calendar.allowed }
+        // The watch hears the window on screen again, as the step began: with the screen locked, the window's own occlusion can
+        // have told it otherwise meanwhile, and the page never reads while hidden.
+        calendar.windowOnScreen = false; calendar.windowOnScreen = true
+        try await until("meetings-back") { texts().contains(coming) }
         fake.set(permission: .refused); fake.change()
         try await until("meetings-refused") { texts().contains(S.calendarRefusedMac()) && buttons().contains(S.captureOpenSettings()) }
         var opened: [URL] = []
