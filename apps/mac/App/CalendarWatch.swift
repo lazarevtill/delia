@@ -395,6 +395,11 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         let call = CalendarCall(hosts: linkHosts(app), titles: [], overrunMs: overrun)
         return CalendarRules.taken(calendar.events, named: named, nowMs: nowMs, leadMs: lead, call: call)
     }
+    recording.takeCallEvent = { app, nowMs, besides in
+        guard calendar.allowed else { return nil }
+        let call = CalendarCall(hosts: linkHosts(app), titles: [], overrunMs: overrun)
+        return CalendarRules.ofCall(calendar.events, nowMs: nowMs, leadMs: lead, call: call, besides: besides)
+    }
     recording.tookEvent = { id, event in people.take(id, event: event) }
     calendar.recordMeeting = { id in recordFromIsland(recording, library: library, event: id, failed: showWindow) }
     calendar.openHome = { library.selection = .page(.home); showWindow() }

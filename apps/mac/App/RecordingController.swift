@@ -48,6 +48,11 @@ import os
     /// chooses for the call of the meeting app `app`, the one detection offered or started, or with none the one on the
     /// microphone; nil with no calendar. Asked in the click's own turn, so a read landing later changes nothing.
     var takeEvent: @MainActor (_ named: String?, _ app: String?, _ nowMs: Int64) -> CalendarEvent? = { _, _, _ in nil }
+    /// Detection R5's continuation: the calendar meeting of the next call of the meeting app `app`, by its link hosts alone, never
+    /// `besides`, the one the stopped note took; nil with none or no calendar.
+    var takeCallEvent: @MainActor (_ app: String, _ nowMs: Int64, _ besides: String?) -> CalendarEvent? = { _, _, _ in nil }
+    /// The calendar meeting the last Record took, which the next call going on from it never takes (detection R5).
+    private var took: String?
     /// Fills note `note`'s meeting file with the meeting its recording took (people R4).
     var tookEvent: @MainActor (_ note: String, _ event: CalendarEvent) -> Void = { _, _ in }
     /// The meeting the current Record took, with its generation and without its links, until its note's meeting file is filled:
@@ -158,14 +163,16 @@ import os
     }
     /// `draft` is the open draft note Record attaches to (note R16); nil makes a new note, titled after `meeting` when
     /// detection starts it (detection R5). `event` is the calendar meeting a Record of a meeting names (calendar R10); the
-    /// meeting taken names the note in place of the app or the time.
-    func record(into draft: String? = nil, meeting: String? = nil, event: String? = nil) {
+    /// meeting taken names the note in place of the app or the time; `goesOn`, the next call's note going on from the last one,
+    /// takes only that call's own meeting (detection R5).
+    func record(into draft: String? = nil, meeting: String? = nil, event: String? = nil, goesOn: Bool = false) {
         guard state == .idle else { stopOrRecordAsked?(); return }
         let clock = CaptureClock(), startMs = nowMs(), token = UUID().uuidString
         generation = token; sequence = 0; note = nil; snapshots = []; attached = nil; pendingPauses = []; pausedOnce = false; stopsAtCallEnd = nil
         state = .starting; notice = nil; stopTick = nil; explicitlyPaused = false
         // Its links matter only to the choice, so the invitation's text is not kept beyond it (calendar R10).
-        let chosen = takeEvent(event, meeting, startMs)?.withoutLinks
+        let chosen = (goesOn ? meeting.flatMap { takeCallEvent($0, startMs, took) } : takeEvent(event, meeting, startMs))?.withoutLinks
+        took = chosen?.id
         taken = chosen.map { (token, $0) }
         willStart?()
         transcription?.captureRequested()

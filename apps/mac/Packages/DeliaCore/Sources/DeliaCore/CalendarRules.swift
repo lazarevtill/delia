@@ -113,6 +113,12 @@ public enum CalendarRules {
         guard let named else { return choose(events, nowMs: nowMs, leadMs: leadMs, call: call) }
         return events.first { same($0.id, named) }
     }
+    /// Detection R5's continuation: the event R2 chooses for the next call's note among those with a link on its call's hosts
+    /// alone, never `besides`, the one the stopped note took; none with no such event.
+    public static func ofCall(_ events: [CalendarEvent], nowMs: Int64, leadMs: Int64, call: CalendarCall, besides: String?) -> CalendarEvent? {
+        let window = PreparedCall(call)
+        return choose(events.filter { e in window.links(e) && !(besides.map { same(e.id, $0) } ?? false) }, nowMs: nowMs, leadMs: leadMs, call: call)
+    }
     /// R4: the title a recording takes from its event: the event's, only while the recording still has the title Record gave
     /// it (`given`); a title the user typed, before or while the event was looked up, stays.
     public static func title(current: String, given: String, event: String) -> String? { same(current, given) ? event : nil }

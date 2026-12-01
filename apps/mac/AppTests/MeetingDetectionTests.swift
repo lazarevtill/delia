@@ -55,6 +55,7 @@ private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
             starts.append(app)
             let id = "r\(starts.count)"; now = RunningRecording(id: id, paused: false); return id
         }
+        detection.startNext = detection.start
         detection.stopAtCallEnd = { [weak self] id in
             guard let self else { return }
             stops += 1; stopped.append(id)
@@ -899,6 +900,7 @@ private func recordingConfig() throws -> CaptureConfig {
         controller.allowed = { [unowned self] in opens ? [.microphone] : [] }
         controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source, sounding: true) } }
         controller.takeEvent = { [unowned self] _, app, _ in asked.append(app); return nil }
+        controller.takeCallEvent = { [unowned self] app, _, _ in asked.append(app); return nil }
         controller.noteChanged = { [unowned self] in saves.append(($0.header.id, $0.header.status == .processing)) }
         rig.watch.reads = true; rig.automatic = true
         connectDetection(detection, recording: controller, library: library) { [unowned self] in refused += 1 }

@@ -78,8 +78,8 @@ func sourceWarnings(_ source: CaptureSource, snapshot: SourceSnapshot?, checkFai
 /// the one page that says why whatever page the window last showed, and calls `failed` once, which shows the window; the start
 /// is watched by observation, not polled.
 @MainActor func recordFromIsland(_ recording: RecordingController, library: NotesLibrary, meeting: String? = nil, event: String? = nil,
-                                 failed: @escaping @MainActor () -> Void) {
-    if let meeting { recording.record(meeting: meeting, event: event) } else { recording.record(into: library.recordTarget, event: event) }
+                                 goesOn: Bool = false, failed: @escaping @MainActor () -> Void) {
+    if let meeting { recording.record(meeting: meeting, event: event, goesOn: goesOn) } else { recording.record(into: library.recordTarget, event: event) }
     if recording.state == .starting { watchStart(recording) { library.selection = .page(.home); failed() } }
 }
 @MainActor private func watchStart(_ recording: RecordingController, failed: @escaping @MainActor () -> Void) {

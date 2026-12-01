@@ -41,6 +41,8 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     @ObservationIgnored var running: @MainActor () -> RunningRecording? = { nil }
     /// Record in a new note named after the meeting (R5); the id of the recording it started, nil if none started.
     @ObservationIgnored var start: @MainActor (String) -> String? = { _ in nil }
+    /// R5's continuation: Record of the next call in a new note, as `start`, taking only that call's own calendar meeting.
+    @ObservationIgnored var startNext: @MainActor (String) -> String? = { _ in nil }
     /// The stop at a call's end of the recording with this id (R5), which keeps why (note R25).
     @ObservationIgnored var stopAtCallEnd: @MainActor (String) -> Void = { _ in }
     /// Whether `recordMeetings` is on.
@@ -103,7 +105,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     @discardableResult func stoppedAtCallEnd(_ id: String) -> Bool {
         guard on, let going = continuing, going.id == id else { return false }
         continuing = nil
-        guard holding.contains(going.app), detector.episodeStart(going.app) == going.since, let started = start(going.app) else { return false }
+        guard holding.contains(going.app), detector.episodeStart(going.app) == going.since, let started = startNext(going.app) else { return false }
         detector.own(going.app, recording: started)
         return true
     }
@@ -254,11 +256,14 @@ func continuousMilliseconds() -> @Sendable () -> Int {
     detection.running = {
         recording.state == .idle ? nil : RunningRecording(id: recording.generation, paused: recording.paused, pausedOnce: recording.pausedOnce)
     }
-    detection.start = { meeting in
-        guard recording.state == .idle else { return nil }
-        recordFromIsland(recording, library: library, meeting: meeting, failed: failed)
-        return recording.state == .idle ? nil : recording.generation
+    func start(goesOn: Bool) -> @MainActor (String) -> String? {
+        { meeting in
+            guard recording.state == .idle else { return nil }
+            recordFromIsland(recording, library: library, meeting: meeting, goesOn: goesOn, failed: failed)
+            return recording.state == .idle ? nil : recording.generation
+        }
     }
+    detection.start = start(goesOn: false); detection.startNext = start(goesOn: true)
 }
 
 /// Recording R45: the app's wiring of the call detection sees: the notes read it with the recording (`TranscriptionApp.callOn`),
