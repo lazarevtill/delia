@@ -28,6 +28,15 @@ import os
     /// The generation whose stop is the one at its call's end (detection R5), which keeps why in `stop.json` (note R25). Any end
     /// of that recording clears it, and so does a user's Stop while that stop is still pending.
     private(set) var stopsAtCallEnd: String?
+    /// Awaited right before Stop saves a recording's note complete, so the copy it owes is on the disk first (recording R47).
+    var owesCopy: ((String) async -> Void)?
+    /// Told of a recording's note the moment Stop saved it complete (processing), before its run is queued (recording R47).
+    var savedComplete: ((StoredNote) -> Void)?
+    /// Awaited at launch before recovery: the notes a crash left recording, whose copies are then owed on the disk (recording R47).
+    var launchOwes: (() async -> [String])?
+    /// Told at launch, after recovery and before its sweep, of the recordings recovery saved complete and of those it was given
+    /// (recording R47).
+    var launchCopies: (([NoteHeader], [String]) async -> Void)?
     /// Told once a recording stopped at its call's end is stopped and idle, with the note its last save returned (note R25);
     /// never when that note became a draft again, its stop failed or that save failed.
     var stoppedByItself: ((StoredNote) -> Void)?
@@ -150,8 +159,10 @@ import os
         }
     }
     func launch() async throws {
+        let unfinished = await launchOwes?() ?? []
         let recovery = try await store.recover(length: { try recordedSampleCount($0) }, reconcile: { try reconcileRecordedWav($0, samples: $1) })
         pending = recovery.pending
+        await launchCopies?(recovery.recovered, unfinished)
         let limits = retentionLimits()
         let retention = await store.availability(after: try await store.sweep(budget: limits.budget, before: limits.before))
         let codes = Set((recovery.failures + retention.failures).map(\.code)).sorted()
@@ -362,6 +373,10 @@ import os
             }
             let folder = try store.folder(id)
             let complete = result.isComplete && recorded.allSatisfy { (try? recordedSampleCount(folder.appending(path: $0.file))) == result.samples }
+            if complete {
+                await owesCopy?(id)
+                guard current(token, id: id) else { return }
+            }
             let saved = try await store.update(id) { saved in
                 saved.header.stopSamples = result.samples; saved.header.endMs = end
                 saved.header.sources = result.sources.map(\.info)
@@ -372,6 +387,7 @@ import os
             note = saved; lastID = saved.header.id; noteChanged(saved); stopped = saved
             if saved.header.status == .processing {
                 let candidate = ResumeCandidate(id: id, endMs: end)
+                savedComplete?(saved)
                 pending.append(candidate); transcription?.captureFinished(candidate)
             }
             notice = complete ? .pending : .saveFailed

@@ -57,6 +57,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let insightLimits: InsightLimits
     /// The note page's player over a kept recording (docs/specs/playback.md).
     let player: NotePlayer
+    /// Each recorded call's audio saved also to the folder the user chose (docs/specs/recording.md R47).
+    let audioCopies: AudioCopies
     /// The note page's highlights and their limits (docs/specs/marks.md).
     let markLimits: MarkLimits
     private(set) lazy var marks = NoteMarks(store: recording.store, limits: markLimits, work: settingsWork)
@@ -95,8 +97,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                  mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, search: NoteSearch, webhook: WebhookController, feed: RecordingFeed,
                  saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController, ready: ReadyNotification,
                  appSettings: AppSettings, shortcuts: ShortcutsConfig, retention: RetentionChoices, microphones: MicrophoneList, login: LaunchAtLogin,
-                 detection: MeetingDetection, checkMicrophone: CheckMicrophone?, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, markLimits: MarkLimits,
-                 settingsWork: SettingsWork, collections: NoteCollections, vocabulary: VocabularySettings, importer: Importer,
+                 detection: MeetingDetection, checkMicrophone: CheckMicrophone?, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, audioCopies: AudioCopies,
+                 markLimits: MarkLimits, settingsWork: SettingsWork, collections: NoteCollections, vocabulary: VocabularySettings, importer: Importer,
                  engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, auto: SummaryAuto, launchReads: [Task<Bool, Never>],
                  ask: AskRunner, aiApps: AiApps, people: NotePeople, calendar: CalendarWatch, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
@@ -104,6 +106,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island; self.ready = ready
         self.appSettings = appSettings; self.shortcuts = shortcuts; self.retention = retention; self.microphones = microphones; self.login = login
         self.detection = detection; self.checkMicrophone = checkMicrophone; self.fillerWords = fillerWords; self.insightLimits = insightLimits; self.player = player
+        self.audioCopies = audioCopies
         self.markLimits = markLimits; self.settingsWork = settingsWork; self.collections = collections
         self.vocabulary = vocabulary; self.importer = importer; self.synthetic = synthetic
         self.engines = engines; self.templates = templates; self.summaries = summaries; self.ask = ask; self.aiApps = aiApps; self.people = people
@@ -267,6 +270,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                                                 hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
             connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: realAudio)
             connectRetention(settings: appSettings, recording: recording, choices: retention)
+            let audioCopies = AudioCopies(store: store, settings: appSettings, part: playback.clipPartSeconds * sampleRate,
+                                          leftoverHours: config.mac.leftoverCopyHours)
+            connectAudioCopies(audioCopies, recording: recording)
             // The UI check's runtime never listens to the audio server: its detection hears only the check's stand-in.
             let checkMicrophone = synthetic ? CheckMicrophone() : nil
             let detection = MeetingDetection(rules: meetings, watch: { told in
@@ -289,7 +295,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                               island: island, ready: ready, appSettings: appSettings, shortcuts: shortcuts, retention: retention,
                               microphones: microphones, login: login, detection: detection, checkMicrophone: checkMicrophone, fillerWords: fillers.words,
                               insightLimits: insightLimits, player: NotePlayer(config: playback, lines: { transcription.transcript.lines }),
-                              markLimits: markLimits, settingsWork: settingsWork, collections: collections, vocabulary: vocabulary,
+                              audioCopies: audioCopies, markLimits: markLimits, settingsWork: settingsWork, collections: collections, vocabulary: vocabulary,
                               importer: Importer(store: store, library: library, coordinator: transcription.coordinator,
                                                  publish: { transcription.noteSaved($0) }, config: importConfig),
                               engines: engines, templates: templates, summaries: summaries, auto: auto, launchReads: [templatesRead, collectionsRead],

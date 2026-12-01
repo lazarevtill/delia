@@ -1751,6 +1751,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func noteAudioCopyFailedMac(_ a0: String) -> String {
+        let en = "Delia couldn't save this call's audio to {0}."
+        let ru = "Delia не удалось сохранить аудио этого звонка в папку {0}."
+        let es = "Delia no pudo guardar el audio de esta llamada en {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func noteSpeakerRename() -> String {
         let en = "Rename speaker"
         let ru = "Изменить имя"
@@ -3246,6 +3253,34 @@ enum S {
         let en = "Delia lost these choices, so it keeps all audio until you choose again."
         let ru = "Delia потеряла этот выбор, поэтому хранит всё аудио, пока вы не выберете снова."
         let es = "Delia perdió estas opciones, así que guarda todo el audio hasta que elijas de nuevo."
+        return pick(en, ru, es)
+    }
+
+    static func settingsAudioBudgetUnlimitedMac() -> String {
+        let en = "No limit"
+        let ru = "Без ограничений"
+        let es = "Sin límite"
+        return pick(en, ru, es)
+    }
+
+    static func settingsAudioCopyMac() -> String {
+        let en = "Also save each call's audio to"
+        let ru = "Также сохранять аудио каждого звонка в папку"
+        let es = "Guardar también el audio de cada llamada en"
+        return pick(en, ru, es)
+    }
+
+    static func settingsAudioCopyChooseMac() -> String {
+        let en = "Choose folder…"
+        let ru = "Выбрать папку…"
+        let es = "Elegir carpeta…"
+        return pick(en, ru, es)
+    }
+
+    static func settingsAudioCopyClearMac() -> String {
+        let en = "Stop saving copies"
+        let ru = "Больше не сохранять копии"
+        let es = "Dejar de guardar copias"
         return pick(en, ru, es)
     }
 

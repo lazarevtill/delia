@@ -259,7 +259,7 @@ nonisolated func writeClip(_ tracks: [FileHandle], span: ClipSpan, part: Int, re
 }
 
 /// `count` 16-bit samples of a track from sample `offset`, read through its handle.
-private nonisolated func readSamples(_ track: FileHandle, from offset: Int, count: Int) throws -> [Int16] {
+nonisolated func readSamples(_ track: FileHandle, from offset: Int, count: Int) throws -> [Int16] {
     guard count > 0 else { return [] }
     try track.seek(toOffset: UInt64(44 + offset * 2))
     let data = try track.read(upToCount: count * 2) ?? Data()

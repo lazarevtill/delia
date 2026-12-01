@@ -33,7 +33,7 @@ func writeAtomic(_ data: Data, to url: URL, temp: URL) throws {
                 offset += count
             }
         }
-        try flush(fd)
+        try flushToDisk(fd)
         guard rename(temp.path(percentEncoded: false), url.path(percentEncoded: false)) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
@@ -44,8 +44,9 @@ func writeAtomic(_ data: Data, to url: URL, temp: URL) throws {
     }
 }
 
-/// `F_FULLFSYNC`, as Rust's `sync_all` does on macOS: a plain `fsync` can leave the data in the drive's cache.
-private func flush(_ fd: Int32) throws {
+/// `F_FULLFSYNC`, as Rust's `sync_all` does on macOS: a plain `fsync` can leave the data in the drive's cache. A volume that
+/// refuses it gets `fsync`; any other error is thrown.
+public func flushToDisk(_ fd: Int32) throws {
     if fcntl(fd, F_FULLFSYNC) != 0 {
         let code = errno
         switch code {

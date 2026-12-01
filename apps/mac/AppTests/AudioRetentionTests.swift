@@ -45,6 +45,33 @@ private func hasAudio(_ store: NoteStore, _ start: Int64) throws -> Bool {
     #expect(retentionLimits(settings, readable: true, choices: choices, defaultBytes: 99, nowMs: now) == (.max, nil))
 }
 
+// No limit keeps every ready note's audio whatever the budget, while the days kept still sweep; it is written only while
+// chosen, and a file from before it reads as it did.
+// spec: recording R43
+@MainActor @Test(.timeLimit(.minutes(1))) func noLimitSweepsNothingByTheBudgetAndAnOlderFileReadsAsBefore() async throws {
+    let choices = RetentionChoices(budgetChoicesGb: [1, 5], keepDaysChoices: [7, 30]), now: Int64 = 100 * day
+    var settings = MacSettings()
+    settings.audioBudgetUnlimited = true
+    #expect(retentionLimits(settings, readable: true, choices: choices, defaultBytes: 99, nowMs: now) == (.max, nil))
+    settings.keepAudioDays = 7
+    #expect(retentionLimits(settings, readable: true, choices: choices, defaultBytes: 99, nowMs: now) == (.max, 93 * day))
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let file = dir.root.appending(path: "settings.json")
+    try Data(#"{"version": 1, "launchAtLoginRegistered": true, "audioBudgetGb": 5}"#.utf8).write(to: file)
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+    #expect(!runtime.appSettings.value.audioBudgetUnlimited && runtime.appSettings.value.audioBudgetGb == 5)
+    let old = nowMs() - day
+    try await note(store, start: old, .ready)
+    // Over the 2 GB default; sparse, so it takes no room.
+    let wav = try FileHandle(forWritingTo: store.folder(String(old)).appending(path: "mic.wav"))
+    try wav.truncate(atOffset: 3 << 30); try wav.close()
+    #expect(await runtime.chooseRetention { $0.audioBudgetUnlimited = true; $0.audioBudgetGb = nil })
+    #expect(try hasAudio(store, old) && String(contentsOf: file, encoding: .utf8).contains(#""audioBudgetUnlimited" : true"#))
+    #expect(AppSettings(dir: dir).value.audioBudgetUnlimited)
+    #expect(await runtime.chooseRetention { $0.audioBudgetUnlimited = false })
+    #expect(try !hasAudio(store, old) && !String(contentsOf: file, encoding: .utf8).contains("audioBudgetUnlimited"))
+}
+
 // The user kept 100 GB, then `settings.json` broke in a field that has nothing to do with audio: the launch that sets it
 // aside, and the launches after, sweep nothing until the audio choices are saved again.
 // spec: recording R28 R43

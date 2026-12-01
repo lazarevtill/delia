@@ -39,6 +39,8 @@ public struct AudioTrashResult: Sendable, Equatable {
 public struct RecoveryResult: Sendable {
     public var pending: [ResumeCandidate] = []
     public var failures: [NoteStoreFailure] = []
+    /// The notes saved as recording, as a crash leaves them, that recovery saved complete (processing): Stop's work (R47).
+    public var recovered: [NoteHeader] = []
 }
 /// One serial owner of every note mutation. Recording and note consumers call these methods, never write note.json directly.
 public actor NoteStore {
@@ -232,6 +234,7 @@ public actor NoteStore {
                 note.header.status = .processing; note.body.error = nil
                 try save(note)
                 result.pending.append(ResumeCandidate(id: entry.id, endMs: note.header.endMs!))
+                if entry.header.status == .recording { result.recovered.append(note.header) }
             } catch {
                 let code = (error as? POSIXError)?.code == .EOVERFLOW ? "note-invalid" : "save-failed"
                 result.failures.append(NoteStoreFailure(id: entry.id, code: code, source: nil))
@@ -405,8 +408,14 @@ public actor NoteStore {
             return v?.isRegularFile == true && v?.isSymbolicLink != true
         }
     }
+    /// Recording R47: the notes whose audio a copy owes, which no sweep takes, as it takes no stuck note's, until it is released.
+    private nonisolated let copying = Mutex<Set<String>>([])
+    /// Recording R47: no sweep takes note `id`'s audio from now until `releaseAudio`; taken at once, off the actor, so a copy
+    /// holds it before its note can be ready, and a sweep under way sees it before it deletes that note's audio.
+    public nonisolated func holdAudio(_ id: String) { _ = copying.withLock { $0.insert(id) } }
+    public nonisolated func releaseAudio(_ id: String) { _ = copying.withLock { $0.remove(id) } }
     /// Recording R31, and R43 with `before`: the ready notes' audio over `budget` goes, oldest first, and before that the
-    /// audio of each ready note that started before `before`, whatever the budget.
+    /// audio of each ready note that started before `before`, whatever the budget; a note a copy holds keeps it (R47).
     public func sweep(budget: Int64, before: Int64? = nil) throws -> RetentionResult {
         var result = RetentionResult()
         var rows: [RetainedAudio] = []
@@ -428,6 +437,8 @@ public actor NoteStore {
                 rows[index].stuck = true
                 continue
             }
+            // A hold taken since the rows were read, as Try again's while this sweep runs, keeps the note's audio (R47).
+            if copying.withLock({ $0.contains(id) }) { rows[index].stuck = true; continue }
             let dir = try folder(id)
             var left: Int64 = 0
             var removed = false, failed = false

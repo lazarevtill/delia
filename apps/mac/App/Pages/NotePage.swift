@@ -172,8 +172,8 @@ struct NotePage: View {
                 if runtime.ui.find.open, runtime.ui.find.noteID == note.header.id { FindBar(find: runtime.ui.find) }
             }
     }
-    /// Capture: the controls for a draft or the recording note, with each source's state; a recorded note's warnings;
-    /// the live transcript's warning while it records.
+    /// Capture: the controls for a draft or the recording note, with each source's state; a recorded note's warnings and a copy
+    /// of its audio that could not be saved; the live transcript's warning while it records.
     @ViewBuilder private func capture(_ note: StoredNote) -> some View {
         if note.header.isDraft || runtime.recording.lastID == note.header.id && runtime.recording.state != .idle {
             CaptureControls(runtime: runtime, library: library, visible: runtime.ui.windowOnScreen)
@@ -181,6 +181,15 @@ struct NotePage: View {
             ForEach(noteWarnings(note.header.sources), id: \.self) { Text($0).font(.caption) }
             if let stopped = stops.last, stopped.id == note.header.id, let line = stopLine(stopped.read, endMs: note.header.endMs) {
                 Text(line).font(.caption).foregroundStyle(.secondary)
+            }
+            // A copy of the call's audio that could not be saved, with Try again once its audio is known kept (recording R47).
+            if let folder = runtime.audioCopies.failed[note.header.id] {
+                HStack(spacing: 12) {
+                    Text(S.noteAudioCopyFailedMac(folder.name)).font(.caption)
+                    if runtime.transcription.availability[note.header.id] == true {
+                        Button(S.homeTryAgain()) { runtime.audioCopies.retry(note.header) }.font(.caption)
+                    }
+                }
             }
         }
         if let summary = runtime.feed.summary, summary.noteID == note.header.id, summary.liveWarning != nil {
