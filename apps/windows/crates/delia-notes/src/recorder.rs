@@ -269,13 +269,25 @@ impl Recorder {
 
     /// R34: the newest stretch of a source for the live transcript; none for the computer's sound while it has no
     /// track.
-    /// R34: whether the live transcript can vouch for the quiet now: every source recorded is connected and none has
-    /// more than `most` seconds of audio waiting for it.
-    pub(crate) fn live_vouches(&self, most: f64) -> bool {
+    /// R34: whether the live transcript can vouch for the quiet now: every source recorded is there and connected, the
+    /// computer's sound too while it is recorded.
+    pub(crate) fn live_vouches(&self) -> bool {
+        let system = match (&self.system, self.call_sound) {
+            (_, false) => true,
+            (Some(system), true) => system.status().connected,
+            (None, true) => false,
+        };
+        system && self.microphone.status().connected
+    }
+
+    /// R34: the most audio, in ms, any source recorded has waiting for the live transcript.
+    pub(crate) fn live_pending_ms(&self) -> u64 {
         let system = self.system.as_ref().filter(|_| self.call_sound);
         std::iter::once(&self.microphone)
             .chain(system)
-            .all(|track| track.status().connected && track.live_pending() <= most)
+            .map(|track| (track.live_pending() * 1000.0).round() as u64)
+            .max()
+            .unwrap_or(0)
     }
 
     pub(crate) fn take_live_chunk(&self, source: SourceKind) -> Option<(f64, Vec<f32>)> {

@@ -1218,28 +1218,6 @@ impl Notes {
                     let Some(decoder) = decoder.as_ref() else {
                         continue; // R30: no live lines before the engine is installed
                     };
-                    // R34: the quiet the live transcript can vouch for: none during a Pause, while a source is not
-                    // connected or while one is behind by more than a stretch can be; a recording quiet for
-                    // `quietStopMinutes` lets the app decide whether it stops, as a meeting app holding the microphone
-                    // keeps it going, with its Pauses so far, so a stop a Pause and Resume overtook is none.
-                    let seen = {
-                        let slot = inner.recorder.lock().unwrap();
-                        let Some(live) = slot.as_ref().filter(|live| live.recorder.id == id) else {
-                            return;
-                        };
-                        let recorder = &live.recorder;
-                        let vouches = !recorder.paused()
-                            && recorder.live_vouches(audio_config().live.max_seconds);
-                        (recorder.pauses, vouches, recorder.elapsed_ms())
-                    };
-                    let (pauses, vouches, now) = seen;
-                    if pauses != pauses_seen || !vouches {
-                        pauses_seen = pauses;
-                        quiet.restart(now);
-                    }
-                    if vouches && quiet_stop_ms > 0 && quiet.quiet_ms(now) >= quiet_stop_ms {
-                        (inner.emit)(NotesEvent::Quiet(id.clone(), pauses));
-                    }
                     for kind in [SourceKind::Microphone, SourceKind::System] {
                         let stretch = {
                             let slot = inner.recorder.lock().unwrap();
@@ -1285,6 +1263,34 @@ impl Notes {
                         if kind == SourceKind::System {
                             others.fetch_add(1, Ordering::Relaxed);
                         }
+                    }
+                    // R34: once this turn's stretches are examined, the quiet the live transcript can vouch for: none
+                    // during a Pause or while a source it records is not connected, and none past the audio still
+                    // waiting for it. A recording quiet for `quietStopMinutes` lets the app decide whether it stops, as
+                    // a meeting app holding the microphone keeps it going, with its Pauses so far, so a stop a Pause and
+                    // Resume overtook is none.
+                    let seen = {
+                        let slot = inner.recorder.lock().unwrap();
+                        let Some(live) = slot.as_ref().filter(|live| live.recorder.id == id) else {
+                            return;
+                        };
+                        let recorder = &live.recorder;
+                        let vouches = !recorder.paused() && recorder.live_vouches();
+                        (
+                            recorder.pauses,
+                            vouches,
+                            recorder.elapsed_ms(),
+                            recorder.live_pending_ms(),
+                        )
+                    };
+                    let (pauses, vouches, now, pending) = seen;
+                    if pauses != pauses_seen || !vouches {
+                        pauses_seen = pauses;
+                        quiet.restart(now);
+                    }
+                    let examined = now.saturating_sub(pending);
+                    if vouches && quiet_stop_ms > 0 && quiet.quiet_ms(examined) >= quiet_stop_ms {
+                        (inner.emit)(NotesEvent::Quiet(id.clone(), pauses));
                     }
                 }
             })
