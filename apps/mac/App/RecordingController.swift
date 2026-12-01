@@ -28,6 +28,8 @@ import os
     /// The generation whose stop is the one at its call's end (detection R5), which keeps why in `stop.json` (note R25). Any end
     /// of that recording clears it, and so does a user's Stop while that stop is still pending.
     private(set) var stopsAtCallEnd: String?
+    /// Told of a recording's note the moment Stop saved it complete (processing), before its run is queued (recording R47).
+    var savedComplete: ((StoredNote) -> Void)?
     /// Told once a recording stopped at its call's end is stopped and idle, with the note its last save returned (note R25);
     /// never when that note became a draft again, its stop failed or that save failed.
     var stoppedByItself: ((StoredNote) -> Void)?
@@ -352,6 +354,7 @@ import os
             note = saved; lastID = saved.header.id; noteChanged(saved); stopped = saved
             if saved.header.status == .processing {
                 let candidate = ResumeCandidate(id: id, endMs: end)
+                savedComplete?(saved)
                 pending.append(candidate); transcription?.captureFinished(candidate)
             }
             notice = complete ? .pending : .saveFailed

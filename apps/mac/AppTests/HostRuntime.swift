@@ -37,6 +37,7 @@ import Synchronization
     let fillerWords: [String]
     let insightLimits: InsightLimits
     let player: NotePlayer
+    let audioCopies: AudioCopies
     let markLimits: MarkLimits
     private(set) lazy var marks = NoteMarks(store: recording.store, limits: markLimits, work: settingsWork)
     let people: NotePeople
@@ -135,6 +136,7 @@ import Synchronization
         let playback: PlaybackConfig = try json("config/playback.json")
         try playback.validate()
         player = NotePlayer(config: playback, lines: { transcription.transcript.lines })
+        audioCopies = AudioCopies(store: store, part: playback.clipPartSeconds * sampleRate)
         vocabulary = VocabularySettings(dir: dir, limits: try json("config/vocabulary.json"), taken: { transcription.coordinator.vocabulary = $0 })
         liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
         library = NotesLibrary(store: store, load: { try await store.load($0) }, list: list.map { list in { try await list(store) } })
@@ -197,6 +199,7 @@ import Synchronization
         connectCall(detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)
+        connectAudioCopies(audioCopies, recording: recording, settings: appSettings)
         connectReadyClicks(ready) { [weak self] in self?.windowShows += 1 }
     }
 }

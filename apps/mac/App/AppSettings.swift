@@ -33,6 +33,8 @@ struct MacSettings: Codable, Equatable, Sendable {
     var keepAudioDays: Int?
     /// Keep up to's No limit, the Mac's own, by which the budget sweeps nothing; `audioBudgetGb` is nil beside it (recording R43).
     var audioBudgetUnlimited = false
+    /// The folder each recorded call's audio is also saved to, as a bookmark of it, nil for none (recording R47).
+    var audioCopyFolder: Data?
     /// A file that could not be read was set aside, so the audio choices it held are unknown: nothing is swept until the
     /// user saves them again in Settings (recording R43). Written at once, and taken again from a set-aside file with no
     /// `settings.json` beside it, so a later launch keeps it also when that write failed.
@@ -67,7 +69,7 @@ struct MacSettings: Codable, Equatable, Sendable {
     mutating func setAuto(_ id: String, _ choice: AutoChoice) { summaryAuto[id] = choice; summaryAutoHeld[id] = nil }
     private enum CodingKeys: String, CodingKey {
         case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
-        case detectMeetings, recordMeetings, readyNotification, hideFillers, audioBudgetGb, keepAudioDays, audioBudgetUnlimited, retentionUnknown, webhookFormat
+        case detectMeetings, recordMeetings, readyNotification, hideFillers, audioBudgetGb, keepAudioDays, audioBudgetUnlimited, audioCopyFolder, retentionUnknown, webhookFormat
         case summaryEngine, summaryEngines, summaryTemplate, mcpServer, summaryAuto, summaryAutoWaiting
     }
     // A file from before a key existed keeps its other values and takes that key's default.
@@ -89,6 +91,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         audioBudgetGb = (try? c.decodeIfPresent(Int.self, forKey: .audioBudgetGb)) ?? nil
         keepAudioDays = (try? c.decodeIfPresent(Int.self, forKey: .keepAudioDays)) ?? nil
         audioBudgetUnlimited = (try? c.decodeIfPresent(Bool.self, forKey: .audioBudgetUnlimited)) ?? false
+        audioCopyFolder = (try? c.decodeIfPresent(Data.self, forKey: .audioCopyFolder)) ?? nil
         retentionUnknown = try c.decodeIfPresent(Bool.self, forKey: .retentionUnknown) ?? false
         // A format this version does not know is JSON, never a file set aside.
         webhookFormat = (try? c.decodeIfPresent(WebhookFormat.self, forKey: .webhookFormat)) ?? nil
@@ -123,6 +126,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encode(audioBudgetGb, forKey: .audioBudgetGb)
         try c.encode(keepAudioDays, forKey: .keepAudioDays)
         if audioBudgetUnlimited { try c.encode(audioBudgetUnlimited, forKey: .audioBudgetUnlimited) }
+        try c.encodeIfPresent(audioCopyFolder, forKey: .audioCopyFolder)
         if retentionUnknown { try c.encode(retentionUnknown, forKey: .retentionUnknown) }
         try c.encode(webhookFormat, forKey: .webhookFormat)
         try c.encode(summaryEngine, forKey: .summaryEngine)

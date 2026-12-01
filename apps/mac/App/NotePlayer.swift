@@ -213,9 +213,10 @@ let clipLink: ClipLink = { Darwin.link($0, $1) == 0 ? 0 : errno }
 /// The name an unfinished clip starts with, beside its place: one left behind, as at Quit, is Delia's own to remove.
 let unfinishedClip = ".delia-unfinished-clip-"
 
-/// R4: the unfinished clips an earlier save left in `folder`, as when Delia quit while one was written; only files of that name.
-nonisolated func removeUnfinishedClips(in folder: URL) {
-    for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(unfinishedClip) {
+/// R4: the unfinished clips an earlier save left in `folder`, as when Delia quit while one was written; only files of that name,
+/// `prefix`, which is an unfinished copy's for the copies of recording R47.
+nonisolated func removeUnfinishedClips(in folder: URL, prefix: String = unfinishedClip) {
+    for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(prefix) {
         try? FileManager.default.removeItem(at: folder.appending(path: name))
     }
 }
@@ -259,7 +260,7 @@ nonisolated func writeClip(_ tracks: [FileHandle], span: ClipSpan, part: Int, re
 }
 
 /// `count` 16-bit samples of a track from sample `offset`, read through its handle.
-private nonisolated func readSamples(_ track: FileHandle, from offset: Int, count: Int) throws -> [Int16] {
+nonisolated func readSamples(_ track: FileHandle, from offset: Int, count: Int) throws -> [Int16] {
     guard count > 0 else { return [] }
     try track.seek(toOffset: UInt64(44 + offset * 2))
     let data = try track.read(upToCount: count * 2) ?? Data()

@@ -2978,6 +2978,14 @@
         "windows"
       ]
     },
+    "note.audio-copy-failed-mac": {
+      "en": "Delia couldn't save this call's audio to {0}.",
+      "ru": "Delia не удалось сохранить аудио этого звонка в папку {0}.",
+      "es": "Delia no pudo guardar el audio de esta llamada en {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "note.speaker.rename": {
       "en": "Rename speaker",
       "ru": "Изменить имя",
@@ -5599,6 +5607,30 @@
       "en": "No limit",
       "ru": "Без ограничений",
       "es": "Sin límite",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.audio-copy-mac": {
+      "en": "Also save each call's audio to",
+      "ru": "Также сохранять аудио каждого звонка в папку",
+      "es": "Guardar también el audio de cada llamada en",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.audio-copy-choose-mac": {
+      "en": "Choose folder…",
+      "ru": "Выбрать папку…",
+      "es": "Elegir carpeta…",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.audio-copy-clear-mac": {
+      "en": "Stop saving copies",
+      "ru": "Больше не сохранять копии",
+      "es": "Dejar de guardar copias",
       "platforms": [
         "mac"
       ]

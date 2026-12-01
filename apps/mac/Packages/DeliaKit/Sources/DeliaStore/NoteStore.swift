@@ -405,8 +405,14 @@ public actor NoteStore {
             return v?.isRegularFile == true && v?.isSymbolicLink != true
         }
     }
+    /// Recording R47: the notes whose audio a copy reads, which no sweep takes, as it takes no stuck note's, until it ends.
+    private nonisolated let copying = Mutex<Set<String>>([])
+    /// Recording R47: no sweep takes note `id`'s audio from now until `releaseAudio`; taken at once, off the actor, so a copy
+    /// holds it before its note can be ready.
+    public nonisolated func holdAudio(_ id: String) { _ = copying.withLock { $0.insert(id) } }
+    public nonisolated func releaseAudio(_ id: String) { _ = copying.withLock { $0.remove(id) } }
     /// Recording R31, and R43 with `before`: the ready notes' audio over `budget` goes, oldest first, and before that the
-    /// audio of each ready note that started before `before`, whatever the budget.
+    /// audio of each ready note that started before `before`, whatever the budget; a note a copy holds keeps it (R47).
     public func sweep(budget: Int64, before: Int64? = nil) throws -> RetentionResult {
         var result = RetentionResult()
         var rows: [RetainedAudio] = []
@@ -416,7 +422,8 @@ public actor NoteStore {
             let bytes = CaptureSource.allCases.reduce(Int64(0)) { sum, s in
                 sum + Int64((try? dir.appending(path: s.file).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
             }
-            rows.append(RetainedAudio(id: entry.id, startMs: entry.header.startMs, status: .ready, bytes: bytes))
+            rows.append(RetainedAudio(id: entry.id, startMs: entry.header.startMs, status: .ready, bytes: bytes,
+                                      stuck: copying.withLock { $0.contains(entry.id) }))
         }
         while let id = retentionOrder(rows, budget: budget, before: before).first {
             let index = rows.firstIndex { $0.id == id }!

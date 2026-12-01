@@ -42,7 +42,7 @@ extension AppRuntime {
 }
 
 /// Settings' Recordings' audio (recording R43): Keep up to, the default, a budget or No limit, and Delete audio older than,
-/// never or a number of days.
+/// never or a number of days; then where each call's audio is also saved (R47).
 struct AudioRetentionSection: View {
     let runtime: AppRuntime
     /// Keep up to's No limit in the picker, a tag no budget of `budgetChoicesGb` can be, saved as `audioBudgetUnlimited`.
@@ -67,6 +67,7 @@ struct AudioRetentionSection: View {
             Text(S.settingsRetentionKept()).font(.caption).foregroundStyle(.secondary)
             if value.retentionUnknown { Text(S.settingsRetentionUnknown()).font(.caption) }
             if notSaved { Text(S.captureChoiceNotSaved()).font(.caption) }
+            AudioCopyRows(runtime: runtime)
         }
     }
     /// What is saved, a value not offered showing as the default; a pick is saved before it is taken, on the settings
