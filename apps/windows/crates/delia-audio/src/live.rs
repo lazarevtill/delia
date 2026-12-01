@@ -70,6 +70,15 @@ impl LiveBuffer {
         self.end().saturating_sub(self.next.max(self.start))
     }
 
+    /// R34: whether the samples waiting hold any sound at or over `quiet_peak`, as speech not decoded yet may.
+    pub(crate) fn pending_audible(&self, p: &LiveParams) -> bool {
+        let from = self.next.max(self.start) - self.start;
+        self.samples
+            .iter()
+            .skip(from)
+            .any(|x| x.abs() >= p.quiet_peak)
+    }
+
     /// The timeline position after the newest sample.
     pub(crate) fn end(&self) -> usize {
         self.start + self.samples.len()
@@ -165,14 +174,24 @@ mod tests {
         assert_eq!(live.take(&p), None, "a quiet stretch is skipped");
         assert_eq!(live.pending(), 0);
         assert_eq!(live.examined(), (RATE * 3, 0));
+        assert!(!live.pending_audible(&p));
+        live.append(&vec![0.5; RATE / 2], &p);
+        assert!(
+            live.pending_audible(&p),
+            "sound waits, as speech not decoded yet may"
+        );
         live.append_silence(RATE * 2, &p);
         assert_eq!(
             live.examined().1,
-            RATE * 5,
+            RATE * 11 / 2,
             "a gap's silence is never examined"
         );
         live.append(&vec![0.0; RATE * 40], &p);
-        assert_eq!(live.examined(), (RATE * 15, RATE * 15), "dropped unread");
+        assert_eq!(
+            live.examined(),
+            (RATE * 31 / 2, RATE * 31 / 2),
+            "dropped unread"
+        );
     }
 
     // spec: recording R34

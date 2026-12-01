@@ -42,7 +42,9 @@ pub(crate) struct LiveQuiet {
     pub(crate) examined: u64,
     pub(crate) lost: u64,
     pub(crate) others_pending: u64,
-    pub(crate) interruptions: usize,
+    /// The computer's sound waiting for the live transcript holds sound, as speech not decoded yet may.
+    pub(crate) others_audible: bool,
+    pub(crate) interruptions: u64,
 }
 
 impl Recorder {
@@ -298,12 +300,8 @@ impl Recorder {
             examined: ms(examined),
             lost: ms(lost),
             others_pending: system.map_or(0, |system| ms(system.live_pending())),
-            interruptions: tracks()
-                .map(|track| {
-                    let status = track.status();
-                    status.warnings.len() + status.devices.len()
-                })
-                .sum(),
+            others_audible: system.is_some_and(Track::live_pending_audible),
+            interruptions: tracks().map(Track::breaks).sum(),
         })
     }
 
