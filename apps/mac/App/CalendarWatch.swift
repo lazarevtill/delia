@@ -193,7 +193,7 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     private(set) var pageEvents: [CalendarEvent] = []
     /// The same meetings under the days they start on: the latest day first, each day's meetings earliest first.
     private(set) var pageDays: [DayGroup] = []
-    /// When the page's last read was made; 0 before one.
+    /// When the page's last read landed; 0 before one.
     private(set) var pageMs: Int64 = 0
     /// The page's last read failed, so it says the calendar could not be read.
     private(set) var pageFailed = false
@@ -203,7 +203,7 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     var pageShown = false {
         didSet {
             guard pageShown != oldValue else { return }
-            if pageShown { readPage() } else { pageAgain = false; pageEvents = []; pageDays = []; pageMs = 0; pageFailed = false; aim(now()) }
+            if pageShown { readPage() } else { pageAgain = false; pageEvents = []; pageDays = []; pageMs = 0; pageFailed = false; refresh() }
         }
     }
     /// The moment the page's rows are read against: its last read, or Home's list worked out again, at each read, at each start
@@ -428,12 +428,12 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
                     return .success((made, meetingDays(made)))
                 } catch { return .failure(error) }
             }.value
-            finishedPage(result, mine, at)
+            finishedPage(result, mine)
         }
     }
     /// Publishes the page's read as `finished` does Home's, only while the page shows; one that fails gives no meetings and
     /// says so.
-    private func finishedPage(_ result: Result<([CalendarEvent], [DayGroup]), any Error>, _ mine: Int, _ at: Int64) {
+    private func finishedPage(_ result: Result<([CalendarEvent], [DayGroup]), any Error>, _ mine: Int) {
         reading = nil
         if mine == epoch { _ = look() }
         if mine == epoch, allowed, pageShown {
@@ -445,8 +445,9 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
                 pageEvents = []; pageDays = []; pageFailed = true
                 log("calendar-page-read-failed")
             }
-            pageMs = at
-            aim(now()) // the timer takes the page's meetings of today
+            // Its rows read the moment it landed, and the timer takes its meetings of today, any moment due meanwhile given first.
+            pageMs = now()
+            refresh()
         } else {
             log("calendar-page-read-dropped")
         }

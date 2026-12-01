@@ -914,6 +914,23 @@ final class FakeNotices: Sendable {
         #expect(rig.watch.pageOffer(last) == MeetingRowOffer() && rig.watch.wakeAt == nil && rig.source.reads.count == reads)
     }
 
+    // spec: calendar R16: the page's rows read the moment its read lands, not when it began: a meeting that ended during a slow
+    // read neither says Now nor offers anything
+    @Test(.timeLimit(.minutes(1))) func aMeetingThatEndedDuringThePagesReadOffersNothing() async throws {
+        let now = calendarDay + 9 * calendarHour
+        let rig = try CalendarRig(events: [calendarMeeting("a", "Sync", start: now + 30 * calendarMinute, end: now + 60 * calendarMinute)])
+        rig.watch.windowOnScreen = true
+        try await rig.start()
+        rig.source.hold()
+        rig.watch.pageShown = true
+        try await waitUntil { rig.source.heldReads == 1 }
+        rig.at(now + 90 * calendarMinute) // the read spans the meeting's end, and no timer has fired
+        rig.source.release()
+        try await waitUntil { rig.watch.pageMs != 0 }
+        let sync = try #require(rig.watch.pageEvents.first)
+        #expect(rig.watch.pageMs == now + 90 * calendarMinute && rig.watch.pageOffer(sync) == MeetingRowOffer())
+    }
+
     // spec: calendar R16: every meeting of the days is listed, also past `maxEvents`
     @Test(.timeLimit(.minutes(1))) func everyMeetingOfTheDaysIsListedPastMaxEvents() async throws {
         let now = calendarDay + 9 * calendarHour, config = try shippedCalendarConfig()
