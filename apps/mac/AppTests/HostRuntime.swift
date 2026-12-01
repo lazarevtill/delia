@@ -180,12 +180,12 @@ import Synchronization
         self.detection = detection; microphoneWatch = watch; detectionClock = clock; detectionSleeper = sleeper
         connectCalendar(calendar, recording: recording, library: library, people: people, linkHosts: { detection.linkHosts(of: $0) }, showWindow: {})
         ask.meetings = { [calendar] in calendar.events + calendar.pageEvents }
-        let art = mascot.art, colours = mascot.colours, settings = appSettings
+        let art = mascot.art, colours = mascot.colours, settings = appSettings, controller = recording
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
         self.microphones = microphones
         island = IslandController(presence: mascot.presence, actions: IslandActions(),
                                   makeView: { AnyView(IslandView(island: $0, art: art, colours: colours,
-                                                                 microphone: MicrophoneLine(list: microphones, settings: settings))) })
+                                                                 microphone: MicrophoneLine(list: microphones, settings: settings), recording: controller)) })
         ready = ReadyNotification(notifier: HeldNotifier(), settings: appSettings, recording: recording, library: library,
                                   settingsURL: URL(string: config.mac.notificationSettings + "test"))
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,

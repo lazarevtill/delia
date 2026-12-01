@@ -421,6 +421,14 @@
         "mac"
       ]
     },
+    "record.saving-elapsed": {
+      "en": "Saving · {0}",
+      "ru": "Сохранение · {0}",
+      "es": "Guardando · {0}",
+      "platforms": [
+        "mac"
+      ]
+    },
     "record.source.microphone": {
       "en": "Microphone",
       "ru": "Микрофон",

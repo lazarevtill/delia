@@ -542,3 +542,42 @@ private func todaysMeetings() -> [RawEvent] {
         }
     }
 }
+
+/// Home on a runtime recording a stand-in device whose devices wait to open, with no session yet, until `hold` releases them.
+@MainActor private func homeStarting(_ runtime: AppRuntime, _ hold: StartHold) async throws -> NSWindow {
+    let window = try await homeWindow(runtime)
+    soundingRecording(runtime)
+    let configure = runtime.recording.configure
+    runtime.recording.configure = { session in await configure(session); await hold.hold() }
+    runtime.recording.record()
+    try await waitUntil { hold.entered }
+    return window
+}
+
+// spec: recording R36 R40: Home's Stop is live while the recording starts and is taken; it is dimmed from then until the
+// recording ends, and Record is live again
+@MainActor @Test(.timeLimit(.minutes(1))) func homesStopIsDimmedOnceAStopIsTakenWhileTheRecordingStarts() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), hold = StartHold()
+    let window = try await homeStarting(runtime, hold); defer { window.close() }
+    try await waitUntil { enabled(window, S.recordStop()) == true }
+    runtime.recording.stop()
+    try await waitUntil { enabled(window, S.recordStop()) == false }
+    #expect(runtime.recording.state == .starting)
+    hold.release()
+    try await waitUntil { runtime.recording.state == .idle && enabled(window, S.recordStart()) == true }
+}
+
+// spec: recording R40: once a Stop is taken, Home's time stops at the Stop and says the recording is saving
+@MainActor @Test(.timeLimit(.minutes(1))) func homesTimeStopsAtTheStop() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), hold = StartHold()
+    let window = try await homeStarting(runtime, hold); defer { window.close() }
+    let startMs = try #require(runtime.feed.summary?.startMs)
+    runtime.recording.stop()
+    let stopMs = try #require(runtime.recording.stopMs), saving = S.recordSavingElapsed(clockText(max(0, stopMs - startMs)))
+    try await waitUntil { UIRunCheckRules.shows(accessibilityNodes(window), saving) && nowMs() > stopMs + 1100 } // a running clock is on by then
+    #expect(UIRunCheckRules.shows(accessibilityNodes(window), saving))
+    hold.release()
+    try await waitUntil { runtime.recording.state == .idle }
+}
