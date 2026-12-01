@@ -428,6 +428,11 @@ private func sharedRules() throws -> MeetingRules {
     #expect(rules.apps.contains { $0.browser } && rules.apps.contains { !$0.browser })
     // A bundle id, never an app's file name as "Zoom.app"; an id may end in ".app" itself, as Element's "im.riot.app".
     #expect(rules.apps.allSatisfy { app in app.processes.allSatisfy { !$0.isEmpty && !($0.hasSuffix(".app") && $0.split(separator: ".").count < 3) } })
+    // Each app's first id is its own process: listed under no other app, so no helper several apps share is any app's own.
+    for app in rules.apps {
+        let own = app.processes[0].lowercased()
+        #expect(rules.apps.filter { $0.processes.contains { $0.lowercased() == own } }.map(\.name) == [app.name], "\(app.name)")
+    }
     let invalid = Data(#"{"sustainSeconds": 20, "graceSeconds": 5, "promptSeconds": 30, "apps": []}"#.utf8)
     #expect(throws: CaptureRuleError.self) { try JSONDecoder().decode(DetectionConfig.self, from: invalid).macRules() }
 }
@@ -458,6 +463,9 @@ private func sharedRules() throws -> MeetingRules {
     #expect(appsHolding(rules, processes: service, running: []) == ["FaceTime"])
     #expect(appsHolding(rules, processes: service, running: ["com.apple.mobilephone", "com.apple.FaceTime"]) == ["FaceTime"])
     #expect(appsHolding(rules, processes: ["com.apple.mobilephone"], running: []) == ["Phone"])
+    // The running apps' ids in other letter cases than the file's.
+    #expect(appsHolding(rules, processes: service, running: ["COM.APPLE.MOBILEPHONE"]) == ["Phone"])
+    #expect(appsHolding(rules, processes: service, running: ["com.apple.facetime", "com.apple.mobilephone"]) == ["FaceTime"])
     let phone = try #require(rules.apps.first { $0.name == "Phone" })
     #expect(phone.processes.first == "com.apple.mobilephone" && !phone.browser && phone.linkHosts.isEmpty)
 }
