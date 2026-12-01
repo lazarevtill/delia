@@ -141,6 +141,7 @@ The Mac session fills this in: each merged pull request that touched a shared fi
 
 | Pull request | What it changed in shared files | What Windows does |
 |---|---|---|
+| #246 | Recording R36 and R40 Mac lines: the island's and Home's Stop and Pause are dimmed while the devices open (Pause) and once a Stop is taken (both), and the time stops at the Stop with "Saving"; new Mac string `record.saving-elapsed` | Nothing; to match, if wanted: the pill's Stop and Pause follow the recording's state the same way. |
 | #245 | Summary R24's Mac line: the notes Apple's model still owes an automatic summary are kept across a quit in the Mac's `settings.json` (`summaryAutoWaiting`); `configuration.md` and `storage.md` name the field | Nothing. |
 | #242 | None; this page only: the stale #238 row in Windows → Mac, which #241's merge of `main` brought back, dropped | When merging `main` into a branch, keep this page's rows as `main` has them. |
 | #240 | Recording R31's Mac text, playback and note R17 Mac lines: Delete audio in the note page's More; `playback.delete-audio` gains `mac`, new `playback.audio-deleted-mac`, `playback.delete-audio-failed-mac` and `playback.audio-left-mac` | Nothing. |
