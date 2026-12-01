@@ -1,9 +1,10 @@
 // Spec: docs/specs/calendar.md
-// The calendar on the Mac (the Mac's R9, R12): macOS Calendar read through one seam, `CalendarSource`, its events kept in
+// The calendar on the Mac (the Mac's R9, R12, R16): macOS Calendar read through one seam, `CalendarSource`, its events kept in
 // memory only. While macOS allows it, the calendar's change, the day changing, a wake and the clock or the time zone moving
 // each read it again, Delia becoming active looks at the permission again, and one one-shot timer is aimed at the next
-// heads-up still to give or, while the window is on screen, at the next start or end of a meeting Home lists. Nothing else
-// wakes it, and nothing but the active notification is followed while macOS does not allow it.
+// heads-up still to give or, while the window is on screen, at the next start or end of a meeting Home lists. The Meetings
+// page's days are read when the page shows on screen and when the window comes back to it. Nothing else wakes it, and nothing
+// but the active notification is followed while macOS does not allow it.
 
 import AppKit
 import DeliaCore
@@ -11,12 +12,15 @@ import Foundation
 import Observation
 import Synchronization
 
-/// `shared/config/calendar-mac.json`: the Calendars pane, how much of a meeting's notes is its agenda, and how long its title
-/// may be. The way to the pane by hand is in the refused sentence's own words.
+/// `shared/config/calendar-mac.json`: the Calendars pane, how much of a meeting's notes is its agenda, how long its title may
+/// be, and how many days before and after today the Meetings page lists (R16). The way to the pane by hand is in the refused
+/// sentence's own words.
 struct CalendarMacConfig: Decodable {
     let settingsUrl: String
     let agendaChars: Int
     let titleChars: Int
+    let pastDays: Int
+    let aheadDays: Int
 }
 
 /// The calendar meetings about to start, as the island offers them in one heads-up (R12): their ids by start, their titles joined
@@ -143,6 +147,21 @@ func localDayEnd(_ ms: Int64) -> Int64 {
     return Int64((calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)).timeIntervalSince1970 * 1000)
 }
 
+/// R16: the Meetings page's days, whole local days in `calendar`'s zone however long: from the start of the day `pastDays`
+/// before the day of `nowMs` to the end of the day `aheadDays` after it.
+func meetingsPageRange(nowMs: Int64, pastDays: Int, aheadDays: Int, calendar: Calendar = .autoupdatingCurrent) -> (fromMs: Int64, toMs: Int64) {
+    let today = calendar.startOfDay(for: Date(timeIntervalSince1970: Double(nowMs) / 1000))
+    func start(_ days: Int) -> Int64 { Int64(((calendar.date(byAdding: .day, value: days, to: today) ?? today).timeIntervalSince1970 * 1000).rounded()) }
+    return (start(-pastDays), start(aheadDays + 1))
+}
+/// R16: `meetings`, by start as a read gives them, latest first under the local day each starts on in `zone`, as the Notes list
+/// heads its notes (note R7): the coming days first, then today, then the past.
+func meetingDays(_ meetings: [CalendarEvent], zone: TimeZone = .current) -> [DayGroup] {
+    let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.timeZone = zone
+    formatter.dateFormat = "yyyy-MM-dd HH:mm"
+    return groupByDay(meetings.reversed().map { ($0.id, formatter.string(from: Date(timeIntervalSince1970: Double($0.startMs) / 1000))) })
+}
+
 /// Ruling 5 of the calendar plan: Home asks macOS for the calendar only once setup is complete and Get started was clicked, the
 /// microphone's and the call sound's dialogs are answered, the window is on screen showing Home with no sheet or other dialog
 /// open, nothing records or starts, and it is no check launch.
@@ -161,6 +180,16 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     /// midnight.
     private(set) var today: [CalendarEvent] = []
     private(set) var listedMs: Int64 = 0
+    /// The Meetings page's meetings (R16): those of its days as of its last read, by start, in memory only; none while macOS
+    /// does not allow the calendar.
+    private(set) var pageEvents: [CalendarEvent] = []
+    /// The same meetings under the days they start on, latest first.
+    private(set) var pageDays: [DayGroup] = []
+    /// When the page's last read was made; 0 before one.
+    private(set) var pageMs: Int64 = 0
+    /// The Meetings page shows: it reads its days at once while the window is on screen, and again each time the window comes
+    /// back; never while it is hidden and never on a timer (R16).
+    var pageShown = false { didSet { if pageShown && !oldValue { readPage() } } }
     /// Where the one timer is aimed, nil while none is armed.
     private(set) var wakeAt: Int64?
     /// The meeting the island offers as about to start (R12), nil while none: given when its moment comes and nothing records,
@@ -173,7 +202,7 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     var windowOnScreen = false {
         didSet {
             guard windowOnScreen != oldValue else { return }
-            if windowOnScreen { refresh() } else { aim(now()) }
+            if windowOnScreen { refresh(); readPage() } else { aim(now()) }
         }
     }
     let source: any CalendarSource
@@ -209,6 +238,8 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     @ObservationIgnored private var reading: Task<Void, Never>?
     /// Changes told while a read runs make one more read after it, never a queue.
     @ObservationIgnored private var again = false
+    /// The Meetings page asked for its read while another ran: it comes after it.
+    @ObservationIgnored private var pageAgain = false
     /// Each change of the permission takes the next number, so a read that began before it is dropped.
     @ObservationIgnored private var epoch = 0
 
@@ -250,8 +281,12 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         _ = look()
     }
 
-    /// Home's and the heads-up's Record (R10): that meeting, while it is among the last read's, else as a Record with none.
+    /// Home's, the Meetings page's and the heads-up's Record (R10): that meeting, while it is among the last reads', else as a
+    /// Record with none.
     func record(_ event: CalendarEvent) { recordMeeting(event.id) }
+    /// A meeting of the last reads by its id, Home's first, then the Meetings page's: what a Record of it and its brief take
+    /// (R10, R16, ask R5).
+    func meeting(_ id: String) -> CalendarEvent? { (events + pageEvents).first { $0.id.unicodeScalars.elementsEqual(id.unicodeScalars) } }
     /// The heads-up's Record (R12): its meeting, looked up again at the click (R10), so one gone meanwhile records as with none,
     /// as the click is the user's choice; with several, which Record cannot tell apart, its Open Delia: the window on Home, where
     /// each has its Record. The offer goes while it is still the one open.
@@ -275,14 +310,15 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     private func arm() {
         followers = [follow(source.changes) { if !$0.look() { $0.read() } }]
             + [CalendarNotifications.Kind.dayChanged, .woke, .clockChanged, .zoneChanged].map { follow(notifications.stream($0)) { $0.settle($0.now()); $0.read() } }
-        read()
+        read(); readPage()
     }
-    /// Revoked: a read under way is dropped (`epoch` moved on), the events and the heads-up go, and nothing but the active
-    /// notification stays.
+    /// Revoked: a read under way is dropped (`epoch` moved on), the events, the page's and the heads-up go, and nothing but the
+    /// active notification stays.
     private func disarm() {
         followers.forEach { $0.cancel() }; followers = []
         timer?.cancel(); timer = nil; wakeAt = nil
         again = false; events = []; today = []; headsUp = nil
+        pageAgain = false; pageEvents = []; pageDays = []; pageMs = 0
     }
     private func follow(_ stream: AsyncStream<Void>, _ action: @escaping @MainActor (CalendarWatch) -> Void) -> Task<Void, Never> {
         Task { [weak self] in
@@ -327,7 +363,51 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         } else {
             log("calendar-read-dropped")
         }
-        if again { again = false; read() }
+        next()
+    }
+    /// The read asked for while another ran: Home's first, then the Meetings page's.
+    private func next() {
+        if again { again = false; read() } else if pageAgain { pageAgain = false; readPage() }
+    }
+
+    /// R16: the Meetings page's read of its days, in turn with Home's, every meeting of them made off the main actor, as the
+    /// days bound it, and put under its day there; only while the page shows on screen and macOS allows the calendar.
+    private func readPage() {
+        guard allowed, pageShown, windowOnScreen else { return }
+        guard reading == nil else { pageAgain = true; return }
+        let at = now(), mine = epoch, source = source, mac = mac, meetings = meetings
+        var every = config
+        every.maxEvents = .max // every meeting of the page's days, which bound the read
+        let unbounded = every
+        let (from, to) = meetingsPageRange(nowMs: at, pastDays: mac.pastDays, aheadDays: mac.aheadDays)
+        reading = Task {
+            let result = await Task.detached(priority: .utility) { () -> Result<([CalendarEvent], [DayGroup]), any Error> in
+                do {
+                    let made = meetings(try await source.events(fromMs: from, toMs: to), at, unbounded, mac)
+                    return .success((made, meetingDays(made)))
+                } catch { return .failure(error) }
+            }.value
+            finishedPage(result, mine, at)
+        }
+    }
+    /// Publishes the page's read as `finished` does Home's; one that fails gives no meetings.
+    private func finishedPage(_ result: Result<([CalendarEvent], [DayGroup]), any Error>, _ mine: Int, _ at: Int64) {
+        reading = nil
+        if mine == epoch { _ = look() }
+        if mine == epoch, allowed {
+            switch result {
+            case .success(let (made, days)):
+                pageEvents = made; pageDays = days
+                log("calendar-page-read \(made.count)")
+            case .failure:
+                pageEvents = []; pageDays = []
+                log("calendar-page-read-failed")
+            }
+            pageMs = at
+        } else {
+            log("calendar-page-read-dropped")
+        }
+        next()
     }
 
     /// Home's list as of now, the heads-up shown checked against the events and the one due given, and the timer aimed again.
@@ -382,7 +462,7 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     }
 }
 
-/// Calendar R2, R10, people R4: a recording takes its meeting from the last read's events while macOS allows the calendar, in the
+/// Calendar R2, R10, people R4: a recording takes its meeting from the last reads' events while macOS allows the calendar, in the
 /// click's own turn, by what it knows of its call: the link hosts of its app (`linkHosts`, detection's), and no window's title,
 /// as macOS gives another app's window titles only with Screen Recording, which Delia never asks for; its note's meeting file is
 /// filled through the people's chain; a Record of a meeting records it as the island's Record does, showing the window on Home
@@ -393,7 +473,8 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     recording.takeEvent = { named, app, nowMs in
         guard calendar.allowed else { return nil }
         let call = CalendarCall(hosts: linkHosts(app), titles: [], overrunMs: overrun)
-        return CalendarRules.taken(calendar.events, named: named, nowMs: nowMs, leadMs: lead, call: call)
+        // A Record of a meeting takes it from Home's read or the Meetings page's (R16); any other, by R2 from Home's.
+        return CalendarRules.taken(named == nil ? calendar.events : calendar.events + calendar.pageEvents, named: named, nowMs: nowMs, leadMs: lead, call: call)
     }
     recording.tookEvent = { id, event in people.take(id, event: event) }
     calendar.recordMeeting = { id in recordFromIsland(recording, library: library, event: id, failed: showWindow) }

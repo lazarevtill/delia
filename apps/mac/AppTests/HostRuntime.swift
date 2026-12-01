@@ -179,7 +179,7 @@ import Synchronization
                                          watch: { told in watch.start(told) }, now: { clock.ms }, sleep: { try await sleeper.sleep($0) })
         self.detection = detection; microphoneWatch = watch; detectionClock = clock; detectionSleeper = sleeper
         connectCalendar(calendar, recording: recording, library: library, people: people, linkHosts: { detection.linkHosts(of: $0) }, showWindow: {})
-        ask.meetings = { [calendar] in calendar.events }
+        ask.meetings = { [calendar] in calendar.events + calendar.pageEvents }
         let art = mascot.art, colours = mascot.colours, settings = appSettings
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
         self.microphones = microphones

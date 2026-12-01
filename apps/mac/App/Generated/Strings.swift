@@ -57,6 +57,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func pageMeetings() -> String {
+        let en = "Meetings"
+        let ru = "Встречи"
+        let es = "Reuniones"
+        return pick(en, ru, es)
+    }
+
     static func pageNotes() -> String {
         let en = "Notes"
         let ru = "Заметки"
@@ -2707,6 +2714,27 @@ enum S {
         let en = "This Mac's settings don't let Delia read your calendar."
         let ru = "Настройки этого Mac не позволяют Delia читать ваш календарь."
         let es = "La configuración de esta Mac no permite que Delia lea tu calendario."
+        return pick(en, ru, es)
+    }
+
+    static func meetingsNone(_ a0: String, _ a1: String) -> String {
+        let en = "No meetings in the last {0} days or the next {1}."
+        let ru = "Нет встреч ни за последние {0} дней, ни на ближайшие {1}."
+        let es = "No hay reuniones en los últimos {0} días ni en los próximos {1}."
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
+    static func meetingsNotAsked() -> String {
+        let en = "Your meetings show here once Delia may read your calendar."
+        let ru = "Ваши встречи появятся здесь, когда Delia сможет читать ваш календарь."
+        let es = "Tus reuniones aparecen aquí cuando Delia pueda leer tu calendario."
+        return pick(en, ru, es)
+    }
+
+    static func meetingsRecorded() -> String {
+        let en = "Recorded"
+        let ru = "Записана"
+        let es = "Grabada"
         return pick(en, ru, es)
     }
 

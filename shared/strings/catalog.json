@@ -24,6 +24,14 @@
       "ru": "Главная",
       "es": "Inicio"
     },
+    "page.meetings": {
+      "en": "Meetings",
+      "ru": "Встречи",
+      "es": "Reuniones",
+      "platforms": [
+        "mac"
+      ]
+    },
     "page.notes": {
       "en": "Notes",
       "ru": "Заметки",
@@ -4816,6 +4824,30 @@
       "en": "This Mac's settings don't let Delia read your calendar.",
       "ru": "Настройки этого Mac не позволяют Delia читать ваш календарь.",
       "es": "La configuración de esta Mac no permite que Delia lea tu calendario.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "meetings.none": {
+      "en": "No meetings in the last {0} days or the next {1}.",
+      "ru": "Нет встреч ни за последние {0} дней, ни на ближайшие {1}.",
+      "es": "No hay reuniones en los últimos {0} días ni en los próximos {1}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "meetings.not-asked": {
+      "en": "Your meetings show here once Delia may read your calendar.",
+      "ru": "Ваши встречи появятся здесь, когда Delia сможет читать ваш календарь.",
+      "es": "Tus reuniones aparecen aquí cuando Delia pueda leer tu calendario.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "meetings.recorded": {
+      "en": "Recorded",
+      "ru": "Записана",
+      "es": "Grabada",
       "platforms": [
         "mac"
       ]

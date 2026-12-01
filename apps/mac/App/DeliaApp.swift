@@ -141,7 +141,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             do {
                 calendarConfig = try bundled("calendar"); calendarMac = try bundled("calendar-mac")
                 guard calendarConfig.leadMinutes >= 0, calendarConfig.overrunMinutes >= 0, calendarConfig.headsUpMinutes > 0, calendarConfig.windowHours > 0, calendarConfig.maxEvents > 0,
-                      calendarConfig.maxAttendees > 0, calendarConfig.link.maxValueChars > 0, calendarMac.agendaChars > 0, calendarMac.titleChars > 0 else { throw CocoaError(.fileReadCorruptFile) }
+                      calendarConfig.maxAttendees > 0, calendarConfig.link.maxValueChars > 0, calendarMac.agendaChars > 0, calendarMac.titleChars > 0,
+                      calendarMac.pastDays >= 0, calendarMac.aheadDays >= 0 else { throw CocoaError(.fileReadCorruptFile) }
                 aiAppsConfig = try bundled("mcp-mac")
                 summaryConfig = try bundled("summary"); summaryMac = try bundled("summary-mac"); net = try bundled("net")
                 guard summaryMac.apple.contextTokens > 0, summaryConfig.partShare > 0, summaryConfig.partShare <= 1 else { throw CocoaError(.fileReadCorruptFile) }
@@ -281,9 +282,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                                          mac: calendarMac, notifications: .system(), now: { nowMs() },
                                          sleep: { try await Task.sleep(for: .milliseconds($0)) }, dayEnd: localDayEnd)
             // A meeting about to start is the island's offer too, one prompt at a time (calendar R12); a brief's meeting is the
-            // calendar's last read (ask R5).
+            // calendar's last reads, Home's and the Meetings page's (ask R5, calendar R16).
             connectHeadsUp(island, calendar: calendar, recording: recording)
-            ask.meetings = { calendar.events }
+            ask.meetings = { calendar.events + calendar.pageEvents }
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, search: search, webhook: webhook, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, ready: ready, appSettings: appSettings, shortcuts: shortcuts, retention: retention,

@@ -55,7 +55,8 @@ final class FakeNotices: Sendable {
         let source = FakeCalendarSource(), notices = FakeNotices(), sleeper = TestSleeper()
         let clock = Shared<Int64>(calendarDay + 9 * calendarHour), logged = Shared<[String]>([])
         source.set(permission: permission); source.set(events: events)
-        watch = CalendarWatch(source: source, config: try shippedCalendarConfig(), mac: CalendarMacConfig(settingsUrl: "x-apple.systempreferences:", agendaChars: 500, titleChars: 200),
+        watch = CalendarWatch(source: source, config: try shippedCalendarConfig(), mac: CalendarMacConfig(settingsUrl: "x-apple.systempreferences:", agendaChars: 500, titleChars: 200,
+                                                                                              pastDays: 30, aheadDays: 7),
                               notifications: notices.notifications,
                               now: { clock.value }, sleep: { try await sleeper.sleep($0) }, dayEnd: utcDayEnd, log: { logged.value.append($0) })
         self.source = source; self.notices = notices; self.sleeper = sleeper; clockBox = clock; logBox = logged
@@ -744,6 +745,80 @@ final class FakeNotices: Sendable {
         for text in ["Quarterly", "numbers", "Hiring", "Ana", "Ruiz", "Bob", "Lee", "Cleo", "Diaz", "Budget", "Lisbon", "example.com", "zoom"] {
             #expect(!rig.lines.contains { $0.contains(text) }, "\(text)")
         }
+    }
+}
+
+/// The Meetings page's reads and its days (calendar R16).
+@MainActor @Suite(.serialized) struct MeetingsPageReadTests {
+    // spec: calendar R16: the page reads only while it shows with the window on screen: one read of its days, from `pastDays`
+    // before today to `aheadDays` after it, as the shipped config gives them, when it shows and each time the window comes back,
+    // none while it is hidden; its meetings are Home's kind, so declined, all-day and another person's stay off
+    @Test(.timeLimit(.minutes(1))) func thePageReadsItsDaysOnlyWhenItShows() async throws {
+        let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let shipped = try JSONDecoder().decode(CalendarMacConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/calendar-mac.json")))
+        #expect(shipped.pastDays == 30 && shipped.aheadDays == 7)
+        let now = calendarDay + 9 * calendarHour, day: Int64 = 86_400_000
+        let me = RawAttendee(name: "Me", address: "mailto:me@example.com", isUser: true, isRoom: false, declined: true)
+        let rig = try CalendarRig(events: [
+            calendarMeeting("past", "Retro", start: now - 10 * day, end: now - 10 * day + calendarHour, people: ["Ana Ruiz"]),
+            calendarMeeting("coming", "Planning", start: now + 3 * day, end: now + 3 * day + calendarHour),
+            calendarMeeting("old", "Long ago", start: now - 40 * day, end: now - 40 * day + calendarHour),
+            calendarMeeting("later", "Far ahead", start: now + 9 * day, end: now + 9 * day + calendarHour),
+            calendarMeeting("holiday", "Holiday", start: now - day, end: now, allDay: true),
+            calendarMeeting("theirs", "Their one to one", start: now - day, end: now - day + calendarHour, people: ["Bob Lee"], mine: false),
+            RawEvent(identifier: "declined", title: "Declined review", startMs: now - 2 * day, endMs: now - 2 * day + calendarHour, allDay: false,
+                     cancelled: false, url: nil, location: nil, notes: nil, organizer: nil, attendees: [me]),
+        ])
+        try await rig.start()
+        let range = meetingsPageRange(nowMs: now, pastDays: shipped.pastDays, aheadDays: shipped.aheadDays)
+        func pageReads() -> Int { rig.source.reads.filter { $0.fromMs == range.fromMs && $0.toMs == range.toMs }.count }
+        rig.watch.pageShown = true // the window is not on screen
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(rig.source.reads.count == 1 && rig.watch.pageMs == 0)
+        rig.watch.windowOnScreen = true
+        try await waitUntil { rig.watch.pageMs == now }
+        #expect(rig.source.reads.count == 2 && pageReads() == 1)
+        #expect(rig.watch.pageEvents.map(\.title) == ["Retro", "Planning"] && rig.watch.pageDays.map(\.ids).count == 2)
+        rig.watch.windowOnScreen = false; rig.watch.windowOnScreen = true // the window comes back
+        try await waitUntil { pageReads() == 2 }
+        rig.watch.pageShown = false
+        rig.watch.windowOnScreen = false; rig.watch.windowOnScreen = true
+        rig.source.change() // Home's own read, as the calendar changed
+        try await waitUntil { rig.published == 2 }
+        #expect(pageReads() == 2 && rig.source.reads.count == 4)
+        #expect(!rig.lines.contains { $0.contains("Retro") || $0.contains("Planning") })
+    }
+
+    // spec: calendar R16: the page's days are whole local days, however long: from the start of the day `pastDays` before
+    // today to the end of the day `aheadDays` after it, also across a change of the clocks
+    @Test func thePagesDaysAreWholeLocalDays() throws {
+        var utc = Calendar(identifier: .gregorian); utc.timeZone = .gmt
+        let day: Int64 = 86_400_000, range = meetingsPageRange(nowMs: calendarDay + 9 * calendarHour, pastDays: 30, aheadDays: 7, calendar: utc)
+        #expect(range.fromMs == calendarDay - 30 * day && range.toMs == calendarDay + 8 * day)
+        var madrid = Calendar(identifier: .gregorian); madrid.timeZone = try #require(TimeZone(identifier: "Europe/Madrid"))
+        // 1 November 2026 at noon, after summer time ended on 25 October, and 25 March 2026, before it starts on the 29th.
+        let autumn = meetingsPageRange(nowMs: 1_793_530_800_000, pastDays: 30, aheadDays: 7, calendar: madrid)
+        #expect(autumn.fromMs == 1_790_892_000_000 && autumn.toMs == 1_794_178_800_000)
+        let spring = meetingsPageRange(nowMs: 1_774_436_400_000, pastDays: 30, aheadDays: 7, calendar: madrid)
+        #expect(spring.fromMs == 1_771_801_200_000 && spring.toMs == 1_775_080_800_000)
+    }
+
+    // spec: calendar R16: the page's meetings latest first under the day each starts on in the Mac's zone, so the coming days
+    // come first, then today, then the past; the days' headers are the Notes list's (note R7, R21)
+    @Test func thePagesMeetingsAreLatestFirstUnderTheirDays() {
+        let day: Int64 = 86_400_000, hour = calendarHour
+        let read = [meetingEvent("a", "Ten days ago", start: calendarDay - 10 * day + 9 * hour, end: calendarDay - 10 * day + 10 * hour),
+                    meetingEvent("b", "Yesterday early", start: calendarDay - day + 8 * hour, end: calendarDay - day + 9 * hour),
+                    meetingEvent("c", "Yesterday late", start: calendarDay - day + 20 * hour, end: calendarDay - day + 21 * hour),
+                    meetingEvent("d", "This morning", start: calendarDay + 8 * hour, end: calendarDay + 9 * hour),
+                    meetingEvent("e", "This afternoon", start: calendarDay + 15 * hour, end: calendarDay + 16 * hour),
+                    meetingEvent("f", "In three days", start: calendarDay + 3 * day + 9 * hour, end: calendarDay + 3 * day + 10 * hour)]
+        let days = meetingDays(read, zone: .gmt)
+        #expect(days.map(\.ids) == [["f"], ["e", "d"], ["c", "b"], ["a"]])
+        var utc = Calendar(identifier: .gregorian); utc.timeZone = .gmt
+        let headers = days.map { dayHeader($0.day, now: Date(timeIntervalSince1970: Double(calendarDay + 9 * hour) / 1000), calendar: utc,
+                                           locale: Locale(identifier: "en_US"), today: "Today", yesterday: "Yesterday") }
+        #expect(headers == ["November 11", "Today", "Yesterday", "October 29"])
     }
 }
 
