@@ -68,8 +68,8 @@ pub fn open(
             crate::summary_auto::became_ready(&handle, &id);
         }
         NotesEvent::NeedsEngine => handle.state::<crate::setup::Setup>().prefer(),
-        NotesEvent::Quiet(id, pauses, interruptions) => {
-            stop_quiet(&handle, id, pauses, interruptions)
+        NotesEvent::Quiet(id, pauses, interruptions, takes) => {
+            stop_quiet(&handle, id, (pauses, interruptions, takes))
         }
     });
     let settings = load_settings(&data_dir);
@@ -444,7 +444,7 @@ pub(crate) fn stop_line(reason: StopReason, end_ms: i64) -> String {
 
 /// Recording R34: a recording quiet for `quietStopMinutes` stops whole, off this thread, unless a listed meeting app
 /// holds the microphone at detection's last read; one that stopped says so as a call's end does (note R25).
-fn stop_quiet(app: &AppHandle, id: String, pauses: u32, interruptions: u64) {
+fn stop_quiet(app: &AppHandle, id: String, (pauses, interruptions, takes): (u32, u64, u64)) {
     if crate::detection::holding_any() {
         return;
     }
@@ -455,7 +455,7 @@ fn stop_quiet(app: &AppHandle, id: String, pauses: u32, interruptions: u64) {
             return;
         }
         let notes = &handle.state::<NotesState>().notes;
-        if let Ok(true) = notes.stop_after_quiet(&id, pauses, interruptions)
+        if let Ok(true) = notes.stop_after_quiet(&id, pauses, interruptions, takes)
             && let Some(end) = notes.get(&id).and_then(|n| n.end_ms)
         {
             crate::island::stopped(&handle, id, stop_line(StopReason::Quiet, end));

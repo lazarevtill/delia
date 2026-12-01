@@ -615,6 +615,7 @@ fn spawn_writer(
                         m.received = true;
                         m.last = Some(Instant::now());
                     }
+                    ring.landed();
                 }
                 if ring.take_dropped() > 0 {
                     warn(&mut lock(&warnings), CaptureWarning::Overrun, max);
