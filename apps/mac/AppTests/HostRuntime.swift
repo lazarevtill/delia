@@ -181,14 +181,14 @@ import Synchronization
         let detection = MeetingDetection(rules: try (json("config/detection.json") as DetectionConfig).macRules(),
                                          watch: { told in watch.start(told) }, now: { clock.ms }, sleep: { try await sleeper.sleep($0) })
         self.detection = detection; microphoneWatch = watch; detectionClock = clock; detectionSleeper = sleeper
-        connectCalendar(calendar, recording: recording, library: library, people: people, linkHosts: { detection.linkHosts(of: $0) }, showWindow: {})
-        ask.meetings = { [calendar] in calendar.events }
-        let art = mascot.art, colours = mascot.colours, settings = appSettings
+        connectCalendar(calendar, recording: recording, library: library, people: people, ask: ask, linkHosts: { detection.linkHosts(of: $0) },
+                        showWindow: {})
+        let art = mascot.art, colours = mascot.colours, settings = appSettings, controller = recording
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
         self.microphones = microphones
         island = IslandController(presence: mascot.presence, actions: IslandActions(),
                                   makeView: { AnyView(IslandView(island: $0, art: art, colours: colours,
-                                                                 microphone: MicrophoneLine(list: microphones, settings: settings))) })
+                                                                 microphone: MicrophoneLine(list: microphones, settings: settings), recording: controller)) })
         ready = ReadyNotification(notifier: HeldNotifier(), settings: appSettings, recording: recording, library: library,
                                   settingsURL: URL(string: config.mac.notificationSettings + "test"))
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
@@ -196,7 +196,7 @@ import Synchronization
                      workspace: workspace)
         connectHeadsUp(island, calendar: calendar, recording: recording)
         connectDetection(detection, recording: recording, library: library, failed: {})
-        connectStopByItself(detection, recording: recording, island: island)
+        connectStopByItself(detection, recording: recording, island: island, feed: feed)
         connectCall(detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)

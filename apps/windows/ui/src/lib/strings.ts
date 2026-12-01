@@ -645,6 +645,12 @@ export const S = {
     const es = "{0}: no se pudo escribir el audio en el disco.";
     return fill(pick(en, ru, es), [a0]);
   },
+  notesStoppedQuiet(a0: string): string {
+    const en = "Stopped by itself: no one spoke for {0} minutes.";
+    const ru = "Запись остановилась сама: никто не говорил {0} мин.";
+    const es = "Se detuvo sola: nadie habló durante {0} minutos.";
+    return fill(pick(en, ru, es), [a0]);
+  },
   notesStoppedCallEnded(a0: string): string {
     const en = "Stopped by itself: the call ended at {0}.";
     const ru = "Запись остановилась сама: звонок закончился в {0}.";

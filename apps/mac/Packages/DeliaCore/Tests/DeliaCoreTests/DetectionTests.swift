@@ -39,11 +39,17 @@ private func fixture() throws -> Fixture {
     return try JSONDecoder().decode(Fixture.self, from: data)
 }
 
+/// R1 with no app given to a shared helper at an earlier list.
+private func appsHolding(_ rules: MeetingRules, processes: [String], running: [String]) -> [String] {
+    var given: [String: String] = [:]
+    return meetingAppsHolding(rules, processes: processes, running: running, given: &given)
+}
+
 private func spelled(_ action: MeetingAction?) -> String? {
     switch action {
     case .prompt(let app)?: "prompt \(app)"
     case .start(let app)?: "start \(app)"
-    case .stop(let id)?: "stop \(id)"
+    case .stop(let id, let next)?: next.map { "stop \(id) then \($0)" } ?? "stop \(id)"
     case nil: nil
     }
 }
@@ -52,7 +58,7 @@ private func spelled(_ action: MeetingAction?) -> String? {
 @Test func theAppsHoldingTheMicrophoneComeInTheFilesOrder() throws {
     let fixture = try fixture()
     #expect(fixture.rules == ["R1", "R2", "R3", "R4", "R5"] && !fixture.names.isEmpty)
-    for c in fixture.names { #expect(meetingAppsHolding(fixture.meetingRules, processes: c.processes) == c.holding, "\(c.name)") }
+    for c in fixture.names { #expect(appsHolding(fixture.meetingRules, processes: c.processes, running: []) == c.holding, "\(c.name)") }
 }
 
 // spec: detection R1 R2 R3 R4 R5
@@ -105,7 +111,8 @@ private let replays: [String: Replay] = [
     "lines the computer's sound gave before the app held the microphone or after it let go corroborate nothing": .full,
     "a recording by hand the user paused or resumed is never adopted": .full,
     "another recording starts what an episode overlapped afresh": .full,
-    // Windows stops here through a call it infers; the Mac never infers one, so nothing stops.
+    // Windows stops here through a call it infers; the Mac never infers one, so nothing stops. Chrome took the microphone in the
+    // step Teams' episode ended, so it had not held it for sustainSeconds: no next call goes on (continue/detector.json).
     "the owner's episode ends while another app holds the microphone: nothing stops, and only a call that corroborates the recording stops it then":
         .differs(at: 320000, action: nil, next: nil),
     // The steps after the stop offer and start the next call's episode through Windows' stop under way, which the Mac does not
@@ -122,10 +129,16 @@ private let replays: [String: Replay] = [
 
 // spec: detection R3 R5
 @Test func aCallEndsTheRecordingDetectionStarted() throws {
-    let data = try Data(contentsOf: autoStop)
+    // `cuts` are Windows' cut, which the Mac does not make.
+    try replay(autoStop, keys: ["rules", "config", "cuts", "cases"], replays)
+}
+
+/// Replays a fixture in the auto-stop form case by case, each as `replays` names it.
+private func replay(_ url: URL, keys: Set<String>, _ replays: [String: Replay]) throws {
+    let data = try Data(contentsOf: url)
     // Every key is one this replay reads, so a field added to the fixture is not silently skipped here.
     let raw = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    #expect(Set(raw.keys) == ["rules", "config", "cuts", "cases"], "`cuts` are Windows' cut, which the Mac does not make")
+    #expect(Set(raw.keys) == keys)
     let known: Set<String> = ["at", "owns", "refused", "holding", "recording", "action", "next", "left", "inferred"]
     for c in try #require(raw["cases"] as? [[String: Any]]) {
         #expect(Set(c.keys) == ["name", "automatic", "steps"])
@@ -163,14 +176,34 @@ private let replays: [String: Replay] = [
     }
 }
 
+// MARK: The call that goes on in a new note on the Mac (R5), replaying `shared/fixtures/continue/detector.json` case by case
+
+private let continuing = detector.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .appending(path: "fixtures/continue/detector.json")
+private let continues: [String: Replay] = [
+    "a recording detection started stops at its call's end and the call another app began during it goes on in a new note": .full,
+    "a paused recording neither stops nor goes on in a new note": .full,
+    // Recordings by hand, which the Mac never stops: nothing stops, as here, whoever holds the microphone. The same apps for a
+    // recording detection started are pinned below.
+    "an app that took the microphone with the call is no next call: nothing stops while it holds it": .full,
+    "an app that held the microphone before the recording began is no next call, also once it outlasts the recording's call": .full,
+    // Its stop is an inferred call, which the Mac never makes: nothing stops at any step.
+    "a recording a call corroborates stops at that call's end and the call another app began during it goes on in a new note": .windowsOnly,
+]
+
+// spec: detection R5
+@Test func aCallThatBeganDuringTheRecordingGoesOnInANewNote() throws {
+    try replay(continuing, keys: ["rules", "config", "cases"], continues)
+}
+
 private let teams = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     MeetingApp(name: "Teams", processes: ["teams"], browser: false), MeetingApp(name: "Chrome", processes: ["chrome"], browser: true),
 ])
 /// The detector with Teams' recording `n1` started by detection at 5000, Teams holding the microphone from 0.
-private func owned() -> MeetingDetector {
+private func owned(_ rules: MeetingRules = teams) -> MeetingDetector {
     var detector = MeetingDetector()
-    #expect(detector.step(teams, now: 0, holding: ["Teams"], recording: nil, automatic: true) == nil)
-    #expect(detector.step(teams, now: 5000, holding: ["Teams"], recording: nil, automatic: true) == .start("Teams"))
+    #expect(detector.step(rules, now: 0, holding: ["Teams"], recording: nil, automatic: true) == nil)
+    #expect(detector.step(rules, now: 5000, holding: ["Teams"], recording: nil, automatic: true) == .start("Teams"))
     detector.own("Teams", recording: "n1")
     return detector
 }
@@ -285,6 +318,103 @@ private let running = (id: "n1", paused: false, pausedOnce: false)
     #expect(detector.step(teams, now: 27000, holding: [], recording: nil, automatic: false) == nil && !detector.inCall)
 }
 
+private let three = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
+    MeetingApp(name: "Teams", processes: ["teams"], browser: false), MeetingApp(name: "Chrome", processes: ["chrome"], browser: true),
+    MeetingApp(name: "Zoom", processes: ["zoom"], browser: false),
+])
+
+// Two calls began during the recording and hold the microphone when its call ends: it goes on in the first in the file's order,
+// Chrome, though Zoom began first.
+// spec: detection R5
+@Test func theNextCallIsTheFirstInTheFilesOrder() {
+    var detector = owned(three)
+    #expect(detector.step(three, now: 6000, holding: ["Teams"], recording: running, automatic: true) == nil)
+    #expect(detector.step(three, now: 10000, holding: ["Teams", "Zoom"], recording: running, automatic: true) == nil)
+    #expect(detector.step(three, now: 20000, holding: ["Teams", "Chrome", "Zoom"], recording: running, automatic: true) == nil)
+    #expect(detector.step(three, now: 30000, holding: ["Chrome", "Zoom"], recording: running, automatic: true) == nil)
+    #expect(detector.step(three, now: 50000, holding: ["Chrome", "Zoom"], recording: running, automatic: true) == .stop("n1", next: "Chrome"))
+}
+
+// An app holding the microphone since before the recording began is no next call: the owner's end stops nothing, and the
+// recording is no one's from then on.
+// spec: detection R5
+@Test func anAppThatBeganBeforeTheRecordingIsNoNextCall() {
+    var detector = MeetingDetector()
+    #expect(detector.step(teams, now: 0, holding: ["Teams"], recording: nil, automatic: true) == nil)
+    #expect(detector.step(teams, now: 1000, holding: ["Teams", "Chrome"], recording: nil, automatic: true) == nil)
+    #expect(detector.step(teams, now: 5000, holding: ["Teams", "Chrome"], recording: nil, automatic: true) == .start("Teams"))
+    detector.own("Teams", recording: "n1")
+    #expect(detector.step(teams, now: 6000, holding: ["Teams", "Chrome"], recording: running, automatic: true) == nil)
+    #expect(detector.step(teams, now: 10000, holding: ["Chrome"], recording: running, automatic: true) == nil)
+    #expect(detector.step(teams, now: 30000, holding: ["Chrome"], recording: running, automatic: true) == nil)
+    #expect(detector.step(teams, now: 40000, holding: [], recording: running, automatic: true) == nil)
+    #expect(detector.step(teams, now: 60000, holding: [], recording: running, automatic: true) == nil, "no one's")
+}
+
+// An app that took the microphone in the same step as the recording's call is no next call; one step later, it is. Record clicked
+// once the offered app's episode ended owns a recording whose call begins during it (R5).
+// spec: detection R5
+@Test func anAppThatTookTheMicrophoneWithTheCallIsNoNextCall() {
+    for (chrome, stop) in [(40000, MeetingAction?.none), (41000, .stop("n1", next: "Chrome"))] {
+        var detector = MeetingDetector()
+        #expect(detector.step(teams, now: 0, holding: ["Teams"], recording: nil, automatic: false) == nil)
+        #expect(detector.step(teams, now: 5000, holding: ["Teams"], recording: nil, automatic: false) == .prompt("Teams"))
+        #expect(detector.step(teams, now: 6000, holding: [], recording: nil, automatic: false) == nil)
+        #expect(detector.step(teams, now: 26000, holding: [], recording: nil, automatic: false) == nil)
+        detector.own("Teams", recording: "n1")
+        #expect(detector.step(teams, now: 30000, holding: [], recording: running, automatic: false) == nil)
+        #expect(detector.step(teams, now: 40000, holding: chrome == 40000 ? ["Teams", "Chrome"] : ["Teams"], recording: running, automatic: false) == nil)
+        #expect(detector.step(teams, now: 41000, holding: ["Teams", "Chrome"], recording: running, automatic: false) == nil)
+        #expect(detector.step(teams, now: 100_000, holding: ["Chrome"], recording: running, automatic: false) == nil)
+        #expect(detector.step(teams, now: 120_000, holding: ["Chrome"], recording: running, automatic: false) == stop, "Chrome from \(chrome)")
+    }
+}
+
+// An app that has not held the microphone for sustainSeconds when the recording's call ends is no next call, nor later.
+// spec: detection R5
+@Test func anAppHeldShorterThanSustainIsNoNextCall() {
+    var detector = owned()
+    #expect(detector.step(teams, now: 6000, holding: ["Teams"], recording: running, automatic: true) == nil)
+    #expect(detector.step(teams, now: 10000, holding: [], recording: running, automatic: true) == nil)
+    #expect(detector.step(teams, now: 29000, holding: ["Chrome"], recording: running, automatic: true) == nil)
+    #expect(detector.step(teams, now: 30000, holding: ["Chrome"], recording: running, automatic: true) == nil)
+    #expect(detector.step(teams, now: 40000, holding: ["Chrome"], recording: running, automatic: true) == nil, "no one's")
+}
+
+// A paused recording, or one paused even once and resumed, neither stops nor goes on in a new note.
+// spec: detection R5
+@Test func aPausedOrOncePausedRecordingDoesNotGoOn() {
+    for paused in [(id: "n1", paused: true, pausedOnce: true), (id: "n1", paused: false, pausedOnce: true)] {
+        var detector = owned()
+        #expect(detector.step(teams, now: 6000, holding: ["Teams"], recording: running, automatic: true) == nil)
+        #expect(detector.step(teams, now: 10000, holding: ["Teams", "Chrome"], recording: paused, automatic: true) == nil)
+        #expect(detector.step(teams, now: 20000, holding: ["Chrome"], recording: paused, automatic: true) == nil)
+        #expect(detector.step(teams, now: 40000, holding: ["Chrome"], recording: paused, automatic: true) == nil, "paused \(paused.paused)")
+    }
+}
+
+// The new recording belongs to the next call's app: its own call's end stops it in turn, and goes on into a call that began
+// during it.
+// spec: detection R5
+@Test func theNewRecordingBelongsToTheNextCallsApp() {
+    var detector = owned()
+    #expect(detector.step(teams, now: 6000, holding: ["Teams"], recording: running, automatic: true) == nil)
+    #expect(detector.step(teams, now: 10000, holding: ["Teams", "Chrome"], recording: running, automatic: true) == nil)
+    #expect(detector.step(teams, now: 20000, holding: ["Chrome"], recording: running, automatic: true) == nil)
+    #expect(detector.step(teams, now: 40000, holding: ["Chrome"], recording: running, automatic: true) == .stop("n1", next: "Chrome"))
+    #expect(detector.episodeStart("Chrome") == 10000 && detector.episodeStart("Teams") == nil, "the call that goes on is that episode")
+    detector.own("Chrome", recording: "n2")
+    let next = (id: "n2", paused: false, pausedOnce: false)
+    #expect(detector.step(teams, now: 41000, holding: ["Chrome"], recording: next, automatic: true) == nil)
+    #expect(detector.step(teams, now: 50000, holding: ["Chrome", "Teams"], recording: next, automatic: true) == nil)
+    #expect(detector.step(teams, now: 60000, holding: ["Teams"], recording: next, automatic: true) == nil)
+    #expect(detector.step(teams, now: 80000, holding: ["Teams"], recording: next, automatic: true) == .stop("n2", next: "Teams"))
+    detector.own("Teams", recording: "n3")
+    let last = (id: "n3", paused: false, pausedOnce: false)
+    #expect(detector.step(teams, now: 81000, holding: [], recording: last, automatic: true) == nil)
+    #expect(detector.step(teams, now: 101_000, holding: [], recording: last, automatic: true) == .stop("n3"))
+}
+
 private func sharedRules() throws -> MeetingRules {
     let config = detector.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "config/detection.json")
@@ -298,18 +428,86 @@ private func sharedRules() throws -> MeetingRules {
     #expect(rules.apps.contains { $0.browser } && rules.apps.contains { !$0.browser })
     // A bundle id, never an app's file name as "Zoom.app"; an id may end in ".app" itself, as Element's "im.riot.app".
     #expect(rules.apps.allSatisfy { app in app.processes.allSatisfy { !$0.isEmpty && !($0.hasSuffix(".app") && $0.split(separator: ".").count < 3) } })
+    // Each app's first id is its own process: listed under no other app, so no helper several apps share is any app's own.
+    for app in rules.apps {
+        let own = app.processes[0].lowercased()
+        #expect(rules.apps.filter { $0.processes.contains { $0.lowercased() == own } }.map(\.name) == [app.name], "\(app.name)")
+    }
     let invalid = Data(#"{"sustainSeconds": 20, "graceSeconds": 5, "promptSeconds": 30, "apps": []}"#.utf8)
     #expect(throws: CaptureRuleError.self) { try JSONDecoder().decode(DetectionConfig.self, from: invalid).macRules() }
 }
 
-// A helper counts only for the app it belongs to alone: its id extends that app's own. A helper the system or several
-// apps share, as FaceTime's call service, WebKit's process or Gecko's content process, names no app, since Delia can't
-// tell which app it serves.
+// A helper counts only for the app it belongs to alone: its id extends that app's own. A helper several apps share, as
+// WebKit's process or Gecko's content process, names no app, since Delia can't tell which app it serves, whatever runs; the
+// one exception is the call service, which serves only Apple's calls and is listed under FaceTime and Phone alone.
 // spec: detection R1
-@Test func aSharedHelperNamesNoApp() throws {
+@Test func aSharedHelperNamesNoAppButTheCallService() throws {
     let rules = try sharedRules()
-    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced", "com.apple.WebKit.GPU", "org.mozilla.plugincontainer"]).isEmpty)
+    let running = ["com.apple.Safari", "org.mozilla.firefox", "com.apple.FaceTime", "com.apple.mobilephone"]
+    #expect(appsHolding(rules, processes: ["com.apple.WebKit.GPU", "org.mozilla.plugincontainer"], running: running).isEmpty)
     for app in rules.apps {
-        for id in app.processes.dropFirst() { #expect(id.hasPrefix(app.processes[0] + "."), "\(app.name): \(id)") }
+        for id in app.processes.dropFirst() where id != "com.apple.avconferenced" {
+            #expect(id.hasPrefix(app.processes[0] + "."), "\(app.name): \(id)")
+        }
     }
+    #expect(rules.apps.filter { $0.processes.contains("com.apple.avconferenced") }.map(\.name) == ["FaceTime", "Phone"])
+}
+
+// The call service on the microphone is FaceTime's call while FaceTime runs, else Phone's while Phone runs, an iPhone's call
+// answered on the Mac included, else FaceTime's; Phone's own process is Phone's, as any app's.
+// spec: detection R1
+@Test func theCallServiceIsFaceTimesOrPhonesCallByTheAppsRunning() throws {
+    let rules = try sharedRules(), service = ["com.apple.avconferenced"]
+    #expect(appsHolding(rules, processes: service, running: ["com.apple.FaceTime"]) == ["FaceTime"])
+    #expect(appsHolding(rules, processes: service, running: ["com.apple.mobilephone"]) == ["Phone"])
+    #expect(appsHolding(rules, processes: service, running: []) == ["FaceTime"])
+    #expect(appsHolding(rules, processes: service, running: ["com.apple.mobilephone", "com.apple.FaceTime"]) == ["FaceTime"])
+    #expect(appsHolding(rules, processes: ["com.apple.mobilephone"], running: []) == ["Phone"])
+    // The running apps' ids in other letter cases than the file's.
+    #expect(appsHolding(rules, processes: service, running: ["COM.APPLE.MOBILEPHONE"]) == ["Phone"])
+    #expect(appsHolding(rules, processes: service, running: ["com.apple.facetime", "com.apple.mobilephone"]) == ["FaceTime"])
+    let phone = try #require(rules.apps.first { $0.name == "Phone" })
+    #expect(phone.processes.first == "com.apple.mobilephone" && !phone.browser && phone.linkHosts.isEmpty)
+}
+
+// The call service counts for the app `given` names, whatever runs; with none it is chosen by the apps running, and `given`
+// keeps the choice, also across a list without it: the runner forgets it once that app's episode ended.
+// spec: detection R1
+@Test func theCallServiceCountsForTheAppItWasGiven() throws {
+    let rules = try sharedRules(), both = ["com.apple.FaceTime", "com.apple.mobilephone"]
+    var given: [String: String] = [:]
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: ["com.apple.mobilephone"], given: &given) == ["Phone"])
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.Music", "com.apple.avconferenced"], running: both, given: &given) == ["Phone"])
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: [], given: &given) == ["Phone"])
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.Music"], running: both, given: &given).isEmpty)
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: both, given: &given) == ["Phone"])
+    given = [:]
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: both, given: &given) == ["FaceTime"])
+    // Only a helper several apps share is kept.
+    #expect(given == ["com.apple.avconferenced": "FaceTime"])
+}
+
+// The call service is given an app also in a list where FaceTime's and Phone's own processes hold the microphone too, so
+// it stays that app's once they let go, whatever runs then.
+// spec: detection R1
+@Test func theCallServiceIsGivenAnAppBesideTheAppsOwnProcesses() throws {
+    let rules = try sharedRules()
+    var given: [String: String] = [:]
+    let all = ["com.apple.FaceTime", "com.apple.mobilephone", "com.apple.avconferenced"]
+    #expect(meetingAppsHolding(rules, processes: all, running: ["com.apple.FaceTime", "com.apple.mobilephone"], given: &given) == ["FaceTime", "Phone"])
+    #expect(given == ["com.apple.avconferenced": "FaceTime"])
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: ["com.apple.mobilephone"], given: &given) == ["FaceTime"])
+}
+
+// R2: an app's episode is open while the app holds the microphone and until `graceMs` after its let-go, also when no step saw
+// that moment pass, by which the runner forgets the app it gave the call service.
+// spec: detection R1 R2
+@Test func anEpisodeIsOpenUntilGraceAfterItsLetGo() {
+    let rules = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [MeetingApp(name: "Phone", processes: ["p"], browser: false)])
+    var detector = MeetingDetector()
+    #expect(!detector.episodeOpen("Phone", now: 0, rules))
+    _ = detector.step(rules, now: 0, holding: ["Phone"], recording: nil, automatic: false)
+    #expect(detector.episodeOpen("Phone", now: 60000, rules))
+    _ = detector.step(rules, now: 60000, holding: [], recording: nil, automatic: false)
+    #expect(detector.episodeOpen("Phone", now: 79999, rules) && !detector.episodeOpen("Phone", now: 80000, rules))
 }

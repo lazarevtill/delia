@@ -1,0 +1,54 @@
+{
+  "rules": [
+    "R34"
+  ],
+  "cases": [
+    {
+      "name": "the quiet counts from the last speech to now",
+      "steps": [
+        {
+          "spoke": 8000,
+          "now": 10000,
+          "quiet": 2000
+        },
+        {
+          "now": 608000,
+          "quiet": 600000
+        }
+      ]
+    },
+    {
+      "name": "later speech starts it again, and earlier speech decoded late does not move it back",
+      "steps": [
+        {
+          "spoke": 50000,
+          "now": 60000,
+          "quiet": 10000
+        },
+        {
+          "spoke": 30000,
+          "now": 70000,
+          "quiet": 20000
+        }
+      ]
+    },
+    {
+      "name": "a moment the live transcript could not vouch for, as a Pause, a lost source or one behind, starts it again",
+      "steps": [
+        {
+          "now": 300000,
+          "quiet": 300000
+        },
+        {
+          "restart": 300000,
+          "now": 300000,
+          "quiet": 0
+        },
+        {
+          "now": 900000,
+          "quiet": 600000
+        }
+      ]
+    }
+  ]
+}

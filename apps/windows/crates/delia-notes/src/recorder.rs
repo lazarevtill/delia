@@ -37,6 +37,16 @@ pub(crate) struct Recorder {
     pub(crate) pauses: u32,
 }
 
+/// R34: `Recorder::live_quiet`.
+pub(crate) struct LiveQuiet {
+    pub(crate) examined: u64,
+    pub(crate) lost: u64,
+    pub(crate) others_pending: u64,
+    /// A source's audio waiting for the live transcript holds sound, as speech not decoded yet may.
+    pub(crate) audible: bool,
+    pub(crate) interruptions: u64,
+}
+
 impl Recorder {
     /// Opens both sources on their current devices (R15, R41) into the note's folder, watching Windows' device
     /// notifications (R16). Only a WAV that can't be created is an `Io` error: the tracks that opened are stopped and
@@ -269,6 +279,35 @@ impl Recorder {
 
     /// R34: the newest stretch of a source for the live transcript; none for the computer's sound while it has no
     /// track.
+    /// R34: what the quiet is judged by: how far the live transcript examined the microphone, which sends audio
+    /// whenever it records, and where the latest stretch of it never examined ended, in ms; the most audio the computer's
+    /// sound has waiting for it while it is recorded; and how often any source was interrupted or changed device, so
+    /// an interruption a reopen already mended still starts the quiet again. None while the live transcript cannot
+    /// vouch for the quiet: during a Pause, or while a source recorded is missing or not connected.
+    pub(crate) fn live_quiet(&self) -> Option<LiveQuiet> {
+        let system = match (&self.system, self.call_sound) {
+            (_, false) => None,
+            (Some(system), true) => Some(system),
+            (None, true) => return None,
+        };
+        let tracks = || std::iter::once(&self.microphone).chain(system);
+        if self.paused() || !tracks().all(|track| track.status().connected) {
+            return None;
+        }
+        let ms = |s: f64| (s * 1000.0).round() as u64;
+        let (examined, lost) = self.microphone.live_examined();
+        // The computer's sound never examined, as words dropped before the live transcript reached them or a gap,
+        // starts the quiet again too.
+        let others_lost = system.map_or(0.0, |system| system.live_examined().1);
+        Some(LiveQuiet {
+            examined: ms(examined),
+            lost: ms(lost.max(others_lost)),
+            others_pending: system.map_or(0, |system| ms(system.live_pending())),
+            audible: tracks().any(Track::live_pending_audible),
+            interruptions: tracks().map(Track::breaks).sum(),
+        })
+    }
+
     pub(crate) fn take_live_chunk(&self, source: SourceKind) -> Option<(f64, Vec<f32>)> {
         match source {
             SourceKind::Microphone => self.microphone.take_live_chunk(),

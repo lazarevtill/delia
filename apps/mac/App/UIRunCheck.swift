@@ -113,6 +113,7 @@ struct UICheckConfig: Decodable {
         try await calendar(count: count)
         try await headsUp()
         try await brief()
+        try await meetings(count: count)
         try await notification()
         try menu()
         try await auto() // last, so no step before it sees an automatic run
@@ -1397,6 +1398,96 @@ struct UICheckConfig: Decodable {
         try windowImage(w).write(to: report.appending(path: "home-brief.png"))
         try require(pressAccessibilityElement(w, label: S.briefClose()), "brief-close")
         try await until("brief-closed") { ask.answers[scope] == nil && ask.plans[scope] == nil && !shows(S.briefSend()) }
+    }
+
+    // MARK: The Meetings page
+
+    /// The Meetings page over the stand-in calendar (calendar R16), with no real event, the calendar allowed as the brief left
+    /// it: five meetings by the real clock, one in two days with a person, one under way, one three days ago, one five days ago
+    /// and another person's, which the page never shows. The window comes back on screen as the watch hears it, and the page
+    /// reads its days; the meeting of three days ago is brought to the newest synthetic note, as a recording's meeting file
+    /// takes it. The page must list the four under their days' headers, latest first, Brief named with its title on the two
+    /// that have not ended, Record only on the one under way, one Open note on the recorded one, whose press opens its note,
+    /// and none on the others; VoiceOver reads each row with its time, its title and, for the recorded one, Recorded. The
+    /// window coming back reads once more. Taken back to not asked, it says the meetings show once Delia may read the calendar,
+    /// with Show my meetings, and asks nothing by itself; Show my meetings asks the stand-in, which answers at once, and the
+    /// meetings come back. Refused, it says so with Open System Settings, whose press reaches the link seam, which opens
+    /// nothing. Record is never pressed.
+    private func meetings(count: Int) async throws {
+        step = "meetings"
+        guard let fake = runtime.calendar.source as? FakeCalendarSource else { throw UICheckFailure.step("meetings-fake") }
+        // The newest synthetic note, ready and listed, as the calendar step's; the oldest went to the Trash at the trash step.
+        let calendar = runtime.calendar, now = nowMs(), day: Int64 = 86_400_000, note = String(count * 1000)
+        let me = RawAttendee(name: "Me", address: "mailto:me@example.com", isUser: true, isRoom: false, declined: false)
+        let noor = RawAttendee(name: "Noor Haddad", address: "mailto:noor.haddad@example.com", isUser: false, isRoom: false, declined: false)
+        func meeting(_ id: String, _ title: String, _ start: Int64, organizer: RawAttendee? = nil, attendees: [RawAttendee] = []) -> RawEvent {
+            RawEvent(identifier: id, title: title, startMs: start, endMs: start + 1_800_000, allDay: false, cancelled: false, url: nil, location: nil,
+                     notes: nil, organizer: organizer, attendees: attendees)
+        }
+        let (coming, current, recorded, missed) = ("Synthetic roadmap", "Synthetic daily", "Synthetic retro", "Synthetic interview")
+        let starts = [now + 2 * day, now - 600_000, now - 3 * day, now - 5 * day]
+        fake.set(events: [meeting("roadmap", coming, starts[0], attendees: [me, noor]), meeting("daily", current, starts[1]),
+                          meeting("retro", recorded, starts[2]), meeting("interview", missed, starts[3]),
+                          meeting("theirs", "Synthetic one to one", now - day, organizer: noor, attendees: [noor])])
+        fake.change() // as macOS tells a change, so Home's list, whose meetings have Record on the page, reads them too
+        // The watch hears the window as it is again at the step's end.
+        defer { calendar.windowOnScreen = runtime.ui.windowOnScreen }
+        show()
+        runtime.library.selection = .page(.meetings)
+        guard let w = window() else { throw UICheckFailure.step("meetings-window") }
+        func pageReads() -> Int { fake.reads.filter { $0.fromMs < now - day }.count }
+        func texts() -> [String] { nodes().map { $0.label.isEmpty ? $0.value : $0.label } }
+        func buttons() -> [String] { nodes().filter { $0.role == "AXButton" }.map(\.label) }
+        calendar.windowOnScreen = false; calendar.windowOnScreen = true
+        try await until("meetings-read") { calendar.pageShown && calendar.pageEvents.contains { $0.title == recorded } }
+        guard let retro = calendar.pageEvents.first(where: { $0.title == recorded }) else { throw UICheckFailure.step("meetings-event") }
+        await runtime.people.take(note, event: retro).value
+        try await until("meetings-list") {
+            [coming, current, recorded, missed, "Noor Haddad"].allSatisfy(texts().contains) && buttons().contains(S.islandOpen())
+                && buttons().contains(S.calendarMeetingRecord(current))
+        }
+        try require(!texts().contains("Synthetic one to one"), "meetings-left-out")
+        let order = [coming, current, recorded, missed].compactMap { texts().firstIndex(of: $0) }
+        try require(order.count == 4 && order == order.sorted(), "meetings-order")
+        let headers = starts.map { dayShown(localDay(Date(timeIntervalSince1970: Double($0) / 1000)), now: .now) }
+        try require(headers.allSatisfy(texts().contains), "meetings-days")
+        let open = [S.briefLabel(coming), S.briefLabel(current), S.calendarMeetingRecord(current)]
+        let past = [S.calendarMeetingRecord(coming), S.briefLabel(recorded), S.calendarMeetingRecord(recorded), S.briefLabel(missed),
+                    S.calendarMeetingRecord(missed)]
+        try require(open.allSatisfy(buttons().contains) && !buttons().contains(where: past.contains)
+                    && buttons().filter { $0 == S.islandOpen() }.count == 1, "meetings-buttons")
+        let rows = nodes().filter { $0.identifier == "external.meeting-row" }.map(\.label)
+        try require(rows.count == 4 && rows.contains(meetingRowLabel(retro, recorded: true))
+                    && rows.filter { $0.hasSuffix(", " + S.meetingsRecorded()) }.count == 1, "meetings-voiceover")
+        await frame(w)
+        try accessibilityTree(w).write(to: report.appending(path: "meetings-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "meetings.png"))
+        let reads = pageReads()
+        calendar.windowOnScreen = false; calendar.windowOnScreen = true // the window comes back
+        try await until("meetings-reread") { pageReads() == reads + 1 }
+        try require(pressAccessibilityElement(w, label: S.islandOpen()), "meetings-open-note")
+        try await until("meetings-note") { runtime.library.selection == .note(note) && !calendar.pageShown }
+        // Not asked, then refused: one sentence with its one button, which only a click presses.
+        runtime.library.selection = .page(.meetings)
+        let asks = fake.asks
+        fake.set(permission: .notAsked); fake.change()
+        try await until("meetings-not-asked") {
+            !calendar.allowed && texts().contains(S.meetingsNotAsked()) && buttons().contains(S.calendarShowMac()) && !texts().contains(coming)
+        }
+        try require(fake.asks == asks, "meetings-asks-nothing")
+        try require(pressAccessibilityElement(w, label: S.calendarShowMac()), "meetings-show")
+        try await until("meetings-allowed") { fake.asks == asks + 1 && calendar.allowed }
+        // The watch hears the window on screen again, as the step began: with the screen locked, the window's own occlusion can
+        // have told it otherwise meanwhile, and the page never reads while hidden.
+        calendar.windowOnScreen = false; calendar.windowOnScreen = true
+        try await until("meetings-back") { texts().contains(coming) }
+        fake.set(permission: .refused); fake.change()
+        try await until("meetings-refused") { texts().contains(S.calendarRefusedMac()) && buttons().contains(S.captureOpenSettings()) }
+        var opened: [URL] = []
+        runtime.noteSummary.openLink = { opened.append($0) }
+        defer { runtime.noteSummary.openLink = { _ in } }
+        try require(pressAccessibilityElement(w, label: S.captureOpenSettings()), "meetings-open-settings")
+        try await until("meetings-open-settings-seam") { opened.map(\.absoluteString) == [calendar.mac.settingsUrl] }
     }
 
     // MARK: The ready notification

@@ -109,6 +109,17 @@ fn publish(generation: u64, apps: &[&str], open: bool) {
     }
 }
 
+/// Recording R34: whether detection runs and its runner's last read found no listed meeting app holding the
+/// microphone; false while detection is off or has not read yet, as then no one knows.
+pub(crate) fn none_holding() -> bool {
+    let running = RUNNER
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some();
+    let holding = HOLDING.lock().unwrap_or_else(PoisonError::into_inner);
+    running && holding.0 == GENERATION.load(Ordering::SeqCst) && holding.1.is_empty()
+}
+
 /// Recording R45: whether a call is on for detection: an episode was open at the running runner's last step (R2), so
 /// an app that lets go of the microphone for a moment is still in its call.
 pub(crate) fn in_call() -> bool {

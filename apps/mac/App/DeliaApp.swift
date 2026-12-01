@@ -144,7 +144,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             do {
                 calendarConfig = try bundled("calendar"); calendarMac = try bundled("calendar-mac")
                 guard calendarConfig.leadMinutes >= 0, calendarConfig.overrunMinutes >= 0, calendarConfig.headsUpMinutes > 0, calendarConfig.windowHours > 0, calendarConfig.maxEvents > 0,
-                      calendarConfig.maxAttendees > 0, calendarConfig.link.maxValueChars > 0, calendarMac.agendaChars > 0, calendarMac.titleChars > 0 else { throw CocoaError(.fileReadCorruptFile) }
+                      calendarConfig.maxAttendees > 0, calendarConfig.link.maxValueChars > 0, calendarMac.agendaChars > 0, calendarMac.titleChars > 0,
+                      calendarMac.pastDays >= 0, calendarMac.aheadDays >= 0 else { throw CocoaError(.fileReadCorruptFile) }
                 aiAppsConfig = try bundled("mcp-mac")
                 summaryConfig = try bundled("summary"); summaryMac = try bundled("summary-mac"); net = try bundled("net")
                 guard summaryMac.apple.contextTokens > 0, summaryConfig.partShare > 0, summaryConfig.partShare <= 1 else { throw CocoaError(.fileReadCorruptFile) }
@@ -211,7 +212,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let island = IslandController(presence: mascot.presence,
                 actions: IslandActions(stop: { recording.stop() }, pause: { recording.pause() }, resume: { recording.resume() }),
                 makeView: { AnyView(IslandView(island: $0, art: mascot.art, colours: mascot.colours,
-                                               microphone: MicrophoneLine(list: microphones, settings: appSettings))) })
+                                               microphone: MicrophoneLine(list: microphones, settings: appSettings), recording: recording)) })
             island.levels = { try await recording.readLevels() }
             let collections = NoteCollections(store: CollectionsStore(dir: dir, limits: collectionLimits), limits: collectionLimits, work: settingsWork)
             let collectionsRead = collections.load()
@@ -279,6 +280,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 let watch = MicrophoneWatch(changed: told)
                 return (stop: { watch.stop() }, recheck: { watch.recheck($0) })
             })
+            detection.runningApps = { NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier) } // R1's call service
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)
             connectCall(detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto) // recording R45
@@ -286,10 +288,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let calendar = CalendarWatch(source: calendarSource(launch: ProcessInfo.processInfo.arguments) { EventKitSource() }, config: calendarConfig,
                                          mac: calendarMac, notifications: .system(), now: { nowMs() },
                                          sleep: { try await Task.sleep(for: .milliseconds($0)) }, dayEnd: localDayEnd)
-            // A meeting about to start is the island's offer too, one prompt at a time (calendar R12); a brief's meeting is the
-            // calendar's last read (ask R5).
+            // A meeting about to start is the island's offer too, one prompt at a time (calendar R12).
             connectHeadsUp(island, calendar: calendar, recording: recording)
-            ask.meetings = { calendar.events }
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, search: search, webhook: webhook, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, ready: ready, appSettings: appSettings, shortcuts: shortcuts, retention: retention,
@@ -396,7 +396,7 @@ private struct TrayLabel: View {
             recordFromIsland(runtime.recording, library: runtime.library) { self?.showWindow() }
         }
         // A recording takes its calendar meeting, and Home's Record of a meeting records it (calendar R10, people R4).
-        connectCalendar(runtime.calendar, recording: runtime.recording, library: runtime.library, people: runtime.people,
+        connectCalendar(runtime.calendar, recording: runtime.recording, library: runtime.library, people: runtime.people, ask: runtime.ask,
                         linkHosts: { runtime.detection.linkHosts(of: $0) }) { [weak self] in self?.showWindow() }
         if !synthetic {
             runtime.install(Observed {
@@ -408,7 +408,7 @@ private struct TrayLabel: View {
             runtime.install(Observed { runtime.island.keepAtRest(!checkLaunch && runtime.appSettings.value.welcomed) })
             // Detection follows its saved switches; a check launch never watches the microphone (detection R6).
             connectDetection(runtime.detection, recording: runtime.recording, library: runtime.library) { [weak self] in self?.showWindow() }
-            connectStopByItself(runtime.detection, recording: runtime.recording, island: runtime.island) // detection R5, note R25
+            connectStopByItself(runtime.detection, recording: runtime.recording, island: runtime.island, feed: runtime.feed) // detection R5, note R25
             followSettings(runtime.detection, settings: runtime.appSettings, allowed: !checkLaunch)
         }
         #if DEBUG
@@ -526,6 +526,7 @@ private struct TrayLabel: View {
     func windowDidEndSheet(_ notification: Notification) { AppRuntime.shared.ui.sheets = max(0, AppRuntime.shared.ui.sheets - 1) }
     func windowWillClose(_ notification: Notification) {
         AppRuntime.shared.ui.windowOnScreen = false; AppRuntime.shared.ui.windowOpen = false; AppRuntime.shared.ui.sheets = 0
+        AppRuntime.shared.calendar.pageShown = false // its meetings go with the window, whatever the views' teardown does (calendar R16)
         AppRuntime.shared.ask.leaveAll(); AppRuntime.shared.library.askOpen = nil // nothing of Ask stays for pages nobody sees
         AppRuntime.shared.viewport.close() // the views' teardown is not where the reader is
         AppRuntime.shared.search.suspend() // nothing searches, and no text is held, for a list nobody sees

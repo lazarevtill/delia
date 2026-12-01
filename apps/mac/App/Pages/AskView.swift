@@ -35,7 +35,7 @@ struct AskPlanKey: Equatable {
                           collections: runtime.library.calls.map { runtime.collections.of($0.id)?.name }, day: localDay(.now))
     case .brief(let event):
         return AskPlanKey(question: question, engine: engine, model: model, calls: calls, summaries: saved, people: people, edits: edits, notes: nil,
-                          meeting: runtime.calendar.events.first { $0.id == event }, sending: runtime.ask.asking == scope)
+                          meeting: runtime.calendar.meeting(event), sending: runtime.ask.asking == scope)
     case .call(let id):
         let note = runtime.library.selected.flatMap { $0.header.id == id ? $0 : nil }
         return AskPlanKey(question: question, engine: engine, model: model, calls: calls.filter { $0[0] == id }, summaries: [id: saved[id] ?? 0],

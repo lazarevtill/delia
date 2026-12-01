@@ -40,6 +40,10 @@ pub(crate) struct Ring {
     busy: AtomicBool,
     /// Packets the audio thread dropped since the writer last asked.
     dropped: AtomicU64,
+    /// R34: every discontinuity and dropped packet so far, never reset, so the quiet sees each one.
+    breaks: AtomicU64,
+    /// R34: the writer took a packet that has not reached the WAV and the live transcript yet.
+    in_flight: AtomicBool,
     /// The stream told of a discontinuity since the writer last asked (R17).
     interrupted: AtomicBool,
 }
@@ -56,6 +60,8 @@ impl Ring {
             tail: AtomicUsize::new(0),
             busy: AtomicBool::new(false),
             dropped: AtomicU64::new(0),
+            breaks: AtomicU64::new(0),
+            in_flight: AtomicBool::new(false),
             interrupted: AtomicBool::new(false),
         }
     }
@@ -65,6 +71,7 @@ impl Ring {
     pub(crate) fn push(&self, samples: &[f32], at: Duration) {
         if !samples.is_empty() && !self.write(samples, at) {
             self.dropped.fetch_add(1, Ordering::Relaxed);
+            self.breaks.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -91,6 +98,27 @@ impl Ring {
     /// The audio thread's mark of a discontinuity: it never waits.
     pub(crate) fn interrupt(&self) {
         self.interrupted.store(true, Ordering::Relaxed);
+        self.breaks.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// R34: every discontinuity and dropped packet so far.
+    pub(crate) fn breaks(&self) -> u64 {
+        self.breaks.load(Ordering::Relaxed)
+    }
+
+    /// R34: whether captured packets wait for the writer, or one it took has not landed yet, so audio is on its way to
+    /// the live transcript.
+    pub(crate) fn queued(&self) -> bool {
+        // A packet that moved from the ring to the writer while this looked moved the tail, which the second read sees.
+        let tail = self.tail.load(Ordering::Acquire);
+        let flying = self.in_flight.load(Ordering::Acquire);
+        let head = self.head.load(Ordering::Acquire);
+        flying || tail != head || tail != self.tail.load(Ordering::Acquire)
+    }
+
+    /// R34: the packet the writer took reached the WAV and the live transcript.
+    pub(crate) fn landed(&self) {
+        self.in_flight.store(false, Ordering::Release);
     }
 
     /// Whether a discontinuity was marked since the last call.
@@ -133,6 +161,8 @@ impl Ring {
         if tail == self.head.load(Ordering::Acquire) {
             return None;
         }
+        // Marked before the slot is let go, so a look at `queued` never misses the packet on its way (R34).
+        self.in_flight.store(true, Ordering::Release);
         let index = tail % self.len.len();
         let at = Duration::from_nanos(self.at[index].load(Ordering::Relaxed));
         out.clear();

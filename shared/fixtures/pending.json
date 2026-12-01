@@ -2,9 +2,6 @@
   "calendar-link": [
     "mac"
   ],
-  "continue": [
-    "mac"
-  ],
   "mac-capture": [
     "windows"
   ],
@@ -16,6 +13,9 @@
   ],
   "mac-transcript": [
     "windows"
+  ],
+  "quiet": [
+    "mac"
   ],
   "shortcuts": [
     "mac"

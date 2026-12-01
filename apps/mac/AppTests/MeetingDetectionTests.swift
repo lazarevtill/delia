@@ -10,6 +10,9 @@ import Testing
 private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     MeetingApp(name: "Zoom", processes: ["us.zoom.xos"], browser: false, linkHosts: ["zoom.us"]),
     MeetingApp(name: "Chrome", processes: ["com.google.Chrome.helper"], browser: true, linkHosts: ["meet.google.com", "zoom.us"]),
+    MeetingApp(name: "Teams", processes: ["com.microsoft.teams2"], browser: false, linkHosts: ["teams.microsoft.com"]),
+    MeetingApp(name: "FaceTime", processes: ["com.apple.FaceTime", "com.apple.avconferenced"], browser: false),
+    MeetingApp(name: "Phone", processes: ["com.apple.mobilephone", "com.apple.avconferenced"], browser: false),
 ])
 
 /// The microphone's watch, held by the test: it tells what the test says, and counts its starts and stops. With `reads`, it
@@ -29,8 +32,9 @@ private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     func answer(_ read: FreshRead) { if !asked.isEmpty { asked.removeFirst()(read) } }
 }
 
-/// The recorder, held by the test: Record runs at once with the next id, the stop at a call's end ends it, unless `endsAtStop` is
-/// off, as a stop still under way.
+/// The recorder, held by the test: Record runs at once with the next id, the stop at a call's end ends it in a later turn, as the
+/// controller's does, unless `endsAtStop` is off, as a stop still under way, and tells detection it stopped by itself, as the
+/// app's wiring does (`connectStopByItself`).
 @MainActor @Observable private final class FakeRecorder {
     var now: RunningRecording?
     var starts: [String] = []
@@ -38,7 +42,14 @@ private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     /// The recordings each stop at a call's end was for.
     var stopped: [String] = []
     var endsAtStop = true
+    @ObservationIgnored private weak var detection: MeetingDetection?
+    /// The stop at a call's end under way ends the recording, stopped and saved, as told to detection.
+    func stoppedByItself() {
+        guard let id = now?.id else { return }
+        now = nil; detection?.stoppedAtCallEnd(id)
+    }
     func connect(_ detection: MeetingDetection) {
+        self.detection = detection
         // Weak: the detection can outlive the test's rig, and a late event then finds no recorder.
         detection.running = { [weak self] in self?.now }
         detection.start = { [weak self] app in
@@ -46,10 +57,11 @@ private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
             starts.append(app)
             let id = "r\(starts.count)"; now = RunningRecording(id: id, paused: false); return id
         }
+        detection.startNext = detection.start
         detection.stopAtCallEnd = { [weak self] id in
             guard let self else { return }
             stops += 1; stopped.append(id)
-            if endsAtStop { now = nil }
+            if endsAtStop { Task { @MainActor [weak self] in self?.stoppedByItself() } }
         }
     }
 }
@@ -97,6 +109,9 @@ final class TestSleeper: @unchecked Sendable {
     var clock = 0
     let watch = FakeWatch(), recorder = FakeRecorder(), sleeper = TestSleeper()
     var automatic = false
+    /// The bundle ids of the apps running (R1), and how many times detection read them.
+    var running: [String] = []
+    var runningReads = 0
     /// The vetoes detection logged, by their codes.
     var vetoes: [String] = []
     /// Each change of the call detection told (recording R45).
@@ -107,6 +122,10 @@ final class TestSleeper: @unchecked Sendable {
                                          sleep: { [sleeper] in try await sleeper.sleep($0) })
         recorder.connect(detection)
         detection.automatic = { [weak self] in self?.automatic ?? false }
+        detection.runningApps = { [weak self] in
+            guard let self else { return [] }
+            runningReads += 1; return running
+        }
         detection.vetoed = { [weak self] in self?.vetoes.append($0) }
         detection.callChanged = { [weak self] in self?.calls.append($0) }
         return detection
@@ -498,7 +517,7 @@ private func recordingConfig() throws -> CaptureConfig {
     let rig = Rig(), detection = rig.detection, (island, _) = try promptIsland()
     defer { island.hide() }
     connectDetection(detection, recording: controller, library: NotesLibrary(store: store, load: { try await store.load($0) })) {}
-    connectStopByItself(detection, recording: controller, island: island)
+    connectStopByItself(detection, recording: controller, island: island, feed: RecordingFeed())
     detection.follow(true)
     try await rig.holding(["us.zoom.xos"], at: 0)
     try await rig.timer(at: 5000)
@@ -770,4 +789,341 @@ private func recordingConfig() throws -> CaptureConfig {
     rig.recorder.now = RunningRecording(id: "r1", paused: false, pausedOnce: true); try await rig.settled()
     rig.watch.answer(.holding([])); try await rig.settled()
     #expect(rig.recorder.stops == 0 && rig.recorder.now?.id == "r1")
+}
+
+// MARK: Apple's calls through the call service (R1)
+
+// The call service on the microphone is FaceTime's call, or Phone's while only Phone runs, in the watch's list and in the fresh
+// read alike, each mapping reading the apps running once: here Phone's call begins during Zoom's recording, which stops at
+// Zoom's end once the read finds Phone's call alone, also with FaceTime opened before the read, and Phone's call goes on in
+// a new note.
+// spec: detection R1
+@MainActor @Test func theCallServiceIsTheCallOfTheAppRunningInTheWatchsListAndTheFreshRead() async throws {
+    let idle = Rig()
+    idle.detection.follow(true)
+    try await idle.holding(["com.apple.avconferenced"], at: 0)
+    try await idle.timer(at: 5000)
+    #expect(idle.detection.offer?.app == "FaceTime" && idle.runningReads == 1)
+
+    let rig = try await freshReadRig()
+    rig.running = ["com.apple.mobilephone"]
+    try await rig.holding(["us.zoom.xos", "com.apple.avconferenced"], at: 6000)
+    try await rig.timer(at: 11000)
+    try await rig.holding(["com.apple.avconferenced"], at: 20000)
+    try await rig.timer(at: 40000)
+    #expect(rig.watch.asked.count == 1 && rig.recorder.stops == 0 && rig.runningReads == 3)
+    rig.running.append("com.apple.FaceTime")
+    rig.watch.answer(.holding(["com.apple.avconferenced"])); try await rig.settled()
+    #expect(rig.runningReads == 4 && rig.vetoes.isEmpty)
+    #expect(rig.recorder.stopped == ["r1"] && rig.recorder.starts == ["Zoom", "Phone"] && rig.recorder.now?.id == "r2")
+}
+
+// One call keeps its app for its episode (R2): FaceTime opening, another process joining the list and a let-go of a moment
+// neither offer FaceTime nor stop or split Phone's recording; once Phone's episode ended, `graceSeconds` after the call service
+// let go, also with no step at that moment, it is chosen again when it comes back, FaceTime's now.
+// spec: detection R1
+@MainActor @Test func aCallKeepsItsAppForItsEpisode() async throws {
+    let idle = Rig()
+    idle.running = ["com.apple.mobilephone"]
+    idle.detection.follow(true)
+    try await idle.holding(["com.apple.avconferenced"], at: 0)
+    try await idle.timer(at: 5000)
+    #expect(idle.detection.offer?.app == "Phone" && idle.detection.offer?.id == 1)
+    idle.running.append("com.apple.FaceTime")
+    try await idle.holding(["com.apple.Music", "com.apple.avconferenced"], at: 6000)
+    try await idle.holding(["com.apple.Music"], at: 12000)
+    try await idle.holding(["com.apple.Music", "com.apple.avconferenced"], at: 13000)
+    try await idle.timer(at: 18000)
+    #expect(idle.detection.offer?.app == "Phone" && idle.detection.offer?.id == 1)
+    try await idle.holding(["com.apple.Music"], at: 20000)
+    try await idle.holding(["com.apple.Music", "com.apple.avconferenced"], at: 40000)
+    try await idle.timer(at: 45000)
+    #expect(idle.detection.offer?.app == "FaceTime" && idle.detection.offer?.id == 2)
+
+    let rig = Rig()
+    rig.watch.reads = true; rig.automatic = true; rig.running = ["com.apple.mobilephone"]
+    rig.detection.follow(true)
+    try await rig.holding(["com.apple.avconferenced"], at: 0)
+    try await rig.timer(at: 5000)
+    #expect(rig.recorder.starts == ["Phone"] && rig.recorder.now?.id == "r1")
+    rig.running.append("com.apple.FaceTime")
+    try await rig.holding(["com.apple.Music", "com.apple.avconferenced"], at: 6000)
+    try await rig.holding(["com.apple.Music"], at: 7000)
+    try await rig.holding(["com.apple.Music", "com.apple.avconferenced"], at: 8000)
+    try await rig.timer(at: 13000)
+    try await rig.timer(at: 28000)
+    #expect(rig.recorder.stops == 0 && rig.watch.asked.isEmpty && rig.recorder.starts == ["Phone"] && rig.recorder.now?.id == "r1")
+}
+
+// FaceTime's and Phone's own processes on the microphone beside the call service, then FaceTime quitting while the call service
+// stays: the call stays FaceTime's for its episode, so FaceTime's recording keeps its owner and stops at the call's end.
+// spec: detection R1
+@MainActor @Test func aCallGivenBesideTheAppsOwnProcessesStaysItsAppsToItsEnd() async throws {
+    let rig = Rig()
+    rig.watch.reads = true; rig.automatic = true; rig.running = ["com.apple.FaceTime", "com.apple.mobilephone"]
+    rig.detection.follow(true)
+    try await rig.holding(["com.apple.FaceTime", "com.apple.avconferenced", "com.apple.mobilephone"], at: 0)
+    try await rig.timer(at: 5000)
+    #expect(rig.recorder.starts == ["FaceTime"] && rig.recorder.now?.id == "r1")
+    rig.running = ["com.apple.mobilephone"]
+    try await rig.holding(["com.apple.avconferenced"], at: 6000)
+    try await rig.timer(at: 26000)
+    #expect(rig.recorder.stops == 0 && rig.watch.asked.isEmpty && rig.recorder.now?.id == "r1")
+    try await rig.holding([], at: 30000)
+    try await rig.timer(at: 50000)
+    #expect(rig.watch.asked.count == 1 && rig.recorder.stops == 0)
+    rig.watch.answer(.holding([])); try await rig.settled()
+    #expect(rig.recorder.stopped == ["r1"] && rig.recorder.starts == ["FaceTime"] && rig.recorder.now == nil && rig.vetoes.isEmpty)
+}
+
+// MARK: The call that goes on in a new note (R5's continuation)
+
+/// A fresh-read rig whose recording `r1`, Zoom's, sees Chrome's call begin during it at 6000, a call from 11000, and Zoom let
+/// go at 20000: the timer at 40000 ends Zoom's episode, and the stop that goes on asks for its read.
+@MainActor private func goingOnRig() async throws -> Rig {
+    let rig = try await freshReadRig()
+    try await rig.holding(["us.zoom.xos", "com.google.Chrome.helper"], at: 6000)
+    try await rig.timer(at: 11000)
+    try await rig.holding(["com.google.Chrome.helper"], at: 20000)
+    try await rig.timer(at: 40000)
+    #expect(rig.watch.asked.count == 1 && rig.recorder.stops == 0, "the stop waits for the read")
+    return rig
+}
+
+// The fresh read finds only the next call's app: the recording stops at its call's end, and once it stopped by itself the next
+// call's note starts at once, with no offer, also with "Record meetings automatically" off; it is that app's, so its own call's
+// end stops it in turn.
+// spec: detection R5
+@MainActor @Test func aStopWhoseReadFindsOnlyTheNextAppGoesOnInANewNote() async throws {
+    let rig = try await goingOnRig(), detection = rig.detection
+    rig.automatic = false
+    rig.watch.answer(.holding(["com.google.Chrome.helper", "com.apple.Music"])); try await rig.settled()
+    #expect(rig.recorder.stopped == ["r1"] && rig.recorder.starts == ["Zoom", "Chrome"] && rig.recorder.now?.id == "r2")
+    #expect(detection.offer == nil && rig.vetoes.isEmpty)
+    try await rig.holding([], at: 50000)
+    try await rig.timer(at: 70000)
+    rig.watch.answer(.holding([])); try await rig.settled()
+    #expect(rig.recorder.stopped == ["r1", "r2"] && rig.recorder.starts == ["Zoom", "Chrome"] && rig.recorder.now == nil)
+}
+
+// Another listed app, the recording's own app back, or a read that failed cancels both the stop and the new note, and so does
+// another app in a list the watch told since the ask: the recording runs on, no one's, so the next call's end stops nothing.
+// spec: detection R5
+@MainActor @Test func anotherAppTheOldAppBackOrAFailedReadCancelsTheStopAndTheNewNote() async throws {
+    let other = try await goingOnRig(), back = try await goingOnRig(), failed = try await goingOnRig(), told = try await goingOnRig()
+    other.watch.answer(.holding(["com.google.Chrome.helper", "com.microsoft.teams2"]))
+    back.watch.answer(.holding(["com.google.Chrome.helper", "us.zoom.xos"]))
+    failed.watch.answer(.failed)
+    try await told.holding(["com.google.Chrome.helper", "com.microsoft.teams2"], at: 40500)
+    try await told.holding(["com.google.Chrome.helper"], at: 40600)
+    told.watch.answer(.holding(["com.google.Chrome.helper"]))
+    for rig in [other, back, failed, told] {
+        try await rig.settled()
+        #expect(rig.recorder.stops == 0 && rig.recorder.starts == ["Zoom"] && rig.recorder.now?.id == "r1")
+    }
+    #expect(other.vetoes == ["stop-vetoed-held"] && back.vetoes == ["stop-vetoed-held"] && told.vetoes == ["stop-vetoed-held"])
+    #expect(failed.vetoes == ["stop-vetoed-read-failed"])
+    try await other.holding([], at: 50000)
+    try await other.timer(at: 70000)
+    #expect(other.recorder.stops == 0 && other.watch.asked.isEmpty && other.recorder.now?.id == "r1")
+}
+
+// The next call must still be there when its note starts: Chrome let go and its grace passed while the old note stopped and saved,
+// it let go and holds the microphone no longer, or a new episode of it began after that end: no new note, nothing records.
+// spec: detection R5
+@MainActor @Test func aNextCallThatEndedWhileTheOldNoteStoppedStartsNothing() async throws {
+    let ended = try await goingOnRig(), away = try await goingOnRig(), again = try await goingOnRig()
+    for rig in [ended, away, again] {
+        rig.recorder.endsAtStop = false
+        rig.watch.answer(.holding(["com.google.Chrome.helper"])); try await rig.settled()
+        #expect(rig.recorder.stopped == ["r1"] && rig.recorder.now?.id == "r1", "under way")
+        try await rig.holding([], at: 41000)
+    }
+    try await ended.timer(at: 61000)
+    try await again.timer(at: 61000)
+    try await again.holding(["com.google.Chrome.helper"], at: 62000)
+    for rig in [ended, away, again] {
+        rig.recorder.stoppedByItself(); try await rig.settled()
+        #expect(rig.recorder.starts == ["Zoom"] && rig.recorder.now == nil)
+    }
+}
+
+// A fresh read with no listed app at all is a plain stop at the call's end: it does not show the next call's app on the
+// microphone, so no new note starts.
+// spec: detection R5
+@MainActor @Test func aReadWithNoListedAppStopsWithNoNewNote() async throws {
+    let rig = try await goingOnRig()
+    rig.watch.answer(.holding(["com.apple.Music"])); try await rig.settled()
+    #expect(rig.recorder.stopped == ["r1"] && rig.recorder.starts == ["Zoom"] && rig.recorder.now == nil && rig.vetoes.isEmpty)
+}
+
+// The next call's note starts only once the recording stopped by itself, stopped and saved: one that ended otherwise, as by the
+// user's Stop over the stop still pending or a save that failed, starts nothing, nor does one that stops after detection was
+// turned off, also when it was turned on again meanwhile (R6).
+// spec: detection R5 R6
+@MainActor @Test func onlyARecordingThatStoppedByItselfGoesOn() async throws {
+    let ended = try await goingOnRig(), off = try await goingOnRig(), again = try await goingOnRig()
+    for rig in [ended, off, again] {
+        rig.recorder.endsAtStop = false
+        rig.watch.answer(.holding(["com.google.Chrome.helper"])); try await rig.settled()
+        #expect(rig.recorder.stopped == ["r1"] && rig.recorder.now?.id == "r1", "under way")
+    }
+    ended.recorder.now = nil
+    off.detection.follow(false)
+    again.detection.follow(false); again.detection.follow(true)
+    for rig in [off, again] { rig.recorder.stoppedByItself() }
+    for rig in [ended, off, again] {
+        try await rig.settled()
+        #expect(rig.recorder.starts == ["Zoom"] && rig.recorder.now == nil)
+    }
+}
+
+/// A gate tasks wait at until the test opens it; open from the start unless made closed.
+final class HoldGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var open: Bool
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    init(open: Bool = true) { self.open = open }
+    func wait() async {
+        await withCheckedContinuation { (go: CheckedContinuation<Void, Never>) in
+            let now = lock.withLock { if open { return true }; waiting.append(go); return false }
+            if now { go.resume() }
+        }
+    }
+    func release() { for go in lock.withLock({ open = true; defer { waiting = [] }; return waiting }) { go.resume() } }
+    var isOpen: Bool { lock.withLock { open } }
+}
+
+/// The real controller over an injected microphone, wired to a fresh-read rig as the app wires it (`connectDetection`,
+/// `connectStopByItself`), recording each Record's meeting asked for, each publication, and each refused start.
+@MainActor private final class ControllerRig {
+    let dir: DataDir, store: NoteStore, controller: RecordingController, rig = Rig(), island: IslandController, library: NotesLibrary
+    var opens = true, refused = 0, asked: [String?] = [], saves: [(id: String, processing: Bool)] = []
+    var detection: MeetingDetection { rig.detection }
+    /// Held, a Record stays starting, its session not made yet, until the test releases it.
+    let starting: HoldGate
+    init(holdsStart: Bool = false) throws {
+        starting = HoldGate(open: !holdsStart)
+        dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        let config = try recordingConfig(), gate = SourceOpenGate()
+        store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+        controller = RecordingController(store: store, config: config, name: "test")
+        library = NotesLibrary(store: store, load: { [store] in try await store.load($0) })
+        island = try promptIsland().0
+        controller.allowed = { [unowned self] in opens ? [.microphone] : [] }
+        controller.configure = { [starting] session in
+            await starting.wait()
+            await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source, sounding: true) }
+        }
+        controller.takeEvent = { [unowned self] _, app, _ in asked.append(app); return nil }
+        controller.takeCallEvent = { [unowned self] app, _, _ in asked.append(app); return nil }
+        controller.noteChanged = { [unowned self] in saves.append(($0.header.id, $0.header.status == .processing)) }
+        rig.watch.reads = true; rig.automatic = true
+        connectDetection(detection, recording: controller, library: library) { [unowned self] in refused += 1 }
+        connectStopByItself(detection, recording: controller, island: island, feed: RecordingFeed())
+    }
+    func close() { island.hide(); detection.follow(false); try? FileManager.default.removeItem(at: dir.root) }
+    /// Zoom's call recorded by itself: Zoom holds the microphone from 0, and its recording starts at 5000.
+    func zoomRecording() async throws -> String {
+        detection.follow(true)
+        try await rig.holding(["us.zoom.xos"], at: 0)
+        try await rig.timer(at: 5000)
+        try await until { controller.state == (starting.isOpen ? .recording : .starting) && controller.lastID != nil }
+        return try #require(controller.lastID)
+    }
+    /// Chrome's call begins during it at 6000, a call from 11000, and Zoom lets go at 20000: the timer at 40000 asks for the read.
+    func chromeGoesOn() async throws {
+        try await rig.holding(["us.zoom.xos", "com.google.Chrome.helper"], at: 6000)
+        try await rig.timer(at: 11000)
+        try await rig.holding(["com.google.Chrome.helper"], at: 20000)
+        try await rig.timer(at: 40000)
+        #expect(rig.watch.asked.count == 1)
+    }
+}
+
+// The real controller, wired as the app wires it: the stop that goes on ends Zoom's note whole, keeping why, saved before Chrome's
+// call's note is made, named as the prompt's Record names it with Chrome's calendar meeting asked for, and Chrome's; when Zoom's
+// call begun during that one goes on in a note that cannot start, as no source opens, nothing records, Home says why, and Chrome's
+// note stays stopped and saved.
+// spec: detection R5 note R25
+@MainActor @Test(.timeLimit(.minutes(1))) func theControllerStopsTheOldNoteWholeAndStartsTheNextCallsNote() async throws {
+    let c = try ControllerRig(), rig = c.rig, controller = c.controller, store = c.store
+    defer { c.close() }
+    let zoom = try await c.zoomRecording()
+    try await c.chromeGoesOn()
+    rig.watch.answer(.holding(["com.google.Chrome.helper"]))
+    try await until { controller.state == .recording && controller.lastID != zoom }
+    let chrome = try #require(controller.lastID), stopped = try await store.load(zoom)
+    #expect(stopped.header.status == .processing && store.readStop(zoom) == .callEnded)
+    #expect(try await store.load(chrome).header.title.hasPrefix(S.notesTitleApp("Chrome", "")) && c.asked == ["Zoom", "Chrome"])
+    let saved = try #require(c.saves.firstIndex { $0.id == zoom && $0.processing }), made = try #require(c.saves.firstIndex { $0.id == chrome })
+    #expect(saved < made && c.detection.offer == nil)
+    // Zoom's call begins during Chrome's recording; Chrome's ends, and Zoom's note cannot start.
+    try await rig.holding(["com.google.Chrome.helper", "us.zoom.xos"], at: 41000)
+    try await rig.timer(at: 46000)
+    try await rig.holding(["us.zoom.xos"], at: 50000)
+    try await rig.timer(at: 70000)
+    c.opens = false
+    rig.watch.answer(.holding(["us.zoom.xos"]))
+    try await until { c.refused == 1 && controller.state == .idle }
+    #expect(controller.notice == .noSource && c.library.selection == .page(.home) && c.asked == ["Zoom", "Chrome", "Zoom"])
+    #expect(try await store.load(chrome).header.status == .processing && store.readStop(chrome) == .callEnded)
+}
+
+// The user's Stop, or a Record, while the old note's stop at its call's end is under way cancels the call that goes on: the old
+// note ends stopped by itself, keeping why, and no new note starts.
+// spec: detection R5
+@MainActor @Test(.timeLimit(.minutes(1))) func aUsersStopOrRecordWhileTheOldNoteStopsStartsNothing() async throws {
+    for record in [false, true] {
+        let c = try ControllerRig()
+        defer { c.close() }
+        let zoom = try await c.zoomRecording()
+        try await c.chromeGoesOn()
+        c.rig.watch.answer(.holding(["com.google.Chrome.helper"]))
+        // After the answer's own turn, which stops the recording at its call's end.
+        Task { @MainActor in
+            #expect(c.controller.state == .stopping)
+            if record { c.controller.record() } else { c.controller.stop() }
+        }
+        try await until { c.controller.state == .idle }
+        try await c.rig.settled()
+        #expect(c.controller.state == .idle && c.controller.lastID == zoom && c.asked == ["Zoom"], "record \(record)")
+        #expect(try await c.store.load(zoom).header.status == .processing && c.store.readStop(zoom) == .callEnded)
+    }
+}
+
+// The user's Stop while the fresh read is still unanswered: the answer that then finds the next call's app alone stops nothing more
+// and starts nothing, and the note, stopped by the user, keeps no why.
+// spec: detection R5
+@MainActor @Test(.timeLimit(.minutes(1))) func aUsersStopBeforeTheReadIsAnsweredStartsNothing() async throws {
+    let c = try ControllerRig()
+    defer { c.close() }
+    let zoom = try await c.zoomRecording()
+    try await c.chromeGoesOn()
+    c.controller.stop()
+    c.rig.watch.answer(.holding(["com.google.Chrome.helper"]))
+    try await until { c.controller.state == .idle }
+    try await c.rig.settled()
+    #expect(c.controller.state == .idle && c.controller.lastID == zoom && c.asked == ["Zoom"])
+    #expect(try await c.store.load(zoom).header.status == .processing && c.store.readStop(zoom) == .none)
+}
+
+// The stop at a call's end of a recording still starting, its session not made yet: with the user's Stop over it, or alone, the
+// recording ends with no sound received, a draft again, and no new note starts.
+// spec: detection R5
+@MainActor @Test(.timeLimit(.minutes(1))) func aStopAtTheCallsEndWhileStartingStartsNothing() async throws {
+    for userStops in [false, true] {
+        let c = try ControllerRig(holdsStart: true)
+        defer { c.close() }
+        let zoom = try await c.zoomRecording()
+        try await c.chromeGoesOn()
+        c.rig.watch.answer(.holding(["com.google.Chrome.helper"])); try await c.rig.settled()
+        #expect(c.controller.state == .starting, "the stop is pending on a recording still starting")
+        if userStops { c.controller.stop() }
+        c.starting.release()
+        try await until { c.controller.state == .idle }
+        try await c.rig.settled()
+        #expect(c.controller.state == .idle && c.asked == ["Zoom"], "user stops \(userStops)")
+        #expect(try await c.store.load(zoom).header.isDraft)
+    }
 }

@@ -793,6 +793,13 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn notes_stopped_quiet(a0: &str) -> String {
+        let en = "Stopped by itself: no one spoke for {0} minutes.";
+        let ru = "Запись остановилась сама: никто не говорил {0} мин.";
+        let es = "Se detuvo sola: nadie habló durante {0} minutos.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn notes_stopped_call_ended(a0: &str) -> String {
         let en = "Stopped by itself: the call ended at {0}.";
         let ru = "Запись остановилась сама: звонок закончился в {0}.";

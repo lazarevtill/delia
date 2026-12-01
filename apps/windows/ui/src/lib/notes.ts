@@ -4,6 +4,10 @@ import notesConfig from "../../../../../shared/config/notes.json" with { type: "
 import type { NoteFile, NoteListItem, ProgressView, StatusView } from "./note-file.ts";
 import type { Action, StepView } from "./setup.ts";
 import { S } from "./strings.ts";
+import recordingConfig from "../../../../../shared/config/recording.json" with { type: "json" };
+
+/** Recording R34: how long a recording is quiet before it stops by itself. */
+const QUIET_STOP_MINUTES: number = recordingConfig.live.quietStopMinutes;
 
 /**
  * Note R21: the locale dates and times are written in: the system's regional format (`system`, the WebView's own
@@ -595,6 +599,9 @@ export function progressLabel(stage: string, doneMs: number, totalMs: number): s
  * in local hours and minutes, as the pill says it; null for a note that did not, has no end, or a reason this version
  * does not know. */
 export function stoppedLine(reason: string | null, endMs: number | null): string | null {
+  if (reason === "quiet") {
+    return S.notesStoppedQuiet(String(QUIET_STOP_MINUTES));
+  }
   if (reason !== "call-ended" || endMs === null) {
     return null;
   }
