@@ -114,6 +114,8 @@ public struct CaptureConfig: Decodable, Sendable {
         public let lookupWatchdogMs: Int
         /// System Settings' Notifications page, followed by the app's identifier to open Delia's own (R44).
         public let notificationSettings: String
+        /// How long another install's unfinished copy of a call's audio stays in the chosen folder before it counts as left (R47).
+        public let leftoverCopyHours: Int
     }
     public let reopenAfterMs: Int
     public let deviceAnswerMs: Int
@@ -129,7 +131,7 @@ public struct CaptureConfig: Decodable, Sendable {
     public func validate() throws {
         guard writerQueue > 1, mac.ringFrames > 0, mac.ringChannels > 0,
               mac.writerPollMs > 0, mac.headerLimitBytes > 0, mac.instanceWaitMs > 0,
-              mac.instanceRetryMs > 0, mac.microphoneChoices > 0, mac.lookupWatchdogMs > 0, reopenAfterMs > 0, deviceAnswerMs > 0,
+              mac.instanceRetryMs > 0, mac.microphoneChoices > 0, mac.lookupWatchdogMs > 0, mac.leftoverCopyHours > 0, reopenAfterMs > 0, deviceAnswerMs > 0,
               maxCaptureLatencyMs > 0, alignToleranceMs >= 0, maxWarningsPerSource > 0,
               monitorIntervalMs > 0, probeSeconds > 0, live.keepSeconds > 0,
               audioRetentionBytes >= 0 else { throw CaptureRuleError.invalid }

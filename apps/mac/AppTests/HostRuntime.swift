@@ -136,7 +136,8 @@ import Synchronization
         let playback: PlaybackConfig = try json("config/playback.json")
         try playback.validate()
         player = NotePlayer(config: playback, lines: { transcription.transcript.lines })
-        audioCopies = AudioCopies(store: store, part: playback.clipPartSeconds * sampleRate)
+        audioCopies = AudioCopies(store: store, settings: appSettings, part: playback.clipPartSeconds * sampleRate,
+                                  leftoverHours: config.mac.leftoverCopyHours)
         vocabulary = VocabularySettings(dir: dir, limits: try json("config/vocabulary.json"), taken: { transcription.coordinator.vocabulary = $0 })
         liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
         library = NotesLibrary(store: store, load: { try await store.load($0) }, list: list.map { list in { try await list(store) } })
@@ -199,7 +200,7 @@ import Synchronization
         connectCall(detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)
-        connectAudioCopies(audioCopies, recording: recording, settings: appSettings)
+        connectAudioCopies(audioCopies, recording: recording)
         connectReadyClicks(ready) { [weak self] in self?.windowShows += 1 }
     }
 }

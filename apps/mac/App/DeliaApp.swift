@@ -269,8 +269,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                                                 hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
             connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: realAudio)
             connectRetention(settings: appSettings, recording: recording, choices: retention)
-            let audioCopies = AudioCopies(store: store, part: playback.clipPartSeconds * sampleRate)
-            connectAudioCopies(audioCopies, recording: recording, settings: appSettings)
+            let audioCopies = AudioCopies(store: store, settings: appSettings, part: playback.clipPartSeconds * sampleRate,
+                                          leftoverHours: config.mac.leftoverCopyHours)
+            connectAudioCopies(audioCopies, recording: recording)
             // The UI check's runtime never listens to the audio server: its detection hears only the check's stand-in.
             let checkMicrophone = synthetic ? CheckMicrophone() : nil
             let detection = MeetingDetection(rules: meetings, watch: { told in

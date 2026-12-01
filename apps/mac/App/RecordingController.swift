@@ -30,6 +30,8 @@ import os
     private(set) var stopsAtCallEnd: String?
     /// Told of a recording's note the moment Stop saved it complete (processing), before its run is queued (recording R47).
     var savedComplete: ((StoredNote) -> Void)?
+    /// Told at launch, after recovery and before its sweep, of the recordings recovery saved complete (recording R47).
+    var launchCopies: (([NoteHeader]) async -> Void)?
     /// Told once a recording stopped at its call's end is stopped and idle, with the note its last save returned (note R25);
     /// never when that note became a draft again, its stop failed or that save failed.
     var stoppedByItself: ((StoredNote) -> Void)?
@@ -137,6 +139,7 @@ import os
     func launch() async throws {
         let recovery = try await store.recover(length: { try recordedSampleCount($0) }, reconcile: { try reconcileRecordedWav($0, samples: $1) })
         pending = recovery.pending
+        await launchCopies?(recovery.recovered)
         let limits = retentionLimits()
         let retention = await store.availability(after: try await store.sweep(budget: limits.budget, before: limits.before))
         let codes = Set((recovery.failures + retention.failures).map(\.code)).sorted()

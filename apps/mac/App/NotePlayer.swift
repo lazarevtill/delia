@@ -213,10 +213,9 @@ let clipLink: ClipLink = { Darwin.link($0, $1) == 0 ? 0 : errno }
 /// The name an unfinished clip starts with, beside its place: one left behind, as at Quit, is Delia's own to remove.
 let unfinishedClip = ".delia-unfinished-clip-"
 
-/// R4: the unfinished clips an earlier save left in `folder`, as when Delia quit while one was written; only files of that name,
-/// `prefix`, which is an unfinished copy's for the copies of recording R47.
-nonisolated func removeUnfinishedClips(in folder: URL, prefix: String = unfinishedClip) {
-    for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(prefix) {
+/// R4: the unfinished clips an earlier save left in `folder`, as when Delia quit while one was written; only files of that name.
+nonisolated func removeUnfinishedClips(in folder: URL) {
+    for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(unfinishedClip) {
         try? FileManager.default.removeItem(at: folder.appending(path: name))
     }
 }
