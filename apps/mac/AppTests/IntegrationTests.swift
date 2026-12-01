@@ -346,3 +346,36 @@ import DeliaStore
     #expect(meeting()?.attendees.contains("Ana Ruiz") == true && meeting()?.agenda?.hasPrefix("Plan the launch.") == true)
     runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
 }
+// Quit while the fresh read is still unanswered: Quit's Stop ends the recording, the late answer starts nothing, and Quit ends.
+// spec: detection R5
+@Test(.timeLimit(.minutes(1))) @MainActor func quitBeforeTheReadIsAnsweredStartsNoNewNoteAndEnds() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), island = runtime.island, detection = runtime.detection
+    island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -7344, y: 950, width: 200, height: 32), builtin: true)] }
+    island.pointer = { nil }; island.announce = { _ in } // off screen, and nothing is announced
+    defer { island.hide(); detection.follow(false) }
+    soundingRecording(runtime)
+    runtime.microphoneWatch.holds = true
+    detection.automatic = { true }
+    detection.follow(true)
+    runtime.microphoneWatch.tell?(["us.zoom.xos"])
+    try await waitUntil { detection.wakeAt == 5000 && runtime.detectionSleeper.asleep == [5000] }
+    runtime.detectionClock.ms = 5000; runtime.detectionSleeper.wakeAll()
+    try await waitUntil { runtime.recording.state == .recording }
+    let zoom = try #require(runtime.recording.lastID)
+    runtime.detectionClock.ms = 6000; runtime.microphoneWatch.tell?(["us.zoom.xos", "com.microsoft.teams2"])
+    try await waitUntil { detection.wakeAt == 11000 && runtime.detectionSleeper.asleep == [5000] }
+    runtime.detectionClock.ms = 11000; runtime.detectionSleeper.wakeAll()
+    try await waitUntil { detection.inCall && runtime.detectionSleeper.asleep.isEmpty }
+    runtime.detectionClock.ms = 20000; runtime.microphoneWatch.tell?(["com.microsoft.teams2"])
+    try await waitUntil { detection.wakeAt == 40000 && runtime.detectionSleeper.asleep == [20000] }
+    runtime.detectionClock.ms = 40000; runtime.detectionSleeper.wakeAll()
+    try await waitUntil { runtime.microphoneWatch.asked.count == 1 }
+    var finished = false
+    let quitting = Task { let allowed = await settleBeforeQuit(runtime: runtime) { Issue.record("asked about My notes"); return .quitAnyway }; finished = true; return allowed }
+    try await waitUntil { runtime.recording.state != .recording }
+    runtime.microphoneWatch.answer(.holding(["com.microsoft.teams2"]))
+    try await waitUntil { finished }
+    #expect(await quitting.value && runtime.recording.state == .idle && runtime.recording.lastID == zoom)
+    #expect(try await runtime.recording.store.load(zoom).header.status == .processing && runtime.recording.store.readStop(zoom) == .none)
+}

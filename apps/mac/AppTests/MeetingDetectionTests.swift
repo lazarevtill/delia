@@ -884,13 +884,32 @@ private func recordingConfig() throws -> CaptureConfig {
     }
 }
 
+/// A gate tasks wait at until the test opens it; open from the start unless made closed.
+final class HoldGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var open: Bool
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    init(open: Bool = true) { self.open = open }
+    func wait() async {
+        await withCheckedContinuation { (go: CheckedContinuation<Void, Never>) in
+            let now = lock.withLock { if open { return true }; waiting.append(go); return false }
+            if now { go.resume() }
+        }
+    }
+    func release() { for go in lock.withLock({ open = true; defer { waiting = [] }; return waiting }) { go.resume() } }
+    var isOpen: Bool { lock.withLock { open } }
+}
+
 /// The real controller over an injected microphone, wired to a fresh-read rig as the app wires it (`connectDetection`,
 /// `connectStopByItself`), recording each Record's meeting asked for, each publication, and each refused start.
 @MainActor private final class ControllerRig {
     let dir: DataDir, store: NoteStore, controller: RecordingController, rig = Rig(), island: IslandController, library: NotesLibrary
     var opens = true, refused = 0, asked: [String?] = [], saves: [(id: String, processing: Bool)] = []
     var detection: MeetingDetection { rig.detection }
-    init() throws {
+    /// Held, a Record stays starting, its session not made yet, until the test releases it.
+    let starting: HoldGate
+    init(holdsStart: Bool = false) throws {
+        starting = HoldGate(open: !holdsStart)
         dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
         let config = try recordingConfig(), gate = SourceOpenGate()
         store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
@@ -898,7 +917,10 @@ private func recordingConfig() throws -> CaptureConfig {
         library = NotesLibrary(store: store, load: { [store] in try await store.load($0) })
         island = try promptIsland().0
         controller.allowed = { [unowned self] in opens ? [.microphone] : [] }
-        controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source, sounding: true) } }
+        controller.configure = { [starting] session in
+            await starting.wait()
+            await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source, sounding: true) }
+        }
         controller.takeEvent = { [unowned self] _, app, _ in asked.append(app); return nil }
         controller.takeCallEvent = { [unowned self] app, _, _ in asked.append(app); return nil }
         controller.noteChanged = { [unowned self] in saves.append(($0.header.id, $0.header.status == .processing)) }
@@ -912,7 +934,7 @@ private func recordingConfig() throws -> CaptureConfig {
         detection.follow(true)
         try await rig.holding(["us.zoom.xos"], at: 0)
         try await rig.timer(at: 5000)
-        try await until { controller.state == .recording }
+        try await until { controller.state == (starting.isOpen ? .recording : .starting) && controller.lastID != nil }
         return try #require(controller.lastID)
     }
     /// Chrome's call begins during it at 6000, a call from 11000, and Zoom lets go at 20000: the timer at 40000 asks for the read.
@@ -973,5 +995,41 @@ private func recordingConfig() throws -> CaptureConfig {
         try await c.rig.settled()
         #expect(c.controller.state == .idle && c.controller.lastID == zoom && c.asked == ["Zoom"], "record \(record)")
         #expect(try await c.store.load(zoom).header.status == .processing && c.store.readStop(zoom) == .callEnded)
+    }
+}
+
+// The user's Stop while the fresh read is still unanswered: the answer that then finds the next call's app alone stops nothing more
+// and starts nothing, and the note, stopped by the user, keeps no why.
+// spec: detection R5
+@MainActor @Test(.timeLimit(.minutes(1))) func aUsersStopBeforeTheReadIsAnsweredStartsNothing() async throws {
+    let c = try ControllerRig()
+    defer { c.close() }
+    let zoom = try await c.zoomRecording()
+    try await c.chromeGoesOn()
+    c.controller.stop()
+    c.rig.watch.answer(.holding(["com.google.Chrome.helper"]))
+    try await until { c.controller.state == .idle }
+    try await c.rig.settled()
+    #expect(c.controller.state == .idle && c.controller.lastID == zoom && c.asked == ["Zoom"])
+    #expect(try await c.store.load(zoom).header.status == .processing && c.store.readStop(zoom) == .none)
+}
+
+// The stop at a call's end of a recording still starting, its session not made yet: with the user's Stop over it, or alone, the
+// recording ends with no sound received, a draft again, and no new note starts.
+// spec: detection R5
+@MainActor @Test(.timeLimit(.minutes(1))) func aStopAtTheCallsEndWhileStartingStartsNothing() async throws {
+    for userStops in [false, true] {
+        let c = try ControllerRig(holdsStart: true)
+        defer { c.close() }
+        let zoom = try await c.zoomRecording()
+        try await c.chromeGoesOn()
+        c.rig.watch.answer(.holding(["com.google.Chrome.helper"])); try await c.rig.settled()
+        #expect(c.controller.state == .starting, "the stop is pending on a recording still starting")
+        if userStops { c.controller.stop() }
+        c.starting.release()
+        try await until { c.controller.state == .idle }
+        try await c.rig.settled()
+        #expect(c.controller.state == .idle && c.asked == ["Zoom"], "user stops \(userStops)")
+        #expect(try await c.store.load(zoom).header.isDraft)
     }
 }
