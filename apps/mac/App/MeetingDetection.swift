@@ -99,12 +99,13 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     /// R5's continuation, told once the recording with this id stopped at its call's end and its note is saved (note R25): the
     /// call that goes on records at once in a new note, as the prompt's Record records it, with no offer, and belongs to its app,
     /// only while that call is still there: the same episode, on the microphone as the watch last told. A stop that ended
-    /// otherwise never tells it, and nothing starts once detection was turned off meanwhile (R6).
-    func stoppedAtCallEnd(_ id: String) {
-        guard on, let going = continuing, going.id == id else { return }
+    /// otherwise never tells it, and nothing starts once detection was turned off meanwhile (R6). True when the new note started.
+    @discardableResult func stoppedAtCallEnd(_ id: String) -> Bool {
+        guard on, let going = continuing, going.id == id else { return false }
         continuing = nil
-        guard holding.contains(going.app), detector.episodeStart(going.app) == going.since, let started = start(going.app) else { return }
+        guard holding.contains(going.app), detector.episodeStart(going.app) == going.since, let started = start(going.app) else { return false }
         detector.own(going.app, recording: started)
+        return true
     }
     /// R5's continuation is dropped: a Stop, Quit's included, or a Record came before the old note's stop ended.
     func dropContinuation() { continuing = nil }
@@ -273,18 +274,22 @@ func continuousMilliseconds() -> @Sendable () -> Int {
 }
 
 /// R5, note R25: the app's wiring of the stop at a call's end: detection's stop is the recording's own `stopAtCallEnd`, and the
-/// note it leaves, stopped and saved, is told on the island with its end, then to detection, whose call that goes on starts its
-/// note unless a Stop, Quit's included, or a Record came meanwhile. A recording starting drops the notes-ready waiting behind that line first, in Record's own turn, before the earlier work
-/// (`connectHeadsUp`) ends the line. `DeliaApp.swift` and the test host both call it, after `connectHeadsUp`.
-@MainActor func connectStopByItself(_ detection: MeetingDetection, recording: RecordingController, island: IslandController) {
+/// note it leaves, stopped and saved, is told to detection, whose call that goes on starts its note unless a Stop, Quit's
+/// included, or a Record came meanwhile; then the note's line, from its end, shows on that new recording's card in place of its
+/// live line (`feed`), read out once, or else on the island as its prompt. A recording starting drops the notes-ready waiting
+/// behind that line first, in Record's own turn, before the earlier work (`connectHeadsUp`) ends the line. `DeliaApp.swift` and
+/// the test host both call it, after `connectHeadsUp`.
+@MainActor func connectStopByItself(_ detection: MeetingDetection, recording: RecordingController, island: IslandController,
+                                    feed: RecordingFeed) {
     detection.stopAtCallEnd = { recording.stopAtCallEnd(id: $0) }
     recording.stopOrRecordAsked = { [weak detection] in detection?.dropContinuation() }
     let starting = recording.willStart
     recording.willStart = { island.dropWaitingReady(); starting?() }
     // Weak: the recording would hold itself and detection, which holds it.
     recording.stoppedByItself = { [weak detection, weak recording] note in
-        if let end = note.header.endMs { island.showStopped(StoppedCall(noteID: note.header.id, endMs: end)) }
         // Still the stopped recording's generation: nothing started since.
-        if let recording { detection?.stoppedAtCallEnd(recording.generation) }
+        if let recording, detection?.stoppedAtCallEnd(recording.generation) == true {
+            if let line = stopLine(.callEnded, endMs: note.header.endMs) { feed.carry(line); island.announce(line) }
+        } else if let end = note.header.endMs { island.showStopped(StoppedCall(noteID: note.header.id, endMs: end)) }
     }
 }

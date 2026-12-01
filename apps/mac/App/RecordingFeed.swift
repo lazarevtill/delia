@@ -19,13 +19,16 @@ struct RecordingSummary: Equatable {
 
 @MainActor @Observable final class RecordingFeed {
     private(set) var summary: RecordingSummary?
+    /// Detection R5: the line the next recording's summary starts with in place of its live line, once, until a recording ends.
+    @ObservationIgnored private var carried: String?
     /// A recording note updates its summary, and starts one only when `starts`: only the recording controller's own
     /// publications start it, so a note another reader publishes recording, as one a failed launch recovery left for the
     /// next launch (recording R22), never shows as a recording. The same note in any other status ends it.
     func noteChanged(_ note: StoredNote, starts: Bool) {
         if note.header.status == .recording {
             guard starts || summary?.noteID == note.header.id else { return }
-            var next = summary?.noteID == note.header.id ? summary! : RecordingSummary(noteID: note.header.id, startMs: note.header.startMs)
+            var next = summary?.noteID == note.header.id ? summary! : RecordingSummary(noteID: note.header.id, startMs: note.header.startMs, newestLine: carried ?? "")
+            if next.noteID != summary?.noteID { carried = nil }
             next.startMs = note.header.startMs
             if let newest = note.body.lines.filter({ $0.id.hasPrefix("live-") }).max(by: { $0.startMs < $1.startMs })?.text { next.newestLine = newest }
             if let sequence = note.header.liveSequence, sequence > next.liveSequence { next.liveSequence = sequence; next.liveWarning = nil }
@@ -36,5 +39,7 @@ struct RecordingSummary: Equatable {
     }
     func pauseStateChanged(_ state: RecordingController.PauseState) { if var s = summary, s.pauseState != state { s.pauseState = state; summary = s } }
     func liveWarning(_ code: String) { if var s = summary, s.liveWarning != code { s.liveWarning = code; summary = s } }
-    func ended() { summary = nil }
+    func ended() { summary = nil; carried = nil }
+    /// Detection R5: the next call's recording shows why the last one ended until its first live line replaces it.
+    func carry(_ line: String) { carried = line }
 }

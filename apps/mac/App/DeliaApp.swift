@@ -402,7 +402,7 @@ private struct TrayLabel: View {
             runtime.install(Observed { runtime.island.keepAtRest(!checkLaunch && runtime.appSettings.value.welcomed) })
             // Detection follows its saved switches; a check launch never watches the microphone (detection R6).
             connectDetection(runtime.detection, recording: runtime.recording, library: runtime.library) { [weak self] in self?.showWindow() }
-            connectStopByItself(runtime.detection, recording: runtime.recording, island: runtime.island) // detection R5, note R25
+            connectStopByItself(runtime.detection, recording: runtime.recording, island: runtime.island, feed: runtime.feed) // detection R5, note R25
             followSettings(runtime.detection, settings: runtime.appSettings, allowed: !checkLaunch)
         }
         #if DEBUG

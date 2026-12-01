@@ -203,13 +203,15 @@ import DeliaStore
     #expect(island.prompt == .stopped(StoppedCall(noteID: id, endMs: try #require(note.header.endMs))))
 }
 // The same wiring with Teams' call begun during Zoom's: when Zoom's ends, its note stops whole and keeps why, and a new note records
-// Teams' call at once, named after it, whose start ends the island's line (note R25).
+// Teams' call at once, named after it; the stop's line shows on the new recording's card in place of its live line, read out
+// once, never as the island's stop prompt, until the first live line replaces it (note R25).
 // spec: detection R5, spec: note R25
 @Test(.timeLimit(.minutes(1))) @MainActor func aCallBegunDuringTheRecordingGoesOnInANewNote() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let runtime = try AppRuntime(dir: dir, reconcileModels: false), island = runtime.island, detection = runtime.detection
+    var announced: [String] = []
     island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -7344, y: 950, width: 200, height: 32), builtin: true)] }
-    island.pointer = { nil }; island.announce = { _ in } // off screen, and nothing is announced
+    island.pointer = { nil }; island.announce = { announced.append($0) } // off screen
     defer { island.hide(); detection.follow(false) }
     soundingRecording(runtime)
     detection.automatic = { true }
@@ -227,9 +229,17 @@ import DeliaStore
     try await waitUntil { detection.wakeAt == 40000 && runtime.detectionSleeper.asleep == [20000] }
     runtime.detectionClock.ms = 40000; runtime.detectionSleeper.wakeAll()
     try await waitUntil { runtime.recording.state == .recording && runtime.recording.lastID != zoom }
-    let teams = try #require(runtime.recording.lastID)
-    #expect(try await runtime.recording.store.load(zoom).header.status == .processing && runtime.recording.store.readStop(zoom) == .callEnded)
+    let teams = try #require(runtime.recording.lastID), stopped = try await runtime.recording.store.load(zoom)
+    #expect(stopped.header.status == .processing && runtime.recording.store.readStop(zoom) == .callEnded)
     #expect(try await runtime.recording.store.load(teams).header.title.hasPrefix(S.notesTitleApp("Teams", "")) && island.prompt == nil)
+    let line = try #require(stopLine(.callEnded, endMs: stopped.header.endMs))
+    try await waitUntil { runtime.feed.summary?.noteID == teams }
+    island.showRecording(try #require(runtime.feed.summary)) // as the app's island follows the feed
+    #expect(island.recording?.newestLine == line && announced == [line])
+    var live = try await runtime.recording.store.load(teams)
+    live.body.lines = [NoteLine(id: "live-microphone-0", speaker: "me", startMs: 1000, endMs: 2000, text: "hello")]
+    runtime.transcription.noteSaved(live)
+    #expect(runtime.feed.summary?.newestLine == "hello")
     runtime.recording.stop(); try await waitUntil { runtime.recording.state == .idle }
 }
 // Quit while the old note stops with the next call's note pending: Quit's own Stop cancels it, Quit ends as it does with no

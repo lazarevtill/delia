@@ -507,7 +507,7 @@ private func recordingConfig() throws -> CaptureConfig {
     let rig = Rig(), detection = rig.detection, (island, _) = try promptIsland()
     defer { island.hide() }
     connectDetection(detection, recording: controller, library: NotesLibrary(store: store, load: { try await store.load($0) })) {}
-    connectStopByItself(detection, recording: controller, island: island)
+    connectStopByItself(detection, recording: controller, island: island, feed: RecordingFeed())
     detection.follow(true)
     try await rig.holding(["us.zoom.xos"], at: 0)
     try await rig.timer(at: 5000)
@@ -902,7 +902,7 @@ private func recordingConfig() throws -> CaptureConfig {
         controller.noteChanged = { [unowned self] in saves.append(($0.header.id, $0.header.status == .processing)) }
         rig.watch.reads = true; rig.automatic = true
         connectDetection(detection, recording: controller, library: library) { [unowned self] in refused += 1 }
-        connectStopByItself(detection, recording: controller, island: island)
+        connectStopByItself(detection, recording: controller, island: island, feed: RecordingFeed())
     }
     func close() { island.hide(); detection.follow(false); try? FileManager.default.removeItem(at: dir.root) }
     /// Zoom's call recorded by itself: Zoom holds the microphone from 0, and its recording starts at 5000.

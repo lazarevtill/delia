@@ -77,6 +77,28 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     note.header.status = .processing; feed.noteChanged(note, starts: false); #expect(feed.summary == nil)
 }
 
+// The next call's note starts with the line of the note it goes on from in place of its live line, until its first live line
+// replaces it; a carried line is used once, and a recording ending drops one no recording took.
+// spec: detection R5 note R25
+@MainActor @Test func aCarriedLineShowsUntilTheFirstLiveLine() {
+    let feed = RecordingFeed(), line = "Stopped by itself: the call ended at 11:42."
+    var note = StoredNote(header: NoteHeader(id: "r", title: "", startMs: 10, startLocal: "2026-11-06 09:00"))
+    feed.carry(line)
+    feed.noteChanged(note, starts: true)
+    #expect(feed.summary?.newestLine == line)
+    feed.noteChanged(note, starts: false)
+    #expect(feed.summary?.newestLine == line, "a publication with no live line keeps it")
+    note.body.lines = [NoteLine(id: "live-microphone-0", speaker: "me", startMs: 5000, endMs: 6000, text: "hello")]
+    feed.noteChanged(note, starts: false)
+    #expect(feed.summary?.newestLine == "hello")
+    feed.ended()
+    feed.noteChanged(StoredNote(header: NoteHeader(id: "s", title: "", startMs: 20, startLocal: "2026-11-06 09:01")), starts: true)
+    #expect(feed.summary?.newestLine == "", "used once")
+    feed.carry(line); feed.ended()
+    feed.noteChanged(StoredNote(header: NoteHeader(id: "t", title: "", startMs: 30, startLocal: "2026-11-06 09:02")), starts: true)
+    #expect(feed.summary?.newestLine == "", "dropped by the end of a recording")
+}
+
 // The app's composition: the controller's and the transcription's publications reach the list and the feed, the
 // end of a recording ends the feed, and a note left waiting for its engine is shown waiting when it is selected.
 // spec: note R7 recording R30
