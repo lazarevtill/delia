@@ -795,7 +795,8 @@ private func recordingConfig() throws -> CaptureConfig {
 
 // The call service on the microphone is FaceTime's call, or Phone's while only Phone runs, in the watch's list and in the fresh
 // read alike, each mapping reading the apps running once: here Phone's call begins during Zoom's recording, which stops at
-// Zoom's end once the read finds Phone's call alone, and Phone's call goes on in a new note.
+// Zoom's end once the read finds Phone's call alone, also with FaceTime opened before the read, and Phone's call goes on in
+// a new note.
 // spec: detection R1
 @MainActor @Test func theCallServiceIsTheCallOfTheAppRunningInTheWatchsListAndTheFreshRead() async throws {
     let idle = Rig()
@@ -811,9 +812,43 @@ private func recordingConfig() throws -> CaptureConfig {
     try await rig.holding(["com.apple.avconferenced"], at: 20000)
     try await rig.timer(at: 40000)
     #expect(rig.watch.asked.count == 1 && rig.recorder.stops == 0 && rig.runningReads == 3)
+    rig.running.append("com.apple.FaceTime")
     rig.watch.answer(.holding(["com.apple.avconferenced"])); try await rig.settled()
     #expect(rig.runningReads == 4 && rig.vetoes.isEmpty)
     #expect(rig.recorder.stopped == ["r1"] && rig.recorder.starts == ["Zoom", "Phone"] && rig.recorder.now?.id == "r2")
+}
+
+// One call keeps its app while the call service stays on the microphone: FaceTime opening and another process joining the
+// list neither offer FaceTime nor stop or split Phone's recording; once the call service left the list, it is chosen again
+// when it comes back, FaceTime's now.
+// spec: detection R1
+@MainActor @Test func aCallKeepsItsAppWhileTheCallServiceStaysOnTheMicrophone() async throws {
+    let idle = Rig()
+    idle.running = ["com.apple.mobilephone"]
+    idle.detection.follow(true)
+    try await idle.holding(["com.apple.avconferenced"], at: 0)
+    try await idle.timer(at: 5000)
+    #expect(idle.detection.offer?.app == "Phone" && idle.detection.offer?.id == 1)
+    idle.running.append("com.apple.FaceTime")
+    try await idle.holding(["com.apple.Music", "com.apple.avconferenced"], at: 6000)
+    try await idle.timer(at: 11000)
+    #expect(idle.detection.offer?.app == "Phone" && idle.detection.offer?.id == 1)
+    try await idle.holding(["com.apple.Music"], at: 12000)
+    try await idle.holding(["com.apple.Music", "com.apple.avconferenced"], at: 13000)
+    try await idle.timer(at: 18000)
+    #expect(idle.detection.offer?.app == "FaceTime" && idle.detection.offer?.id == 2)
+
+    let rig = Rig()
+    rig.watch.reads = true; rig.automatic = true; rig.running = ["com.apple.mobilephone"]
+    rig.detection.follow(true)
+    try await rig.holding(["com.apple.avconferenced"], at: 0)
+    try await rig.timer(at: 5000)
+    #expect(rig.recorder.starts == ["Phone"] && rig.recorder.now?.id == "r1")
+    rig.running.append("com.apple.FaceTime")
+    try await rig.holding(["com.apple.Music", "com.apple.avconferenced"], at: 6000)
+    try await rig.timer(at: 11000)
+    try await rig.timer(at: 26000)
+    #expect(rig.recorder.stops == 0 && rig.watch.asked.isEmpty && rig.recorder.starts == ["Phone"] && rig.recorder.now?.id == "r1")
 }
 
 // MARK: The call that goes on in a new note (R5's continuation)

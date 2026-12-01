@@ -59,6 +59,8 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     @ObservationIgnored private var detector = MeetingDetector()
     /// The meeting apps holding the microphone, as the watch last told.
     @ObservationIgnored private var holding: [String] = []
+    /// R1: the app each helper several apps share was given at the watch's lists, the call service's, kept while it stays on them.
+    @ObservationIgnored private var given: [String: String] = [:]
     @ObservationIgnored private var stopWatch: (@MainActor () -> Void)?
     /// The watch's fresh read, while this start of detection lasts; nil from a watch that cannot make one.
     @ObservationIgnored private var recheck: FreshReadAsk?
@@ -156,7 +158,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         guard on, token == generation else { return }
         // A watch the audio server refused rests until detection is turned on again or the next launch.
         guard let told else { return end() }
-        holding = meetingAppsHolding(rules, processes: told, running: runningApps())
+        holding = meetingAppsHolding(rules, processes: told, running: runningApps(), given: &given)
         if holding.contains(where: { $0 != asked?.next?.app }) { asked?.held = true }
         step()
     }
@@ -172,7 +174,8 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         switch answer {
         case .failed: vetoed("stop-vetoed-read-failed")
         case .holding(let processes):
-            let apps = meetingAppsHolding(rules, processes: processes, running: runningApps())
+            var kept = given // the call service keeps the app the watch's lists gave it; a read never changes it
+            let apps = meetingAppsHolding(rules, processes: processes, running: runningApps(), given: &kept)
             if ask.held || apps.contains(where: { $0 != ask.next?.app }) { vetoed("stop-vetoed-held") }
             // A read without the next call's app on the microphone is a plain stop at the call's end.
             else { stop(id, then: ask.next.flatMap { apps.contains($0.app) ? $0 : nil }) }
@@ -208,7 +211,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         generation += 1
         stopWatch?(); stopWatch = nil; recheck = nil; asked = nil; continuing = nil
         timer?.cancel(); timer = nil; wakeAt = nil
-        detector = MeetingDetector(); holding = []; offer = nil
+        detector = MeetingDetector(); holding = []; given = [:]; offer = nil
         call(false)
     }
 }

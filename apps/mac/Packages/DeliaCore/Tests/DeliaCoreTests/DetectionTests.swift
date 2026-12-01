@@ -39,6 +39,12 @@ private func fixture() throws -> Fixture {
     return try JSONDecoder().decode(Fixture.self, from: data)
 }
 
+/// R1 with no app given to a shared helper at an earlier list.
+private func appsHolding(_ rules: MeetingRules, processes: [String], running: [String]) -> [String] {
+    var given: [String: String] = [:]
+    return meetingAppsHolding(rules, processes: processes, running: running, given: &given)
+}
+
 private func spelled(_ action: MeetingAction?) -> String? {
     switch action {
     case .prompt(let app)?: "prompt \(app)"
@@ -52,7 +58,7 @@ private func spelled(_ action: MeetingAction?) -> String? {
 @Test func theAppsHoldingTheMicrophoneComeInTheFilesOrder() throws {
     let fixture = try fixture()
     #expect(fixture.rules == ["R1", "R2", "R3", "R4", "R5"] && !fixture.names.isEmpty)
-    for c in fixture.names { #expect(meetingAppsHolding(fixture.meetingRules, processes: c.processes, running: []) == c.holding, "\(c.name)") }
+    for c in fixture.names { #expect(appsHolding(fixture.meetingRules, processes: c.processes, running: []) == c.holding, "\(c.name)") }
 }
 
 // spec: detection R1 R2 R3 R4 R5
@@ -433,7 +439,7 @@ private func sharedRules() throws -> MeetingRules {
 @Test func aSharedHelperNamesNoAppButTheCallService() throws {
     let rules = try sharedRules()
     let running = ["com.apple.Safari", "org.mozilla.firefox", "com.apple.FaceTime", "com.apple.mobilephone"]
-    #expect(meetingAppsHolding(rules, processes: ["com.apple.WebKit.GPU", "org.mozilla.plugincontainer"], running: running).isEmpty)
+    #expect(appsHolding(rules, processes: ["com.apple.WebKit.GPU", "org.mozilla.plugincontainer"], running: running).isEmpty)
     for app in rules.apps {
         for id in app.processes.dropFirst() where id != "com.apple.avconferenced" {
             #expect(id.hasPrefix(app.processes[0] + "."), "\(app.name): \(id)")
@@ -447,11 +453,26 @@ private func sharedRules() throws -> MeetingRules {
 // spec: detection R1
 @Test func theCallServiceIsFaceTimesOrPhonesCallByTheAppsRunning() throws {
     let rules = try sharedRules(), service = ["com.apple.avconferenced"]
-    #expect(meetingAppsHolding(rules, processes: service, running: ["com.apple.FaceTime"]) == ["FaceTime"])
-    #expect(meetingAppsHolding(rules, processes: service, running: ["com.apple.mobilephone"]) == ["Phone"])
-    #expect(meetingAppsHolding(rules, processes: service, running: []) == ["FaceTime"])
-    #expect(meetingAppsHolding(rules, processes: service, running: ["com.apple.mobilephone", "com.apple.FaceTime"]) == ["FaceTime"])
-    #expect(meetingAppsHolding(rules, processes: ["com.apple.mobilephone"], running: []) == ["Phone"])
+    #expect(appsHolding(rules, processes: service, running: ["com.apple.FaceTime"]) == ["FaceTime"])
+    #expect(appsHolding(rules, processes: service, running: ["com.apple.mobilephone"]) == ["Phone"])
+    #expect(appsHolding(rules, processes: service, running: []) == ["FaceTime"])
+    #expect(appsHolding(rules, processes: service, running: ["com.apple.mobilephone", "com.apple.FaceTime"]) == ["FaceTime"])
+    #expect(appsHolding(rules, processes: ["com.apple.mobilephone"], running: []) == ["Phone"])
     let phone = try #require(rules.apps.first { $0.name == "Phone" })
     #expect(phone.processes.first == "com.apple.mobilephone" && !phone.browser && phone.linkHosts.isEmpty)
+}
+
+// The call service keeps the app it was given while it stays on the watch's lists, whatever opens, quits or joins them, so one
+// call keeps one name; a list without it lets it choose again when it comes back.
+// spec: detection R1
+@Test func theCallServiceKeepsItsAppWhileItStaysOnTheList() throws {
+    let rules = try sharedRules(), both = ["com.apple.FaceTime", "com.apple.mobilephone"]
+    var given: [String: String] = [:]
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: ["com.apple.mobilephone"], given: &given) == ["Phone"])
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.Music", "com.apple.avconferenced"], running: both, given: &given) == ["Phone"])
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: [], given: &given) == ["Phone"])
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.Music"], running: both, given: &given).isEmpty && given.isEmpty)
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: both, given: &given) == ["FaceTime"])
+    // Only a helper several apps share is kept.
+    #expect(given == ["com.apple.avconferenced": "FaceTime"])
 }

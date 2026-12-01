@@ -49,16 +49,21 @@ public struct MeetingRules: Sendable, Equatable {
 
 /// R1: the apps holding the microphone, each once and in the rules' order, from the names of the processes that hold
 /// it; a name is compared without regard to case. A process listed under several apps, the Mac's call service under FaceTime
-/// and Phone, is a helper they share: it counts for the first of them whose own process, its first name, is among `running`,
-/// the apps running now, else for the first of them.
-public func meetingAppsHolding(_ rules: MeetingRules, processes: [String], running: [String]) -> [String] {
+/// and Phone, is a helper they share: it counts for the app `given` names for it, given at an earlier list that held it,
+/// else for the first of them whose own process, its first name, is among `running`, the apps running now, else for the
+/// first of them, which `given` then keeps; a helper not held now leaves `given`, so it chooses again when it comes back.
+public func meetingAppsHolding(_ rules: MeetingRules, processes: [String], running: [String], given: inout [String: String]) -> [String] {
     let held = Set(processes.map { $0.lowercased() }), up = Set(running.map { $0.lowercased() })
+    given = given.filter { held.contains($0.key) }
     return rules.apps.filter { app in
         app.processes.contains { process in
             let id = process.lowercased()
             guard held.contains(id) else { return false }
             let sharing = rules.apps.filter { $0.processes.contains { $0.lowercased() == id } }
-            return (sharing.first { up.contains($0.processes[0].lowercased()) } ?? sharing[0]) == app
+            guard sharing.count > 1 else { return true }
+            let name = given[id] ?? (sharing.first { up.contains($0.processes[0].lowercased()) } ?? sharing[0]).name
+            given[id] = name
+            return name == app.name
         }
     }.map(\.name)
 }
