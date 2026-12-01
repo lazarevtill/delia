@@ -440,16 +440,16 @@ pub(crate) fn stop_line(reason: StopReason, end_ms: i64) -> String {
     }
 }
 
-/// Recording R34: a recording quiet for `quietStopMinutes` stops whole, off this thread, unless a listed meeting app
-/// holds the microphone at detection's last read; one that stopped says so as a call's end does (note R25).
+/// Recording R34: a recording quiet for `quietStopMinutes` stops whole, off this thread, only while detection runs and
+/// its last read found no listed meeting app holding the microphone; one that stopped says so as a call's end does (note R25).
 fn stop_quiet(app: &AppHandle, id: String, token: delia_notes::QuietToken) {
-    if crate::detection::holding_any() {
+    if !crate::detection::none_holding() {
         return;
     }
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         // Looked at again as it stops, as a meeting app may have taken the microphone meanwhile.
-        if crate::detection::holding_any() {
+        if !crate::detection::none_holding() {
             return;
         }
         let notes = &handle.state::<NotesState>().notes;
