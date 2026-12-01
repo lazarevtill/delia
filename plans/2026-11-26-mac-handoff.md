@@ -141,6 +141,7 @@ The Mac session fills this in: each merged pull request that touched a shared fi
 
 | Pull request | What it changed in shared files | What Windows does |
 |---|---|---|
+| #249 | `shared/config/detection.json`: Phone added (Mac only, empty `windows`), and `com.apple.avconferenced` listed under FaceTime and Phone; detection R1's Mac text and the config table name them; no new key | Nothing: Windows' loader reads the file unchanged and never matches Phone's empty `windows`. |
 | #248 | Detection R5's Mac text and note R25's: the continuation on the Mac (its fresh read, the stop uncut, the line on the new card, the next call's own meeting); `continue` off the Mac's entry in `shared/fixtures/pending.json` | Nothing. |
 | #246 | Recording R36 and R40 Mac lines: the island's and Home's Stop and Pause are dimmed while the devices open (Pause) and once a Stop is taken (both), and the time stops at the Stop with "Saving"; new Mac string `record.saving-elapsed` | Nothing; to match, if wanted: the pill's Stop and Pause follow the recording's state the same way. |
 | #245 | Summary R24's Mac line: the notes Apple's model still owes an automatic summary are kept across a quit in the Mac's `settings.json` (`summaryAutoWaiting`); `configuration.md` and `storage.md` name the field | Nothing. |

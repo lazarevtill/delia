@@ -39,6 +39,12 @@ private func fixture() throws -> Fixture {
     return try JSONDecoder().decode(Fixture.self, from: data)
 }
 
+/// R1 with no app given to a shared helper at an earlier list.
+private func appsHolding(_ rules: MeetingRules, processes: [String], running: [String]) -> [String] {
+    var given: [String: String] = [:]
+    return meetingAppsHolding(rules, processes: processes, running: running, given: &given)
+}
+
 private func spelled(_ action: MeetingAction?) -> String? {
     switch action {
     case .prompt(let app)?: "prompt \(app)"
@@ -52,7 +58,7 @@ private func spelled(_ action: MeetingAction?) -> String? {
 @Test func theAppsHoldingTheMicrophoneComeInTheFilesOrder() throws {
     let fixture = try fixture()
     #expect(fixture.rules == ["R1", "R2", "R3", "R4", "R5"] && !fixture.names.isEmpty)
-    for c in fixture.names { #expect(meetingAppsHolding(fixture.meetingRules, processes: c.processes) == c.holding, "\(c.name)") }
+    for c in fixture.names { #expect(appsHolding(fixture.meetingRules, processes: c.processes, running: []) == c.holding, "\(c.name)") }
 }
 
 // spec: detection R1 R2 R3 R4 R5
@@ -422,18 +428,86 @@ private func sharedRules() throws -> MeetingRules {
     #expect(rules.apps.contains { $0.browser } && rules.apps.contains { !$0.browser })
     // A bundle id, never an app's file name as "Zoom.app"; an id may end in ".app" itself, as Element's "im.riot.app".
     #expect(rules.apps.allSatisfy { app in app.processes.allSatisfy { !$0.isEmpty && !($0.hasSuffix(".app") && $0.split(separator: ".").count < 3) } })
+    // Each app's first id is its own process: listed under no other app, so no helper several apps share is any app's own.
+    for app in rules.apps {
+        let own = app.processes[0].lowercased()
+        #expect(rules.apps.filter { $0.processes.contains { $0.lowercased() == own } }.map(\.name) == [app.name], "\(app.name)")
+    }
     let invalid = Data(#"{"sustainSeconds": 20, "graceSeconds": 5, "promptSeconds": 30, "apps": []}"#.utf8)
     #expect(throws: CaptureRuleError.self) { try JSONDecoder().decode(DetectionConfig.self, from: invalid).macRules() }
 }
 
-// A helper counts only for the app it belongs to alone: its id extends that app's own. A helper the system or several
-// apps share, as FaceTime's call service, WebKit's process or Gecko's content process, names no app, since Delia can't
-// tell which app it serves.
+// A helper counts only for the app it belongs to alone: its id extends that app's own. A helper several apps share, as
+// WebKit's process or Gecko's content process, names no app, since Delia can't tell which app it serves, whatever runs; the
+// one exception is the call service, which serves only Apple's calls and is listed under FaceTime and Phone alone.
 // spec: detection R1
-@Test func aSharedHelperNamesNoApp() throws {
+@Test func aSharedHelperNamesNoAppButTheCallService() throws {
     let rules = try sharedRules()
-    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced", "com.apple.WebKit.GPU", "org.mozilla.plugincontainer"]).isEmpty)
+    let running = ["com.apple.Safari", "org.mozilla.firefox", "com.apple.FaceTime", "com.apple.mobilephone"]
+    #expect(appsHolding(rules, processes: ["com.apple.WebKit.GPU", "org.mozilla.plugincontainer"], running: running).isEmpty)
     for app in rules.apps {
-        for id in app.processes.dropFirst() { #expect(id.hasPrefix(app.processes[0] + "."), "\(app.name): \(id)") }
+        for id in app.processes.dropFirst() where id != "com.apple.avconferenced" {
+            #expect(id.hasPrefix(app.processes[0] + "."), "\(app.name): \(id)")
+        }
     }
+    #expect(rules.apps.filter { $0.processes.contains("com.apple.avconferenced") }.map(\.name) == ["FaceTime", "Phone"])
+}
+
+// The call service on the microphone is FaceTime's call while FaceTime runs, else Phone's while Phone runs, an iPhone's call
+// answered on the Mac included, else FaceTime's; Phone's own process is Phone's, as any app's.
+// spec: detection R1
+@Test func theCallServiceIsFaceTimesOrPhonesCallByTheAppsRunning() throws {
+    let rules = try sharedRules(), service = ["com.apple.avconferenced"]
+    #expect(appsHolding(rules, processes: service, running: ["com.apple.FaceTime"]) == ["FaceTime"])
+    #expect(appsHolding(rules, processes: service, running: ["com.apple.mobilephone"]) == ["Phone"])
+    #expect(appsHolding(rules, processes: service, running: []) == ["FaceTime"])
+    #expect(appsHolding(rules, processes: service, running: ["com.apple.mobilephone", "com.apple.FaceTime"]) == ["FaceTime"])
+    #expect(appsHolding(rules, processes: ["com.apple.mobilephone"], running: []) == ["Phone"])
+    // The running apps' ids in other letter cases than the file's.
+    #expect(appsHolding(rules, processes: service, running: ["COM.APPLE.MOBILEPHONE"]) == ["Phone"])
+    #expect(appsHolding(rules, processes: service, running: ["com.apple.facetime", "com.apple.mobilephone"]) == ["FaceTime"])
+    let phone = try #require(rules.apps.first { $0.name == "Phone" })
+    #expect(phone.processes.first == "com.apple.mobilephone" && !phone.browser && phone.linkHosts.isEmpty)
+}
+
+// The call service counts for the app `given` names, whatever runs; with none it is chosen by the apps running, and `given`
+// keeps the choice, also across a list without it: the runner forgets it once that app's episode ended.
+// spec: detection R1
+@Test func theCallServiceCountsForTheAppItWasGiven() throws {
+    let rules = try sharedRules(), both = ["com.apple.FaceTime", "com.apple.mobilephone"]
+    var given: [String: String] = [:]
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: ["com.apple.mobilephone"], given: &given) == ["Phone"])
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.Music", "com.apple.avconferenced"], running: both, given: &given) == ["Phone"])
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: [], given: &given) == ["Phone"])
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.Music"], running: both, given: &given).isEmpty)
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: both, given: &given) == ["Phone"])
+    given = [:]
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: both, given: &given) == ["FaceTime"])
+    // Only a helper several apps share is kept.
+    #expect(given == ["com.apple.avconferenced": "FaceTime"])
+}
+
+// The call service is given an app also in a list where FaceTime's and Phone's own processes hold the microphone too, so
+// it stays that app's once they let go, whatever runs then.
+// spec: detection R1
+@Test func theCallServiceIsGivenAnAppBesideTheAppsOwnProcesses() throws {
+    let rules = try sharedRules()
+    var given: [String: String] = [:]
+    let all = ["com.apple.FaceTime", "com.apple.mobilephone", "com.apple.avconferenced"]
+    #expect(meetingAppsHolding(rules, processes: all, running: ["com.apple.FaceTime", "com.apple.mobilephone"], given: &given) == ["FaceTime", "Phone"])
+    #expect(given == ["com.apple.avconferenced": "FaceTime"])
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: ["com.apple.mobilephone"], given: &given) == ["FaceTime"])
+}
+
+// R2: an app's episode is open while the app holds the microphone and until `graceMs` after its let-go, also when no step saw
+// that moment pass, by which the runner forgets the app it gave the call service.
+// spec: detection R1 R2
+@Test func anEpisodeIsOpenUntilGraceAfterItsLetGo() {
+    let rules = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [MeetingApp(name: "Phone", processes: ["p"], browser: false)])
+    var detector = MeetingDetector()
+    #expect(!detector.episodeOpen("Phone", now: 0, rules))
+    _ = detector.step(rules, now: 0, holding: ["Phone"], recording: nil, automatic: false)
+    #expect(detector.episodeOpen("Phone", now: 60000, rules))
+    _ = detector.step(rules, now: 60000, holding: [], recording: nil, automatic: false)
+    #expect(detector.episodeOpen("Phone", now: 79999, rules) && !detector.episodeOpen("Phone", now: 80000, rules))
 }
