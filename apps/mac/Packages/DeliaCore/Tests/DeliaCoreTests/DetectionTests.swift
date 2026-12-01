@@ -487,6 +487,18 @@ private func sharedRules() throws -> MeetingRules {
     #expect(given == ["com.apple.avconferenced": "FaceTime"])
 }
 
+// The call service is given an app also in a list where FaceTime's and Phone's own processes hold the microphone too, so
+// it stays that app's once they let go, whatever runs then.
+// spec: detection R1
+@Test func theCallServiceIsGivenAnAppBesideTheAppsOwnProcesses() throws {
+    let rules = try sharedRules()
+    var given: [String: String] = [:]
+    let all = ["com.apple.FaceTime", "com.apple.mobilephone", "com.apple.avconferenced"]
+    #expect(meetingAppsHolding(rules, processes: all, running: ["com.apple.FaceTime", "com.apple.mobilephone"], given: &given) == ["FaceTime", "Phone"])
+    #expect(given == ["com.apple.avconferenced": "FaceTime"])
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced"], running: ["com.apple.mobilephone"], given: &given) == ["FaceTime"])
+}
+
 // R2: an app's episode is open while the app holds the microphone and until `graceMs` after its let-go, also when no step saw
 // that moment pass, by which the runner forgets the app it gave the call service.
 // spec: detection R1 R2

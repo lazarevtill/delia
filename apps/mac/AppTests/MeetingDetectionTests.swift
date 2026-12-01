@@ -855,6 +855,27 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(rig.recorder.stops == 0 && rig.watch.asked.isEmpty && rig.recorder.starts == ["Phone"] && rig.recorder.now?.id == "r1")
 }
 
+// FaceTime's and Phone's own processes on the microphone beside the call service, then FaceTime quitting while the call service
+// stays: the call stays FaceTime's for its episode, so FaceTime's recording keeps its owner and stops at the call's end.
+// spec: detection R1
+@MainActor @Test func aCallGivenBesideTheAppsOwnProcessesStaysItsAppsToItsEnd() async throws {
+    let rig = Rig()
+    rig.watch.reads = true; rig.automatic = true; rig.running = ["com.apple.FaceTime", "com.apple.mobilephone"]
+    rig.detection.follow(true)
+    try await rig.holding(["com.apple.FaceTime", "com.apple.avconferenced", "com.apple.mobilephone"], at: 0)
+    try await rig.timer(at: 5000)
+    #expect(rig.recorder.starts == ["FaceTime"] && rig.recorder.now?.id == "r1")
+    rig.running = ["com.apple.mobilephone"]
+    try await rig.holding(["com.apple.avconferenced"], at: 6000)
+    try await rig.timer(at: 26000)
+    #expect(rig.recorder.stops == 0 && rig.watch.asked.isEmpty && rig.recorder.now?.id == "r1")
+    try await rig.holding([], at: 30000)
+    try await rig.timer(at: 50000)
+    #expect(rig.watch.asked.count == 1 && rig.recorder.stops == 0)
+    rig.watch.answer(.holding([])); try await rig.settled()
+    #expect(rig.recorder.stopped == ["r1"] && rig.recorder.starts == ["FaceTime"] && rig.recorder.now == nil && rig.vetoes.isEmpty)
+}
+
 // MARK: The call that goes on in a new note (R5's continuation)
 
 /// A fresh-read rig whose recording `r1`, Zoom's, sees Chrome's call begin during it at 6000, a call from 11000, and Zoom let
