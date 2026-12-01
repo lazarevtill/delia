@@ -2,18 +2,20 @@ import DeliaCore
 import DeliaStore
 import SwiftUI
 
-/// The elapsed time, ticking once a second only while on screen (`visible` pauses the schedule).
+/// The elapsed time, ticking once a second only while on screen (`visible` pauses the schedule), and stopped at a Stop taken.
 struct ElapsedText: View {
     let startMs: Int64
+    /// The Stop's time once a Stop is taken: the time stops there and says the recording is saving (recording R40).
+    var endMs: Int64? = nil
     let paused: Bool
     let visible: Bool
     /// Only the clock, for the island, whose mascot shows recording or paused; VoiceOver still reads the whole line.
     var compact = false
     var font = Font.system(.caption, design: .monospaced)
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1, paused: !visible)) { context in
-            let clock = clockText(max(0, Int64(context.date.timeIntervalSince1970 * 1000) - startMs))
-            let line = paused ? S.recordPausedElapsed(clock) : S.recordElapsed(clock)
+        TimelineView(.animation(minimumInterval: 1, paused: !visible || endMs != nil)) { context in
+            let clock = clockText(max(0, (endMs ?? Int64(context.date.timeIntervalSince1970 * 1000)) - startMs))
+            let line = endMs != nil ? S.recordSavingElapsed(clock) : paused ? S.recordPausedElapsed(clock) : S.recordElapsed(clock)
             Text(compact ? clock : line)
                 .font(font).lineLimit(1).minimumScaleFactor(0.7)
                 .accessibilityLabel(line)

@@ -18,7 +18,7 @@ struct CaptureControls: View {
         VStack(alignment: .leading) {
             HStack {
                 Button(recording.state == .idle ? S.recordStart() : S.recordStop()) { toggleRecording(runtime, library) }
-                    .disabled(recording.state == .stopping)
+                    .disabled(recording.stopAsked)
                 if !menu { MicrophoneButton(runtime: runtime) }
             }
             if recording.state == .recording {
