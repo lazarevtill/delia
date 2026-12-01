@@ -193,7 +193,7 @@ import Synchronization
                      workspace: workspace)
         connectHeadsUp(island, calendar: calendar, recording: recording)
         connectDetection(detection, recording: recording, library: library, failed: {})
-        connectStopByItself(detection, recording: recording, island: island)
+        connectStopByItself(detection, recording: recording, island: island, feed: feed)
         connectCall(detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)
