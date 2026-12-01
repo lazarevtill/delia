@@ -162,7 +162,7 @@ private func hasAudio(_ store: NoteStore, _ id: String) throws -> Bool {
     #expect(try copies.failed[id] == folder && files(url).isEmpty && noteFiles(store, id) == before)
     #expect(S.noteAudioCopyFailedMac(folder.name) == "Delia couldn't save this call's audio to \(url.lastPathComponent).")
     await runtime.recording.sweepAudio()
-    let owedThen = await saved(runtime, dir).audioCopiesOwed
+    let owedThen = await saved(runtime, dir).audioCopiesOwed.map(\.id)
     #expect(try hasAudio(store, id) && owedThen == [id], "owed and held, past the days kept")
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
     await (try #require(copies.retry(note.header))).value
@@ -181,14 +181,14 @@ private func hasAudio(_ store: NoteStore, _ id: String) throws -> Bool {
             "a folder in a Trash is a folder gone")
     let (gone, goneFolder) = try chosenFolder()
     try FileManager.default.removeItem(at: gone)
-    #expect(await copies.choose(goneFolder.bookmark))
-    await (try #require(copies.copy(second.header))).value
+    #expect(await copies.choose(goneFolder.bookmark)) // asks the copy owed again into it
+    await copies.last?.value
     #expect(copies.failed["5"]?.name == gone.lastPathComponent)
     let (renamed, renamedFolder) = try chosenFolder()
     let newName = renamed.deletingLastPathComponent().appending(path: "Calls-" + UUID().uuidString)
     try FileManager.default.moveItem(at: renamed, to: newName); defer { try? FileManager.default.removeItem(at: newName) }
     #expect(await copies.choose(renamedFolder.bookmark))
-    await (try #require(copies.copy(second.header))).value
+    await copies.last?.value
     #expect(try copies.failed.isEmpty && files(newName) == ["Weekly sync 2026-12-01 09.30.m4a"])
     await runtime.appSettings.settle()
     #expect(AudioCopyFolder(runtime.appSettings.value.audioCopyFolder)?.name == newName.lastPathComponent, "Settings names it as it is now")
@@ -210,12 +210,12 @@ private func hasAudio(_ store: NoteStore, _ id: String) throws -> Bool {
     // Copies that never end, as at Quit: the first stops while it writes, its unfinished file left in the folder.
     let stuck = AsyncGate(), never = AsyncGate()
     let quitting = AudioCopies(store: store, settings: first.appSettings, part: 16000, leftoverHours: 24,
-                               write: { _, _, _, _, _ in await stuck.open(); await never.wait(); throw CancellationError() })
+                               write: { _, _, _, _, _, _ in await stuck.open(); await never.wait(); throw CancellationError() })
     for note in owed { quitting.copy(note.header) }
     await stuck.wait()
     let writer = try #require(first.appSettings.value.audioCopyWriter)
     try Data("cut short".utf8).write(to: url.appending(path: ".delia-unfinished-copy-\(writer)-x.m4a"))
-    #expect(await saved(first, dir).audioCopiesOwed == owed.map(\.header.id))
+    #expect(await saved(first, dir).audioCopiesOwed.map(\.id) == owed.map(\.header.id))
     let (kept, gone, deleted) = (owed[0].header.id, owed[1].header.id, owed[2].header.id)
     for source in ["mic.wav", "system.wav"] { try FileManager.default.removeItem(at: store.folder(gone).appending(path: source)) }
     try FileManager.default.removeItem(at: store.folder(deleted))
@@ -224,7 +224,10 @@ private func hasAudio(_ store: NoteStore, _ id: String) throws -> Bool {
     await (try #require(relaunch.audioCopies.last)).value
     #expect(try files(url) == ["Weekly sync 2026-12-01 09.30.m4a"], "made, and its unfinished file gone")
     #expect(try !hasAudio(relaunch.recording.store, kept), "taken by the sweep once its copy was made")
-    #expect(relaunch.audioCopies.failed[gone] == folder && relaunch.transcription.availability[gone] != true, "said, without Try again")
+    // The page shows Try again only once the note's audio is known kept (NotePage): selected, it is known gone.
+    relaunch.transcription.select(try await relaunch.recording.store.load(gone))
+    try await waitUntil { relaunch.transcription.availability[gone] != nil }
+    #expect(relaunch.audioCopies.failed[gone] == folder && relaunch.transcription.availability[gone] == false, "said, without Try again")
     let owedAfter = await saved(relaunch, dir).audioCopiesOwed
     #expect(relaunch.audioCopies.failed[deleted] == nil && owedAfter.isEmpty)
 }
@@ -242,13 +245,13 @@ private func hasAudio(_ store: NoteStore, _ id: String) throws -> Bool {
     try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: url.path)
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
     await (try #require(first.audioCopies.copy(note.header))).value
-    let owedThen = await saved(first, dir).audioCopiesOwed
+    let owedThen = await saved(first, dir).audioCopiesOwed.map(\.id)
     #expect(first.audioCopies.failed[id] == folder && owedThen == [id])
     let relaunch = try AppRuntime(dir: dir, reconcileModels: false)
     try await relaunch.recording.launch()
     await (try #require(relaunch.audioCopies.last)).value
     #expect(try relaunch.audioCopies.failed[id] == folder && hasAudio(relaunch.recording.store, id))
-    #expect(await saved(relaunch, dir).audioCopiesOwed == [id])
+    #expect(await saved(relaunch, dir).audioCopiesOwed.map(\.id) == [id])
 }
 
 // Stop saving copies forgets the copies owed, in the same save, and lets their audio go; a copy queued is not written, while the
@@ -259,9 +262,9 @@ private func hasAudio(_ store: NoteStore, _ id: String) throws -> Bool {
     let (url, folder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
     let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
     let writing = AsyncGate(), proceed = AsyncGate()
-    let copies = AudioCopies(store: store, settings: runtime.appSettings, part: 16000, leftoverHours: 24, write: { tracks, part, place, name, writer in
+    let copies = AudioCopies(store: store, settings: runtime.appSettings, part: 16000, leftoverHours: 24, write: { tracks, part, place, name, writer, record in
         await writing.open(); await proceed.wait()
-        return try writeCallCopy(tracks, part: part, in: place, name: name, writer: writer)
+        return try await writeCallCopy(tracks, part: part, in: place, name: name, writer: writer, record: record)
     })
     copies.sweep = { _ = try? await store.sweep(budget: 0) }
     #expect(await copies.choose(folder.bookmark))
@@ -282,10 +285,10 @@ private func hasAudio(_ store: NoteStore, _ id: String) throws -> Bool {
     let (url, folder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
     let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
     let entered = Mutex<[TaskPriority]>([]), proceed = AsyncGate(), writing = AsyncGate()
-    let copies = AudioCopies(store: store, settings: runtime.appSettings, part: 16000, leftoverHours: 24, write: { tracks, part, place, name, writer in
+    let copies = AudioCopies(store: store, settings: runtime.appSettings, part: 16000, leftoverHours: 24, write: { tracks, part, place, name, writer, record in
         entered.withLock { $0.append(Task.currentPriority) }
         await writing.open(); await proceed.wait()
-        return try writeCallCopy(tracks, part: part, in: place, name: name, writer: writer)
+        return try await writeCallCopy(tracks, part: part, in: place, name: name, writer: writer, record: record)
     })
     #expect(await copies.choose(folder.bookmark))
     let a = try await recordedNote(store, start: 1), b = try await recordedNote(store, start: 2)
@@ -299,7 +302,7 @@ private func hasAudio(_ store: NoteStore, _ id: String) throws -> Bool {
 }
 
 // The recording a launch recovers, as after a crash, is copied as Stop's is; a note that was processing at the relaunch, already
-// copied, is not copied again, and neither is a Retry's or a Transcribe Again's run.
+// copied, is not copied again, and neither is a Retry's or a Transcribe Again's run, whose saves reach the app's publication.
 // spec: recording R47 R22
 @MainActor @Test(.timeLimit(.minutes(1))) func everyRecordedCallIsCopiedOnceAndOnlyOnce() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -317,7 +320,8 @@ private func hasAudio(_ store: NoteStore, _ id: String) throws -> Bool {
     // Retry and Transcribe Again run the transcription again through the coordinator, never through Stop.
     let store = relaunch.recording.store
     let pool = DecoderPool(plans: ["engine": ChunkPlan(maxSamples: 16000, quietWindow: 160, search: 1600)], factory: { _ in SaidHello() })
-    let transcribed = IntegrationSignal(), coordinator = transcription(store, pool, transcribed: transcribed)
+    // Each note those runs save is published as the app's own coordinator publishes it, so a copy hooked there would be made.
+    let transcribed = IntegrationSignal(), coordinator = transcription(store, pool, transcribed: transcribed, published: { relaunch.transcription.noteSaved($0) })
     await coordinator.models.request("engine")
     // The engine is ready once its set has loaded, which a busy Mac can take a moment over.
     func accept(_ purpose: RunPurpose) async throws {
@@ -342,30 +346,49 @@ private struct SaidHello: SpeechEngine {
 }
 
 // spec: recording R47: a copy whose last step fails leaves nothing behind, neither its unfinished file nor the name it claimed
-@Test func aCopyWhoseLastStepFailsLeavesNothingBehind() throws {
+@Test func aCopyWhoseLastStepFailsLeavesNothingBehind() async throws {
     let (url, _) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
     let source = url.appending(path: "mic.wav")
     try wav(1600, heard: 0..<1600).write(to: source)
-    #expect(throws: (any Error).self) { try writeCallCopy(openTracks([source]), part: 16000, in: url, name: "call", writer: "w", rename: { _, _, _ in EIO }) }
+    await #expect(throws: (any Error).self) { try await writeCallCopy(openTracks([source]), part: 16000, in: url, name: "call", writer: "w", rename: { _, _, _ in EIO }) }
     #expect(try files(url) == ["mic.wav"])
 }
 
-// On a volume with no exclusive rename, as exFAT, the copy claims its name with a file of its own and renames over that claim
-// only while it is still that empty file: a user's file of the name keeps its bytes, and a claim another writer filled is
-// left as it is.
+// On a volume with no exclusive rename, as exFAT, the copy is written into a file it creates under the name, which a file of the
+// user's there refuses, and never renamed over one; the finished file is flushed to the disk before it is read back and published.
 // spec: recording R47
-@Test func withoutAnExclusiveRenameTheCopyTakesOnlyItsOwnEmptyClaim() throws {
+@Test func withoutAnExclusiveRenameTheCopyIsWrittenIntoItsOwnNewFile() async throws {
     let (url, _) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
     let source = url.appending(path: "mic.wav")
     try wav(1600, heard: 0..<1600).write(to: source)
     try Data("mine".utf8).write(to: url.appending(path: "call.m4a"))
-    let noExclusive: ClipRename = { from, to, flags in flags & UInt32(RENAME_EXCL) != 0 ? ENOTSUP : clipRename(from, to, flags) }
-    let out = try writeCallCopy(openTracks([source]), part: 16000, in: url, name: "call", writer: "w", rename: noExclusive)
+    let steps = Mutex<[String]>([])
+    let noExclusive: ClipRename = { from, to, flags in
+        steps.withLock { $0.append(flags & UInt32(RENAME_EXCL) != 0 ? "exclusive rename" : "rename") }
+        return flags & UInt32(RENAME_EXCL) != 0 ? ENOTSUP : clipRename(from, to, flags)
+    }
+    let flush: CopyFlush = { fd in steps.withLock { $0.append("flush") }; try flushToDisk(fd) }
+    let records = Mutex<[PublishedCopy]>([])
+    let out = try await writeCallCopy(openTracks([source]), part: 16000, in: url, name: "call", writer: "w",
+                                      record: { copy in records.withLock { $0.append(copy) } }, rename: noExclusive, flush: flush)
     #expect(out.lastPathComponent == "call 2.m4a" && copyIsWhole(out, frames: 1600))
+    #expect(steps.withLock { $0 } == ["flush", "exclusive rename", "flush"], "flushed, refused, then written through its own file; never renamed")
     #expect(try Data(contentsOf: url.appending(path: "call.m4a")) == Data("mine".utf8) && files(url) == ["call 2.m4a", "call.m4a", "mic.wav"])
+    var info = stat()
+    #expect(lstat(out.path, &info) == 0 && records.withLock { $0.last } == PublishedCopy(name: "call 2.m4a", inode: UInt64(info.st_ino), bytes: Int64(info.st_size)),
+            "kept before it was written: the name, the file and its length")
+    // With an exclusive rename, the finished file is flushed first, then published under its own id.
+    steps.withLock { $0 = [] }
+    let exclusive: ClipRename = { from, to, flags in steps.withLock { $0.append("exclusive rename") }; return clipRename(from, to, flags) }
+    let second = try await writeCallCopy(openTracks([source]), part: 16000, in: url, name: "call", writer: "w",
+                                         record: { copy in records.withLock { $0.append(copy) } }, rename: exclusive, flush: flush)
+    #expect(second.lastPathComponent == "call 3.m4a" && steps.withLock { $0 } == ["flush", "exclusive rename", "exclusive rename", "exclusive rename"])
+    #expect(lstat(second.path, &info) == 0 && records.withLock { $0.last?.inode } == UInt64(info.st_ino))
     let claimed = url.appending(path: "claim.m4a")
-    let mine = try #require(try claimName(claimed))
-    #expect(try claimName(claimed) == nil && isEmptyClaim(claimed, mine))
+    try Data().write(to: claimed)
+    #expect(lstat(claimed.path, &info) == 0)
+    let mine = FileID(device: info.st_dev, inode: info.st_ino)
+    #expect(isEmptyClaim(claimed, mine))
     try Data("another writer".utf8).write(to: claimed)
     #expect(!isEmptyClaim(claimed, mine))
 }
@@ -378,9 +401,9 @@ private struct SaidHello: SpeechEngine {
     let (url, folder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
     let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
     let writing = AsyncGate(), proceed = AsyncGate()
-    let copies = AudioCopies(store: store, settings: runtime.appSettings, part: 16000, leftoverHours: 24, write: { tracks, part, place, name, writer in
+    let copies = AudioCopies(store: store, settings: runtime.appSettings, part: 16000, leftoverHours: 24, write: { tracks, part, place, name, writer, record in
         await writing.open(); await proceed.wait()
-        return try writeCallCopy(tracks, part: part, in: place, name: name, writer: writer)
+        return try await writeCallCopy(tracks, part: part, in: place, name: name, writer: writer, record: record)
     })
     copies.sweep = { _ = try? await store.sweep(budget: 0) }
     #expect(await copies.choose(folder.bookmark))
@@ -414,4 +437,190 @@ private final class Later: @unchecked Sendable { var run: () -> Void = {} }
     #expect(value.audioCopyWriter == nil && !value.retentionUnknown && !FileManager.default.fileExists(atPath: file.path + ".bad"))
     try Data(#"{"version": 1, "launchAtLoginRegistered": true, "audioCopyFolder": "not base64!"}"#.utf8).write(to: file)
     #expect(AppSettings(dir: dir).value.audioCopyFolder == nil && !FileManager.default.fileExists(atPath: file.path + ".bad"))
+}
+
+// Choosing a folder, the same one, as after plugging its disk in, or another, keeps the copies owed and asks them again into it;
+// their audio is held until each is there, then goes to the sweep.
+// spec: recording R47 R43
+@MainActor @Test(.timeLimit(.minutes(1))) func choosingAFolderAsksTheCopiesOwedAgainIntoIt() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (url, folder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
+    let (other, otherFolder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: other) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, copies = runtime.audioCopies
+    try await runtime.appSettings.update { $0.keepAudioDays = 30 }
+    #expect(await copies.choose(folder.bookmark))
+    let old = nowMs() - 40 * day, name = "Weekly sync 2026-12-01 09.30"
+    let a = try await recordedNote(store, start: old, status: .ready), b = try await recordedNote(store, start: old + 1, status: .ready)
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: url.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
+    copies.copy(a.header); await (try #require(copies.copy(b.header))).value
+    await runtime.recording.sweepAudio()
+    #expect(try copies.failed.count == 2 && hasAudio(store, a.header.id) && hasAudio(store, b.header.id), "failed, owed and held")
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+    #expect(await copies.choose(folder.bookmark))
+    await copies.last?.value
+    #expect(try files(url) == [name + " 2.m4a", name + ".m4a"] && copies.failed.isEmpty)
+    #expect(copyIsWhole(url.appending(path: name + ".m4a"), frames: 32000) && copyIsWhole(url.appending(path: name + " 2.m4a"), frames: 32000),
+            "made from all of their audio, none swept before")
+    #expect(try !hasAudio(store, a.header.id) && !hasAudio(store, b.header.id))
+    #expect(await saved(runtime, dir).audioCopiesOwed.isEmpty)
+    let c = try await recordedNote(store, start: old + 2, status: .ready), d = try await recordedNote(store, start: old + 3, status: .ready)
+    let (gone, goneFolder) = try chosenFolder()
+    try FileManager.default.removeItem(at: gone)
+    #expect(await copies.choose(goneFolder.bookmark))
+    copies.copy(c.header); await (try #require(copies.copy(d.header))).value
+    #expect(copies.failed.count == 2)
+    #expect(await copies.choose(otherFolder.bookmark))
+    await copies.last?.value
+    #expect(try files(other) == [name + " 2.m4a", name + ".m4a"] && copies.failed.isEmpty && !hasAudio(store, c.header.id))
+}
+
+// Quit during a call with a folder chosen: once Quit's wait ends, the copy the stopped recording owes is in settings.json.
+// spec: recording R47 R13
+@MainActor @Test(.timeLimit(.minutes(1))) func quitWhileRecordingLeavesTheCopyOwedOnTheDisk() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (url, folder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), controller = runtime.recording, gate = SourceOpenGate()
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source, sounding: true) } }
+    #expect(await runtime.audioCopies.choose(folder.bookmark))
+    // A folder that cannot be written, so the copy is still owed when the file is read.
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: url.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
+    controller.record(); try await waitUntil { controller.state == .recording }
+    #expect(await settleBeforeQuit(runtime: runtime, ask: { .quitAnyway }))
+    let id = try #require(controller.lastID)
+    #expect(AppSettings(dir: dir).value.audioCopiesOwed.map(\.id) == [id])
+}
+
+// The copy a recording owes is on the disk before its note is saved complete, at Stop and when launch recovery finishes the
+// recordings a crash left; a recording owed and still recording at the relaunch is owed once.
+// spec: recording R47 R22 R13
+@MainActor @Test(.timeLimit(.minutes(1))) func theCopyIsOwedOnTheDiskBeforeItsNoteIsSavedComplete() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (url, folder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
+    let settingsFile = dir.root.appending(path: "settings.json")
+    let seen = Mutex<[String: Bool]>([:]) // each note's first save as complete, and whether its copy was owed on the disk then
+    let watch: @Sendable (Data, URL) throws -> Void = { data, file in
+        if file.lastPathComponent == "note.json", let note = try? NoteCodec.decode(data), note.header.status == .processing {
+            let owed = (try? Data(contentsOf: settingsFile)).flatMap { try? JSONDecoder().decode(MacSettings.self, from: $0) }?.audioCopiesOwed ?? []
+            seen.withLock { if $0[note.header.id] == nil { $0[note.header.id] = owed.contains { $0.id == note.header.id } } }
+        }
+        try writeAtomic(data, to: file)
+    }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: watch), controller = runtime.recording, gate = SourceOpenGate()
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source, sounding: true) } }
+    #expect(await runtime.audioCopies.choose(folder.bookmark))
+    controller.record(); try await waitUntil { controller.state == .recording }
+    controller.stop(); try await waitUntil { controller.state == .idle }
+    let stopped = try #require(controller.lastID)
+    await runtime.audioCopies.last?.value
+    // A crash left two recordings: one already owed, as when it came between that save and recovery's, and one not.
+    try await recordedNote(runtime.recording.store, start: 1, status: .recording)
+    try await recordedNote(runtime.recording.store, start: 2, status: .recording)
+    await runtime.audioCopies.owe(before: ["1"])
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: url.path) // so the copies stay owed
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
+    let relaunch = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: watch)
+    try await relaunch.recording.launch()
+    await relaunch.audioCopies.last?.value
+    #expect(seen.withLock { $0 } == [stopped: true, "1": true, "2": true])
+    #expect(await saved(relaunch, dir).audioCopiesOwed.map(\.id) == ["1", "2"], "each owed once")
+}
+
+// A copy published just before a quit, before its entry was taken off the list, is known at the next launch by the file the entry
+// keeps: no second copy. One cut short while it was written is written again under its name; a file at that name that is not the
+// one kept stays as it is, and the copy takes the next name.
+// spec: recording R47
+@MainActor @Test(.timeLimit(.minutes(1))) func aCopyPublishedBeforeAQuitIsKnownAtTheNextLaunch() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (url, folder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
+    let first = try AppRuntime(dir: dir, reconcileModels: false), store = first.recording.store
+    #expect(await first.audioCopies.choose(folder.bookmark))
+    let note = try await recordedNote(store, start: 1, status: .ready)
+    let published = AsyncGate(), never = AsyncGate()
+    let quitting = AudioCopies(store: store, settings: first.appSettings, part: 16000, leftoverHours: 24, write: { tracks, part, place, name, writer, record in
+        _ = try await writeCallCopy(tracks, part: part, in: place, name: name, writer: writer, record: record)
+        await published.open(); await never.wait(); throw CancellationError() // Delia quits before the entry is taken off
+    })
+    quitting.copy(note.header)
+    await published.wait()
+    let name = "Weekly sync 2026-12-01 09.30.m4a", file = url.appending(path: name)
+    let kept = await saved(first, dir).audioCopiesOwed.first?.published?.name
+    #expect(try files(url) == [name] && kept == name)
+    let relaunch = try AppRuntime(dir: dir, reconcileModels: false)
+    try await relaunch.recording.launch()
+    await (try #require(relaunch.audioCopies.last)).value
+    #expect(try files(url) == [name] && relaunch.audioCopies.failed.isEmpty)
+    #expect(await saved(relaunch, dir).audioCopiesOwed.isEmpty)
+    // Cut short, the same file and shorter: written again under its name.
+    var info = stat()
+    #expect(lstat(file.path, &info) == 0)
+    let whole = Int64(info.st_size)
+    let cut = try FileHandle(forWritingTo: file); try cut.truncate(atOffset: UInt64(whole / 2)); try cut.close()
+    try await relaunch.appSettings.update { $0.audioCopiesOwed = [OwedCopy(id: "1", published: PublishedCopy(name: name, inode: UInt64(info.st_ino), bytes: whole))] }
+    await (try #require(relaunch.audioCopies.copy(note.header))).value
+    #expect(try files(url) == [name] && copyIsWhole(file, frames: 32000), "written again under its name")
+    // Not the file kept: it stays, and the copy takes the next name.
+    let there = try Data(contentsOf: file)
+    try await relaunch.appSettings.update { $0.audioCopiesOwed = [OwedCopy(id: "1", published: PublishedCopy(name: name, inode: 1, bytes: Int64(there.count) + 1))] }
+    await (try #require(relaunch.audioCopies.copy(note.header))).value
+    #expect(try files(url) == ["Weekly sync 2026-12-01 09.30 2.m4a", name] && Data(contentsOf: file) == there)
+}
+
+/// A settings write that waits, once armed, until the test lets it go, on the settings worker.
+private final class HeldWrite: @unchecked Sendable {
+    private let armed = Mutex(false)
+    private let entering = DispatchSemaphore(value: 0), proceeding = DispatchSemaphore(value: 0)
+    func arm() { armed.withLock { $0 = true } }
+    func write(_ data: Data, _ file: URL) throws {
+        if armed.withLock({ let was = $0; $0 = false; return was }) { entering.signal(); proceeding.wait() }
+        try writeAtomic(data, to: file)
+    }
+    func entered() async { await withCheckedContinuation { done in DispatchQueue.global().async { self.entering.wait(); done.resume() } } }
+    func release() { proceeding.signal() }
+}
+
+// A Stop landing while Stop saving copies is being saved: its copy is not written, nothing is owed after, and its audio goes to the
+// sweep.
+// spec: recording R47
+@MainActor @Test(.timeLimit(.minutes(1))) func aCopyAskedWhileStopSavingCopiesIsSavedOwesNothing() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (url, folder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
+    let held = HeldWrite()
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false, settingsWrite: { try held.write($0, $1) })
+    let store = runtime.recording.store, copies = runtime.audioCopies
+    copies.sweep = { _ = try? await store.sweep(budget: 0) }
+    #expect(await copies.choose(folder.bookmark))
+    let note = try await recordedNote(store, start: 1, status: .ready)
+    held.arm()
+    let stopping = Task { await copies.choose(nil) }
+    await held.entered()
+    let late = copies.copy(note.header) // under the folder still saved
+    held.release()
+    #expect(await stopping.value)
+    await late?.value
+    await runtime.appSettings.settle()
+    #expect(try runtime.appSettings.value.audioCopiesOwed.isEmpty && files(url).isEmpty && !hasAudio(store, "1"))
+    #expect(AppSettings(dir: dir).value.audioCopiesOwed.isEmpty)
+}
+
+// At launch, an owed copy whose note is there but cannot be read stays owed and held and says so; only a note not there leaves the
+// list.
+// spec: recording R47 R22
+@MainActor @Test(.timeLimit(.minutes(1))) func anOwedCopyWhoseNoteCannotBeReadStaysOwed() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (url, folder) = try chosenFolder(); defer { try? FileManager.default.removeItem(at: url) }
+    let first = try AppRuntime(dir: dir, reconcileModels: false), store = first.recording.store
+    #expect(await first.audioCopies.choose(folder.bookmark))
+    try await recordedNote(store, start: 1, status: .ready)
+    await first.audioCopies.owe(before: ["1"])
+    let file = try store.folder("1").appending(path: "note.json")
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path) }
+    let relaunch = try AppRuntime(dir: dir, reconcileModels: false)
+    try await relaunch.recording.launch()
+    #expect(try relaunch.audioCopies.failed["1"] == folder && hasAudio(relaunch.recording.store, "1") && files(url).isEmpty)
+    #expect(await saved(relaunch, dir).audioCopiesOwed.map(\.id) == ["1"])
 }

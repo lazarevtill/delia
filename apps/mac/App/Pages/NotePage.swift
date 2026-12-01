@@ -182,11 +182,11 @@ struct NotePage: View {
             if let stopped = stops.last, stopped.id == note.header.id, let line = stopLine(stopped.read, endMs: note.header.endMs) {
                 Text(line).font(.caption).foregroundStyle(.secondary)
             }
-            // A copy of the call's audio that could not be saved, with Try again while the audio is kept (recording R47).
+            // A copy of the call's audio that could not be saved, with Try again once its audio is known kept (recording R47).
             if let folder = runtime.audioCopies.failed[note.header.id] {
                 HStack(spacing: 12) {
                     Text(S.noteAudioCopyFailedMac(folder.name)).font(.caption)
-                    if runtime.transcription.availability[note.header.id] != false {
+                    if runtime.transcription.availability[note.header.id] == true {
                         Button(S.homeTryAgain()) { runtime.audioCopies.retry(note.header) }.font(.caption)
                     }
                 }

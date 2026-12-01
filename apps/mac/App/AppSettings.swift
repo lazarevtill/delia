@@ -35,8 +35,8 @@ struct MacSettings: Codable, Equatable, Sendable {
     var audioBudgetUnlimited = false
     /// The folder each recorded call's audio is also saved to, as a bookmark of it, nil for none (recording R47).
     var audioCopyFolder: Data?
-    /// The notes whose copy is owed, in the order asked for, kept across a quit or a crash; written only while there is one (R47).
-    var audioCopiesOwed: [String] = []
+    /// The copies owed, in the order asked for, kept across a quit or a crash; written only while there is one (R47).
+    var audioCopiesOwed: [OwedCopy] = []
     /// This install's mark in the names of its unfinished copies, saved with the first folder chosen (R47).
     var audioCopyWriter: String?
     /// A file that could not be read was set aside, so the audio choices it held are unknown: nothing is swept until the
@@ -96,7 +96,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         keepAudioDays = (try? c.decodeIfPresent(Int.self, forKey: .keepAudioDays)) ?? nil
         audioBudgetUnlimited = (try? c.decodeIfPresent(Bool.self, forKey: .audioBudgetUnlimited)) ?? false
         audioCopyFolder = (try? c.decodeIfPresent(Data.self, forKey: .audioCopyFolder)) ?? nil
-        audioCopiesOwed = (try? c.decodeIfPresent([String].self, forKey: .audioCopiesOwed)) ?? []
+        audioCopiesOwed = (try? c.decodeIfPresent([OwedCopy].self, forKey: .audioCopiesOwed)) ?? []
         audioCopyWriter = (try? c.decodeIfPresent(String.self, forKey: .audioCopyWriter)) ?? nil
         retentionUnknown = try c.decodeIfPresent(Bool.self, forKey: .retentionUnknown) ?? false
         // A format this version does not know is JSON, never a file set aside.
@@ -144,6 +144,19 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encode(summaryAutoHeld.merging(summaryAuto.mapValues(\.json)) { $1 }, forKey: .summaryAuto)
         if !summaryAutoWaiting.isEmpty { try c.encode(summaryAutoWaiting, forKey: .summaryAutoWaiting) }
     }
+}
+
+/// R47: a copy owed, by its note, with the file it was being published as once it was, so a relaunch knows that file as this
+/// copy: `{"id", "published": {"name", "inode", "bytes"}}`.
+struct OwedCopy: Codable, Equatable, Sendable {
+    var id: String
+    var published: PublishedCopy?
+}
+/// R47: the name a copy was published under in the folder, its file's id there and its length.
+struct PublishedCopy: Codable, Equatable, Sendable {
+    var name: String
+    var inode: UInt64
+    var bytes: Int64
 }
 
 /// R25: whether an engine writes a ready note's summary by itself, and the host its saved address had when that was set;

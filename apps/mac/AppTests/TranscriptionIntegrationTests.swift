@@ -71,9 +71,10 @@ private struct Hello:SpeechEngine {
     func decode(_ audio:[Float],at offset:Double) async->[TimedWord]? {[TimedWord(text:"hello",start:offset,end:offset+0.2)]}
 }
 /// A coordinator over `store` whose engine loads only through `pool`, its download held by `download`; `transcribed`
-/// opens when a note is saved ready. The import tests use it too.
+/// opens when a note is saved ready, and `published` is told of each note it saves, as the app's publication is. The import
+/// and audio copy tests use it too.
 @MainActor func transcription(_ store:NoteStore,_ pool:DecoderPool,transcribed:IntegrationSignal,
-    download:@escaping ModelWorkQueue.Action={_ in})->TranscriptionCoordinator {
+    download:@escaping ModelWorkQueue.Action={_ in},published:@escaping @MainActor (StoredNote)->Void={_ in})->TranscriptionCoordinator {
     let transcript=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWithinSeconds:2,echoMarginSeconds:1.5,echoMarginOneWordSeconds:0.8,echoShare:0.6)
     let live=LiveParameters(intervalMs:250,maximumSeconds:6,minimumWindowSeconds:4,maximumLatencySeconds:6,pauseSeconds:0.4,minimumProgressSeconds:0.25,
         cutSearchSeconds:0.25,cutWindowSeconds:0.1,quietPeak:0.01,minimumInputSeconds:0.3,keepSeconds:30,blankRecoverySeconds:0.3)
@@ -81,7 +82,7 @@ private struct Hello:SpeechEngine {
         fingerprint:String(repeating:"a",count:64),meName:"Me",activityReason:"test",personName:{"Person \($0)"},needsDiarization:false)
     return TranscriptionCoordinator(store:store,pool:pool,parameters:parameters,live:live,budget:Int64.max/2,download:download,cancelDownload:{_ in},
         loader:ModelLoader(pool:pool,minimum:{_ in 4800},isDiarizer:{_ in false},firstDiarizerLoad:{_ in}),diarizerSet:"diarizer",diarizer:{throw CancellationError()},
-        speakerNames:liveSpeakers(me:"Me",others:"Others"),saved:{note in if note.header.status == .ready {Task{await transcribed.release()}}},
+        speakerNames:liveSpeakers(me:"Me",others:"Others"),saved:{note in published(note);if note.header.status == .ready {Task{await transcribed.release()}}},
         progress:{_ in},retained:{_ in},modelState:{_,_,_ in})
 }
 // spec: setup R22 recording R25 R30
