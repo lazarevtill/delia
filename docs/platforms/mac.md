@@ -485,7 +485,7 @@ The app is accepted provisionally, as the transcription was: these owner checks 
 | Check | Status |
 |---|---|
 | First launch: the welcome screen, Get started with Allow for the microphone and Allow for the call's sound, then Home and Record, within a minute; the menu-bar icon | PENDING |
-| The island: its card on hover, the first click on Pause, Pause and Resume, Stop, then notes-ready opening the note; Pause just after Record, while the devices open, is shown dimmed; a Stop then is taken and both dim; after Stop the island's time stops and its card says Saving until the recording is saved | PENDING |
+| The island: its card on hover, the first click on Pause, Pause and Resume, Stop, then notes-ready opening the note; Pause just after Record, while the devices open, is shown dimmed; a Stop then is taken and both dim; after Stop the island's time stops and its card says Saving until the recording ends (a Stop before any sound came ends with Home saying nothing was recorded) | PENDING |
 | Transcription progress after Stop: the note's stage over its bar, moving with the parts; on Notes the row's stage over its thin bar, and the sidebar's line naming the note, which opens it; VoiceOver reads the note's bar with its words and skips the still bar and the row's | PENDING |
 | The resting island: the peek with the mascot still at the notch; hovering it springs it open; Record from it records; Open Delia; leaving closes it at once; a click on the menu bar beside the closed peek reaches the menu; no resting island on an external display without a notch | PENDING |
 | The microphone choice with AirPods or headphones, unplugged and plugged back while recording | PENDING |
