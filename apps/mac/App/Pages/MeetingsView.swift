@@ -110,6 +110,8 @@ struct MeetingsPage: View {
     @State private var recorded: [String: [String]] = [:]
     /// The page was taken to today once since it showed.
     @State private var opened = false
+    /// The scans of the notes' meeting files, one at a time.
+    @State private var scans = MeetingFileScans()
     var body: some View {
         let calendar = runtime.calendar
         let calls = library.rows.filter { !$0.header.isDraft }.map(\.id)
@@ -139,17 +141,13 @@ struct MeetingsPage: View {
         .navigationTitle(S.appName())
         .onAppear { calendar.pageShown = true }
         .onDisappear { calendar.pageShown = false }
-        // One read of the calls' meeting files off the main actor, again only when the meetings, the calls or a meeting file change.
+        // One scan of the calls' meeting files off the main actor, again only when the meetings, the calls or a meeting file
+        // change; leaving the page or a newer scan stops it between files.
         .task(id: Matched(meetings: calendar.pageEvents.map(\.id), calls: calls, saved: runtime.people.saved)) {
             guard !calendar.pageEvents.isEmpty else { recorded = [:]; return }
-            let store = runtime.recording.store, limits = runtime.people.limits
-            let found = await Task.detached(priority: .utility) {
-                recordedNotes(calls.map { id in
-                    guard case .file(let file) = store.readMeeting(id, limits: limits) else { return (note: id, event: nil) }
-                    return (note: id, event: file.event)
-                })
-            }.value
-            if !Task.isCancelled { recorded = found }
+            if let found = await scans.scan(calls, store: runtime.recording.store, limits: runtime.people.limits), !Task.isCancelled {
+                recorded = found
+            }
         }
     }
     /// What the notes are matched against: a change of any reads the meeting files again.
@@ -196,4 +194,21 @@ func recordedNotes(_ files: [(note: String, event: MeetingEvent?)]) -> [String: 
 func meetingRowLabel(_ meeting: CalendarEvent, recorded: Bool) -> String {
     ([S.calendarMeetingTime(meetingTime(meeting.startMs), meetingTime(meeting.endMs)), meeting.title] + (recorded ? [S.meetingsRecorded()] : []))
         .joined(separator: ", ")
+}
+/// R16: the notes each meeting recorded, from the meeting file of each of `calls`, read one at a time by `read`; nil once the
+/// task is cancelled, as the page left or a newer scan began, which then reads no more files.
+func scanRecordedNotes(_ calls: [String], read: (String) -> MeetingEvent?) -> [String: [String]]? {
+    var files: [(note: String, event: MeetingEvent?)] = []
+    for id in calls {
+        guard !Task.isCancelled else { return nil }
+        files.append((id, read(id)))
+    }
+    return recordedNotes(files)
+}
+/// The Meetings page's scans of the notes' meeting files, one at a time and off the main actor: an actor whose scan never
+/// suspends, so a newer one waits for the one before to stop, which it does at its next file once cancelled.
+actor MeetingFileScans {
+    func scan(_ calls: [String], store: NoteStore, limits: MeetingLimits) -> [String: [String]]? {
+        scanRecordedNotes(calls) { id in if case .file(let file) = store.readMeeting(id, limits: limits) { file.event } else { nil } }
+    }
 }

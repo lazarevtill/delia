@@ -449,6 +449,22 @@ private func todaysMeetings() -> [RawEvent] {
         #expect(recordedNotes([]).isEmpty)
     }
 
+    // spec: calendar R16: a scan of the notes' meeting files reads them one at a time and stops between files once its task is
+    // cancelled, reading no more; one not cancelled reads them all
+    @Test func aCancelledScanReadsNoMoreFiles() async {
+        let read = Shared<[String]>([])
+        let stopped = await Task {
+            scanRecordedNotes(["n1", "n2", "n3", "n4"]) { id in
+                read.value.append(id)
+                if id == "n2" { withUnsafeCurrentTask { $0?.cancel() } } // the page left as this file is read
+                return MeetingEvent(id: "weekly:1000", startMs: 1000, endMs: 2000)
+            }
+        }.value
+        #expect(stopped == nil && read.value == ["n1", "n2"])
+        let whole = await Task { scanRecordedNotes(["n1", "n2"]) { _ in MeetingEvent(id: "weekly:1000", startMs: 1000, endMs: 2000) } }.value
+        #expect(whole == ["weekly:1000": ["n1", "n2"]])
+    }
+
     // spec: calendar R16: VoiceOver reads each row with its time, its title and, when a note recorded it, that it was recorded
     @Test func aRowReadsItsTimeTitleAndWhetherItWasRecorded() {
         let meeting = meetingEvent("a:1", "Weekly sync", start: calendarDay + 9 * calendarHour, end: calendarDay + 10 * calendarHour)
