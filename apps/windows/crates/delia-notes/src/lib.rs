@@ -69,6 +69,19 @@ pub enum NotesEvent {
     Progress(Progress),
     Recorder(RecorderStatus),
     NeedsEngine,
+    /// Recording R34: the recording of this note has been quiet for `quietStopMinutes`, as its live transcript found it,
+    /// as its token says.
+    Quiet(String, QuietToken),
+}
+
+/// Recording R34: what a quiet stop was judged on, which must hold still as it stops: the Pauses, the interruptions,
+/// the stretches taken to decode and where the latest audio never examined ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuietToken {
+    pub pauses: u32,
+    pub interruptions: u64,
+    pub takes: u64,
+    pub lost: u64,
 }
 
 /// Why a recording did not start (R25). A missing engine is never one (R30).
@@ -183,6 +196,8 @@ impl Held {
 
 /// Everything the threads share. Lock order: `notes` before `recorder`, never the other way.
 struct Inner {
+    /// Recording R34: every stretch the live transcript took to decode, so a quiet stop it overtook is none.
+    live_takes: AtomicU64,
     store: NoteStore,
     engines: Arc<dyn Engines>,
     power: Arc<dyn Power>,
@@ -804,6 +819,7 @@ impl Notes {
             idle: Condvar::new(),
             last_progress: Mutex::new(None),
             monitors: AtomicU64::new(0),
+            live_takes: AtomicU64::new(0),
             decoder: Mutex::new(None),
             waiting: Mutex::new(Vec::new()),
             call: Mutex::new(false),
@@ -1192,6 +1208,10 @@ impl Notes {
             .name(format!("delia-live-{number}"))
             .spawn(move || {
                 let interval = Duration::from_millis(audio_config().live.interval_ms);
+                let quiet_stop_ms = audio_config().live.quiet_stop_minutes * 60_000;
+                let mut quiet = delia_core::quiet::QuietClock::default();
+                let mut pauses_seen = 0;
+                let mut interruptions_seen = 0;
                 let mut decoder = None;
                 let mut next_line = 1;
                 loop {
@@ -1219,15 +1239,27 @@ impl Notes {
                             else {
                                 return;
                             };
-                            live.recorder.take_live_chunk(kind)
+                            let stretch = live.recorder.take_live_chunk(kind);
+                            // R34: sound that may be speech is to be decoded: a quiet stop judged before it is none,
+                            // counted under the lock a stop takes, so the stop never sees the stretch gone uncounted.
+                            if stretch.is_some() {
+                                inner.live_takes.fetch_add(1, Ordering::SeqCst);
+                            }
+                            stretch
                         };
                         let Some((start, samples)) = stretch else {
                             continue;
                         };
-                        // A stretch that fails to decode is left to the final run.
+                        // A stretch that fails to decode is left to the final run; for R34's quiet it is no quiet.
                         let Some(words) = decoder.decode(&samples, start) else {
+                            let end =
+                                start + samples.len() as f64 / f64::from(delia_audio::SAMPLE_RATE);
+                            quiet.spoke((end * 1000.0).round() as u64);
                             continue;
                         };
+                        if let Some(last) = words.last() {
+                            quiet.spoke((last.end * 1000.0).round() as u64);
+                        }
                         let (Some(first), Some(last)) = (words.first(), words.last()) else {
                             continue;
                         };
@@ -1251,6 +1283,65 @@ impl Notes {
                         if kind == SourceKind::System {
                             others.fetch_add(1, Ordering::Relaxed);
                         }
+                    }
+                    // R34: once this turn's stretches are examined, the quiet the live transcript can vouch for, judged
+                    // on the microphone's examined audio, as the microphone sends audio whenever it records: none during
+                    // a Pause or while a source recorded is missing or not connected, none across audio it never
+                    // examined or an interruption, and none while the computer's sound waits for it longer than two
+                    // stretches can. A recording quiet for `quietStopMinutes` lets the app decide whether it stops, as
+                    // a meeting app holding the microphone keeps it going, with its Pauses so far, so a stop a Pause and
+                    // Resume overtook is none.
+                    let seen = {
+                        let slot = inner.recorder.lock().unwrap();
+                        let Some(live) = slot.as_ref().filter(|live| live.recorder.id == id) else {
+                            return;
+                        };
+                        let recorder = &live.recorder;
+                        (
+                            recorder.pauses,
+                            recorder.live_quiet(),
+                            recorder.elapsed_ms(),
+                        )
+                    };
+                    let (pauses, view, now) = seen;
+                    let lagging = |view: &recorder::LiveQuiet| {
+                        view.others_pending > 2 * (audio_config().live.max_seconds * 1000.0) as u64
+                    };
+                    let examined = match &view {
+                        Some(view)
+                            if pauses == pauses_seen
+                                && view.interruptions == interruptions_seen
+                                && !lagging(view) =>
+                        {
+                            quiet.restart(view.lost);
+                            Some(view.examined)
+                        }
+                        _ => None,
+                    };
+                    pauses_seen = pauses;
+                    interruptions_seen = view
+                        .as_ref()
+                        .map_or(interruptions_seen, |view| view.interruptions);
+                    match examined {
+                        // Not while a source holds sound not decoded yet, which may be speech.
+                        Some(examined)
+                            if quiet_stop_ms > 0
+                                && quiet.quiet_ms(examined) >= quiet_stop_ms
+                                && !view.as_ref().is_some_and(|view| view.audible) =>
+                        {
+                            let lost = view.as_ref().map_or(0, |view| view.lost);
+                            (inner.emit)(NotesEvent::Quiet(
+                                id.clone(),
+                                QuietToken {
+                                    pauses,
+                                    interruptions: interruptions_seen,
+                                    takes: inner.live_takes.load(Ordering::SeqCst),
+                                    lost,
+                                },
+                            ));
+                        }
+                        Some(_) => {}
+                        None => quiet.restart(now),
                     }
                 }
             })
@@ -1394,6 +1485,43 @@ impl Notes {
             Err(e) => log("could not save why a recording stopped", &[("error", &e)]),
         }
         Ok(HandOver::Started(new_id))
+    }
+
+    /// Recording R34: the recording of `id`, while it is that note's and not paused, stops whole after a long quiet,
+    /// as Stop stops it, with why in its stop file (note R25); whether it stopped.
+    /// The quiet is looked at again under the recorder's lock as it stops: no Pause or interruption since it was judged,
+    /// and no sound waiting for the live transcript.
+    pub fn stop_after_quiet(&self, id: &str, token: QuietToken) -> Result<bool, ActionError> {
+        let live = {
+            let mut slot = self.inner.recorder.lock().unwrap();
+            let still = |live: &Live| {
+                self.inner.live_takes.load(Ordering::SeqCst) == token.takes
+                    && live.recorder.pauses == token.pauses
+                    && live.recorder.live_quiet().is_some_and(|view| {
+                        view.interruptions == token.interruptions
+                            && view.lost == token.lost
+                            && !view.audible
+                    })
+            };
+            match slot.take() {
+                None => return Err(ActionError::NotRecording),
+                Some(live) if live.recorder.id != id || live.recorder.paused() || !still(&live) => {
+                    *slot = Some(live);
+                    return Ok(false);
+                }
+                Some(live) => live,
+            }
+        };
+        let (now, now_ms) = (Instant::now(), delia_store::now_ms());
+        self.end(live, now, now_ms, None);
+        let why = StopFile {
+            reason: StopReason::Quiet,
+        };
+        match self.inner.store.save_stop(id, &why) {
+            Ok(()) => (self.inner.emit)(NotesEvent::Changed(id.to_string())),
+            Err(e) => log("could not save why a recording stopped", &[("error", &e)]),
+        }
+        Ok(true)
     }
 
     /// Ends a recording taken out of the recorder's slot at Stop's instant: its devices, its watch and live threads,

@@ -14,6 +14,8 @@ pub const STOP_VERSION: i64 = 1;
 pub enum StopReason {
     /// Its call ended (detection R5).
     CallEnded,
+    /// No one spoke for `quietStopMinutes` (recording R34).
+    Quiet,
 }
 
 /// R25: what the file holds.

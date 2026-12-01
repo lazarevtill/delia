@@ -27,11 +27,17 @@ pub(crate) struct LiveBuffer {
     next: usize,
     /// R36: no audio follows until Resume, so the stretch in progress ends at `end()`.
     ended: bool,
+    /// R34: the end of the latest stretch the live transcript never examined: a gap filled with digital silence, or
+    /// samples dropped before they were handed out or skipped.
+    lost: usize,
+    /// When samples last came, so a loopback that went idle ends its stretch in progress (R34).
+    appended: Option<std::time::Instant>,
 }
 
 impl LiveBuffer {
     pub(crate) fn append(&mut self, samples: &[f32], p: &LiveParams) {
         self.ended = false;
+        self.appended = Some(std::time::Instant::now());
         self.samples.extend(samples);
         self.trim(p);
     }
@@ -39,6 +45,14 @@ impl LiveBuffer {
     /// R36: the source paused, so the stretch in progress is complete as it is.
     pub(crate) fn end_stretch(&mut self) {
         self.ended = true;
+    }
+
+    /// R34: no samples came for `idle`, as from a loopback with nothing playing: the stretch in progress is complete as
+    /// it is, so its sound is examined and never waits for a pause that will not come.
+    pub(crate) fn end_if_idle(&mut self, idle: std::time::Duration) {
+        if self.appended.is_some_and(|at| at.elapsed() >= idle) {
+            self.ended = true;
+        }
     }
 
     /// Digital silence the WAV got for a gap on the timeline. Silence older than the newest `keep` samples is never
@@ -53,6 +67,27 @@ impl LiveBuffer {
         self.samples
             .resize(self.samples.len() + count - dropped, 0.0);
         self.trim(p);
+        self.lost = self.end();
+    }
+
+    /// R34: how far the live transcript examined this audio, stretches skipped as quiet included, and where the latest
+    /// stretch it never examined ended, as timeline positions.
+    pub(crate) fn examined(&self) -> (usize, usize) {
+        (self.next.max(self.start), self.lost)
+    }
+
+    /// R34: how many samples wait to be handed out or skipped, as the live transcript has not reached them yet.
+    pub(crate) fn pending(&self) -> usize {
+        self.end().saturating_sub(self.next.max(self.start))
+    }
+
+    /// R34: whether the samples waiting hold any sound at or over `quiet_peak`, as speech not decoded yet may.
+    pub(crate) fn pending_audible(&self, p: &LiveParams) -> bool {
+        let from = self.next.max(self.start) - self.start;
+        self.samples
+            .iter()
+            .skip(from)
+            .any(|x| x.abs() >= p.quiet_peak)
     }
 
     /// The timeline position after the newest sample.
@@ -76,6 +111,9 @@ impl LiveBuffer {
             let dropped = self.samples.len() - p.keep;
             self.samples.drain(..dropped);
             self.start += dropped;
+            if self.next < self.start {
+                self.lost = self.lost.max(self.start);
+            }
         }
     }
 
@@ -98,7 +136,8 @@ impl LiveBuffer {
             let from = self.next.max(self.start);
             self.next = from;
             let pending = &samples[from - self.start..];
-            if pending.len() < p.min.max(1) {
+            // A stretch shorter than `min` waits for more, unless its source ended it, as at a Pause or once idle.
+            if pending.is_empty() || (pending.len() < p.min && !self.ended) {
                 return None;
             }
             let quiet = |s: &[f32]| s.iter().all(|x| x.abs() < p.quiet_peak);
@@ -133,6 +172,63 @@ mod tests {
             cut_window: RATE / 10,
             cut_search: RATE * 8,
         }
+    }
+
+    // spec: recording R34. What waits for the live transcript, how far it examined, quiet stretches skipped
+    // included, and where the latest stretch it never examined ended: a gap's silence, or samples dropped unread.
+    #[test]
+    fn the_buffer_says_what_the_live_transcript_examined_and_what_it_never_did() {
+        let p = params();
+        let mut live = LiveBuffer::default();
+        live.append(&vec![0.0; RATE], &p);
+        assert_eq!(live.pending(), RATE, "under minSeconds, not reached yet");
+        live.append(&vec![0.0; RATE * 2], &p);
+        assert_eq!(live.take(&p), None, "a quiet stretch is skipped");
+        assert_eq!(live.pending(), 0);
+        assert_eq!(live.examined(), (RATE * 3, 0));
+        assert!(!live.pending_audible(&p));
+        live.append(&vec![0.5; RATE / 2], &p);
+        assert!(
+            live.pending_audible(&p),
+            "sound waits, as speech not decoded yet may"
+        );
+        live.append_silence(RATE * 2, &p);
+        assert_eq!(
+            live.examined().1,
+            RATE * 11 / 2,
+            "a gap's silence is never examined"
+        );
+        live.append(&vec![0.0; RATE * 40], &p);
+        assert_eq!(
+            live.examined(),
+            (RATE * 31 / 2, RATE * 31 / 2),
+            "dropped unread"
+        );
+    }
+
+    // spec: recording R34. A loopback gone idle ends its stretch in progress, so its last sound is examined.
+    #[test]
+    fn an_idle_source_ends_its_stretch_in_progress() {
+        let p = params();
+        let mut live = LiveBuffer::default();
+        live.append(&vec![0.5; RATE * 2], &p);
+        assert_eq!(live.take(&p), None, "no pause yet");
+        live.end_if_idle(std::time::Duration::from_secs(3600));
+        assert_eq!(live.take(&p), None, "not idle long enough");
+        live.end_if_idle(std::time::Duration::ZERO);
+        assert_eq!(
+            live.take(&p).map(|(at, samples)| (at, samples.len())),
+            Some((0, RATE * 2))
+        );
+        live.append(&vec![0.5; RATE / 2], &p);
+        assert_eq!(live.take(&p), None, "new samples, not ended");
+        live.end_if_idle(std::time::Duration::ZERO);
+        assert_eq!(
+            live.take(&p).map(|(at, samples)| (at, samples.len())),
+            Some((RATE * 2, RATE / 2)),
+            "a tail under minSeconds too, once idle"
+        );
+        assert!(!live.pending_audible(&p));
     }
 
     // spec: recording R34

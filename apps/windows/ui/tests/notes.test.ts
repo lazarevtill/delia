@@ -626,10 +626,12 @@ test("the sidebar's line names the stage of the note transcribed and how many mo
 test("a note that stopped by itself at its call's end says so with its end in local hours and minutes", () => {
   const at = (hour: number, minute: number) => new Date(2026, 10, 26, hour, minute, 30).getTime();
   assert.equal(stoppedLine("call-ended", at(11, 42)), S.notesStoppedCallEnded("11:42"));
+  // spec: recording R34
+  assert.equal(stoppedLine("quiet", at(11, 42)), S.notesStoppedQuiet("10"), "after a long quiet");
   assert.equal(stoppedLine("call-ended", at(9, 5)), S.notesStoppedCallEnded("09:05"), "two digits each");
   assert.equal(stoppedLine(null, at(11, 42)), null, "a note that did not stop by itself");
   assert.equal(stoppedLine("call-ended", null), null, "no end yet");
-  assert.equal(stoppedLine("quiet", at(11, 42)), null, "a reason this version does not know");
+  assert.equal(stoppedLine("some-later-reason", at(11, 42)), null, "a reason this version does not know");
 });
 
 // spec: recording R46. While a recording runs, the sidebar's foot names it with its time, paused or not, on every page
