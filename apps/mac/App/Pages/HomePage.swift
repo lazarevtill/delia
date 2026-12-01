@@ -99,7 +99,7 @@ private struct Recorder: View {
                     Label(active ? S.recordStop() : S.recordStart(), systemImage: active ? "stop.fill" : "circle.fill")
                 }
                 .buttonStyle(PillButtonStyle(fill: hexColor(active ? mode.recording : mode.accent), ink: hexColor(scheme == .dark ? mode.bg : mode.surface)))
-                .disabled(recording.state == .stopping)
+                .disabled(recording.stopAsked)
                 if recording.state == .recording {
                     Button(recording.pauseState == .paused ? S.recordResume() : S.recordPause()) {
                         if recording.pauseState == .paused { recording.resume() } else { recording.pause() }
@@ -110,7 +110,8 @@ private struct Recorder: View {
             .padding(.top, 24)
             Group {
                 if active, let summary = runtime.feed.summary {
-                    ElapsedText(startMs: summary.startMs, paused: recording.pauseState == .paused, visible: visible, font: .callout.monospacedDigit())
+                    ElapsedText(startMs: summary.startMs, endMs: recording.stopMs, paused: recording.pauseState == .paused, visible: visible,
+                                font: .callout.monospacedDigit())
                         .foregroundStyle(.secondary)
                 } else {
                     Text(runtime.recordShortcut.display).font(.callout.monospaced()).foregroundStyle(.secondary)

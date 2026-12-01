@@ -208,7 +208,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let island = IslandController(presence: mascot.presence,
                 actions: IslandActions(stop: { recording.stop() }, pause: { recording.pause() }, resume: { recording.resume() }),
                 makeView: { AnyView(IslandView(island: $0, art: mascot.art, colours: mascot.colours,
-                                               microphone: MicrophoneLine(list: microphones, settings: appSettings))) })
+                                               microphone: MicrophoneLine(list: microphones, settings: appSettings), recording: recording)) })
             island.levels = { try await recording.readLevels() }
             let collections = NoteCollections(store: CollectionsStore(dir: dir, limits: collectionLimits), limits: collectionLimits, work: settingsWork)
             let collectionsRead = collections.load()
@@ -242,7 +242,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             // R24 to R27: the consent taken before each ready save, Settings' moves, and a check launch keeping nothing until the
             // UI check's own step asks for it.
             let auto = SummaryAuto(runner: summaries, engines: engines, templates: templates, collections: collections, store: store,
-                                   call: { transcription.callOn }, retries: summaryConfig.autoRetries, keeps: !isCheckLaunch(ProcessInfo.processInfo.arguments))
+                                   settings: appSettings, call: { transcription.callOn }, retries: summaryConfig.autoRetries, keeps: !isCheckLaunch(ProcessInfo.processInfo.arguments))
             engines.moved = { [weak auto] in auto?.settingsMoved(stops: $0) }
             templates.changed = { [weak engines] in engines?.pauseMoved() }
             transcription.beforeReady = { [weak auto] in auto?.ticket($0) }
@@ -540,8 +540,9 @@ private struct TrayLabel: View {
     private func windowVisibilityChanged() {
         AppRuntime.shared.ui.windowOnScreen = window.map { $0.occlusionState.contains(.visible) && !$0.isMiniaturized } ?? false
     }
-    /// Quit waits for a recording to stop and the settings changes to be saved and applied, then saves My notes; a save
-    /// that still fails asks Retry or Quit Anyway.
+    /// Quit waits for a recording to stop and the settings changes to be saved and applied, then saves My notes, then waits
+    /// for the saves `AppSettings.keep` was asked for before it (`AppSettings.settle`); a My notes save that still fails asks
+    /// Retry or Quit Anyway.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let runtime = AppRuntime.shared
         guard closeThenMustWait(runtime) else { return .terminateNow }

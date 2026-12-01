@@ -155,7 +155,7 @@ import Synchronization
         templates.load()
         summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, people: people, config: summaryConfig, mac: summaryMac)
         let auto = SummaryAuto(runner: summaries, engines: engines, templates: templates, collections: collections, store: store,
-                               call: { transcription.callOn }, retries: summaryConfig.autoRetries, keeps: false)
+                               settings: appSettings, call: { transcription.callOn }, retries: summaryConfig.autoRetries, keeps: false)
         self.auto = auto
         engines.moved = { [weak auto] in auto?.settingsMoved(stops: $0) }
         templates.changed = { [weak engines] in engines?.pauseMoved() }
@@ -180,12 +180,12 @@ import Synchronization
         self.detection = detection; microphoneWatch = watch; detectionClock = clock; detectionSleeper = sleeper
         connectCalendar(calendar, recording: recording, library: library, people: people, linkHosts: { detection.linkHosts(of: $0) }, showWindow: {})
         ask.meetings = { [calendar] in calendar.events }
-        let art = mascot.art, colours = mascot.colours, settings = appSettings
+        let art = mascot.art, colours = mascot.colours, settings = appSettings, controller = recording
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
         self.microphones = microphones
         island = IslandController(presence: mascot.presence, actions: IslandActions(),
                                   makeView: { AnyView(IslandView(island: $0, art: art, colours: colours,
-                                                                 microphone: MicrophoneLine(list: microphones, settings: settings))) })
+                                                                 microphone: MicrophoneLine(list: microphones, settings: settings), recording: controller)) })
         ready = ReadyNotification(notifier: HeldNotifier(), settings: appSettings, recording: recording, library: library,
                                   settingsURL: URL(string: config.mac.notificationSettings + "test"))
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,

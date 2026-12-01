@@ -585,3 +585,36 @@ private func savedAuto(_ dir: DataDir) throws -> NSDictionary? {
         #expect(!autoOn(onThisMac: true, host: nil, chosen: settings.autoChoice("apple")), "\(odd)")
     }
 }
+
+/// `settings.json` in `dir`, parsed.
+private func savedSettings(_ dir: DataDir) throws -> [String: Any] {
+    try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: dir.root.appending(path: "settings.json"))) as? [String: Any])
+}
+
+// spec: summary R24: a settings file without `summaryAutoWaiting` reads as none and is written back with its other fields as
+// they were and still none; a list is kept in its order across a relaunch, none is written once it is empty, and a value of
+// another shape reads as none, never a file set aside
+@MainActor @Test func theNotesAppleStillOwesAreKeptInOrderAndAnOlderFileReadsAsNone() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let file = dir.root.appending(path: "settings.json")
+    try Data(#"{"version": 1, "launchAtLoginRegistered": true, "mcpServer": true, "hideFillers": false, "summaryTemplate": "standup"}"#.utf8).write(to: file)
+    let older = AppSettings(dir: dir)
+    #expect(older.value.summaryAutoWaiting.isEmpty)
+    try await older.update { $0.welcomed = true }
+    var saved = try savedSettings(dir)
+    #expect(saved["summaryAutoWaiting"] == nil && saved["launchAtLoginRegistered"] as? Bool == true && saved["mcpServer"] as? Bool == true)
+    #expect(saved["hideFillers"] as? Bool == false && saved["summaryTemplate"] as? String == "standup" && saved["welcomed"] as? Bool == true)
+    try await older.update { $0.summaryAutoWaiting = ["note-b", "note-a"] }
+    #expect(try savedSettings(dir)["summaryAutoWaiting"] as? [String] == ["note-b", "note-a"])
+    let relaunched = AppSettings(dir: dir)
+    #expect(relaunched.value == older.value && relaunched.value.summaryAutoWaiting == ["note-b", "note-a"])
+    try await relaunched.update { $0.summaryAutoWaiting = [] }
+    saved = try savedSettings(dir)
+    #expect(saved["summaryAutoWaiting"] == nil && saved["welcomed"] as? Bool == true)
+    for odd in [#""note-a""#, "7", #"{"a": 1}"#, "null"] {
+        try Data(#"{"version": 1, "launchAtLoginRegistered": false, "summaryAutoWaiting": \#(odd)}"#.utf8).write(to: file)
+        let read = AppSettings(dir: dir)
+        #expect(read.value.summaryAutoWaiting.isEmpty && read.writable, "\(odd)")
+        #expect(!FileManager.default.fileExists(atPath: file.path + ".bad"), "\(odd)")
+    }
+}
