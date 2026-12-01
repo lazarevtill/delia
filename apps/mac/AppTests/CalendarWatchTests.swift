@@ -886,6 +886,33 @@ final class FakeNotices: Sendable {
         #expect(pageReads() == 3)
     }
 
+    // spec: calendar R16: while the page shows, the watch's one timer is aimed at the starts and ends of today's meetings it lists
+    // too, also those past Home's `maxEvents`, so the last of them says Now and ends with no read; hidden, at none of them
+    @Test(.timeLimit(.minutes(1))) func theClockCoversEveryMeetingOfTodayThePageLists() async throws {
+        let now = calendarDay + 9 * calendarHour, config = try shippedCalendarConfig()
+        let crowd = (0..<config.maxEvents).map { calendarMeeting("m\($0)", "Meeting \($0)", start: now + calendarHour, end: now + 90 * calendarMinute) }
+        let rig = try CalendarRig(events: crowd + [calendarMeeting("last", "Last", start: now + 2 * calendarHour, end: now + 150 * calendarMinute)])
+        rig.watch.windowOnScreen = true
+        try await rig.start()
+        #expect(rig.watch.events.count == config.maxEvents && !rig.watch.events.contains { $0.title == "Last" }, "Home keeps the first maxEvents")
+        rig.watch.pageShown = true
+        try await waitUntil { rig.watch.pageMs == now }
+        let last = try #require(rig.watch.pageEvents.first { $0.title == "Last" })
+        try await rig.fire() // the crowd's heads-up
+        try await rig.fire() // the crowd starts
+        try await rig.fire() // and ends
+        #expect(rig.watch.wakeAt == now + 2 * calendarHour)
+        rig.watch.pageShown = false
+        #expect(rig.watch.wakeAt == nil)
+        rig.watch.pageShown = true
+        try await waitUntil { rig.watch.pageMs == now + 90 * calendarMinute && rig.watch.wakeAt == now + 2 * calendarHour }
+        let reads = rig.source.reads.count
+        try await rig.fire() // Last starts
+        #expect(rig.watch.pageOffer(last).now && rig.watch.wakeAt == now + 150 * calendarMinute)
+        try await rig.fire() // and ends
+        #expect(rig.watch.pageOffer(last) == MeetingRowOffer() && rig.watch.wakeAt == nil && rig.source.reads.count == reads)
+    }
+
     // spec: calendar R16: every meeting of the days is listed, also past `maxEvents`
     @Test(.timeLimit(.minutes(1))) func everyMeetingOfTheDaysIsListedPastMaxEvents() async throws {
         let now = calendarDay + 9 * calendarHour, config = try shippedCalendarConfig()

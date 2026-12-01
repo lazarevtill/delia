@@ -203,11 +203,12 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     var pageShown = false {
         didSet {
             guard pageShown != oldValue else { return }
-            if pageShown { readPage() } else { pageAgain = false; pageEvents = []; pageDays = []; pageMs = 0; pageFailed = false }
+            if pageShown { readPage() } else { pageAgain = false; pageEvents = []; pageDays = []; pageMs = 0; pageFailed = false; aim(now()) }
         }
     }
     /// The moment the page's rows are read against: its last read, or Home's list worked out again, at each read, at each start
-    /// or end of a meeting Home lists while the window is on screen, and when the window comes back (R16), so it needs no timer.
+    /// or end of a meeting Home or the page lists today while the window is on screen, and when the window comes back (R16), so
+    /// it needs no timer of its own.
     var pageClockMs: Int64 { max(listedMs, pageMs) }
     /// R16: what the page's row of `meeting` offers at `pageClockMs`: Now while it is under way, Brief while it is under way or
     /// coming, and Record only while Home lists it (R11), under way or today.
@@ -434,6 +435,7 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
                 log("calendar-page-read-failed")
             }
             pageMs = at
+            aim(now()) // the timer takes the page's meetings of today
         } else {
             log("calendar-page-read-dropped")
         }
@@ -473,12 +475,12 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         }
     }
     /// The one timer, aimed at the nearest of the next heads-up still to give among the events read and, only while the window
-    /// is on screen, the next start or end of a meeting Home lists; never at the day's end, which the day's own notification
-    /// reads, and none when there is no such moment.
+    /// is on screen, the next start or end of a meeting Home lists or, while the Meetings page shows, one of today it lists
+    /// (R16); never at the day's end, which the day's own notification reads, and none when there is no such moment.
     private func aim(_ at: Int64) {
         timer?.cancel(); timer = nil; wakeAt = nil
         guard allowed else { return }
-        let end = dayEnd(at), change = windowOnScreen ? CalendarRules.nextChange(shown: today, nowMs: at, dayEndMs: end) : end
+        let end = dayEnd(at), change = windowOnScreen ? CalendarRules.nextChange(shown: today + pageEvents, nowMs: at, dayEndMs: end) : end
         let heads = CalendarRules.nextHeadsUp(events, nowMs: at, aheadMs: aheadMs, warned: warned)
         guard let next = [change < end ? change : nil, heads].compactMap({ $0 }).min() else { return }
         wakeAt = next
