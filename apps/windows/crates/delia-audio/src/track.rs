@@ -192,6 +192,8 @@ pub struct Track {
     meter: Arc<Mutex<Meter>>,
     /// The samples on their way from the audio thread to the writer, and the markers that end the WAV.
     ring: Arc<Ring>,
+    /// R34: how often a device was opened for this track, for the interruptions the quiet sees.
+    opens: u64,
     /// R36: set from Pause to Resume, while the writer parks instead of polling the ring.
     writer_parked: Arc<AtomicBool>,
     writer: Option<JoinHandle<()>>,
@@ -262,6 +264,7 @@ impl Track {
             warnings,
             meter,
             ring,
+            opens: 0,
             writer_parked,
             writer: Some(writer),
             last_attempt: Instant::now(),
@@ -281,9 +284,38 @@ impl Track {
 
     /// R34: the source's newest stretch for the live transcript, as (its start in seconds on the recording's timeline,
     /// its samples), once it ends on a pause or reaches `maxSeconds`.
+    /// R34: how many seconds of this track's audio wait for the live transcript.
+    pub fn live_pending(&self) -> f64 {
+        lock(&self.live).pending() as f64 / f64::from(SAMPLE_RATE)
+    }
+
+    /// R34: whether this track's audio waiting for the live transcript holds any sound, as speech not decoded yet may,
+    /// or captured audio still waits for the writer, which may too.
+    pub fn live_pending_audible(&self) -> bool {
+        self.ring.queued() || lock(&self.live).pending_audible(&live_params())
+    }
+
+    /// R34: every interruption of this track so far, each discontinuity, dropped packet and open counted, never reset.
+    pub fn breaks(&self) -> u64 {
+        self.ring.breaks() + self.opens
+    }
+
+    /// R34: how far the live transcript examined this track's audio, and where the latest stretch it never examined
+    /// ended, in seconds on the timeline.
+    pub fn live_examined(&self) -> (f64, f64) {
+        let (examined, lost) = lock(&self.live).examined();
+        let seconds = |at: usize| at as f64 / f64::from(SAMPLE_RATE);
+        (seconds(examined), seconds(lost))
+    }
+
     pub fn take_live_chunk(&self) -> Option<(f64, Vec<f32>)> {
-        lock(&self.live)
-            .take(&live_params())
+        let mut live = lock(&self.live);
+        // R34: a loopback sends nothing while nothing plays, so its last stretch ends once nothing came for as long as
+        // a stretch can last, well past the writer's polls.
+        if self.source == Source::System && !self.ring.queued() {
+            live.end_if_idle(Duration::from_secs_f64(config().live.max_seconds));
+        }
+        live.take(&live_params())
             .map(|(at, samples)| (at as f64 / f64::from(SAMPLE_RATE), samples))
     }
 
@@ -303,6 +335,7 @@ impl Track {
     /// `reopenAfterMs`, is not tried again at once.
     fn attempt(&mut self, start: impl FnOnce() -> Option<Result<Capture, OpenError>>) {
         self.connected = false;
+        self.opens += 1;
         match start() {
             None => {}
             Some(Ok(capture)) => {
@@ -582,6 +615,7 @@ fn spawn_writer(
                         m.received = true;
                         m.last = Some(Instant::now());
                     }
+                    ring.landed();
                 }
                 if ring.take_dropped() > 0 {
                     warn(&mut lock(&warnings), CaptureWarning::Overrun, max);
