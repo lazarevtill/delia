@@ -778,6 +778,14 @@
         "windows"
       ]
     },
+    "notes.stopped.quiet": {
+      "en": "Stopped by itself: no one spoke for {0} minutes.",
+      "ru": "Запись остановилась сама: никто не говорил {0} мин.",
+      "es": "Se detuvo sola: nadie habló durante {0} minutos.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.stopped.call-ended": {
       "en": "Stopped by itself: the call ended at {0}.",
       "ru": "Запись остановилась сама: звонок закончился в {0}.",

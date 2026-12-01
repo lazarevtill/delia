@@ -53,6 +53,34 @@ fn each(folder: &str) -> Vec<(String, Vec<u8>)> {
     found
 }
 
+// spec: note R25 recording R34. A recording that stopped after a long quiet says so, a reason only Windows writes.
+#[test]
+fn a_quiet_stop_reads_and_writes_back_byte_for_byte() {
+    let bytes = fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../shared/fixtures/quiet/file/quiet.json"),
+    )
+    .unwrap();
+    let s = Store::new("quiet");
+    fs::write(s.file(), &bytes).unwrap();
+    assert_eq!(
+        s.store.read_stop(&s.id).unwrap(),
+        Some(StopFile {
+            reason: StopReason::Quiet
+        })
+    );
+    fs::remove_file(s.file()).unwrap();
+    s.store
+        .save_stop(
+            &s.id,
+            &StopFile {
+                reason: StopReason::Quiet,
+            },
+        )
+        .unwrap();
+    assert_eq!(fs::read(s.file()).unwrap(), bytes);
+}
+
 // spec: note R25
 #[test]
 fn every_valid_file_reads_and_writes_back_byte_for_byte() {
