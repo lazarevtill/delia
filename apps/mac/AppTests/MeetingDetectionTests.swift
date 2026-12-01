@@ -11,6 +11,8 @@ private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     MeetingApp(name: "Zoom", processes: ["us.zoom.xos"], browser: false, linkHosts: ["zoom.us"]),
     MeetingApp(name: "Chrome", processes: ["com.google.Chrome.helper"], browser: true, linkHosts: ["meet.google.com", "zoom.us"]),
     MeetingApp(name: "Teams", processes: ["com.microsoft.teams2"], browser: false, linkHosts: ["teams.microsoft.com"]),
+    MeetingApp(name: "FaceTime", processes: ["com.apple.FaceTime", "com.apple.avconferenced"], browser: false),
+    MeetingApp(name: "Phone", processes: ["com.apple.mobilephone", "com.apple.avconferenced"], browser: false),
 ])
 
 /// The microphone's watch, held by the test: it tells what the test says, and counts its starts and stops. With `reads`, it
@@ -107,6 +109,9 @@ final class TestSleeper: @unchecked Sendable {
     var clock = 0
     let watch = FakeWatch(), recorder = FakeRecorder(), sleeper = TestSleeper()
     var automatic = false
+    /// The bundle ids of the apps running (R1), and how many times detection read them.
+    var running: [String] = []
+    var runningReads = 0
     /// The vetoes detection logged, by their codes.
     var vetoes: [String] = []
     /// Each change of the call detection told (recording R45).
@@ -117,6 +122,10 @@ final class TestSleeper: @unchecked Sendable {
                                          sleep: { [sleeper] in try await sleeper.sleep($0) })
         recorder.connect(detection)
         detection.automatic = { [weak self] in self?.automatic ?? false }
+        detection.runningApps = { [weak self] in
+            guard let self else { return [] }
+            runningReads += 1; return running
+        }
         detection.vetoed = { [weak self] in self?.vetoes.append($0) }
         detection.callChanged = { [weak self] in self?.calls.append($0) }
         return detection
@@ -780,6 +789,31 @@ private func recordingConfig() throws -> CaptureConfig {
     rig.recorder.now = RunningRecording(id: "r1", paused: false, pausedOnce: true); try await rig.settled()
     rig.watch.answer(.holding([])); try await rig.settled()
     #expect(rig.recorder.stops == 0 && rig.recorder.now?.id == "r1")
+}
+
+// MARK: Apple's calls through the call service (R1)
+
+// The call service on the microphone is FaceTime's call, or Phone's while only Phone runs, in the watch's list and in the fresh
+// read alike, each mapping reading the apps running once: here Phone's call begins during Zoom's recording, which stops at
+// Zoom's end once the read finds Phone's call alone, and Phone's call goes on in a new note.
+// spec: detection R1
+@MainActor @Test func theCallServiceIsTheCallOfTheAppRunningInTheWatchsListAndTheFreshRead() async throws {
+    let idle = Rig()
+    idle.detection.follow(true)
+    try await idle.holding(["com.apple.avconferenced"], at: 0)
+    try await idle.timer(at: 5000)
+    #expect(idle.detection.offer?.app == "FaceTime" && idle.runningReads == 1)
+
+    let rig = try await freshReadRig()
+    rig.running = ["com.apple.mobilephone"]
+    try await rig.holding(["us.zoom.xos", "com.apple.avconferenced"], at: 6000)
+    try await rig.timer(at: 11000)
+    try await rig.holding(["com.apple.avconferenced"], at: 20000)
+    try await rig.timer(at: 40000)
+    #expect(rig.watch.asked.count == 1 && rig.recorder.stops == 0 && rig.runningReads == 3)
+    rig.watch.answer(.holding(["com.apple.avconferenced"])); try await rig.settled()
+    #expect(rig.runningReads == 4 && rig.vetoes.isEmpty)
+    #expect(rig.recorder.stopped == ["r1"] && rig.recorder.starts == ["Zoom", "Phone"] && rig.recorder.now?.id == "r2")
 }
 
 // MARK: The call that goes on in a new note (R5's continuation)

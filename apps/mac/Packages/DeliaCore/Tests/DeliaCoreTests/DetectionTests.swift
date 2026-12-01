@@ -52,7 +52,7 @@ private func spelled(_ action: MeetingAction?) -> String? {
 @Test func theAppsHoldingTheMicrophoneComeInTheFilesOrder() throws {
     let fixture = try fixture()
     #expect(fixture.rules == ["R1", "R2", "R3", "R4", "R5"] && !fixture.names.isEmpty)
-    for c in fixture.names { #expect(meetingAppsHolding(fixture.meetingRules, processes: c.processes) == c.holding, "\(c.name)") }
+    for c in fixture.names { #expect(meetingAppsHolding(fixture.meetingRules, processes: c.processes, running: []) == c.holding, "\(c.name)") }
 }
 
 // spec: detection R1 R2 R3 R4 R5
@@ -426,14 +426,32 @@ private func sharedRules() throws -> MeetingRules {
     #expect(throws: CaptureRuleError.self) { try JSONDecoder().decode(DetectionConfig.self, from: invalid).macRules() }
 }
 
-// A helper counts only for the app it belongs to alone: its id extends that app's own. A helper the system or several
-// apps share, as FaceTime's call service, WebKit's process or Gecko's content process, names no app, since Delia can't
-// tell which app it serves.
+// A helper counts only for the app it belongs to alone: its id extends that app's own. A helper several apps share, as
+// WebKit's process or Gecko's content process, names no app, since Delia can't tell which app it serves, whatever runs; the
+// one exception is the call service, which serves only Apple's calls and is listed under FaceTime and Phone alone.
 // spec: detection R1
-@Test func aSharedHelperNamesNoApp() throws {
+@Test func aSharedHelperNamesNoAppButTheCallService() throws {
     let rules = try sharedRules()
-    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced", "com.apple.WebKit.GPU", "org.mozilla.plugincontainer"]).isEmpty)
+    let running = ["com.apple.Safari", "org.mozilla.firefox", "com.apple.FaceTime", "com.apple.mobilephone"]
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.WebKit.GPU", "org.mozilla.plugincontainer"], running: running).isEmpty)
     for app in rules.apps {
-        for id in app.processes.dropFirst() { #expect(id.hasPrefix(app.processes[0] + "."), "\(app.name): \(id)") }
+        for id in app.processes.dropFirst() where id != "com.apple.avconferenced" {
+            #expect(id.hasPrefix(app.processes[0] + "."), "\(app.name): \(id)")
+        }
     }
+    #expect(rules.apps.filter { $0.processes.contains("com.apple.avconferenced") }.map(\.name) == ["FaceTime", "Phone"])
+}
+
+// The call service on the microphone is FaceTime's call while FaceTime runs, else Phone's while Phone runs, an iPhone's call
+// answered on the Mac included, else FaceTime's; Phone's own process is Phone's, as any app's.
+// spec: detection R1
+@Test func theCallServiceIsFaceTimesOrPhonesCallByTheAppsRunning() throws {
+    let rules = try sharedRules(), service = ["com.apple.avconferenced"]
+    #expect(meetingAppsHolding(rules, processes: service, running: ["com.apple.FaceTime"]) == ["FaceTime"])
+    #expect(meetingAppsHolding(rules, processes: service, running: ["com.apple.mobilephone"]) == ["Phone"])
+    #expect(meetingAppsHolding(rules, processes: service, running: []) == ["FaceTime"])
+    #expect(meetingAppsHolding(rules, processes: service, running: ["com.apple.mobilephone", "com.apple.FaceTime"]) == ["FaceTime"])
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.mobilephone"], running: []) == ["Phone"])
+    let phone = try #require(rules.apps.first { $0.name == "Phone" })
+    #expect(phone.processes.first == "com.apple.mobilephone" && !phone.browser && phone.linkHosts.isEmpty)
 }
