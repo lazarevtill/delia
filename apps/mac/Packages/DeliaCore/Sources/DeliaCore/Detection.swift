@@ -189,6 +189,9 @@ public struct MeetingDetector: Sendable {
         episodes[app].map { episode in episode.left.map { now < $0 + rules.graceMs } ?? true } ?? false
     }
 
+    /// R2: whether any app's episode was open at the last step: held, or let go less than `graceMs` before, so its call may go on.
+    public var inEpisode: Bool { !episodes.isEmpty }
+
     /// R5's continuation: when `app`'s episode open at the last step began, nil with none; a later episode is another call.
     public func episodeStart(_ app: String) -> Int? { episodes[app]?.since }
 

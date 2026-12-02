@@ -183,8 +183,8 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     }
     /// The quiet at this step (R5, recording R34): a stop waiting for the computer's sound to go quiet goes on to its fresh read
     /// once quiet, or ends as a stop ends, at a listed app on the microphone or the recording paused or no longer that one; the
-    /// recording neither source was heard in for `quietStopMs` stops, while the watch's last list has no listed app. The moment
-    /// either looks again, from the newest heard moment, nil with none.
+    /// recording neither source was heard in for `quietStopMs` stops, while no listed app's episode is open and no stop at a call's
+    /// end waits or reads. The moment either looks again, from the newest heard moment, nil with none.
     private func settle(_ at: Int, _ heard: RecordingQuiet) -> Int? {
         let current = running()
         if let wait = waiting {
@@ -198,7 +198,8 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
                 return next
             } else { waiting = nil; read(wait.id, next: nil, waited: wait) }
         }
-        guard let quietStopMs, listed, holding.isEmpty, let current, !current.paused else { return nil }
+        // Never in a call's end's place: not while an episode is open (R2) or a stop at a call's end waits or reads.
+        guard let quietStopMs, listed, !detector.inEpisode, waiting == nil, asked == nil, let current, !current.paused else { return nil }
         guard let next = quietDeadline(quietMs: heard.quietMs, needMs: quietStopMs, now: at, ageMs: heard.ageMs, minWaitMs: snapshotMs) else {
             stopAfterQuiet(current.id); return nil
         }

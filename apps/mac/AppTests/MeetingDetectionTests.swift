@@ -1202,6 +1202,27 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(rig.recorder.quietStops == ["by-hand"] && rig.recorder.stops == 0)
 }
 
+// The stop after a long quiet never takes a call's end's place: not while a listed app's episode is open, within graceSeconds of its
+// let-go, nor while a stop at a call's end waits, nor in the step that ends that wait and asks for the fresh read, nor while the read
+// is pending; the call's end stops the recording, with its own line.
+// spec: recording R34 detection R5
+@MainActor @Test func theQuietStopNeverTakesACallsEndsPlace() async throws {
+    let rig = try await quietRig() // Zoom's recording, Zoom on the microphone from 0
+    rig.detection.quietStopMs = 600_000
+    rig.heard = RecordingQuiet(heardMs: 0, callSoundMs: 0, quietMs: 720_000) // twelve quiet minutes alone in the call
+    try await rig.holding([], at: 720_000) // the user mutes
+    #expect(rig.recorder.quietStops.isEmpty && rig.detection.wakeAt == 740_000, "within grace the call may go on")
+    try await rig.timer(at: 740_000) // its end: the stop waits for the call's sound
+    #expect(rig.recorder.quietStops.isEmpty && rig.watch.asked.isEmpty && rig.detection.wakeAt == 800_000)
+    rig.heard.callSoundMs = 60000
+    try await rig.timer(at: 800_000) // the wait ends and asks for the read
+    #expect(rig.recorder.quietStops.isEmpty && rig.watch.asked.count == 1 && rig.detection.wakeAt == nil)
+    try await rig.holding([], at: 801_000) // a step while the read is pending
+    #expect(rig.recorder.quietStops.isEmpty)
+    rig.watch.answer(.holding([])); try await rig.settled()
+    #expect(rig.recorder.stopped == ["r1"] && rig.recorder.quietStops.isEmpty)
+}
+
 // No quiet stop while a listed app holds the microphone, detection is off or the recording is paused; one the user paused once
 // and resumed stops this way, as on Windows.
 // spec: recording R34 detection R6
