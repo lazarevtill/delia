@@ -44,9 +44,14 @@ private final class WriterState {
         self.clock = clock; self.config = config; self.heardRms = heardRms
         for source in CaptureSource.allCases { files[source] = try makeFile(folder.appending(path: source.file), config) }
     }
-    /// A warning, which but a failed write is also a moment the source's quiet cannot be vouched for (recording R34).
+    /// Recording R34: the sources gone since their last attach, detached, disconnected or unavailable, whose failing again is no change.
+    var gone: Set<CaptureSource> = []
+    /// A warning, which but a failed write is also a moment the source's quiet cannot be vouched for (recording R34), only as a
+    /// change: a source already gone that is disconnected or unavailable again keeps the moment it went.
     func warn(_ source: CaptureSource, _ kind: CaptureWarning) {
-        if kind != .writeFailed { unvouched(source) }
+        if kind == .unavailable || kind == .disconnected {
+            if gone.insert(source).inserted { unvouched(source) }
+        } else if kind != .writeFailed { unvouched(source) }
         status[source]!.info.warn(kind, limit: config.maxWarningsPerSource)
     }
     /// Recording R34: now is a moment this source's quiet cannot be vouched for.
@@ -114,10 +119,10 @@ private final class WriterState {
             }) { remaining -= 1 }
         } catch { warn(source, .interrupted); input.converter.reset() }
     }
-    /// Its quiet is vouched for no longer from here, as when turned off (recording R34).
+    /// An attached source's quiet is vouched for no longer from here, as when turned off (recording R34).
     func detach(_ source: CaptureSource, matching handle: HALDevice? = nil) {
         if let handle, inputs[source]?.handle !== handle { return }
-        unvouched(source)
+        if inputs[source] != nil, gone.insert(source).inserted { unvouched(source) }
         drain(source)
         if let input = inputs.removeValue(forKey: source) {
             do { write(source, try input.converter.finish()) }
@@ -183,7 +188,7 @@ final class CaptureWriter: @unchecked Sendable {
             state.status[handle.source]!.requiresReopen = false
             state.inputs[handle.source] = WriterState.Input(handle: handle, converter: try SourceConverter(handle.format))
             state.status[handle.source]!.connected = true
-            state.unvouched(handle.source) // its quiet is vouched for from here
+            state.unvouched(handle.source); state.gone.remove(handle.source) // its quiet is vouched for from here
             state.status[handle.source]!.fallback = handle.binding == .fallback
             state.status[handle.source]!.deviceUID = handle.uid
             if !state.status[handle.source]!.info.devices.contains(handle.name) { state.status[handle.source]!.info.devices.append(handle.name) }

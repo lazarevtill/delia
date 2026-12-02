@@ -1325,6 +1325,60 @@ static func source(_ writer: CaptureWriter, _ kind: CaptureSource) async throws 
     _ = try await writer.finish(at: clock.position(mach_continuous_time())); await writer.halt()
 }
 
+// Only a change is a moment not vouched for: a source already gone, detached or unavailable, whose open fails again keeps the moment
+// it went, so a stop's wait ends callEndQuietSeconds after it; the first unavailable of a source never attached counts, a later one
+// does not, and an attach counts again.
+// spec: recording R34 detection R5
+@Test static func aSourceThatStaysGoneKeepsTheMomentItWent() async throws {
+    let (writer, mic, system, clock, dir) = try await heardWriter()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    _ = system
+    try await Task.sleep(for: .milliseconds(5))
+    try await writer.detach(mic)
+    let went = try await source(writer, .microphone).unvouchedAt
+    for _ in 0..<3 {
+        try await Task.sleep(for: .milliseconds(5))
+        try await writer.warn(.microphone, .unavailable)
+        try await writer.warn(.microphone, .disconnected)
+    }
+    #expect(try await source(writer, .microphone).unvouchedAt == went, "its reopens failing again move nothing")
+    try await Task.sleep(for: .milliseconds(5))
+    try await writer.attach(try syntheticHandle(.microphone), generation: 2)
+    let back = try await source(writer, .microphone).unvouchedAt
+    #expect(back > went, "an attach counts")
+    _ = try await writer.finish(at: clock.position(mach_continuous_time())); await writer.halt()
+    // A source that never attached: its first unavailable counts, the next ones do not.
+    let other = try testFolder(); defer { try? FileManager.default.removeItem(at: other) }
+    let fresh = try CaptureWriter(folder: other, clock: CaptureClock(), config: captureConfig(), heardRms: 0.1); fresh.start()
+    try await Task.sleep(for: .milliseconds(5))
+    try await fresh.warn(.system, .unavailable)
+    let first = try await source(fresh, .system).unvouchedAt
+    try await Task.sleep(for: .milliseconds(5))
+    try await fresh.warn(.system, .unavailable)
+    let again = try await source(fresh, .system).unvouchedAt
+    #expect(first > 0 && again == first)
+    _ = try await fresh.finish(at: 0); await fresh.halt()
+}
+
+// A source disconnected whose reopens keep failing, as the session retries it every `reopenAfterMs`, keeps the moment it went.
+// spec: recording R34 detection R5
+@Test static func aSessionsFailedReopensKeepTheMomentTheSourceWent() async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let mic = try syntheticHandle(.microphone), opens = CounterForTest()
+    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: fastConfig(monitorIntervalMs: 10), name: "test",
+                                     permitted: [.microphone], heardRms: 0.1) { _ in }
+    await session.useOpening { _, _, _, _ in opens.increment(); if opens.value == 1 { return mic }; throw CaptureRuleError.invalid }
+    try #require(await session.start())
+    func microphone() async throws -> SourceSnapshot { try #require(try await session.snapshot().first { $0.info.kind == .microphone }) }
+    var address = AudioObjectPropertyAddress()
+    _ = DeliaAudioRTChanged(0, 1, &address, UnsafeMutableRawPointer(DeliaRTRingFlags(mic.ring.raw)))
+    try await until { try await !microphone().connected && opens.value >= 2 }
+    let went = try await microphone().unvouchedAt
+    try await until { opens.value >= 5 }
+    #expect(try await microphone().unvouchedAt == went)
+    _ = try await session.stop(at: mach_continuous_time())
+}
+
 // The session's published snapshot carries the moment it was taken on the timeline, and the heard level it was given reaches
 // the writer.
 // spec: recording R34 detection R5
