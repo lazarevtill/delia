@@ -2067,6 +2067,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn note_audio_copy_failed(a0: &str) -> String {
+        let en = "Delia couldn't save this call's audio to {0}.";
+        let ru = "Delia не удалось сохранить аудио этого звонка в папку {0}.";
+        let es = "Delia no pudo guardar el audio de esta llamada en {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn note_speaker_rename() -> String {
         let en = "Rename speaker";
         let ru = "Изменить имя";
@@ -2190,6 +2197,13 @@ pub mod s {
         let en = "Recent notes";
         let ru = "Недавние заметки";
         let es = "Notas recientes";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn home_try_again() -> String {
+        let en = "Try again";
+        let ru = "Попробовать снова";
+        let es = "Volver a intentar";
         pick(en, ru, es).to_string()
     }
 
@@ -3493,6 +3507,34 @@ pub mod s {
         let ru = "{0} дней";
         let es = "{0} días";
         fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn settings_audio_budget_unlimited() -> String {
+        let en = "No limit";
+        let ru = "Без ограничений";
+        let es = "Sin límite";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_audio_copy() -> String {
+        let en = "Also save each call's audio to";
+        let ru = "Также сохранять аудио каждого звонка в папку";
+        let es = "Guardar también el audio de cada llamada en";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_audio_copy_choose() -> String {
+        let en = "Choose folder…";
+        let ru = "Выбрать папку…";
+        let es = "Elegir carpeta…";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_audio_copy_clear() -> String {
+        let en = "Stop saving copies";
+        let ru = "Больше не сохранять копии";
+        let es = "Dejar de guardar copias";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_fillers() -> String {

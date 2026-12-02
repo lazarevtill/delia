@@ -68,6 +68,7 @@
   import { NO_MARKS, markQueue, type MarksView } from "../lib/marks.ts";
   import { lineForTime } from "../lib/times.ts";
   import Ask from "./Ask.svelte";
+  import AudioCopyLine from "./AudioCopyLine.svelte";
   import NoteTitle from "./NoteTitle.svelte";
   import Transcript from "./Transcript.svelte";
   import NoteTabs from "./NoteTabs.svelte";
@@ -577,6 +578,7 @@
     {#if stopLine !== null}
       <p class="meta">{stopLine}</p>
     {/if}
+    <AudioCopyLine id={detail.id} />
     {#if detail.error !== null}
       <p class="error" role="alert">
         {errorLabel(detail.error.code, detail.error.detail)}

@@ -27,8 +27,8 @@ static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         .expect("shared/config/playback.json is valid; a test parses it")
 });
 
-/// R4: the samples a clip is mixed and written by at a time.
-fn clip_part() -> usize {
+/// R4: the samples a clip is mixed and written by at a time; a call's copy too (recording R47).
+pub(crate) fn clip_part() -> usize {
     (CONFIG.clip_part_seconds * u64::from(delia_audio::SAMPLE_RATE)) as usize
 }
 

@@ -130,6 +130,24 @@ pub fn wav_len(path: &Path) -> io::Result<usize> {
     open_wav(path).map(|(_, samples)| samples)
 }
 
+/// R47: how many samples a WAV holds, as `wav_len` counts them, only when its header is the one `WavWriter` writes, 16 kHz
+/// mono 16-bit PCM, whatever its two lengths say, as a crash leaves them (R14): a recording's own.
+pub fn own_wav_len(path: &Path) -> io::Result<usize> {
+    let samples = wav_len(path)?;
+    let mut header = [0u8; 44];
+    File::open(path)?.read_exact(&mut header)?;
+    let mut own = Vec::with_capacity(44);
+    write_header(&mut own, 0)?;
+    // The lengths are at 4 and at 40, past the rest.
+    if header[8..40] != own[8..40] {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "not a recording's WAV",
+        ));
+    }
+    Ok(samples)
+}
+
 /// The WAV at `path` past its header, and how many whole samples follow.
 fn open_wav(path: &Path) -> io::Result<(BufReader<File>, usize)> {
     let file = File::open(path)?;
@@ -158,7 +176,7 @@ pub(crate) fn temp_path(name: &str) -> std::path::PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{WavWriter, read_wav, read_wav_range, temp_path, wav_len};
+    use super::{WavWriter, own_wav_len, read_wav, read_wav_range, temp_path, wav_len};
     use std::io::{ErrorKind, Write};
 
     #[test]
@@ -179,6 +197,27 @@ mod tests {
         assert_eq!(
             u32::from_le_bytes([bytes[40], bytes[41], bytes[42], bytes[43]]),
             8
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R47
+    #[test]
+    fn a_wav_is_a_recordings_own_only_under_the_header_delia_writes_whatever_its_lengths_say() {
+        let path = temp_path("own.wav");
+        let mut w = WavWriter::create(&path).unwrap();
+        w.write(&[0.25; 3]).unwrap();
+        drop(w); // never finished: its lengths still say no data (R14)
+        assert_eq!(own_wav_len(&path).unwrap(), 3);
+        // The same bytes under a 48 kHz stereo header.
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[22..24].copy_from_slice(&2u16.to_le_bytes());
+        bytes[24..28].copy_from_slice(&48_000u32.to_le_bytes());
+        std::fs::write(&path, &bytes).unwrap();
+        assert_eq!(wav_len(&path).unwrap(), 3);
+        assert_eq!(
+            own_wav_len(&path).unwrap_err().kind(),
+            ErrorKind::InvalidData
         );
         std::fs::remove_file(path).unwrap();
     }

@@ -160,7 +160,7 @@ private func hasAudio(_ store: NoteStore, _ id: String) throws -> Bool {
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
     await (try #require(copies.copy(note.header))).value
     #expect(try copies.failed[id] == folder && files(url).isEmpty && noteFiles(store, id) == before)
-    #expect(S.noteAudioCopyFailedMac(folder.name) == "Delia couldn't save this call's audio to \(url.lastPathComponent).")
+    #expect(S.noteAudioCopyFailed(folder.name) == "Delia couldn't save this call's audio to \(url.lastPathComponent).")
     await runtime.recording.sweepAudio()
     let owedThen = await saved(runtime, dir).audioCopiesOwed
     #expect(try hasAudio(store, id) && owedThen == [id], "owed and held, past the days kept")

@@ -1,6 +1,6 @@
 // Spec: docs/specs/recording.md
 // Ported from Coucou windows/src-tauri/src/speech/audio.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
-//! Any device rate to the 16 kHz the WAV files and the models use.
+//! Any device rate to the 16 kHz the WAV files and the models use, and 16 kHz up to an audio copy's rate.
 
 use crate::SAMPLE_RATE;
 
@@ -21,8 +21,14 @@ pub struct Resampler {
 
 impl Resampler {
     pub fn new(input_rate: u32) -> Resampler {
+        Resampler::between(input_rate, SAMPLE_RATE)
+    }
+
+    /// From `input_rate` to `output_rate`, as `new` goes to 16 kHz; an audio copy goes up to the rate its encoder takes
+    /// (recording R47).
+    pub fn between(input_rate: u32, output_rate: u32) -> Resampler {
         use std::f64::consts::PI;
-        let step = input_rate as f64 / SAMPLE_RATE as f64;
+        let step = input_rate as f64 / output_rate as f64;
         let cutoff = (1.0 / step).min(1.0) * 0.92;
         // The transition band narrows with the cutoff, so the filter lengthens with the step.
         let half = 16 * (step / 3.0).ceil().max(1.0) as isize;

@@ -384,14 +384,14 @@ struct AudioCopyRows: View {
     @State private var notSaved = false
     var body: some View {
         let folder = AudioCopyFolder(runtime.appSettings.value.audioCopyFolder)
-        LabeledContent(S.settingsAudioCopyMac()) {
+        LabeledContent(S.settingsAudioCopy()) {
             HStack {
                 if let folder { Text(folder.name).lineLimit(1).truncationMode(.middle) }
-                Button(S.settingsAudioCopyChooseMac()) { choose() }
+                Button(S.settingsAudioCopyChoose()) { choose() }
             }
         }
         .task { await runtime.audioCopies.refreshFolder() }
-        if folder != nil { Button(S.settingsAudioCopyClearMac()) { save(nil) } }
+        if folder != nil { Button(S.settingsAudioCopyClear()) { save(nil) } }
         if notSaved { Text(S.captureChoiceNotSaved()).font(.caption) }
     }
     private func choose() {

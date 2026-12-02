@@ -3003,12 +3003,13 @@
         "windows"
       ]
     },
-    "note.audio-copy-failed-mac": {
+    "note.audio-copy-failed": {
       "en": "Delia couldn't save this call's audio to {0}.",
       "ru": "Delia не удалось сохранить аудио этого звонка в папку {0}.",
       "es": "Delia no pudo guardar el audio de esta llamada en {0}.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "note.speaker.rename": {
@@ -3466,7 +3467,8 @@
       "ru": "Попробовать снова",
       "es": "Volver a intentar",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "notes.status.waiting": {
@@ -5660,36 +5662,40 @@
         "mac"
       ]
     },
-    "settings.audio-budget-unlimited-mac": {
+    "settings.audio-budget-unlimited": {
       "en": "No limit",
       "ru": "Без ограничений",
       "es": "Sin límite",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
-    "settings.audio-copy-mac": {
+    "settings.audio-copy": {
       "en": "Also save each call's audio to",
       "ru": "Также сохранять аудио каждого звонка в папку",
       "es": "Guardar también el audio de cada llamada en",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
-    "settings.audio-copy-choose-mac": {
+    "settings.audio-copy-choose": {
       "en": "Choose folder…",
       "ru": "Выбрать папку…",
       "es": "Elegir carpeta…",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
-    "settings.audio-copy-clear-mac": {
+    "settings.audio-copy-clear": {
       "en": "Stop saving copies",
       "ru": "Больше не сохранять копии",
       "es": "Dejar de guardar copias",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "settings.fillers": {
