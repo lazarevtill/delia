@@ -91,6 +91,9 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     @ObservationIgnored private var waiting: Wait?
     /// Whether the watch told a list since this start of detection, so the microphone's state is known (recording R34).
     @ObservationIgnored private var listed = false
+    /// Recording R34: a fresh read, or a list the watch told while it was pending, saw a listed app on the microphone, which keeps the
+    /// stop after a long quiet from coming until the watch tells a list with none; it is no episode.
+    @ObservationIgnored private var seenHolding = false
     @ObservationIgnored private var timer: Task<Void, Never>?
     /// Each start and each end takes the next number, so what an older watch, timer or observation brings is dropped.
     @ObservationIgnored private var generation = 0
@@ -198,8 +201,9 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
                 return next
             } else { waiting = nil; read(wait.id, next: nil, waited: wait) }
         }
-        // Never in a call's end's place: not while an episode is open (R2) or a stop at a call's end waits or reads.
-        guard let quietStopMs, listed, !detector.inEpisode, waiting == nil, asked == nil, let current, !current.paused else { return nil }
+        // Never in a call's end's place: not while an episode is open (R2), a stop at a call's end waits or reads, or a read saw a
+        // listed app the watch has not told the end of.
+        guard let quietStopMs, listed, !seenHolding, !detector.inEpisode, waiting == nil, asked == nil, let current, !current.paused else { return nil }
         guard let next = quietDeadline(quietMs: heard.quietMs, needMs: quietStopMs, now: at, ageMs: heard.ageMs, minWaitMs: snapshotMs) else {
             stopAfterQuiet(current.id); return nil
         }
@@ -220,6 +224,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         guard let told else { return end() }
         given = kept()
         holding = meetingAppsHolding(rules, processes: told, running: runningApps(), given: &given); listed = true
+        if holding.isEmpty { seenHolding = false }
         let next = asked?.next?.app
         asked?.heldBy.formUnion(holding.filter { $0 != next })
         step()
@@ -241,7 +246,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
             let apps = meetingAppsHolding(rules, processes: processes, running: runningApps(), given: &copy)
             let others = ask.heldBy.union(apps.filter { $0 != ask.next?.app })
             if !others.isEmpty {
-                vetoed("stop-vetoed-held")
+                vetoed("stop-vetoed-held"); seenHolding = true
                 // Its own call back alone, as the user unmuting while the read was pending: that call's again, as at the wait's end.
                 if let wait = ask.waited, others == [wait.app] { detector.own(wait.app, recording: id, corroborated: wait.both) }
                 step()
@@ -283,7 +288,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     }
     private func end() {
         generation += 1
-        stopWatch?(); stopWatch = nil; recheck = nil; asked = nil; continuing = nil; waiting = nil; listed = false
+        stopWatch?(); stopWatch = nil; recheck = nil; asked = nil; continuing = nil; waiting = nil; listed = false; seenHolding = false
         timer?.cancel(); timer = nil; wakeAt = nil
         detector = MeetingDetector(); holding = []; given = [:]; offer = nil
         call(false)

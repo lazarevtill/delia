@@ -1219,6 +1219,23 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(rig.watch.asked.isEmpty && rig.recorder.stops == 0 && rig.vetoes == ["stop-vetoed-held"])
 }
 
+// A fresh read that sees a listed app on the microphone keeps the stop after a long quiet from coming, though the watch's last list is
+// empty, until the watch tells a list with no listed app: positive evidence of a call outweighs any quiet.
+// spec: recording R34 detection R5
+@MainActor @Test func aReadThatSeesAListedAppHoldsTheQuietStop() async throws {
+    let rig = try await quietRig()
+    rig.detection.quietStopMs = 600_000
+    rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 60000, quietMs: 600_000) // ten quiet minutes
+    try await rig.holding([], at: 6000)
+    try await rig.timer(at: 26000) // the call's end, quiet: the read is asked
+    #expect(rig.watch.asked.count == 1)
+    rig.clock = 27000
+    rig.watch.answer(.holding(["us.zoom.xos"])); try await rig.settled() // the read sees Zoom, the watch has told nothing since
+    #expect(rig.vetoes == ["stop-vetoed-held"] && rig.recorder.quietStops.isEmpty)
+    try await rig.holding([], at: 40000) // the watch tells a list with no listed app
+    #expect(rig.recorder.quietStops == ["r1"])
+}
+
 // The user's Stop while the fresh read is pending drops the read: its answer, which would find the call's sound heard again, sets no
 // wait again and arms no timer.
 // spec: detection R5
