@@ -367,20 +367,18 @@ struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var b
         func ms(_ samples: Int) -> Int { samples * 1000 / sampleRate }
         let at = ms(last.at)
         told.ageMs = max(0, ms(session.clock.position(mach_continuous_time())) - at)
-        // Up to where a source vouches: the snapshot's moment while it is connected and sends, else its last packet's end once that
-        // is older than `monitorIntervalMs`, as no packets is no quiet; nothing while it is not connected or missing.
-        func vouched(_ kind: CaptureSource) -> Int? {
-            guard let source = sources[kind], source.connected else { return nil }
-            let received = ms(source.receivedAt)
-            return at - received > config.monitorIntervalMs ? received : at
+        // Whether a source vouches now: connected, its last packet within `monitorIntervalMs` of the snapshot, as no packets is no
+        // quiet; packets coming back after a gap are an interruption, so the quiet counts again from their return.
+        func vouches(_ kind: CaptureSource) -> Bool {
+            guard let source = sources[kind], source.connected else { return false }
+            return at - ms(source.receivedAt) <= config.monitorIntervalMs
         }
-        // The quiet of `kinds`, each vouching, from the newest moment any of `over` was heard or could not be vouched for.
+        // The quiet of `kinds`, each vouching now, from the newest moment any of `over` was heard or could not be vouched for.
         func quiet(_ kinds: [CaptureSource], over: [CaptureSource]) -> Int? {
-            var clock = QuietClock(), to = at
+            var clock = QuietClock()
             clock.restart(ms(pausedAt))
             for kind in over { if let source = sources[kind] { clock.spoke(ms(source.heardAt)); clock.restart(ms(source.unvouchedAt)) } }
-            for kind in kinds { guard let vouched = vouched(kind) else { return nil }; to = min(to, vouched) }
-            return clock.quietMs(to)
+            return kinds.allSatisfy(vouches) ? clock.quietMs(at) : nil
         }
         let callSound = recorded(allowed()).contains(.system)
         // A wait counts each source from its newest moment, also one gone, sending nothing or turned off, so it never ends at once

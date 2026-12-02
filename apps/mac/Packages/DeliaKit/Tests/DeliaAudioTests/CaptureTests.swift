@@ -1297,6 +1297,22 @@ static func source(_ writer: CaptureWriter, _ kind: CaptureSource) async throws 
     _ = try await writer.finish(at: clock.position(mach_continuous_time())); await writer.halt()
 }
 
+// A source's packets coming back after a gap, as one that sent nothing for a while, are a moment not vouched for at their return,
+// so the quiet the stop after a long quiet counts starts again there.
+// spec: recording R34
+@Test static func packetsComingBackAfterAGapAreAMomentNotVouchedFor() async throws {
+    let (writer, mic, _, clock, dir) = try await heardWriter()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    push(mic, 0.05)
+    try await until { try await source(writer, .microphone).packets == 1 }
+    let before = try await source(writer, .microphone).unvouchedAt
+    try await Task.sleep(for: .milliseconds(100)) // longer than alignToleranceMs: a gap, nothing sent
+    push(mic, 0.05)
+    try await until { try await source(writer, .microphone).packets == 2 }
+    #expect(try await source(writer, .microphone).unvouchedAt > before)
+    _ = try await writer.finish(at: clock.position(mach_continuous_time())); await writer.halt()
+}
+
 // A source attached, interrupted, disconnected or detached, as when turned off, is a moment its quiet cannot be vouched for, its
 // own only, on the timeline.
 // spec: recording R34

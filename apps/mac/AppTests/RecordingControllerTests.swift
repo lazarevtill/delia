@@ -2007,15 +2007,41 @@ private final class Writes: Sendable {
     // Never back: the wait ends callEndQuietSeconds after its detach.
     quiet = await told([microphone, source(.system, connected: false, heard: 90, unvouched: 61, received: 61)])
     #expect(quiet.callSoundMs == 61000 && quiet.quietMs == 0)
-    // Sending nothing for 70 s: quiet for the wait from its newest moment; the quiet stop's quiet stops at its last packet.
+    // Sending nothing for 70 s: quiet for the wait from its newest moment; for the quiet stop it vouches for nothing now.
     quiet = await told([microphone, source(.system, heard: 90, unvouched: 100, received: 70)])
-    #expect(quiet.callSoundMs == 90000 && quiet.bothMs == 90000 && quiet.quietMs == 20000)
+    #expect(quiet.callSoundMs == 90000 && quiet.bothMs == 90000 && quiet.quietMs == 0)
     // A corroborated stop with the microphone disconnected: both sources' wait counts from the microphone's detach.
     quiet = await told([source(.microphone, connected: false, heard: 100, unvouched: 61, received: 61), source(.system, heard: 90, unvouched: 100)])
     #expect(quiet.bothMs == 61000 && quiet.quietMs == 0)
     // The computer's sound never attached in this recording: no wait, the owned stop goes on at once.
     quiet = await told([microphone, source(.system, connected: false, heard: 600, unvouched: 600, received: 600, attached: false)])
     #expect(quiet.callSoundMs == nil)
+    controller.stop(); try await rig.idle()
+}
+
+// The stop after a long quiet needs every source it counts to have sent a packet within `monitorIntervalMs` of the snapshot: a
+// microphone quiet for ten minutes and more that then stops sending, its snapshot fresh, gives no quiet at all, never one kept up to its
+// last packet; once its packets come back, their return a moment not vouched for, the quiet counts from then.
+// spec: recording R34
+@MainActor @Test(.timeLimit(.minutes(1))) func theQuietStopNeedsEverySourceToHaveSentLately() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let rig = try CallEndRig(dir), controller = rig.controller // its interval is 60 s
+    controller.recordsCallSound = { false } // the microphone alone
+    controller.heardRms = 0.1
+    let id = try await rig.record(), generation = controller.generation, second = sampleRate
+    var sequence = 100
+    func told(at: Int, unvouched: Int, last: Int) async -> RecordingQuiet {
+        sequence += 1
+        var info = SourceInfo(.microphone); info.devices = ["device"]
+        var microphone = SourceSnapshot(info: info, connected: true, level: 0)
+        microphone.unvouchedAt = unvouched * second; microphone.receivedAt = last * second
+        await controller.statusChanged(CaptureSnapshot(recordingID: id, generation: generation, sequence: sequence, sources: [microphone], at: at * second))
+        return controller.quiet()
+    }
+    let silent = await told(at: 800, unvouched: 10, last: 730)
+    #expect(silent.quietMs == 0, "its last packet 70 s before the snapshot")
+    let back = await told(at: 900, unvouched: 890, last: 900)
+    #expect(back.quietMs == 10000, "from its packets' return")
     controller.stop(); try await rig.idle()
 }
 
