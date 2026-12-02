@@ -279,14 +279,13 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             connectAudioCopies(audioCopies, recording: recording)
             // The UI check's runtime never listens to the audio server: its detection hears only the check's stand-in.
             let checkMicrophone = synthetic ? CheckMicrophone() : nil
-            let detection = MeetingDetection(rules: meetings, watch: { told in
+            let detection = MeetingDetection(rules: meetings, snapshotMs: config.monitorIntervalMs, watch: { told in
                 if let checkMicrophone { return checkMicrophone.start(told) }
                 let watch = MicrophoneWatch(changed: told)
                 return (stop: { watch.stop() }, recheck: { watch.recheck($0) })
             })
             detection.runningApps = { NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier) } // R1's call service
             detection.callEndQuietMs = detectionConfig.callEndQuietMs; detection.quietStopMs = config.live.quietStopMinutes * 60_000
-            detection.snapshotMs = config.monitorIntervalMs
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)
             connectCall(detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto) // recording R45

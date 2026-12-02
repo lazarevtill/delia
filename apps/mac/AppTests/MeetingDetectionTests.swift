@@ -122,7 +122,7 @@ final class TestSleeper: @unchecked Sendable {
     var heard = RecordingQuiet()
     lazy var detection: MeetingDetection = {
         // Weak: a test's detection, held by its controller's callbacks, can see a late event after the rig is gone.
-        let detection = MeetingDetection(rules: meetings, watch: { [watch] in watch.start($0) }, now: { [weak self] in self?.clock ?? 0 },
+        let detection = MeetingDetection(rules: meetings, snapshotMs: 1000, watch: { [watch] in watch.start($0) }, now: { [weak self] in self?.clock ?? 0 },
                                          sleep: { [sleeper] in try await sleeper.sleep($0) })
         recorder.connect(detection)
         detection.automatic = { [weak self] in self?.automatic ?? false }
@@ -1257,7 +1257,6 @@ private func recordingConfig() throws -> CaptureConfig {
 // spec: detection R5 R7
 @MainActor @Test func aStaleSnapshotSetsTheTimerAgainNoSoonerThanItsInterval() async throws {
     let rig = try await quietRig(), detection = rig.detection
-    detection.snapshotMs = 1000
     rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 59_900)
     try await rig.holding([], at: 6000)
     try await rig.timer(at: 26000)
@@ -1296,7 +1295,6 @@ private func recordingConfig() throws -> CaptureConfig {
 // spec: detection R5 recording R34
 @MainActor @Test func aStaleSnapshotAuthorizesNoStop() async throws {
     let rig = try await quietRig()
-    rig.detection.snapshotMs = 1000
     rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 600_000, ageMs: 2500)
     try await rig.holding([], at: 6000)
     try await rig.timer(at: 26000)
@@ -1305,7 +1303,6 @@ private func recordingConfig() throws -> CaptureConfig {
     try await rig.timer(at: 27000)
     #expect(rig.watch.asked.count == 1)
     let quiet = try await quietStopRig()
-    quiet.detection.snapshotMs = 1000
     quiet.heard = RecordingQuiet(quietMs: 3_600_000, ageMs: 5000)
     try await quiet.holding([], at: 0)
     #expect(quiet.recorder.quietStops.isEmpty && quiet.detection.wakeAt == 1000, "the quiet stop too")

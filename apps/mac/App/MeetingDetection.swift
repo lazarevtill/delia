@@ -53,8 +53,9 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     /// R5: how long the computer's sound must have been quiet before a stop at a call's end goes on; nil waits for none.
     @ObservationIgnored var callEndQuietMs: Int?
     /// How often the capture publishes the snapshot the quiet is read from (`monitorIntervalMs`): a stop never looks at its quiet
-    /// again sooner, so an old snapshot sets no burst of timers.
-    @ObservationIgnored var snapshotMs = 0
+    /// again sooner, so an old snapshot sets no burst of timers, nor takes a stop from one older than twice it. Given at the start,
+    /// with no default, as a forgotten 0 would take every snapshot for stale.
+    @ObservationIgnored let snapshotMs: Int
     /// Recording R34: how long neither source may be heard before the recording stops by itself; nil stops none so.
     @ObservationIgnored var quietStopMs: Int?
     /// Recording R34: the stop after a long quiet of the recording with this id, which keeps why (note R25).
@@ -102,9 +103,9 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     @ObservationIgnored private(set) var wakeAt: Int?
 
     /// `now` is in ms on a clock that runs on while the Mac sleeps, so an end that passed unseen is an end (R2).
-    init(rules: MeetingRules, watch: @escaping StartMicrophoneWatch, now: @escaping @MainActor () -> Int = continuousMilliseconds(),
+    init(rules: MeetingRules, snapshotMs: Int, watch: @escaping StartMicrophoneWatch, now: @escaping @MainActor () -> Int = continuousMilliseconds(),
          sleep: @escaping @Sendable (Int) async throws -> Void = { try await Task.sleep(for: .milliseconds($0)) }) {
-        self.rules = rules; self.watch = watch; self.now = now; self.sleep = sleep
+        self.rules = rules; self.snapshotMs = snapshotMs; self.watch = watch; self.now = now; self.sleep = sleep
     }
     /// Whether anything of detection is armed: its watch or its timer.
     var armed: Bool { stopWatch != nil || timer != nil }

@@ -182,10 +182,9 @@ import Synchronization
         // on the microphone (calendar R2), as the app wires it.
         let watch = HostMicrophoneWatch(), clock = HostClock(), sleeper = TestSleeper()
         let detectionConfig: DetectionConfig = try json("config/detection.json")
-        let detection = MeetingDetection(rules: try detectionConfig.macRules(minHeard: detectionMac.callHeardSeconds * 1000),
+        let detection = MeetingDetection(rules: try detectionConfig.macRules(minHeard: detectionMac.callHeardSeconds * 1000), snapshotMs: config.monitorIntervalMs,
                                          watch: { told in watch.start(told) }, now: { clock.ms }, sleep: { try await sleeper.sleep($0) })
         detection.callEndQuietMs = detectionConfig.callEndQuietMs; detection.quietStopMs = config.live.quietStopMinutes * 60_000
-        detection.snapshotMs = config.monitorIntervalMs
         self.detection = detection; microphoneWatch = watch; detectionClock = clock; detectionSleeper = sleeper
         connectCalendar(calendar, recording: recording, library: library, people: people, ask: ask, linkHosts: { detection.linkHosts(of: $0) },
                         showWindow: {})
