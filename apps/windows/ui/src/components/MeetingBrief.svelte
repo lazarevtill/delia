@@ -69,12 +69,12 @@
   // overtaken by a later read, is dropped.
   let reads = 0;
   async function planBrief() {
-    const read = ++reads;
+    const turn = ++reads;
     try {
       // The engine and On this PC's download first: while it downloads or its file is not there, that shows instead,
       // and the plan, which needs an engine, is not read.
       await readEngineAndDownload();
-      if (!open || read !== reads) {
+      if (!open || turn !== reads) {
         return;
       }
       const where = whereLine(engine, local);
@@ -84,11 +84,11 @@
         return;
       }
       const next = await invoke<AskPlan>("brief_plan", { event: id, page: read });
-      if (open && read === reads) {
+      if (open && turn === reads) {
         plan = next;
       }
     } catch (e) {
-      if (open && read === reads) {
+      if (open && turn === reads) {
         briefError = String(e);
       }
     }
