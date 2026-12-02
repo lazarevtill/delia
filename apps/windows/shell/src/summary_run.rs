@@ -835,7 +835,9 @@ fn tick_saved(
 
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, Kind, RUNS, Run, carried, may_commit, run, tick_saved, unchanged};
+    use super::{
+        CONFIG, Kind, RUNS, Run, carried, language_name, may_commit, run, tick_saved, unchanged,
+    };
     use crate::summary::{edited, engine};
     use delia_core::note::{Language, Line, Note, NoteStatus, Speaker};
     use delia_store::meeting_file::MeetingFile;
@@ -877,7 +879,8 @@ mod tests {
         }
     }
 
-    /// A fake engine on 127.0.0.1 that answers every request with the text `answer` and reports each user text.
+    /// A fake engine on 127.0.0.1 that answers every request with the text `answer` and reports each request's system
+    /// and user text, joined by a blank line.
     fn engine_answering(answer: &'static str) -> (String, mpsc::Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -900,7 +903,8 @@ mod tests {
                 let mut sent = vec![0; length];
                 reader.read_exact(&mut sent).unwrap();
                 let body: serde_json::Value = serde_json::from_slice(&sent).unwrap();
-                let _ = tx.send(body["messages"][1]["content"].as_str().unwrap().to_string());
+                let text = |i: usize| body["messages"][i]["content"].as_str().unwrap().to_string();
+                let _ = tx.send(format!("{}\n\n{}", text(0), text(1)));
                 let reply = serde_json::json!({"choices": [{"message": {"content": answer}, "finish_reason": "stop"}]})
                     .to_string();
                 let head = format!(
@@ -938,6 +942,7 @@ mod tests {
             &MeetingFile::default(),
             None,
             &general,
+            None,
             &AtomicBool::new(false),
         );
         assert_eq!(text, Ok("## Summary\nShip on Friday.".to_string()));
@@ -945,6 +950,49 @@ mod tests {
         assert!(user.contains("My notes:\nShip Friday"), "{user}");
         assert!(user.contains("Me (0:01): Let's ship."), "{user}");
         assert!(sent.try_recv().is_err(), "one request");
+    }
+
+    // spec: summary R2 R14 R15
+    #[test]
+    fn a_run_writes_in_the_language_chosen_else_in_russian_when_the_transcript_is() {
+        let (url, sent) = engine_answering("notes");
+        let general = Kind::Summary("general".into())
+            .instructions(|_| None)
+            .unwrap();
+        let ask = |note: &Note, language: Option<&str>| {
+            run(
+                &local(&url),
+                None,
+                note,
+                &MeetingFile::default(),
+                None,
+                &general,
+                language,
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+            sent.recv().unwrap()
+        };
+        let russian = note(2, "Мы ставим релиз на пятницу.");
+        let system = ask(&russian, None);
+        assert!(
+            system.contains("Write in Russian, whatever language the transcript is in."),
+            "{system}"
+        );
+        let system = ask(&russian, Some("English"));
+        assert!(
+            system.contains("Write in English, whatever language the transcript is in."),
+            "{system}"
+        );
+        let system = ask(&note(2, "Let's ship."), None);
+        assert!(
+            system.contains("Write in the language most of the transcript is in.")
+                && !system.contains("whatever language"),
+            "{system}"
+        );
+        assert_eq!(language_name("ru"), Some("Russian"));
+        assert_eq!(language_name("es"), Some("Spanish"));
+        assert_eq!(language_name("ko"), None, "a language the page never offers");
     }
 
     // spec: summary R3 R14
@@ -963,6 +1011,7 @@ mod tests {
             &MeetingFile::default(),
             None,
             &general,
+            None,
             &AtomicBool::new(false),
         );
         assert_eq!(text, Ok("notes".to_string()));
@@ -1013,6 +1062,7 @@ mod tests {
             &MeetingFile::default(),
             None,
             &general,
+            None,
             &AtomicBool::new(true),
         );
         assert_eq!(text.map_err(|(code, _)| code), Err("cancelled"));
@@ -1033,6 +1083,7 @@ mod tests {
             &MeetingFile::default(),
             Some("Ship on Friday."),
             &actions,
+            None,
             &AtomicBool::new(false),
         );
         assert_eq!(text, Ok("- [ ] Me: send the build".to_string()));
@@ -1241,6 +1292,7 @@ mod tests {
                 &host,
                 ids[0].clone(),
                 Kind::FollowUp("actions".into()),
+                None,
                 false,
                 false
             ),
