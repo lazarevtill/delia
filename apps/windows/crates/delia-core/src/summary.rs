@@ -12,6 +12,9 @@ pub struct Prompt<'a> {
     pub part_system: &'a str,
     /// `prompt.closing`: a line after the instructions, which a small model follows better there than before them.
     pub closing: Option<&'a str>,
+    /// `prompt.named`: the line that names the language to write in, `{0}` its English name, in the closing line's
+    /// place and after a part's system text, when a request names one.
+    pub named: Option<&'a str>,
     pub labels: Labels<'a>,
 }
 
@@ -44,6 +47,8 @@ pub struct Input<'a> {
     pub my_notes: &'a str,
     pub lines: Vec<Line<'a>>,
     pub summary: Option<&'a str>,
+    /// R2: the language to write in, by its English name, when the request names one.
+    pub language: Option<&'a str>,
 }
 
 /// One request: its system text and the user's text.
@@ -94,7 +99,7 @@ pub fn plan(
     let user = sections.join("\n\n");
     if user.chars().count() <= max_chars || lines.is_empty() {
         return Ok(Plan::Single(Request {
-            system: system(prompt, instructions),
+            system: system(prompt, input, instructions),
             user,
         }));
     }
@@ -106,7 +111,10 @@ pub fn plan(
             .iter()
             .enumerate()
             .map(|(i, part)| Request {
-                system: prompt.part_system.to_string(),
+                system: match named(prompt, input) {
+                    Some(named) => format!("{}\n\n{named}", prompt.part_system),
+                    None => prompt.part_system.to_string(),
+                },
                 user: format!(
                     "{}: {}\n\n{}:\n{}",
                     prompt.labels.title,
@@ -150,17 +158,43 @@ pub fn from_parts(
         return Err(PlanError::TooLong);
     }
     Ok(Request {
-        system: system(prompt, instructions),
+        system: system(prompt, input, instructions),
         user,
     })
 }
 
-/// R2: the shared system text, then the template's or the follow-up's instructions, then the closing line, if any.
-fn system(prompt: &Prompt, instructions: &str) -> String {
-    match prompt.closing {
-        Some(closing) => format!("{}\n\n{instructions}\n\n{closing}", prompt.system),
+/// R2: the shared system text, then the template's or the follow-up's instructions, then the line naming the language
+/// the request names, else the closing line, if any.
+fn system(prompt: &Prompt, input: &Input, instructions: &str) -> String {
+    match named(prompt, input).or_else(|| prompt.closing.map(str::to_string)) {
+        Some(last) => format!("{}\n\n{instructions}\n\n{last}", prompt.system),
         None => format!("{}\n\n{instructions}", prompt.system),
     }
+}
+
+/// R2: the line that names the language the request names, if it names one.
+fn named(prompt: &Prompt, input: &Input) -> Option<String> {
+    Some(prompt.named?.replace("{0}", input.language?))
+}
+
+/// R2: the code of the language `lines` are in, when Delia can tell it: `ru` when at least `cyrillic_share` of their
+/// letters are Cyrillic (U+0400 to U+04FF) and more of them are Russian's own (ы, э, ё) than Ukrainian's (і, ї, є,
+/// ґ), so a Ukrainian or a Bulgarian call is not taken for a Russian one; none otherwise, as no other language is told.
+pub fn language_of(lines: &[Line], cyrillic_share: f64) -> Option<&'static str> {
+    let (mut letters, mut cyrillic, mut russian, mut ukrainian) = (0usize, 0usize, 0usize, 0usize);
+    for c in lines.iter().flat_map(|line| line.text.chars()) {
+        if !c.is_alphabetic() {
+            continue;
+        }
+        letters += 1;
+        if ('\u{400}'..='\u{4ff}').contains(&c) {
+            cyrillic += 1;
+            russian += usize::from("ыЫэЭёЁ".contains(c));
+            ukrainian += usize::from("іІїЇєЄґҐ".contains(c));
+        }
+    }
+    (letters > 0 && cyrillic as f64 / letters as f64 >= cyrillic_share && russian > ukrainian)
+        .then_some("ru")
 }
 
 /// R1: the sections before the transcript: the title, My notes and, for a follow-up, the summary.

@@ -11,7 +11,9 @@ use crate::summary::{self, Engine};
 use crate::templates;
 use delia_core::log::log;
 use delia_core::note::{Note, NoteStatus};
-use delia_core::summary::{Input, Labels, Line, Plan, PlanError, Prompt, from_parts, plan, tick};
+use delia_core::summary::{
+    Input, Labels, Line, Plan, PlanError, Prompt, from_parts, language_of, plan, tick,
+};
 use delia_store::meeting_file::MeetingFile;
 use delia_store::notes::NoteStore;
 use delia_store::summary_file::{Answer, Loaded, Summary, SummaryFile};
@@ -27,7 +29,16 @@ use tauri::{AppHandle, Emitter, Manager, State};
 #[serde(rename_all = "camelCase")]
 struct Config {
     part_share: f64,
+    /// R2: the share of a transcript's letters that are Cyrillic from which it may be Russian.
+    cyrillic_share: f64,
     prompt: PromptJson,
+    title: TitleJson,
+}
+
+/// R2, R27: the English names of the languages a request may name, by their codes.
+#[derive(Deserialize)]
+struct TitleJson {
+    languages: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -37,6 +48,8 @@ struct PromptJson {
     part_system: String,
     /// R2: the line after the instructions.
     closing: Option<String>,
+    /// R2: the line naming the language to write in, in the closing line's place.
+    named: Option<String>,
     labels: LabelsJson,
     templates: Vec<Instructions>,
     follow_ups: Vec<Instructions>,
@@ -79,6 +92,7 @@ fn prompt() -> Prompt<'static> {
         system: &p.system,
         part_system: &p.part_system,
         closing: p.closing.as_deref(),
+        named: p.named.as_deref(),
         labels: Labels {
             title: &p.labels.title,
             attendees: &p.labels.attendees,
@@ -326,16 +340,33 @@ pub fn notes_summary(state: State<NotesState>, id: String) -> Result<SummaryView
     })
 }
 
-/// R14: writes the note's summary with the template `template`.
+/// R14: writes the note's summary with the template `template`, in the language whose code `language` is, when the
+/// user chose one (R2).
 #[tauri::command(async)]
-pub fn notes_summarize(app: AppHandle, id: String, template: String) -> Result<(), String> {
-    start(&app, id, Kind::Summary(template), false, false)
+pub fn notes_summarize(
+    app: AppHandle,
+    id: String,
+    template: String,
+    language: Option<String>,
+) -> Result<(), String> {
+    start(&app, id, Kind::Summary(template), language, false, false)
 }
 
-/// R15: writes the follow-up `kind` of the note.
+/// R15: writes the follow-up `kind` of the note, in the language whose code `language` is, when the user chose one
+/// (R2).
 #[tauri::command(async)]
-pub fn notes_follow_up(app: AppHandle, id: String, kind: String) -> Result<(), String> {
-    start(&app, id, Kind::FollowUp(kind), false, false)
+pub fn notes_follow_up(
+    app: AppHandle,
+    id: String,
+    kind: String,
+    language: Option<String>,
+) -> Result<(), String> {
+    start(&app, id, Kind::FollowUp(kind), language, false, false)
+}
+
+/// R2: the English name of the language whose code is `code`, among those a request may name.
+fn language_name(code: &str) -> Option<&'static str> {
+    CONFIG.title.languages.get(code).map(String::as_str)
 }
 
 /// R24: starts a ready note's automatic summary with the template its picker would start at (collections R4), while
@@ -347,7 +378,7 @@ pub(crate) fn start_auto<H: Host>(host: &H, id: &str, here: bool) -> Result<(), 
     let chosen = state.settings.lock().unwrap().summary_template.clone();
     let collection = crate::collections::template_of(&state.data_dir, id);
     let template = templates::start(&state.data_dir, chosen.as_deref(), collection.as_deref());
-    start(host, id.to_string(), Kind::Summary(template), true, here)
+    start(host, id.to_string(), Kind::Summary(template), None, true, here)
 }
 
 /// R14: stops the note's run after the request it is waiting for; that answer and every later one are not saved. A run
@@ -411,10 +442,18 @@ fn carried(kind: &Kind, saved: Option<String>) -> Option<String> {
     }
 }
 
-/// R14, R15, R24: checks everything a run needs, takes the note's slot and starts the run; the page hears
-/// `summary-changed` when it ends. An automatic run (`auto`) also needs the engine to write by itself now, and the note
-/// to have no summary; one released for the file of the engine on this PC (`here`) needs that engine (R30).
-fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool, here: bool) -> Result<(), String> {
+/// R14, R15, R24: checks everything a run needs, takes the note's slot and starts the run, in the language whose code
+/// `language` is when the user chose one (R2); the page hears `summary-changed` when it ends. An automatic run (`auto`)
+/// also needs the engine to write by itself now, and the note to have no summary; one released for the file of the
+/// engine on this PC (`here`) needs that engine (R30).
+fn start<H: Host>(
+    host: &H,
+    id: String,
+    kind: Kind,
+    language: Option<String>,
+    auto: bool,
+    here: bool,
+) -> Result<(), String> {
     // R26: taken before the settings, so a change after it never lets an old failure pause.
     let generation = crate::summary_auto::generation();
     let state = host.notes_state();
@@ -433,6 +472,9 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool, here: bool) -> R
         return Err(s::summary_error_local_downloading());
     }
     let instructions = kind.instructions(|own| templates::instructions(&state.data_dir, own))?;
+    let language = language
+        .map(|code| language_name(&code).ok_or_else(|| s::error_unexpected(&code)))
+        .transpose()?;
     let note = state.notes.get(&id).ok_or_else(s::notes_error_gone)?;
     if note.status != NoteStatus::Ready {
         return Err(s::notes_error_changed());
@@ -516,6 +558,7 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool, here: bool) -> R
                             &meeting,
                             summary_text.as_deref(),
                             &instructions,
+                            language,
                             &cancel,
                         ),
                         Err(e) => Err(("keyRead", s::summary_error_key(&e.to_string()))),
@@ -551,7 +594,9 @@ fn start<H: Host>(host: &H, id: String, kind: Kind, auto: bool, here: bool) -> R
     Ok(())
 }
 
-/// R1 to R3, R14: the note's requests, in order, and the last answer; a Cancel between requests ends it.
+/// R1 to R3, R14: the note's requests, in order, and the last answer; a Cancel between requests ends it. They name the
+/// language `language`, the user's choice, else the one the transcript is in when Delia can tell it (R2).
+#[allow(clippy::too_many_arguments)]
 fn run(
     engine: &Engine,
     key: Option<&credentials::Saved>,
@@ -559,27 +604,32 @@ fn run(
     meeting: &MeetingFile,
     summary_text: Option<&str>,
     instructions: &str,
+    language: Option<&str>,
     cancel: &AtomicBool,
 ) -> Result<String, (&'static str, String)> {
+    let lines: Vec<Line> = note
+        .lines
+        .iter()
+        .map(|line| Line {
+            speaker: note
+                .speakers
+                .iter()
+                .find(|s| s.id == line.speaker)
+                .map_or(line.speaker.as_str(), |s| s.name.as_str()),
+            start_ms: line.start_ms,
+            text: &line.text,
+        })
+        .collect();
+    let language =
+        language.or_else(|| language_name(language_of(&lines, CONFIG.cyrillic_share)?));
     let input = Input {
         title: &note.title,
         attendees: &meeting.attendees,
         agenda: meeting.agenda.as_deref(),
         my_notes: &note.my_notes,
-        lines: note
-            .lines
-            .iter()
-            .map(|line| Line {
-                speaker: note
-                    .speakers
-                    .iter()
-                    .find(|s| s.id == line.speaker)
-                    .map_or(line.speaker.as_str(), |s| s.name.as_str()),
-                start_ms: line.start_ms,
-                text: &line.text,
-            })
-            .collect(),
+        lines,
         summary: summary_text,
+        language,
     };
     let prompt = prompt();
     let max_chars = engine.max_request_chars();
