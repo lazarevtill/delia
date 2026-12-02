@@ -26,8 +26,10 @@
   type AskPlan = { taken: number; left: number; calls: { id: string }[] };
   type AskAnswer = { text: string; calls: { id: string; title: string; start: string }[] };
 
-  // `page`: briefed from the Meetings page, so as the page shows the meeting (calendar R16), else as Home does.
-  let { meeting, page = false, onclose }: { meeting: EventView; page?: boolean; onclose: () => void } = $props();
+  // `read`: briefed from the Meetings page, as the page's read of that number shows the meeting (calendar R16); none
+  // on Home, which briefs it as Home does.
+  let { meeting, read = null, onclose }: { meeting: EventView; read?: number | null; onclose: () => void } = $props();
+  const page = untrack(() => read !== null);
   // The brief is for the meeting it opened on.
   const id = untrack(() => meeting.id);
 
@@ -81,7 +83,7 @@
         briefError = null;
         return;
       }
-      const next = await invoke<AskPlan>("brief_plan", { event: id, page });
+      const next = await invoke<AskPlan>("brief_plan", { event: id, page: read });
       if (open && read === reads) {
         plan = next;
       }
@@ -108,15 +110,15 @@
     }, askConfig.planDelayMs);
   }
 
-  // Calendar R16: a brief on the Meetings page briefs its meeting as the page last read it, so it reads its plan again
-  // once the page's read lands with its meeting, not at Home's read before it.
-  let shown: EventView | undefined;
+  // Calendar R16: a brief on the Meetings page briefs its meeting as the page's read shows it, so it reads its plan
+  // again once the page shows another read, not at Home's read before it.
+  let shown: number | null | undefined;
   $effect(() => {
-    const read = meeting;
-    if (page && shown !== undefined && read !== shown) {
+    const now = read;
+    if (page && shown !== undefined && now !== shown) {
       untrack(replan);
     }
-    shown = read;
+    shown = now;
   });
 
   // Summary R29, R30: the engine and the download of On this PC, read at once on each of the download's changes, which
@@ -162,7 +164,7 @@
     sending = true;
     briefError = null;
     try {
-      const got = await invoke<AskAnswer>("brief_send", { event: id, page, calls: plan.calls.map((c) => c.id) });
+      const got = await invoke<AskAnswer>("brief_send", { event: id, page: read, calls: plan.calls.map((c) => c.id) });
       if (open) {
         answer = got;
       }

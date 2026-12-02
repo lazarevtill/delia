@@ -185,8 +185,10 @@ struct Inner {
     link: bool,
     /// R14: the link's last answer, for its next read to be conditional and a 304 to be read again.
     kept: Option<Arc<Kept>>,
-    /// R16: the Meetings page's last read, only while the page shows.
-    page: Option<Vec<Event>>,
+    /// R16: the Meetings page's last read and its number, which the page shows a brief under, only while it shows.
+    page: Option<(u64, Vec<Event>)>,
+    /// The number of the last page read kept.
+    page_reads: u64,
     /// R16: the lease of the Meetings page that shows, none when 0: only a read made under it keeps its meetings.
     page_lease: u64,
     /// The last lease given.
@@ -295,6 +297,8 @@ fn view(state: &CalendarState) -> Result<CalendarView, String> {
 pub struct PageView {
     connected: bool,
     events: Option<Vec<EventView>>,
+    /// The read's number while the shell keeps its meetings for a brief, else 0.
+    read: u64,
 }
 
 /// R16: the Meetings page shows: the lease its reads are made under, until it is closed.
@@ -341,6 +345,7 @@ fn read_page(app: &AppHandle, lease: u64, from_ms: i64, to_ms: i64) -> Result<Pa
             return Ok(PageView {
                 connected: false,
                 events: Some(Vec::new()),
+                read: 0,
             });
         }
         // A page left before its read begins reads nothing.
@@ -348,6 +353,7 @@ fn read_page(app: &AppHandle, lease: u64, from_ms: i64, to_ms: i64) -> Result<Pa
             return Ok(PageView {
                 connected: true,
                 events: None,
+                read: 0,
             });
         }
         (
@@ -380,6 +386,7 @@ fn read_page(app: &AppHandle, lease: u64, from_ms: i64, to_ms: i64) -> Result<Pa
             return Ok(PageView {
                 connected,
                 events: None,
+                read: 0,
             });
         }
     };
@@ -388,6 +395,7 @@ fn read_page(app: &AppHandle, lease: u64, from_ms: i64, to_ms: i64) -> Result<Pa
         return Ok(PageView {
             connected: inner.connected,
             events: None,
+            read: 0,
         });
     }
     if let Some(token) = fetched.token {
@@ -401,19 +409,35 @@ fn read_page(app: &AppHandle, lease: u64, from_ms: i64, to_ms: i64) -> Result<Pa
         .collect();
     events.sort_by(|a, b| a.start_ms.cmp(&b.start_ms).then_with(|| a.id.cmp(&b.id)));
     let views = events.iter().map(event_view).collect();
+    let read = page_read(&mut inner, lease, events);
     Ok(PageView {
         connected: true,
-        events: page_read(&mut inner, lease, events).then_some(views),
+        events: read.map(|_| views),
+        read: read.unwrap_or(0),
     })
 }
 
-/// R16: keeps a page's read while the page it was made under still shows; whether it does.
-fn page_read(inner: &mut Inner, lease: u64, events: Vec<Event>) -> bool {
-    let shows = lease != 0 && inner.page_lease == lease;
-    if shows {
-        inner.page = Some(events);
+/// R16: keeps a page's read while the page it was made under still shows, numbered after the one before; its number
+/// when it does.
+fn page_read(inner: &mut Inner, lease: u64, events: Vec<Event>) -> Option<u64> {
+    if lease == 0 || inner.page_lease != lease {
+        return None;
     }
-    shows
+    inner.page_reads += 1;
+    inner.page = Some((inner.page_reads, events));
+    Some(inner.page_reads)
+}
+
+/// R16: the window is gone, as when it is closed, so the page that showed in it is gone too, though it said nothing.
+pub(crate) fn main_window_gone(app: &AppHandle) {
+    if let Some(state) = app.try_state::<CalendarState>() {
+        window_gone(&mut state.lock());
+    }
+}
+
+fn window_gone(inner: &mut Inner) {
+    inner.page_lease = 0;
+    inner.page = None;
 }
 
 /// R16: the page under `lease` no longer shows, so its meetings go, and a read of it still under way keeps nothing.
@@ -863,23 +887,42 @@ pub(crate) fn event_for(app: &AppHandle, id: Option<&str>, meeting: Option<&str>
     recording_event(&state.lock(), id, now_ms(), &call)
 }
 
+/// Ask R5: why a brief has no meeting: it is not in the list it was asked from or has ended, or the Meetings page shows
+/// another read than the one it was asked under, so what goes changed.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum NoMeeting {
+    Gone,
+    Changed,
+}
+
 /// Ask R5, R16: the meeting a brief is for, as the list it was asked from shows it: Home's, the last read's, or with
-/// `page` the Meetings page's while it shows; only until it ends, so no brief is written for a meeting that has ended.
-pub(crate) fn brief_event(app: &AppHandle, id: &str, page: bool) -> Option<Event> {
-    let state = app.try_state::<CalendarState>()?;
+/// `page` the Meetings page's read of that number while the page shows; only until it ends, so no brief is written for
+/// a meeting that has ended.
+pub(crate) fn brief_event(
+    app: &AppHandle,
+    id: &str,
+    page: Option<u64>,
+) -> Result<Event, NoMeeting> {
+    let state = app.try_state::<CalendarState>().ok_or(NoMeeting::Gone)?;
     let inner = state.lock();
     briefed(&inner, id, page, now_ms())
 }
 
-fn briefed(inner: &Inner, id: &str, page: bool, now_ms: i64) -> Option<Event> {
+fn briefed(inner: &Inner, id: &str, page: Option<u64>, now_ms: i64) -> Result<Event, NoMeeting> {
     if !inner.connected {
-        return None;
+        return Err(NoMeeting::Gone);
     }
-    let mut shown = match page {
-        true => inner.page.as_deref().unwrap_or_default().iter(),
-        false => inner.events.iter(),
+    let shown: &[Event] = match (page, &inner.page) {
+        (None, _) => &inner.events,
+        (Some(read), Some((kept, events))) if read == *kept => events,
+        (Some(_), Some(_)) => return Err(NoMeeting::Changed),
+        (Some(_), None) => &[],
     };
-    shown.find(|e| e.id == id && e.end_ms > now_ms).cloned()
+    shown
+        .iter()
+        .find(|e| e.id == id && e.end_ms > now_ms)
+        .cloned()
+        .ok_or(NoMeeting::Gone)
 }
 
 fn recording_event(inner: &Inner, id: Option<&str>, now_ms: i64, call: &Call) -> Option<Event> {
@@ -1347,76 +1390,95 @@ mod tests {
         };
         let mut inner = Inner {
             events: vec![at("home", 100, 200), at("both", 100, 300)],
-            page: Some(vec![
-                at("tomorrow", 5_000, 6_000),
-                at("past", 10, 50),
-                moved,
-            ]),
+            page: Some((
+                7,
+                vec![at("tomorrow", 5_000, 6_000), at("past", 10, 50), moved],
+            )),
             ..connected()
         };
         assert_eq!(
-            briefed(&inner, "home", false, 150).map(|e| e.id),
+            briefed(&inner, "home", None, 150).ok().map(|e| e.id),
             Some("home".into())
         );
         assert!(
-            briefed(&inner, "home", true, 150).is_none(),
+            briefed(&inner, "home", Some(7), 150).is_err(),
             "not the page's"
         );
         assert_eq!(
-            briefed(&inner, "tomorrow", true, 150).map(|e| e.id),
+            briefed(&inner, "tomorrow", Some(7), 150).ok().map(|e| e.id),
             Some("tomorrow".into()),
             "the page's meeting past the day Home reads"
         );
         assert!(
-            briefed(&inner, "tomorrow", false, 150).is_none(),
+            briefed(&inner, "tomorrow", None, 150).is_err(),
             "not Home's"
         );
         // A meeting both read is briefed as the list asked shows it.
         assert_eq!(
-            briefed(&inner, "both", true, 150).map(|e| e.title),
+            briefed(&inner, "both", Some(7), 150).ok().map(|e| e.title),
             Some("Moved".into())
         );
         assert_eq!(
-            briefed(&inner, "both", false, 150).map(|e| e.title),
+            briefed(&inner, "both", None, 150).ok().map(|e| e.title),
             Some(event("both").title)
         );
-        assert!(briefed(&inner, "past", true, 150).is_none(), "ended");
+        assert!(briefed(&inner, "past", Some(7), 150).is_err(), "ended");
         assert!(
-            briefed(&inner, "home", false, 200).is_none(),
+            briefed(&inner, "home", None, 200).is_err(),
             "ended at its end"
         );
-        assert!(briefed(&inner, "nowhere", false, 150).is_none());
+        assert!(briefed(&inner, "nowhere", None, 150).is_err());
+        // A page that shows another read than the one the brief was asked under: what goes changed.
+        assert_eq!(
+            briefed(&inner, "tomorrow", Some(6), 150).err(),
+            Some(NoMeeting::Changed)
+        );
         inner.page = None;
-        assert!(
-            briefed(&inner, "tomorrow", true, 150).is_none(),
+        assert_eq!(
+            briefed(&inner, "tomorrow", Some(7), 150).err(),
+            Some(NoMeeting::Gone),
             "the page left"
         );
         inner.connected = false;
-        assert!(briefed(&inner, "home", false, 150).is_none());
+        assert!(briefed(&inner, "home", None, 150).is_err());
     }
 
     // spec: calendar R16
     #[test]
     fn a_page_read_keeps_its_meetings_only_while_the_page_it_was_made_under_shows() {
         let mut inner = connected();
-        assert!(!page_read(&mut inner, 0, vec![event("a")]), "no page shows");
+        assert!(
+            page_read(&mut inner, 0, vec![event("a")]).is_none(),
+            "no page shows"
+        );
         let first = open_page(&mut inner);
         close_page(&mut inner, first);
         // A read under way when its page was left keeps nothing.
-        assert!(!page_read(&mut inner, first, vec![event("a")]));
+        assert!(page_read(&mut inner, first, vec![event("a")]).is_none());
         assert!(inner.page.is_none());
         let second = open_page(&mut inner);
         assert_ne!(first, second);
         assert!(
-            !page_read(&mut inner, first, vec![event("a")]),
+            page_read(&mut inner, first, vec![event("a")]).is_none(),
             "an earlier page's"
         );
-        assert!(page_read(&mut inner, second, vec![event("b")]));
+        // Each read kept is numbered after the one before, which the page shows a brief under.
+        let kept = page_read(&mut inner, second, vec![event("b")]).unwrap();
+        let next = page_read(&mut inner, second, vec![event("b"), event("c")]).unwrap();
+        assert!(next > kept);
+        assert_eq!(inner.page.as_ref().map(|(read, _)| *read), Some(next));
         // The earlier page's close leaves the one that shows.
         close_page(&mut inner, first);
-        assert_eq!(inner.page.as_ref().map(Vec::len), Some(1));
+        assert_eq!(inner.page.as_ref().map(|(_, events)| events.len()), Some(2));
         close_page(&mut inner, second);
         assert!(inner.page.is_none() && inner.page_lease == 0);
+        // The window gone, as when it is closed, the page that showed in it goes too, and its read under way keeps
+        // nothing.
+        let third = open_page(&mut inner);
+        assert!(page_read(&mut inner, third, vec![event("d")]).is_some());
+        window_gone(&mut inner);
+        assert!(inner.page.is_none() && inner.page_lease == 0);
+        assert!(page_read(&mut inner, third, vec![event("d")]).is_none());
     }
 
     // spec: calendar R16 R9 R13
@@ -1438,7 +1500,7 @@ mod tests {
             inner.connected && inner.access.is_none(),
             "a refused token goes"
         );
-        inner.page = Some(vec![event("p")]);
+        inner.page = Some((1, vec![event("p")]));
         assert!(page_failed(
             &mut inner,
             3,

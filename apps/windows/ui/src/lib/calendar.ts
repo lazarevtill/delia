@@ -56,7 +56,36 @@ export function overlapsOf(meeting: EventView, shown: EventView[]): string[] {
 export type PageView = {
   connected: boolean;
   events: EventView[] | null;
+  /** The read's number while the shell keeps its meetings for a brief, else 0 (R16). */
+  read: number;
 };
+
+/** R16: wraps the page's read so the page shows each read the shell kept for a brief, in the order it kept them, unless
+ * a later one shows already, so the page always shows the meetings a brief takes; a read it did not keep, or one that
+ * failed, counts only as the latest call's, as `latestRead` has it. */
+export function keptRead(load: () => Promise<PageView>): () => Promise<PageView | null> {
+  let latest = 0;
+  let shown = 0;
+  return async () => {
+    const mine = ++latest;
+    try {
+      const answer = await load();
+      if (answer.read > 0) {
+        if (answer.read <= shown) {
+          return null;
+        }
+        shown = answer.read;
+        return answer;
+      }
+      return mine === latest ? answer : null;
+    } catch (e) {
+      if (mine === latest) {
+        throw e;
+      }
+      return null;
+    }
+  };
+}
 
 /** R16: the calendar event a note recorded, as its meeting file keeps it (people R1): the occurrence's id and start. */
 export type NoteEvent = { id: string; startMs: number };

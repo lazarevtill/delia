@@ -209,6 +209,8 @@ pub fn run() {
                 import::add(window.app_handle(), paths.clone());
             }
             WindowEvent::Destroyed => {
+                // Calendar R16: the Meetings page that showed in it is gone, though it said nothing.
+                calendar::main_window_gone(window.app_handle());
                 // A window closed while Settings recorded a new combination gives the old one back (shortcuts R5).
                 let number = window
                     .try_state::<MainWindow>()

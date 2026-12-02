@@ -4,6 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   type EventView,
+  type PageView,
+  keptRead,
   meetingDays,
   nextChange,
   nextMidnight,
@@ -131,4 +133,32 @@ test("a meeting's notes are the listed ones whose meeting file names this occurr
     ["a"],
     "a draft, a moved occurrence and another meeting have none",
   );
+});
+
+// spec: calendar R16
+test("the page shows each read the shell kept, in its order, and a read it did not keep only as the latest", async () => {
+  const answers: ((view: PageView) => void)[] = [];
+  const read = keptRead(() => new Promise<PageView>((resolve) => answers.push(resolve)));
+  const kept = (n: number): PageView => ({ connected: true, events: [], read: n });
+  // A first read that lands while a second is under way is shown, as the shell keeps it for a brief.
+  const first = read();
+  const second = read();
+  answers[0](kept(5));
+  assert.equal((await first)?.read, 5);
+  answers[1](kept(6));
+  assert.equal((await second)?.read, 6);
+  // One kept before the one shown is not shown again.
+  const third = read();
+  const fourth = read();
+  answers[3](kept(8));
+  answers[2](kept(7));
+  assert.equal((await fourth)?.read, 8);
+  assert.equal(await third, null);
+  // A read not kept, as one made under a page that was left, counts only as the latest call's.
+  const fifth = read();
+  const sixth = read();
+  answers[4]({ connected: true, events: null, read: 0 });
+  assert.equal(await fifth, null);
+  answers[5]({ connected: true, events: null, read: 0 });
+  assert.deepEqual(await sixth, { connected: true, events: null, read: 0 });
 });

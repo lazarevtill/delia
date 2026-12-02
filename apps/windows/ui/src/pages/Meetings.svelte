@@ -13,6 +13,7 @@
     type CalendarView,
     type NoteEvent,
     type PageView,
+    keptRead,
     meetingDays,
     nextChange,
     nextMidnight,
@@ -79,7 +80,7 @@
   }
 
   const readHome = latestRead(() => invoke<CalendarView>("calendar_get"));
-  const readPage = latestRead(async () =>
+  const readPage = keptRead(async () =>
     invoke<PageView>("calendar_page", { lease: await leased(), ...pageRange(Date.now(), pastDays, aheadDays) }),
   );
   const readEvents = latestRead(() => invoke<Record<string, NoteEvent>>("notes_events"));
@@ -286,7 +287,7 @@
             </li>
             {#if briefing === meeting.id}
               <li class="brief" aria-label={S.briefLabel(meeting.title)}>
-                <MeetingBrief {meeting} page onclose={() => (briefing = null)} />
+                <MeetingBrief {meeting} read={page?.read ?? 0} onclose={() => (briefing = null)} />
               </li>
             {/if}
           {/each}
