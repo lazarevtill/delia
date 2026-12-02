@@ -295,6 +295,16 @@ impl Track {
         self.ring.queued() || lock(&self.live).pending_audible(&live_params())
     }
 
+    /// Detection R2, R5: a loopback that sent nothing for `loopbackIdleMs`, all it sent examined, as WASAPI loopback
+    /// sends nothing while nothing plays.
+    pub fn live_idle(&self) -> bool {
+        let live = lock(&self.live);
+        // Under the buffer's lock the writer lands nothing, so a packet captured since is still in the ring.
+        self.source == Source::System
+            && live.idle_for(Duration::from_millis(config().loopback_idle_ms))
+            && !self.ring.queued()
+    }
+
     /// R34: every interruption of this track so far, each discontinuity, dropped packet and open counted, never reset.
     pub fn breaks(&self) -> u64 {
         self.ring.breaks() + self.opens

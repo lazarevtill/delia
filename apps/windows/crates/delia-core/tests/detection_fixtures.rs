@@ -76,7 +76,8 @@ struct Case {
     steps: Vec<Line>,
 }
 
-/// A line of a case: a step of the detector, a recording given to an app, or a stop its recording refused.
+/// A line of a case: a step of the detector, a recording given to an app, a stop its recording refused, or a stop the
+/// computer's sound refused (R2, R5).
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum Line {
@@ -89,6 +90,11 @@ enum Line {
         #[serde(rename = "at")]
         _at: u64,
         refused: String,
+    },
+    Sounding {
+        #[serde(rename = "at")]
+        _at: u64,
+        sounding: String,
     },
     Step {
         at: u64,
@@ -259,6 +265,7 @@ fn replay(fixture: &Fixture, pinned: bool) {
             match step {
                 Line::Owns { owns, .. } => detector.own(&owns.app, &owns.note),
                 Line::Refused { refused, .. } => detector.refused(refused),
+                Line::Sounding { sounding, .. } => detector.sounding(sounding),
                 Line::Step {
                     at,
                     holding,

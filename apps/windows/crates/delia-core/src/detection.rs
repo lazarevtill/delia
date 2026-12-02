@@ -167,11 +167,14 @@ pub struct Detector {
 }
 
 /// R3, R5: a stop asked for and not yet reported done: its recording's note, and whether it was inferred, as a Pause
-/// refuses an inferred stop once made and an owned one only while it lasts.
+/// refuses an inferred stop once made and an owned one only while it lasts; and the episode it ended and the
+/// recording's owner then, given back when the computer's sound refuses the stop (R2).
 #[derive(Clone, Debug)]
 struct Stopping {
     note: String,
     inferred: bool,
+    ended: Option<(String, Episode)>,
+    owner: Option<Owner>,
 }
 
 impl Detector {
@@ -262,12 +265,6 @@ impl Detector {
             return None;
         }
         let stop = self.stop(rules, now, holding, recording, &ended);
-        if let Some(Action::Stop { note, inferred, .. }) = &stop {
-            self.stopping = Some(Stopping {
-                note: note.clone(),
-                inferred: *inferred,
-            });
-        }
         // R3: an episode that sees a recording counts as offered, but for one that starts while a stop at a call's end
         // is under way, as the next call's after the last one ended.
         if recording.is_some() && stop.is_none() {
@@ -325,6 +322,12 @@ impl Detector {
                             let next =
                                 next_call(rules, &self.episodes, holding, since, &owner.note);
                             if free(&owner.app) || next.is_some() {
+                                self.stopping = Some(Stopping {
+                                    note: owner.note.clone(),
+                                    inferred: false,
+                                    ended: Some((owner.app.clone(), episode.clone())),
+                                    owner: Some(owner.clone()),
+                                });
                                 return Some(Action::Stop {
                                     note: owner.note,
                                     left: cut_from(rules, left, running),
@@ -364,7 +367,16 @@ impl Detector {
         })?;
         let left = cut_from(rules, left?, running);
         let next = next_call(rules, &self.episodes, holding, since, running.note);
-        (free(app) || next.is_some()).then(|| Action::Stop {
+        if !free(app) && next.is_none() {
+            return None;
+        }
+        self.stopping = Some(Stopping {
+            note: running.note.to_string(),
+            inferred: true,
+            ended: ended.get(app).map(|episode| (app.clone(), episode.clone())),
+            owner: None,
+        });
+        Some(Action::Stop {
             note: running.note.to_string(),
             left,
             inferred: true,
@@ -390,6 +402,32 @@ impl Detector {
             .is_some_and(|stopping| stopping.note == note)
         {
             self.stopping = None;
+        }
+    }
+
+    /// R2, R5: the stop of `note` was refused as the computer's sound was no longer quiet when it took the recording: the
+    /// call goes on, so the episode it ended is back, waiting for that quiet again, with the recording's owner then; its
+    /// app holding the microphone since continues it.
+    pub fn sounding(&mut self, note: &str) {
+        let Some(stopping) = self.stopping.take_if(|stopping| stopping.note == note) else {
+            return;
+        };
+        if let Some((app, episode)) = stopping.ended {
+            let left = self
+                .episodes
+                .get(&app)
+                .map_or(episode.left, |again| again.left);
+            self.episodes.insert(
+                app,
+                Episode {
+                    left,
+                    waiting: left.is_some(),
+                    ..episode
+                },
+            );
+        }
+        if self.owner.is_none() {
+            self.owner = stopping.owner;
         }
     }
 

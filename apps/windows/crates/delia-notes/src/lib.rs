@@ -175,6 +175,16 @@ pub enum StartError {
     Io(String),
 }
 
+/// Detection R5: what a stop at a call's end did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallEndStop {
+    Stopped,
+    /// The recording is another note's, paused, or for an inferred stop ever paused: it stays as it is.
+    Refused,
+    /// Detection R2: the computer's sound is no longer quiet so long after the cut: the call goes on.
+    Sounding,
+}
+
 /// Detection R5's continuation: the new note that took the recording over, or none, as the slot no longer held that
 /// recording unpaused.
 #[derive(Debug, PartialEq, Eq)]
@@ -1365,9 +1375,13 @@ impl Notes {
                             };
                             let stretch = live.recorder.take_live_chunk(kind);
                             // R34: sound that may be speech is to be decoded: a quiet stop judged before it is none,
-                            // counted under the lock a stop takes, so the stop never sees the stretch gone uncounted.
+                            // counted under the lock a stop takes, so the stop never sees the stretch gone uncounted;
+                            // and the computer's quiet is vouched for again only once it is decoded (detection R5).
                             if stretch.is_some() {
                                 inner.live_takes.fetch_add(1, Ordering::SeqCst);
+                                if kind == SourceKind::System {
+                                    *others.quiet.lock().unwrap() = None;
+                                }
                             }
                             stretch
                         };
@@ -1509,8 +1523,9 @@ impl Notes {
 
     /// Detection R5: Stop for the recording of `id` at its call's end, whose app let go of the microphone at `left`,
     /// only while it runs: one of another note, or paused, or, for an `inferred` stop, one the user ever paused, is left
-    /// as it is (`Ok(false)`). The check and the stop share the recorder's lock, so a Pause, a Resume or another Record
-    /// in between is never stopped. The tracks are cut back where `rules` say (`cut_at`) and the note ends at that
+    /// as it is (`Refused`), and one whose computer's sound is no longer quiet goes on (`Sounding`), its quiet told
+    /// again only once the live transcript vouches for it anew. The check and the stop share the recorder's lock, so a
+    /// Pause, a Resume or another Record in between is never stopped. The tracks are cut back where `rules` say (`cut_at`) and the note ends at that
     /// instant's wall clock (R13); a cut they refuse, as for a let-go before the recording, keeps it whole, ending now.
     /// Once it stopped, why is kept beside the note (note R25).
     pub fn stop_running_at(
@@ -1519,7 +1534,7 @@ impl Notes {
         left: Instant,
         inferred: bool,
         rules: &Rules,
-    ) -> Result<bool, ActionError> {
+    ) -> Result<CallEndStop, ActionError> {
         let (now, now_ms) = (Instant::now(), delia_store::now_ms());
         let live = {
             let mut slot = self.inner.recorder.lock().unwrap();
@@ -1528,11 +1543,18 @@ impl Notes {
                 Some(live)
                     if live.recorder.id != id
                         || live.recorder.paused()
-                        || (inferred && live.recorder.paused_once)
-                        || !still_quiet(&live, left, rules) =>
+                        || (inferred && live.recorder.paused_once) =>
                 {
                     *slot = Some(live);
-                    return Ok(false);
+                    return Ok(CallEndStop::Refused);
+                }
+                Some(live) if !still_quiet(&live, left, rules) => {
+                    *live.others.quiet.lock().unwrap() = None;
+                    let status = status_of(&live);
+                    *slot = Some(live);
+                    drop(slot);
+                    (self.inner.emit)(NotesEvent::Recorder(status));
+                    return Ok(CallEndStop::Sounding);
                 }
                 Some(live) => {
                     self.inner.saving_from(&live, now);
@@ -1558,7 +1580,7 @@ impl Notes {
             Ok(()) => (self.inner.emit)(NotesEvent::Changed(id.to_string())),
             Err(e) => log("could not save why a recording stopped", &[("error", &e)]),
         }
-        Ok(true)
+        Ok(CallEndStop::Stopped)
     }
 
     /// Detection R5's continuation: a new note titled `title` starts recording while the recording of `id` goes on in
@@ -2166,9 +2188,9 @@ impl Notes {
 #[cfg(test)]
 mod tests {
     use super::{
-        ActionError, Begun, Decoder, Engines, HandOver, Held, Labels, Live, Notes, Open, Opening,
-        Power, Recorder, SpeechEngines, StartError, TrashError, add_live_line, opened_sources,
-        pin_stop, recorder, runner, vouched_quiet,
+        ActionError, Begun, CallEndStop, Decoder, Engines, HandOver, Held, Labels, Live, Notes,
+        Open, Opening, Power, Recorder, SpeechEngines, StartError, TrashError, add_live_line,
+        opened_sources, pin_stop, recorder, runner, vouched_quiet,
     };
     use delia_audio::{TrackStatus, WavWriter};
     use delia_core::detection::Rules;
@@ -2586,13 +2608,13 @@ mod tests {
         let id = recording_in_slot(&notes);
         assert_eq!(
             notes.stop_running_at("another", Instant::now(), false, &rules),
-            Ok(false),
+            Ok(CallEndStop::Refused),
             "another note's recording"
         );
         notes.pause().unwrap();
         assert_eq!(
             notes.stop_running_at(&id, Instant::now(), false, &rules),
-            Ok(false),
+            Ok(CallEndStop::Refused),
             "a paused one"
         );
         assert_eq!(notes.status().recording.as_deref(), Some(id.as_str()));
@@ -2601,7 +2623,7 @@ mod tests {
         let id = recording_in_slot(&notes);
         assert_eq!(
             notes.stop_running_at(&id, Instant::now(), false, &rules),
-            Ok(true)
+            Ok(CallEndStop::Stopped)
         );
         assert_eq!(notes.status().recording, None);
         assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Processing);
@@ -2719,7 +2741,7 @@ mod tests {
                 false,
                 &call_end(0, 0)
             ),
-            Ok(true)
+            Ok(CallEndStop::Stopped)
         );
         let note = notes.get(&id).unwrap();
         let lines: Vec<&str> = note.lines.iter().map(|l| l.id.as_str()).collect();
@@ -2785,7 +2807,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(400));
         assert_eq!(
             notes.stop_running_at(&id, left, false, &call_end(300, 0)),
-            Ok(true)
+            Ok(CallEndStop::Stopped)
         );
         let wav = wav_ms(&notes, &id);
         assert!(
@@ -2811,7 +2833,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(800));
         assert_eq!(
             notes.stop_running_at(&id, left, false, &call_end(100, 500)),
-            Ok(true)
+            Ok(CallEndStop::Stopped)
         );
         let wav = wav_ms(&notes, &id);
         assert!(
@@ -2871,12 +2893,14 @@ mod tests {
             call_end_quiet_ms: 60_000,
             ..call_end(0, 0)
         };
-        // The live transcript cannot vouch for the quiet now, as with no device: the call may go on.
+        // The live transcript cannot vouch for the quiet now, as with no device: the call may go on, and its quiet is
+        // told again only once vouched for anew.
         assert_eq!(
             notes.stop_running_at(&id, origin(&notes), false, &rules),
-            Ok(false)
+            Ok(CallEndStop::Sounding)
         );
         assert_eq!(notes.status().recording.as_deref(), Some(id.as_str()));
+        assert_eq!(notes.status().others_quiet, None);
         assert_eq!(notes.store().read_stop(&id).unwrap(), None);
         // A recording with no line of the computer's sound stops at the let-go, as before.
         notes
@@ -2891,7 +2915,7 @@ mod tests {
             .store(0, Ordering::Relaxed);
         assert_eq!(
             notes.stop_running_at(&id, origin(&notes), false, &rules),
-            Ok(true)
+            Ok(CallEndStop::Stopped)
         );
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
@@ -2920,14 +2944,14 @@ mod tests {
         let rules = call_end(0, 0);
         assert_eq!(
             notes.stop_running_at(&id, Instant::now(), true, &rules),
-            Ok(false),
+            Ok(CallEndStop::Refused),
             "a stop inferred from a call"
         );
         assert_eq!(notes.status().recording.as_deref(), Some(id.as_str()));
         assert_eq!(notes.store().read_stop(&id).unwrap(), None);
         assert_eq!(
             notes.stop_running_at(&id, Instant::now(), false, &rules),
-            Ok(true),
+            Ok(CallEndStop::Stopped),
             "the stop of a recording detection started"
         );
         assert!(notes.wait_idle(Duration::from_secs(30)));
@@ -2961,17 +2985,18 @@ mod tests {
                 (stopping.join().unwrap(), pausing.join().unwrap())
             });
             match stopped {
-                Ok(true) => {
+                Ok(CallEndStop::Stopped) => {
                     assert_eq!(paused, Err(ActionError::NotRecording), "Pause found none");
                     assert_eq!(notes.status().recording, None);
                     assert_eq!(notes.store().read_stop(&id).unwrap(), call_ended);
                 }
-                Ok(false) => {
+                Ok(CallEndStop::Refused) => {
                     assert_eq!(paused, Ok(()), "the Pause came first and the stop left it");
                     assert!(notes.status().paused);
                     assert_eq!(notes.store().read_stop(&id).unwrap(), None);
                     notes.stop().unwrap();
                 }
+                Ok(CallEndStop::Sounding) => panic!("no computer's sound to wait for"),
                 Err(e) => panic!("the stop found no recording: {e:?}"),
             }
             assert!(notes.wait_idle(Duration::from_secs(30)));
@@ -2988,7 +3013,7 @@ mod tests {
                 (stopping.join().unwrap(), stopping_by_hand.join().unwrap())
             });
             match (stopped, by_hand) {
-                (Ok(true), Err(ActionError::NotRecording)) => {
+                (Ok(CallEndStop::Stopped), Err(ActionError::NotRecording)) => {
                     assert_eq!(notes.store().read_stop(&id).unwrap(), call_ended);
                 }
                 (Err(ActionError::NotRecording), Ok(())) => {

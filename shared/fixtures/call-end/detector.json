@@ -70,6 +70,29 @@
       {"at": 200000, "holding": [], "recording": {"note": "n1", "paused": false, "othersLines": 2, "othersQuiet": {"since": 195000, "examined": 199000}}, "action": null, "next": 220000},
       {"at": 220000, "holding": [], "recording": {"note": "n1", "paused": false, "othersLines": 2, "othersQuiet": {"since": 195000, "examined": 219000}}, "action": null, "next": null},
       {"at": 262000, "holding": [], "recording": {"note": "n1", "paused": false, "othersLines": 2, "othersQuiet": {"since": 195000, "examined": 261000}}, "action": "stop n1", "left": 200000, "inferred": true, "next": null}
+    ]},
+    {"name": "a stop the computer's sound refused, as it spoke again by the time the stop took the recording, gives the call back: it waits for that quiet again and stops once it came, cut after that sound's newest speech", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
+      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
+      {"at": 6000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false, "othersLines": 3, "othersQuiet": {"since": 5800, "examined": 5900}}, "action": null, "next": null},
+      {"at": 100000, "holding": [], "recording": {"note": "n1", "paused": false, "othersLines": 3, "othersQuiet": {"since": 99000, "examined": 99500}}, "action": null, "next": 120000},
+      {"at": 120000, "holding": [], "recording": {"note": "n1", "paused": false, "othersLines": 3, "othersQuiet": {"since": 99000, "examined": 119500}}, "action": null, "next": null},
+      {"at": 161000, "holding": [], "recording": {"note": "n1", "paused": false, "othersLines": 3, "othersQuiet": {"since": 99000, "examined": 160500}}, "action": "stop n1", "left": 100000, "inferred": false, "next": null},
+      {"at": 161000, "sounding": "n1"},
+      {"at": 162000, "holding": [], "recording": {"note": "n1", "paused": false, "othersLines": 4}, "action": null, "next": null},
+      {"at": 200000, "holding": [], "recording": {"note": "n1", "paused": false, "othersLines": 4, "othersQuiet": {"since": 170000, "examined": 199000}}, "action": null, "next": null},
+      {"at": 231000, "holding": [], "recording": {"note": "n1", "paused": false, "othersLines": 4, "othersQuiet": {"since": 170000, "examined": 230500}}, "action": "stop n1", "left": 170000, "inferred": false, "next": null}
+    ]},
+    {"name": "a stop inferred for a recording by hand that the computer's sound refused gives the call back the same way", "automatic": false, "steps": [
+      {"at": 0, "holding": ["Teams"], "recording": {"note": "n1", "paused": false, "othersLines": 0}, "action": null, "next": null},
+      {"at": 130000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false, "othersLines": 2, "othersQuiet": {"since": 125000, "examined": 129000}}, "action": null, "next": null},
+      {"at": 200000, "holding": [], "recording": {"note": "n1", "paused": false, "othersLines": 2, "othersQuiet": {"since": 195000, "examined": 199000}}, "action": null, "next": 220000},
+      {"at": 262000, "holding": [], "recording": {"note": "n1", "paused": false, "othersLines": 2, "othersQuiet": {"since": 195000, "examined": 261000}}, "action": "stop n1", "left": 200000, "inferred": true, "next": null},
+      {"at": 262000, "sounding": "n1"},
+      {"at": 263000, "holding": [], "recording": {"note": "n1", "paused": false, "othersLines": 3}, "action": null, "next": null},
+      {"at": 330000, "holding": [], "recording": {"note": "n1", "paused": false, "othersLines": 3, "othersQuiet": {"since": 270000, "examined": 329000}}, "action": null, "next": null},
+      {"at": 332000, "holding": [], "recording": {"note": "n1", "paused": false, "othersLines": 3, "othersQuiet": {"since": 270000, "examined": 331000}}, "action": "stop n1", "left": 270000, "inferred": true, "next": null}
     ]}
   ]
 }

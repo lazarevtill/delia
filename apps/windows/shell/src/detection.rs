@@ -10,7 +10,7 @@ use crate::strings::s;
 use delia_audio::{SessionWatch, Waker};
 use delia_core::detection::{Action, Detector, MeetingApp, OthersQuiet, Rules, Running, holding};
 use delia_core::log::log;
-use delia_notes::{ActionError, RecorderStatus};
+use delia_notes::{ActionError, CallEndStop, RecorderStatus};
 use delia_store::settings::save_settings;
 use delia_store::stop_file::StopReason;
 use serde::Deserialize;
@@ -218,6 +218,8 @@ enum Wake {
     Owns { app: String, note: String },
     /// R5: the stop of this note's recording was refused, as by a Pause that came first.
     Refused(String),
+    /// R2, R5: the stop of this note's recording was refused as the computer's sound spoke again: the call goes on.
+    Sounding(String),
     /// Detection was turned off.
     Quit,
 }
@@ -457,6 +459,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             match wake {
                 Ok(Wake::Owns { app, note }) => detector.own(&app, &note),
                 Ok(Wake::Refused(note)) => detector.refused(&note),
+                Ok(Wake::Sounding(note)) => detector.sounding(&note),
                 Ok(Wake::Sessions | Wake::Changed | Wake::Quiet)
                 | Err(RecvTimeoutError::Timeout) => {}
                 Ok(Wake::Quit) | Err(RecvTimeoutError::Disconnected) => return,
@@ -565,9 +568,11 @@ fn stop(
             return;
         }
         match notes.stop_running_at(&note, left, inferred, &rules) {
-            Ok(true) => stopped(&handle, &note),
+            Ok(CallEndStop::Stopped) => stopped(&handle, &note),
             // A Pause came first; the runner learns it, as a Resume may come before its next step sees the Pause.
-            Ok(false) => wake(Wake::Refused(note)),
+            Ok(CallEndStop::Refused) => wake(Wake::Refused(note)),
+            // The recorder already reported the quiet gone, so the call waits for it again.
+            Ok(CallEndStop::Sounding) => wake(Wake::Sounding(note)),
             Err(ActionError::NotRecording) => {}
             Err(e) => crate::error_dialog(&notes::action_error(e)),
         }
@@ -671,6 +676,7 @@ mod tests {
             !rereads(&Ok(Wake::Refused("n1".into()))),
             "a refused stop changes no session"
         );
+        assert!(!rereads(&Ok(Wake::Sounding("n1".into()))));
         assert!(!rereads(&Err(RecvTimeoutError::Disconnected)));
     }
 

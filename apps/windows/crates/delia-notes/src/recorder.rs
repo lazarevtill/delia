@@ -309,7 +309,16 @@ impl Recorder {
             others_pending: system.map_or(0, |system| ms(system.live_pending())),
             audible: tracks().any(Track::live_pending_audible),
             interruptions: tracks().map(Track::breaks).sum(),
-            others_examined: system.map(|system| ms(system.live_examined().0)),
+            // Detection R2, R5: a loopback idle with all it sent examined played nothing since, as far as the
+            // microphone was examined.
+            others_examined: system.map(|system| {
+                let own = ms(system.live_examined().0);
+                if system.live_idle() {
+                    own.max(ms(examined))
+                } else {
+                    own
+                }
+            }),
             others_audible: system.is_some_and(Track::live_pending_audible),
         })
     }
