@@ -36,7 +36,8 @@ private struct Clock: Decodable {
 
 // A stop waiting for quiet goes on with nothing to wait for, the computer's sound not recorded or not connected; waits while
 // sound was heard within `needMs`, looking again at the moment the quiet would reach it, counted from the snapshot it was measured
-// in, `ageMs` before now, but never sooner than `minWaitMs` after now, the next snapshot's; and goes on once it has.
+// in, `ageMs` before now, but never sooner than `minWaitMs` after now, the next snapshot's; and goes on once it has, from a snapshot
+// no older than twice `minWaitMs`.
 // spec: detection R5 recording R34
 @Test func aStopWaitsWhileSoundWasHeardWithinItsQuietAndGivesTheNextMoment() {
     func deadline(_ quiet: Int?, age: Int = 0) -> Int? { quietDeadline(quietMs: quiet, needMs: 60000, now: 1000, ageMs: age, minWaitMs: 1000) }
@@ -45,6 +46,8 @@ private struct Clock: Decodable {
     #expect(deadline(0, age: 400) == 60600, "from the snapshot's own moment")
     #expect(deadline(59999) == 2000 && deadline(59999, age: 5000) == 2000, "never sooner than the next snapshot")
     #expect(deadline(60000) == nil && deadline(600_000) == nil)
+    // A snapshot older than twice `minWaitMs` authorizes no stop, however quiet it was: newer sound may have come since.
+    #expect(deadline(600_000, age: 2000) == nil && deadline(600_000, age: 2001) == 2000 && deadline(nil, age: 9000) == nil)
 }
 
 // The Mac's own detection values read and are checked: a wait and a heard time of whole seconds and a level below full scale,

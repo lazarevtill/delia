@@ -16,10 +16,12 @@ public struct QuietClock: Sendable, Equatable {
 }
 
 /// Detection R5, recording R34: a stop that waits for `needMs` of quiet, quiet `quietMs` as a snapshot `ageMs` old measured it:
-/// nil goes on now, also with nothing to vouch for the quiet (`quietMs` nil); else the moment to look again, when the quiet would
+/// nil goes on now, also with nothing to vouch for the quiet (`quietMs` nil), but never from a snapshot older than twice
+/// `minWaitMs`, the capture's interval, as newer sound may have come since; else the moment to look again, when the quiet would
 /// reach `needMs` counted from that snapshot, never sooner than `minWaitMs` after now, when a newer one has come.
 public func quietDeadline(quietMs: Int?, needMs: Int, now: Int, ageMs: Int = 0, minWaitMs: Int = 0) -> Int? {
-    guard let quietMs, quietMs < needMs else { return nil }
+    guard let quietMs else { return nil }
+    if quietMs >= needMs, ageMs <= 2 * minWaitMs { return nil }
     return max(now - ageMs + needMs - quietMs, now + minWaitMs)
 }
 

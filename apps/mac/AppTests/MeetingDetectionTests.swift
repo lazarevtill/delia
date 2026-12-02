@@ -1214,6 +1214,29 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(rig.recorder.stopped == ["r1"])
 }
 
+// Neither stop is taken from a snapshot older than twice the capture's interval, however quiet it was, as after a wake or a stalled
+// publication newer sound may have come; the next look, an interval later, takes it from a fresh one.
+// spec: detection R5 recording R34
+@MainActor @Test func aStaleSnapshotAuthorizesNoStop() async throws {
+    let rig = try await quietRig()
+    rig.detection.snapshotMs = 1000
+    rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 600_000, ageMs: 2500)
+    try await rig.holding([], at: 6000)
+    try await rig.timer(at: 26000)
+    #expect(rig.watch.asked.isEmpty && rig.detection.wakeAt == 27000, "the call's end waits for a fresh snapshot")
+    rig.heard.ageMs = 0
+    try await rig.timer(at: 27000)
+    #expect(rig.watch.asked.count == 1)
+    let quiet = try await quietStopRig()
+    quiet.detection.snapshotMs = 1000
+    quiet.heard = RecordingQuiet(quietMs: 3_600_000, ageMs: 5000)
+    try await quiet.holding([], at: 0)
+    #expect(quiet.recorder.quietStops.isEmpty && quiet.detection.wakeAt == 1000, "the quiet stop too")
+    quiet.heard.ageMs = 0
+    try await quiet.timer(at: 1000)
+    #expect(quiet.recorder.quietStops == ["by-hand"])
+}
+
 // A call that goes on in a new note does not wait for quiet: the next call's own sound fills the output, and its app on the
 // microphone already shows the old call is over.
 // spec: detection R5
