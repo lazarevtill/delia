@@ -88,7 +88,7 @@ fn status_of(live: &Live) -> RecorderStatus {
         paused_once: live.recorder.paused_once,
         others_lines: live.others.load(Ordering::Relaxed),
         sources: live.recorder.shown_statuses(),
-        resuming: false,
+        resuming: live.resuming,
         saving: false,
     }
 }
@@ -187,6 +187,9 @@ struct Live {
     live: Option<JoinHandle<()>>,
     /// How many live lines the computer's sound gave the recording, which the live thread counts (detection R5).
     others: Arc<AtomicU64>,
+    /// R36, R40: a Resume is opening the devices again, from its look at the recorder to its end, so every report read
+    /// meanwhile says so.
+    resuming: bool,
     _awake: Box<dyn Send>,
 }
 
@@ -278,6 +281,7 @@ impl Inner {
     fn saving_from(&self, live: &Live, asked: Instant) {
         *self.saving.lock().unwrap() = Some(RecorderStatus {
             saving: true,
+            resuming: false,
             elapsed_ms: elapsed_at(live, asked),
             ..status_of(live)
         });
@@ -1152,6 +1156,7 @@ impl Notes {
             live_wake,
             live: None,
             others: Arc::clone(&others),
+            resuming: false,
             _awake: awake,
         };
         (
@@ -1195,7 +1200,16 @@ impl Notes {
                             Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                             Err(mpsc::RecvTimeoutError::Timeout) => {}
                         }
-                        let (seq, statuses, shown, elapsed_ms, paused, paused_once, others_lines) = {
+                        let (
+                            seq,
+                            statuses,
+                            shown,
+                            elapsed_ms,
+                            paused,
+                            paused_once,
+                            others_lines,
+                            resuming,
+                        ) = {
                             let mut slot = inner.recorder.lock().unwrap();
                             let Some(live) = slot.as_mut() else {
                                 return;
@@ -1213,6 +1227,7 @@ impl Notes {
                                 live.recorder.paused(),
                                 live.recorder.paused_once,
                                 live.others.load(Ordering::Relaxed),
+                                live.resuming,
                             )
                         };
                         // R23: new warnings land in the note and are saved with it.
@@ -1235,7 +1250,7 @@ impl Notes {
                             paused_once,
                             others_lines,
                             sources: shown,
-                            resuming: false,
+                            resuming,
                             saving: false,
                         }));
                     }
@@ -1597,13 +1612,16 @@ impl Notes {
             let _ = monitor.join();
         }
         // R36, R40: a Stop took it out of the slot, so the controls say so, its time stopped at the Stop, until it is
-        // saved; not one a continuation ended, which records in its place (`saving_from`).
+        // saved; not one a continuation ended, which records in its place (`saving_from`), nor while a recording
+        // started since is in the slot, which the controls show.
         let saving = {
-            let _slot = self.inner.recorder.lock().unwrap();
+            let slot = self.inner.recorder.lock().unwrap();
             let mut saving = self.inner.saving.lock().unwrap();
             saving
                 .as_mut()
-                .filter(|status| status.recording.as_ref() == Some(&live.recorder.id))
+                .filter(|status| {
+                    slot.is_none() && status.recording.as_ref() == Some(&live.recorder.id)
+                })
                 .map(|status| {
                     status.elapsed_ms = elapsed_at(&live, asked);
                     RecorderStatus {
@@ -1655,20 +1673,22 @@ impl Notes {
     /// records alone (R25), and R16 tries again. When neither opens, the recording stays paused and Resume is refused.
     /// Resume while recording changes nothing. The one Resume of the app: every control that resumes calls it.
     pub fn resume(&self) -> Result<(), ActionError> {
-        // The controls say the Resume was taken while the devices open, which holds the recorder.
-        let resuming = {
-            let slot = self.inner.recorder.lock().unwrap();
-            let live = slot.as_ref().ok_or(ActionError::NotRecording)?;
-            live.recorder.paused().then(|| RecorderStatus {
-                resuming: true,
-                ..status_of(live)
-            })
+        // The controls say the Resume was taken while the devices open, which holds the recorder: the recording says it
+        // from here to the end, so a report read in between, the watch's or a status, says it too.
+        let (id, resuming) = {
+            let mut slot = self.inner.recorder.lock().unwrap();
+            let live = slot.as_mut().ok_or(ActionError::NotRecording)?;
+            live.resuming = live.recorder.paused();
+            (
+                live.recorder.id.clone(),
+                live.resuming.then(|| status_of(live)),
+            )
         };
         if let Some(status) = resuming {
             (self.inner.emit)(NotesEvent::Recorder(status));
         }
         let mut slot = self.inner.recorder.lock().unwrap();
-        let Some(live) = slot.as_mut() else {
+        let Some(live) = slot.as_mut().filter(|live| live.recorder.id == id) else {
             drop(slot);
             // A Stop taken since: its reports may have gone before the one above, which is not the last word.
             (self.inner.emit)(NotesEvent::Recorder(self.status()));
@@ -1682,6 +1702,7 @@ impl Notes {
                 outcome = Err(ActionError::NoAudio);
             }
         }
+        live.resuming = false;
         drop(slot);
         (self.inner.emit)(NotesEvent::Recorder(self.status()));
         outcome
@@ -2390,6 +2411,7 @@ mod tests {
             live_wake,
             live: None,
             others: Arc::default(),
+            resuming: false,
             _awake: inner.power.keep_awake(),
         });
         begun.id().to_string()
@@ -3063,6 +3085,70 @@ mod tests {
             told.windows(2).all(|pair| pair[0].seq < pair[1].seq),
             "{told:?}"
         );
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: recording R36 R40
+    #[test]
+    fn every_report_read_while_a_resume_opens_the_devices_says_so() {
+        let root =
+            std::env::temp_dir().join(format!("delia-notes-resume-held-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let read = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let notes = notes_telling(&root, {
+            let read = Arc::clone(&read);
+            // A status read between the Resume's report and its devices opening, as the window's or a watch tick's.
+            move |notes, status| {
+                if status.resuming {
+                    read.lock().unwrap().push(notes.status());
+                }
+            }
+        });
+        recording_in_slot(&notes);
+        notes.pause().unwrap();
+        // The test's recorder has no device to open again: the Resume is refused once it tried.
+        assert_eq!(notes.resume(), Err(ActionError::NoAudio));
+        let read = read.lock().unwrap().clone();
+        assert_eq!(read.len(), 1, "{read:?}");
+        assert!(read[0].resuming && read[0].paused, "{read:?}");
+        assert!(!notes.status().resuming, "the Resume ended");
+        notes.stop().unwrap();
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: recording R36 R40
+    #[test]
+    fn a_stopped_recording_never_says_it_is_saving_over_one_started_since() {
+        let root =
+            std::env::temp_dir().join(format!("delia-notes-saving-over-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let told = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let notes = notes_telling(&root, {
+            let told = Arc::clone(&told);
+            move |_, status| told.lock().unwrap().push(status)
+        });
+        let stopped = recording_in_slot(&notes);
+        // A Stop takes it out of the slot, and a Record starts another before the first one's end reports.
+        let live = {
+            let mut slot = notes.inner.recorder.lock().unwrap();
+            let live = slot.take().unwrap();
+            notes.inner.saving_from(&live, Instant::now());
+            live
+        };
+        let started = recording_in_slot(&notes);
+        notes.end(live, Instant::now(), delia_store::now_ms(), None);
+        assert!(
+            told.lock().unwrap().iter().all(|status| !status.saving),
+            "{told:?}"
+        );
+        let last = told.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(last.recording.as_deref(), Some(started.as_str()));
+        assert_ne!(stopped, started);
+        notes.stop().unwrap();
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
         let _ = std::fs::remove_dir_all(root);
