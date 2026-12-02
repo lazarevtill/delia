@@ -21,9 +21,9 @@ pub struct Aac {
     pub bytes_per_second: u32,
 }
 
-/// Media Foundation's failure as an I/O error carrying its code, which the caller logs.
+/// Media Foundation's failure as an I/O error carrying its code as the OS error, which the log keeps.
 fn failed(e: windows::core::Error) -> io::Error {
-    io::Error::other(format!("0x{:08X}", e.code().0 as u32))
+    io::Error::from_raw_os_error(e.code().0)
 }
 
 fn started() -> io::Result<Started> {
@@ -158,7 +158,7 @@ pub fn m4a_duration_ms(path: &Path) -> io::Result<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Aac, m4a_duration_ms, write_m4a};
+    use super::{Aac, failed, m4a_duration_ms, write_m4a};
     use crate::mix::Tracks;
     use crate::wav::write_header;
     use std::path::{Path, PathBuf};
@@ -184,6 +184,17 @@ mod tests {
         let path = dir.join(name);
         std::fs::write(&path, bytes).unwrap();
         path
+    }
+
+    // spec: recording R47
+    #[test]
+    fn media_foundations_failure_keeps_its_code_for_the_log() {
+        // MF_E_INVALIDMEDIATYPE.
+        let code = 0xC00D_36B4_u32 as i32;
+        let e = failed(windows::core::Error::from_hresult(windows::core::HRESULT(
+            code,
+        )));
+        assert_eq!(e.raw_os_error(), Some(code));
     }
 
     // spec: recording R47

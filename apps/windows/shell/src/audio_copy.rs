@@ -336,21 +336,23 @@ fn write_copy(
     written
 }
 
-/// R47: moves `temp` to the first free name of `base` in `folder`, never replacing a file there.
+/// R47: moves `temp` to the first free name of `base` in `folder`, never replacing a file there. The move takes both
+/// paths in their extended-length form, as a folder's path and a title together may be longer than Windows' short paths.
 fn publish(temp: &Path, folder: &Path, base: &str) -> io::Result<PathBuf> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS};
     use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
     let wide = |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain([0]).collect() };
-    let from = wide(temp);
+    let from = wide(&std::fs::canonicalize(temp)?);
+    let long = std::fs::canonicalize(folder)?;
     for number in 1..=10_000u32 {
         let name = if number == 1 {
             format!("{base}.m4a")
         } else {
             format!("{base} {number}.m4a")
         };
+        let to = wide(&long.join(&name));
         let out = folder.join(name);
-        let to = wide(&out);
         // SAFETY: both paths are NUL-terminated and live through the call. Without MOVEFILE_REPLACE_EXISTING the move
         // fails on any file at `out`, and it returns once the move is on the disk.
         if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) } != 0 {
@@ -505,9 +507,19 @@ pub fn audio_copy_clear(state: State<NotesState>) -> Result<CopyView, String> {
 }
 
 /// R47: the note's copy that failed, for its page; none when it did not.
-#[tauri::command]
-pub fn audio_copy_note(id: String) -> Option<Failed> {
-    COPIER.lock().unwrap().failed.get(&id).cloned()
+#[tauri::command(async)]
+pub fn audio_copy_note(state: State<NotesState>, id: String) -> Option<Failed> {
+    let failed = COPIER.lock().unwrap().failed.get(&id).cloned()?;
+    Some(offered(failed, || state.notes.audio_kept(&id)))
+}
+
+/// R47: a failed copy as its page offers it: Try again only while the note's audio is still kept, as Delete audio may
+/// have taken it since the copy failed.
+fn offered(failed: Failed, kept: impl FnOnce() -> bool) -> Failed {
+    Failed {
+        retry: failed.retry && kept(),
+        ..failed
+    }
 }
 
 /// R47: Try again: a copy still owed is asked once more, after the ones queued.
@@ -531,7 +543,7 @@ pub fn audio_copy_retry(app: AppHandle, state: State<NotesState>, id: String) {
 
 #[cfg(test)]
 mod tests {
-    use super::{UNFINISHED, copy_name, folder_name, publish, remove_leftovers};
+    use super::{Failed, UNFINISHED, copy_name, folder_name, offered, publish, remove_leftovers};
     use std::path::PathBuf;
     use std::time::{Duration, SystemTime};
 
@@ -589,6 +601,38 @@ mod tests {
         );
         assert!(!temp.exists());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // spec: recording R47
+    #[test]
+    fn a_copy_is_published_where_its_path_is_longer_than_windows_short_paths() {
+        let dir = folder("long").join("a".repeat(120)).join("b".repeat(60));
+        std::fs::create_dir_all(&dir).unwrap();
+        let temp = dir.join(format!("{UNFINISHED}w-1.m4a"));
+        std::fs::write(&temp, b"copy").unwrap();
+        let base = "c".repeat(150);
+        let out = publish(&temp, &dir, &base).unwrap();
+        assert!(out.as_os_str().len() > 260);
+        assert_eq!(out, dir.join(format!("{base}.m4a")));
+        assert_eq!(std::fs::read(&out).unwrap(), b"copy");
+        let _ = std::fs::remove_dir_all(folder("long"));
+    }
+
+    // spec: recording R47
+    #[test]
+    fn try_again_is_offered_only_while_the_notes_audio_is_still_kept() {
+        let failed = Failed {
+            folder: "Calls".into(),
+            retry: true,
+        };
+        assert!(offered(failed.clone(), || true).retry);
+        // Delete audio took it since the copy failed.
+        assert!(!offered(failed, || false).retry);
+        let never = Failed {
+            folder: "Calls".into(),
+            retry: false,
+        };
+        assert!(!offered(never, || true).retry);
     }
 
     // spec: recording R47

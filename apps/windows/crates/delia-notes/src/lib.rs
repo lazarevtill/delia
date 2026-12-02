@@ -1599,14 +1599,18 @@ impl Notes {
         }
         let id = live.recorder.id.clone();
         let sources = statuses.iter().map(|s| s.info()).collect();
-        // R47: its copy is owed, and its audio held, before its note is saved complete.
+        // R47: its copy is owed, and its audio held, before its note is saved complete; in one step, so a copy made at
+        // once releases its audio only once it is held.
         let title = self
             .inner
             .note(&id)
             .map(|note| note.title)
             .unwrap_or_default();
-        if (self.inner.owe_copy)(&id, &title) {
-            self.inner.held.lock().unwrap().insert(id.clone());
+        {
+            let mut held = self.inner.held.lock().unwrap();
+            if (self.inner.owe_copy)(&id, &title) {
+                held.insert(id.clone());
+            }
         }
         self.inner.update(&id, |note| {
             // Detection R5: a line that ends past the cut goes whole in the same save, as the WAVs no longer hold its
@@ -1876,6 +1880,8 @@ impl Notes {
 
     /// R47: the audio of these notes goes to the sweeps again, as their copies are made or no longer owed; a sweep
     /// follows when one was held.
+    /// Never called while the settings or the copies' own state are locked: Stop holds the notes held while it owes a
+    /// copy, which locks them.
     pub fn release_audio(&self, ids: &[String]) {
         let released = {
             let mut held = self.inner.held.lock().unwrap();
@@ -2893,6 +2899,58 @@ mod tests {
         assert_eq!(*asked.lock().unwrap(), vec![(id.clone(), true)]);
         assert!(notes.inner.held.lock().unwrap().contains(&id));
         notes.release_audio(std::slice::from_ref(&id));
+        assert!(!notes.inner.held.lock().unwrap().contains(&id));
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: recording R47
+    #[test]
+    fn a_copy_made_as_soon_as_it_is_owed_never_leaves_its_audio_held() {
+        let root =
+            std::env::temp_dir().join(format!("delia-notes-copy-at-once-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let app = Arc::new(std::sync::OnceLock::<std::sync::Weak<super::Inner>>::new());
+        let copier = Arc::new(std::sync::Mutex::new(None));
+        let notes = Notes::open_with(
+            NoteStore::at(root.clone()).unwrap(),
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            Arc::new(Counted::default()) as Arc<dyn Power>,
+            Labels {
+                me: "Me".into(),
+                person: "Person {0}".into(),
+                others: "Others".into(),
+                call: vec!["Call · {0}".into()],
+            },
+            Opening {
+                retention_bytes: u64::MAX,
+                vocabulary: Vec::new(),
+                copies: Copies {
+                    held: Vec::new(),
+                    owe: Arc::new({
+                        let (app, copier) = (Arc::clone(&app), Arc::clone(&copier));
+                        move |id, _| {
+                            // The copier makes the copy and releases its audio while Stop is still owing it.
+                            let inner = app.get().and_then(std::sync::Weak::upgrade).unwrap();
+                            let id = id.to_string();
+                            *copier.lock().unwrap() = Some(std::thread::spawn(move || {
+                                Notes { inner }.release_audio(&[id]);
+                            }));
+                            std::thread::sleep(Duration::from_millis(200));
+                            true
+                        }
+                    }),
+                },
+            },
+            Arc::new(|_| ()),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        app.set(Arc::downgrade(&notes.inner)).unwrap();
+        let id = recording_in_slot(&notes);
+        notes.stop().unwrap();
+        let release = copier.lock().unwrap().take().unwrap();
+        release.join().unwrap();
         assert!(!notes.inner.held.lock().unwrap().contains(&id));
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
