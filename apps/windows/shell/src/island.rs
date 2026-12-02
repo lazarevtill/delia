@@ -2119,6 +2119,7 @@ static LATEST: Mutex<RecorderStatus> = Mutex::new(RecorderStatus {
     paused: false,
     paused_once: false,
     others_lines: 0,
+    others_quiet: None,
     resuming: false,
     saving: false,
     sources: Vec::new(),
@@ -4386,6 +4387,7 @@ mod tests {
             paused: status.paused,
             paused_once: false,
             others_lines: 0,
+            others_quiet: None,
             resuming: status.resuming,
             saving: status.saving,
             sources: status
@@ -4745,6 +4747,7 @@ mod tests {
                 paused: case.paused,
                 paused_once: false,
                 others_lines: 0,
+                others_quiet: None,
                 resuming: false,
                 saving: false,
                 sources: case

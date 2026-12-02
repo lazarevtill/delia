@@ -4,6 +4,7 @@
   "stopMarginSeconds": 5,
   "minKeptSeconds": 30,
   "callMinSeconds": 120,
+  "callEndQuietSeconds": 60,
   "promptSeconds": 30,
   "apps": [
     {"name": "Teams", "windows": ["ms-teams", "teams"], "mac": ["com.microsoft.teams2", "com.microsoft.teams2.helper"], "browser": false, "linkHosts": ["teams.microsoft.com", "teams.live.com"]},

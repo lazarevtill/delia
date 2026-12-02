@@ -1,8 +1,11 @@
-//! Replays `shared/fixtures/detection/detector.json`, `shared/fixtures/auto-stop/detector.json` and
-//! `shared/fixtures/continue/detector.json` (docs/specs/detection.md, section Fixtures).
+//! Replays `shared/fixtures/detection/detector.json`, `shared/fixtures/auto-stop/detector.json`,
+//! `shared/fixtures/continue/detector.json` and `shared/fixtures/call-end/detector.json` (docs/specs/detection.md,
+//! section Fixtures).
 // spec: detection R1 R2 R3 R4 R5
 
-use delia_core::detection::{Action, Detector, MeetingApp, Rules, Running, cut_at, holding};
+use delia_core::detection::{
+    Action, Detector, MeetingApp, OthersQuiet, Rules, Running, cut_at, holding,
+};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
@@ -33,6 +36,9 @@ struct Config {
     min_kept_seconds: u64,
     #[serde(default)]
     call_min_seconds: u64,
+    /// R2, R5: a muted call's end, which only `call-end/detector.json` gives.
+    #[serde(default)]
+    call_end_quiet_seconds: u64,
     apps: Vec<App>,
 }
 
@@ -70,7 +76,8 @@ struct Case {
     steps: Vec<Line>,
 }
 
-/// A line of a case: a step of the detector, a recording given to an app, or a stop its recording refused.
+/// A line of a case: a step of the detector, a recording given to an app, a stop its recording refused, or a stop the
+/// computer's sound refused (R2, R5).
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum Line {
@@ -83,6 +90,11 @@ enum Line {
         #[serde(rename = "at")]
         _at: u64,
         refused: String,
+    },
+    Sounding {
+        #[serde(rename = "at")]
+        _at: u64,
+        sounding: String,
     },
     Step {
         at: u64,
@@ -115,6 +127,16 @@ struct Recording {
     paused_once: bool,
     #[serde(default)]
     others_lines: u64,
+    /// R2, R5: where the computer's sound's quiet began and how far the recording was examined, in the detector's ms.
+    #[serde(default)]
+    others_quiet: Option<Quiet>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Quiet {
+    since: u64,
+    examined: u64,
 }
 
 fn fixture() -> Fixture {
@@ -138,6 +160,13 @@ fn continuation() -> Fixture {
     .expect("continue/detector.json")
 }
 
+fn call_end() -> Fixture {
+    serde_json::from_str(include_str!(
+        "../../../../../shared/fixtures/call-end/detector.json"
+    ))
+    .expect("call-end/detector.json")
+}
+
 fn rules(config: &Config) -> Rules {
     Rules {
         sustain_ms: config.sustain_seconds * 1000,
@@ -145,6 +174,7 @@ fn rules(config: &Config) -> Rules {
         margin_ms: config.stop_margin_seconds * 1000,
         floor_ms: config.min_kept_seconds * 1000,
         call_min_ms: config.call_min_seconds * 1000,
+        call_end_quiet_ms: config.call_end_quiet_seconds * 1000,
         apps: config
             .apps
             .iter()
@@ -202,6 +232,13 @@ fn a_call_begun_during_the_recording_goes_on_in_a_new_note() {
     replay(&continuation(), true);
 }
 
+// spec: detection R2 R5 R7. A let-go with the computer's sound still speaking, as a muted call's, ends the call only
+// once that sound was quiet too.
+#[test]
+fn a_muted_call_ends_only_once_the_computers_sound_was_quiet_too() {
+    replay(&call_end(), true);
+}
+
 // spec: detection R5
 #[test]
 fn a_cut_keeps_the_recording_whole_when_the_let_go_is_before_it_or_too_early_in_it() {
@@ -228,6 +265,7 @@ fn replay(fixture: &Fixture, pinned: bool) {
             match step {
                 Line::Owns { owns, .. } => detector.own(&owns.app, &owns.note),
                 Line::Refused { refused, .. } => detector.refused(refused),
+                Line::Sounding { sounding, .. } => detector.sounding(sounding),
                 Line::Step {
                     at,
                     holding,
@@ -243,6 +281,10 @@ fn replay(fixture: &Fixture, pinned: bool) {
                         paused: recording.paused,
                         paused_once: recording.paused_once,
                         others_lines: recording.others_lines,
+                        others_quiet: recording.others_quiet.as_ref().map(|quiet| OthersQuiet {
+                            since: quiet.since,
+                            examined: quiet.examined,
+                        }),
                     });
                     let found = detector.step(&rules, *at, &holding, recording, case.automatic);
                     let place = format!("{}: step {index} at {at}", case.name);
@@ -308,6 +350,7 @@ fn a_call_is_on_once_an_episode_held_for_sustain_and_a_short_let_go_keeps_it() {
             paused: false,
             paused_once: false,
             others_lines: 0,
+            others_quiet: None,
         }),
         false,
     );

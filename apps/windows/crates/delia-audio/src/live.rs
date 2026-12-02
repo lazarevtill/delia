@@ -81,6 +81,11 @@ impl LiveBuffer {
         self.end().saturating_sub(self.next.max(self.start))
     }
 
+    /// Detection R2, R5: no samples wait and none came for `idle`, as from a loopback with nothing playing.
+    pub(crate) fn idle_for(&self, idle: std::time::Duration) -> bool {
+        self.pending() == 0 && self.appended.is_some_and(|at| at.elapsed() >= idle)
+    }
+
     /// R34: whether the samples waiting hold any sound at or over `quiet_peak`, as speech not decoded yet may.
     pub(crate) fn pending_audible(&self, p: &LiveParams) -> bool {
         let from = self.next.max(self.start) - self.start;
@@ -172,6 +177,24 @@ mod tests {
             cut_window: RATE / 10,
             cut_search: RATE * 8,
         }
+    }
+
+    // spec: detection R2 R5
+    #[test]
+    fn the_buffer_is_idle_once_nothing_waits_and_nothing_came_for_the_idle_time() {
+        let p = params();
+        let idle = std::time::Duration::from_millis(20);
+        let mut live = LiveBuffer::default();
+        assert!(!live.idle_for(idle), "nothing came yet");
+        live.append(&vec![0.0; RATE * 2], &p);
+        assert!(!live.idle_for(idle), "samples wait");
+        assert_eq!(live.take(&p), None, "a quiet stretch is skipped");
+        assert!(!live.idle_for(idle), "samples came a moment ago");
+        std::thread::sleep(idle);
+        assert!(live.idle_for(idle));
+        live.append(&vec![0.5; RATE / 2], &p);
+        std::thread::sleep(idle);
+        assert!(!live.idle_for(idle), "sound waits to be examined");
     }
 
     // spec: recording R34. What waits for the live transcript, how far it examined, quiet stretches skipped
