@@ -1139,6 +1139,26 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(rig.recorder.quietStops == ["r1"] && rig.recorder.stops == 0)
 }
 
+// The call's own app back alone while the fresh read that follows the wait is pending, as the user unmuting just then, gives the
+// recording back to it as the wait's own end does, in a list the watch tells or in the read itself: the call's next end asks again.
+// spec: detection R5
+@MainActor @Test func theCallsOwnAppBackDuringTheReadTakesTheRecordingBack() async throws {
+    for inRead in [false, true] {
+        let rig = try await quietRig()
+        rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 60000)
+        try await rig.holding([], at: 6000)
+        try await rig.timer(at: 26000)
+        #expect(rig.watch.asked.count == 1)
+        if inRead { rig.watch.answer(.holding(["us.zoom.xos"])); try await rig.settled() }
+        else { try await rig.holding(["us.zoom.xos"], at: 26500); rig.watch.answer(.holding([])); try await rig.settled() }
+        #expect(rig.vetoes == ["stop-vetoed-held"] && rig.recorder.stops == 0, "in the read \(inRead)")
+        if inRead { try await rig.holding(["us.zoom.xos"], at: 27000) } // the watch tells it after the read
+        try await rig.holding([], at: 30000)
+        try await rig.timer(at: 50000)
+        #expect(rig.watch.asked.count == 1, "its end asks again: in the read \(inRead)")
+    }
+}
+
 // The user's Stop while the fresh read is pending drops the read: its answer, which would find the call's sound heard again, sets no
 // wait again and arms no timer.
 // spec: detection R5

@@ -78,9 +78,9 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     /// The watch's fresh read, while this start of detection lasts; nil from a watch that cannot make one.
     @ObservationIgnored private var recheck: FreshReadAsk?
     /// The stop waiting for the fresh read (R5): its recording, the call that goes on in a new note, if any, its app and when its
-    /// episode began, and whether a list the watch told since the ask, or the one it had told at the ask, names a listed app
-    /// other than that one.
-    @ObservationIgnored private var asked: (id: String, next: (app: String, since: Int)?, held: Bool, waited: Wait?)?
+    /// episode began, the listed apps other than that one that a list the watch told since the ask, or the one it had told at the
+    /// ask, names, and the wait it follows, if any.
+    @ObservationIgnored private var asked: (id: String, next: (app: String, since: Int)?, heldBy: Set<String>, waited: Wait?)?
     /// R5's continuation: the recording stopping at its call's end, and the call that goes on once it stopped by itself, its app
     /// and its episode's start. Set after the stop is asked for, whether or not the controller took it; bound to that id, it can
     /// start nothing for another, and the next stop or detection's end replaces or clears it.
@@ -177,7 +177,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         // The call that goes on is the next app's episode as it is now.
         let call = next.flatMap { app in detector.episodeStart(app).map { (app: app, since: $0) } }
         guard let recheck else { return stop(id, then: call) }
-        asked = (id, call, holding.contains { $0 != next }, waited)
+        asked = (id, call, Set(holding.filter { $0 != next }), waited)
         let token = generation
         recheck { answer in Task { @MainActor [weak self] in self?.answered(answer, id: id, token) } }
     }
@@ -220,7 +220,8 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         guard let told else { return end() }
         given = kept()
         holding = meetingAppsHolding(rules, processes: told, running: runningApps(), given: &given); listed = true
-        if holding.contains(where: { $0 != asked?.next?.app }) { asked?.held = true }
+        let next = asked?.next?.app
+        asked?.heldBy.formUnion(holding.filter { $0 != next })
         step()
     }
     /// R5: the fresh read's answer decides only the stop it was asked for, after a wait only while the quiet it waited for is still
@@ -238,7 +239,13 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         case .holding(let processes):
             var copy = kept() // the call service keeps the app the watch's lists gave it; a read never changes it
             let apps = meetingAppsHolding(rules, processes: processes, running: runningApps(), given: &copy)
-            if ask.held || apps.contains(where: { $0 != ask.next?.app }) { vetoed("stop-vetoed-held"); step() }
+            let others = ask.heldBy.union(apps.filter { $0 != ask.next?.app })
+            if !others.isEmpty {
+                vetoed("stop-vetoed-held")
+                // Its own call back alone, as the user unmuting while the read was pending: that call's again, as at the wait's end.
+                if let wait = ask.waited, others == [wait.app] { detector.own(wait.app, recording: id, corroborated: wait.both) }
+                step()
+            }
             // Heard again while the read was pending: the stop waits again, its timer set again, and does not stop.
             else if let wait = ask.waited, waitDeadline(wait, quiet(), now()) != nil { waiting = wait; step() }
             // A read without the next call's app on the microphone is a plain stop at the call's end.
