@@ -1,6 +1,6 @@
 // Meeting detection's rules (docs/specs/detection.md R1 to R5, and R7's next moment): which meeting apps hold the
-// microphone, their episodes, when one is offered or starts a recording, when a recording it started stops, and whether a
-// call is on (docs/specs/recording.md R45). The
+// microphone, their episodes, when one is offered or starts a recording, when a recording it started or a call corroborates
+// stops, and whether a call is on (docs/specs/recording.md R45). The
 // caller gives the time; the detector says what to do now and when it next may have something to do, so nothing runs
 // between. The same rules as Windows' `delia-core/src/detection.rs`, replaying the same fixture.
 
@@ -16,13 +16,14 @@ public struct DetectionConfig: Decodable, Sendable {
     }
     public let sustainSeconds: Int
     public let graceSeconds: Int
+    public let callMinSeconds: Int
     public let promptSeconds: Int
     public let apps: [App]
     /// The Mac's rules: each app's processes named by their bundle ids. An invalid file is a configuration fault.
     public func macRules() throws -> MeetingRules {
-        guard sustainSeconds > 0, graceSeconds > sustainSeconds, promptSeconds > 0, !apps.isEmpty,
+        guard sustainSeconds > 0, graceSeconds > sustainSeconds, callMinSeconds > 0, promptSeconds > 0, !apps.isEmpty,
               apps.allSatisfy({ !$0.name.isEmpty && !$0.mac.isEmpty }) else { throw CaptureRuleError.invalid }
-        return MeetingRules(sustainMs: sustainSeconds * 1000, graceMs: graceSeconds * 1000,
+        return MeetingRules(sustainMs: sustainSeconds * 1000, graceMs: graceSeconds * 1000, callMinMs: callMinSeconds * 1000,
                             apps: apps.map { MeetingApp(name: $0.name, processes: $0.mac, browser: $0.browser, linkHosts: $0.linkHosts) })
     }
 }
@@ -43,8 +44,13 @@ public struct MeetingApp: Sendable, Equatable {
 public struct MeetingRules: Sendable, Equatable {
     public let sustainMs: Int
     public let graceMs: Int
+    /// R5: how long an app's episode must overlap a recording that belongs to no app before a call can corroborate it; by
+    /// default none can.
+    public let callMinMs: Int
     public let apps: [MeetingApp]
-    public init(sustainMs: Int, graceMs: Int, apps: [MeetingApp]) { self.sustainMs = sustainMs; self.graceMs = graceMs; self.apps = apps }
+    public init(sustainMs: Int, graceMs: Int, callMinMs: Int = .max, apps: [MeetingApp]) {
+        self.sustainMs = sustainMs; self.graceMs = graceMs; self.callMinMs = callMinMs; self.apps = apps
+    }
 }
 
 /// R1: the apps holding the microphone, each once and in the rules' order, from the names of the processes that hold
@@ -82,8 +88,11 @@ public enum MeetingAction: Equatable, Sendable {
 public struct MeetingDetector: Sendable {
     /// An app's episode (R2): when it started, when the app let go of the microphone if it does not hold it now, whether
     /// it was offered (R3), whether it held the microphone at its `sustainMs` or after, which makes it a call (recording R45),
-    /// and the recording its first step saw running, so it began during that one (R5's continuation).
-    private struct Episode: Sendable { var since: Int; var left: Int?; var offered = false; var call = false; var during: String? }
+    /// and the recording it overlapped (R5).
+    private struct Episode: Sendable { var since: Int; var left: Int?; var offered = false; var call = false; var overlap: Overlap? }
+    /// R5: the recording an episode overlapped: its id, the first moment a step saw both, and how many moments of the computer's
+    /// sound the recording had heard then and when the app last held the microphone.
+    private struct Overlap: Sendable { let recording: String; let from: Int; let heardFrom: Int; var heardHeld: Int }
     /// The recording detection started: its app, its id, and whether a step saw it run, as the recorder may report it
     /// after the start that gave it.
     private struct Owner: Sendable { let app: String; let recording: String; var seen = false }
@@ -92,17 +101,27 @@ public struct MeetingDetector: Sendable {
     public init() {}
 
     /// The detector at `now` in ms: the apps holding the microphone, the recording running (its id, whether it is paused, and
-    /// whether the user ever paused it), and whether `recordMeetings` is on.
+    /// whether the user ever paused it), how many moments of the computer's sound it heard so far, a count that only grows, as
+    /// Windows' live lines of the computer's sound, and whether `recordMeetings` is on.
     public mutating func step(_ rules: MeetingRules, now: Int, holding: [String], recording: (id: String, paused: Bool, pausedOnce: Bool)?,
-                              automatic: Bool) -> MeetingAction? {
+                              heard: Int = 0, automatic: Bool) -> MeetingAction? {
         // R2: let go for `graceMs`, the episode is over, also when the moment passed unseen and the app holds the
         // microphone again now, which is then a new episode.
         let ended = episodes.filter { $0.value.left.map { now >= $0 + rules.graceMs } ?? false }
         for app in ended.keys { episodes[app] = nil }
-        for app in holding { episodes[app, default: Episode(since: now, during: recording?.id)].left = nil }
-        for (app, episode) in episodes where episode.left == nil && !holding.contains(app) { episodes[app]?.left = now }
+        for app in holding { episodes[app, default: Episode(since: now)].left = nil }
         // Recording R45: held now, at its sustain moment or after it, as an offer waits for (R3), whatever the offer did.
         for app in holding where now >= (episodes[app]?.since ?? now) + rules.sustainMs { episodes[app]?.call = true }
+        // R5: what each episode saw of the recording running, what it heard until the app let go included.
+        if let recording {
+            for (app, episode) in episodes {
+                if episode.overlap?.recording != recording.id {
+                    episodes[app]?.overlap = Overlap(recording: recording.id, from: now, heardFrom: heard, heardHeld: heard)
+                }
+                if episode.left == nil { episodes[app]?.overlap?.heardHeld = heard }
+            }
+        }
+        for (app, episode) in episodes where episode.left == nil && !holding.contains(app) { episodes[app]?.left = now }
         // R3: an episode that sees a recording counts as offered, also one that starts in the step that stops it.
         if recording != nil { for app in episodes.keys { episodes[app]?.offered = true } }
         // R5: the owned recording stops with its app's episode, unless paused, only while no other listed app holds the
@@ -114,24 +133,43 @@ public struct MeetingDetector: Sendable {
                 if let call = ended[current.app] {
                     owner = nil
                     guard !recording.paused, !recording.pausedOnce else { return nil }
-                    if !holding.contains(where: { $0 != current.app }) { return .stop(current.recording) }
-                    // R5's continuation: the first app in the file's order holding the microphone in a call that began after
-                    // this one, while this recording ran.
-                    let next = rules.apps.first { app in
-                        holding.contains(app.name) && episodes[app.name].map { $0.call && $0.since > call.since && $0.during == current.recording } == true
-                    }
-                    if let next { return .stop(current.recording, next: next.name) }
+                    let next = nextCall(rules, holding: holding, after: call.since, recording: current.recording)
+                    if next != nil || !holding.contains(where: { $0 != current.app }) { return .stop(current.recording, next: next) }
                 }
             } else if recording != nil || current.seen {
                 owner = nil
             }
         }
-        if recording != nil { return nil }
-        func due(_ episode: Episode) -> Bool { episode.left == nil && !episode.offered && now >= episode.since + rules.sustainMs }
-        guard let first = rules.apps.first(where: { episodes[$0.name].map(due) == true }) else { return nil }
-        // The others due now are covered by this offer.
-        for (app, episode) in episodes where due(episode) { episodes[app]?.offered = true }
-        return automatic && !first.browser ? .start(first.name) : .prompt(first.name)
+        guard let recording else {
+            func due(_ episode: Episode) -> Bool { episode.left == nil && !episode.offered && now >= episode.since + rules.sustainMs }
+            guard let first = rules.apps.first(where: { episodes[$0.name].map(due) == true }) else { return nil }
+            // The others due now are covered by this offer.
+            for (app, episode) in episodes where due(episode) { episodes[app]?.offered = true }
+            return automatic && !first.browser ? .start(first.name) : .prompt(first.name)
+        }
+        // R5: a recording no one owns, which the user never paused, is the call's of the first app in the file's order whose
+        // episode overlapped it for `callMinMs` while the computer's sound was heard, before the app last let go; it stops when
+        // that episode ends, as an owned one does.
+        guard owner == nil, !recording.paused, !recording.pausedOnce else { return nil }
+        func corroborated(_ episode: Episode?) -> Bool {
+            guard let episode, let overlap = episode.overlap, overlap.recording == recording.id else { return false }
+            return (episode.left ?? now) - overlap.from >= rules.callMinMs && overlap.heardHeld > overlap.heardFrom
+        }
+        // The call's app, and its episode when it ended now; one still open stops nothing yet.
+        guard let app = rules.apps.first(where: { corroborated(ended[$0.name]) || corroborated(episodes[$0.name]) }),
+              let call = ended[app.name], corroborated(call) else { return nil }
+        let next = nextCall(rules, holding: holding, after: call.since, recording: recording.id)
+        return next != nil || !holding.contains(where: { $0 != app.name }) ? .stop(recording.id, next: next) : nil
+    }
+
+    /// R5's continuation: the first app in the file's order holding the microphone in a call that began after the recording's
+    /// call began at `after`, while that recording ran: its first step saw it.
+    private func nextCall(_ rules: MeetingRules, holding: [String], after: Int, recording: String) -> String? {
+        rules.apps.first { app in
+            holding.contains(app.name) && episodes[app.name].map { episode in
+                episode.call && episode.since > after && episode.overlap.map { $0.recording == recording && $0.from <= episode.since } == true
+            } == true
+        }?.name
     }
 
     /// R2: whether `app`'s episode open at the last step is still open at `now`: held, or let go less than `graceMs` before.
