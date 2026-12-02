@@ -1139,6 +1139,22 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(rig.recorder.quietStops == ["r1"] && rig.recorder.stops == 0)
 }
 
+// The user's Stop while the fresh read is pending drops the read: its answer, which would find the call's sound heard again, sets no
+// wait again and arms no timer.
+// spec: detection R5
+@MainActor @Test func aUsersStopWhileTheReadIsPendingDropsTheRead() async throws {
+    let rig = try await quietRig()
+    rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 60000)
+    try await rig.holding([], at: 6000)
+    try await rig.timer(at: 26000)
+    #expect(rig.watch.asked.count == 1)
+    rig.detection.dropContinuation() // the user's Stop (`stopOrRecordAsked`), before the recording reports its end
+    rig.heard.callSoundMs = 0
+    rig.clock = 27000
+    rig.watch.answer(.holding([])); try await rig.settled()
+    #expect(rig.detection.wakeAt == nil && rig.sleeper.asleep.isEmpty && rig.recorder.stops == 0)
+}
+
 // While the snapshot the quiet is measured in grows old, as a session suspended, the timer is set again no sooner than the capture's
 // interval after now, never in a burst; a newer snapshot that reaches the quiet lets the stop go on.
 // spec: detection R5 R7

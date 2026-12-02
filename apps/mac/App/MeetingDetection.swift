@@ -135,9 +135,9 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         detector.own(going.app, recording: started)
         return true
     }
-    /// R5's continuation, and a stop waiting for quiet, are dropped: a Stop, Quit's included, or a Record came before the old note's
-    /// stop ended, or while it waited.
-    func dropContinuation() { continuing = nil; waiting = nil }
+    /// R5's continuation, a stop waiting for quiet and its fresh read are dropped: a Stop, Quit's included, or a Record came before
+    /// the old note's stop ended, or while it waited or read.
+    func dropContinuation() { continuing = nil; waiting = nil; asked = nil }
     /// The prompt's Not now, also its time up; only for the offer still open.
     func dismiss(_ offered: MeetingOffer) { if offer == offered { offer = nil } }
     /// Calendar R2: the link hosts of a recording's call: of `app`, the app whose offer it records, or with none of the first
