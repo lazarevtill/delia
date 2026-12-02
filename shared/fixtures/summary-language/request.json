@@ -1,0 +1,161 @@
+{
+  "rules": [
+    "R2",
+    "R3"
+  ],
+  "prompt": {
+    "system": "You write meeting notes.",
+    "partSystem": "Write notes on this part.",
+    "closing": "Write in the language most of the transcript is in.",
+    "named": "Write in {0}, whatever language the transcript is in.",
+    "labels": {
+      "title": "Title",
+      "attendees": "Attendees",
+      "agenda": "Agenda",
+      "myNotes": "My notes",
+      "summary": "Summary",
+      "transcript": "Transcript",
+      "transcriptPart": "Transcript, part {0} of {1}",
+      "partNotes": "Notes on the transcript, part by part",
+      "part": "Part {0} of {1}"
+    }
+  },
+  "cases": [
+    {
+      "name": "a-named-language-takes-the-closings-place",
+      "rules": [
+        "R2"
+      ],
+      "instructions": "Write the notes.",
+      "language": "Russian",
+      "maxRequestChars": 4000,
+      "partShare": 0.8,
+      "note": {
+        "title": "Релиз",
+        "myNotes": "",
+        "lines": [
+          {
+            "speaker": "Me",
+            "startMs": 0,
+            "text": "Ставим релиз на пятницу."
+          }
+        ],
+        "summary": null
+      },
+      "expected": {
+        "single": {
+          "system": "You write meeting notes.\n\nWrite the notes.\n\nWrite in Russian, whatever language the transcript is in.",
+          "user": "Title: Релиз\n\nTranscript:\nMe (0:00): Ставим релиз на пятницу."
+        }
+      }
+    },
+    {
+      "name": "a-follow-up-names-the-language-the-user-chose",
+      "rules": [
+        "R2"
+      ],
+      "instructions": "List the action items.",
+      "language": "English",
+      "maxRequestChars": 4000,
+      "partShare": 0.8,
+      "note": {
+        "title": "Релиз",
+        "myNotes": "",
+        "lines": [
+          {
+            "speaker": "Me",
+            "startMs": 0,
+            "text": "Ставим релиз на пятницу."
+          }
+        ],
+        "summary": "Релиз в пятницу."
+      },
+      "expected": {
+        "single": {
+          "system": "You write meeting notes.\n\nList the action items.\n\nWrite in English, whatever language the transcript is in.",
+          "user": "Title: Релиз\n\nSummary:\nРелиз в пятницу.\n\nTranscript:\nMe (0:00): Ставим релиз на пятницу."
+        }
+      }
+    },
+    {
+      "name": "with-no-language-named-the-closing-stays",
+      "rules": [
+        "R2"
+      ],
+      "instructions": "Write the notes.",
+      "maxRequestChars": 4000,
+      "partShare": 0.8,
+      "note": {
+        "title": "Релиз",
+        "myNotes": "",
+        "lines": [
+          {
+            "speaker": "Me",
+            "startMs": 0,
+            "text": "Ставим релиз на пятницу."
+          }
+        ],
+        "summary": null
+      },
+      "expected": {
+        "single": {
+          "system": "You write meeting notes.\n\nWrite the notes.\n\nWrite in the language most of the transcript is in.",
+          "user": "Title: Релиз\n\nTranscript:\nMe (0:00): Ставим релиз на пятницу."
+        }
+      }
+    },
+    {
+      "name": "every-part-and-the-last-request-name-it",
+      "rules": [
+        "R2",
+        "R3"
+      ],
+      "instructions": "Write the notes.",
+      "language": "Russian",
+      "maxRequestChars": 96,
+      "partShare": 0.75,
+      "note": {
+        "title": "План",
+        "myNotes": "",
+        "lines": [
+          {
+            "speaker": "Me",
+            "startMs": 0,
+            "text": "Первый пункт плана."
+          },
+          {
+            "speaker": "Person 2",
+            "startMs": 5000,
+            "text": "Второй пункт плана."
+          },
+          {
+            "speaker": "Me",
+            "startMs": 10000,
+            "text": "Третий пункт."
+          }
+        ],
+        "summary": null
+      },
+      "answers": [
+        "1, 2.",
+        " 3.\n"
+      ],
+      "expected": {
+        "parts": [
+          {
+            "system": "Write notes on this part.\n\nWrite in Russian, whatever language the transcript is in.",
+            "user": "Title: План\n\nTranscript, part 1 of 2:\nMe (0:00): Первый пункт плана.\nPerson 2 (0:05): Второй пункт плана."
+          },
+          {
+            "system": "Write notes on this part.\n\nWrite in Russian, whatever language the transcript is in.",
+            "user": "Title: План\n\nTranscript, part 2 of 2:\nMe (0:10): Третий пункт."
+          }
+        ],
+        "final": {
+          "system": "You write meeting notes.\n\nWrite the notes.\n\nWrite in Russian, whatever language the transcript is in.",
+          "user": "Title: План\n\nNotes on the transcript, part by part:\n\nPart 1 of 2:\n1, 2.\n\nPart 2 of 2:\n3."
+        }
+      }
+    }
+  ]
+}
