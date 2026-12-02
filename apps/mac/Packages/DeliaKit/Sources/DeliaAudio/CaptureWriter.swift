@@ -114,8 +114,10 @@ private final class WriterState {
             }) { remaining -= 1 }
         } catch { warn(source, .interrupted); input.converter.reset() }
     }
+    /// Its quiet is vouched for no longer from here, as when turned off (recording R34).
     func detach(_ source: CaptureSource, matching handle: HALDevice? = nil) {
         if let handle, inputs[source]?.handle !== handle { return }
+        unvouched(source)
         drain(source)
         if let input = inputs.removeValue(forKey: source) {
             do { write(source, try input.converter.finish()) }

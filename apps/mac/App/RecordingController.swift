@@ -373,19 +373,21 @@ struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var q
             let received = ms(source.receivedAt)
             return at - received > config.monitorIntervalMs ? received : at
         }
-        func quiet(_ kinds: [CaptureSource]) -> Int? {
+        // The quiet of `kinds`, each vouching, from the newest moment any of `over` was heard or could not be vouched for.
+        func quiet(_ kinds: [CaptureSource], over: [CaptureSource]) -> Int? {
             var clock = QuietClock(), to = at
             clock.restart(ms(pausedAt))
-            for kind in kinds {
-                guard let source = sources[kind], let vouched = vouched(kind) else { return nil }
-                clock.spoke(ms(source.heardAt)); clock.restart(ms(source.unvouchedAt)); to = min(to, vouched)
-            }
+            for kind in over { if let source = sources[kind] { clock.spoke(ms(source.heardAt)); clock.restart(ms(source.unvouchedAt)) } }
+            for kind in kinds { guard let vouched = vouched(kind) else { return nil }; to = min(to, vouched) }
             return clock.quietMs(to)
         }
         let callSound = recorded(allowed()).contains(.system)
-        // The computer's sound that sends nothing proves no quiet, as one not connected.
-        if callSound, vouched(.system) == at { told.callSoundMs = quiet([.system]) }
-        told.quietMs = quiet(callSound ? [.microphone, .system] : [.microphone]) ?? 0
+        // The computer's sound that sends nothing proves no quiet, as one not connected; one turned off during this recording, once
+        // attached, bounds the wait by its turning off, its detach.
+        if callSound { if vouched(.system) == at { told.callSoundMs = quiet([.system], over: [.system]) } }
+        else if sources[.system]?.info.devices.isEmpty == false { told.callSoundMs = quiet([], over: [.system]) }
+        // A source turned off during the recording is a moment not vouched for, its detach, so it counts in `over` as well.
+        told.quietMs = quiet(callSound ? [.microphone, .system] : [.microphone], over: CaptureSource.allCases) ?? 0
         return told
     }
     private func stopCapture(_ capture: CaptureSession, at tick: UInt64, pausedAt pause: UInt64? = nil) async throws -> CaptureResult {

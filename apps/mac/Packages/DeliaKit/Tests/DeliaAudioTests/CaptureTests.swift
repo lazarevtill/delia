@@ -1297,7 +1297,8 @@ static func source(_ writer: CaptureWriter, _ kind: CaptureSource) async throws 
     _ = try await writer.finish(at: clock.position(mach_continuous_time())); await writer.halt()
 }
 
-// A source attached, interrupted or disconnected is a moment its quiet cannot be vouched for, its own only, on the timeline.
+// A source attached, interrupted, disconnected or detached, as when turned off, is a moment its quiet cannot be vouched for, its
+// own only, on the timeline.
 // spec: recording R34
 @Test static func anAttachAnInterruptionOrADisconnectIsAMomentNotVouchedFor() async throws {
     let (writer, mic, system, clock, dir) = try await heardWriter()
@@ -1316,6 +1317,11 @@ static func source(_ writer: CaptureWriter, _ kind: CaptureSource) async throws 
     try await until { try await !source(writer, .system).connected }
     #expect(try await source(writer, .system).unvouchedAt > other)
     #expect(try await source(writer, .microphone).unvouchedAt == interrupted.unvouchedAt)
+    // A source turned off, its device closed and detached, is a moment not vouched for too.
+    try await Task.sleep(for: .milliseconds(5))
+    try await writer.detach(mic)
+    let detached = try await source(writer, .microphone)
+    #expect(!detached.connected && detached.unvouchedAt > interrupted.unvouchedAt)
     _ = try await writer.finish(at: clock.position(mach_continuous_time())); await writer.halt()
 }
 

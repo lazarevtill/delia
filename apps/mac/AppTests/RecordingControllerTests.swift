@@ -1941,6 +1941,18 @@ private final class Writes: Sendable {
     #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: nil, quietMs: 0), "the computer's sound: last packet 61 s ago")
     await told(at: now, systemLast: 15 * second)
     #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: 20000, quietMs: 10000), "a packet 15 s ago is in time")
+    // The computer's sound turned off during the recording, twenty minutes in: the moment it stopped, its detach, is a moment not
+    // vouched for, in the quiet and in a stop's wait, which goes on no sooner than callEndQuietSeconds past it.
+    callSound = false
+    sequence += 1
+    let late = 1200 * second
+    var quietMic = SourceSnapshot(info: SourceInfo(.microphone), connected: true, level: 0)
+    quietMic.unvouchedAt = late - 900 * second; quietMic.receivedAt = late
+    var off = SourceSnapshot(info: { var info = SourceInfo(.system); info.devices = ["call"]; return info }(), connected: false, level: 0)
+    off.heardAt = late - 90 * second; off.unvouchedAt = late - 30 * second; off.receivedAt = late - 30 * second
+    await controller.statusChanged(CaptureSnapshot(recordingID: id, generation: generation, sequence: sequence, sources: [quietMic, off], at: late))
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 0, callSoundMs: 30000, quietMs: 30000), "turned off 30 s ago")
+    callSound = true
     // A snapshot two seconds old is told with its age, which the timer counts from, to the ms the two moments are rounded to.
     await told(at: clock.position(mach_continuous_time()) - 2 * second)
     #expect((1999..<4000).contains(controller.quiet().ageMs))
