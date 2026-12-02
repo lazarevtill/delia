@@ -8,12 +8,18 @@ import Observation
 import Darwin
 import os
 
+/// What the recording running heard (detection R5, recording R34), from its newest snapshot and measured to that snapshot's moment:
+/// how many packets of the computer's sound were heard, a count that only grows; how long the computer's sound has been quiet, nil
+/// while it is not recorded or not connected; and how long neither source was heard, 0 while the Mac cannot vouch for it.
+struct RecordingQuiet: Equatable { var heard = 0; var callSoundMs: Int?; var quietMs = 0 }
+
 @MainActor @Observable final class RecordingController {
     enum State { case idle, starting, recording, stopping }
     private(set) var state: State = .idle {
         didSet {
             guard state == .idle && oldValue != .idle else { return }
             pauseState = .running; explicitlyPaused = false; pendingPauses = []; taken = nil; pausedOnce = false; stopsAtCallEnd = nil; stopMs = nil
+            heard = nil; pausedAt = 0
             didBecomeIdle?(); transcription?.captureEnded()
         }
     }
@@ -25,9 +31,15 @@ import os
     /// Whether the user paused this recording even once (R36): detection never stops it by itself then (detection R5). Pause
     /// sets it; a recording starting or ending clears it.
     private(set) var pausedOnce = false
-    /// The generation whose stop is the one at its call's end (detection R5), which keeps why in `stop.json` (note R25). Any end
-    /// of that recording clears it, and so does a user's Stop while that stop is still pending.
+    /// The generation whose stop is the one at its call's end (detection R5), or with `stopsQuiet` after a long quiet (R34), which
+    /// keeps why in `stop.json` (note R25). Any end of that recording clears it, and so does a user's Stop while that stop is still
+    /// pending.
     private(set) var stopsAtCallEnd: String?
+    @ObservationIgnored private var stopsQuiet = false
+    /// The recording's newest snapshot, what its sources heard (detection R5, R34), and where its last Pause began on the timeline,
+    /// from which its quiet counts again.
+    @ObservationIgnored private var heard: CaptureSnapshot?
+    @ObservationIgnored private var pausedAt = 0
     /// Awaited right before Stop saves a recording's note complete, so the copy it owes is on the disk first (recording R47).
     var owesCopy: ((String) async -> Void)?
     /// Told of a recording's note the moment Stop saved it complete (processing), before its run is queued (recording R47).
@@ -39,7 +51,9 @@ import os
     var launchCopies: (([NoteHeader], [String]) async -> Void)?
     /// Told once a recording stopped at its call's end is stopped and idle, with the note its last save returned (note R25);
     /// never when that note became a draft again, its stop failed or that save failed.
-    var stoppedByItself: ((StoredNote) -> Void)?
+    var stoppedByItself: ((StoredNote, StopRead) -> Void)?
+    /// The RMS at or above which a packet is heard (detection-mac.json's `heardLevelDbfs`); nil hears none and tells no quiet.
+    @ObservationIgnored var heardRms: Float?
     /// One number per Pause or Resume: a Resume whose number is no longer the latest touches no device and changes nothing.
     private var pauseOperation = 0
     /// The last Pause or Resume asked for. Each waits for the one before it, so they reach the session in the order
@@ -189,6 +203,7 @@ import os
         guard state == .idle else { stopOrRecordAsked?(); return }
         let clock = CaptureClock(), startMs = nowMs(), token = UUID().uuidString
         generation = token; sequence = 0; note = nil; snapshots = []; attached = nil; pendingPauses = []; pausedOnce = false; stopsAtCallEnd = nil
+        heard = nil; pausedAt = 0
         state = .starting; notice = nil; stopTick = nil; explicitlyPaused = false
         // Its links matter only to the choice, so the invitation's text is not kept beyond it (calendar R10).
         let chosen = (goesOn ? meeting.flatMap { takeCallEvent($0, startMs, took) } : takeEvent(event, meeting, startMs))?.withoutLinks
@@ -241,9 +256,10 @@ import os
             guard current(token) else { return }
             note = saved; lastID = saved.header.id; noteChanged(saved)
             let id = saved.header.id, folder = try store.folder(id), config = config, name = name, permitted = recorded(allowed()), store = store
+            let heardRms = heardRms ?? .infinity
             let capture = try await Task.detached(priority: .userInitiated) {
                 try CaptureSession(folder: folder, clock: clock, config: config, name: name,
-                    recordingID: id, generation: token, permitted: permitted,
+                    recordingID: id, generation: token, permitted: permitted, heardRms: heardRms,
                     participating: { source in try await store.participate(id, generation: token, source: source) }) { value in
                         await self.statusChanged(value)
                     }
@@ -296,7 +312,7 @@ import os
     func statusChanged(_ value: CaptureSnapshot) async {
         guard current(value.generation, id: value.recordingID), state == .starting || state == .recording,
               value.sequence > sequence else { return }
-        sequence = value.sequence
+        sequence = value.sequence; heard = value
         if value.sources.contains(where: \.info.received) { commitMeeting(value.generation, value.recordingID) }
         // The sources' saved infos rarely change after the first seconds: a status that changes none is not saved again.
         if value.sources.map(\.info) != note?.header.sources {
@@ -329,7 +345,38 @@ import os
     func stopAtCallEnd(id: String) {
         guard id == generation, state == .starting || state == .recording, !paused, !pausedOnce, stopTick == nil else { return }
         stop()
-        stopsAtCallEnd = generation
+        stopsAtCallEnd = generation; stopsQuiet = false
+    }
+    /// Recording R34: the stop after a long quiet, for the recording `id` only, while it records, is not paused now, though it may
+    /// have been, and no Stop is under way or pending; it stops as Stop does, marked so its note keeps why (note R25).
+    func stopAfterQuiet(id: String) {
+        guard id == generation, state == .recording, !paused, stopTick == nil else { return }
+        stop()
+        stopsAtCallEnd = generation; stopsQuiet = true
+    }
+    /// Detection R5, R34: what this recording heard, from its newest snapshot, measured to that snapshot's moment, the quiet
+    /// counting again from its last Pause and told only while it records, not paused; nothing before `heardRms` is given or a
+    /// snapshot came.
+    func quiet() -> RecordingQuiet {
+        guard heardRms != nil, let last = heard else { return RecordingQuiet() }
+        let sources = Dictionary(last.sources.map { ($0.info.kind, $0) }, uniquingKeysWith: { first, _ in first })
+        var told = RecordingQuiet(heard: sources[.system]?.heard ?? 0)
+        guard state == .recording, !paused else { return told }
+        func ms(_ samples: Int) -> Int { samples * 1000 / sampleRate }
+        // A source recorded but not connected, or missing, vouches for nothing.
+        func quiet(_ kinds: [CaptureSource]) -> Int? {
+            var clock = QuietClock()
+            clock.restart(ms(pausedAt))
+            for kind in kinds {
+                guard let source = sources[kind], source.connected else { return nil }
+                clock.spoke(ms(source.heardAt)); clock.restart(ms(source.unvouchedAt))
+            }
+            return clock.quietMs(ms(last.at))
+        }
+        let callSound = recorded(allowed()).contains(.system)
+        if callSound { told.callSoundMs = quiet([.system]) }
+        told.quietMs = quiet(callSound ? [.microphone, .system] : [.microphone]) ?? 0
+        return told
     }
     private func stopCapture(_ capture: CaptureSession, at tick: UInt64, pausedAt pause: UInt64? = nil) async throws -> CaptureResult {
         // Keep the retry owner even if Stop throws or a late open still owns its source lease.
@@ -368,7 +415,7 @@ import os
             // Note R25: why it stopped, once the recording has stopped and before the save that makes it processing or failed, so
             // that save's publication finds it; a failure is logged and holds nothing back.
             if stopsAtCallEnd == token {
-                do { try await store.saveStop(id) } catch { log.error("stop-file-failed") }
+                do { try await store.saveStop(id, quiet: stopsQuiet) } catch { log.error("stop-file-failed") }
                 guard current(token, id: id) else { return }
             }
             let folder = try store.folder(id)
@@ -393,9 +440,9 @@ import os
             notice = complete ? .pending : .saveFailed
         } catch { if current(token, id: id) { notice = .saveFailed } }
         guard current(token, id: id) else { return }
-        let byItself = stopsAtCallEnd == token
+        let byItself = stopsAtCallEnd == token, why: StopRead = stopsQuiet ? .quiet : .callEnded
         session = nil; state = .idle
-        if byItself, let stopped { stoppedByItself?(stopped) }
+        if byItself, let stopped { stoppedByItself?(stopped, why) }
     }
     func permissionsChanged(_ sources: Set<CaptureSource>) {
         guard let session else { return }
@@ -486,6 +533,7 @@ import os
         let tick = mach_continuous_time() // spec: recording R36: the Pause's instant, before any wait
         guard state == .recording, pauseState != .paused, let capture = session else { return }
         pauseState = .paused; explicitlyPaused = true; pausedOnce = true; transcription?.capturePaused(true); pendingPauses.append(tick)
+        pausedAt = capture.clock.position(tick)
         pauseOperation += 1
         let token = generation, pauseSession = pauseSession
         command { [self] in

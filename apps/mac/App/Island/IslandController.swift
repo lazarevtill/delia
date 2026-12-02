@@ -23,8 +23,8 @@ struct IslandActions {
     var dismissMeeting: (IslandOffer) -> Void = { _ in }
 }
 
-/// A recording that stopped by itself at its call's end (note R25): its note, and the note's end, which the line says.
-struct StoppedCall: Equatable, Sendable { let noteID: String; let endMs: Int64 }
+/// A recording that stopped by itself (note R25): its note, its end, and for a stop after a long quiet its minutes (recording R34).
+struct StoppedCall: Equatable, Sendable { let noteID: String; let endMs: Int64; var quietMinutes: Int? = nil }
 
 /// What the island's one prompt offers: a meeting app's offer (detection R4), a calendar meeting about to start (calendar R12), or
 /// the line of a recording that stopped by itself (note R25).
@@ -46,7 +46,7 @@ enum IslandOffer: Equatable, Sendable {
         switch self {
         case .app(let offer): S.detectionPrompt(offer.app)
         case .meeting(let offer): S.calendarHeadsUp(offer.title)
-        case .stopped(let call): stopLine(.callEnded, endMs: call.endMs) ?? ""
+        case .stopped(let call): stopLine(call.quietMinutes == nil ? .callEnded : .quiet, endMs: call.endMs, quietMinutes: call.quietMinutes) ?? ""
         }
     }
 }

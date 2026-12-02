@@ -1645,10 +1645,14 @@ func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async
 @MainActor private final class CallEndRig {
     let controller: RecordingController, store: NoteStore
     var told: [StoredNote] = []
+    /// Why each told note stopped by itself.
+    var reads: [StopRead] = []
     /// The session and each source's stand-in device the recording opened, so a test can feed them and read the session's clock.
     let opened = Opened()
-    init(_ dir: DataDir, write: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) }, sounding: Bool = true) throws {
-        let config = try controllerConfig(monitorIntervalMs: 60000), gate = SourceOpenGate(), opened = opened
+    /// `monitorIntervalMs`: by default no snapshot is published during a test.
+    init(_ dir: DataDir, write: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) }, sounding: Bool = true,
+         monitorIntervalMs: Int = 60000) throws {
+        let config = try controllerConfig(monitorIntervalMs: monitorIntervalMs), gate = SourceOpenGate(), opened = opened
         store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, atomicWrite: write)
         controller = RecordingController(store: store, config: config, name: "test")
         controller.allowed = { Set(CaptureSource.allCases) }
@@ -1660,7 +1664,7 @@ func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async
                 return handle
             }
         }
-        controller.stoppedByItself = { [unowned self] in told.append($0) }
+        controller.stoppedByItself = { [unowned self] note, read in told.append(note); reads.append(read) }
     }
     /// Feeds 16 samples of `value` to each source and waits until the writer has taken them.
     func feed(_ value: Float) async throws {
@@ -1754,7 +1758,7 @@ private final class Writes: Sendable {
     try await rig.idle()
     let order = writes.list.drop { $0 == "recording" }
     #expect(order.first == "stop" && order.dropFirst().first == "processing" && writes.list.filter { $0 == "stop" }.count == 1, "\(writes.list)")
-    #expect(published == [.callEnded] && store.readStop(id) == .callEnded)
+    #expect(published == [.callEnded] && store.readStop(id) == .callEnded && rig.reads == [.callEnded])
     // A Stop by hand.
     let byHand = try await rig.record()
     controller.stop(); try await rig.idle()
@@ -1893,3 +1897,90 @@ private final class Writes: Sendable {
     try await rig.idle()
     #expect(!controller.stopAsked && !controller.pauseHeld && controller.stopMs == nil)
 }
+
+// MARK: What the recording heard (detection R5, recording R34)
+
+// The recording's quiet comes from its newest snapshot, measured to that snapshot's moment: the computer's sound's own while it is
+// recorded and connected, and both sources' while each recorded one is connected, the microphone's alone with the computer's
+// sound not recorded; a source not connected, a Pause and the time paused restart it; the heard count is the computer's sound's.
+// spec: recording R34 detection R5
+@MainActor @Test(.timeLimit(.minutes(1))) func theRecordingsQuietComesFromItsNewestSnapshot() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let rig = try CallEndRig(dir), controller = rig.controller
+    var callSound = true
+    controller.recordsCallSound = { callSound }
+    controller.heardRms = 0.1
+    let id = try await rig.record(), generation = controller.generation, clock = try #require(rig.opened.session).clock
+    #expect(controller.quiet() == RecordingQuiet(), "no snapshot yet")
+    var sequence = 100
+    let second = sampleRate
+    func told(at: Int, mic: Bool = true, system: Bool = true) async {
+        sequence += 1
+        var microphone = SourceSnapshot(info: SourceInfo(.microphone), connected: mic, level: 0)
+        microphone.heardAt = at - 10 * second; microphone.unvouchedAt = at - 60 * second
+        var call = SourceSnapshot(info: SourceInfo(.system), connected: system, level: 0)
+        call.heard = 3; call.heardAt = at - 20 * second; call.unvouchedAt = at - 60 * second
+        await controller.statusChanged(CaptureSnapshot(recordingID: id, generation: generation, sequence: sequence, sources: [microphone, call], at: at))
+    }
+    let now = 120 * second // the snapshot's moment, two minutes in; the quiet never counts from before the recording began
+    await told(at: now)
+    #expect(controller.quiet() == RecordingQuiet(heard: 3, callSoundMs: 20000, quietMs: 10000))
+    await told(at: now, system: false)
+    #expect(controller.quiet() == RecordingQuiet(heard: 3, callSoundMs: nil, quietMs: 0), "the computer's sound recorded but not connected")
+    callSound = false
+    #expect(controller.quiet() == RecordingQuiet(heard: 3, callSoundMs: nil, quietMs: 10000), "the microphone alone counts")
+    await told(at: now, mic: false)
+    #expect(controller.quiet() == RecordingQuiet(heard: 3, callSoundMs: nil, quietMs: 0), "a source missing")
+    callSound = true
+    let before = clock.position(mach_continuous_time())
+    await controller.pauseForCheck()
+    #expect(controller.quiet() == RecordingQuiet(heard: 3, callSoundMs: nil, quietMs: 0), "paused")
+    try await controller.resumeForCheck()
+    // A snapshot after the Resume whose sources say nothing newer: the quiet counts from the Pause.
+    let after = clock.position(mach_continuous_time()) + 5 * second
+    await told(at: after)
+    let resumed = controller.quiet()
+    // Each moment is whole milliseconds, so the two ends' rounding may add one.
+    #expect(resumed.quietMs >= 5000 && resumed.quietMs <= (after - before) * 1000 / second + 1 && resumed.callSoundMs == resumed.quietMs)
+    controller.stop(); try await rig.idle()
+    #expect(controller.quiet() == RecordingQuiet())
+}
+
+// The heard level the controller is given reaches its capture: its published snapshots count the packets each source was heard in;
+// without one, none is heard and nothing of the quiet is told.
+// spec: recording R34 detection R5
+@MainActor @Test(.timeLimit(.minutes(1))) func theHeardLevelReachesTheCapture() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let rig = try CallEndRig(dir, monitorIntervalMs: 20), controller = rig.controller
+    controller.heardRms = 0.1
+    _ = try await rig.record()
+    try await rig.feed(0.5)
+    try await waitFor { controller.quiet().heard >= 1 && controller.snapshots.contains { $0.info.kind == .microphone && $0.heard >= 1 } }
+    controller.stop(); try await rig.idle()
+    controller.heardRms = nil
+    _ = try await rig.record()
+    try await rig.feed(0.5)
+    try await waitFor { controller.snapshots.contains { $0.info.kind == .microphone && $0.packets >= 2 } }
+    #expect(controller.snapshots.allSatisfy { $0.heard == 0 } && controller.quiet() == RecordingQuiet())
+    controller.stop(); try await rig.idle()
+}
+
+// The stop after a long quiet stops the recording whole, as Stop does, keeps why, `quiet`, and tells its note with that reason; a
+// recording paused once may stop so, as on Windows, while one paused now, or another's id, is left alone.
+// spec: recording R34 note R25
+@MainActor @Test(.timeLimit(.minutes(1))) func aQuietStopKeepsItsReasonAndLeavesAPausedRecordingAlone() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let rig = try CallEndRig(dir), controller = rig.controller, store = rig.store
+    let id = try await rig.record()
+    controller.stopAfterQuiet(id: "another")
+    await controller.pauseForCheck()
+    controller.stopAfterQuiet(id: controller.generation)
+    #expect(controller.state == .recording)
+    try await controller.resumeForCheck()
+    controller.stopAfterQuiet(id: controller.generation)
+    try await rig.idle()
+    let note = try await store.load(id)
+    #expect(note.header.status == .processing && note.header.recorded.count == 2 && store.readStop(id) == .quiet)
+    #expect(rig.told.map(\.header.id) == [id] && rig.reads == [.quiet])
+}
+

@@ -124,6 +124,9 @@ import Synchronization
         login = LaunchAtLogin(settings: appSettings, setupComplete: { false }, register: {}, unregister: {}, readStatus: { .notRegistered })
         permissions = PermissionController(config: config, name: "test")
         recording = RecordingController(store: store, config: config, name: "test")
+        let detectionMac: DetectionMacConfig = try json("config/detection-mac.json")
+        try detectionMac.validate()
+        recording.heardRms = detectionMac.heardRms
         timings = try json("config/mac-capture-checks.json")
         saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
         webhook = WebhookController(keys: webhookKeys, settings: appSettings, config: try json("config/webhook.json"), store: store, saver: saver,
@@ -180,6 +183,7 @@ import Synchronization
         let watch = HostMicrophoneWatch(), clock = HostClock(), sleeper = TestSleeper()
         let detection = MeetingDetection(rules: try (json("config/detection.json") as DetectionConfig).macRules(),
                                          watch: { told in watch.start(told) }, now: { clock.ms }, sleep: { try await sleeper.sleep($0) })
+        detection.callEndQuietMs = detectionMac.callEndQuietSeconds * 1000; detection.quietStopMs = config.live.quietStopMinutes * 60_000
         self.detection = detection; microphoneWatch = watch; detectionClock = clock; detectionSleeper = sleeper
         connectCalendar(calendar, recording: recording, library: library, people: people, ask: ask, linkHosts: { detection.linkHosts(of: $0) },
                         showWindow: {})

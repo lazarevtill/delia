@@ -1,9 +1,11 @@
 // Meeting detection on the Mac (docs/specs/detection.md R1 to R7): while "Detect meetings" is on, the microphone's
 // watch, the recording's changes and the detector's next moment wake it, and nothing else. It offers a meeting on the
 // island, starts a recording with no question for a native app when "Record meetings automatically" is on, and stops
-// the recordings it started when their app's episode ends, once a fresh read of the microphone finds no listed app on it,
-// or only the app of a call that began during the recording, whose new note then starts once the old one stopped and saved,
-// while that call is still on the microphone and nothing asked to stop or record meanwhile.
+// the recordings it started or a heard call corroborates when their app's episode ends, once the computer's sound has been
+// quiet for a while and a fresh read of the microphone finds no listed app on it, or at once when only the app of a call that
+// began during the recording holds it, whose new note then starts once the old one stopped and saved, while that call is still
+// on the microphone and nothing asked to stop or record meanwhile. It also stops a recording neither source was heard in for
+// a long while, while no listed app holds the microphone (recording R34).
 // Everything here runs on the main actor, so what it decides it does at once, or not at all once detection is off (R6).
 
 import DeliaAudio
@@ -46,6 +48,14 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     @ObservationIgnored var startNext: @MainActor (String) -> String? = { _ in nil }
     /// The stop at a call's end of the recording with this id (R5), which keeps why (note R25).
     @ObservationIgnored var stopAtCallEnd: @MainActor (String) -> Void = { _ in }
+    /// What the recording running heard (R5, recording R34), read at each step and never followed, so no sound wakes detection.
+    @ObservationIgnored var quiet: @MainActor () -> RecordingQuiet = { RecordingQuiet() }
+    /// R5: how long the computer's sound must have been quiet before a stop at a call's end goes on; nil waits for none.
+    @ObservationIgnored var callEndQuietMs: Int?
+    /// Recording R34: how long neither source may be heard before the recording stops by itself; nil stops none so.
+    @ObservationIgnored var quietStopMs: Int?
+    /// Recording R34: the stop after a long quiet of the recording with this id, which keeps why (note R25).
+    @ObservationIgnored var stopAfterQuiet: @MainActor (String) -> Void = { _ in }
     /// Whether `recordMeetings` is on.
     @ObservationIgnored var automatic: @MainActor () -> Bool = { false }
     /// R1: the bundle ids of the apps running now, by which the call service is FaceTime's or Phone's call, read once each time
@@ -72,11 +82,15 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     /// and its episode's start. Set after the stop is asked for, whether or not the controller took it; bound to that id, it can
     /// start nothing for another, and the next stop or detection's end replaces or clears it.
     @ObservationIgnored private var continuing: (id: String, app: String, since: Int)?
+    /// R5: the recording whose stop at its call's end waits for the computer's sound to go quiet before its fresh read.
+    @ObservationIgnored private var waiting: String?
+    /// Whether the watch told a list since this start of detection, so the microphone's state is known (recording R34).
+    @ObservationIgnored private var listed = false
     @ObservationIgnored private var timer: Task<Void, Never>?
     /// Each start and each end takes the next number, so what an older watch, timer or observation brings is dropped.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var on = false
-    /// The detector's next moment, which the one timer waits for (R7); nil while no episode waits.
+    /// The detector's next moment, or a stop's for its quiet, which the one timer waits for (R7); nil while none waits.
     @ObservationIgnored private(set) var wakeAt: Int?
 
     /// `now` is in ms on a clock that runs on while the Mac sleeps, so an end that passed unseen is an end (R2).
@@ -116,8 +130,9 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         detector.own(going.app, recording: started)
         return true
     }
-    /// R5's continuation is dropped: a Stop, Quit's included, or a Record came before the old note's stop ended.
-    func dropContinuation() { continuing = nil }
+    /// R5's continuation, and a stop waiting for quiet, are dropped: a Stop, Quit's included, or a Record came before the old note's
+    /// stop ended, or while it waited.
+    func dropContinuation() { continuing = nil; waiting = nil }
     /// The prompt's Not now, also its time up; only for the offer still open.
     func dismiss(_ offered: MeetingOffer) { if offer == offered { offer = nil } }
     /// Calendar R2: the link hosts of a recording's call: of `app`, the app whose offer it records, or with none of the first
@@ -131,26 +146,50 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     /// watch and the recording when they change.
     private func step() {
         guard on else { return }
-        let at = now(), current = running()
-        let action = detector.step(rules, now: at, holding: holding, recording: current.map { ($0.id, $0.paused, $0.pausedOnce) }, automatic: automatic())
+        let at = now(), current = running(), heard = quiet()
+        let action = detector.step(rules, now: at, holding: holding, recording: current.map { ($0.id, $0.paused, $0.pausedOnce) },
+                                   heard: heard.heard, automatic: automatic())
         if current != nil { offer = nil } // R4: the prompt goes when a recording starts
         switch action {
         case .prompt(let app)?: offers += 1; offer = MeetingOffer(app: app, id: offers)
         case .start(let app)?: if let id = start(app) { detector.own(app, recording: id) }
-        // R5: still that recording, not paused and never paused, as it is stopped; with a fresh read, only once it finds no
-        // listed app on the microphone but the next call's.
+        // R5: still that recording, not paused and never paused, as it is stopped; a plain stop first waits for the computer's
+        // sound to go quiet, one that goes on does not, as the next call's own sound fills it.
         case .stop(let id, let next)?:
             guard running() == RunningRecording(id: id, paused: false, pausedOnce: false) else { break }
-            // The call that goes on is the next app's episode as it is now.
-            let call = next.flatMap { app in detector.episodeStart(app).map { (app: app, since: $0) } }
-            guard let recheck else { stop(id, then: call); break }
-            asked = (id, call, holding.contains { $0 != next })
-            let token = generation
-            recheck { answer in Task { @MainActor [weak self] in self?.answered(answer, id: id, token) } }
+            if next == nil, callEndQuietMs != nil { waiting = id } else { read(id, next: next) }
         case nil: break
         }
+        let quietAt = settle(at, heard)
         call(detector.inCall)
-        wait(from: at)
+        wait(from: at, quietAt)
+    }
+    /// R5: the stop at a call's end, with a fresh read, only once it finds no listed app on the microphone but the next call's.
+    private func read(_ id: String, next: String?) {
+        // The call that goes on is the next app's episode as it is now.
+        let call = next.flatMap { app in detector.episodeStart(app).map { (app: app, since: $0) } }
+        guard let recheck else { return stop(id, then: call) }
+        asked = (id, call, holding.contains { $0 != next })
+        let token = generation
+        recheck { answer in Task { @MainActor [weak self] in self?.answered(answer, id: id, token) } }
+    }
+    /// The quiet at this step (R5, recording R34): a stop waiting for the computer's sound to go quiet goes on to its fresh read
+    /// once quiet, or ends as a stop ends, at a listed app on the microphone or the recording paused or no longer that one; the
+    /// recording neither source was heard in for `quietStopMs` stops, while the watch's last list has no listed app. The moment
+    /// either looks again, from the newest heard moment, nil with none.
+    private func settle(_ at: Int, _ heard: RecordingQuiet) -> Int? {
+        let current = running()
+        if let id = waiting {
+            if !holding.isEmpty || current != RunningRecording(id: id, paused: false, pausedOnce: false) {
+                waiting = nil
+                if !holding.isEmpty { vetoed("stop-vetoed-held") }
+            } else if let callEndQuietMs, let next = quietDeadline(quietMs: heard.callSoundMs, needMs: callEndQuietMs, now: at) {
+                return next
+            } else { waiting = nil; read(id, next: nil) }
+        }
+        guard let quietStopMs, listed, holding.isEmpty, let current, !current.paused else { return nil }
+        guard let next = quietDeadline(quietMs: heard.quietMs, needMs: quietStopMs, now: at) else { stopAfterQuiet(current.id); return nil }
+        return next
     }
     private func call(_ on: Bool) { if inCall != on { inCall = on; callChanged(on) } }
 
@@ -159,7 +198,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         // A watch the audio server refused rests until detection is turned on again or the next launch.
         guard let told else { return end() }
         given = kept()
-        holding = meetingAppsHolding(rules, processes: told, running: runningApps(), given: &given)
+        holding = meetingAppsHolding(rules, processes: told, running: runningApps(), given: &given); listed = true
         if holding.contains(where: { $0 != asked?.next?.app }) { asked?.held = true }
         step()
     }
@@ -198,10 +237,11 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
             }
         }
     }
-    /// One timer at a time, only while an episode waits for its offer, its end or its call's start (R7, recording R45).
-    private func wait(from at: Int) {
+    /// One timer at a time, only while an episode waits for its offer, its end or its call's start (R7, recording R45), or a stop
+    /// for the moment its quiet would be long enough (`quietAt`, R5, recording R34).
+    private func wait(from at: Int, _ quietAt: Int?) {
         timer?.cancel(); timer = nil
-        wakeAt = [detector.next(rules), detector.callNext(rules)].compactMap { $0 }.min()
+        wakeAt = [detector.next(rules), detector.callNext(rules), quietAt].compactMap { $0 }.min()
         guard let next = wakeAt else { return }
         let token = generation, sleep = sleep
         timer = Task { [weak self] in
@@ -212,7 +252,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     }
     private func end() {
         generation += 1
-        stopWatch?(); stopWatch = nil; recheck = nil; asked = nil; continuing = nil
+        stopWatch?(); stopWatch = nil; recheck = nil; asked = nil; continuing = nil; waiting = nil; listed = false
         timer?.cancel(); timer = nil; wakeAt = nil
         detector = MeetingDetector(); holding = []; given = [:]; offer = nil
         call(false)
@@ -261,12 +301,14 @@ func continuousMilliseconds() -> @Sendable () -> Int {
 }
 
 /// The app's wiring of detection to the recording (R5): Record's start as the island's, in a new note named after the
-/// meeting, whose failure shows the window on Home; the recording's id is the controller's, one per Record.
+/// meeting, whose failure shows the window on Home; the recording's id is the controller's, one per Record, and what it heard
+/// the controller's `quiet()`.
 @MainActor func connectDetection(_ detection: MeetingDetection, recording: RecordingController, library: NotesLibrary,
                                  failed: @escaping @MainActor () -> Void) {
     detection.running = {
         recording.state == .idle ? nil : RunningRecording(id: recording.generation, paused: recording.paused, pausedOnce: recording.pausedOnce)
     }
+    detection.quiet = { recording.quiet() }
     func start(goesOn: Bool) -> @MainActor (String) -> String? {
         { meeting in
             guard recording.state == .idle else { return nil }
@@ -289,7 +331,8 @@ func continuousMilliseconds() -> @Sendable () -> Int {
     }
 }
 
-/// R5, note R25: the app's wiring of the stop at a call's end: detection's stop is the recording's own `stopAtCallEnd`, and the
+/// R5, note R25: the app's wiring of the stop at a call's end, and of the one after a long quiet (recording R34): detection's stops
+/// are the recording's own `stopAtCallEnd` and `stopAfterQuiet`, a quiet stop's line showing on the island alone; the
 /// note it leaves, stopped and saved, is told to detection, whose call that goes on starts its note unless a Stop, Quit's
 /// included, or a Record came meanwhile; then the note's line, from its end, shows on that new recording's card in place of its
 /// live line (`feed`), read out once, or else on the island as its prompt. A recording starting drops the notes-ready waiting
@@ -298,14 +341,18 @@ func continuousMilliseconds() -> @Sendable () -> Int {
 @MainActor func connectStopByItself(_ detection: MeetingDetection, recording: RecordingController, island: IslandController,
                                     feed: RecordingFeed) {
     detection.stopAtCallEnd = { recording.stopAtCallEnd(id: $0) }
+    detection.stopAfterQuiet = { recording.stopAfterQuiet(id: $0) } // recording R34
+    let minutes = recording.config.live.quietStopMinutes
     recording.stopOrRecordAsked = { [weak detection] in detection?.dropContinuation() }
     let starting = recording.willStart
     recording.willStart = { island.dropWaitingReady(); starting?() }
     // Weak: the recording would hold itself and detection, which holds it.
-    recording.stoppedByItself = { [weak detection, weak recording] note in
-        // Still the stopped recording's generation: nothing started since.
-        if let recording, detection?.stoppedAtCallEnd(recording.generation) == true {
+    recording.stoppedByItself = { [weak detection, weak recording] note, why in
+        // Still the stopped recording's generation: nothing started since. A quiet stop never goes on.
+        if let recording, why == .callEnded, detection?.stoppedAtCallEnd(recording.generation) == true {
             if let line = stopLine(.callEnded, endMs: note.header.endMs) { feed.carry(line, for: island.promptMs); island.announce(line) }
-        } else if let end = note.header.endMs { island.showStopped(StoppedCall(noteID: note.header.id, endMs: end)) }
+        } else if let end = note.header.endMs {
+            island.showStopped(StoppedCall(noteID: note.header.id, endMs: end, quietMinutes: why == .quiet ? minutes : nil))
+        }
     }
 }
