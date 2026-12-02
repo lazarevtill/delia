@@ -150,6 +150,10 @@ pub fn run() {
             summary_run::notes_summary_tick,
             ask::ask_plan,
             calendar::calendar_get,
+            calendar::calendar_page_open,
+            calendar::calendar_page,
+            calendar::calendar_page_closed,
+            people::notes_events,
             calendar::calendar_set_client,
             calendar::calendar_set_link,
             calendar::calendar_connect,
@@ -211,6 +215,8 @@ pub fn run() {
                 import::add(window.app_handle(), paths.clone());
             }
             WindowEvent::Destroyed => {
+                // Calendar R16: the Meetings page that showed in it is gone, though it said nothing.
+                calendar::main_window_gone(window.app_handle());
                 // A window closed while Settings recorded a new combination gives the old one back (shortcuts R5).
                 let number = window
                     .try_state::<MainWindow>()

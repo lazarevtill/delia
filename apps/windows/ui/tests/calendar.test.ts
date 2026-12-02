@@ -1,8 +1,23 @@
-// Home's meetings from the connected calendar (docs/specs/calendar.md R11), replaying shared/fixtures/calendar/home.json
+// Home's meetings from the connected calendar (docs/specs/calendar.md R11), and the Meetings page's (R16), replaying shared/fixtures/calendar/home.json
 // and shared/fixtures/calendar-overlap/home.json.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { type EventView, nextChange, nextMidnight, overlapsOf, todaysMeetings } from "../src/lib/calendar.ts";
+import {
+  type EventView,
+  type PageView,
+  keptRead,
+  meetingDays,
+  nextChange,
+  nextMidnight,
+  openDay,
+  overlapsOf,
+  pageRange,
+  homeLists,
+  recordedNotes,
+  startLocalOf,
+  todaysMeetings,
+} from "../src/lib/calendar.ts";
+import { S } from "../src/lib/strings.ts";
 import fixture from "../../../../shared/fixtures/calendar/home.json" with { type: "json" };
 import overlap from "../../../../shared/fixtures/calendar-overlap/home.json" with { type: "json" };
 
@@ -61,4 +76,102 @@ test("the meetings starting within the heads-up are listed after midnight too", 
       c.name,
     );
   }
+});
+
+// spec: calendar R16
+test("the Meetings page reads whole local days from pastDays before today to aheadDays after it", () => {
+  const now = new Date(2026, 11, 2, 15, 30).getTime();
+  const { fromMs, toMs } = pageRange(now, 30, 7);
+  assert.equal(fromMs, new Date(2026, 10, 2).getTime(), "the start of the local day 30 days before");
+  assert.equal(toMs, new Date(2026, 11, 10).getTime(), "the end of the local day 7 days after");
+  assert.equal(startLocalOf(new Date(2026, 0, 5, 9, 7).getTime()), "2026-01-05 09:07");
+});
+
+// spec: calendar R16; note R7
+test("the page's meetings come under day headers, the latest day first, each day's earliest first, opening at today", () => {
+  const now = new Date(2026, 11, 2, 12, 0);
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime();
+  const meetings = events([
+    { id: "yesterday", startMs: at(1, 9), endMs: at(1, 10) },
+    { id: "today-late", startMs: at(2, 16), endMs: at(2, 17) },
+    { id: "today-early", startMs: at(2, 9), endMs: at(2, 10) },
+    { id: "tomorrow", startMs: at(3, 9), endMs: at(3, 10) },
+  ]);
+  const days = meetingDays(meetings, now, "en");
+  assert.deepEqual(
+    days.map((d) => [d.day, d.meetings.map((m) => m.id)]),
+    [
+      ["2026-12-03", ["tomorrow"]],
+      ["2026-12-02", ["today-early", "today-late"]],
+      ["2026-12-01", ["yesterday"]],
+    ],
+  );
+  assert.equal(days[1].label, S.notesDayToday());
+  assert.equal(days[2].label, S.notesDayYesterday());
+  assert.equal(openDay(days, "2026-12-02"), "2026-12-02", "today, with tomorrow above it");
+  assert.equal(openDay(days.slice(0, 1).concat(days.slice(2)), "2026-12-02"), "2026-12-01", "else the day before");
+  assert.equal(openDay(days.slice(0, 1), "2026-12-02"), "2026-12-03", "else the nearest coming day");
+  assert.equal(openDay([], "2026-12-02"), null);
+});
+
+// spec: calendar R16; people R1
+test("a row has Record only while Home lists that occurrence, by its id and its start", () => {
+  const [shown, moved, other] = events([
+    { id: "e1", startMs: 1000, endMs: 2000 },
+    { id: "e1", startMs: 5000, endMs: 6000 },
+    { id: "e2", startMs: 1000, endMs: 2000 },
+  ]);
+  assert.equal(homeLists([shown], shown), true);
+  assert.equal(homeLists([shown], moved), false, "Home still lists it at its old start");
+  assert.equal(homeLists([shown], other), false);
+});
+
+// spec: calendar R16
+test("a meeting's notes are the listed ones whose meeting file names this occurrence, never a draft", () => {
+  const [meeting] = events([{ id: "e1", startMs: 1000, endMs: 2000 }]);
+  const notes = [
+    { id: "a", status: "ready" },
+    { id: "b", status: "draft" },
+    { id: "c", status: "processing" },
+    { id: "d", status: "ready" },
+  ];
+  const recorded = {
+    a: { id: "e1", startMs: 1000 },
+    b: { id: "e1", startMs: 1000 },
+    c: { id: "e1", startMs: 500 },
+    d: { id: "e2", startMs: 1000 },
+  };
+  assert.deepEqual(
+    recordedNotes(meeting, recorded, notes).map((n) => n.id),
+    ["a"],
+    "a draft, a moved occurrence and another meeting have none",
+  );
+});
+
+// spec: calendar R16
+test("the page shows each read the shell kept, in its order, and a read it did not keep only as the latest", async () => {
+  const answers: ((view: PageView) => void)[] = [];
+  const read = keptRead(() => new Promise<PageView>((resolve) => answers.push(resolve)));
+  const kept = (n: number): PageView => ({ connected: true, events: [], read: n });
+  // A first read that lands while a second is under way is shown, as the shell keeps it for a brief.
+  const first = read();
+  const second = read();
+  answers[0](kept(5));
+  assert.equal((await first)?.read, 5);
+  answers[1](kept(6));
+  assert.equal((await second)?.read, 6);
+  // One kept before the one shown is not shown again.
+  const third = read();
+  const fourth = read();
+  answers[3](kept(8));
+  answers[2](kept(7));
+  assert.equal((await fourth)?.read, 8);
+  assert.equal(await third, null);
+  // A read not kept, as one made under a page that was left, counts only as the latest call's.
+  const fifth = read();
+  const sixth = read();
+  answers[4]({ connected: true, events: null, read: 0 });
+  assert.equal(await fifth, null);
+  answers[5]({ connected: true, events: null, read: 0 });
+  assert.deepEqual(await sixth, { connected: true, events: null, read: 0 });
 });

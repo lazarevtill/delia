@@ -1,4 +1,5 @@
 // The calendar as the shell gives it (docs/specs/calendar.md R9): `calendar_get`, and `calendar-changed` to ask again.
+import { byDay } from "./notes.ts";
 
 export type EventView = {
   id: string;
@@ -48,4 +49,107 @@ export function overlapsOf(meeting: EventView, shown: EventView[]): string[] {
   return shown
     .filter((e) => e.id !== meeting.id && e.startMs < meeting.endMs && meeting.startMs < e.endMs)
     .map((e) => e.title);
+}
+
+/** R16: what the Meetings page shows of its days: whether a calendar is connected, and its meetings by start, or null
+ * when the read failed. */
+export type PageView = {
+  connected: boolean;
+  events: EventView[] | null;
+  /** The read's number while the shell keeps its meetings for a brief, else 0 (R16). */
+  read: number;
+};
+
+/** R16: wraps the page's read so the page shows each read the shell kept for a brief, in the order it kept them, unless
+ * a later one shows already, so the page always shows the meetings a brief takes; a read it did not keep, or one that
+ * failed, counts only as the latest call's, as `latestRead` has it. */
+export function keptRead(load: () => Promise<PageView>): () => Promise<PageView | null> {
+  let latest = 0;
+  let shown = 0;
+  return async () => {
+    const mine = ++latest;
+    try {
+      const answer = await load();
+      if (answer.read > 0) {
+        if (answer.read <= shown) {
+          return null;
+        }
+        shown = answer.read;
+        return answer;
+      }
+      return mine === latest ? answer : null;
+    } catch (e) {
+      if (mine === latest) {
+        throw e;
+      }
+      return null;
+    }
+  };
+}
+
+/** R16: the calendar event a note recorded, as its meeting file keeps it (people R1): the occurrence's id and start. */
+export type NoteEvent = { id: string; startMs: number };
+
+/** R16: the Meetings page's days at `nowMs`: from the start of the local day `pastDays` before it to the end of the
+ * one `aheadDays` after it, whole local days. */
+export function pageRange(nowMs: number, pastDays: number, aheadDays: number): { fromMs: number; toMs: number } {
+  const day = new Date(nowMs);
+  const at = (days: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate() + days).getTime();
+  return { fromMs: at(-pastDays), toMs: at(aheadDays + 1) };
+}
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** The local `YYYY-MM-DD HH:MM` of `ms`, as a note's start is written (note R21). */
+export function startLocalOf(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/** R16: the page's meetings under the Notes list's day headers (note R7), each under the local day it starts on, the
+ * latest day first, each day's meetings earliest first. */
+export function meetingDays(
+  events: readonly EventView[],
+  now: Date,
+  lang?: string,
+): { key: string; label: string; day: string; meetings: EventView[] }[] {
+  const rows = events
+    .map((event) => ({ startLocal: startLocalOf(event.startMs), event }))
+    .sort(
+      (a, b) =>
+        b.startLocal.slice(0, 10).localeCompare(a.startLocal.slice(0, 10)) ||
+        a.event.startMs - b.event.startMs ||
+        a.event.id.localeCompare(b.event.id),
+    );
+  return byDay(rows, now, lang).map((group) => ({
+    key: group.key,
+    label: group.label,
+    day: group.notes[0].startLocal.slice(0, 10),
+    meetings: group.notes.map((row) => row.event),
+  }));
+}
+
+/** R16: the day the page opens at: the first not after `today` (`YYYY-MM-DD`), so today when it has meetings, else
+ * the nearest day before it, else the nearest coming day; null with none. */
+export function openDay(days: readonly { day: string }[], today: string): string | null {
+  return days.find((d) => d.day <= today)?.day ?? days.at(-1)?.day ?? null;
+}
+
+/** R16: whether Home lists `meeting` as the page shows it, the same occurrence by its id and its start, so the row's
+ * Record records the meeting the row shows. */
+export function homeLists(listed: readonly EventView[], meeting: EventView): boolean {
+  return listed.some((event) => event.id === meeting.id && event.startMs === meeting.startMs);
+}
+
+/** R16: the listed notes that recorded `meeting`: their meeting file's event is this occurrence, by its id and its
+ * start, so a meeting moved after it was recorded is another; drafts never. */
+export function recordedNotes<T extends { id: string; status: string }>(
+  meeting: EventView,
+  events: Readonly<Record<string, NoteEvent>>,
+  notes: readonly T[],
+): T[] {
+  return notes.filter((note) => {
+    const event = events[note.id];
+    return note.status !== "draft" && event?.id === meeting.id && event.startMs === meeting.startMs;
+  });
 }

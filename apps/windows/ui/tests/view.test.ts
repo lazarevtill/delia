@@ -13,12 +13,12 @@ function step(id: string, state: StepState): StepView {
 test("Setup leaves the sidebar as setup completes, also in the launch it completes in, and stays a page", () => {
   const running = [step("a", "done"), step("b", "running")];
   const finished = [step("a", "done"), step("b", "skipped")];
-  assert.deepEqual(sidebar(running, false), ["home", "notes", "settings", "setup"]);
-  assert.deepEqual(sidebar(finished, false), ["home", "notes", "settings"]);
+  assert.deepEqual(sidebar(running, false), ["home", "meetings", "notes", "settings", "setup"]);
+  assert.deepEqual(sidebar(finished, false), ["home", "meetings", "notes", "settings"]);
   // Complete at launch: never, also while a step runs again.
-  assert.deepEqual(sidebar(running, true), ["home", "notes", "settings"]);
+  assert.deepEqual(sidebar(running, true), ["home", "meetings", "notes", "settings"]);
   // Before the window has the steps, Setup stays, so it never flickers away and back.
-  assert.deepEqual(sidebar([], false), ["home", "notes", "settings", "setup"]);
+  assert.deepEqual(sidebar([], false), ["home", "meetings", "notes", "settings", "setup"]);
   // Home's progress link and a window made again on Setup still reach it.
   assert.equal(pageOf(new URL("http://tauri.localhost/index.html#setup")), "setup");
 });
