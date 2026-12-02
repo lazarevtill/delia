@@ -378,7 +378,14 @@ pub(crate) fn start_auto<H: Host>(host: &H, id: &str, here: bool) -> Result<(), 
     let chosen = state.settings.lock().unwrap().summary_template.clone();
     let collection = crate::collections::template_of(&state.data_dir, id);
     let template = templates::start(&state.data_dir, chosen.as_deref(), collection.as_deref());
-    start(host, id.to_string(), Kind::Summary(template), None, true, here)
+    start(
+        host,
+        id.to_string(),
+        Kind::Summary(template),
+        None,
+        true,
+        here,
+    )
 }
 
 /// R14: stops the note's run after the request it is waiting for; that answer and every later one are not saved. A run
@@ -620,8 +627,7 @@ fn run(
             text: &line.text,
         })
         .collect();
-    let language =
-        language.or_else(|| language_name(language_of(&lines, CONFIG.cyrillic_share)?));
+    let language = language.or_else(|| language_name(language_of(&lines, CONFIG.cyrillic_share)?));
     let input = Input {
         title: &note.title,
         attendees: &meeting.attendees,
@@ -1042,7 +1048,11 @@ mod tests {
         );
         assert_eq!(language_name("ru"), Some("Russian"));
         assert_eq!(language_name("es"), Some("Spanish"));
-        assert_eq!(language_name("ko"), None, "a language the page never offers");
+        assert_eq!(
+            language_name("ko"),
+            None,
+            "a language the page never offers"
+        );
     }
 
     // spec: summary R3 R14
