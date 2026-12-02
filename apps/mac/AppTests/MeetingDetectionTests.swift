@@ -1159,6 +1159,66 @@ private func recordingConfig() throws -> CaptureConfig {
     }
 }
 
+/// A rig whose recording by hand a Zoom call held from 0 to 200 s corroborated, its sound heard for 20 s, both sources' wait on.
+@MainActor private func corroboratedRig() async throws -> Rig {
+    let rig = Rig()
+    rig.watch.reads = true
+    rig.detection.callEndQuietMs = 60000
+    rig.detection.follow(true)
+    rig.recorder.now = RunningRecording(id: "by-hand", paused: false); try await rig.settled()
+    try await rig.holding(["us.zoom.xos"], at: 0)
+    rig.heard = RecordingQuiet(heardMs: 20000, callSoundMs: 0, bothMs: 0)
+    try await rig.holding([], at: 200_000)
+    return rig
+}
+
+// A recording a call corroborated, given back to that call's app at its return, keeps waiting for both sources at its next end, so
+// the room still talking holds it, the call's sound quiet.
+// spec: detection R5
+@MainActor @Test func aCorroboratedRecordingGivenBackKeepsWaitingForBothSources() async throws {
+    let rig = try await corroboratedRig()
+    try await rig.timer(at: 220_000) // the call's end: the stop waits
+    try await rig.holding(["us.zoom.xos"], at: 230_000) // back alone: given back
+    try await rig.holding([], at: 240_000)
+    rig.heard = RecordingQuiet(heardMs: 20000, callSoundMs: 60000, bothMs: 1000)
+    try await rig.timer(at: 260_000) // its next end
+    #expect(rig.watch.asked.isEmpty && rig.detection.wakeAt == 319_000, "both sources' wait again")
+}
+
+// A wait for both sources goes through the fresh read with its kind: the room heard again while the read is pending sends the stop
+// back to waiting, though the call's sound stays quiet; once both are quiet it reads again and stops.
+// spec: detection R5
+@MainActor @Test func aBothSourcesWaitGoesThroughTheReadAndBackToWaiting() async throws {
+    let rig = try await corroboratedRig()
+    rig.heard = RecordingQuiet(heardMs: 20000, callSoundMs: 60000, bothMs: 60000)
+    try await rig.timer(at: 220_000)
+    #expect(rig.watch.asked.count == 1)
+    rig.heard.bothMs = 0 // the room talks again
+    rig.clock = 221_000
+    rig.watch.answer(.holding([])); try await rig.settled()
+    #expect(rig.recorder.stops == 0 && rig.detection.wakeAt == 281_000)
+    rig.heard.bothMs = 60000
+    try await rig.timer(at: 281_000)
+    #expect(rig.watch.asked.count == 1)
+    rig.watch.answer(.holding([])); try await rig.settled()
+    #expect(rig.recorder.stopped == ["by-hand"])
+}
+
+// The call's own app back together with another listed app ends the wait and gives nothing back: the recording is no one's, and
+// that app's next end stops nothing.
+// spec: detection R5
+@MainActor @Test func theCallsAppBackWithAnotherAppGivesNothingBack() async throws {
+    let rig = try await quietRig()
+    rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 0)
+    try await rig.holding([], at: 6000)
+    try await rig.timer(at: 26000)
+    try await rig.holding(["us.zoom.xos", "com.google.Chrome.helper"], at: 30000)
+    try await rig.holding([], at: 31000)
+    rig.heard.callSoundMs = 600_000
+    try await rig.timer(at: 51000)
+    #expect(rig.watch.asked.isEmpty && rig.recorder.stops == 0 && rig.vetoes == ["stop-vetoed-held"])
+}
+
 // The user's Stop while the fresh read is pending drops the read: its answer, which would find the call's sound heard again, sets no
 // wait again and arms no timer.
 // spec: detection R5
