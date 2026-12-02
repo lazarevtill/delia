@@ -292,14 +292,14 @@ import DeliaStore
     detection.automatic = { true }
     detection.follow(true)
     runtime.microphoneWatch.tell?(["us.zoom.xos"])
-    try await waitUntil { detection.wakeAt == 5000 }
+    try await waitUntil { detection.wakeAt == 5000 && runtime.detectionSleeper.asleep == [5000] }
     runtime.detectionClock.ms = 5000; runtime.detectionSleeper.wakeAll()
     try await waitUntil { runtime.recording.state == .recording }
     let zoom = try #require(runtime.recording.lastID)
     runtime.microphoneWatch.tell?([])
-    try await waitUntil { detection.wakeAt == 25000 }
+    try await waitUntil { detection.wakeAt == 25000 && runtime.detectionSleeper.asleep == [20000] }
     runtime.detectionClock.ms = 25000; runtime.detectionSleeper.wakeAll()
-    try await waitUntil { detection.wakeAt == 85000 }
+    try await waitUntil { detection.wakeAt == 85000 && runtime.detectionSleeper.asleep == [60000] }
     #expect(runtime.microphoneWatch.asked.isEmpty, "it waits")
     let allowed = await settleBeforeQuit(runtime: runtime) { Issue.record("asked about My notes"); return .quitAnyway }
     #expect(allowed && runtime.recording.state == .idle)
