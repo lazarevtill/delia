@@ -27,6 +27,8 @@ public struct SummaryConfig: Sendable, Decodable {
         public var system: String, languages: [String: String], labels: [String], maxChars: Int, requestSeconds: Double
     }
     public var presets: [Preset], anthropic: Anthropic, openai: OpenAI, partShare: Double, detailChars: Int
+    /// R2: the share of a transcript's letters that must be Cyrillic for a run to name Russian as its language.
+    public var cyrillicShare: Double
     public var requestSeconds: Double, maxAnswerBytes: Int, mailto: Mailto, customTemplates: TemplateLimits, check: Check
     public var prompt: SummaryPrompt
     /// R23: the longest name a speaker name suggestion may give.

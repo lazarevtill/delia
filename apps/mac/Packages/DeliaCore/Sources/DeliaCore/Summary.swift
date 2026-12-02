@@ -1,7 +1,8 @@
 // Spec: docs/specs/summary.md
 // What a summary or a follow-up asks the engine (R1 to R3): the system text, the user's text in its fixed order, and, for
 // a transcript too long for one request, the parts it is read in and the request built from their notes; and, on the Mac,
-// the rounds that read those notes in parts again while they do not fit (R3's Mac line). Characters are Unicode scalars.
+// the rounds that read those notes in parts again while they do not fit (R3's Mac line); the language a request names, and the
+// transcript's when Delia can tell it (R2). Characters are Unicode scalars.
 
 import Foundation
 
@@ -11,11 +12,14 @@ public struct SummaryLine: Sendable, Equatable, Decodable {
     public init(speaker: String, startMs: Int64, text: String) { self.speaker = speaker; self.startMs = startMs; self.text = text }
 }
 
-/// R1: what a request is built from: the note with its people and agenda, and for a follow-up the note's summary.
+/// R1: what a request is built from: the note with its people and agenda, and for a follow-up the note's summary; R2: the
+/// language to write in, by its English name, when the run names one.
 public struct SummaryNote: Sendable, Equatable {
-    public var title: String, people: [String], agenda: String?, myNotes: String, lines: [SummaryLine], summary: String?
-    public init(title: String, people: [String] = [], agenda: String? = nil, myNotes: String, lines: [SummaryLine], summary: String? = nil) {
+    public var title: String, people: [String], agenda: String?, myNotes: String, lines: [SummaryLine], summary: String?, language: String?
+    public init(title: String, people: [String] = [], agenda: String? = nil, myNotes: String, lines: [SummaryLine], summary: String? = nil,
+                language: String? = nil) {
         self.title = title; self.people = people; self.agenda = agenda; self.myNotes = myNotes; self.lines = lines; self.summary = summary
+        self.language = language
     }
 }
 
@@ -33,15 +37,28 @@ public struct SummaryPrompt: Sendable, Equatable, Decodable {
     public var system: String, partSystem: String, labels: Labels, templates: [Instructions], followUps: [Instructions]
     /// R2: the line that ends a summary's and a follow-up's system text, after the instructions; a part's request has none.
     public var closing: String?
+    /// R2: the line naming the language a request names, `{0}` its English name: in the closing line's place, and after a
+    /// part's or a round's system text.
+    public var named: String?
     /// R23: the follow-up that suggests speaker names, kept apart from `followUps`, so it is never one of the page's answers.
     public var speakers: Instructions?
     public init(system: String, partSystem: String, labels: Labels, templates: [Instructions] = [], followUps: [Instructions] = [],
-                closing: String? = nil) {
+                closing: String? = nil, named: String? = nil) {
         self.closing = closing; self.system = system; self.partSystem = partSystem; self.labels = labels; self.templates = templates; self.followUps = followUps
+        self.named = named
     }
-    /// R2: the system text of a whole summary or a follow-up: `system`, the instructions and, when there is one, the closing line.
-    public func systemText(_ instructions: String) -> String {
-        system + "\n\n" + instructions + (closing.map { "\n\n" + $0 } ?? "")
+    /// R2: the system text of a whole summary or a follow-up: `system`, the instructions and the line naming `language` when
+    /// one is named, else the closing line when there is one.
+    public func systemText(_ instructions: String, language: String? = nil) -> String {
+        system + "\n\n" + instructions + ((namedLine(language) ?? closing).map { "\n\n" + $0 } ?? "")
+    }
+    /// R2, R3: a part's or a round's system text: `partSystem` and, when a language is named, a blank line and its line.
+    public func partText(_ language: String?) -> String {
+        partSystem + (namedLine(language).map { "\n\n" + $0 } ?? "")
+    }
+    private func namedLine(_ language: String?) -> String? {
+        guard let named, let language else { return nil }
+        return named.replacingOccurrences(of: "{0}", with: language)
     }
 }
 
@@ -67,11 +84,11 @@ public func summaryPlan(_ note: SummaryNote, instructions: String, prompt: Summa
     if !lines.isEmpty { sections.append(prompt.labels.transcript + ":\n" + lines.joined(separator: "\n")) }
     let user = sections.joined(separator: "\n\n")
     if user.unicodeScalars.count <= maxRequestChars || lines.isEmpty {
-        return .single(EngineRequest(system: prompt.systemText(instructions), user: user))
+        return .single(EngineRequest(system: prompt.systemText(instructions, language: note.language), user: user))
     }
     let parts = packed(lines, maxChars: Int(Double(maxRequestChars) * partShare))
     return .parts(parts.enumerated().map { i, part in
-        EngineRequest(system: prompt.partSystem, user: prompt.labels.title + ": " + note.title + "\n\n"
+        EngineRequest(system: prompt.partText(note.language), user: prompt.labels.title + ": " + note.title + "\n\n"
             + numbered(prompt.labels.transcriptPart, i + 1, parts.count) + ":\n" + part.joined(separator: "\n"))
     })
 }
@@ -85,7 +102,7 @@ public func summaryFinal(_ note: SummaryNote, instructions: String, prompt: Summ
     }
     let user = (head(note, prompt) + [prompt.labels.partNotes + ":\n\n" + notes.joined(separator: "\n\n")]).joined(separator: "\n\n")
     guard user.unicodeScalars.count <= maxRequestChars else { throw .tooLong }
-    return EngineRequest(system: prompt.systemText(instructions), user: user)
+    return EngineRequest(system: prompt.systemText(instructions, language: note.language), user: user)
 }
 
 /// R3's Mac line: the parts' notes, read in parts again when the last request does not fit. Each note, trimmed, is a unit,
@@ -94,11 +111,11 @@ public func mergeParts(notes: [String], maxRequestChars: Int, partShare: Double,
     packed(notes.map(whiteSpaceTrimmed), maxChars: Int(Double(maxRequestChars) * partShare), separatorChars: 2, maxUnits: maxNotes)
 }
 
-/// R3's Mac line: each part of `mergeParts` goes with `partSystem` and `Title: <title>`, a blank line, `label` and its
-/// notes, separated by blank lines.
-public func mergeRequests(title: String, parts: [[String]], prompt: SummaryPrompt, label: String) -> [EngineRequest] {
+/// R3's Mac line: each part of `mergeParts` goes with `partSystem`, and the line naming `language` when one is named (R2),
+/// and `Title: <title>`, a blank line, `label` and its notes, separated by blank lines.
+public func mergeRequests(title: String, parts: [[String]], prompt: SummaryPrompt, label: String, language: String? = nil) -> [EngineRequest] {
     parts.enumerated().map { i, part in
-        EngineRequest(system: prompt.partSystem, user: prompt.labels.title + ": " + title + "\n\n"
+        EngineRequest(system: prompt.partText(language), user: prompt.labels.title + ": " + title + "\n\n"
             + numbered(label, i + 1, parts.count) + "\n" + part.joined(separator: "\n\n"))
     }
 }
@@ -114,6 +131,23 @@ public func packed(_ units: [String], maxChars: Int, separatorChars: Int = 1, ma
         } else { parts.append([unit]); length = chars }
     }
     return parts
+}
+
+/// R2: the code of the language `lines` are in, when Delia can tell it: `ru` when at least `cyrillicShare` of their letters
+/// are Cyrillic (U+0400 to U+04FF) and more of them are Russian's own (ы, э, ё) than Ukrainian's (і, ї, є, ґ), so a Ukrainian
+/// or a Bulgarian call is not taken for a Russian one; nil otherwise, as no other language is told.
+public func transcriptLanguage(_ lines: [SummaryLine], cyrillicShare: Double) -> String? {
+    var letters = 0, cyrillic = 0, russian = 0, ukrainian = 0
+    for line in lines {
+        for scalar in line.text.unicodeScalars where scalar.properties.isAlphabetic {
+            letters += 1
+            guard (0x400...0x4ff).contains(scalar.value) else { continue }
+            cyrillic += 1
+            if "ыЫэЭёЁ".unicodeScalars.contains(scalar) { russian += 1 }
+            if "іІїЇєЄґҐ".unicodeScalars.contains(scalar) { ukrainian += 1 }
+        }
+    }
+    return letters > 0 && Double(cyrillic) / Double(letters) >= cyrillicShare && russian > ukrainian ? "ru" : nil
 }
 
 /// R1: the sections before the transcript: the title, the people, the agenda, My notes and, for a follow-up, the summary.

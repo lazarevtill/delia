@@ -1,5 +1,6 @@
 // Replays `shared/fixtures/summary/` request.json, protocol.json, url.json and engine.json (docs/specs/summary.md,
-// Fixtures) through the Mac's request builder and wire rules, each fixture read whole.
+// Fixtures) through the Mac's request builder and wire rules, each fixture read whole; `summary-closing/request.json` and
+// `summary-language/request.json` through the builder, and `summary-language/language.json` through the transcript's language.
 import DeliaCore
 import Foundation
 import Testing
@@ -17,14 +18,14 @@ private func shippedConfig() throws -> SummaryConfig {
 }
 
 private struct RequestFixture: Decodable {
-    struct Prompt: Decodable { let system: String; let partSystem: String; let closing: String?; let labels: SummaryPrompt.Labels }
+    struct Prompt: Decodable { let system: String; let partSystem: String; let closing: String?; let named: String?; let labels: SummaryPrompt.Labels }
     struct Note: Decodable { let title: String; let attendees: [String]?; let agenda: String?; let myNotes: String; let lines: [SummaryLine]; let summary: String? }
     struct Request: Decodable, Equatable { let system: String; let user: String }
     struct Final: Decodable { let system: String?; let user: String?; let error: String? }
     struct Expected: Decodable { let single: Request?; let parts: [Request]?; let final: Final?; let error: String? }
     struct Case: Decodable {
         let name: String; let instructions: String; let maxRequestChars: Int; let partShare: Double; let note: Note
-        let answers: [String]?; let expected: Expected
+        let answers: [String]?; let language: String?; let expected: Expected
     }
     let rules: [String]; let prompt: Prompt; let cases: [Case]
 }
@@ -43,13 +44,23 @@ private struct RequestFixture: Decodable {
     try replay(f)
 }
 
-/// Replays each case of a request fixture, a prompt's `closing` read as the shipped config reads it.
+// spec: summary R2 R3: a language named puts the named line in the closing line's place, and after every part's system text
+@Test func requestsNameTheLanguageNamed() throws {
+    let data = try Data(contentsOf: shared.appending(path: "fixtures/summary-language/request.json"))
+    let f = try JSONDecoder().decode(RequestFixture.self, from: shaped(data, SummaryShapes.requests, "request.json"))
+    #expect(f.rules == ["R2", "R3"] && f.prompt.closing != nil && f.prompt.named != nil)
+    #expect(f.cases.contains { $0.language == nil } && f.cases.contains { $0.expected.parts != nil && $0.language != nil })
+    try replay(f)
+}
+
+/// Replays each case of a request fixture, a prompt's `closing` and `named` read as the shipped config reads them.
 private func replay(_ f: RequestFixture) throws {
     #expect(!f.cases.isEmpty)
-    let prompt = SummaryPrompt(system: f.prompt.system, partSystem: f.prompt.partSystem, labels: f.prompt.labels, closing: f.prompt.closing)
+    let prompt = SummaryPrompt(system: f.prompt.system, partSystem: f.prompt.partSystem, labels: f.prompt.labels, closing: f.prompt.closing,
+                               named: f.prompt.named)
     for c in f.cases {
         let note = SummaryNote(title: c.note.title, people: c.note.attendees ?? [], agenda: c.note.agenda, myNotes: c.note.myNotes,
-                               lines: c.note.lines, summary: c.note.summary)
+                               lines: c.note.lines, summary: c.note.summary, language: c.language)
         let request = { (r: EngineRequest) in RequestFixture.Request(system: r.system, user: r.user) }
         let plan: SummaryPlan
         do { plan = try summaryPlan(note, instructions: c.instructions, prompt: prompt, maxRequestChars: c.maxRequestChars, partShare: c.partShare) }
@@ -86,6 +97,31 @@ private func replay(_ f: RequestFixture) throws {
                       user: "Title: Plan\n\nNotes on the transcript, part 1 of 2:\nPoint one (0:05).\n\nPoint two (1:10)."),
         EngineRequest(system: "Write notes on this part.", user: "Title: Plan\n\nNotes on the transcript, part 2 of 2:\n" + notes[2]),
     ])
+}
+
+// spec: summary R2 R3: on the Mac a round names the language a run names too, after its system text with a blank line
+@Test func aRoundNamesTheLanguageNamed() throws {
+    var prompt = try shippedConfig().prompt
+    prompt.partSystem = "Write notes on this part."
+    let named = "Write in Spanish, whatever language the transcript is in."
+    #expect(prompt.named?.replacingOccurrences(of: "{0}", with: "Spanish") == named, "the shipped line")
+    let requests = mergeRequests(title: "Plan", parts: [["Uno."], ["Dos."]], prompt: prompt, label: "Part {0} of {1}:", language: "Spanish")
+    #expect(requests.map(\.system) == Array(repeating: "Write notes on this part.\n\n" + named, count: 2))
+    #expect(requests.map(\.user) == ["Title: Plan\n\nPart 1 of 2:\nUno.", "Title: Plan\n\nPart 2 of 2:\nDos."])
+    #expect(mergeRequests(title: "Plan", parts: [["Uno."]], prompt: prompt, label: "Part {0} of {1}:").map(\.system) == ["Write notes on this part."])
+}
+
+// spec: summary R2: a transcript is told to be Russian by its letters, and no other language is told
+@Test func transcriptLanguageReplaysEveryFixtureCase() throws {
+    let data = try Data(contentsOf: shared.appending(path: "fixtures/summary-language/language.json"))
+    let f = try #require(JSONSerialization.jsonObject(with: shaped(data, SummaryShapes.languages, "language.json")) as? [String: Any])
+    let share = try #require(f["cyrillicShare"] as? Double), cases = try #require(f["cases"] as? [[String: Any]])
+    #expect(f["rules"] as? [String] == ["R2"] && !cases.isEmpty)
+    #expect(try shippedConfig().cyrillicShare == share, "the shipped share")
+    for c in cases {
+        let lines = try #require(c["lines"] as? [String]).map { SummaryLine(speaker: "Me", startMs: 0, text: $0) }
+        #expect(transcriptLanguage(lines, cyrillicShare: share) == c["language"] as? String, "\(c["name"] ?? "")")
+    }
 }
 
 // spec: summary R4 R5

@@ -58,13 +58,17 @@ enum SummaryShapes {
     static let requests = Shape.object(["rules": rules, "prompt": .object([
         "system": .string, "partSystem": .string,
         "labels": .strings("title", "attendees", "agenda", "myNotes", "summary", "transcript", "transcriptPart", "partNotes", "part"),
-    ], optional: ["closing": .string]), "cases": .list(.object([
+    ], optional: ["closing": .string, "named": .string]), "cases": .list(.object([
         "name": .string, "rules": rules, "instructions": .string, "maxRequestChars": .number, "partShare": .number,
         "note": .object(["title": .string, "myNotes": .string, "summary": .null(.string),
                          "lines": .list(.object(["speaker": .string, "startMs": .number, "text": .string]))],
                         optional: ["attendees": .list(.string), "agenda": .null(.string)]),
         "expected": .oneOf([.object(["single": request]), .object(["parts": .list(request), "final": .oneOf([request, error])]), error]),
-    ], optional: ["answers": .list(.string)]))])
+    ], optional: ["answers": .list(.string), "language": .string]))])
+    /// `summary-language/language.json`: a transcript's lines and the code of the language they are told to be in (R2).
+    static let languages = Shape.object(["rules": rules, "cyrillicShare": .number, "cases": .list(.object([
+        "name": .string, "lines": .list(.string), "language": .null(.string),
+    ]))])
 
     private static let wire: [String: Shape] = [
         "name": .string, "rules": rules, "protocol": .string, "base": .string, "model": .string, "key": .null(.string),
