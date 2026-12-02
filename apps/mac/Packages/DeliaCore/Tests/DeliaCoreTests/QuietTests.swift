@@ -50,23 +50,37 @@ private struct Clock: Decodable {
     #expect(deadline(600_000, age: 2000) == nil && deadline(600_000, age: 2001) == 2000 && deadline(nil, age: 9000) == nil)
 }
 
-// The Mac's own detection values read and are checked: a wait and a heard time of whole seconds and a level below full scale,
-// which a packet's RMS is held against; an invalid file is a configuration fault.
+// The Mac's own detection values read and are checked: a heard time of whole seconds and a level below full scale, which a
+// packet's RMS is held against, its two keys alone; an invalid file is a configuration fault.
 // spec: detection R5 recording R34
 @Test func theMacsDetectionConfigReadsAndAnInvalidOneIsRefused() throws {
-    let shipped = try JSONDecoder().decode(DetectionMacConfig.self, from: Data(contentsOf: shared.appending(path: "config/detection-mac.json")))
+    let url = shared.appending(path: "config/detection-mac.json")
+    #expect(Set(try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]).keys) == ["callHeardSeconds", "heardLevelDbfs"])
+    let shipped = try JSONDecoder().decode(DetectionMacConfig.self, from: Data(contentsOf: url))
     try shipped.validate()
-    #expect(shipped.callEndQuietSeconds > 0 && shipped.callHeardSeconds > 0 && shipped.heardRms > 0 && shipped.heardRms < 1)
-    let twenty = try JSONDecoder().decode(DetectionMacConfig.self,
-                                          from: Data(#"{"callEndQuietSeconds": 60, "callHeardSeconds": 10, "heardLevelDbfs": -20}"#.utf8))
+    #expect(shipped.callHeardSeconds > 0 && shipped.heardRms > 0 && shipped.heardRms < 1)
+    let twenty = try JSONDecoder().decode(DetectionMacConfig.self, from: Data(#"{"callHeardSeconds": 10, "heardLevelDbfs": -20}"#.utf8))
     #expect(abs(twenty.heardRms - 0.1) < 1e-6)
-    for invalid in [#"{"callEndQuietSeconds": 0, "callHeardSeconds": 10, "heardLevelDbfs": -50}"#,
-                    #"{"callEndQuietSeconds": 60, "callHeardSeconds": 0, "heardLevelDbfs": -50}"#,
-                    #"{"callEndQuietSeconds": 60, "callHeardSeconds": 10, "heardLevelDbfs": 0}"#,
-                    #"{"callEndQuietSeconds": 60, "callHeardSeconds": 10, "heardLevelDbfs": 3}"#] {
+    for invalid in [#"{"callHeardSeconds": 0, "heardLevelDbfs": -50}"#, #"{"callHeardSeconds": 10, "heardLevelDbfs": 0}"#,
+                    #"{"callHeardSeconds": 10, "heardLevelDbfs": 3}"#] {
         let config = try JSONDecoder().decode(DetectionMacConfig.self, from: Data(invalid.utf8))
         #expect(throws: CaptureRuleError.self, "\(invalid)") { try config.validate() }
     }
+}
+
+// The wait at a call's end is as long as Windows', `callEndQuietSeconds` of the shared `detection.json`, which the Mac's detection
+// config decodes and checks: 0 waits for none, as on Windows, and a negative one is a configuration fault.
+// spec: detection R5
+@Test func theWaitsLengthComesFromTheSharedDetectionConfig() throws {
+    let config = try JSONDecoder().decode(DetectionConfig.self, from: Data(contentsOf: shared.appending(path: "config/detection.json")))
+    _ = try config.macRules()
+    #expect(config.callEndQuietSeconds > 0)
+    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: shared.appending(path: "config/detection.json"))) as? [String: Any])
+    json["callEndQuietSeconds"] = 0
+    _ = try JSONDecoder().decode(DetectionConfig.self, from: JSONSerialization.data(withJSONObject: json)).macRules()
+    json["callEndQuietSeconds"] = -1
+    let negative = try JSONDecoder().decode(DetectionConfig.self, from: JSONSerialization.data(withJSONObject: json))
+    #expect(throws: CaptureRuleError.self) { try negative.macRules() }
 }
 
 // The recording's own quiet stop takes `live.quietStopMinutes` from `recording.json`; one of no minutes is refused.

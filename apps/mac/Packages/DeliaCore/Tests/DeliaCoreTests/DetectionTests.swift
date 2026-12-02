@@ -441,7 +441,7 @@ private func sharedRules() throws -> MeetingRules {
         let own = app.processes[0].lowercased()
         #expect(rules.apps.filter { $0.processes.contains { $0.lowercased() == own } }.map(\.name) == [app.name], "\(app.name)")
     }
-    let invalid = Data(#"{"sustainSeconds": 20, "graceSeconds": 5, "callMinSeconds": 120, "promptSeconds": 30, "apps": []}"#.utf8)
+    let invalid = Data(#"{"sustainSeconds": 20, "graceSeconds": 5, "callMinSeconds": 120, "callEndQuietSeconds": 60, "promptSeconds": 30, "apps": []}"#.utf8)
     #expect(throws: CaptureRuleError.self) { try JSONDecoder().decode(DetectionConfig.self, from: invalid).macRules() }
 }
 

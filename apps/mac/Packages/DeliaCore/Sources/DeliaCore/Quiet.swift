@@ -26,16 +26,15 @@ public func quietDeadline(quietMs: Int?, needMs: Int, now: Int, ageMs: Int = 0, 
 }
 
 /// `shared/config/detection-mac.json`, the Mac's alone (Windows reads `detection.json` strictly): how long the computer's sound
-/// must be quiet before a stop at a call's end, and heard during a call before it corroborates a recording (detection R5), and the
-/// level at or above which a packet is heard (recording R34).
+/// must be heard during a call before it corroborates a recording (detection R5), and the level at or above which a packet is heard
+/// (recording R34).
 public struct DetectionMacConfig: Decodable, Sendable {
-    public let callEndQuietSeconds: Int
     /// R5: how long the computer's sound must have been heard during a call's overlap before the call corroborates a recording.
     public let callHeardSeconds: Int
     public let heardLevelDbfs: Double
     /// An invalid file is a configuration fault.
     public func validate() throws {
-        guard callEndQuietSeconds > 0, callHeardSeconds > 0, heardLevelDbfs.isFinite, heardLevelDbfs < 0 else { throw CaptureRuleError.invalid }
+        guard callHeardSeconds > 0, heardLevelDbfs.isFinite, heardLevelDbfs < 0 else { throw CaptureRuleError.invalid }
     }
     /// The RMS of a packet at `heardLevelDbfs`.
     public var heardRms: Float { Float(pow(10, heardLevelDbfs / 20)) }
