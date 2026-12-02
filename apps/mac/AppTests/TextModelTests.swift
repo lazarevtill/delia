@@ -85,6 +85,12 @@ private func contextExceeded() -> any Error {
     return LanguageModelSession.GenerationError.exceededContextWindowSize(.init(debugDescription: ""))
 }
 
+// spec: summary R2: the languages Apple's model writes, which the summary row offers with it, are its operations' own
+@Test func appleModelsLanguagesAreTheOnesItWrites() throws {
+    #expect(try Stand().model().languages == written)
+    #expect(FakeTextModel().languages == nil && FakeTextModel(languages: ["en"]).languages == ["en"])
+}
+
 // The config's limit is for a context of `contextTokens`; a larger one scales it by whole multiples, never below once.
 // spec: summary R3
 @Test func theRequestLimitScalesWithTheContextInWholeMultiples() throws {

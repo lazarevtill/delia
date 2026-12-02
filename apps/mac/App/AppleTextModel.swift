@@ -175,6 +175,7 @@ struct AppleTextModel: TextModel {
     }
 
     var maxRequestChars: Int { Self.maxRequestChars(contextSize: operations.contextSize(), limits: limits) }
+    var languages: Set<String>? { operations.languages() }
 
     func answer(system: String, user: String) async -> Result<String, TextModelFailure> {
         let written = await generate(system, user, schema: nil, reserve: limits.responseTokens, { operations.write(system, user) }, began: { !$0.isEmpty })

@@ -66,6 +66,9 @@ protocol TextModel: Sendable {
     var states: AsyncStream<TextModelState> { get }
     /// The longest user text of a request, in Unicode characters (summary R3).
     var maxRequestChars: Int { get }
+    /// The codes of the languages it writes, such as `en` and `es`, which the summary row offers with it; nil when it writes
+    /// any (summary R2).
+    var languages: Set<String>? { get }
     /// The answer, trimmed, to one request seen by no other. A request whose task is cancelled is `failed`, never the
     /// text written so far.
     func answer(system: String, user: String) async -> Result<String, TextModelFailure>
@@ -73,6 +76,10 @@ protocol TextModel: Sendable {
     /// `notes`, guided to a group of at most `maxPoints` points for each note, in order, offering only that note's times;
     /// failing as `answer` does.
     func notes(system: String, user: String, maxPoints: Int, notes: [String]?) async -> Result<[NotePoint], TextModelFailure>
+}
+
+extension TextModel {
+    var languages: Set<String>? { nil }
 }
 
 /// A model a test or a check launch drives: its state changes when told, and each request gets `reply`'s answer, or
@@ -89,13 +96,15 @@ final class FakeTextModel: TextModel {
     private let reply: @Sendable (_ system: String, _ user: String) -> Result<String, TextModelFailure>
     private let points: @Sendable (_ system: String, _ user: String, _ maxPoints: Int, _ notes: [String]?) -> Result<[NotePoint], TextModelFailure>
     let maxRequestChars: Int
+    let languages: Set<String>?
 
-    init(state: TextModelState = .ready, maxRequestChars: Int = 5000,
+    init(state: TextModelState = .ready, maxRequestChars: Int = 5000, languages: Set<String>? = nil,
          reply: @escaping @Sendable (_ system: String, _ user: String) -> Result<String, TextModelFailure> = { _, _ in .success("Summary.") },
          points: @escaping @Sendable (_ system: String, _ user: String, _ maxPoints: Int, _ notes: [String]?) -> Result<[NotePoint], TextModelFailure>
             = { _, _, _, _ in .success([NotePoint(time: "0:00", point: "Notes.")]) }) {
         box = Mutex(Box(state: state))
         self.maxRequestChars = maxRequestChars
+        self.languages = languages
         self.points = points
         self.reply = reply
     }

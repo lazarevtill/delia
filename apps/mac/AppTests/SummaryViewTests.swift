@@ -890,6 +890,29 @@ extension FocusedPageTests {
         #expect(copies.sorted() == [S.summaryCopyActionsMac(), S.summaryCopyEmailMac(), S.summaryCopySummaryMac()].sorted(), "each Copy says what it takes")
     }
 
+    // spec: summary R2: the row offers the languages `title.languages` names, and with Apple's model only those it writes; a
+    // choice it does not offer, kept from another engine, shows and runs as the call's own; another engine offers all three
+    @Test(.timeLimit(.minutes(1))) func withAppleIntelligenceTheRowOffersOnlyTheLanguagesItWrites() async throws {
+        let all = ["en": "English", "ru": "Russian", "es": "Spanish"]
+        #expect(offeredLanguages(named: all, writes: nil) == ["en", "ru", "es"])
+        #expect(offeredLanguages(named: all, writes: ["de", "en", "es"]) == ["en", "es"])
+        #expect(offeredLanguages(named: ["en": "English", "es": "Spanish"], writes: nil) == ["en", "es"], "only what the config names")
+        #expect(shownLanguage(picked: "ru", offered: ["en", "es"]) == nil && shownLanguage(picked: "es", offered: ["en", "es"]) == "es")
+        #expect(shownLanguage(picked: nil, offered: ["en", "es"]) == nil)
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(languages: ["en", "es"]), runtime = try summaryRuntime(dir, model: model), prompt = runtime.engines.config.prompt
+        let id = try await readySummaryNote(runtime)
+        runtime.ui.pickedLanguages[id] = "ru" // chosen while another engine wrote
+        let window = try await page(runtime, id); defer { window.close() }
+        func language() -> String? { accessibilityNodes(window).first { $0.role == "AXPopUpButton" && $0.label == S.summaryLanguage() }?.value }
+        #expect(language() == S.summaryLanguageCall())
+        try await write(runtime, window, id)
+        #expect(model.requests.last?.system == prompt.systemText(try #require(runtime.templates.instructions("general"))), "the call's own: none named")
+        #expect(runtime.ui.pickedLanguages[id] == "ru", "kept for an engine that offers it")
+        #expect(await runtime.engines.choose("ollama"))
+        try await waitUntil { language() == S.settingsLanguageRussian() }
+    }
+
     // spec: summary R2 R14 R15 R23: the Language beside the template starts at the call's own; the one chosen there names the
     // language of Write summary and the follow-ups, never of Suggest speaker names, which names only the transcript's
     @Test(.timeLimit(.minutes(1))) func theLanguageChosenNamesTheSummaryAndFollowUpsButNotSpeakerNames() async throws {
