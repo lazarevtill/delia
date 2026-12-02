@@ -235,13 +235,17 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     /// recording still runs, not paused and never paused; it is never a report, so it gives no app a let-go and opens no episode. A listed app
     /// on the microphone other than the next call's, in the read or in a list the watch told since the ask, the recording's own
     /// app included, or a read that failed cancels the stop and the new note, logged by its code; the recording, no one's now,
-    /// runs on, and a step arms what may still stop it, as the stop after a long quiet.
+    /// runs on. Every answer that stops nothing, also one for a recording paused or ended meanwhile, steps again.
     private func answered(_ answer: FreshRead, id: String, _ token: Int) {
+        // Every way out that does not stop steps again, so what may still stop the recording, as the stop after a long quiet, is
+        // armed again: a read pending held it back.
+        var stopping = false
+        defer { if !stopping { step() } }
         guard on, token == generation, let ask = asked, ask.id == id else { return }
         asked = nil
         guard running() == RunningRecording(id: id, paused: false, pausedOnce: false) else { return }
         switch answer {
-        case .failed: vetoed("stop-vetoed-read-failed"); step() // the stop after a long quiet is armed again
+        case .failed: vetoed("stop-vetoed-read-failed")
         case .holding(let processes):
             var copy = kept() // the call service keeps the app the watch's lists gave it; a read never changes it
             let apps = meetingAppsHolding(rules, processes: processes, running: runningApps(), given: &copy)
@@ -250,12 +254,11 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
                 vetoed("stop-vetoed-held"); seenHolding = true
                 // Its own call back alone, as the user unmuting while the read was pending: that call's again, as at the wait's end.
                 if let wait = ask.waited, others == [wait.app] { detector.own(wait.app, recording: id, corroborated: wait.both) }
-                step()
             }
             // Heard again while the read was pending: the stop waits again, its timer set again, and does not stop.
-            else if let wait = ask.waited, waitDeadline(wait, quiet(), now()) != nil { waiting = wait; step() }
+            else if let wait = ask.waited, waitDeadline(wait, quiet(), now()) != nil { waiting = wait }
             // A read without the next call's app on the microphone is a plain stop at the call's end.
-            else { stop(id, then: ask.next.flatMap { apps.contains($0.app) ? $0 : nil }) }
+            else { stopping = true; stop(id, then: ask.next.flatMap { apps.contains($0.app) ? $0 : nil }) }
         }
     }
     /// R1: the apps given to the call service whose episode is still open now (R2); one whose episode ended is chosen again.
