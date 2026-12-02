@@ -4226,6 +4226,22 @@
         "mac"
       ]
     },
+    "summary.language": {
+      "en": "Language",
+      "ru": "Язык",
+      "es": "Idioma",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.language.call": {
+      "en": "The call's language",
+      "ru": "Язык звонка",
+      "es": "Idioma de la llamada",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.template.general": {
       "en": "General",
       "ru": "Общее",

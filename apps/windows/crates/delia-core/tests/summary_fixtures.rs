@@ -1,9 +1,10 @@
 // Spec: docs/specs/summary.md
-// Replays shared/fixtures/summary/request.json, and summary-closing/request.json with its closing line, through the
-// request builder.
+// Replays shared/fixtures/summary/request.json, summary-closing/request.json with its closing line and
+// summary-language/request.json with a language named, through the request builder, and summary-language/language.json
+// through the transcript's language.
 
 use delia_core::summary::{
-    Input, Labels, Line, Plan, PlanError, Prompt, Request, from_parts, plan,
+    Input, Labels, Line, Plan, PlanError, Prompt, Request, from_parts, language_of, plan,
 };
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -23,6 +24,8 @@ struct PromptJson {
     system: String,
     part_system: String,
     closing: Option<String>,
+    #[serde(default)]
+    named: Option<String>,
     labels: LabelsJson,
 }
 
@@ -47,6 +50,8 @@ struct Case {
     #[serde(rename = "rules")]
     _rules: IgnoredAny,
     instructions: String,
+    #[serde(default)]
+    language: Option<String>,
     max_request_chars: usize,
     part_share: f64,
     note: NoteJson,
@@ -136,6 +141,58 @@ fn every_closing_case_builds_what_the_fixture_expects() {
     ));
 }
 
+// spec: summary R2 R3 — a language named takes the closing line's place, and a part's system text names it too.
+#[test]
+fn every_named_language_case_builds_what_the_fixture_expects() {
+    replay(include_str!(
+        "../../../../../shared/fixtures/summary-language/request.json"
+    ));
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct LanguageFixture {
+    #[serde(rename = "rules")]
+    _rules: IgnoredAny,
+    cyrillic_share: f64,
+    cases: Vec<LanguageCase>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LanguageCase {
+    name: String,
+    lines: Vec<String>,
+    language: Option<String>,
+}
+
+// spec: summary R2
+#[test]
+fn every_transcript_language_case_is_told_as_the_fixture_expects() {
+    let fixture: LanguageFixture = serde_json::from_str(include_str!(
+        "../../../../../shared/fixtures/summary-language/language.json"
+    ))
+    .unwrap();
+    assert!(!fixture.cases.is_empty());
+    for case in &fixture.cases {
+        let lines: Vec<Line> = case
+            .lines
+            .iter()
+            .map(|text| Line {
+                speaker: "Me",
+                start_ms: 0,
+                text,
+            })
+            .collect();
+        assert_eq!(
+            language_of(&lines, fixture.cyrillic_share),
+            case.language.as_deref(),
+            "{}",
+            case.name
+        );
+    }
+}
+
 fn replay(text: &str) {
     let fixture: Fixture = serde_json::from_str(text).expect("a request fixture");
     assert!(!fixture.cases.is_empty());
@@ -144,6 +201,7 @@ fn replay(text: &str) {
         system: &p.system,
         part_system: &p.part_system,
         closing: p.closing.as_deref(),
+        named: p.named.as_deref(),
         labels: Labels {
             title: &p.labels.title,
             attendees: &p.labels.attendees,
@@ -173,6 +231,7 @@ fn replay(text: &str) {
                 })
                 .collect(),
             summary: case.note.summary.as_deref(),
+            language: case.language.as_deref(),
         };
         let planned = plan(
             &prompt,
@@ -230,6 +289,11 @@ fn the_shipped_prompt_has_every_template_and_follow_up_the_app_offers() {
     assert_eq!(
         config["prompt"]["closing"],
         "Write in the language most of the transcript is in."
+    );
+    // spec: summary R2 — the line that names the language to write in.
+    assert_eq!(
+        config["prompt"]["named"],
+        "Write in {0}, whatever language the transcript is in."
     );
     // spec: summary R23 — the speakers follow-up, offered apart, and the longest name it may suggest.
     assert_eq!(config["prompt"]["speakers"]["id"], "speakers");

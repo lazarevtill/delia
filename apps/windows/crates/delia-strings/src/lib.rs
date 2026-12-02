@@ -2585,6 +2585,20 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_language() -> String {
+        let en = "Language";
+        let ru = "Язык";
+        let es = "Idioma";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_language_call() -> String {
+        let en = "The call's language";
+        let ru = "Язык звонка";
+        let es = "Idioma de la llamada";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_template_general() -> String {
         let en = "General";
         let ru = "Общее";

@@ -56,6 +56,8 @@
   // R30: the engine chosen, whose download the summary area may show.
   let engine = $state<EngineView | undefined>(undefined);
   let template = $state<string>(TEMPLATES[0]);
+  // R2: the language the user chose to write in, by its code; "" is the call's own.
+  let language = $state("");
   let own = $state<TemplatesView["templates"]>([]);
   /** The user's templates and default from the last read that succeeded; null until one did. */
   let known: { ids: string[]; chosenDefault: string } | null = null;
@@ -105,7 +107,7 @@
     }
   }
 
-  async function start(command: "notes_summarize" | "notes_follow_up", args: Record<string, string>) {
+  async function start(command: "notes_summarize" | "notes_follow_up", args: Record<string, string | null>) {
     error = null;
     try {
       // The run reads the saved note, so My notes typed a moment ago, the people changed and the note's own changes
@@ -286,6 +288,15 @@
                 {/each}
               </select>
             </label>
+            <label>
+              {S.summaryLanguage()}
+              <select bind:value={language} aria-disabled={view.running !== null}>
+                <option value="">{S.summaryLanguageCall()}</option>
+                <option value="en" lang="en">{S.settingsLanguageEnglish()}</option>
+                <option value="ru" lang="ru">{S.settingsLanguageRussian()}</option>
+                <option value="es" lang="es">{S.settingsLanguageSpanish()}</option>
+              </select>
+            </label>
           {/if}
           {#if view.running !== null}
             <span class="detail" role="status">{S.summaryWriting()}</span>
@@ -295,7 +306,7 @@
             <button
               type="button"
               class={view.summary ? undefined : "primary"}
-              onclick={() => start("notes_summarize", { template })}
+              onclick={() => start("notes_summarize", { template, language: language || null })}
               aria-disabled={missing}
               disabled={missing}
             >
@@ -307,7 +318,7 @@
             {#each FOLLOW_UPS as kind (kind)}
               <button
                 type="button"
-                onclick={() => start("notes_follow_up", { kind })}
+                onclick={() => start("notes_follow_up", { kind, language: language || null })}
                 aria-disabled={view.running !== null}
                 disabled={view.running !== null}
               >
@@ -317,7 +328,7 @@
             {#if nameable}
               <button
                 type="button"
-                onclick={() => start("notes_follow_up", { kind: SPEAKERS_FOLLOW_UP })}
+                onclick={() => start("notes_follow_up", { kind: SPEAKERS_FOLLOW_UP, language: null })}
                 aria-disabled={view.running !== null}
                 disabled={view.running !== null}
               >

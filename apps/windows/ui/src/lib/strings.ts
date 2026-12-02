@@ -2181,6 +2181,18 @@ export const S = {
     const es = "Plantilla";
     return pick(en, ru, es);
   },
+  summaryLanguage(): string {
+    const en = "Language";
+    const ru = "Язык";
+    const es = "Idioma";
+    return pick(en, ru, es);
+  },
+  summaryLanguageCall(): string {
+    const en = "The call's language";
+    const ru = "Язык звонка";
+    const es = "Idioma de la llamada";
+    return pick(en, ru, es);
+  },
   summaryTemplateGeneral(): string {
     const en = "General";
     const ru = "Общее";
