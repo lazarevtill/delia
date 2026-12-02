@@ -26,7 +26,8 @@
   type AskPlan = { taken: number; left: number; calls: { id: string }[] };
   type AskAnswer = { text: string; calls: { id: string; title: string; start: string }[] };
 
-  let { meeting, onclose }: { meeting: EventView; onclose: () => void } = $props();
+  // `page`: briefed from the Meetings page, so as the page shows the meeting (calendar R16), else as Home does.
+  let { meeting, page = false, onclose }: { meeting: EventView; page?: boolean; onclose: () => void } = $props();
   // The brief is for the meeting it opened on.
   const id = meeting.id;
 
@@ -80,7 +81,7 @@
         briefError = null;
         return;
       }
-      const next = await invoke<AskPlan>("brief_plan", { event: id });
+      const next = await invoke<AskPlan>("brief_plan", { event: id, page });
       if (open && read === reads) {
         plan = next;
       }
@@ -150,7 +151,7 @@
     sending = true;
     briefError = null;
     try {
-      const got = await invoke<AskAnswer>("brief_send", { event: id, calls: plan.calls.map((c) => c.id) });
+      const got = await invoke<AskAnswer>("brief_send", { event: id, page, calls: plan.calls.map((c) => c.id) });
       if (open) {
         answer = got;
       }

@@ -380,14 +380,15 @@ pub async fn ask_send(
     answer
 }
 
-/// R5: the question of the brief for the calendar meeting `event`, and the ready calls that had someone it has, newest
-/// first; refused when the meeting is no longer among the calendar's last read.
+/// R5: the question of the brief for the calendar meeting `event`, as Home or with `page` the Meetings page shows it,
+/// and the ready calls that had someone it has, newest first; refused when the meeting is no longer among that list's.
 fn brief_of(
     app: &AppHandle,
     state: &NotesState,
     event: &str,
+    page: bool,
 ) -> Result<(String, Vec<String>), String> {
-    let Some(event) = crate::calendar::brief_event(app, event) else {
+    let Some(event) = crate::calendar::brief_event(app, event, page) else {
         return Err(s::brief_error_gone());
     };
     // The brief's own words in the language Delia shows (setup R24), so the engine answers in it (`system`).
@@ -419,9 +420,10 @@ pub fn brief_plan(
     app: AppHandle,
     state: State<NotesState>,
     event: String,
+    page: bool,
 ) -> Result<AskPlan, String> {
     let (_, max) = chosen(&state)?;
-    let (question, ids) = brief_of(&app, &state, &event)?;
+    let (question, ids) = brief_of(&app, &state, &event, page)?;
     // A brief's question is made, not typed: only the engine's size bounds it.
     let (asked, calls) = build(
         &question,
@@ -444,12 +446,13 @@ pub async fn brief_send(
     app: AppHandle,
     state: State<'_, NotesState>,
     event: String,
+    page: bool,
     calls: Vec<String>,
 ) -> Result<AskAnswer, String> {
     if ASKING.swap(true, Ordering::SeqCst) {
         return Err(s::ask_error_running());
     }
-    let answer = match brief_of(&app, &state, &event) {
+    let answer = match brief_of(&app, &state, &event, page) {
         Ok((question, ids)) => {
             send(
                 &state,

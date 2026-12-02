@@ -63,8 +63,23 @@
   // Note R21: in the locale of the window's other dates.
   const time = new Intl.DateTimeFormat(windowDateLocale(), { hour: "2-digit", minute: "2-digit" });
 
+  // The page's lease on its meetings in the shell while it shows: a read made under one that was closed keeps none.
+  let lease: Promise<number> | null = null;
+  let mounted = true;
+  function leased(): Promise<number> {
+    lease ??= invoke<number>("calendar_page_open");
+    return lease;
+  }
+  function release() {
+    const held = lease;
+    lease = null;
+    void held?.then((id) => invoke("calendar_page_closed", { lease: id })).catch(() => {});
+  }
+
   const readHome = latestRead(() => invoke<CalendarView>("calendar_get"));
-  const readPage = latestRead(() => invoke<PageView>("calendar_page", pageRange(Date.now(), pastDays, aheadDays)));
+  const readPage = latestRead(async () =>
+    invoke<PageView>("calendar_page", { lease: await leased(), ...pageRange(Date.now(), pastDays, aheadDays) }),
+  );
   const readEvents = latestRead(() => invoke<Record<string, NoteEvent>>("notes_events"));
 
   function onScreen(): boolean {
@@ -85,7 +100,8 @@
     } catch {
       home = null;
     }
-    if (!connected) {
+    // Hidden or left while Home's read was under way, the page reads nothing.
+    if (!connected || !mounted || !onScreen()) {
       return;
     }
     try {
@@ -183,7 +199,7 @@
       if (onScreen()) {
         void load();
       } else {
-        void invoke("calendar_page_closed");
+        release();
       }
     };
     document.addEventListener("visibilitychange", visibility);
@@ -193,7 +209,8 @@
       for (const stop of stops) {
         void stop.then((unlisten) => unlisten());
       }
-      void invoke("calendar_page_closed");
+      mounted = false;
+      release();
     };
   });
 </script>
@@ -266,7 +283,7 @@
             </li>
             {#if briefing === meeting.id}
               <li class="brief" aria-label={S.briefLabel(meeting.title)}>
-                <MeetingBrief {meeting} onclose={() => (briefing = null)} />
+                <MeetingBrief {meeting} page onclose={() => (briefing = null)} />
               </li>
             {/if}
           {/each}

@@ -144,6 +144,7 @@ pub fn run() {
             summary_run::notes_summary_tick,
             ask::ask_plan,
             calendar::calendar_get,
+            calendar::calendar_page_open,
             calendar::calendar_page,
             calendar::calendar_page_closed,
             people::notes_events,
