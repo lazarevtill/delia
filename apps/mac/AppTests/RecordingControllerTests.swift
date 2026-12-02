@@ -1914,12 +1914,13 @@ private final class Writes: Sendable {
     #expect(controller.quiet() == RecordingQuiet(), "no snapshot yet")
     var sequence = 100
     let second = sampleRate
-    func told(at: Int, mic: Bool = true, system: Bool = true) async {
+    /// A snapshot at `at`, each source's last packet `micLast` and `systemLast` before it.
+    func told(at: Int, mic: Bool = true, system: Bool = true, micLast: Int = 0, systemLast: Int = 0) async {
         sequence += 1
         var microphone = SourceSnapshot(info: SourceInfo(.microphone), connected: mic, level: 0)
-        microphone.heardAt = at - 10 * second; microphone.unvouchedAt = at - 60 * second
+        microphone.heardAt = at - 10 * second; microphone.unvouchedAt = at - 60 * second; microphone.receivedAt = at - micLast
         var call = SourceSnapshot(info: SourceInfo(.system), connected: system, level: 0)
-        call.heardSamples = 3 * second; call.heardAt = at - 20 * second; call.unvouchedAt = at - 60 * second
+        call.heardSamples = 3 * second; call.heardAt = at - 20 * second; call.unvouchedAt = at - 60 * second; call.receivedAt = at - systemLast
         await controller.statusChanged(CaptureSnapshot(recordingID: id, generation: generation, sequence: sequence, sources: [microphone, call], at: at))
     }
     let now = 120 * second // the snapshot's moment, two minutes in; the quiet never counts from before the recording began
@@ -1932,9 +1933,17 @@ private final class Writes: Sendable {
     await told(at: now, mic: false)
     #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: nil, quietMs: 0), "a source missing")
     callSound = true
-    // A snapshot two seconds old is told with its age, which the timer counts from.
+    // A connected source that sent nothing for longer than `monitorIntervalMs`, 60 s here, vouches only up to its last packet: the
+    // quiet stops growing there, and the computer's sound gone so is as one not connected, which proves no quiet.
+    await told(at: now, micLast: 61 * second)
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: 20000, quietMs: 0), "the microphone's last packet before its last heard one")
+    await told(at: now, micLast: 5 * second, systemLast: 61 * second)
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: nil, quietMs: 0), "the computer's sound: last packet 61 s ago")
+    await told(at: now, systemLast: 15 * second)
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: 20000, quietMs: 10000), "a packet 15 s ago is in time")
+    // A snapshot two seconds old is told with its age, which the timer counts from, to the ms the two moments are rounded to.
     await told(at: clock.position(mach_continuous_time()) - 2 * second)
-    #expect((2000..<4000).contains(controller.quiet().ageMs))
+    #expect((1999..<4000).contains(controller.quiet().ageMs))
     let before = clock.position(mach_continuous_time())
     await controller.pauseForCheck()
     #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: nil, quietMs: 0), "paused")

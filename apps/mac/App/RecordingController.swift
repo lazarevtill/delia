@@ -364,19 +364,27 @@ struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var q
         var told = RecordingQuiet(heardMs: sources[.system]?.heardMs ?? 0)
         guard state == .recording, !paused, let session else { return told }
         func ms(_ samples: Int) -> Int { samples * 1000 / sampleRate }
-        told.ageMs = max(0, ms(session.clock.position(mach_continuous_time()) - last.at))
-        // A source recorded but not connected, or missing, vouches for nothing.
+        let at = ms(last.at)
+        told.ageMs = max(0, ms(session.clock.position(mach_continuous_time())) - at)
+        // Up to where a source vouches: the snapshot's moment while it is connected and sends, else its last packet's end once that
+        // is older than `monitorIntervalMs`, as no packets is no quiet; nothing while it is not connected or missing.
+        func vouched(_ kind: CaptureSource) -> Int? {
+            guard let source = sources[kind], source.connected else { return nil }
+            let received = ms(source.receivedAt)
+            return at - received > config.monitorIntervalMs ? received : at
+        }
         func quiet(_ kinds: [CaptureSource]) -> Int? {
-            var clock = QuietClock()
+            var clock = QuietClock(), to = at
             clock.restart(ms(pausedAt))
             for kind in kinds {
-                guard let source = sources[kind], source.connected else { return nil }
-                clock.spoke(ms(source.heardAt)); clock.restart(ms(source.unvouchedAt))
+                guard let source = sources[kind], let vouched = vouched(kind) else { return nil }
+                clock.spoke(ms(source.heardAt)); clock.restart(ms(source.unvouchedAt)); to = min(to, vouched)
             }
-            return clock.quietMs(ms(last.at))
+            return clock.quietMs(to)
         }
         let callSound = recorded(allowed()).contains(.system)
-        if callSound { told.callSoundMs = quiet([.system]) }
+        // The computer's sound that sends nothing proves no quiet, as one not connected.
+        if callSound, vouched(.system) == at { told.callSoundMs = quiet([.system]) }
         told.quietMs = quiet(callSound ? [.microphone, .system] : [.microphone]) ?? 0
         return told
     }

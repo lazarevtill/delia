@@ -1254,7 +1254,8 @@ static func source(_ writer: CaptureWriter, _ kind: CaptureSource) async throws 
 }
 
 // A packet at or above the heard level moves its own source's newest heard moment, the end of that packet on the timeline, and
-// adds its length to the time it was heard; one below it, or the other source's, moves neither.
+// adds its length to the time it was heard; one below it, or the other source's, moves neither. Every packet moves its own
+// source's last packet's end, by which a source that sends nothing stops vouching.
 // spec: recording R34 detection R5
 @Test static func aPacketAtOrAboveTheHeardLevelMovesItsOwnSourcesHeardMomentAndCount() async throws {
     let (writer, mic, system, clock, dir) = try await heardWriter(), config = try captureConfig()
@@ -1264,7 +1265,7 @@ static func source(_ writer: CaptureWriter, _ kind: CaptureSource) async throws 
     push(mic, 0.05)
     try await until { try await source(writer, .microphone).packets == 1 }
     let low = try await source(writer, .microphone)
-    #expect(low.heardSamples == 0 && low.heardAt == 0, "below the level")
+    #expect(low.heardSamples == 0 && low.heardAt == 0 && low.receivedAt > 0, "below the level, though received")
     push(mic, 0.5)
     try await until { try await source(writer, .microphone).packets == 2 }
     let loud = try await source(writer, .microphone)
@@ -1275,7 +1276,7 @@ static func source(_ writer: CaptureWriter, _ kind: CaptureSource) async throws 
     push(mic, 0.05)
     try await until { try await source(writer, .microphone).packets == 3 }
     let after = try await source(writer, .microphone)
-    #expect(after.heardSamples == 16 && after.heardAt == loud.heardAt)
+    #expect(after.heardSamples == 16 && after.heardAt == loud.heardAt && loud.receivedAt == loud.heardAt && after.receivedAt > loud.receivedAt)
     push(system, 0.5)
     try await until { try await source(writer, .system).packets == 1 }
     let call = try await source(writer, .system), still = try await source(writer, .microphone)

@@ -13,11 +13,13 @@ public struct SourceSnapshot: Sendable {
     public var deviceUID: String?
     /// Recording R34, detection R5: how long this source was heard, the summed length of its packets at or above the writer's
     /// `heardRms`, the end of the newest on the timeline, and the newest moment its quiet cannot be vouched for, as its attach, an
-    /// interruption, a dropped packet or a disconnect, in samples; none of them goes back.
+    /// interruption, a dropped packet or a disconnect, and the end of its newest packet, heard or not, in samples; none of them goes
+    /// back.
     public var heardSamples = 0
     public var heardMs: Int { heardSamples * 1000 / sampleRate }
     public var heardAt = 0
     public var unvouchedAt = 0
+    public var receivedAt = 0
     public var info: SourceInfo
     public var connected: Bool
     public var level: Float
@@ -69,6 +71,7 @@ private final class WriterState {
             do { try files[source]!.append(samples, at: at) }
             catch { warn(source, .writeFailed) }
             let measured = levels(samples)
+            status[source]!.receivedAt = max(status[source]!.receivedAt, at + samples.count)
             if measured.rms >= heardRms { status[source]!.heardSamples += samples.count; status[source]!.heardAt = max(status[source]!.heardAt, at + samples.count) }
             status[source]!.level = measured.rms
             status[source]!.info.peakPermille = max(status[source]!.info.peakPermille, Int(min(1, measured.peak) * 1000))
