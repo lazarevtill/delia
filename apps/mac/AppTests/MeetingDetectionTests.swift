@@ -1121,6 +1121,24 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(rig.recorder.stopped == ["r1"])
 }
 
+// A vetoed read leaves the stop after a long quiet armed: a read that failed, then ten quiet minutes with no list from the watch,
+// and the recording, no one's now, stops after its long quiet.
+// spec: recording R34 detection R5
+@MainActor @Test func aVetoedReadLeavesTheQuietStopArmed() async throws {
+    let rig = try await quietRig()
+    rig.detection.quietStopMs = 600_000
+    rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 60000, quietMs: 60000)
+    try await rig.holding([], at: 6000)
+    try await rig.timer(at: 26000) // the call's end, already quiet: the read is asked
+    #expect(rig.watch.asked.count == 1 && rig.detection.wakeAt == nil)
+    rig.clock = 27000
+    rig.watch.answer(.failed); try await rig.settled()
+    #expect(rig.vetoes == ["stop-vetoed-read-failed"] && rig.detection.wakeAt == 567_000, "armed for the rest of the ten minutes")
+    rig.heard.quietMs = 600_000
+    try await rig.timer(at: 567_000)
+    #expect(rig.recorder.quietStops == ["r1"] && rig.recorder.stops == 0)
+}
+
 // While the snapshot the quiet is measured in grows old, as a session suspended, the timer is set again no sooner than the capture's
 // interval after now, never in a burst; a newer snapshot that reaches the quiet lets the stop go on.
 // spec: detection R5 R7
