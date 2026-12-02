@@ -98,33 +98,13 @@ struct SummaryView: View {
     /// card, which shows on Summary's own side of the split, holds its text to its whole height: a text that did so in the page
     /// itself, beside a loaded recording's player, made the window lay itself out again and again until AppKit stopped the app.
     @ViewBuilder private func controls(_ file: SummaryFile?, run: (job: SummaryJob, phase: RunPhase)?) -> some View {
-        let id = note.header.id, templates = runtime.templates, engine = runtime.engines.chosen
-        let (offered, language) = languages
-        HStack(spacing: 10) {
-            Picker(S.summaryTemplate(), selection: templateChoice(file)) {
-                ForEach(templates.all, id: \.id) { Text($0.name).tag($0.id) }
-            }
-            .fixedSize()
-            .disabled(run != nil)
-            // R2: the language the summary and the follow-ups are written in, the call's own until the user chooses one.
-            Picker(S.summaryLanguage(), selection: Binding(get: { language }, set: { runtime.ui.pickedLanguages[id] = $0 })) {
-                Text(S.summaryLanguageCall()).tag(String?.none)
-                ForEach(offered, id: \.self) { Text(languageName($0)).tag(String?($0)) }
-            }
-            .fixedSize()
-            .disabled(run != nil)
-            if let run {
-                ProgressView().controlSize(.small).accessibilityHidden(true)
-                switch run.phase {
-                case .writing(let part, let count): Text(count > 1 ? S.summaryWritingPart(String(part), String(count)) : S.summaryWriting())
-                case .waiting: Text(S.summaryWaitingMac()) // what Cancel stops, with the card of why under it
-                }
-                Button(S.summaryCancel()) { runtime.summaries.cancel(id) }
-            } else {
-                Button(file?.summary == nil ? S.summaryWriteMac() : S.summaryRewrite()) {
-                    runtime.summaries.write(id, template: template(file), language: language)
-                }
-                    .buttonStyle(.borderedProminent)
+        let id = note.header.id, engine = runtime.engines.chosen
+        // One line while it all fits, else the pickers, then the button or the run, so the run's status and Cancel stay whole.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { pickers(file, running: run != nil); action(file, run: run) }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) { pickers(file, running: run != nil) }
+                HStack(spacing: 10) { action(file, run: run) }
             }
         }
         // While a run goes on, where it was sent at the click: a change of Settings since changes nothing of it (ruling 11).
@@ -154,6 +134,39 @@ struct SummaryView: View {
             card(words.text, icon: "exclamationmark.circle", button: words.button.map { button in
                 (button.label, { if button.fix == .appleSettings { appleButton.action() } else { openSettings() } })
             })
+        }
+    }
+    /// The template and the language, each a pop-up, neither changed while a run goes on.
+    @ViewBuilder private func pickers(_ file: SummaryFile?, running: Bool) -> some View {
+        let id = note.header.id, (offered, language) = languages
+        Picker(S.summaryTemplate(), selection: templateChoice(file)) {
+            ForEach(runtime.templates.all, id: \.id) { Text($0.name).tag($0.id) }
+        }
+        .fixedSize()
+        .disabled(running)
+        // R2: the language the summary and the follow-ups are written in, the call's own until the user chooses one.
+        Picker(S.summaryLanguage(), selection: Binding(get: { language }, set: { runtime.ui.pickedLanguages[id] = $0 })) {
+            Text(S.summaryLanguageCall()).tag(String?.none)
+            ForEach(offered, id: \.self) { Text(languageName($0)).tag(String?($0)) }
+        }
+        .fixedSize()
+        .disabled(running)
+    }
+    /// Write summary, or the run with its status and Cancel.
+    @ViewBuilder private func action(_ file: SummaryFile?, run: (job: SummaryJob, phase: RunPhase)?) -> some View {
+        let id = note.header.id
+        if let run {
+            ProgressView().controlSize(.small).accessibilityHidden(true)
+            switch run.phase {
+            case .writing(let part, let count): Text(count > 1 ? S.summaryWritingPart(String(part), String(count)) : S.summaryWriting())
+            case .waiting: Text(S.summaryWaitingMac()) // what Cancel stops, with the card of why under it
+            }
+            Button(S.summaryCancel()) { runtime.summaries.cancel(id) }
+        } else {
+            Button(file?.summary == nil ? S.summaryWriteMac() : S.summaryRewrite()) {
+                runtime.summaries.write(id, template: template(file), language: languages.chosen)
+            }
+                .buttonStyle(.borderedProminent)
         }
     }
     private var appleButton: (label: String, action: () -> Void) {
