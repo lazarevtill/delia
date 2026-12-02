@@ -69,12 +69,23 @@ pub struct RecorderStatus {
     pub saving: bool,
 }
 
-/// Detection R5: what the live transcript found of the computer's sound: its live lines, and where its quiet began and
-/// how far the recording was examined, in ms on the timeline, while it vouches for that quiet.
+/// Detection R5: what the live transcript found of the computer's sound: its live lines, and its quiet while it vouches
+/// for it.
 #[derive(Default)]
 struct Others {
     lines: AtomicU64,
-    quiet: Mutex<Option<(u64, u64)>>,
+    quiet: Mutex<Option<Vouched>>,
+}
+
+/// Detection R2, R5: the computer's sound's quiet as the live transcript last vouched for it: where it began and how far
+/// the recording was examined, in ms on the timeline, with the recording's Pauses and interruptions then, so a stop
+/// after another of either takes none of it.
+#[derive(Clone, Copy, Debug)]
+struct Vouched {
+    since: u64,
+    examined: u64,
+    pauses: u32,
+    interruptions: u64,
 }
 
 /// Detection R2, R5: the computer's sound's quiet as the live transcript vouches for it, from `since` to how far it
@@ -84,33 +95,57 @@ fn vouched_quiet(view: &recorder::LiveQuiet, since: u64) -> Option<(u64, u64)> {
     (!view.others_audible).then_some((since, examined))
 }
 
-/// Detection R2, R5: whether a stop at `left` may take the recording: one that waited for the computer's sound to be
-/// quiet only while that sound is still quiet for `call_end_quiet_ms` after it, as the live transcript vouches for it
-/// now, so speech that came meanwhile, decoded or still waiting, keeps the call going.
-fn still_quiet(live: &Live, left: Instant, rules: &Rules) -> bool {
+/// Detection R2, R5: where a stop at the let-go `left` cuts the recording from, before `cut_at`'s margin, in ms on the
+/// timeline, earlier than it when the let-go was before the recording: the let-go when it waited for no quiet of the
+/// computer's sound, else as `quiet_from` has it; none while that sound is no longer quiet, the call going on.
+fn quiet_cut(live: &Live, left: Instant, rules: &Rules) -> Option<i64> {
+    let origin = live.recorder.origin;
+    let left_ms = match left.checked_duration_since(origin) {
+        Some(after) => after.as_millis() as i64,
+        None => -(origin.duration_since(left).as_millis() as i64),
+    };
     if rules.call_end_quiet_ms == 0 || live.others.lines.load(Ordering::Relaxed) == 0 {
-        return true;
+        return Some(left_ms);
     }
-    let Some(view) = live.recorder.live_quiet() else {
-        return false;
-    };
-    let Some((since, examined)) = *live.others.quiet.lock().unwrap() else {
-        return false;
-    };
-    let left_ms = left
-        .saturating_duration_since(live.recorder.origin)
-        .as_millis() as u64;
-    vouched_quiet(&view, since).is_some()
-        && examined.saturating_sub(since.max(left_ms)) >= rules.call_end_quiet_ms
+    let view = live.recorder.live_quiet()?;
+    let vouched = (*live.others.quiet.lock().unwrap())?;
+    quiet_from(
+        &view,
+        vouched,
+        live.recorder.pauses,
+        left_ms,
+        rules.call_end_quiet_ms,
+    )
+}
+
+/// Detection R2, R5: where a stop at `left_ms` that waited for the computer's sound's quiet cuts the recording from:
+/// the later of the let-go and where that quiet began, so speech decoded after the stop was decided is kept, while the
+/// live transcript now (`view`) still vouches for the quiet it last vouched for, with no Pause (`pauses` now), no
+/// interruption and no audio it never examined since, none of that sound waiting to be decoded, and quiet for
+/// `quiet_ms` after that point; none otherwise.
+fn quiet_from(
+    view: &recorder::LiveQuiet,
+    vouched: Vouched,
+    pauses: u32,
+    left_ms: i64,
+    quiet_ms: u64,
+) -> Option<i64> {
+    let from = left_ms.max(vouched.since as i64);
+    (pauses == vouched.pauses
+        && view.interruptions == vouched.interruptions
+        && view.lost <= vouched.since
+        && vouched_quiet(view, vouched.since).is_some()
+        && vouched.examined as i64 - from >= quiet_ms as i64)
+        .then_some(from)
 }
 
 /// Detection R5: the computer's sound's quiet of the recording, as instants.
 fn others_quiet(live: &Live) -> Option<(Instant, Instant)> {
     let origin = live.recorder.origin;
-    live.others.quiet.lock().unwrap().map(|(since, examined)| {
+    live.others.quiet.lock().unwrap().map(|quiet| {
         (
-            origin + Duration::from_millis(since),
-            origin + Duration::from_millis(examined),
+            origin + Duration::from_millis(quiet.since),
+            origin + Duration::from_millis(quiet.examined),
         )
     })
 }
@@ -1526,10 +1561,18 @@ impl Notes {
                     if examined.is_none() {
                         others_clock.restart(now);
                     }
-                    *others.quiet.lock().unwrap() = match (examined, &view) {
-                        (Some(_), Some(view)) => vouched_quiet(view, others_clock.since()),
-                        _ => None,
-                    };
+                    *others.quiet.lock().unwrap() =
+                        match (examined, &view) {
+                            (Some(_), Some(view)) => vouched_quiet(view, others_clock.since()).map(
+                                |(since, examined)| Vouched {
+                                    since,
+                                    examined,
+                                    pauses,
+                                    interruptions: view.interruptions,
+                                },
+                            ),
+                            _ => None,
+                        };
                     pauses_seen = pauses;
                     interruptions_seen = view
                         .as_ref()
@@ -1596,7 +1639,7 @@ impl Notes {
         rules: &Rules,
     ) -> Result<CallEndStop, ActionError> {
         let (now, now_ms) = (Instant::now(), delia_store::now_ms());
-        let live = {
+        let (live, from) = {
             let mut slot = self.inner.recorder.lock().unwrap();
             match slot.take() {
                 None => return Err(ActionError::NotRecording),
@@ -1608,27 +1651,25 @@ impl Notes {
                     *slot = Some(live);
                     return Ok(CallEndStop::Refused);
                 }
-                Some(live) if !still_quiet(&live, left, rules) => {
-                    *live.others.quiet.lock().unwrap() = None;
-                    let status = status_of(&live);
-                    *slot = Some(live);
-                    drop(slot);
-                    (self.inner.emit)(NotesEvent::Recorder(status));
-                    return Ok(CallEndStop::Sounding);
-                }
-                Some(live) => {
-                    self.inner.saving_from(&live, now);
-                    live
-                }
+                Some(live) => match quiet_cut(&live, left, rules) {
+                    None => {
+                        *live.others.quiet.lock().unwrap() = None;
+                        let status = status_of(&live);
+                        *slot = Some(live);
+                        drop(slot);
+                        (self.inner.emit)(NotesEvent::Recorder(status));
+                        return Ok(CallEndStop::Sounding);
+                    }
+                    Some(from) => {
+                        self.inner.saving_from(&live, now);
+                        (live, from)
+                    }
+                },
             }
         };
         let origin = live.recorder.origin;
-        let left_ms = match left.checked_duration_since(origin) {
-            Some(after) => after.as_millis() as i64,
-            None => -(origin.duration_since(left).as_millis() as i64),
-        };
         let since = now.saturating_duration_since(origin).as_millis() as u64;
-        let cut = cut_at(left_ms, since, rules);
+        let cut = cut_at(from, since, rules);
         let asked = cut.map_or(now, |at| origin + Duration::from_millis(at));
         let end_ms = now_ms - (now - asked).as_millis() as i64;
         self.end(live, asked, end_ms, cut);
@@ -2277,8 +2318,8 @@ impl Notes {
 mod tests {
     use super::{
         ActionError, Begun, CallEndStop, Copies, Decoder, Engines, HandOver, Held, Labels, Live,
-        Notes, Open, Opening, Power, Recorder, SpeechEngines, StartError, TrashError,
-        add_live_line, opened_sources, pin_stop, recorder, runner, vouched_quiet,
+        Notes, Open, Opening, Power, Recorder, SpeechEngines, StartError, TrashError, Vouched,
+        add_live_line, opened_sources, pin_stop, quiet_from, recorder, runner, vouched_quiet,
     };
     use delia_audio::{TrackStatus, WavWriter};
     use delia_core::detection::Rules;
@@ -2965,6 +3006,76 @@ mod tests {
 
     // spec: detection R2 R5
     #[test]
+    fn a_stop_takes_the_computers_quiet_only_as_last_vouched_and_cuts_after_its_newest_speech() {
+        let view = recorder::LiveQuiet {
+            examined: 191_000,
+            lost: 0,
+            others_pending: 0,
+            audible: false,
+            interruptions: 0,
+            others_examined: Some(191_000),
+            others_audible: false,
+        };
+        let vouched = Vouched {
+            since: 100_000,
+            examined: 170_000,
+            pauses: 0,
+            interruptions: 0,
+        };
+        assert_eq!(
+            quiet_from(&view, vouched, 0, 100_000, 60_000),
+            Some(100_000)
+        );
+        // Speech decoded since the stop was decided ended at 130 s, quiet to 191 s: cut after it, never at the let-go.
+        let newer = Vouched {
+            since: 130_000,
+            examined: 191_000,
+            ..vouched
+        };
+        assert_eq!(quiet_from(&view, newer, 0, 60_000, 60_000), Some(130_000));
+        // A let-go before the recording cuts from the quiet's start.
+        assert_eq!(quiet_from(&view, vouched, 0, -5_000, 60_000), Some(100_000));
+        assert_eq!(
+            quiet_from(&view, vouched, 0, 111_000, 60_000),
+            None,
+            "not yet quiet so long after the let-go"
+        );
+        assert_eq!(
+            quiet_from(&view, vouched, 1, 100_000, 60_000),
+            None,
+            "a Pause since"
+        );
+        let interrupted = recorder::LiveQuiet {
+            interruptions: 1,
+            ..view
+        };
+        assert_eq!(
+            quiet_from(&interrupted, vouched, 0, 100_000, 60_000),
+            None,
+            "an interruption since"
+        );
+        let lost = recorder::LiveQuiet {
+            lost: 150_000,
+            ..view
+        };
+        assert_eq!(
+            quiet_from(&lost, vouched, 0, 100_000, 60_000),
+            None,
+            "audio never examined since"
+        );
+        let waiting = recorder::LiveQuiet {
+            others_audible: true,
+            ..view
+        };
+        assert_eq!(
+            quiet_from(&waiting, vouched, 0, 100_000, 60_000),
+            None,
+            "its sound waits to be decoded"
+        );
+    }
+
+    // spec: detection R2 R5
+    #[test]
     fn a_stop_that_waited_for_the_computers_quiet_looks_at_it_again_as_it_takes_the_recording() {
         let (root, notes, _) = counted_notes(
             "stop-quiet-again",
@@ -2976,7 +3087,12 @@ mod tests {
             let slot = notes.inner.recorder.lock().unwrap();
             let live = slot.as_ref().unwrap();
             live.others.lines.store(2, Ordering::Relaxed);
-            *live.others.quiet.lock().unwrap() = Some((1_000, 70_000));
+            *live.others.quiet.lock().unwrap() = Some(Vouched {
+                since: 1_000,
+                examined: 70_000,
+                pauses: 0,
+                interruptions: 0,
+            });
         }
         let rules = Rules {
             call_end_quiet_ms: 60_000,
@@ -3148,7 +3264,12 @@ mod tests {
                 .others,
         );
         others.lines.fetch_add(2, Ordering::Relaxed);
-        *others.quiet.lock().unwrap() = Some((1_000, 61_000));
+        *others.quiet.lock().unwrap() = Some(Vouched {
+            since: 1_000,
+            examined: 61_000,
+            pauses: 0,
+            interruptions: 0,
+        });
         // A Pause; a Resume would open the default devices, which no test does.
         notes.pause().unwrap();
         let status = notes.status();
