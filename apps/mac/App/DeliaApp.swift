@@ -286,6 +286,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             })
             detection.runningApps = { NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier) } // R1's call service
             detection.callEndQuietMs = detectionMac.callEndQuietSeconds * 1000; detection.quietStopMs = config.live.quietStopMinutes * 60_000
+            detection.snapshotMs = config.monitorIntervalMs
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)
             connectCall(detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto) // recording R45

@@ -10,8 +10,9 @@ import os
 
 /// What the recording running heard (detection R5, recording R34), from its newest snapshot and measured to that snapshot's moment:
 /// for how long the computer's sound was heard, in ms, which only grows; how long the computer's sound has been quiet, nil while it
-/// is not recorded or not connected; and how long neither source was heard, 0 while the Mac cannot vouch for it.
-struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var quietMs = 0 }
+/// is not recorded or not connected; how long neither source was heard, 0 while the Mac cannot vouch for it; and how old that
+/// snapshot is now.
+struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var quietMs = 0; var ageMs = 0 }
 
 @MainActor @Observable final class RecordingController {
     enum State { case idle, starting, recording, stopping }
@@ -361,8 +362,9 @@ struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var q
         guard heardRms != nil, let last = heard else { return RecordingQuiet() }
         let sources = Dictionary(last.sources.map { ($0.info.kind, $0) }, uniquingKeysWith: { first, _ in first })
         var told = RecordingQuiet(heardMs: sources[.system]?.heardMs ?? 0)
-        guard state == .recording, !paused else { return told }
+        guard state == .recording, !paused, let session else { return told }
         func ms(_ samples: Int) -> Int { samples * 1000 / sampleRate }
+        told.ageMs = max(0, ms(session.clock.position(mach_continuous_time()) - last.at))
         // A source recorded but not connected, or missing, vouches for nothing.
         func quiet(_ kinds: [CaptureSource]) -> Int? {
             var clock = QuietClock()

@@ -15,11 +15,12 @@ public struct QuietClock: Sendable, Equatable {
     public func quietMs(_ now: Int) -> Int { max(0, now - from) }
 }
 
-/// Detection R5, recording R34: a stop that waits for `needMs` of quiet, quiet `quietMs` so far: nil goes on now, also with
-/// nothing to vouch for the quiet (`quietMs` nil); else the moment to look again, when the quiet would reach `needMs`.
-public func quietDeadline(quietMs: Int?, needMs: Int, now: Int) -> Int? {
+/// Detection R5, recording R34: a stop that waits for `needMs` of quiet, quiet `quietMs` as a snapshot `ageMs` old measured it:
+/// nil goes on now, also with nothing to vouch for the quiet (`quietMs` nil); else the moment to look again, when the quiet would
+/// reach `needMs` counted from that snapshot, never sooner than `minWaitMs` after now, when a newer one has come.
+public func quietDeadline(quietMs: Int?, needMs: Int, now: Int, ageMs: Int = 0, minWaitMs: Int = 0) -> Int? {
     guard let quietMs, quietMs < needMs else { return nil }
-    return now + needMs - quietMs
+    return max(now - ageMs + needMs - quietMs, now + minWaitMs)
 }
 
 /// `shared/config/detection-mac.json`, the Mac's alone (Windows reads `detection.json` strictly): how long the computer's sound

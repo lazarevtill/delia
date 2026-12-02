@@ -1057,6 +1057,26 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(back.vetoes == ["stop-vetoed-held"] && other.vetoes == ["stop-vetoed-held"] && paused.vetoes.isEmpty)
 }
 
+// While the snapshot the quiet is measured in grows old, as a session suspended, the timer is set again no sooner than the capture's
+// interval after now, never in a burst; a newer snapshot that reaches the quiet lets the stop go on.
+// spec: detection R5 R7
+@MainActor @Test func aStaleSnapshotSetsTheTimerAgainNoSoonerThanItsInterval() async throws {
+    let rig = try await quietRig(), detection = rig.detection
+    detection.snapshotMs = 1000
+    rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 59_900)
+    try await rig.holding([], at: 6000)
+    try await rig.timer(at: 26000)
+    #expect(detection.wakeAt == 27000 && rig.sleeper.asleep == [1000])
+    for at in [27000, 28000] {
+        rig.heard.ageMs = at - 26000 // the same snapshot, older
+        try await rig.timer(at: at)
+        #expect(detection.wakeAt == at + 1000 && rig.sleeper.asleep == [1000] && rig.watch.asked.isEmpty, "at \(at)")
+    }
+    rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 60000) // a newer snapshot
+    try await rig.timer(at: 29000)
+    #expect(rig.watch.asked.count == 1 && detection.wakeAt == nil)
+}
+
 // A call that goes on in a new note does not wait for quiet: the next call's own sound fills the output, and its app on the
 // microphone already shows the old call is over.
 // spec: detection R5

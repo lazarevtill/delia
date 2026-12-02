@@ -52,6 +52,9 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     @ObservationIgnored var quiet: @MainActor () -> RecordingQuiet = { RecordingQuiet() }
     /// R5: how long the computer's sound must have been quiet before a stop at a call's end goes on; nil waits for none.
     @ObservationIgnored var callEndQuietMs: Int?
+    /// How often the capture publishes the snapshot the quiet is read from (`monitorIntervalMs`): a stop never looks at its quiet
+    /// again sooner, so an old snapshot sets no burst of timers.
+    @ObservationIgnored var snapshotMs = 0
     /// Recording R34: how long neither source may be heard before the recording stops by itself; nil stops none so.
     @ObservationIgnored var quietStopMs: Int?
     /// Recording R34: the stop after a long quiet of the recording with this id, which keeps why (note R25).
@@ -183,12 +186,15 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
             if !holding.isEmpty || current != RunningRecording(id: id, paused: false, pausedOnce: false) {
                 waiting = nil
                 if !holding.isEmpty { vetoed("stop-vetoed-held") }
-            } else if let callEndQuietMs, let next = quietDeadline(quietMs: heard.callSoundMs, needMs: callEndQuietMs, now: at) {
+            } else if let callEndQuietMs, let next = quietDeadline(quietMs: heard.callSoundMs, needMs: callEndQuietMs, now: at,
+                                                                   ageMs: heard.ageMs, minWaitMs: snapshotMs) {
                 return next
             } else { waiting = nil; read(id, next: nil) }
         }
         guard let quietStopMs, listed, holding.isEmpty, let current, !current.paused else { return nil }
-        guard let next = quietDeadline(quietMs: heard.quietMs, needMs: quietStopMs, now: at) else { stopAfterQuiet(current.id); return nil }
+        guard let next = quietDeadline(quietMs: heard.quietMs, needMs: quietStopMs, now: at, ageMs: heard.ageMs, minWaitMs: snapshotMs) else {
+            stopAfterQuiet(current.id); return nil
+        }
         return next
     }
     private func call(_ on: Bool) { if inCall != on { inCall = on; callChanged(on) } }

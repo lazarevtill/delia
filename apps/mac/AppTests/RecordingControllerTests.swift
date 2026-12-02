@@ -1932,6 +1932,9 @@ private final class Writes: Sendable {
     await told(at: now, mic: false)
     #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: nil, quietMs: 0), "a source missing")
     callSound = true
+    // A snapshot two seconds old is told with its age, which the timer counts from.
+    await told(at: clock.position(mach_continuous_time()) - 2 * second)
+    #expect((2000..<4000).contains(controller.quiet().ageMs))
     let before = clock.position(mach_continuous_time())
     await controller.pauseForCheck()
     #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: nil, quietMs: 0), "paused")
