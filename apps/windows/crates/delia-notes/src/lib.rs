@@ -58,6 +58,28 @@ pub struct RecorderStatus {
     pub paused_once: bool,
     pub others_lines: u64,
     pub sources: Vec<TrackStatus>,
+    /// Detection R2, R5: where the computer's sound's quiet began and how far the live transcript examined the
+    /// recording, as instants, while the live transcript vouches for that quiet.
+    pub others_quiet: Option<(Instant, Instant)>,
+}
+
+/// Detection R5: what the live transcript found of the computer's sound: its live lines, and where its quiet began and
+/// how far the recording was examined, in ms on the timeline, while it vouches for that quiet.
+#[derive(Default)]
+struct Others {
+    lines: AtomicU64,
+    quiet: Mutex<Option<(u64, u64)>>,
+}
+
+/// Detection R5: the computer's sound's quiet of the recording, as instants.
+fn others_quiet(live: &Live) -> Option<(Instant, Instant)> {
+    let origin = live.recorder.origin;
+    live.others.quiet.lock().unwrap().map(|(since, examined)| {
+        (
+            origin + Duration::from_millis(since),
+            origin + Duration::from_millis(examined),
+        )
+    })
 }
 
 /// What the app is told: a note changed on disk, the runner moved, the recorder reported, or a note records or waits
@@ -104,7 +126,7 @@ pub enum HandOver {
 struct Workers {
     wake_rx: mpsc::Receiver<()>,
     live_wake_rx: mpsc::Receiver<()>,
-    others: Arc<AtomicU64>,
+    others: Arc<Others>,
 }
 
 /// Why a note action was refused; the app words it.
@@ -152,8 +174,9 @@ struct Live {
     monitor: Option<JoinHandle<()>>,
     live_wake: SyncSender<()>,
     live: Option<JoinHandle<()>>,
-    /// How many live lines the computer's sound gave the recording, which the live thread counts (detection R5).
-    others: Arc<AtomicU64>,
+    /// What the live transcript found of the computer's sound: its lines, which the live thread counts, and its quiet
+    /// (detection R2, R5).
+    others: Arc<Others>,
     _awake: Box<dyn Send>,
 }
 
@@ -1096,7 +1119,7 @@ impl Notes {
     fn live_for(&self, recorder: Recorder, awake: Box<dyn Send>) -> (Live, Workers) {
         let (wake, wake_rx) = mpsc::sync_channel::<()>(1);
         let (live_wake, live_wake_rx) = mpsc::sync_channel::<()>(1);
-        let others = Arc::<AtomicU64>::default();
+        let others = Arc::<Others>::default();
         let live = Live {
             recorder,
             wake,
@@ -1147,7 +1170,7 @@ impl Notes {
                             Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                             Err(mpsc::RecvTimeoutError::Timeout) => {}
                         }
-                        let (statuses, shown, elapsed_ms, paused, paused_once, others_lines) = {
+                        let (statuses, shown, elapsed_ms, paused, paused_once, others_lines, quiet) = {
                             let mut slot = inner.recorder.lock().unwrap();
                             let Some(live) = slot.as_mut() else {
                                 return;
@@ -1163,7 +1186,8 @@ impl Notes {
                                 live.recorder.elapsed_ms(),
                                 live.recorder.paused(),
                                 live.recorder.paused_once,
-                                live.others.load(Ordering::Relaxed),
+                                live.others.lines.load(Ordering::Relaxed),
+                                others_quiet(live),
                             )
                         };
                         // R23: new warnings land in the note and are saved with it.
@@ -1185,6 +1209,7 @@ impl Notes {
                             paused_once,
                             others_lines,
                             sources: shown,
+                            others_quiet: quiet,
                         }));
                     }
                 }
@@ -1200,7 +1225,7 @@ impl Notes {
         &self,
         id: String,
         wake_rx: mpsc::Receiver<()>,
-        others: Arc<AtomicU64>,
+        others: Arc<Others>,
     ) -> JoinHandle<()> {
         let inner = Arc::clone(&self.inner);
         let number = inner.monitors.fetch_add(1, Ordering::Relaxed);
@@ -1210,6 +1235,9 @@ impl Notes {
                 let interval = Duration::from_millis(audio_config().live.interval_ms);
                 let quiet_stop_ms = audio_config().live.quiet_stop_minutes * 60_000;
                 let mut quiet = delia_core::quiet::QuietClock::default();
+                // Detection R5: the computer's sound's own quiet, restarted where R34's is, as a muted call's end waits
+                // for it.
+                let mut others_clock = delia_core::quiet::QuietClock::default();
                 let mut pauses_seen = 0;
                 let mut interruptions_seen = 0;
                 let mut decoder = None;
@@ -1255,10 +1283,16 @@ impl Notes {
                             let end =
                                 start + samples.len() as f64 / f64::from(delia_audio::SAMPLE_RATE);
                             quiet.spoke((end * 1000.0).round() as u64);
+                            if kind == SourceKind::System {
+                                others_clock.spoke((end * 1000.0).round() as u64);
+                            }
                             continue;
                         };
                         if let Some(last) = words.last() {
                             quiet.spoke((last.end * 1000.0).round() as u64);
+                            if kind == SourceKind::System {
+                                others_clock.spoke((last.end * 1000.0).round() as u64);
+                            }
                         }
                         let (Some(first), Some(last)) = (words.first(), words.last()) else {
                             continue;
@@ -1281,7 +1315,7 @@ impl Notes {
                         let labels = inner.labels();
                         inner.update(&id, |note| add_live_line(note, line, &labels));
                         if kind == SourceKind::System {
-                            others.fetch_add(1, Ordering::Relaxed);
+                            others.lines.fetch_add(1, Ordering::Relaxed);
                         }
                     }
                     // R34: once this turn's stretches are examined, the quiet the live transcript can vouch for, judged
@@ -1314,10 +1348,16 @@ impl Notes {
                                 && !lagging(view) =>
                         {
                             quiet.restart(view.lost);
+                            others_clock.restart(view.lost);
                             Some(view.examined)
                         }
                         _ => None,
                     };
+                    if examined.is_none() {
+                        others_clock.restart(now);
+                    }
+                    *others.quiet.lock().unwrap() =
+                        examined.map(|examined| (others_clock.since(), examined));
                     pauses_seen = pauses;
                     interruptions_seen = view
                         .as_ref()
@@ -1902,8 +1942,9 @@ impl Notes {
                 elapsed_ms: live.recorder.elapsed_ms(),
                 paused: live.recorder.paused(),
                 paused_once: live.recorder.paused_once,
-                others_lines: live.others.load(Ordering::Relaxed),
+                others_lines: live.others.lines.load(Ordering::Relaxed),
                 sources: live.recorder.shown_statuses(),
+                others_quiet: others_quiet(live),
             },
             None => RecorderStatus::default(),
         }
@@ -2551,6 +2592,7 @@ mod tests {
             margin_ms,
             floor_ms,
             call_min_ms: 0,
+            call_end_quiet_ms: 0,
             apps: Vec::new(),
         }
     }
@@ -2730,8 +2772,9 @@ mod tests {
     }
 
     // spec: detection R5
+    // spec: recording R34 detection R5
     #[test]
-    fn the_recorder_reports_a_pause_once_made_and_the_computers_live_lines() {
+    fn the_recorder_reports_a_pause_once_made_and_the_computers_live_lines_and_quiet() {
         let (root, notes, _) = counted_notes(
             "reports",
             Arc::new(Parakeet(AtomicBool::new(false))),
@@ -2741,7 +2784,9 @@ mod tests {
         let status = notes.status();
         assert!(!status.paused_once);
         assert_eq!(status.others_lines, 0);
-        // Two live lines of the computer's sound, as the live thread counts them.
+        assert_eq!(status.others_quiet, None, "nothing vouched for yet");
+        // Two live lines of the computer's sound, as the live thread counts them, and its quiet from 1 s, the
+        // recording examined to 61 s.
         let others = Arc::clone(
             &notes
                 .inner
@@ -2752,12 +2797,21 @@ mod tests {
                 .unwrap()
                 .others,
         );
-        others.fetch_add(2, Ordering::Relaxed);
+        others.lines.fetch_add(2, Ordering::Relaxed);
+        *others.quiet.lock().unwrap() = Some((1_000, 61_000));
         // A Pause; a Resume would open the default devices, which no test does.
         notes.pause().unwrap();
         let status = notes.status();
         assert!(status.paused_once, "a pause made once stays told");
         assert_eq!(status.others_lines, 2);
+        let origin = origin(&notes);
+        assert_eq!(
+            status.others_quiet,
+            Some((
+                origin + Duration::from_secs(1),
+                origin + Duration::from_secs(61)
+            ))
+        );
         assert_eq!(status.recording.as_deref(), Some(id.as_str()));
         notes.stop().unwrap();
         assert!(notes.wait_idle(Duration::from_secs(30)));

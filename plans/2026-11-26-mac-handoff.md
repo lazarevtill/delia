@@ -64,16 +64,6 @@ On branches or decided, not on `main` yet. Do not build these on the Mac ahead o
 ### On branches
 
 
-### Decided by the Windows session (2026-11-30), not built yet
-
-The owner's standing rule is that the sessions decide what a rule already decides and ask nothing. These were the open decisions of [the refresh plan](2026-11-26-windows-refresh.md)'s section 5; they are settled as follows, and each lands as its own pull request with its spec rule, config and fixtures.
-
-1. **A muted call is not stopped** (detection R5). Some meeting apps let go of the microphone while the user is muted. On Windows, a let-go ends the call only once the computer's sound has also been quiet for `callEndQuietSeconds` (new in `shared/config/detection.json`, 60):
-   - **The cut** goes to the later of the let-go and the end of the computer's sound's newest live line, plus `stopMarginSeconds`, so speech the call carried after the let-go is never dropped.
-   - **The quiet** counts only audio the live transcript has decoded and found empty after that line, so a live transcript running behind never fakes it.
-   - **Without live lines,** as with no speech engine installed or the call playing on another output, nothing proves quiet, and the stop stays as it is today: at the let-go.
-   - **The Mac:** it stops a detection-started recording uncut and has no live decoding without a visible view, so its R5 stays as it is.
-
 ### The Windows UI refresh
 
 The rest of [A calmer, more automatic Delia on Windows](2026-11-26-windows-refresh.md) lands slice by slice. Each pull request adds a row to section 5 saying what the Mac needs.
@@ -86,6 +76,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
+| (this PR) | Detection R2, R5, R7 (Windows): a let-go ends an episode that overlapped a recording with live lines of the computer's sound only once that sound has also been quiet for `callEndQuietSeconds` (new in `shared/config/detection.json`, 60), as the live transcript decoded it, and the stop is cut back past that sound's newest speech; without live lines the stop stays at the let-go; a new fixture area `shared/fixtures/call-end/` (`detector.json`), listed for the Mac in `pending.json` | Nothing: the Mac's R5 stays as it is, as it stops a detection-started recording uncut and decodes the computer's sound only while a live view shows; `DetectionConfig` ignores the new key. Leave `call-end` pending for the Mac. |
 | #247 | Recording R34, note R25 (Windows): a recording stops by itself, uncut, after `live.quietStopMinutes` (new in `shared/config/recording.json`, 10) without speech the live transcript found, only while meeting detection runs and finds no listed meeting app on the microphone; `AGENTS.md`'s actions without a click name it; `stop.json` gains the reason `quiet` (`notes.stopped.quiet`, Windows only); the shared invalid stop file `auto-stop/file/invalid/unknown-reason.json` now names `some-later-reason`, as `quiet` became valid on Windows; a new fixture area `shared/fixtures/quiet/` (`clock.json`, `file/quiet.json`), listed for the Mac in `pending.json` | Nothing required: the Mac reads `quiet` as a reason it cannot read, as R25 says. Replay `auto-stop/file/invalid/` again, as one file changed. |
 | #243 | Detection R5 (Windows): when the recording's call ends while another listed app holds the microphone in a call that began during the recording and held it `sustainSeconds`, the recording stops whole and a new note records that call at once, with no offer; `Action::Stop` gains `next`; a new fixture area `shared/fixtures/continue/` (`detector.json`), listed for the Mac in `pending.json`; the existing `detection` and `auto-stop` cases are unchanged | Done in #248: the Mac goes on in a new note after its fresh read, uncut, and replays `continue/detector.json` (off `pending.json`). |
 | #241 | Summary R24 (Windows): a note the engine on this PC owes an automatic summary is kept in Windows' `settings.json` (`summaryAutoWaiting`), so the next launch summarizes it while that engine still writes by itself; never with another engine | Done in #245: the Mac keeps the notes Apple's model still owes a summary across a quit (`summaryAutoWaiting` in its `settings.json`). |
@@ -132,7 +123,6 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 **Open from Windows:**
 
-- The decided pieces of section 4 will touch `shared/config/detection.json`, `shared/config/recording.json`, `shared/fixtures/auto-stop/`, `docs/specs/detection.md`, `docs/specs/recording.md` and `docs/specs/note.md`. Pull before editing any of them.
 - This page's section 4 is updated by the Windows session in the pull request that merges each branch, with the rule numbers as merged.
 
 ### Mac → Windows

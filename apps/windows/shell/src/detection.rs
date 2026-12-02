@@ -8,13 +8,13 @@
 use crate::notes::{self, NotesState};
 use crate::strings::s;
 use delia_audio::{SessionWatch, Waker};
-use delia_core::detection::{Action, Detector, MeetingApp, Rules, Running, holding};
+use delia_core::detection::{Action, Detector, MeetingApp, OthersQuiet, Rules, Running, holding};
 use delia_core::log::log;
 use delia_notes::{ActionError, RecorderStatus};
 use delia_store::settings::save_settings;
 use delia_store::stop_file::StopReason;
 use serde::Deserialize;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -34,6 +34,7 @@ struct Config {
     stop_margin_seconds: u64,
     min_kept_seconds: u64,
     call_min_seconds: u64,
+    call_end_quiet_seconds: u64,
     prompt_seconds: u32,
     apps: Vec<App>,
 }
@@ -70,6 +71,7 @@ fn rules() -> Rules {
         margin_ms: config.stop_margin_seconds * 1000,
         floor_ms: config.min_kept_seconds * 1000,
         call_min_ms: config.call_min_seconds * 1000,
+        call_end_quiet_ms: config.call_end_quiet_seconds * 1000,
         apps: config
             .apps
             .iter()
@@ -210,6 +212,8 @@ enum Wake {
     Sessions,
     /// The recorder started, paused, resumed or stopped, or `recordMeetings` changed.
     Changed,
+    /// R2, R5: the recorder reported while an episode waits for the computer's sound to be quiet.
+    Quiet,
     /// R5: the recording of this note belongs to this app.
     Owns { app: String, note: String },
     /// R5: the stop of this note's recording was refused, as by a Pause that came first.
@@ -245,6 +249,7 @@ static RECORDING: Mutex<RecorderStatus> = Mutex::new(RecorderStatus {
     paused: false,
     paused_once: false,
     others_lines: 0,
+    others_quiet: None,
     sources: Vec::new(),
 });
 
@@ -306,8 +311,14 @@ pub(crate) fn recorder(status: &RecorderStatus) {
     drop(recording);
     if changed {
         wake(Wake::Changed);
+    } else if WAITING.load(Ordering::Relaxed) {
+        wake(Wake::Quiet);
     }
 }
+
+/// R2, R5, R7: an episode of the running runner waits for the computer's sound to be quiet, so each recorder report
+/// wakes it, as the live transcript's quiet is what it waits for.
+static WAITING: AtomicBool = AtomicBool::new(false);
 
 /// R5: the prompt's Record, off the main thread, as the tray's Record runs. The recording belongs to the runner of the
 /// click, which showed the prompt.
@@ -374,7 +385,19 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
     let mut processes = Vec::new();
     let mut read = true;
     loop {
-        if read {
+        let recording = RECORDING.lock().unwrap().clone();
+        let running = recording.recording.as_deref().map(|note| Running {
+            note,
+            paused: recording.paused,
+            paused_once: recording.paused_once,
+            others_lines: recording.others_lines,
+            others_quiet: recording.others_quiet.map(|(since, examined)| OthersQuiet {
+                since: off_clock(started, since),
+                examined: off_clock(started, examined),
+            }),
+        });
+        // R5: an episode's end, also one the computer's sound's quiet brings, is decided on a fresh read.
+        if read || detector.quiet_may_end(&rules, running) {
             read = false;
             processes = match watch.holding() {
                 Ok(processes) => processes,
@@ -382,7 +405,6 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             };
         }
         let now = started.elapsed().as_millis() as u64;
-        let recording = RECORDING.lock().unwrap().clone();
         let automatic = app
             .state::<NotesState>()
             .settings
@@ -390,18 +412,8 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             .unwrap()
             .record_meetings;
         let apps = holding(&rules, &processes);
-        let action = detector.step(
-            &rules,
-            now,
-            &apps,
-            recording.recording.as_deref().map(|note| Running {
-                note,
-                paused: recording.paused,
-                paused_once: recording.paused_once,
-                others_lines: recording.others_lines,
-            }),
-            automatic,
-        );
+        let action = detector.step(&rules, now, &apps, running, automatic);
+        WAITING.store(detector.waiting_for_quiet(), Ordering::Relaxed);
         publish(generation, &apps, detector.in_call());
         // Recording R45: this step may start or end a call.
         crate::call::changed(app);
@@ -442,7 +454,8 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             match wake {
                 Ok(Wake::Owns { app, note }) => detector.own(&app, &note),
                 Ok(Wake::Refused(note)) => detector.refused(&note),
-                Ok(Wake::Sessions | Wake::Changed) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(Wake::Sessions | Wake::Changed | Wake::Quiet)
+                | Err(RecvTimeoutError::Timeout) => {}
                 Ok(Wake::Quit) | Err(RecvTimeoutError::Disconnected) => return,
             }
         }
@@ -460,6 +473,11 @@ fn rereads(wake: &Result<Wake, RecvTimeoutError>) -> bool {
 /// QueryPerformanceCounter (recording R13).
 fn on_clock(started: Instant, ms: u64) -> Instant {
     started + Duration::from_millis(ms)
+}
+
+/// An instant on the recorder's clock as a moment of the detector, 0 for one before the runner `started`.
+fn off_clock(started: Instant, at: Instant) -> u64 {
+    at.saturating_duration_since(started).as_millis() as u64
 }
 
 /// The watch Windows refused to runner `generation`: logged, and detection rests until the next launch or the next
@@ -481,6 +499,7 @@ fn forget(generation: u64) {
             .unwrap_or_else(PoisonError::into_inner)
             .1
             .clear();
+        WAITING.store(false, Ordering::Relaxed);
         EPISODE.lock().unwrap_or_else(PoisonError::into_inner).1 = false;
     }
 }
