@@ -3,7 +3,7 @@
   // R16): it names the earlier calls with the meeting's people and the host they would go to, and sends them only on
   // Send, or for On this PC that it is written on this PC, and while that engine's file downloads how far it is
   // instead (summary R29, R30); its answer is not saved. It reads its plan as it opens.
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import askConfig from "../../../../../shared/config/ask.json" with { type: "json" };
@@ -29,7 +29,7 @@
   // `page`: briefed from the Meetings page, so as the page shows the meeting (calendar R16), else as Home does.
   let { meeting, page = false, onclose }: { meeting: EventView; page?: boolean; onclose: () => void } = $props();
   // The brief is for the meeting it opened on.
-  const id = meeting.id;
+  const id = untrack(() => meeting.id);
 
   let open = true;
   let plan = $state<AskPlan | null>(null);
@@ -108,6 +108,17 @@
     }, askConfig.planDelayMs);
   }
 
+  // Calendar R16: a brief on the Meetings page briefs its meeting as the page last read it, so it reads its plan again
+  // once the page's read lands with its meeting, not at Home's read before it.
+  let shown: EventView | undefined;
+  $effect(() => {
+    const read = meeting;
+    if (page && shown !== undefined && read !== shown) {
+      untrack(replan);
+    }
+    shown = read;
+  });
+
   // Summary R29, R30: the engine and the download of On this PC, read at once on each of the download's changes, which
   // come faster than `planDelayMs`, so the progress and engine follow without reading the plan again.
   async function readWhere() {
@@ -182,7 +193,7 @@
   onMount(() => {
     void planBrief();
     const stops = [
-      listen("calendar-changed", replan),
+      ...(page ? [] : [listen("calendar-changed", replan)]),
       listen("notes-changed", () => void noteChanged()),
       listen("summary-changed", replan),
       // Summary R30: an engine chosen by itself, or the file On this PC in place or removed, changes the brief's host.

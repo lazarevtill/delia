@@ -39,8 +39,10 @@
   } = $props();
 
   const { pastDays, aheadDays } = calendarConfig;
-  // Home's own read: whether a calendar is connected, and the meetings Home lists, which alone offer Record (R11).
+  // Home's own read: whether a calendar is connected, and the meetings Home lists, which alone offer Record (R11). A
+  // failed read keeps the last one's connection, with no Record until a read lands.
   let home = $state<CalendarView | null>(null);
+  let homeFailed = $state(false);
   let page = $state<PageView | null>(null);
   let failed = $state(false);
   let events = $state<Record<string, NoteEvent>>({});
@@ -53,7 +55,7 @@
   // A heads-up's meetings are listed on Home also when they start after midnight (R12).
   const ahead = calendarConfig.headsUpMinutes * 60_000;
   const homeListed = $derived(
-    connected && home !== null ? todaysMeetings(home.events, now, nextMidnight(now), ahead) : [],
+    connected && home !== null && !homeFailed ? todaysMeetings(home.events, now, nextMidnight(now), ahead) : [],
   );
   const recordable = $derived(new Set(homeListed.map((meeting) => meeting.id)));
   const meetings = $derived(connected ? (page?.events ?? []) : []);
@@ -95,10 +97,11 @@
       const answer = await readHome();
       if (answer !== null) {
         home = answer;
+        homeFailed = false;
         now = Date.now();
       }
     } catch {
-      home = null;
+      homeFailed = true;
     }
     // Hidden or left while Home's read was under way, the page reads nothing.
     if (!connected || !mounted || !onScreen()) {
@@ -290,6 +293,8 @@
         </ul>
       </section>
     {/each}
+  {:else if homeFailed}
+    <p class="detail" role="status">{S.meetingsReadFailed()}</p>
   {/if}
 </div>
 
