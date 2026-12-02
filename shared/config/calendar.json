@@ -22,6 +22,10 @@
   "maxPages": 5,
   "windowHours": 24,
   "expirySkewSeconds": 60,
+  "pastDays": 30,
+  "aheadDays": 7,
+  "pageMaxEvents": 2500,
+  "pageMaxPages": 4,
   "conferenceHosts": ["meet.google.com", "zoom.us", "teams.microsoft.com", "teams.live.com", "webex.com"],
   "link": {
     "requestTimeoutSeconds": 60,

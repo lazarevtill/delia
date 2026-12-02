@@ -387,7 +387,7 @@ fn brief_of(
     state: &NotesState,
     event: &str,
 ) -> Result<(String, Vec<String>), String> {
-    let Some(event) = crate::calendar::event_for(app, Some(event), None) else {
+    let Some(event) = crate::calendar::brief_event(app, event) else {
         return Err(s::brief_error_gone());
     };
     // The brief's own words in the language Delia shows (setup R24), so the engine answers in it (`system`).

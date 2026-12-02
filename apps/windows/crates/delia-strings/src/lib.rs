@@ -107,6 +107,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn page_meetings() -> String {
+        let en = "Meetings";
+        let ru = "Встречи";
+        let es = "Reuniones";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn page_notes() -> String {
         let en = "Notes";
         let ru = "Заметки";
@@ -3017,6 +3024,41 @@ pub mod s {
         let ru = "Скоро начнётся · {0}";
         let es = "Empieza pronto · {0}";
         fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn meetings_connect() -> String {
+        let en = "Connect calendar";
+        let ru = "Подключить календарь";
+        let es = "Conectar calendario";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn meetings_none(a0: &str, a1: &str) -> String {
+        let en = "No meetings in the last {0} days or the next {1}.";
+        let ru = "Нет встреч ни за последние {0} дней, ни на ближайшие {1}.";
+        let es = "No hay reuniones en los últimos {0} días ni en los próximos {1}.";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn meetings_recorded() -> String {
+        let en = "Recorded";
+        let ru = "Записана";
+        let es = "Grabada";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn meetings_not_connected() -> String {
+        let en = "Your meetings show here once you connect your calendar in Settings.";
+        let ru = "Ваши встречи появятся здесь, когда вы подключите календарь в настройках.";
+        let es = "Tus reuniones aparecerán aquí cuando conectes tu calendario en Configuración.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn meetings_read_failed() -> String {
+        let en = "Delia couldn't read your calendar just now.";
+        let ru = "Delia не удалось прочитать ваш календарь.";
+        let es = "Delia no pudo leer tu calendario ahora.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn brief_button() -> String {

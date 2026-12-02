@@ -2,7 +2,7 @@
 //! A connected calendar (R7 to R9, R13 to R15): a Google Calendar, with the user's own OAuth client and the refresh
 //! token in Credential Manager and the sign-in in the browser, or any calendar by its private link, kept in Credential
 //! Manager too; and, while a calendar is connected, a thread of its own that reads the next events every
-//! `refreshMinutes` and does nothing else.
+//! `refreshMinutes` and does nothing else; and the Meetings page's own read of its days, when it asks (R16).
 
 use crate::credentials;
 use crate::island::Offer;
@@ -21,7 +21,7 @@ use delia_store::now_ms;
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 use windows_sys::Win32::Security::Cryptography::{
@@ -51,6 +51,10 @@ struct Config {
     window_hours: i64,
     expiry_skew_seconds: u64,
     link: LinkConfig,
+    past_days: i64,
+    ahead_days: i64,
+    page_max_events: u32,
+    page_max_pages: u32,
 }
 
 /// A calendar link's read (R14, R15).
@@ -181,6 +185,15 @@ struct Inner {
     link: bool,
     /// R14: the link's last answer, for its next read to be conditional and a 304 to be read again.
     kept: Option<Arc<Kept>>,
+    /// R16: the Meetings page's last read, only while the page shows.
+    page: Option<Vec<Event>>,
+}
+
+/// R16: one read of the calendar at a time, the reading thread's or the Meetings page's.
+static READS: Mutex<()> = Mutex::new(());
+
+fn one_read() -> MutexGuard<'static, ()> {
+    READS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// R14: a link's last answer: what makes the next read conditional, and the calendar it gave. It holds the calendar,
@@ -244,6 +257,18 @@ pub struct CalendarView {
     error: Option<String>,
 }
 
+fn event_view(e: &Event) -> EventView {
+    EventView {
+        id: e.id.clone(),
+        title: e.title.clone(),
+        start_ms: e.start_ms,
+        end_ms: e.end_ms,
+        conference: e.conference,
+        attendees: e.attendees.clone(),
+        agenda: e.agenda.clone(),
+    }
+}
+
 fn view(state: &CalendarState) -> Result<CalendarView, String> {
     let client_id = saved_client()?.map(|client| client.id);
     let link_host = saved_link()?.map(|link| link.host);
@@ -254,21 +279,144 @@ fn view(state: &CalendarState) -> Result<CalendarView, String> {
         connected: inner.connected,
         signing_in: inner.signing_in.is_some(),
         disconnecting: inner.revoking > 0,
-        events: inner
-            .events
-            .iter()
-            .map(|e| EventView {
-                id: e.id.clone(),
-                title: e.title.clone(),
-                start_ms: e.start_ms,
-                end_ms: e.end_ms,
-                conference: e.conference,
-                attendees: e.attendees.clone(),
-                agenda: e.agenda.clone(),
-            })
-            .collect(),
+        events: inner.events.iter().map(event_view).collect(),
         error: inner.error.clone(),
     })
+}
+
+/// R16: what the Meetings page shows of its days: whether a calendar is connected, and its meetings that start in
+/// them, by start, or none when the read failed.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageView {
+    connected: bool,
+    events: Option<Vec<EventView>>,
+}
+
+/// R16: reads the connected calendar's meetings that start from `from_ms` to `to_ms`, the page's whole local days, one
+/// read at a time with the reading thread's: every one of them, up to `pageMaxEvents`, which the page keeps in memory
+/// for a brief while it shows. Google's access token it gets is kept, a link's answer too, as R8 and R14 keep them.
+#[tauri::command(async)]
+pub fn calendar_page(
+    app: AppHandle,
+    state: State<CalendarState>,
+    from_ms: i64,
+    to_ms: i64,
+) -> Result<PageView, String> {
+    let config = config();
+    // The page's days and one more, for a day that summer time makes longer.
+    let most = (config.past_days + config.ahead_days + 2) * 86_400_000;
+    if to_ms <= from_ms || to_ms - from_ms > most {
+        return Err(s::error_unexpected("range"));
+    }
+    let _one = one_read();
+    let (epoch, access, link, kept) = {
+        let inner = state.lock();
+        if !inner.connected {
+            return Ok(PageView {
+                connected: false,
+                events: Some(Vec::new()),
+            });
+        }
+        (
+            inner.epoch,
+            access_of(&inner),
+            inner.link,
+            inner.kept.clone(),
+        )
+    };
+    let window = Window {
+        from_ms,
+        to_ms,
+        max: config.page_max_events,
+        max_pages: config.page_max_pages,
+    };
+    let outcome = read(access, link, kept, &window);
+    let mut inner = state.lock();
+    let (fetched, kept) = match outcome {
+        Ok(read) => read,
+        Err(failure) => {
+            let revoked = page_failed(&mut inner, epoch, failure);
+            let connected = inner.connected;
+            drop(inner);
+            if revoked {
+                forget_refresh_token();
+            }
+            if !connected {
+                changed(&app);
+            }
+            return Ok(PageView {
+                connected,
+                events: None,
+            });
+        }
+    };
+    keep(&mut inner, epoch, kept);
+    if inner.epoch != epoch || !inner.connected {
+        return Ok(PageView {
+            connected: inner.connected,
+            events: None,
+        });
+    }
+    if let Some(token) = fetched.token {
+        inner.access = Some((token.access, expiry(token.expires_in)));
+    }
+    // A meeting that started before the first day is not the page's, though its read gives it.
+    let mut events: Vec<Event> = fetched
+        .events
+        .into_iter()
+        .filter(|e| e.start_ms >= from_ms && e.start_ms < to_ms)
+        .collect();
+    events.sort_by(|a, b| a.start_ms.cmp(&b.start_ms).then_with(|| a.id.cmp(&b.id)));
+    let views = events.iter().map(event_view).collect();
+    inner.page = Some(events);
+    Ok(PageView {
+        connected: true,
+        events: Some(views),
+    })
+}
+
+/// R16: the page no longer shows, so its meetings go.
+#[tauri::command]
+pub fn calendar_page_closed(state: State<CalendarState>) {
+    state.lock().page = None;
+}
+
+/// R16: what a failed read of the page changes: as the reading thread's would, a refresh token revoked or a link gone
+/// disconnects the calendar and a refused access token is not used again; any other failure leaves Settings' line,
+/// which the thread's own reads give, as it is. Whether the refresh token is to be removed.
+fn page_failed(inner: &mut Inner, epoch: u64, failure: Failure) -> bool {
+    match failure {
+        Failure::Flow(FlowError::Token(TokenError::Revoked)) | Failure::LinkGone => {
+            take(inner, epoch, Err(failure))
+        }
+        Failure::Flow(FlowError::Unauthorized) => {
+            if inner.epoch == epoch {
+                inner.access = None;
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+/// The access token while it is still to be used.
+fn access_of(inner: &Inner) -> Option<String> {
+    inner
+        .access
+        .as_ref()
+        .filter(|(_, until)| Instant::now() < *until)
+        .map(|(token, _)| token.clone())
+}
+
+fn forget_refresh_token() {
+    log("the calendar's refresh token was revoked", &[]);
+    if let Err(e) = credentials::delete(&refresh_target()) {
+        log(
+            "the calendar's refresh token could not be removed",
+            &[("error", &e)],
+        );
+    }
 }
 
 fn changed(app: &AppHandle) {
@@ -407,6 +555,7 @@ fn linked(inner: &mut Inner) {
     inner.kept = None;
     inner.access = None;
     inner.events.clear();
+    inner.page = None;
     inner.error = None;
     inner.woken = true;
 }
@@ -505,6 +654,7 @@ fn kept(inner: &mut Inner, token: Token, saved: io::Result<()>) -> Option<String
             inner.connected = true;
             inner.access = Some((token.access, expiry(token.expires_in)));
             inner.events.clear();
+            inner.page = None;
             inner.woken = true;
             None
         }
@@ -547,6 +697,7 @@ fn forget(inner: &mut Inner, revokes: Option<bool>) {
     inner.kept = None;
     inner.access = None;
     inner.events.clear();
+    inner.page = None;
     inner.error = revokes.is_none().then(s::calendar_error_revoke);
     inner.revoking += u32::from(revokes == Some(true));
 }
@@ -665,6 +816,26 @@ pub(crate) fn event_for(app: &AppHandle, id: Option<&str>, meeting: Option<&str>
     recording_event(&state.lock(), id, now_ms(), &call)
 }
 
+/// Ask R5, R16: the meeting a brief is for: among the last read's, or the Meetings page's while it shows, and only until
+/// it ends, so no brief is written for a meeting that has ended.
+pub(crate) fn brief_event(app: &AppHandle, id: &str) -> Option<Event> {
+    let state = app.try_state::<CalendarState>()?;
+    let inner = state.lock();
+    briefed(&inner, id, now_ms())
+}
+
+fn briefed(inner: &Inner, id: &str, now_ms: i64) -> Option<Event> {
+    if !inner.connected {
+        return None;
+    }
+    inner
+        .events
+        .iter()
+        .chain(inner.page.iter().flatten())
+        .find(|e| e.id == id && e.end_ms > now_ms)
+        .cloned()
+}
+
 fn recording_event(inner: &Inner, id: Option<&str>, now_ms: i64, call: &Call) -> Option<Event> {
     let lead = config().lead_minutes * 60_000;
     inner
@@ -720,17 +891,24 @@ fn read_while_connected(app: &AppHandle) {
             }
             let due = inner.woken || Instant::now() >= next_read;
             inner.woken = false;
-            due.then(|| {
-                let access = inner
-                    .access
-                    .as_ref()
-                    .filter(|(_, until)| Instant::now() < *until)
-                    .map(|(token, _)| token.clone());
-                (inner.epoch, access, inner.link, inner.kept.clone())
-            })
+            due.then(|| (inner.epoch, inner.link))
         };
-        if let Some((epoch, access, link, kept)) = due {
-            let (outcome, kept) = match read(access, link, kept) {
+        if let Some((epoch, link)) = due {
+            // One read at a time with the Meetings page's (R16), whose token and answer this one then takes.
+            let _one = one_read();
+            let (access, kept) = {
+                let inner = state.lock();
+                (access_of(&inner), inner.kept.clone())
+            };
+            let config = config();
+            let (from_ms, to_ms) = read_window(now_ms());
+            let window = Window {
+                from_ms,
+                to_ms,
+                max: config.max_events,
+                max_pages: config.max_pages,
+            };
+            let (outcome, kept) = match read(access, link, kept, &window) {
                 Ok((fetched, kept)) => (Ok(fetched), kept),
                 Err(failure) => (Err(failure), None),
             };
@@ -738,13 +916,7 @@ fn read_while_connected(app: &AppHandle) {
                 let mut inner = state.lock();
                 keep(&mut inner, epoch, kept);
                 if take(&mut inner, epoch, outcome) {
-                    log("the calendar's refresh token was revoked", &[]);
-                    if let Err(e) = credentials::delete(&refresh_target()) {
-                        log(
-                            "the calendar's refresh token could not be removed",
-                            &[("error", &e)],
-                        );
-                    }
+                    forget_refresh_token();
                 }
             }
             next_read = Instant::now() + every;
@@ -813,17 +985,18 @@ enum Failure {
     Key(String),
 }
 
-/// R8, R14: one read of the next `windowHours`: of the link while it is the calendar connected, with its last answer
-/// `kept`, which comes back for its next read; else of Google with the saved refresh token when the access token is
-/// missing or refused.
+/// R8, R14: one read of `window`, the next `windowHours` or the Meetings page's days (R16): of the link while it is the
+/// calendar connected, with its last answer `kept`, which comes back for its next read; else of Google with the saved
+/// refresh token when the access token is missing or refused.
 fn read(
     access: Option<String>,
     link: bool,
     kept: Option<Arc<Kept>>,
+    window: &Window,
 ) -> Result<(Fetched, Option<Arc<Kept>>), Failure> {
     if link {
         return match saved_link() {
-            Ok(Some(saved)) => read_link(&saved.key, kept).map(|(f, k)| (f, Some(k))),
+            Ok(Some(saved)) => read_link(&saved.key, kept, window).map(|(f, k)| (f, Some(k))),
             Ok(None) => Err(Failure::LinkGone),
             Err(words) => Err(Failure::Key(words)),
         };
@@ -834,22 +1007,8 @@ fn read(
         Ok(None) => return Err(Failure::Flow(FlowError::Token(TokenError::Revoked))),
         Err(words) => return Err(Failure::Key(words)),
     };
-    let config = config();
-    let (from_ms, to_ms) = read_window(now_ms());
-    let window = Window {
-        from_ms,
-        to_ms,
-        max: config.max_events,
-        max_pages: config.max_pages,
-    };
     with_google(&client, |google| {
-        google::read(
-            google,
-            &refresh,
-            access.as_deref(),
-            &window,
-            &event_limits(),
-        )
+        google::read(google, &refresh, access.as_deref(), window, &event_limits())
     })
     .map(|fetched| (fetched, None))
     .map_err(|e| {
@@ -868,10 +1027,14 @@ fn read_window(now_ms: i64) -> (i64, i64) {
     )
 }
 
-/// R14, R15: one read of the link, conditional on its last answer `kept`: its meetings in the next `windowHours`, the
-/// first `maxEvents`, read from its new answer, or from `kept` again when the server says it has not changed, so the
-/// window moves on; and the answer to keep.
-fn read_link(url: &str, kept: Option<Arc<Kept>>) -> Result<(Fetched, Arc<Kept>), Failure> {
+/// R14, R15: one read of the link, conditional on its last answer `kept`: its meetings in `window`, the first of its
+/// `max`, read from its new answer, or from `kept` again when the server says it has not changed, so the window moves
+/// on; and the answer to keep.
+fn read_link(
+    url: &str,
+    kept: Option<Arc<Kept>>,
+    window: &Window,
+) -> Result<(Fetched, Arc<Kept>), Failure> {
     let config = config();
     let failed = |e: LinkError| {
         log("a calendar link read failed", &[("code", &e.code())]);
@@ -892,12 +1055,11 @@ fn read_link(url: &str, kept: Option<Arc<Kept>>) -> Result<(Fetched, Arc<Kept>),
         (Answer::Same, Some(kept)) => kept,
         (Answer::Same, None) => return Err(failed(LinkError::Status(304))),
     };
-    let (from_ms, to_ms) = read_window(now_ms());
     let limits = event_limits();
     let read = ics::Read {
-        from_ms,
-        to_ms,
-        max: config.max_events as usize,
+        from_ms: window.from_ms,
+        to_ms: window.to_ms,
+        max: window.max as usize,
         limits: &limits,
         max_value_chars: config.link.max_value_chars,
         max_steps: config.link.max_repeat_steps,
@@ -1041,6 +1203,7 @@ fn take(inner: &mut Inner, epoch: u64, outcome: Result<Fetched, Failure>) -> boo
             inner.connected = false;
             inner.access = None;
             inner.events.clear();
+            inner.page = None;
             inner.error = Some(s::calendar_error_revoked());
             true
         }
@@ -1051,6 +1214,7 @@ fn take(inner: &mut Inner, epoch: u64, outcome: Result<Fetched, Failure>) -> boo
             inner.link = false;
             inner.kept = None;
             inner.events.clear();
+            inner.page = None;
             inner.error = Some(s::calendar_error_link_gone());
             false
         }
@@ -1117,6 +1281,75 @@ mod tests {
             link.max_value_chars >= config.max_agenda_chars,
             "a whole agenda fits in a value"
         );
+        // R16: the page's days, and as many meetings as Google gives on a page, more than Home reads.
+        assert!(config.past_days > 0 && config.ahead_days > 0);
+        assert!(config.page_max_events > config.max_events && config.page_max_events <= 2500);
+        assert!(config.page_max_pages > 0);
+    }
+
+    // spec: calendar R16; ask R5
+    #[test]
+    fn a_brief_takes_a_meeting_of_the_last_read_or_of_the_page_until_it_ends() {
+        let at = |id: &str, start_ms, end_ms| Event {
+            start_ms,
+            end_ms,
+            ..event(id)
+        };
+        let mut inner = Inner {
+            events: vec![at("home", 100, 200)],
+            page: Some(vec![at("tomorrow", 5_000, 6_000), at("past", 10, 50)]),
+            ..connected()
+        };
+        assert_eq!(
+            briefed(&inner, "home", 150).map(|e| e.id),
+            Some("home".into())
+        );
+        assert_eq!(
+            briefed(&inner, "tomorrow", 150).map(|e| e.id),
+            Some("tomorrow".into()),
+            "the page's meeting past the day Home reads"
+        );
+        assert!(briefed(&inner, "past", 150).is_none(), "ended");
+        assert!(briefed(&inner, "home", 200).is_none(), "ended at its end");
+        assert!(briefed(&inner, "nowhere", 150).is_none());
+        inner.page = None;
+        assert!(briefed(&inner, "tomorrow", 150).is_none(), "the page left");
+        inner.connected = false;
+        assert!(briefed(&inner, "home", 150).is_none());
+    }
+
+    // spec: calendar R16 R9 R13
+    #[test]
+    fn a_failed_page_read_disconnects_only_as_the_threads_would_and_leaves_settings_line() {
+        let mut inner = connected();
+        assert!(!page_failed(
+            &mut inner,
+            3,
+            Failure::Flow(FlowError::Status(500))
+        ));
+        assert!(inner.connected && inner.error.is_none() && inner.access.is_some());
+        assert!(!page_failed(
+            &mut inner,
+            3,
+            Failure::Flow(FlowError::Unauthorized)
+        ));
+        assert!(
+            inner.connected && inner.access.is_none(),
+            "a refused token goes"
+        );
+        inner.page = Some(vec![event("p")]);
+        assert!(page_failed(
+            &mut inner,
+            3,
+            Failure::Flow(FlowError::Token(TokenError::Revoked))
+        ));
+        assert!(!inner.connected && inner.page.is_none() && inner.events.is_empty());
+        let mut inner = Inner {
+            link: true,
+            ..connected()
+        };
+        assert!(!page_failed(&mut inner, 3, Failure::LinkGone));
+        assert!(!inner.connected && !inner.link);
     }
 
     // spec: calendar R2 R8 R15
