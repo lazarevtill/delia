@@ -150,9 +150,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                       calendarConfig.maxAttendees > 0, calendarConfig.link.maxValueChars > 0, calendarMac.agendaChars > 0, calendarMac.titleChars > 0,
                       calendarMac.pastDays >= 0, calendarMac.aheadDays >= 0 else { throw CocoaError(.fileReadCorruptFile) }
                 aiAppsConfig = try bundled("mcp-mac")
-                summaryConfig = try bundled("summary"); summaryMac = try bundled("summary-mac"); net = try bundled("net")
-                guard summaryMac.apple.contextTokens > 0, summaryConfig.partShare > 0, summaryConfig.partShare <= 1, summaryConfig.cyrillicShare > 0,
-                      summaryConfig.cyrillicShare <= 1 else { throw CocoaError(.fileReadCorruptFile) }
+                summaryConfig = try bundled("summary"); try summaryConfig.validate(); summaryMac = try bundled("summary-mac"); net = try bundled("net")
+                guard summaryMac.apple.contextTokens > 0 else { throw CocoaError(.fileReadCorruptFile) }
                 askConfig = try bundled("ask")
                 guard askConfig.share > 0, askConfig.share <= 1, askConfig.maxQuestionChars > 0, askConfig.planDelayMs >= 0,
                       askConfig.rankCacheBytes >= 0 else { throw CocoaError(.fileReadCorruptFile) }

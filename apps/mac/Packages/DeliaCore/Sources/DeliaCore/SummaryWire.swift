@@ -38,6 +38,16 @@ public struct SummaryConfig: Sendable, Decodable {
     public var title: Title
 }
 
+extension SummaryConfig {
+    /// What the Mac's launch requires: `partShare` and `cyrillicShare` over 0 and at most 1 (R2, R3), and a `prompt.named`, when
+    /// there is one, that holds `{0}`, the place of the language's name (R2).
+    public func validate() throws {
+        guard partShare > 0, partShare <= 1, cyrillicShare > 0, cyrillicShare <= 1, prompt.named?.contains("{0}") != false else {
+            throw CaptureRuleError.invalid
+        }
+    }
+}
+
 /// R7: why a base URL is refused.
 public enum EngineURLError: String, Error, Sendable { case invalid, scheme, userinfo, query, insecure }
 

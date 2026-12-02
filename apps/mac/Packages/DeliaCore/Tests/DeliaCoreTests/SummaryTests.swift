@@ -111,6 +111,32 @@ private func replay(_ f: RequestFixture) throws {
     #expect(mergeRequests(title: "Plan", parts: [["Uno."]], prompt: prompt, label: "Part {0} of {1}:").map(\.system) == ["Write notes on this part."])
 }
 
+// spec: summary R2: with no named line in the config, a language named leaves the closing line, and a part's text, as they are
+@Test func withoutANamedLineTheClosingLineStays() throws {
+    var prompt = try shippedConfig().prompt
+    prompt.named = nil
+    #expect(prompt.systemText("I", language: "Russian") == prompt.systemText("I") && prompt.systemText("I").hasSuffix("\n\n" + (prompt.closing ?? "")))
+    #expect(prompt.partText("Russian") == prompt.partSystem)
+}
+
+// spec: summary R2 R3: the Mac's launch stops on a `partShare` or `cyrillicShare` not over 0 and at most 1, or a named line
+// without `{0}`, the place of the language's name
+@Test func aBadShareOrNamedLineStopsTheLaunch() throws {
+    let shipped = try shippedConfig()
+    try shipped.validate()
+    for share in [0, -0.5, 1.1, .nan] {
+        var config = shipped; config.cyrillicShare = share
+        #expect(throws: CaptureRuleError.self, "cyrillicShare \(share)") { try config.validate() }
+        config = shipped; config.partShare = share
+        #expect(throws: CaptureRuleError.self, "partShare \(share)") { try config.validate() }
+    }
+    var config = shipped
+    config.prompt.named = "Write in the language you were asked for."
+    #expect(throws: CaptureRuleError.self) { try config.validate() }
+    config.prompt.named = nil
+    try config.validate() // a config with no named line names no language
+}
+
 // spec: summary R2: a transcript is told to be Russian by its letters, and no other language is told
 @Test func transcriptLanguageReplaysEveryFixtureCase() throws {
     let data = try Data(contentsOf: shared.appending(path: "fixtures/summary-language/language.json"))
