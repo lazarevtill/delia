@@ -1731,6 +1731,12 @@ export const S = {
     const es = "Delia no pudo guardar ese cambio; inténtalo de nuevo.";
     return pick(en, ru, es);
   },
+  noteAudioCopyFailed(a0: string): string {
+    const en = "Delia couldn't save this call's audio to {0}.";
+    const ru = "Delia не удалось сохранить аудио этого звонка в папку {0}.";
+    const es = "Delia no pudo guardar el audio de esta llamada en {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
   noteSpeakerRename(): string {
     const en = "Rename speaker";
     const ru = "Изменить имя";
@@ -1837,6 +1843,12 @@ export const S = {
     const en = "Recent notes";
     const ru = "Недавние заметки";
     const es = "Notas recientes";
+    return pick(en, ru, es);
+  },
+  homeTryAgain(): string {
+    const en = "Try again";
+    const ru = "Попробовать снова";
+    const es = "Volver a intentar";
     return pick(en, ru, es);
   },
   settingsGeneral(): string {
@@ -2954,6 +2966,30 @@ export const S = {
     const ru = "{0} дней";
     const es = "{0} días";
     return fill(pick(en, ru, es), [a0]);
+  },
+  settingsAudioBudgetUnlimited(): string {
+    const en = "No limit";
+    const ru = "Без ограничений";
+    const es = "Sin límite";
+    return pick(en, ru, es);
+  },
+  settingsAudioCopy(): string {
+    const en = "Also save each call's audio to";
+    const ru = "Также сохранять аудио каждого звонка в папку";
+    const es = "Guardar también el audio de cada llamada en";
+    return pick(en, ru, es);
+  },
+  settingsAudioCopyChoose(): string {
+    const en = "Choose folder…";
+    const ru = "Выбрать папку…";
+    const es = "Elegir carpeta…";
+    return pick(en, ru, es);
+  },
+  settingsAudioCopyClear(): string {
+    const en = "Stop saving copies";
+    const ru = "Больше не сохранять копии";
+    const es = "Dejar de guardar copias";
+    return pick(en, ru, es);
   },
   settingsFillers(): string {
     const en = "Hide filler words in transcripts";

@@ -985,7 +985,7 @@ pub(crate) mod testing {
                 u64::MAX,
                 Arc::new(|_| {}),
             )),
-            settings: Mutex::new(settings),
+            settings: std::sync::Arc::new(Mutex::new(settings)),
             data_dir: DataDir::at(root.clone()).unwrap(),
         };
         let inner = Inner {

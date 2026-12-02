@@ -7,6 +7,7 @@ mod capture;
 mod device;
 mod import;
 mod live;
+pub mod m4a;
 pub mod mix;
 mod probe;
 mod resample;
@@ -71,6 +72,18 @@ pub struct Config {
     /// R31: the most kept audio of finished notes on the computer.
     pub audio_retention_bytes: u64,
     pub live: LiveConfig,
+    /// R47: each recorded call's copy in the folder the user chose.
+    pub copy: CopyConfig,
+}
+
+/// `copy` of the same file: the AAC of each call's copy, and how long another install's unfinished copy stays
+/// unchanged in the folder before a copy there removes it as left behind (R47).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyConfig {
+    pub sample_rate: u32,
+    pub aac_bytes_per_second: u32,
+    pub leftover_hours: u64,
 }
 
 /// `live` of the same file: the live transcript while recording (R34).

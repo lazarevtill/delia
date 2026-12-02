@@ -52,6 +52,15 @@ pub struct Settings {
     pub audio_budget_gb: Option<u32>,
     /// R43: the days a ready note's audio is kept; none for no limit.
     pub keep_audio_days: Option<u32>,
+    /// R43: Keep up to's No limit, by which the budget sweeps nothing; `audio_budget_gb` is none beside it.
+    pub audio_budget_unlimited: bool,
+    /// R47: the folder each recorded call's audio is also saved to; none until the user chooses one.
+    pub audio_copy_folder: Option<String>,
+    /// R47: the notes whose copy is owed, in the order asked for, until each is in the folder; an entry that is not
+    /// text is dropped.
+    pub audio_copies_owed: Vec<String>,
+    /// R47: this install's mark in its unfinished copies' names, saved with the first folder.
+    pub audio_copy_writer: Option<String>,
     /// R44: a Windows notification says when a note is ready; on until the user turns it off.
     pub ready_notification: bool,
     /// R41: the microphone the user chose; none is Automatic.
@@ -101,6 +110,10 @@ impl Default for Settings {
             hide_fillers: true,
             audio_budget_gb: None,
             keep_audio_days: None,
+            audio_budget_unlimited: false,
+            audio_copy_folder: None,
+            audio_copies_owed: Vec::new(),
+            audio_copy_writer: None,
             ready_notification: true,
             microphone: None,
             record_call_sound: true,
@@ -230,6 +243,18 @@ struct File {
     /// Missing in a file written before the field, or not a whole number this version reads: no limit.
     #[serde(default)]
     keep_audio_days: Option<serde_json::Value>,
+    /// Written only while No limit is chosen; missing, or not `true`, is the budget as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    audio_budget_unlimited: Option<serde_json::Value>,
+    /// Written only while a folder is chosen; missing, or not text, is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    audio_copy_folder: Option<serde_json::Value>,
+    /// Written only while a copy is owed; missing, or not a list, is none owed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    audio_copies_owed: Option<serde_json::Value>,
+    /// Written once a folder was chosen; missing, or not text, is none yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    audio_copy_writer: Option<serde_json::Value>,
     /// Missing in a file written before the field: on.
     #[serde(default = "shown")]
     ready_notification: bool,
@@ -261,6 +286,24 @@ struct File {
 
 fn shown() -> bool {
     true
+}
+
+/// A value that is text; anything else is none.
+fn text(value: Option<serde_json::Value>) -> Option<String> {
+    value.and_then(|v| v.as_str().map(str::to_string))
+}
+
+/// The text entries of a list, in its order; anything that is not a list is none.
+fn texts(value: Option<serde_json::Value>) -> Vec<String> {
+    value
+        .and_then(|v| v.as_array().cloned())
+        .map(|items| {
+            items
+                .into_iter()
+                .filter_map(|i| i.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Mcp R1: a switch that is there is `true` or `false`; only a missing one is none, and `null` is not valid.
@@ -341,6 +384,12 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             hide_fillers: file.hide_fillers,
             audio_budget_gb: offered(file.audio_budget_gb, &RETENTION.budget_choices_gb),
             keep_audio_days: offered(file.keep_audio_days, &RETENTION.keep_days_choices),
+            audio_budget_unlimited: file
+                .audio_budget_unlimited
+                .is_some_and(|v| v.as_bool() == Some(true)),
+            audio_copy_folder: text(file.audio_copy_folder),
+            audio_copies_owed: texts(file.audio_copies_owed),
+            audio_copy_writer: text(file.audio_copy_writer),
             ready_notification: file.ready_notification,
             microphone: file.microphone.and_then(|v| serde_json::from_value(v).ok()),
             record_call_sound: file.record_call_sound,
@@ -349,16 +398,7 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             language: file.language.and_then(|v| v.as_str().map(str::to_string)),
             summary_default_pending: file.summary_default_pending,
             summary_use_pending: file.summary_use_pending,
-            summary_auto_waiting: file
-                .summary_auto_waiting
-                .and_then(|v| v.as_array().cloned())
-                .map(|items| {
-                    items
-                        .into_iter()
-                        .filter_map(|i| i.as_str().map(str::to_string))
-                        .collect()
-                })
-                .unwrap_or_default(),
+            summary_auto_waiting: texts(file.summary_auto_waiting),
             unreadable: false,
         };
         Some((settings, before_switch))
@@ -431,6 +471,11 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         hide_fillers: settings.hide_fillers,
         audio_budget_gb: settings.audio_budget_gb.map(Into::into),
         keep_audio_days: settings.keep_audio_days.map(Into::into),
+        audio_budget_unlimited: settings.audio_budget_unlimited.then_some(true.into()),
+        audio_copy_folder: settings.audio_copy_folder.clone().map(Into::into),
+        audio_copies_owed: (!settings.audio_copies_owed.is_empty())
+            .then(|| settings.audio_copies_owed.clone().into()),
+        audio_copy_writer: settings.audio_copy_writer.clone().map(Into::into),
         ready_notification: settings.ready_notification,
         // Automatic is written as `"microphone": null`, as the Mac writes it.
         microphone: serde_json::to_value(&settings.microphone).ok(),
@@ -744,6 +789,10 @@ mod tests {
                 hide_fillers: true,
                 audio_budget_gb: None,
                 keep_audio_days: None,
+                audio_budget_unlimited: false,
+                audio_copy_folder: None,
+                audio_copies_owed: Vec::new(),
+                audio_copy_writer: None,
                 ready_notification: true,
                 microphone: None,
                 record_call_sound: true,
@@ -866,6 +915,10 @@ mod tests {
                     hide_fillers: true,
                     audio_budget_gb: None,
                     keep_audio_days: None,
+                    audio_budget_unlimited: false,
+                    audio_copy_folder: None,
+                    audio_copies_owed: Vec::new(),
+                    audio_copy_writer: None,
                     ready_notification: true,
                     microphone: None,
                     record_call_sound: true,
@@ -1229,6 +1282,49 @@ mod tests {
         assert_eq!(read("0", "0"), (None, None));
         assert_eq!(read("3", "31"), (None, None));
         assert_eq!(read("\"5\"", "-7"), (None, None));
+        let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+    }
+
+    // spec: recording R43 R47
+    #[test]
+    fn no_limit_and_the_audio_copies_are_saved_only_while_set_and_read_by_their_shape() {
+        let dir = dir("audio-copies");
+        let file = dir.root().join("settings.json");
+        let chosen = Settings {
+            audio_budget_unlimited: true,
+            audio_copy_folder: Some("D:\\Calls".into()),
+            audio_copies_owed: vec!["b".into(), "a".into()],
+            audio_copy_writer: Some("w1".into()),
+            ..Settings::default()
+        };
+        save_settings(&dir, &chosen).unwrap();
+        assert_eq!(load_settings(&dir), chosen);
+        // Unset, none of them is written.
+        save_settings(&dir, &Settings::default()).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        for key in [
+            "audioBudgetUnlimited",
+            "audioCopyFolder",
+            "audioCopiesOwed",
+            "audioCopyWriter",
+        ] {
+            assert!(!text.contains(key), "{key} in {text}");
+        }
+        // Of another shape, each is as if missing, and the rest of the file is read.
+        std::fs::write(
+            &file,
+            "{\"version\": 1, \"showPill\": false, \"audioBudgetUnlimited\": \"yes\", \"audioCopyFolder\": 3, \"audioCopiesOwed\": [\"a\", 4, \"c\"], \"audioCopyWriter\": []}",
+        )
+        .unwrap();
+        let read = load_settings(&dir);
+        assert!(!read.show_pill);
+        assert!(!read.audio_budget_unlimited);
+        assert_eq!(read.audio_copy_folder, None);
+        assert_eq!(
+            read.audio_copies_owed,
+            vec!["a".to_string(), "c".to_string()]
+        );
+        assert_eq!(read.audio_copy_writer, None);
         let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
     }
 

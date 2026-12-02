@@ -8,9 +8,10 @@ use std::io;
 use std::path::Path;
 use std::sync::OnceLock;
 use windows::Win32::Media::MediaFoundation::{
-    IMFMediaType, IMFSourceReader, MF_E_INVALIDSTREAMNUMBER, MF_E_UNSUPPORTED_BYTESTREAM_TYPE,
-    MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
-    MF_PD_DURATION, MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_FIRST_AUDIO_STREAM,
+    IMFMediaBuffer, IMFMediaType, IMFSample, IMFSinkWriter, IMFSourceReader,
+    MF_E_INVALIDSTREAMNUMBER, MF_E_UNSUPPORTED_BYTESTREAM_TYPE, MF_MT_AUDIO_NUM_CHANNELS,
+    MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_PD_DURATION,
+    MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_FIRST_AUDIO_STREAM,
     MF_SOURCE_READER_MEDIASOURCE, MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED,
     MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION, MFAudioFormat_Float, MFMediaType_Audio,
     MFSTARTUP_LITE,
@@ -58,13 +59,17 @@ impl From<io::Error> for ImportError {
     }
 }
 
-/// Media Foundation's functions, looked up from System32 when the first import starts and never linked: Delia starts on
-/// an edition of Windows without them, as an N edition without the Media Feature Pack, and only importing says so.
+/// Media Foundation's functions, looked up from System32 when the first import or audio copy starts and never linked:
+/// Delia starts on an edition of Windows without them, as an N edition without the Media Feature Pack, and only
+/// importing or a copy (recording R47) says so.
 struct MediaFoundation {
     startup: Startup,
     shutdown: Shutdown,
     create_media_type: CreateMediaType,
     create_reader: CreateReader,
+    create_writer: CreateWriter,
+    create_sample: CreateSample,
+    create_buffer: CreateBuffer,
 }
 
 type Proc = unsafe extern "system" fn() -> isize;
@@ -72,6 +77,10 @@ type Startup = unsafe extern "system" fn(u32, u32) -> HRESULT;
 type Shutdown = unsafe extern "system" fn() -> HRESULT;
 type CreateMediaType = unsafe extern "system" fn(*mut *mut c_void) -> HRESULT;
 type CreateReader = unsafe extern "system" fn(PCWSTR, *mut c_void, *mut *mut c_void) -> HRESULT;
+type CreateWriter =
+    unsafe extern "system" fn(PCWSTR, *mut c_void, *mut c_void, *mut *mut c_void) -> HRESULT;
+type CreateSample = unsafe extern "system" fn(*mut *mut c_void) -> HRESULT;
+type CreateBuffer = unsafe extern "system" fn(u32, *mut *mut c_void) -> HRESULT;
 
 fn media_foundation() -> Option<&'static MediaFoundation> {
     static FOUND: OnceLock<Option<MediaFoundation>> = OnceLock::new();
@@ -84,25 +93,31 @@ fn media_foundation() -> Option<&'static MediaFoundation> {
             let shutdown = GetProcAddress(plat, s!("MFShutdown"))?;
             let create_media_type = GetProcAddress(plat, s!("MFCreateMediaType"))?;
             let create_reader = GetProcAddress(readwrite, s!("MFCreateSourceReaderFromURL"))?;
+            let create_writer = GetProcAddress(readwrite, s!("MFCreateSinkWriterFromURL"))?;
+            let create_sample = GetProcAddress(plat, s!("MFCreateSample"))?;
+            let create_buffer = GetProcAddress(plat, s!("MFCreateMemoryBuffer"))?;
             // SAFETY: each name is the documented export with exactly the signature it is read as.
             Some(MediaFoundation {
                 startup: std::mem::transmute::<Proc, Startup>(startup),
                 shutdown: std::mem::transmute::<Proc, Shutdown>(shutdown),
                 create_media_type: std::mem::transmute::<Proc, CreateMediaType>(create_media_type),
                 create_reader: std::mem::transmute::<Proc, CreateReader>(create_reader),
+                create_writer: std::mem::transmute::<Proc, CreateWriter>(create_writer),
+                create_sample: std::mem::transmute::<Proc, CreateSample>(create_sample),
+                create_buffer: std::mem::transmute::<Proc, CreateBuffer>(create_buffer),
             })
         })
         .as_ref()
 }
 
 /// COM on this thread and Media Foundation, left again in reverse order when the guard drops.
-struct Started {
+pub(crate) struct Started {
     com: bool,
     mf: &'static MediaFoundation,
 }
 
 impl Started {
-    fn enter() -> Result<Started, ImportError> {
+    pub(crate) fn enter() -> Result<Started, ImportError> {
         let mf = media_foundation().ok_or(ImportError::Unavailable)?;
         // A thread already in another apartment keeps it; Media Foundation's source reader works in either.
         let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
@@ -115,7 +130,7 @@ impl Started {
         Ok(Started { com, mf })
     }
 
-    fn reader(&self, file: &Path) -> windows::core::Result<IMFSourceReader> {
+    pub(crate) fn reader(&self, file: &Path) -> windows::core::Result<IMFSourceReader> {
         let url = HSTRING::from(file.as_os_str());
         let mut raw = std::ptr::null_mut();
         // SAFETY: the URL lives through the call and `raw` takes the reader it makes, owned by the interface after.
@@ -125,12 +140,47 @@ impl Started {
         }
     }
 
-    fn media_type(&self) -> windows::core::Result<IMFMediaType> {
+    pub(crate) fn media_type(&self) -> windows::core::Result<IMFMediaType> {
         let mut raw = std::ptr::null_mut();
         // SAFETY: `raw` takes the media type the call makes, owned by the interface after.
         unsafe {
             (self.mf.create_media_type)(&mut raw).ok()?;
             Ok(IMFMediaType::from_raw(raw))
+        }
+    }
+
+    /// A sink writer to a new file at `file`, its container chosen by the file's extension.
+    pub(crate) fn sink_writer(&self, file: &Path) -> windows::core::Result<IMFSinkWriter> {
+        let url = HSTRING::from(file.as_os_str());
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: the URL lives through the call and `raw` takes the writer it makes, owned by the interface after.
+        unsafe {
+            (self.mf.create_writer)(
+                PCWSTR(url.as_ptr()),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut raw,
+            )
+            .ok()?;
+            Ok(IMFSinkWriter::from_raw(raw))
+        }
+    }
+
+    pub(crate) fn sample(&self) -> windows::core::Result<IMFSample> {
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: `raw` takes the sample the call makes, owned by the interface after.
+        unsafe {
+            (self.mf.create_sample)(&mut raw).ok()?;
+            Ok(IMFSample::from_raw(raw))
+        }
+    }
+
+    pub(crate) fn memory_buffer(&self, bytes: u32) -> windows::core::Result<IMFMediaBuffer> {
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: `raw` takes the buffer the call makes, owned by the interface after.
+        unsafe {
+            (self.mf.create_buffer)(bytes, &mut raw).ok()?;
+            Ok(IMFMediaBuffer::from_raw(raw))
         }
     }
 }

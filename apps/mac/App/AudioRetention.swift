@@ -58,7 +58,7 @@ struct AudioRetentionSection: View {
             }) {
                 Text(S.settingsRetentionDefault(S.settingsRetentionGb(String(defaultGb)))).tag(Int?.none)
                 ForEach(choices.budgetChoicesGb, id: \.self) { Text(S.settingsRetentionGb(String($0))).tag(Int?.some($0)) }
-                Text(S.settingsAudioBudgetUnlimitedMac()).tag(Int?.some(noLimit))
+                Text(S.settingsAudioBudgetUnlimited()).tag(Int?.some(noLimit))
             }
             Picker(S.settingsRetentionDays(), selection: binding(value.keepAudioDays, choices.keepDaysChoices) { $0.keepAudioDays = $1 }) {
                 Text(S.settingsRetentionNever()).tag(Int?.none)
