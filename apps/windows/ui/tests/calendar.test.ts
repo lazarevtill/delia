@@ -12,6 +12,7 @@ import {
   openDay,
   overlapsOf,
   pageRange,
+  homeLists,
   recordedNotes,
   startLocalOf,
   todaysMeetings,
@@ -114,6 +115,18 @@ test("the page's meetings come under day headers, the latest day first, each day
 });
 
 // spec: calendar R16; people R1
+test("a row has Record only while Home lists that occurrence, by its id and its start", () => {
+  const [shown, moved, other] = events([
+    { id: "e1", startMs: 1000, endMs: 2000 },
+    { id: "e1", startMs: 5000, endMs: 6000 },
+    { id: "e2", startMs: 1000, endMs: 2000 },
+  ]);
+  assert.equal(homeLists([shown], shown), true);
+  assert.equal(homeLists([shown], moved), false, "Home still lists it at its old start");
+  assert.equal(homeLists([shown], other), false);
+});
+
+// spec: calendar R16
 test("a meeting's notes are the listed ones whose meeting file names this occurrence, never a draft", () => {
   const [meeting] = events([{ id: "e1", startMs: 1000, endMs: 2000 }]);
   const notes = [

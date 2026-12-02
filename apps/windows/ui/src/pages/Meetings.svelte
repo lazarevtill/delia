@@ -12,7 +12,9 @@
   import {
     type CalendarView,
     type NoteEvent,
+    type EventView,
     type PageView,
+    homeLists,
     keptRead,
     meetingDays,
     nextChange,
@@ -58,7 +60,6 @@
   const homeListed = $derived(
     connected && home !== null && !homeFailed ? todaysMeetings(home.events, now, nextMidnight(now), ahead) : [],
   );
-  const recordable = $derived(new Set(homeListed.map((meeting) => meeting.id)));
   const meetings = $derived(connected ? (page?.events ?? []) : []);
   const days = $derived(meetingDays(meetings, new Date(now)));
   const today = $derived(startLocalOf(now).slice(0, 10));
@@ -182,14 +183,15 @@
     void tick().then(() => document.getElementById(`meetings-day-${day}`)?.scrollIntoView({ block: "start" }));
   });
 
-  async function record(id: string) {
+  async function record(meeting: EventView) {
     if (pending || recording) {
       return;
     }
     pending = true;
     error = null;
     try {
-      await invoke("notes_start", { into: null, event: id });
+      // The start too, so the shell records this occurrence and no other one of its id (R16).
+      await invoke("notes_start", { into: null, event: meeting.id, start: meeting.startMs });
     } catch (e) {
       error = String(e);
     } finally {
@@ -274,10 +276,10 @@
                   {S.briefButton()}
                 </button>
               {/if}
-              {#if recordable.has(meeting.id)}
+              {#if homeLists(homeListed, meeting)}
                 <button
                   type="button"
-                  onclick={() => record(meeting.id)}
+                  onclick={() => record(meeting)}
                   aria-disabled={pending || recording}
                   aria-label={S.calendarMeetingRecord(meeting.title)}
                 >

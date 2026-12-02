@@ -135,6 +135,12 @@ export function openDay(days: readonly { day: string }[], today: string): string
   return days.find((d) => d.day <= today)?.day ?? days.at(-1)?.day ?? null;
 }
 
+/** R16: whether Home lists `meeting` as the page shows it, the same occurrence by its id and its start, so the row's
+ * Record records the meeting the row shows. */
+export function homeLists(listed: readonly EventView[], meeting: EventView): boolean {
+  return listed.some((event) => event.id === meeting.id && event.startMs === meeting.startMs);
+}
+
 /** R16: the listed notes that recorded `meeting`: their meeting file's event is this occurrence, by its id and its
  * start, so a meeting moved after it was recorded is another; drafts never. */
 export function recordedNotes<T extends { id: string; status: string }>(

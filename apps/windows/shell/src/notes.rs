@@ -531,28 +531,32 @@ fn titled_now() -> (String, String) {
 }
 
 /// R25, note R14: Record, into the draft `into` names when it is one, else into a new note; with the calendar event
-/// `event` names, a Record of that event (calendar R10).
+/// `event` names, a Record of that event (calendar R10), and with `start` too, of that occurrence only (calendar R16).
 #[tauri::command]
 pub async fn notes_start(
     app: AppHandle,
     into: Option<String>,
     event: Option<String>,
+    start: Option<i64>,
 ) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || record(&app, into.as_deref(), event.as_deref()))
-        .await
-        .map_err(join_error)?
+    tauri::async_runtime::spawn_blocking(move || {
+        record(&app, into.as_deref(), event.as_deref(), start)
+    })
+    .await
+    .map_err(join_error)?
 }
 
 /// The one Record of the window, the tray and the shortcut (R25, R37): a recording into the draft `into` names when
-/// it is one, else into a new note (note R14). It takes the calendar event `event` names, else the one under way or
-/// about to start, for the call of the meeting app on the microphone when there is one (calendar R2, R10). It blocks
-/// while the devices open.
+/// it is one, else into a new note (note R14). It takes the calendar event `event` names, at `start` when given, else
+/// the one under way or about to start, for the call of the meeting app on the microphone when there is one (calendar
+/// R2, R10, R16). It blocks while the devices open.
 pub(crate) fn record(
     app: &AppHandle,
     into: Option<&str>,
     event: Option<&str>,
+    start: Option<i64>,
 ) -> Result<String, String> {
-    let taken = crate::calendar::event_for(app, event, None);
+    let taken = crate::calendar::event_for(app, event, start, None);
     let stamp = local_stamp();
     let title = match &taken {
         Some(event) => event.title.clone(),
@@ -595,7 +599,7 @@ pub(crate) fn continue_meeting(
 /// A recording's title for `meeting`'s call: its calendar event's, else the app's name and the local start; with the
 /// stamp and the event it took (detection R5, calendar R10).
 fn meeting_title(app: &AppHandle, meeting: &str) -> (String, String, Option<Event>) {
-    let taken = crate::calendar::event_for(app, None, Some(meeting));
+    let taken = crate::calendar::event_for(app, None, None, Some(meeting));
     let stamp = local_stamp();
     let title = match &taken {
         Some(event) => event.title.clone(),

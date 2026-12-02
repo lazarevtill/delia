@@ -869,7 +869,12 @@ pub async fn calendar_disconnect(
 /// R10: the event a recording takes: the one `id` names, else the one R2 chooses now for the call of the meeting app
 /// `meeting`, or with none of the one on the microphone (detection R5); none while no calendar is connected, or when
 /// the event named is no longer among the last read's.
-pub(crate) fn event_for(app: &AppHandle, id: Option<&str>, meeting: Option<&str>) -> Option<Event> {
+pub(crate) fn event_for(
+    app: &AppHandle,
+    id: Option<&str>,
+    start: Option<i64>,
+    meeting: Option<&str>,
+) -> Option<Event> {
     let state = app.try_state::<CalendarState>()?;
     if !state.lock().connected {
         return None;
@@ -884,7 +889,7 @@ pub(crate) fn event_for(app: &AppHandle, id: Option<&str>, meeting: Option<&str>
         titles: &titles,
         overrun_ms: config().overrun_minutes * 60_000,
     };
-    recording_event(&state.lock(), id, now_ms(), &call)
+    recording_event(&state.lock(), id, start, now_ms(), &call)
 }
 
 /// Ask R5: why a brief has no meeting: it is not in the list it was asked from or has ended, or the Meetings page shows
@@ -925,12 +930,21 @@ fn briefed(inner: &Inner, id: &str, page: Option<u64>, now_ms: i64) -> Result<Ev
         .ok_or(NoMeeting::Gone)
 }
 
-fn recording_event(inner: &Inner, id: Option<&str>, now_ms: i64, call: &Call) -> Option<Event> {
+fn recording_event(
+    inner: &Inner,
+    id: Option<&str>,
+    start: Option<i64>,
+    now_ms: i64,
+    call: &Call,
+) -> Option<Event> {
     let lead = config().lead_minutes * 60_000;
     inner
         .connected
-        .then(|| taken(&inner.events, id, now_ms, lead, call).cloned())
+        .then(|| taken(&inner.events, id, now_ms, lead, call))
         .flatten()
+        // R16: a Record of the occurrence the Meetings page shows takes no other start of its id.
+        .filter(|event| start.is_none_or(|start| event.start_ms == start))
+        .cloned()
 }
 
 /// R9: starts the reading thread while a calendar is connected and none runs; wakes the one that runs.
@@ -1058,7 +1072,7 @@ fn due_heads_up(inner: &mut Inner, now_ms: i64, ahead_ms: i64) -> Option<Offer> 
 pub(crate) fn record_event(app: &AppHandle, id: String) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(text) = crate::notes::record(&app, None, Some(&id)) {
+        if let Err(text) = crate::notes::record(&app, None, Some(&id), None) {
             crate::error_dialog(&text);
         }
     });
@@ -1737,16 +1751,43 @@ mod tests {
         let id = |e: Option<Event>| e.map(|e| e.id);
         let call = Call::default();
         assert_eq!(
-            id(recording_event(&inner, Some("now"), 0, &call)),
+            id(recording_event(&inner, Some("now"), None, 0, &call)),
             Some("now".into())
         );
         assert_eq!(
-            id(recording_event(&inner, None, 0, &call)),
+            id(recording_event(&inner, None, None, 0, &call)),
             Some("now".into())
         );
         inner.connected = false;
-        assert_eq!(id(recording_event(&inner, Some("now"), 0, &call)), None);
-        assert_eq!(id(recording_event(&inner, None, 0, &call)), None);
+        assert_eq!(
+            id(recording_event(&inner, Some("now"), None, 0, &call)),
+            None
+        );
+        assert_eq!(id(recording_event(&inner, None, None, 0, &call)), None);
+    }
+
+    // spec: calendar R16
+    #[test]
+    fn a_record_from_the_meetings_page_takes_its_event_only_at_the_start_the_page_shows() {
+        let inner = Inner {
+            connected: true,
+            events: vec![Event {
+                start_ms: 1000,
+                ..event("e1")
+            }],
+            ..Inner::default()
+        };
+        let id = |e: Option<Event>| e.map(|e| e.id);
+        let call = Call::default();
+        assert_eq!(
+            id(recording_event(&inner, Some("e1"), Some(1000), 0, &call)),
+            Some("e1".into())
+        );
+        // Home's list has it at another start than the page showed: the note takes none, as for a meeting gone.
+        assert_eq!(
+            id(recording_event(&inner, Some("e1"), Some(5000), 0, &call)),
+            None
+        );
     }
 
     // spec: calendar R12
