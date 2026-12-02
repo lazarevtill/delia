@@ -20,6 +20,8 @@ public struct DetectionConfig: Decodable, Sendable {
     /// R5: how long the computer's sound must have been quiet before a stop at a call's end goes on, Windows' wait and the Mac's
     /// runner's alike; 0 waits for none.
     public let callEndQuietSeconds: Int
+    /// R5: the Mac's wait at a call's end, in ms, nil at 0: no wait.
+    public var callEndQuietMs: Int? { callEndQuietSeconds > 0 ? callEndQuietSeconds * 1000 : nil }
     public let promptSeconds: Int
     public let apps: [App]
     /// The Mac's rules: each app's processes named by their bundle ids, and `minHeard`, the ms of the computer's sound a call must

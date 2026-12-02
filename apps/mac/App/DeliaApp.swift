@@ -285,7 +285,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 return (stop: { watch.stop() }, recheck: { watch.recheck($0) })
             })
             detection.runningApps = { NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier) } // R1's call service
-            detection.callEndQuietMs = detectionConfig.callEndQuietSeconds > 0 ? detectionConfig.callEndQuietSeconds * 1000 : nil; detection.quietStopMs = config.live.quietStopMinutes * 60_000
+            detection.callEndQuietMs = detectionConfig.callEndQuietMs; detection.quietStopMs = config.live.quietStopMinutes * 60_000
             detection.snapshotMs = config.monitorIntervalMs
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)

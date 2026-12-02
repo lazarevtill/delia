@@ -76,8 +76,13 @@ private struct Clock: Decodable {
     _ = try config.macRules()
     #expect(config.callEndQuietSeconds > 0)
     var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: shared.appending(path: "config/detection.json"))) as? [String: Any])
+    #expect(config.callEndQuietMs == config.callEndQuietSeconds * 1000)
+    json["callEndQuietSeconds"] = 60
+    #expect(try JSONDecoder().decode(DetectionConfig.self, from: JSONSerialization.data(withJSONObject: json)).callEndQuietMs == 60000)
     json["callEndQuietSeconds"] = 0
-    _ = try JSONDecoder().decode(DetectionConfig.self, from: JSONSerialization.data(withJSONObject: json)).macRules()
+    let none = try JSONDecoder().decode(DetectionConfig.self, from: JSONSerialization.data(withJSONObject: json))
+    _ = try none.macRules()
+    #expect(none.callEndQuietMs == nil, "0 waits for none")
     json["callEndQuietSeconds"] = -1
     let negative = try JSONDecoder().decode(DetectionConfig.self, from: JSONSerialization.data(withJSONObject: json))
     #expect(throws: CaptureRuleError.self) { try negative.macRules() }
