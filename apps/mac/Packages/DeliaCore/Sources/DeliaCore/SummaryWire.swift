@@ -27,6 +27,8 @@ public struct SummaryConfig: Sendable, Decodable {
         public var system: String, languages: [String: String], labels: [String], maxChars: Int, requestSeconds: Double
     }
     public var presets: [Preset], anthropic: Anthropic, openai: OpenAI, partShare: Double, detailChars: Int
+    /// R2: the share of a transcript's letters that must be Cyrillic for a run to name Russian as its language.
+    public var cyrillicShare: Double
     public var requestSeconds: Double, maxAnswerBytes: Int, mailto: Mailto, customTemplates: TemplateLimits, check: Check
     public var prompt: SummaryPrompt
     /// R23: the longest name a speaker name suggestion may give.
@@ -34,6 +36,16 @@ public struct SummaryConfig: Sendable, Decodable {
     /// R24: how many times an automatic run of a note changed meanwhile runs again, each time the note becomes ready.
     public var autoRetries: Int
     public var title: Title
+}
+
+extension SummaryConfig {
+    /// What the Mac's launch requires: `partShare` and `cyrillicShare` over 0 and at most 1 (R2, R3), and a `prompt.named`, when
+    /// there is one, that holds `{0}`, the place of the language's name (R2).
+    public func validate() throws {
+        guard partShare > 0, partShare <= 1, cyrillicShare > 0, cyrillicShare <= 1, prompt.named?.contains("{0}") != false else {
+            throw CaptureRuleError.invalid
+        }
+    }
 }
 
 /// R7: why a base URL is refused.

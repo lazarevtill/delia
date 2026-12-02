@@ -3599,7 +3599,8 @@
       "ru": "English",
       "es": "English",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.language.russian": {
@@ -3607,7 +3608,8 @@
       "ru": "Русский",
       "es": "Русский",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.language.spanish": {
@@ -3615,7 +3617,8 @@
       "ru": "Español",
       "es": "Español",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.troubleshooting": {
@@ -4231,7 +4234,8 @@
       "ru": "Язык",
       "es": "Idioma",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.language.call": {
@@ -4239,7 +4243,8 @@
       "ru": "Язык звонка",
       "es": "Idioma de la llamada",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.template.general": {

@@ -389,6 +389,57 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     #expect(saved.summary?.text == "The summary." && runner.problems[id] == nil && runner.saved[id] == 3)
 }
 
+// spec: summary R2 R14 R15 R23: Write summary and a follow-up name the language chosen on the page, by its code, else Russian
+// when the transcript is, else none, so the closing line stays; Suggest speaker names names only the transcript's
+@MainActor @Test(.timeLimit(.minutes(1))) func aRunNamesTheLanguageChosenElseTheTranscripts() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries, prompt = runtime.engines.config.prompt
+    let general = try #require(runtime.templates.instructions("general")), actions = try #require(prompt.followUps.first { $0.id == "actions" })
+    let speakers = try #require(prompt.speakers), closing = try #require(prompt.closing)
+    let russian = try await readySummaryNote(runtime, lines: ["Мы выпускаем релиз в пятницу."]), english = try await readySummaryNote(runtime)
+    runner.write(russian, template: "general"); await finished(runtime, russian)
+    #expect(model.requests.last?.system == prompt.systemText(general, language: "Russian"))
+    #expect(model.requests.last?.system.hasSuffix("\n\nWrite in Russian, whatever language the transcript is in.") == true, "the shipped line")
+    runner.write(russian, template: "general", language: "en"); await finished(runtime, russian)
+    #expect(model.requests.last?.system == prompt.systemText(general, language: "English"))
+    runner.followUp(russian, "actions", language: "es"); await finished(runtime, russian)
+    #expect(model.requests.last?.system == prompt.systemText(actions.instructions, language: "Spanish"))
+    runner.followUp(russian, speakers.id); await finished(runtime, russian)
+    #expect(model.requests.last?.system == prompt.systemText(speakers.instructions, language: "Russian"))
+    runner.write(english, template: "general"); await finished(runtime, english)
+    #expect(model.requests.last?.system == prompt.systemText(general) && model.requests.last?.system.hasSuffix("\n\n" + closing) == true)
+    #expect(model.requests.count == 5 && runner.problems[russian] == nil && runner.problems[english] == nil)
+}
+
+// spec: summary R2: a chosen code that `title.languages` does not name falls back to the transcript's language, as no choice
+// would
+@MainActor @Test(.timeLimit(.minutes(1))) func aCodeTheConfigDoesNotNameFallsBackToTheTranscripts() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries, prompt = runtime.engines.config.prompt
+    let id = try await readySummaryNote(runtime, lines: ["Мы выпускаем релиз в пятницу."])
+    #expect(runtime.engines.config.title.languages["ko"] == nil)
+    runner.write(id, template: "general", language: "ko"); await finished(runtime, id)
+    #expect(model.requests.last?.system == prompt.systemText(try #require(runtime.templates.instructions("general")), language: "Russian"))
+}
+
+// spec: summary R2 R3: a long call on Apple's model names the language on every part and every round, after Apple's own
+// instructions, and on the last request in the closing line's place
+@MainActor @Test(.timeLimit(.minutes(1))) func aLongCallNamesTheLanguageOnEveryPartAndRound() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(maxRequestChars: 300, points: { _, _, _, notes in // parts' notes too long for the last request
+        .success([NotePoint(time: "0:05", point: notes == nil ? String(repeating: "ы", count: 150) : "Кратко.")])
+    })
+    let runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries, prompt = runtime.engines.config.prompt, apple = try appleConfig()
+    let id = try await readySummaryNote(runtime, lines: (0..<12).map { "Строка \($0) " + String(repeating: "ы", count: 30) })
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    let named = "\n\nWrite in Russian, whatever language the transcript is in.", systems = model.requests.map(\.system)
+    #expect(systems.filter { $0 == apple.partSystem + named }.count > 1 && systems.filter { $0 == apple.roundSystem + named }.count > 1)
+    #expect(systems.dropLast().allSatisfy { $0 == apple.partSystem + named || $0 == apple.roundSystem + named })
+    #expect(systems.last == prompt.systemText(runtime.templates.instructions("general")!, language: "Russian"))
+    #expect(runner.saved[id] == 1 && runner.problems[id] == nil)
+}
+
 // spec: summary R14: Apple's model off, then getting ready, then ready: the run waits, showing each, then writes
 @MainActor @Test(.timeLimit(.minutes(1))) func aRunWaitsWhileAppleIntelligenceIsOffOrGettingReadyThenWrites() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -711,6 +762,19 @@ func titling(_ title: @escaping @Sendable () -> Result<String, TextModelFailure>
         let named = try await runtime.recording.store.load(id)
         #expect(named.header.title == "Release planning" && named.header.titleOwn == nil && model.requests.count == 2)
         #expect(runner.running[id] == nil && runner.taken[id] == nil)
+    }
+
+    // spec: summary R2 R24: an automatic run never takes the page's language: it names the transcript's alone, else none
+    @Test(.timeLimit(.minutes(1))) func anAutomaticRunNamesOnlyTheTranscriptsLanguage() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = titling(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries, prompt = runtime.engines.config.prompt
+        let general = try #require(runtime.templates.instructions("general"))
+        for (lines, language) in [(["Мы выпускаем релиз в пятницу."], "Russian"), (["We ship on Friday."], nil)] {
+            let id = try await autoNote(runtime, own: false, lines: lines).header.id
+            runtime.ui.pickedLanguages[id] = "es" // chosen on its page, for a click
+            #expect(await runner.writeAuto(id, template: "general", snapshot: try chosenSnapshot(runtime), gate: RunGate())?.value == .written(titled: false))
+            #expect(model.requests.last?.system == prompt.systemText(general, language: language), "\(lines)")
+        }
     }
 
     // spec: summary R24: a note that has a summary is skipped before anything is sent

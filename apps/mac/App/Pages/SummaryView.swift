@@ -1,8 +1,8 @@
 // Spec: docs/specs/summary.md
-// Summary under My notes (R1, R14 to R18, R20 to R23): the template, Write summary or Write again, and, before any click, what
-// goes where: nothing for Apple Intelligence, else a service's name, the AI server on this Mac, or another server's host;
-// while the summary has a task ticked, that Write again replaces it. While a run goes on, "Writing…" and Cancel; while it
-// waits for Apple Intelligence, "Waiting for Apple Intelligence…", Cancel and the card of its state. Why the last run wrote
+// Summary under My notes (R1, R2, R14 to R18, R20 to R23): the template, the language, Write summary or Write again, and,
+// before any click, what goes where: nothing for Apple Intelligence, else a service's name, the AI server on this Mac, or
+// another server's host; while the summary has a task ticked, that Write again replaces it. While a run goes on, "Writing…"
+// and Cancel; while it waits for Apple Intelligence, "Waiting for Apple Intelligence…", Cancel and the card of its state. Why the last run wrote
 // nothing is one card with one sentence and at most one button. Then the summary, Write a task list and Write an email after
 // the call, each answer with Copy and its tasks ticked on a click; the email also with Open in Mail; and Suggest speaker
 // names while a speaker has the name Delia gave it, whose answer shows beside the speakers. Nothing is written or sent
@@ -98,23 +98,13 @@ struct SummaryView: View {
     /// card, which shows on Summary's own side of the split, holds its text to its whole height: a text that did so in the page
     /// itself, beside a loaded recording's player, made the window lay itself out again and again until AppKit stopped the app.
     @ViewBuilder private func controls(_ file: SummaryFile?, run: (job: SummaryJob, phase: RunPhase)?) -> some View {
-        let id = note.header.id, templates = runtime.templates, engine = runtime.engines.chosen
-        HStack(spacing: 10) {
-            Picker(S.summaryTemplate(), selection: templateChoice(file)) {
-                ForEach(templates.all, id: \.id) { Text($0.name).tag($0.id) }
-            }
-            .fixedSize()
-            .disabled(run != nil)
-            if let run {
-                ProgressView().controlSize(.small).accessibilityHidden(true)
-                switch run.phase {
-                case .writing(let part, let count): Text(count > 1 ? S.summaryWritingPart(String(part), String(count)) : S.summaryWriting())
-                case .waiting: Text(S.summaryWaitingMac()) // what Cancel stops, with the card of why under it
-                }
-                Button(S.summaryCancel()) { runtime.summaries.cancel(id) }
-            } else {
-                Button(file?.summary == nil ? S.summaryWriteMac() : S.summaryRewrite()) { runtime.summaries.write(id, template: template(file)) }
-                    .buttonStyle(.borderedProminent)
+        let id = note.header.id, engine = runtime.engines.chosen
+        // One line while it all fits, else the pickers, then the button or the run, so the run's status and Cancel stay whole.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { pickers(file, running: run != nil); action(file, run: run) }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) { pickers(file, running: run != nil) }
+                HStack(spacing: 10) { action(file, run: run) }
             }
         }
         // While a run goes on, where it was sent at the click: a change of Settings since changes nothing of it (ruling 11).
@@ -146,6 +136,39 @@ struct SummaryView: View {
             })
         }
     }
+    /// The template and the language, each a pop-up, neither changed while a run goes on.
+    @ViewBuilder private func pickers(_ file: SummaryFile?, running: Bool) -> some View {
+        let id = note.header.id, (offered, language) = languages
+        Picker(S.summaryTemplate(), selection: templateChoice(file)) {
+            ForEach(runtime.templates.all, id: \.id) { Text($0.name).tag($0.id) }
+        }
+        .fixedSize()
+        .disabled(running)
+        // R2: the language the summary and the follow-ups are written in, the call's own until the user chooses one.
+        Picker(S.summaryLanguage(), selection: Binding(get: { language }, set: { runtime.ui.pickedLanguages[id] = $0 })) {
+            Text(S.summaryLanguageCall()).tag(String?.none)
+            ForEach(offered, id: \.self) { Text(languageName($0)).tag(String?($0)) }
+        }
+        .fixedSize()
+        .disabled(running)
+    }
+    /// Write summary, or the run with its status and Cancel.
+    @ViewBuilder private func action(_ file: SummaryFile?, run: (job: SummaryJob, phase: RunPhase)?) -> some View {
+        let id = note.header.id
+        if let run {
+            ProgressView().controlSize(.small).accessibilityHidden(true)
+            switch run.phase {
+            case .writing(let part, let count): Text(count > 1 ? S.summaryWritingPart(String(part), String(count)) : S.summaryWriting())
+            case .waiting: Text(S.summaryWaitingMac()) // what Cancel stops, with the card of why under it
+            }
+            Button(S.summaryCancel()) { runtime.summaries.cancel(id) }
+        } else {
+            Button(file?.summary == nil ? S.summaryWriteMac() : S.summaryRewrite()) {
+                runtime.summaries.write(id, template: template(file), language: languages.chosen)
+            }
+                .buttonStyle(.borderedProminent)
+        }
+    }
     private var appleButton: (label: String, action: () -> Void) {
         (S.summaryAppleOpenSettings(), { if let url = URL(string: runtime.engines.appleSettingsURL) { runtime.noteSummary.openLink(url) } })
     }
@@ -168,12 +191,13 @@ struct SummaryView: View {
                 Wrap(spacing: 8) {
                     ForEach(kinds, id: \.self) { kind in
                         Button(followUpAction(kind)) {
-                            if runtime.summaries.followUp(id, kind) == nil, let run = runtime.summaries.tokens[id] {
+                            if runtime.summaries.followUp(id, kind, language: languages.chosen) == nil, let run = runtime.summaries.tokens[id] {
                                 runtime.noteSummary.revealing[id] = PendingReveal(kind: kind, run: run)
                             }
                         }
                         .disabled(running)
                     }
+                    // R2: the transcript's language alone, as the names are the call's.
                     if let suggest { Button(S.summarySpeakers()) { runtime.summaries.followUp(id, suggest) }.disabled(running) }
                 }
                 .padding(.horizontal, 12).padding(.bottom, 12)
@@ -255,6 +279,13 @@ struct SummaryView: View {
         let id = note.header.id, file: SummaryFile? = if case .file(let file)? = runtime.noteSummary.file(id) { file } else { nil }
         return runtime.noteSummary.revealing[id]?.step(file: file, running: runtime.summaries.running[id] != nil, written: runtime.summaries.written[id])
     }
+    /// R2: the languages the row offers, and the one it shows and its runs take: the user's choice while the engine chosen
+    /// offers it, else none, the call's own.
+    private var languages: (offered: [String], chosen: String?) {
+        let engines = runtime.engines
+        let offered = offeredLanguages(named: engines.config.title.languages, writes: engines.chosen.onDevice ? engines.model.languages : nil)
+        return (offered, shownLanguage(picked: runtime.ui.pickedLanguages[note.header.id], offered: offered))
+    }
     /// The template picker's selection: what it shows, and the user's choice, kept with the saved summary's time.
     private func templateChoice(_ file: SummaryFile?) -> Binding<String> {
         Binding(get: { template(file) }, set: { picked = PickedTemplate(id: $0, at: file?.summary?.createdMs) })
@@ -307,6 +338,22 @@ struct SummaryView: View {
     .background(hexColor(mode.surface), in: RoundedRectangle(cornerRadius: 10))
     .overlay { RoundedRectangle(cornerRadius: 10).stroke(strong ? hexColor(mode.text) : .secondary.opacity(0.25)) }
     .accessibilityElement(children: .contain)
+}
+
+/// R2: the codes of the languages the summary row offers, in its order: of English, Russian and Spanish, those `named`
+/// (`title.languages`) names and, with Apple's model, it writes (`writes`, nil for an engine that writes any).
+func offeredLanguages(named: [String: String], writes: Set<String>?) -> [String] {
+    ["en", "ru", "es"].filter { named[$0] != nil && writes?.contains($0) != false }
+}
+/// R2: the language the row shows and a run takes: the one `picked` while the row offers it, else none, the call's own.
+func shownLanguage(picked: String?, offered: [String]) -> String? { picked.flatMap { offered.contains($0) ? $0 : nil } }
+/// R2: a language the row offers, named in its own language.
+private func languageName(_ code: String) -> String {
+    switch code {
+    case "ru": S.settingsLanguageRussian()
+    case "es": S.settingsLanguageSpanish()
+    default: S.settingsLanguageEnglish()
+    }
 }
 
 /// R16: the template the user chose, with the saved summary's time when they chose it.

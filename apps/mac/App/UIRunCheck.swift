@@ -931,9 +931,10 @@ struct UICheckConfig: Decodable {
 
     // MARK: Summary
 
-    /// Summary under My notes, against the stand-in model (summary R14 to R18, R21 to R23): the renamed note, given a kept
+    /// Summary under My notes, against the stand-in model (summary R2, R14 to R18, R21 to R23): the renamed note, given a kept
     /// recording of silence so its page has the player as most notes do, with Write summary, its answer on screen, a task
-    /// ticked through its own checkbox, with the line that Write again replaces it, Write a task list, Write a follow-up email
+    /// ticked through its own checkbox, with the line that Write again replaces it, Spanish chosen as the language, which the
+    /// follow-ups then name, Write a task list, Write a follow-up email
     /// with Open in Mail, each Copy labelled with what it takes, a time that shows its line, and Suggest speaker names, whose
     /// name for Person 2 a click on its line gives; then the newest note with
     /// Apple Intelligence turned off, whose run waits, saying so, with the card of that state and Cancel. Every
@@ -968,8 +969,16 @@ struct UICheckConfig: Decodable {
         // A time is a link in its text, and to VoiceOver the text's action, as here.
         try require(performAccessibilityAction(w, label: task, action: S.summaryTimeShow(clockText(1000))), "summary-time")
         try await until("summary-time-shown") { runtime.ui.shownLine?.note == id && runtime.ui.showTranscript && viewport.noteID == id }
+        // The language beside the template, chosen as its pop-up's choice sets it, names the follow-ups' (R2): the stand-in still
+        // knows each by its instructions.
+        runtime.ui.pickedLanguages[id] = "es"
+        try await until("summary-language") {
+            nodes().contains { $0.role == "AXPopUpButton" && $0.label == S.summaryLanguage() && $0.value == S.settingsLanguageSpanish() }
+        }
         try require(pressAccessibilityElement(w, label: S.summaryFollowUpActionsMac()), "summary-actions")
         try await until("summary-actions-written") { UIRunCheckRules.shows(nodes(), "Two tasks came up. Both are due this week.") }
+        let prompt = runtime.engines.config.prompt, actions = prompt.followUps.first { $0.id == "actions" }
+        try require(model.requests.last?.system == actions.map { prompt.systemText($0.instructions, language: "Spanish") }, "summary-actions-language")
         try require(pressAccessibilityElement(w, label: S.summaryFollowUpEmailMac()), "summary-email")
         try await until("summary-email-written") { UIRunCheckRules.shows(nodes(), S.summaryOpenMailMac()) }
         let copies = nodes().filter { $0.role == "AXButton" && $0.label.hasPrefix(S.summaryCopy()) }.map(\.label)

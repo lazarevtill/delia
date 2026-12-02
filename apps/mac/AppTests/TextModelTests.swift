@@ -85,6 +85,27 @@ private func contextExceeded() -> any Error {
     return LanguageModelSession.GenerationError.exceededContextWindowSize(.init(debugDescription: ""))
 }
 
+// spec: summary R2: the languages Apple's model writes, which the summary row offers with it, are its operations' own
+@Test func appleModelsLanguagesAreTheOnesItWrites() throws {
+    #expect(try Stand().model().languages == written)
+    #expect(FakeTextModel().languages == nil && FakeTextModel(languages: ["en"]).languages == ["en"])
+}
+
+// spec: summary R2: the check launch's stand-in knows each follow-up by its instructions, with the closing line, the line
+// naming a language or nothing after them, and a template's system text as no follow-up
+@Test func theStandInKnowsEachFollowUpWhateverLineEndsIt() throws {
+    var prompt = try JSONDecoder().decode(SummaryConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary.json"))).prompt
+    let kinds = prompt.followUps + [try #require(prompt.speakers)]
+    for _ in 0..<2 {
+        for kind in kinds {
+            #expect(followUpKind(prompt.systemText(kind.instructions), prompt: prompt) == kind.id, "\(kind.id), closing \(prompt.closing != nil)")
+            #expect(followUpKind(prompt.systemText(kind.instructions, language: "Spanish"), prompt: prompt) == kind.id, "\(kind.id), named")
+        }
+        #expect(followUpKind(prompt.systemText(try #require(prompt.templates.first).instructions), prompt: prompt) == nil)
+        prompt.closing = nil
+    }
+}
+
 // The config's limit is for a context of `contextTokens`; a larger one scales it by whole multiples, never below once.
 // spec: summary R3
 @Test func theRequestLimitScalesWithTheContextInWholeMultiples() throws {

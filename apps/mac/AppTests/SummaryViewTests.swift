@@ -29,16 +29,16 @@ private func writer() -> FakeTextModel {
     })
 }
 
-/// SummaryView for note `id` as it is saved, in a window of the test process `height` tall, off screen, once its file is read.
-/// Its answers are a lazy stack: a row below the window is not built.
-@MainActor private func page(_ runtime: AppRuntime, _ id: String, height: CGFloat = 900, strong: Bool? = nil) async throws -> NSWindow {
+/// SummaryView for note `id` as it is saved, in a window of the test process `width` wide and `height` tall, off screen, once its
+/// file is read. Its answers are a lazy stack: a row below the window is not built.
+@MainActor private func page(_ runtime: AppRuntime, _ id: String, width: CGFloat = 640, height: CGFloat = 900, strong: Bool? = nil) async throws -> NSWindow {
     let note = try await runtime.recording.store.load(id)
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: height), styleMask: [.titled], backing: .buffered, defer: false)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: .aqua)
     window.contentView = NSHostingView(rootView: SummaryView(runtime: runtime, note: note, roomy: true, increasedContrast: strong,
                                                              picked: runtime.ui.pickedTemplate(id)).padding()
-        .frame(width: 640, height: height - 20, alignment: .topLeading))
+        .frame(width: width, height: height - 20, alignment: .topLeading))
     window.setFrameOrigin(NSPoint(x: -4000, y: 0))
     window.orderFrontRegardless() // a window of the test process, off screen; no input
     NSApp.finishLaunching(); askOwnAccessibility()
@@ -270,6 +270,32 @@ extension FocusedPageTests {
         try await waitUntil { shows(window, S.summaryAppleLanguage()) }
         #expect(Set(nodes(window, role: "AXButton").map(\.label)) == [S.summaryWriteMac(), S.summaryChooseWriterMac()])
         #expect(runtime.opened.isEmpty)
+    }
+
+    // spec: summary R2 R14: the row is one line while it fits, else two, the pickers and then the run, so the run's status and
+    // Cancel stay whole beside the Language pop-up in a column as narrow as the note's beside the transcript
+    @Test(.timeLimit(.minutes(1))) func theRowTakesTwoLinesSoTheRunsStatusAndCancelStayWhole() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(state: .off), runtime = try summaryRuntime(dir, model: model), id = try await readySummaryNote(runtime)
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        func whole(_ text: String) -> CGSize { (text as NSString).size(withAttributes: [.font: font]) }
+        for (width, lines) in [(CGFloat(640), 2), (1200, 1)] {
+            let window = try await page(runtime, id, width: width); defer { window.close() }
+            #expect(pressAccessibilityElement(window, label: S.summaryWriteMac()))
+            try await waitUntil { shows(window, S.summaryWaitingMac()) && shows(window, S.summaryCancel()) }
+            for _ in 0..<10 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
+            let pickers = accessibilityFrames(window) { $0.role == "AXPopUpButton" && $0.label == S.summaryLanguage() }
+            let cancel = try #require(accessibilityFrames(window) { $0.role == "AXButton" && $0.label == S.summaryCancel() }.first)
+            let status = try #require(accessibilityFrames(window) { $0.role == "AXStaticText" && ($0.label == S.summaryWaitingMac() || $0.value == S.summaryWaitingMac()) }.first)
+            let picker = try #require(pickers.first)
+            #expect(pickers.count == 1, "one Language pop-up at \(width)")
+            #expect(status.width >= whole(S.summaryWaitingMac()).width - 1 && status.height < whole(S.summaryWaitingMac()).height * 1.8, "status at \(width): \(status)")
+            #expect(cancel.width >= whole(S.summaryCancel()).width, "Cancel at \(width): \(cancel)")
+            if lines == 2 { #expect(cancel.maxY <= picker.minY, "under the pickers at \(width): \(cancel) \(picker)") }
+            else { #expect(abs(cancel.midY - picker.midY) < 8, "beside the pickers at \(width): \(cancel) \(picker)") }
+            #expect(pressAccessibilityElement(window, label: S.summaryCancel()))
+            try await waitUntil { runtime.summaries.running[id] == nil && shows(window, S.summaryWriteMac()) }
+        }
     }
 
     // spec: summary R14: while the run waits for Apple Intelligence, the card follows its state, off with its button and
@@ -888,6 +914,52 @@ extension FocusedPageTests {
         #expect(controls.allSatisfy { !$0.label.isEmpty }, "\(controls.filter { $0.label.isEmpty }.map(\.line))")
         let copies = nodes(window, role: "AXButton").map(\.label).filter { $0.hasPrefix(S.summaryCopy()) }
         #expect(copies.sorted() == [S.summaryCopyActionsMac(), S.summaryCopyEmailMac(), S.summaryCopySummaryMac()].sorted(), "each Copy says what it takes")
+    }
+
+    // spec: summary R2: the row offers the languages `title.languages` names, and with Apple's model only those it writes; a
+    // choice it does not offer, kept from another engine, shows and runs as the call's own; another engine offers all three
+    @Test(.timeLimit(.minutes(1))) func withAppleIntelligenceTheRowOffersOnlyTheLanguagesItWrites() async throws {
+        let all = ["en": "English", "ru": "Russian", "es": "Spanish"]
+        #expect(offeredLanguages(named: all, writes: nil) == ["en", "ru", "es"])
+        #expect(offeredLanguages(named: all, writes: ["de", "en", "es"]) == ["en", "es"])
+        #expect(offeredLanguages(named: ["en": "English", "es": "Spanish"], writes: nil) == ["en", "es"], "only what the config names")
+        #expect(shownLanguage(picked: "ru", offered: ["en", "es"]) == nil && shownLanguage(picked: "es", offered: ["en", "es"]) == "es")
+        #expect(shownLanguage(picked: nil, offered: ["en", "es"]) == nil)
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = FakeTextModel(languages: ["en", "es"]), runtime = try summaryRuntime(dir, model: model), prompt = runtime.engines.config.prompt
+        let id = try await readySummaryNote(runtime)
+        runtime.ui.pickedLanguages[id] = "ru" // chosen while another engine wrote
+        let window = try await page(runtime, id); defer { window.close() }
+        func language() -> String? { accessibilityNodes(window).first { $0.role == "AXPopUpButton" && $0.label == S.summaryLanguage() }?.value }
+        #expect(language() == S.summaryLanguageCall())
+        try await write(runtime, window, id)
+        #expect(model.requests.last?.system == prompt.systemText(try #require(runtime.templates.instructions("general"))), "the call's own: none named")
+        #expect(runtime.ui.pickedLanguages[id] == "ru", "kept for an engine that offers it")
+        #expect(await runtime.engines.choose("ollama"))
+        try await waitUntil { language() == S.settingsLanguageRussian() }
+    }
+
+    // spec: summary R2 R14 R15 R23: the Language beside the template starts at the call's own; the one chosen there names the
+    // language of Write summary and the follow-ups, never of Suggest speaker names, which names only the transcript's
+    @Test(.timeLimit(.minutes(1))) func theLanguageChosenNamesTheSummaryAndFollowUpsButNotSpeakerNames() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = speakersWriter(Shared(automaticSpeakerName("p2") + ": Ana Ruiz"))
+        let runtime = try summaryRuntime(dir, model: model), id = try await speakersNote(runtime), prompt = runtime.engines.config.prompt
+        let window = try await page(runtime, id); defer { window.close() }
+        func language() -> String? { accessibilityNodes(window).first { $0.role == "AXPopUpButton" && $0.label == S.summaryLanguage() }?.value }
+        #expect(language() == S.summaryLanguageCall())
+        runtime.ui.pickedLanguages[id] = "ru" // as the pop-up's choice sets it
+        try await waitUntil { language() == S.settingsLanguageRussian() }
+        try await write(runtime, window, id)
+        #expect(model.requests.last?.system == prompt.systemText(try #require(runtime.templates.instructions("general")), language: "Russian"))
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpActionsMac()))
+        try await waitUntil { runtime.summaries.saved[id] == 2 && runtime.summaries.running[id] == nil }
+        let actions = try #require(prompt.followUps.first { $0.id == "actions" }), speakers = try #require(prompt.speakers)
+        #expect(model.requests.last?.system == prompt.systemText(actions.instructions, language: "Russian"))
+        #expect(pressAccessibilityElement(window, label: S.summarySpeakers()))
+        try await waitUntil { runtime.summaries.saved[id] == 3 && runtime.summaries.running[id] == nil }
+        #expect(model.requests.last?.system == prompt.systemText(speakers.instructions), "the transcript's, which is none")
+        #expect(language() == S.settingsLanguageRussian(), "the choice stays")
     }
 
     // spec: summary R23: Suggest speaker names is offered beside the follow-ups while a speaker other than Me still has the
