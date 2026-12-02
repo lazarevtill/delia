@@ -1,3 +1,4 @@
+import DeliaCore
 import Foundation
 import Synchronization
 
@@ -80,6 +81,15 @@ protocol TextModel: Sendable {
 
 extension TextModel {
     var languages: Set<String>? { nil }
+}
+
+/// The follow-up, or R23's speakers, whose system text `system` is, for the check launch's stand-in: `prompt.system` and its
+/// instructions, then nothing or a blank line and the closing line or the line naming a language (summary R2).
+func followUpKind(_ system: String, prompt: SummaryPrompt) -> String? {
+    (prompt.followUps + [prompt.speakers].compactMap { $0 }).first { kind in
+        let head = prompt.system + "\n\n" + kind.instructions
+        return system == head || system.hasPrefix(head + "\n\n")
+    }?.id
 }
 
 /// A model a test or a check launch drives: its state changes when told, and each request gets `reply`'s answer, or

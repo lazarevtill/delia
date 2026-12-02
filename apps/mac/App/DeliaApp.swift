@@ -223,10 +223,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             // A check launch writes with a stand-in model, keeps keys in memory and sends nothing: the UI check answers its
             // sends itself.
             let checkLaunch = candidate != nil || synthetic
-            // Each follow-up by its system text up to the line after its instructions: the closing line, or the line naming the
-            // language a run names (summary R2).
             let prompt = summaryConfig.prompt
-            let followUps = (prompt.followUps + [prompt.speakers].compactMap { $0 }).map { ($0.id, prompt.system + "\n\n" + $0.instructions + "\n\n") }
             let checkSystem = summaryConfig.check.system
             let askSystem = askConfig.system, sourcesSystem = askConfig.sourcesSystem
             let titleSystem = summaryConfig.title.system.components(separatedBy: "{0}")[0]
@@ -234,7 +231,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 ? FakeTextModel(reply: { system, _ in
                     .success(checkLaunchAnswer(system == checkSystem ? "check" : system == askSystem ? "ask" : system == sourcesSystem ? "ask-sources"
                                                : system.hasPrefix(titleSystem) ? "title"
-                                               : followUps.first { system.hasPrefix($0.1) }?.0 ?? "summary"))
+                                               : followUpKind(system, prompt: prompt) ?? "summary"))
                 })
                 : AppleTextModel(limits: summaryMac.apple)
             let userAgent = net.userAgent
