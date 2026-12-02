@@ -1027,13 +1027,13 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(rig.watch.asked.count == 1 && rig.detection.wakeAt == nil)
 }
 
-// The app back on the microphone, another listed app on it, a Pause, the user's Stop and detection turned off each end the wait as
-// they end a stop today: the recording runs on, and nothing stops by itself after that until the detector asks again, as its own
+// The app back on the microphone, another listed app on it, a Pause, the user's Stop, another recording and detection turned off each
+// end the wait as they end a stop today: the recording runs on, and nothing stops by itself after that until the detector asks again, as its own
 // call's next end, once it is that call's again.
 // spec: detection R5 R6
 @MainActor @Test func theWaitEndsAtTheAppBackAnotherAppAPauseTheUsersStopOrDetectionOff() async throws {
     var rigs: [Rig] = []
-    for _ in 0..<5 {
+    for _ in 0..<6 {
         let rig = try await quietRig()
         rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 0)
         try await rig.holding([], at: 6000)
@@ -1041,7 +1041,7 @@ private func recordingConfig() throws -> CaptureConfig {
         #expect(rig.detection.wakeAt == 86000)
         rigs.append(rig)
     }
-    let (back, other, paused, stopped, off) = (rigs[0], rigs[1], rigs[2], rigs[3], rigs[4])
+    let (back, other, paused, stopped, off, another) = (rigs[0], rigs[1], rigs[2], rigs[3], rigs[4], rigs[5])
     try await back.holding(["us.zoom.xos"], at: 30000) // and holds it on: its call goes on
     try await other.holding(["com.google.Chrome.helper"], at: 30000)
     try await other.holding([], at: 31000)
@@ -1049,10 +1049,11 @@ private func recordingConfig() throws -> CaptureConfig {
     paused.recorder.now = RunningRecording(id: "r1", paused: false, pausedOnce: true); try await paused.settled()
     stopped.detection.dropContinuation() // the user's Stop, before the recording reports its end (`stopOrRecordAsked`)
     off.detection.follow(false)
+    another.recorder.now = RunningRecording(id: "r9", paused: false); try await another.settled() // as r1 ended and r9 began
     for rig in rigs {
         rig.heard.callSoundMs = 600_000
         try await rig.timer(at: 90000)
-        #expect(rig.watch.asked.isEmpty && rig.recorder.stops == 0 && rig.recorder.now?.id == "r1")
+        #expect(rig.watch.asked.isEmpty && rig.recorder.stops == 0 && rig.recorder.now?.id == (rig === another ? "r9" : "r1"))
     }
     #expect(back.vetoes == ["stop-vetoed-held"] && other.vetoes == ["stop-vetoed-held"] && paused.vetoes.isEmpty)
 }
@@ -1138,6 +1139,22 @@ private func recordingConfig() throws -> CaptureConfig {
     rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 60000) // a newer snapshot
     try await rig.timer(at: 29000)
     #expect(rig.watch.asked.count == 1 && detection.wakeAt == nil)
+}
+
+// The computer's sound disconnecting while the stop waits proves no quiet any more: at the wait's next look the stop goes on, as at
+// an ask with it not connected.
+// spec: detection R5
+@MainActor @Test func theCallsSoundDisconnectingMidWaitLetsTheStopGoOnAtTheNextLook() async throws {
+    let rig = try await quietRig()
+    rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 0)
+    try await rig.holding([], at: 6000)
+    try await rig.timer(at: 26000)
+    #expect(rig.watch.asked.isEmpty && rig.detection.wakeAt == 86000)
+    rig.heard.callSoundMs = nil
+    try await rig.timer(at: 86000)
+    #expect(rig.watch.asked.count == 1)
+    rig.watch.answer(.holding([])); try await rig.settled()
+    #expect(rig.recorder.stopped == ["r1"])
 }
 
 // A call that goes on in a new note does not wait for quiet: the next call's own sound fills the output, and its app on the
@@ -1408,4 +1425,23 @@ final class HoldGate: @unchecked Sendable {
     try await until { c.controller.state == .idle && c.island.prompt?.kind == .stopped }
     #expect(try await c.store.load(id).header.status == .processing && c.store.readStop(id) == .quiet)
     #expect(c.island.prompt?.text == S.notesStoppedQuiet(String(c.controller.config.live.quietStopMinutes)))
+}
+
+// The user's Stop through the real controller while a stop at a call's end waits for quiet ends the wait: the recording stops by the
+// user's hand, keeps no why, and the wait's moment asks for no read and stops nothing.
+// spec: detection R5
+@MainActor @Test(.timeLimit(.minutes(1))) func aUsersStopWhileTheStopWaitsForQuietEndsTheWait() async throws {
+    let c = try ControllerRig()
+    defer { c.close() }
+    c.detection.callEndQuietMs = 60000
+    let zoom = try await c.zoomRecording()
+    c.detection.quiet = { RecordingQuiet(callSoundMs: 0) } // the call's sound just heard, as the capture would tell
+    try await c.rig.holding([], at: 6000)
+    try await c.rig.timer(at: 26000)
+    #expect(c.rig.watch.asked.isEmpty && c.detection.wakeAt == 86000, "it waits")
+    c.controller.stop()
+    try await until { c.controller.state == .idle }
+    c.detection.quiet = { RecordingQuiet(callSoundMs: 600_000) }
+    try await c.rig.timer(at: 86000)
+    #expect(c.rig.watch.asked.isEmpty && c.controller.lastID == zoom && c.store.readStop(zoom) == .none)
 }
