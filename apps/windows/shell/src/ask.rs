@@ -380,16 +380,19 @@ pub async fn ask_send(
     answer
 }
 
-/// R5: the question of the brief for the calendar meeting `event`, and the ready calls that had someone it has, newest
-/// first; refused when the meeting is no longer among the calendar's last read.
+/// R5: the question of the brief for the calendar meeting `event`, as Home or with `page` the Meetings page's read of
+/// that number shows it, and the ready calls that had someone it has, newest first; refused when the meeting is no
+/// longer among that list's, or when the page shows another read, as what goes changed.
 fn brief_of(
     app: &AppHandle,
     state: &NotesState,
     event: &str,
+    page: Option<u64>,
 ) -> Result<(String, Vec<String>), String> {
-    let Some(event) = crate::calendar::event_for(app, Some(event), None) else {
-        return Err(s::brief_error_gone());
-    };
+    let event = crate::calendar::brief_event(app, event, page).map_err(|no| match no {
+        crate::calendar::NoMeeting::Gone => s::brief_error_gone(),
+        crate::calendar::NoMeeting::Changed => s::ask_error_changed(),
+    })?;
     // The brief's own words in the language Delia shows (setup R24), so the engine answers in it (`system`).
     let (words, meeting, l) = (s::brief_question(), s::brief_meeting(), &CONFIG.labels);
     let labels = BriefLabels {
@@ -419,9 +422,10 @@ pub fn brief_plan(
     app: AppHandle,
     state: State<NotesState>,
     event: String,
+    page: Option<u64>,
 ) -> Result<AskPlan, String> {
     let (_, max) = chosen(&state)?;
-    let (question, ids) = brief_of(&app, &state, &event)?;
+    let (question, ids) = brief_of(&app, &state, &event, page)?;
     // A brief's question is made, not typed: only the engine's size bounds it.
     let (asked, calls) = build(
         &question,
@@ -444,12 +448,13 @@ pub async fn brief_send(
     app: AppHandle,
     state: State<'_, NotesState>,
     event: String,
+    page: Option<u64>,
     calls: Vec<String>,
 ) -> Result<AskAnswer, String> {
     if ASKING.swap(true, Ordering::SeqCst) {
         return Err(s::ask_error_running());
     }
-    let answer = match brief_of(&app, &state, &event) {
+    let answer = match brief_of(&app, &state, &event, page) {
         Ok((question, ids)) => {
             send(
                 &state,

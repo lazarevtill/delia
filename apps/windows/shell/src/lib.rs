@@ -3,6 +3,7 @@
 
 mod appearance;
 mod ask;
+mod audio_copy;
 mod calendar;
 mod call;
 mod collections;
@@ -112,6 +113,11 @@ pub fn run() {
             fillers::fillers_get,
             fillers::fillers_set,
             retention::retention_get,
+            audio_copy::audio_copy_get,
+            audio_copy::audio_copy_choose,
+            audio_copy::audio_copy_clear,
+            audio_copy::audio_copy_note,
+            audio_copy::audio_copy_retry,
             retention::retention_set,
             notes::notes_audio_kept,
             notes::notes_stopped,
@@ -144,6 +150,10 @@ pub fn run() {
             summary_run::notes_summary_tick,
             ask::ask_plan,
             calendar::calendar_get,
+            calendar::calendar_page_open,
+            calendar::calendar_page,
+            calendar::calendar_page_closed,
+            people::notes_events,
             calendar::calendar_set_client,
             calendar::calendar_set_link,
             calendar::calendar_connect,
@@ -205,6 +215,8 @@ pub fn run() {
                 import::add(window.app_handle(), paths.clone());
             }
             WindowEvent::Destroyed => {
+                // Calendar R16: the Meetings page that showed in it is gone, though it said nothing.
+                calendar::main_window_gone(window.app_handle());
                 // A window closed while Settings recorded a new combination gives the old one back (shortcuts R5).
                 let number = window
                     .try_state::<MainWindow>()
@@ -287,6 +299,8 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
     });
     // The notes open after the setup state: their runner then finds the models setup reports installed.
     app.manage(notes::open(app.handle(), models, store, notes_dir));
+    // Recording R47: the copies owed, asked again once the notes are open.
+    audio_copy::start(app.handle());
     // Collections R3: notes saved ready while the notes opened are sorted now, then summarized (summary R24).
     collections::notes_opened(app.handle());
     summary_auto::notes_opened(app.handle());

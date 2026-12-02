@@ -22,6 +22,7 @@ use delia_core::retention::{KeptAudio, next_to_sweep};
 use delia_store::notes::NoteStore;
 use delia_store::stop_file::{StopFile, StopReason};
 use recorder::Recorder;
+use std::collections::HashSet;
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -158,10 +159,33 @@ pub enum ActionError {
     SaveFailed(String),
 }
 
-/// What the notes open with: the audio budget (R31) and the user's vocabulary (vocabulary R3).
-struct Opening {
-    retention_bytes: u64,
-    vocabulary: Vec<(String, String)>,
+/// What the notes open with, from the user's settings: the audio budget (R31), the vocabulary in place before the
+/// launch's first run (vocabulary R3) and the calls' copies (R47).
+pub struct Opening {
+    pub retention_bytes: u64,
+    pub vocabulary: Vec<(String, String)>,
+    pub copies: Copies,
+}
+
+/// R47: asked with a note's id and its title whether its call's copy is owed.
+pub type OweCopy = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+
+/// R47: each recorded call's copy into the folder the user chose. `owe` is asked, with the note's id and its title
+/// then, before a recording's note is saved complete, by Stop or by launch recovery, whether its copy is owed; `held`
+/// names the notes whose copy is still owed at launch. While a copy is owed, its note's audio is held from every sweep.
+#[derive(Clone)]
+pub struct Copies {
+    pub held: Vec<String>,
+    pub owe: OweCopy,
+}
+
+impl Default for Copies {
+    fn default() -> Copies {
+        Copies {
+            held: Vec::new(),
+            owe: Arc::new(|_, _| false),
+        }
+    }
 }
 
 /// Note R17: why a note was not moved to the Recycle Bin.
@@ -252,6 +276,10 @@ struct Inner {
     /// How many note files could not be opened at launch.
     unreadable: usize,
     recorder: Mutex<Option<Live>>,
+    /// R47: the notes whose audio no sweep takes, as their copy is owed.
+    held: Mutex<HashSet<String>>,
+    /// R47: whether a recording's copy is owed, asked before its note is saved complete.
+    owe_copy: OweCopy,
     /// R36, R40: the recording whose Stop was taken while it is saved, as the controls show it; taken under the
     /// recorder's lock, never the other way round.
     saving: Mutex<Option<RecorderStatus>>,
@@ -579,7 +607,20 @@ pub fn sweep_audio(
     notes: &[NoteHeader],
     budget: u64,
     before_ms: Option<i64>,
+    swept: impl FnMut(&str),
+) -> std::io::Result<()> {
+    sweep_audio_holding(store, notes, budget, before_ms, swept, |_| false)
+}
+
+/// `sweep_audio`, but a note `held` names right before its audio would go keeps it, its audio still counted, as a
+/// note whose copy is owed (R47).
+fn sweep_audio_holding(
+    store: &NoteStore,
+    notes: &[NoteHeader],
+    budget: u64,
+    before_ms: Option<i64>,
     mut swept: impl FnMut(&str),
+    held: impl Fn(&str) -> bool,
 ) -> std::io::Result<()> {
     let size = |id: &str| {
         [SourceKind::Microphone, SourceKind::System]
@@ -603,11 +644,15 @@ pub fn sweep_audio(
         .collect();
     let mut first_error = None;
     while let Some(id) = next_to_sweep(&kept, budget, before_ms).map(str::to_string) {
-        let result = store.delete_audio(&id);
         let note = kept
             .iter_mut()
             .find(|n| n.id == id)
             .expect("swept from the list");
+        if held(&id) {
+            note.stuck = true;
+            continue;
+        }
+        let result = store.delete_audio(&id);
         note.bytes = size(&id);
         match result {
             Ok(()) => swept(&id),
@@ -745,25 +790,27 @@ impl Notes {
         retention_bytes: u64,
         emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
     ) -> Notes {
-        Notes::open_with_vocabulary(
+        Notes::open_with_settings(
             store,
             engines,
             power,
             labels,
-            retention_bytes,
-            Vec::new(),
+            Opening {
+                retention_bytes,
+                vocabulary: Vec::new(),
+                copies: Copies::default(),
+            },
             emit,
         )
     }
 
-    /// `Notes::open` with the user's vocabulary in place before the launch's first run (vocabulary R3).
-    pub fn open_with_vocabulary(
+    /// `Notes::open` with all it takes from the user's settings (`Opening`).
+    pub fn open_with_settings(
         store: NoteStore,
         engines: Arc<dyn Engines>,
         power: Arc<dyn Power>,
         labels: Labels,
-        retention_bytes: u64,
-        vocabulary: Vec<(String, String)>,
+        opening: Opening,
         emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
     ) -> Notes {
         Notes::open_with(
@@ -771,10 +818,7 @@ impl Notes {
             engines,
             power,
             labels,
-            Opening {
-                retention_bytes,
-                vocabulary,
-            },
+            opening,
             emit,
             Recorder::start,
         )
@@ -793,7 +837,10 @@ impl Notes {
         let Opening {
             retention_bytes,
             vocabulary,
+            copies,
         } = opening;
+        // R47: the copies a launch still owes hold their audio before any sweep.
+        let mut held: HashSet<String> = copies.held.into_iter().collect();
         let listing = store.list();
         if let Some(e) = &listing.folder_error {
             log("could not read the notes folder", &[("error", e)]);
@@ -826,6 +873,10 @@ impl Notes {
                     // it waits its turn. A failed save keeps it recording on disk, which the next launch resumes too.
                     let mut saved = true;
                     if note.status == NoteStatus::Recording {
+                        // R47: a recording cut short owes its copy, and holds its audio, before it is saved complete.
+                        if (copies.owe)(&note.id, &note.title) {
+                            held.insert(note.id.clone());
+                        }
                         note.status = NoteStatus::Processing;
                         if let Err(e) = store.save(&note) {
                             log("could not save a note as processing", &[("error", &e)]);
@@ -848,7 +899,14 @@ impl Notes {
         // R22, R31: audio left over the budget, by a failed sweep or a smaller budget, goes at launch.
         // Nothing to tell: the window reads the list once it opens.
         let headers: Vec<NoteHeader> = kept.iter().map(|n| n.header.clone()).collect();
-        if let Err(e) = sweep_audio(&store, &headers, retention_bytes, None, |_| ()) {
+        if let Err(e) = sweep_audio_holding(
+            &store,
+            &headers,
+            retention_bytes,
+            None,
+            |_| (),
+            |id| held.contains(id),
+        ) {
             log("could not sweep kept audio at launch", &[("error", &e)]);
         }
         let (jobs, inbox) = mpsc::channel::<runner::Job>();
@@ -864,6 +922,8 @@ impl Notes {
             notes: Mutex::new(kept),
             unreadable,
             recorder: Mutex::new(None),
+            held: Mutex::new(held),
+            owe_copy: copies.owe,
             saving: Mutex::new(None),
             starting: AtomicBool::new(false),
             jobs,
@@ -1639,6 +1699,19 @@ impl Notes {
         }
         let id = live.recorder.id.clone();
         let sources = statuses.iter().map(|s| s.info()).collect();
+        // R47: its copy is owed, and its audio held, before its note is saved complete; in one step, so a copy made at
+        // once releases its audio only once it is held.
+        let title = self
+            .inner
+            .note(&id)
+            .map(|note| note.title)
+            .unwrap_or_default();
+        {
+            let mut held = self.inner.held.lock().unwrap();
+            if (self.inner.owe_copy)(&id, &title) {
+                held.insert(id.clone());
+            }
+        }
         self.inner.update(&id, |note| {
             // Detection R5: a line that ends past the cut goes whole in the same save, as the WAVs no longer hold its
             // last words and a line keeps no word's time; the final run decodes what the WAVs hold.
@@ -1931,6 +2004,21 @@ impl Notes {
         self.inner.queue(runner::Job::Sweep);
     }
 
+    /// R47: the audio of these notes goes to the sweeps again, as their copies are made or no longer owed; a sweep
+    /// follows when one was held.
+    /// Never called while the settings or the copies' own state are locked: Stop holds the notes held while it owes a
+    /// copy, which locks them.
+    pub fn release_audio(&self, ids: &[String]) {
+        let released = {
+            let mut held = self.inner.held.lock().unwrap();
+            // Every one is released, so no short cut.
+            ids.iter().filter(|id| held.remove(id.as_str())).count() > 0
+        };
+        if released {
+            self.inner.queue(runner::Job::Sweep);
+        }
+    }
+
     /// Setup R24: the names Delia gives in the language it shows from now on, to a speaker saved empty, a recording's
     /// live lines, a run's speakers and a draft's title; the names notes have are kept.
     pub fn set_labels(&self, labels: Labels) {
@@ -2094,9 +2182,9 @@ impl Notes {
 #[cfg(test)]
 mod tests {
     use super::{
-        ActionError, Begun, Decoder, Engines, HandOver, Held, Labels, Live, Notes, Open, Opening,
-        Power, Recorder, SpeechEngines, StartError, TrashError, add_live_line, opened_sources,
-        pin_stop, runner,
+        ActionError, Begun, Copies, Decoder, Engines, HandOver, Held, Labels, Live, Notes, Open,
+        Opening, Power, Recorder, SpeechEngines, StartError, TrashError, add_live_line,
+        opened_sources, pin_stop, runner,
     };
     use delia_audio::{TrackStatus, WavWriter};
     use delia_core::detection::Rules;
@@ -2388,6 +2476,7 @@ mod tests {
             Opening {
                 retention_bytes: u64::MAX,
                 vocabulary: Vec::new(),
+                copies: Copies::default(),
             },
             Arc::new(|_| ()),
             open,
@@ -2914,6 +3003,7 @@ mod tests {
             Opening {
                 retention_bytes: u64::MAX,
                 vocabulary: Vec::new(),
+                copies: Copies::default(),
             },
             Arc::new({
                 let told = Arc::clone(&told);
@@ -2959,6 +3049,7 @@ mod tests {
             Opening {
                 retention_bytes: u64::MAX,
                 vocabulary: Vec::new(),
+                copies: Copies::default(),
             },
             Arc::new({
                 let app = Arc::clone(&app);
@@ -3218,6 +3309,109 @@ mod tests {
             (last.recording.as_ref(), last.resuming, last.saving),
             (None, false, false)
         );
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: recording R47
+    #[test]
+    fn a_stop_owes_the_calls_copy_and_holds_its_audio_before_its_note_is_saved_complete() {
+        let root =
+            std::env::temp_dir().join(format!("delia-notes-copy-owed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let notes = Notes::open_with(
+            NoteStore::at(root.clone()).unwrap(),
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            Arc::new(Counted::default()) as Arc<dyn Power>,
+            Labels {
+                me: "Me".into(),
+                person: "Person {0}".into(),
+                others: "Others".into(),
+                call: vec!["Call · {0}".into()],
+            },
+            Opening {
+                retention_bytes: u64::MAX,
+                vocabulary: Vec::new(),
+                copies: Copies {
+                    held: Vec::new(),
+                    owe: Arc::new({
+                        let (asked, root) = (Arc::clone(&asked), root.clone());
+                        move |id, _| {
+                            // Its note on the disk still says it records.
+                            let file =
+                                std::fs::read_to_string(root.join(id).join("note.json")).unwrap();
+                            asked
+                                .lock()
+                                .unwrap()
+                                .push((id.to_string(), file.contains("\"recording\"")));
+                            true
+                        }
+                    }),
+                },
+            },
+            Arc::new(|_| ()),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        let id = recording_in_slot(&notes);
+        notes.stop().unwrap();
+        assert_eq!(*asked.lock().unwrap(), vec![(id.clone(), true)]);
+        assert!(notes.inner.held.lock().unwrap().contains(&id));
+        notes.release_audio(std::slice::from_ref(&id));
+        assert!(!notes.inner.held.lock().unwrap().contains(&id));
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: recording R47
+    #[test]
+    fn a_copy_made_as_soon_as_it_is_owed_never_leaves_its_audio_held() {
+        let root =
+            std::env::temp_dir().join(format!("delia-notes-copy-at-once-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let app = Arc::new(std::sync::OnceLock::<std::sync::Weak<super::Inner>>::new());
+        let copier = Arc::new(std::sync::Mutex::new(None));
+        let notes = Notes::open_with(
+            NoteStore::at(root.clone()).unwrap(),
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            Arc::new(Counted::default()) as Arc<dyn Power>,
+            Labels {
+                me: "Me".into(),
+                person: "Person {0}".into(),
+                others: "Others".into(),
+                call: vec!["Call · {0}".into()],
+            },
+            Opening {
+                retention_bytes: u64::MAX,
+                vocabulary: Vec::new(),
+                copies: Copies {
+                    held: Vec::new(),
+                    owe: Arc::new({
+                        let (app, copier) = (Arc::clone(&app), Arc::clone(&copier));
+                        move |id, _| {
+                            // The copier makes the copy and releases its audio while Stop is still owing it.
+                            let inner = app.get().and_then(std::sync::Weak::upgrade).unwrap();
+                            let id = id.to_string();
+                            *copier.lock().unwrap() = Some(std::thread::spawn(move || {
+                                Notes { inner }.release_audio(&[id]);
+                            }));
+                            std::thread::sleep(Duration::from_millis(200));
+                            true
+                        }
+                    }),
+                },
+            },
+            Arc::new(|_| ()),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        app.set(Arc::downgrade(&notes.inner)).unwrap();
+        let id = recording_in_slot(&notes);
+        notes.stop().unwrap();
+        let release = copier.lock().unwrap().take().unwrap();
+        release.join().unwrap();
+        assert!(!notes.inner.held.lock().unwrap().contains(&id));
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
         let _ = std::fs::remove_dir_all(root);

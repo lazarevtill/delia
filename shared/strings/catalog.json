@@ -29,7 +29,8 @@
       "ru": "Встречи",
       "es": "Reuniones",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "page.notes": {
@@ -3004,12 +3005,13 @@
         "windows"
       ]
     },
-    "note.audio-copy-failed-mac": {
+    "note.audio-copy-failed": {
       "en": "Delia couldn't save this call's audio to {0}.",
       "ru": "Delia не удалось сохранить аудио этого звонка в папку {0}.",
       "es": "Delia no pudo guardar el audio de esta llamada en {0}.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "note.speaker.rename": {
@@ -3467,7 +3469,8 @@
       "ru": "Попробовать снова",
       "es": "Volver a intentar",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "notes.status.waiting": {
@@ -4854,12 +4857,21 @@
         "mac"
       ]
     },
+    "meetings.connect": {
+      "en": "Connect calendar",
+      "ru": "Подключить календарь",
+      "es": "Conectar calendario",
+      "platforms": [
+        "windows"
+      ]
+    },
     "meetings.none": {
       "en": "No meetings in the last {0} days or the next {1}.",
       "ru": "Нет встреч ни за последние {0} дней, ни на ближайшие {1}.",
       "es": "No hay reuniones en los últimos {0} días ni en los próximos {1}.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "meetings.not-asked": {
@@ -4875,7 +4887,16 @@
       "ru": "Записана",
       "es": "Grabada",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
+      ]
+    },
+    "meetings.not-connected": {
+      "en": "Your meetings show here once you connect your calendar in Settings.",
+      "ru": "Ваши встречи появятся здесь, когда вы подключите календарь в настройках.",
+      "es": "Tus reuniones aparecerán aquí cuando conectes tu calendario en Configuración.",
+      "platforms": [
+        "windows"
       ]
     },
     "meetings.read-failed": {
@@ -4883,7 +4904,8 @@
       "ru": "Delia не удалось прочитать ваш календарь.",
       "es": "Delia no pudo leer tu calendario ahora.",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "brief.button": {
@@ -5661,36 +5683,40 @@
         "mac"
       ]
     },
-    "settings.audio-budget-unlimited-mac": {
+    "settings.audio-budget-unlimited": {
       "en": "No limit",
       "ru": "Без ограничений",
       "es": "Sin límite",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
-    "settings.audio-copy-mac": {
+    "settings.audio-copy": {
       "en": "Also save each call's audio to",
       "ru": "Также сохранять аудио каждого звонка в папку",
       "es": "Guardar también el audio de cada llamada en",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
-    "settings.audio-copy-choose-mac": {
+    "settings.audio-copy-choose": {
       "en": "Choose folder…",
       "ru": "Выбрать папку…",
       "es": "Elegir carpeta…",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
-    "settings.audio-copy-clear-mac": {
+    "settings.audio-copy-clear": {
       "en": "Stop saving copies",
       "ru": "Больше не сохранять копии",
       "es": "Dejar de guardar copias",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "settings.fillers": {

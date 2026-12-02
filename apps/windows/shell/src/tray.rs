@@ -580,7 +580,7 @@ pub(crate) fn run(app: &AppHandle, command: Command) {
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 // Record anywhere but on an open draft makes a new note (note R14).
-                if let Err(text) = notes::record(&app, None, None) {
+                if let Err(text) = notes::record(&app, None, None, None) {
                     crate::error_dialog(&text);
                 }
             });

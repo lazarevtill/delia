@@ -11,8 +11,8 @@ use delia_core::log::log;
 use delia_core::markdown::MarkdownLabels;
 use delia_core::note::NoteHeader;
 use delia_notes::{
-    ActionError, HandOver, Labels, Notes, NotesEvent, Progress, RecorderStatus, SpeechEngines,
-    StartError, SystemRequired, TrashError,
+    ActionError, Copies, HandOver, Labels, Notes, NotesEvent, Opening, Progress, RecorderStatus,
+    SpeechEngines, StartError, SystemRequired, TrashError,
 };
 use delia_store::DataDir;
 use delia_store::note_file::write_note;
@@ -29,7 +29,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 /// The note commands hold the Notes of one app, and its settings.
 pub struct NotesState {
     pub(crate) notes: Arc<Notes>,
-    pub(crate) settings: Mutex<Settings>,
+    /// Shared with the notes' question at Stop whether a call's copy is owed (recording R47).
+    pub(crate) settings: Arc<Mutex<Settings>>,
     pub(crate) data_dir: DataDir,
 }
 
@@ -80,23 +81,37 @@ pub fn open(
     crate::appearance::start(app, &settings);
     // Recording R41: the microphone chosen, before anything opens one.
     crate::microphone::start(&settings);
-    let notes = Arc::new(Notes::open_with_vocabulary(
+    let held = settings.audio_copies_owed.clone();
+    let budget = crate::retention::budget(&settings);
+    let keep_days = (!settings.unreadable)
+        .then_some(settings.keep_audio_days)
+        .flatten();
+    let settings = Arc::new(Mutex::new(settings));
+    let notes = Arc::new(Notes::open_with_settings(
         store,
         Arc::new(SpeechEngines { models_dir }),
         Arc::new(SystemRequired::new(&s::record_awake())),
         labels(),
-        crate::retention::budget(&settings),
-        // Vocabulary R3: in place before the launch's first run.
-        crate::vocabulary::saved(&data_dir),
+        Opening {
+            retention_bytes: budget,
+            // Vocabulary R3: in place before the launch's first run.
+            vocabulary: crate::vocabulary::saved(&data_dir),
+            // Recording R47: the copies owed hold their audio from the launch's sweep, and a recording cut short owes
+            // its own before it is saved complete.
+            copies: Copies {
+                held,
+                owe: crate::audio_copy::owing(Arc::clone(&settings), data_dir.clone()),
+            },
+        },
         emit,
     ));
     // Recording R43: audio older than the days kept goes at launch too, unless the settings could not be read.
-    if let (Some(days), false) = (settings.keep_audio_days, settings.unreadable) {
-        notes.set_retention(crate::retention::budget(&settings), Some(days));
+    if let Some(days) = keep_days {
+        notes.set_retention(budget, Some(days));
     }
     NotesState {
         notes,
-        settings: Mutex::new(settings),
+        settings,
         data_dir,
     }
 }
@@ -516,28 +531,32 @@ fn titled_now() -> (String, String) {
 }
 
 /// R25, note R14: Record, into the draft `into` names when it is one, else into a new note; with the calendar event
-/// `event` names, a Record of that event (calendar R10).
+/// `event` names, a Record of that event (calendar R10), and with `start` too, of that occurrence only (calendar R16).
 #[tauri::command]
 pub async fn notes_start(
     app: AppHandle,
     into: Option<String>,
     event: Option<String>,
+    start: Option<i64>,
 ) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || record(&app, into.as_deref(), event.as_deref()))
-        .await
-        .map_err(join_error)?
+    tauri::async_runtime::spawn_blocking(move || {
+        record(&app, into.as_deref(), event.as_deref(), start)
+    })
+    .await
+    .map_err(join_error)?
 }
 
 /// The one Record of the window, the tray and the shortcut (R25, R37): a recording into the draft `into` names when
-/// it is one, else into a new note (note R14). It takes the calendar event `event` names, else the one under way or
-/// about to start, for the call of the meeting app on the microphone when there is one (calendar R2, R10). It blocks
-/// while the devices open.
+/// it is one, else into a new note (note R14). It takes the calendar event `event` names, at `start` when given, else
+/// the one under way or about to start, for the call of the meeting app on the microphone when there is one (calendar
+/// R2, R10, R16). It blocks while the devices open.
 pub(crate) fn record(
     app: &AppHandle,
     into: Option<&str>,
     event: Option<&str>,
+    start: Option<i64>,
 ) -> Result<String, String> {
-    let taken = crate::calendar::event_for(app, event, None);
+    let taken = crate::calendar::event_for(app, event, start, None);
     let stamp = local_stamp();
     let title = match &taken {
         Some(event) => event.title.clone(),
@@ -580,7 +599,7 @@ pub(crate) fn continue_meeting(
 /// A recording's title for `meeting`'s call: its calendar event's, else the app's name and the local start; with the
 /// stamp and the event it took (detection R5, calendar R10).
 fn meeting_title(app: &AppHandle, meeting: &str) -> (String, String, Option<Event>) {
-    let taken = crate::calendar::event_for(app, None, Some(meeting));
+    let taken = crate::calendar::event_for(app, None, None, Some(meeting));
     let stamp = local_stamp();
     let title = match &taken {
         Some(event) => event.title.clone(),

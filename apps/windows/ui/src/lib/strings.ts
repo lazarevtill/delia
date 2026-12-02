@@ -57,6 +57,12 @@ export const S = {
     const es = "Inicio";
     return pick(en, ru, es);
   },
+  pageMeetings(): string {
+    const en = "Meetings";
+    const ru = "Встречи";
+    const es = "Reuniones";
+    return pick(en, ru, es);
+  },
   pageNotes(): string {
     const en = "Notes";
     const ru = "Заметки";
@@ -1737,6 +1743,12 @@ export const S = {
     const es = "Delia no pudo guardar ese cambio; inténtalo de nuevo.";
     return pick(en, ru, es);
   },
+  noteAudioCopyFailed(a0: string): string {
+    const en = "Delia couldn't save this call's audio to {0}.";
+    const ru = "Delia не удалось сохранить аудио этого звонка в папку {0}.";
+    const es = "Delia no pudo guardar el audio de esta llamada en {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
   noteSpeakerRename(): string {
     const en = "Rename speaker";
     const ru = "Изменить имя";
@@ -1843,6 +1855,12 @@ export const S = {
     const en = "Recent notes";
     const ru = "Недавние заметки";
     const es = "Notas recientes";
+    return pick(en, ru, es);
+  },
+  homeTryAgain(): string {
+    const en = "Try again";
+    const ru = "Попробовать снова";
+    const es = "Volver a intentar";
     return pick(en, ru, es);
   },
   settingsGeneral(): string {
@@ -2559,6 +2577,36 @@ export const S = {
     const es = "Empieza pronto · {0}";
     return fill(pick(en, ru, es), [a0]);
   },
+  meetingsConnect(): string {
+    const en = "Connect calendar";
+    const ru = "Подключить календарь";
+    const es = "Conectar calendario";
+    return pick(en, ru, es);
+  },
+  meetingsNone(a0: string, a1: string): string {
+    const en = "No meetings in the last {0} days or the next {1}.";
+    const ru = "Нет встреч ни за последние {0} дней, ни на ближайшие {1}.";
+    const es = "No hay reuniones en los últimos {0} días ni en los próximos {1}.";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  meetingsRecorded(): string {
+    const en = "Recorded";
+    const ru = "Записана";
+    const es = "Grabada";
+    return pick(en, ru, es);
+  },
+  meetingsNotConnected(): string {
+    const en = "Your meetings show here once you connect your calendar in Settings.";
+    const ru = "Ваши встречи появятся здесь, когда вы подключите календарь в настройках.";
+    const es = "Tus reuniones aparecerán aquí cuando conectes tu calendario en Configuración.";
+    return pick(en, ru, es);
+  },
+  meetingsReadFailed(): string {
+    const en = "Delia couldn't read your calendar just now.";
+    const ru = "Delia не удалось прочитать ваш календарь.";
+    const es = "Delia no pudo leer tu calendario ahora.";
+    return pick(en, ru, es);
+  },
   briefButton(): string {
     const en = "Brief";
     const ru = "Бриф";
@@ -2960,6 +3008,30 @@ export const S = {
     const ru = "{0} дней";
     const es = "{0} días";
     return fill(pick(en, ru, es), [a0]);
+  },
+  settingsAudioBudgetUnlimited(): string {
+    const en = "No limit";
+    const ru = "Без ограничений";
+    const es = "Sin límite";
+    return pick(en, ru, es);
+  },
+  settingsAudioCopy(): string {
+    const en = "Also save each call's audio to";
+    const ru = "Также сохранять аудио каждого звонка в папку";
+    const es = "Guardar también el audio de cada llamada en";
+    return pick(en, ru, es);
+  },
+  settingsAudioCopyChoose(): string {
+    const en = "Choose folder…";
+    const ru = "Выбрать папку…";
+    const es = "Elegir carpeta…";
+    return pick(en, ru, es);
+  },
+  settingsAudioCopyClear(): string {
+    const en = "Stop saving copies";
+    const ru = "Больше не сохранять копии";
+    const es = "Dejar de guardar copias";
+    return pick(en, ru, es);
   },
   settingsFillers(): string {
     const en = "Hide filler words in transcripts";

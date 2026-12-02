@@ -186,7 +186,7 @@ struct NotePage: View {
             // A copy of the call's audio that could not be saved, with Try again once its audio is known kept (recording R47).
             if let folder = runtime.audioCopies.failed[note.header.id] {
                 HStack(spacing: 12) {
-                    Text(S.noteAudioCopyFailedMac(folder.name)).font(.caption)
+                    Text(S.noteAudioCopyFailed(folder.name)).font(.caption)
                     if runtime.transcription.availability[note.header.id] == true {
                         Button(S.homeTryAgain()) { runtime.audioCopies.retry(note.header) }.font(.caption)
                     }

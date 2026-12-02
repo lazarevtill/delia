@@ -9,8 +9,8 @@ use delia_core::note::{
 };
 use delia_core::transcript::{TimedWord, Turn};
 use delia_notes::{
-    ActionError, Decoder, Engines, Labels, Notes, NotesEvent, Progress, ProgressStage,
-    SystemRequired,
+    ActionError, Copies, Decoder, Engines, Labels, Notes, NotesEvent, Opening, Progress,
+    ProgressStage, SystemRequired,
 };
 use delia_store::notes::NoteStore;
 use std::path::{Path, PathBuf};
@@ -1640,6 +1640,73 @@ fn launch_sweeps_ready_audio_over_the_budget_and_keeps_failed_audio() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// spec: recording R22 R31 R47
+#[test]
+fn a_copy_owed_holds_its_notes_audio_from_every_sweep_until_it_is_released() {
+    let (root, store) = temp_store("copy-held");
+    let ready = |store: &NoteStore, start_ms: i64| {
+        let id = store.create(start_ms).unwrap();
+        let mut done = note(&id, NoteStatus::Ready);
+        done.end_ms = Some(start_ms + 1000);
+        done.speakers = vec![me_speaker()];
+        store.save(&done).unwrap();
+        write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+        id
+    };
+    // The oldest note's copy is owed from an earlier launch; the next has none.
+    let owed = ready(&store, 1000);
+    let other = ready(&store, 2000);
+    // A recording a crash cut short owes its copy at launch, asked while its note still says it records.
+    let cut = store.create(3000).unwrap();
+    store.save(&note(&cut, NoteStatus::Recording)).unwrap();
+    write_wav(&store.audio_path(&cut, SourceKind::Microphone), 1.0, 0.1);
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let notes = Notes::open_with_settings(
+        store,
+        FakeEngines::new(),
+        Arc::new(SystemRequired::new("Delia test")),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+            call: vec!["Call · {0}".into()],
+        },
+        Opening {
+            retention_bytes: 1,
+            vocabulary: Vec::new(),
+            copies: Copies {
+                held: vec![owed.clone()],
+                owe: Arc::new({
+                    let (asked, root) = (Arc::clone(&asked), root.clone());
+                    move |id, _| {
+                        let file =
+                            std::fs::read_to_string(root.join(id).join("note.json")).unwrap();
+                        asked
+                            .lock()
+                            .unwrap()
+                            .push((id.to_string(), file.contains("\"recording\"")));
+                        true
+                    }
+                }),
+            },
+        },
+        Arc::new(|_| ()),
+    );
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(*asked.lock().unwrap(), vec![(cut.clone(), true)]);
+    assert_eq!(notes.get(&cut).unwrap().status, NoteStatus::Ready);
+    // Over the budget, the held audio stays, counted, and the note without a copy owed loses its own.
+    assert!(notes.audio_kept(&owed));
+    assert!(!notes.audio_kept(&other));
+    assert!(notes.audio_kept(&cut));
+    // Once released, the sweep that follows takes it.
+    notes.release_audio(&[owed.clone(), cut.clone()]);
+    assert!(notes.wait_idle(IDLE));
+    assert!(!notes.audio_kept(&owed));
+    assert!(!notes.audio_kept(&cut));
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: recording R31
 #[test]
 fn the_budget_counts_only_finished_notes_audio() {
@@ -2114,7 +2181,7 @@ fn a_note_saved_ready_is_written_by_the_users_vocabulary() {
     // The fake decoder hears "hello" in loud audio.
     write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.3);
     // The note queued at launch is written by the vocabulary the notes open with.
-    let notes = Notes::open_with_vocabulary(
+    let notes = Notes::open_with_settings(
         store,
         FakeEngines::new(),
         Arc::new(SystemRequired::new("Delia test")),
@@ -2124,8 +2191,11 @@ fn a_note_saved_ready_is_written_by_the_users_vocabulary() {
             others: "Others".into(),
             call: vec!["Call · {0}".into()],
         },
-        u64::MAX,
-        vec![("HELLO".into(), "Hallo".into())],
+        Opening {
+            retention_bytes: u64::MAX,
+            vocabulary: vec![("HELLO".into(), "Hallo".into())],
+            copies: Copies::default(),
+        },
         Arc::new(|_| ()),
     );
     assert!(notes.wait_idle(IDLE));

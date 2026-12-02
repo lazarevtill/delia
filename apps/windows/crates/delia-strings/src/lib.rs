@@ -107,6 +107,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn page_meetings() -> String {
+        let en = "Meetings";
+        let ru = "Встречи";
+        let es = "Reuniones";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn page_notes() -> String {
         let en = "Notes";
         let ru = "Заметки";
@@ -2067,6 +2074,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn note_audio_copy_failed(a0: &str) -> String {
+        let en = "Delia couldn't save this call's audio to {0}.";
+        let ru = "Delia не удалось сохранить аудио этого звонка в папку {0}.";
+        let es = "Delia no pudo guardar el audio de esta llamada en {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn note_speaker_rename() -> String {
         let en = "Rename speaker";
         let ru = "Изменить имя";
@@ -2190,6 +2204,13 @@ pub mod s {
         let en = "Recent notes";
         let ru = "Недавние заметки";
         let es = "Notas recientes";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn home_try_again() -> String {
+        let en = "Try again";
+        let ru = "Попробовать снова";
+        let es = "Volver a intentar";
         pick(en, ru, es).to_string()
     }
 
@@ -3026,6 +3047,41 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn meetings_connect() -> String {
+        let en = "Connect calendar";
+        let ru = "Подключить календарь";
+        let es = "Conectar calendario";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn meetings_none(a0: &str, a1: &str) -> String {
+        let en = "No meetings in the last {0} days or the next {1}.";
+        let ru = "Нет встреч ни за последние {0} дней, ни на ближайшие {1}.";
+        let es = "No hay reuniones en los últimos {0} días ni en los próximos {1}.";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn meetings_recorded() -> String {
+        let en = "Recorded";
+        let ru = "Записана";
+        let es = "Grabada";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn meetings_not_connected() -> String {
+        let en = "Your meetings show here once you connect your calendar in Settings.";
+        let ru = "Ваши встречи появятся здесь, когда вы подключите календарь в настройках.";
+        let es = "Tus reuniones aparecerán aquí cuando conectes tu calendario en Configuración.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn meetings_read_failed() -> String {
+        let en = "Delia couldn't read your calendar just now.";
+        let ru = "Delia не удалось прочитать ваш календарь.";
+        let es = "Delia no pudo leer tu calendario ahora.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn brief_button() -> String {
         let en = "Brief";
         let ru = "Бриф";
@@ -3493,6 +3549,34 @@ pub mod s {
         let ru = "{0} дней";
         let es = "{0} días";
         fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn settings_audio_budget_unlimited() -> String {
+        let en = "No limit";
+        let ru = "Без ограничений";
+        let es = "Sin límite";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_audio_copy() -> String {
+        let en = "Also save each call's audio to";
+        let ru = "Также сохранять аудио каждого звонка в папку";
+        let es = "Guardar también el audio de cada llamada en";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_audio_copy_choose() -> String {
+        let en = "Choose folder…";
+        let ru = "Выбрать папку…";
+        let es = "Elegir carpeta…";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_audio_copy_clear() -> String {
+        let en = "Stop saving copies";
+        let ru = "Больше не сохранять копии";
+        let es = "Dejar de guardar copias";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_fillers() -> String {
