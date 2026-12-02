@@ -3,6 +3,7 @@
 
 mod appearance;
 mod ask;
+mod audio_copy;
 mod calendar;
 mod call;
 mod collections;
@@ -112,6 +113,11 @@ pub fn run() {
             fillers::fillers_get,
             fillers::fillers_set,
             retention::retention_get,
+            audio_copy::audio_copy_get,
+            audio_copy::audio_copy_choose,
+            audio_copy::audio_copy_clear,
+            audio_copy::audio_copy_note,
+            audio_copy::audio_copy_retry,
             retention::retention_set,
             notes::notes_audio_kept,
             notes::notes_stopped,
@@ -287,6 +293,8 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
     });
     // The notes open after the setup state: their runner then finds the models setup reports installed.
     app.manage(notes::open(app.handle(), models, store, notes_dir));
+    // Recording R47: the copies owed, asked again once the notes are open.
+    audio_copy::start(app.handle());
     // Collections R3: notes saved ready while the notes opened are sorted now, then summarized (summary R24).
     collections::notes_opened(app.handle());
     summary_auto::notes_opened(app.handle());
