@@ -16,7 +16,8 @@ use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
+    FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog,
+    IFileOpenDialog, SIGDN_FILESYSPATH,
 };
 use windows::core::{HRESULT, HSTRING};
 
@@ -215,11 +216,33 @@ fn pattern(extensions: &[String]) -> String {
         .join(";")
 }
 
+/// Recording R47: the folder dialog over `owner`, for Choose folder…, on a thread of its own, as the Open dialog is;
+/// none when it is cancelled.
+pub(crate) fn choose_folder(owner: isize) -> Result<Option<PathBuf>, String> {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("delia-folder-dialog".into())
+        .spawn(move || {
+            let _ = send.send(dialog(owner, None, &[]).map_err(|e| e.to_string()));
+        })
+        .map_err(|e| e.to_string())?;
+    receive.recv().map_err(|e| e.to_string())?
+}
+
 /// The Open dialog over `owner`, on the calling thread's own single-threaded apartment, offering `types`, each a name
 /// and its `*.ext;…` pattern, the first chosen; none when it is cancelled. Settings › AI apps' Choose… opens it too.
 pub(crate) fn show(
     owner: isize,
     title: &str,
+    types: &[(String, String)],
+) -> windows::core::Result<Option<PathBuf>> {
+    dialog(owner, Some(title), types)
+}
+
+/// The Open dialog of `show`, or with no `types` the folder dialog, titled `title` or as Windows titles it.
+fn dialog(
+    owner: isize,
+    title: Option<&str>,
     types: &[(String, String)],
 ) -> windows::core::Result<Option<PathBuf>> {
     let _apartment = crate::export::Apartment::enter()?;
@@ -238,10 +261,17 @@ pub(crate) fn show(
         let dialog: IFileOpenDialog =
             CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
         let options = dialog.GetOptions()?;
-        dialog.SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST)?;
-        dialog.SetFileTypes(&specs)?;
-        dialog.SetFileTypeIndex(1)?;
-        dialog.SetTitle(&HSTRING::from(title))?;
+        if types.is_empty() {
+            dialog
+                .SetOptions(options | FOS_FORCEFILESYSTEM | FOS_PICKFOLDERS | FOS_PATHMUSTEXIST)?;
+        } else {
+            dialog.SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST)?;
+            dialog.SetFileTypes(&specs)?;
+            dialog.SetFileTypeIndex(1)?;
+        }
+        if let Some(title) = title {
+            dialog.SetTitle(&HSTRING::from(title))?;
+        }
         if let Err(error) = dialog.Show(Some(HWND(owner as *mut _))) {
             return if error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
                 Ok(None)

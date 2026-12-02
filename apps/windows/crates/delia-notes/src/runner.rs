@@ -326,9 +326,15 @@ pub(crate) fn keep_or_sweep(inner: &Inner) -> std::io::Result<()> {
     let (budget, keep_days) = *inner.retention.lock().unwrap();
     // R43: a note that started more than the days kept ago loses its audio, whatever the budget.
     let before_ms = keep_days.map(|days| delia_store::now_ms() - i64::from(days) * 86_400_000);
-    crate::sweep_audio(&inner.store, &notes, budget, before_ms, |id| {
-        (inner.emit)(crate::NotesEvent::Changed(id.to_string()))
-    })
+    // R47: a note whose copy is owed keeps its audio, looked at right before it would go.
+    crate::sweep_audio_holding(
+        &inner.store,
+        &notes,
+        budget,
+        before_ms,
+        |id| (inner.emit)(crate::NotesEvent::Changed(id.to_string())),
+        |id| inner.held.lock().unwrap().contains(id),
+    )
 }
 
 /// R33: the voices come from the source `voices_source` picks, and from the microphone only when it holds more than
