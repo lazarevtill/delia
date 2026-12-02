@@ -351,6 +351,12 @@ export const S = {
     const es = "En pausa";
     return pick(en, ru, es);
   },
+  recordSavingElapsed(a0: string): string {
+    const en = "Saving · {0}";
+    const ru = "Сохранение · {0}";
+    const es = "Guardando · {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
   recordSourceMicrophone(): string {
     const en = "Microphone";
     const ru = "Микрофон";

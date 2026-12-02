@@ -450,6 +450,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn record_saving_elapsed(a0: &str) -> String {
+        let en = "Saving · {0}";
+        let ru = "Сохранение · {0}";
+        let es = "Guardando · {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn record_source_microphone() -> String {
         let en = "Microphone";
         let ru = "Микрофон";

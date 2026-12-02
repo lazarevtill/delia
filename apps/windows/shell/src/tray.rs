@@ -671,11 +671,14 @@ mod tests {
             let name = case["name"].as_str().unwrap();
             let status = &case["status"];
             let status = RecorderStatus {
+                seq: 0,
                 recording: status["recording"].as_str().map(String::from),
                 elapsed_ms: status["elapsedMs"].as_u64().unwrap(),
                 paused: status["paused"].as_bool().unwrap(),
                 paused_once: false,
                 others_lines: 0,
+                resuming: false,
+                saving: false,
                 sources: status["sources"]
                     .as_array()
                     .unwrap()
@@ -730,11 +733,14 @@ mod tests {
 
     fn recording(paused: bool, device: &str) -> RecorderStatus {
         RecorderStatus {
+            seq: 0,
             recording: Some("1762070400000".into()),
             elapsed_ms: 61000,
             paused,
             paused_once: false,
             others_lines: 0,
+            resuming: false,
+            saving: false,
             sources: vec![TrackStatus {
                 kind: SourceKind::Microphone,
                 connected: true,

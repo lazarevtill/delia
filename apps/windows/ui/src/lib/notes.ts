@@ -503,13 +503,17 @@ export function recent<T>(notes: readonly T[]): T[] {
 }
 
 /** Recording R36: the Pause of a recording, the Resume of a paused one, or null when nothing records. */
-export function pauseAction(status: StatusView): { command: "notes_pause" | "notes_resume"; label: string } | null {
+export function pauseAction(
+  status: StatusView,
+): { command: "notes_pause" | "notes_resume"; label: string; held: boolean } | null {
   if (status.recording === null) {
     return null;
   }
-  return status.paused
-    ? { command: "notes_resume", label: S.recordResume() }
-    : { command: "notes_pause", label: S.recordPause() };
+  // Recording R36: a Resume opening the devices shows Pause, held until they open; a Stop taken holds both.
+  const held = status.saving === true || status.resuming === true;
+  return status.paused && !status.resuming
+    ? { command: "notes_resume", label: S.recordResume(), held }
+    : { command: "notes_pause", label: S.recordPause(), held };
 }
 
 /** The line that names a source of the recorder. */

@@ -560,10 +560,13 @@
       <p class="error" role="alert">{editError.text}</p>
     {/if}
     {#if detailPause !== null}
-      {@const { command, label } = detailPause}
+      {@const { command, label, held } = detailPause}
       <p class="pause-note">
-        {#if status.paused}<span class="paused">{S.recordPaused()}</span>{/if}
-        <button type="button" onclick={() => act(() => invoke(command))} aria-disabled={pending}>{label}</button>
+        {#if status.paused && !status.resuming}<span class="paused">{S.recordPaused()}</span>{/if}
+        <!-- R36, R40: held while a Resume opens the devices and once a Stop is taken. -->
+        <button type="button" onclick={() => !held && act(() => invoke(command))} aria-disabled={pending || held}>
+          {label}
+        </button>
       </p>
     {/if}
     <!-- One quiet line per warning, the same one of both sources as one sentence (R23). -->

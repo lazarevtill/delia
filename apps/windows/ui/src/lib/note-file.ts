@@ -101,6 +101,9 @@ export interface StatusView {
   recording: string | null;
   elapsedMs: number;
   paused: boolean;
+  /** Recording R36: a Resume opens the devices again; a Stop was taken and the recording is being saved. */
+  resuming?: boolean;
+  saving?: boolean;
   sources: SourceStatusView[];
   progress: ProgressView | null;
 }
