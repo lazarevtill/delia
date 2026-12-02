@@ -2277,8 +2277,8 @@ impl Notes {
 mod tests {
     use super::{
         ActionError, Begun, CallEndStop, Copies, Decoder, Engines, HandOver, Held, Labels, Live,
-        Notes, Open, Opening, Power, Recorder, SpeechEngines, StartError, TrashError, add_live_line,
-        opened_sources, pin_stop, recorder, runner, vouched_quiet,
+        Notes, Open, Opening, Power, Recorder, SpeechEngines, StartError, TrashError,
+        add_live_line, opened_sources, pin_stop, recorder, runner, vouched_quiet,
     };
     use delia_audio::{TrackStatus, WavWriter};
     use delia_core::detection::Rules;
