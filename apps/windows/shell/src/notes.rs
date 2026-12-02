@@ -168,6 +168,9 @@ pub struct StatusView {
     recording: Option<String>,
     elapsed_ms: u64,
     paused: bool,
+    /// Recording R36: a Resume opens the devices again, or a Stop was taken and the recording is being saved.
+    resuming: bool,
+    saving: bool,
     sources: Vec<SourceView>,
     progress: Option<ProgressView>,
 }
@@ -194,6 +197,8 @@ fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
         recording: status.recording.clone(),
         elapsed_ms: status.elapsed_ms,
         paused: status.paused,
+        resuming: status.resuming,
+        saving: status.saving,
         sources: status
             .sources
             .iter()

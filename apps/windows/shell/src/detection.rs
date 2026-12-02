@@ -245,6 +245,8 @@ static RECORDING: Mutex<RecorderStatus> = Mutex::new(RecorderStatus {
     paused: false,
     paused_once: false,
     others_lines: 0,
+    resuming: false,
+    saving: false,
     sources: Vec::new(),
 });
 
