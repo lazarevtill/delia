@@ -57,6 +57,12 @@ export const S = {
     const es = "Inicio";
     return pick(en, ru, es);
   },
+  pageMeetings(): string {
+    const en = "Meetings";
+    const ru = "Встречи";
+    const es = "Reuniones";
+    return pick(en, ru, es);
+  },
   pageNotes(): string {
     const en = "Notes";
     const ru = "Заметки";
@@ -2570,6 +2576,36 @@ export const S = {
     const ru = "Скоро начнётся · {0}";
     const es = "Empieza pronto · {0}";
     return fill(pick(en, ru, es), [a0]);
+  },
+  meetingsConnect(): string {
+    const en = "Connect calendar";
+    const ru = "Подключить календарь";
+    const es = "Conectar calendario";
+    return pick(en, ru, es);
+  },
+  meetingsNone(a0: string, a1: string): string {
+    const en = "No meetings in the last {0} days or the next {1}.";
+    const ru = "Нет встреч ни за последние {0} дней, ни на ближайшие {1}.";
+    const es = "No hay reuniones en los últimos {0} días ni en los próximos {1}.";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  meetingsRecorded(): string {
+    const en = "Recorded";
+    const ru = "Записана";
+    const es = "Grabada";
+    return pick(en, ru, es);
+  },
+  meetingsNotConnected(): string {
+    const en = "Your meetings show here once you connect your calendar in Settings.";
+    const ru = "Ваши встречи появятся здесь, когда вы подключите календарь в настройках.";
+    const es = "Tus reuniones aparecerán aquí cuando conectes tu calendario en Configuración.";
+    return pick(en, ru, es);
+  },
+  meetingsReadFailed(): string {
+    const en = "Delia couldn't read your calendar just now.";
+    const ru = "Delia не удалось прочитать ваш календарь.";
+    const es = "Delia no pudo leer tu calendario ahora.";
+    return pick(en, ru, es);
   },
   briefButton(): string {
     const en = "Brief";

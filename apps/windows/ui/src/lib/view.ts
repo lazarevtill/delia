@@ -3,9 +3,10 @@
 import { progress } from "./setup.ts";
 import type { StepView } from "./setup.ts";
 
-export type Page = "home" | "notes" | "settings" | "setup";
+// Meetings between Home and Notes (calendar R16).
+export type Page = "home" | "meetings" | "notes" | "settings" | "setup";
 
-const PAGES: Page[] = ["home", "notes", "settings", "setup"];
+const PAGES: Page[] = ["home", "meetings", "notes", "settings", "setup"];
 
 /**
  * The sidebar's pages: Setup until setup completes, at launch or as its last step ends (setup R13); Settings keeps the

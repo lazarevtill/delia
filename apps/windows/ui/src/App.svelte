@@ -19,6 +19,7 @@
   import type { Page } from "./lib/view.ts";
   import { showOnOpen } from "./components/NoteDetail.svelte";
   import Home from "./pages/Home.svelte";
+  import Meetings from "./pages/Meetings.svelte";
   import Notes, { askNewNote, notesListAlone, showNotesList } from "./pages/Notes.svelte";
   import Settings from "./pages/Settings.svelte";
   import Setup from "./pages/Setup.svelte";
@@ -33,12 +34,19 @@
   };
   const TITLE: Record<Page, () => string> = {
     home: S.pageHome,
+    meetings: S.pageMeetings,
     notes: S.pageNotes,
     settings: S.pageSettings,
     setup: S.pageSetup,
   };
-  // Each page's glyph in Segoe Fluent Icons: Home, QuickNote, Setting and CheckList.
-  const ICON: Record<Page, string> = { home: "\uE80F", notes: "\uE70B", settings: "\uE713", setup: "\uE9D5" };
+  // Each page's glyph in Segoe Fluent Icons: Home, Calendar, QuickNote, Setting and CheckList.
+  const ICON: Record<Page, string> = {
+    home: "\uE80F",
+    meetings: "\uE787",
+    notes: "\uE70B",
+    settings: "\uE713",
+    setup: "\uE9D5",
+  };
 
   // The page and the selected note live in the URL: a window made again after a close opens at the closed one's URL.
   let page = $state(pageOf(new URL(location.href)));
@@ -411,6 +419,8 @@
 <main>
   {#if page === "home"}
     <Home {steps} {status} {micDenied} list={shownList} {progress} {question} onopen={openNote} />
+  {:else if page === "meetings"}
+    <Meetings {status} list={shownList} onopen={openNote} />
   {:else if page === "notes"}
     <Notes
       {status}

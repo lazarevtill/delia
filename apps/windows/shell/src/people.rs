@@ -7,7 +7,7 @@ use crate::strings::s;
 use delia_core::calendar::Event;
 use delia_core::log::log;
 use delia_notes::Notes;
-use delia_store::meeting_file::{FromEvent, LIMITS, MeetingFile, with_event};
+use delia_store::meeting_file::{EventRef, FromEvent, LIMITS, MeetingFile, with_event};
 use delia_store::notes::NoteStore;
 use delia_store::summary_file::Loaded;
 use serde::Serialize;
@@ -77,6 +77,27 @@ fn attendees_of(
     ids.into_iter()
         .filter_map(|id| match store.read_meeting(&id) {
             Ok(Some(meeting)) if !meeting.attendees.is_empty() => Some((id, meeting.attendees)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Calendar R16: the calendar event each call was, by note id, the occurrence's id and start, so the Meetings page
+/// offers Open note on its meeting; a note with none, or whose meeting file cannot be read, is left out.
+// shortcut: reads every note's meeting file on each call, as `notes_attendees` does; keep them in memory when that
+// grows slow.
+#[tauri::command(async)]
+pub fn notes_events(state: State<NotesState>) -> HashMap<String, EventRef> {
+    let store = state.notes.store();
+    state
+        .notes
+        .list()
+        .0
+        .into_iter()
+        .filter_map(|header| match store.read_meeting(&header.id) {
+            Ok(Some(MeetingFile {
+                event: Some(event), ..
+            })) => Some((header.id, event)),
             _ => None,
         })
         .collect()
