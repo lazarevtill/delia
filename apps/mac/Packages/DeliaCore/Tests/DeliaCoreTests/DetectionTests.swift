@@ -155,8 +155,11 @@ private func replay(_ url: URL, keys: Set<String>, _ replays: [String: Replay]) 
             let next = detector.next(rules), at = "\(c.name): step \(index) at \(step.at)"
             #expect(found == step.action, "\(at): action")
             #expect(next == step.next, "\(at): next")
-            // A stop the Mac makes is uncut, so `left` is never read; `inferred` is the shared rule's, a call it corroborated.
-            if step.action?.hasPrefix("stop") == true, case .throughStop = replay { break }
+            // A stop the Mac makes is uncut, so `left` is never read; `inferred` is a call that corroborated the recording.
+            if step.action?.hasPrefix("stop") == true {
+                #expect(detector.stopCall?.corroborated == step.inferred, "\(at): inferred")
+                if case .throughStop = replay { break }
+            }
         }
     }
 }

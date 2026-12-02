@@ -80,13 +80,15 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     /// The stop waiting for the fresh read (R5): its recording, the call that goes on in a new note, if any, its app and when its
     /// episode began, and whether a list the watch told since the ask, or the one it had told at the ask, names a listed app
     /// other than that one.
-    @ObservationIgnored private var asked: (id: String, next: (app: String, since: Int)?, held: Bool)?
+    @ObservationIgnored private var asked: (id: String, next: (app: String, since: Int)?, held: Bool, waited: Wait?)?
     /// R5's continuation: the recording stopping at its call's end, and the call that goes on once it stopped by itself, its app
     /// and its episode's start. Set after the stop is asked for, whether or not the controller took it; bound to that id, it can
     /// start nothing for another, and the next stop or detection's end replaces or clears it.
     @ObservationIgnored private var continuing: (id: String, app: String, since: Int)?
-    /// R5: the recording whose stop at its call's end waits for the computer's sound to go quiet before its fresh read.
-    @ObservationIgnored private var waiting: String?
+    /// R5: a stop at a call's end that waits for quiet before its fresh read, and through it: its recording, its call's app, and
+    /// whether a call corroborated the recording, whose stop waits for both sources, so a room still talking holds it.
+    private struct Wait { let id: String; let app: String; let both: Bool }
+    @ObservationIgnored private var waiting: Wait?
     /// Whether the watch told a list since this start of detection, so the microphone's state is known (recording R34).
     @ObservationIgnored private var listed = false
     @ObservationIgnored private var timer: Task<Void, Never>?
@@ -160,19 +162,22 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         // sound to go quiet, one that goes on does not, as the next call's own sound fills it.
         case .stop(let id, let next)?:
             guard running() == RunningRecording(id: id, paused: false, pausedOnce: false) else { break }
-            if next == nil, callEndQuietMs != nil { waiting = id } else { read(id, next: next) }
+            let call = detector.stopCall
+            if next == nil, callEndQuietMs != nil, let call { waiting = Wait(id: id, app: call.app, both: call.corroborated) }
+            else { read(id, next: next, waited: nil) }
         case nil: break
         }
         let quietAt = settle(at, heard)
         call(detector.inCall)
         wait(from: at, quietAt)
     }
-    /// R5: the stop at a call's end, with a fresh read, only once it finds no listed app on the microphone but the next call's.
-    private func read(_ id: String, next: String?) {
+    /// R5: the stop at a call's end, with a fresh read, only once it finds no listed app on the microphone but the next call's,
+    /// and, after a wait, the quiet it waited for still there.
+    private func read(_ id: String, next: String?, waited: Wait?) {
         // The call that goes on is the next app's episode as it is now.
         let call = next.flatMap { app in detector.episodeStart(app).map { (app: app, since: $0) } }
         guard let recheck else { return stop(id, then: call) }
-        asked = (id, call, holding.contains { $0 != next })
+        asked = (id, call, holding.contains { $0 != next }, waited)
         let token = generation
         recheck { answer in Task { @MainActor [weak self] in self?.answered(answer, id: id, token) } }
     }
@@ -182,20 +187,29 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     /// either looks again, from the newest heard moment, nil with none.
     private func settle(_ at: Int, _ heard: RecordingQuiet) -> Int? {
         let current = running()
-        if let id = waiting {
-            if !holding.isEmpty || current != RunningRecording(id: id, paused: false, pausedOnce: false) {
+        if let wait = waiting {
+            let running = current == RunningRecording(id: wait.id, paused: false, pausedOnce: false)
+            if !holding.isEmpty || !running {
                 waiting = nil
                 if !holding.isEmpty { vetoed("stop-vetoed-held") }
-            } else if let callEndQuietMs, let next = quietDeadline(quietMs: heard.callSoundMs, needMs: callEndQuietMs, now: at,
-                                                                   ageMs: heard.ageMs, minWaitMs: snapshotMs) {
+                // Its own call back alone, as the user unmuting: the recording is that call's again, so its next end asks again.
+                if running, holding == [wait.app] { detector.own(wait.app, recording: wait.id, corroborated: wait.both) }
+            } else if let next = waitDeadline(wait, heard, at) {
                 return next
-            } else { waiting = nil; read(id, next: nil) }
+            } else { waiting = nil; read(wait.id, next: nil, waited: wait) }
         }
         guard let quietStopMs, listed, holding.isEmpty, let current, !current.paused else { return nil }
         guard let next = quietDeadline(quietMs: heard.quietMs, needMs: quietStopMs, now: at, ageMs: heard.ageMs, minWaitMs: snapshotMs) else {
             stopAfterQuiet(current.id); return nil
         }
         return next
+    }
+    /// R5: the moment a wait looks at its quiet again, nil once quiet: the computer's sound's, or both sources' for a stop a call
+    /// corroborated.
+    private func waitDeadline(_ wait: Wait, _ heard: RecordingQuiet, _ at: Int) -> Int? {
+        guard let callEndQuietMs else { return nil }
+        return quietDeadline(quietMs: wait.both ? heard.quietMs : heard.callSoundMs, needMs: callEndQuietMs, now: at,
+                                       ageMs: heard.ageMs, minWaitMs: snapshotMs)
     }
     private func call(_ on: Bool) { if inCall != on { inCall = on; callChanged(on) } }
 
@@ -208,7 +222,8 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         if holding.contains(where: { $0 != asked?.next?.app }) { asked?.held = true }
         step()
     }
-    /// R5: the fresh read's answer decides only the stop it was asked for, while this start of detection lasts and that
+    /// R5: the fresh read's answer decides only the stop it was asked for, after a wait only while the quiet it waited for is still
+    /// there, while this start of detection lasts and that
     /// recording still runs, not paused and never paused; it is never a report, so it gives no app a let-go and opens no episode. A listed app
     /// on the microphone other than the next call's, in the read or in a list the watch told since the ask, the recording's own
     /// app included, or a read that failed cancels the stop and the new note, logged by its code; the recording, no one's now,
@@ -223,6 +238,8 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
             var copy = kept() // the call service keeps the app the watch's lists gave it; a read never changes it
             let apps = meetingAppsHolding(rules, processes: processes, running: runningApps(), given: &copy)
             if ask.held || apps.contains(where: { $0 != ask.next?.app }) { vetoed("stop-vetoed-held") }
+            // Heard again while the read was pending: the stop waits again, its timer set again, and does not stop.
+            else if let wait = ask.waited, waitDeadline(wait, quiet(), now()) != nil { waiting = wait; step() }
             // A read without the next call's app on the microphone is a plain stop at the call's end.
             else { stop(id, then: ask.next.flatMap { apps.contains($0.app) ? $0 : nil }) }
         }

@@ -97,11 +97,14 @@ public struct MeetingDetector: Sendable {
     /// R5: the recording an episode overlapped: its id, the first moment a step saw both, and how many moments of the computer's
     /// sound the recording had heard then and when the app last held the microphone.
     private struct Overlap: Sendable { let recording: String; let from: Int; let heardFrom: Int; var heardHeld: Int }
-    /// The recording detection started: its app, its id, and whether a step saw it run, as the recorder may report it
-    /// after the start that gave it.
-    private struct Owner: Sendable { let app: String; let recording: String; var seen = false }
+    /// The recording detection started, or a call corroborated and was given back to: its app, its id, whether a call
+    /// corroborated it, and whether a step saw it run, as the recorder may report it after the start that gave it.
+    private struct Owner: Sendable { let app: String; let recording: String; let corroborated: Bool; var seen = false }
     private var episodes: [String: Episode] = [:]
     private var owner: Owner?
+    /// R5: the call whose end the last stop asked for: its app, and whether a call corroborated the recording, which detection did
+    /// not start (Windows' `inferred`).
+    public private(set) var stopCall: (app: String, corroborated: Bool)?
     public init() {}
 
     /// The detector at `now` in ms: the apps holding the microphone, the recording running (its id, whether it is paused, and
@@ -138,7 +141,10 @@ public struct MeetingDetector: Sendable {
                     owner = nil
                     guard !recording.paused, !recording.pausedOnce else { return nil }
                     let next = nextCall(rules, holding: holding, after: call.since, recording: current.recording)
-                    if next != nil || !holding.contains(where: { $0 != current.app }) { return .stop(current.recording, next: next) }
+                    if next != nil || !holding.contains(where: { $0 != current.app }) {
+                        stopCall = (current.app, current.corroborated)
+                        return .stop(current.recording, next: next)
+                    }
                 }
             } else if recording != nil || current.seen {
                 owner = nil
@@ -163,7 +169,9 @@ public struct MeetingDetector: Sendable {
         guard let app = rules.apps.first(where: { corroborated(ended[$0.name]) || corroborated(episodes[$0.name]) }),
               let call = ended[app.name], corroborated(call) else { return nil }
         let next = nextCall(rules, holding: holding, after: call.since, recording: recording.id)
-        return next != nil || !holding.contains(where: { $0 != app.name }) ? .stop(recording.id, next: next) : nil
+        guard next != nil || !holding.contains(where: { $0 != app.name }) else { return nil }
+        stopCall = (app.name, true)
+        return .stop(recording.id, next: next)
     }
 
     /// R5's continuation: the first app in the file's order holding the microphone in a call that began after the recording's
@@ -184,8 +192,11 @@ public struct MeetingDetector: Sendable {
     /// R5's continuation: when `app`'s episode open at the last step began, nil with none; a later episode is another call.
     public func episodeStart(_ app: String) -> Int? { episodes[app]?.since }
 
-    /// R5: the recording with this id belongs to `app`, as the prompt's Record or the automatic start gave it.
-    public mutating func own(_ app: String, recording: String) { owner = Owner(app: app, recording: recording) }
+    /// R5: the recording with this id belongs to `app`, as the prompt's Record or the automatic start gave it, or as its call came
+    /// back while its stop waited, `corroborated` when a call corroborated it.
+    public mutating func own(_ app: String, recording: String, corroborated: Bool = false) {
+        owner = Owner(app: app, recording: recording, corroborated: corroborated)
+    }
 
     /// Recording R45, R2, R3: whether an episode open at the last step held the microphone for `sustainMs`, which is a call:
     /// a shorter grab, as a device probe, is none, and a let-go shorter than `graceMs` keeps it.
