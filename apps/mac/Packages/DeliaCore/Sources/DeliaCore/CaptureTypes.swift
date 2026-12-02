@@ -97,7 +97,11 @@ public struct StoredNote: Codable, Sendable, Equatable {
     public init(header: NoteHeader, body: NoteBody = NoteBody()) { self.header = header; self.body = body }
 }
 public struct CaptureConfig: Decodable, Sendable {
-    public struct Live: Decodable, Sendable { public let keepSeconds: Double }
+    public struct Live: Decodable, Sendable {
+        public let keepSeconds: Double
+        /// How long neither source may be heard before a recording stops by itself (R34).
+        public let quietStopMinutes: Int
+    }
     public struct Mac: Decodable, Sendable {
         public let ringFrames: Int
         public let ringChannels: Int
@@ -133,7 +137,7 @@ public struct CaptureConfig: Decodable, Sendable {
               mac.writerPollMs > 0, mac.headerLimitBytes > 0, mac.instanceWaitMs > 0,
               mac.instanceRetryMs > 0, mac.microphoneChoices > 0, mac.lookupWatchdogMs > 0, mac.leftoverCopyHours > 0, reopenAfterMs > 0, deviceAnswerMs > 0,
               maxCaptureLatencyMs > 0, alignToleranceMs >= 0, maxWarningsPerSource > 0,
-              monitorIntervalMs > 0, probeSeconds > 0, live.keepSeconds > 0,
+              monitorIntervalMs > 0, probeSeconds > 0, live.keepSeconds > 0, live.quietStopMinutes > 0,
               audioRetentionBytes >= 0 else { throw CaptureRuleError.invalid }
     }
 }

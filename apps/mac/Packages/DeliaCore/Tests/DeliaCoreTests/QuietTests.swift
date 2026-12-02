@@ -1,0 +1,75 @@
+import DeliaCore
+import Foundation
+import Testing
+
+// The Mac's quiet (docs/specs/recording.md R34, detection.md R5): the clock replaying `shared/fixtures/quiet/clock.json` as
+// Windows' `quiet.rs` does, "spoke" being a heard moment and "restart" one the Mac cannot vouch for; the wait a stop makes for
+// it; and `shared/config/detection-mac.json`.
+private let shared = (0..<7).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }.appending(path: "shared")
+
+private struct Clock: Decodable {
+    struct Step: Decodable { let spoke: Int?; let restart: Int?; let now: Int; let quiet: Int }
+    struct Case: Decodable { let name: String; let steps: [Step] }
+    let rules: [String]; let cases: [Case]
+}
+
+// spec: recording R34
+@Test func theQuietClockReplaysTheSharedCases() throws {
+    let data = try Data(contentsOf: shared.appending(path: "fixtures/quiet/clock.json"))
+    // Every key is one this replay reads, so a field added to the fixture is not silently skipped here.
+    let raw = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect(Set(raw.keys) == ["rules", "cases"])
+    for c in try #require(raw["cases"] as? [[String: Any]]) {
+        for step in try #require(c["steps"] as? [[String: Any]]) { #expect(Set(step.keys).isSubset(of: ["spoke", "restart", "now", "quiet"])) }
+    }
+    let fixture = try JSONDecoder().decode(Clock.self, from: data)
+    #expect(fixture.rules == ["R34"] && !fixture.cases.isEmpty)
+    for c in fixture.cases {
+        var clock = QuietClock()
+        for (index, step) in c.steps.enumerated() {
+            if let spoke = step.spoke { clock.spoke(spoke) }
+            if let restart = step.restart { clock.restart(restart) }
+            #expect(clock.quietMs(step.now) == step.quiet, "\(c.name): step \(index)")
+        }
+    }
+}
+
+// A stop waiting for quiet goes on with nothing to wait for, the computer's sound not recorded or not connected; waits while
+// sound was heard within `needMs`, looking again at the moment the quiet would reach it; and goes on once it has.
+// spec: detection R5 recording R34
+@Test func aStopWaitsWhileSoundWasHeardWithinItsQuietAndGivesTheNextMoment() {
+    #expect(quietDeadline(quietMs: nil, needMs: 60000, now: 1000) == nil, "no computer's sound to vouch for: it goes on")
+    #expect(quietDeadline(quietMs: 0, needMs: 60000, now: 1000) == 61000)
+    #expect(quietDeadline(quietMs: 59999, needMs: 60000, now: 1000) == 1001)
+    #expect(quietDeadline(quietMs: 60000, needMs: 60000, now: 1000) == nil)
+    #expect(quietDeadline(quietMs: 600_000, needMs: 60000, now: 1000) == nil)
+}
+
+// The Mac's own detection values read and are checked: a wait of whole seconds and a level below full scale, which a packet's
+// RMS is held against; an invalid file is a configuration fault.
+// spec: detection R5 recording R34
+@Test func theMacsDetectionConfigReadsAndAnInvalidOneIsRefused() throws {
+    let shipped = try JSONDecoder().decode(DetectionMacConfig.self, from: Data(contentsOf: shared.appending(path: "config/detection-mac.json")))
+    try shipped.validate()
+    #expect(shipped.callEndQuietSeconds > 0 && shipped.heardRms > 0 && shipped.heardRms < 1)
+    let twenty = try JSONDecoder().decode(DetectionMacConfig.self, from: Data(#"{"callEndQuietSeconds": 60, "heardLevelDbfs": -20}"#.utf8))
+    #expect(abs(twenty.heardRms - 0.1) < 1e-6)
+    for invalid in [#"{"callEndQuietSeconds": 0, "heardLevelDbfs": -50}"#, #"{"callEndQuietSeconds": 60, "heardLevelDbfs": 0}"#,
+                    #"{"callEndQuietSeconds": 60, "heardLevelDbfs": 3}"#] {
+        let config = try JSONDecoder().decode(DetectionMacConfig.self, from: Data(invalid.utf8))
+        #expect(throws: CaptureRuleError.self, "\(invalid)") { try config.validate() }
+    }
+}
+
+// The recording's own quiet stop takes `live.quietStopMinutes` from `recording.json`; one of no minutes is refused.
+// spec: recording R34
+@Test func theQuietStopsMinutesComeFromTheRecordingConfig() throws {
+    let url = shared.appending(path: "config/recording.json")
+    let config = try JSONDecoder().decode(CaptureConfig.self, from: Data(contentsOf: url))
+    try config.validate()
+    #expect(config.live.quietStopMinutes > 0)
+    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    var live = try #require(json["live"] as? [String: Any]); live["quietStopMinutes"] = 0; json["live"] = live
+    let none = try JSONDecoder().decode(CaptureConfig.self, from: JSONSerialization.data(withJSONObject: json))
+    #expect(throws: CaptureRuleError.self) { try none.validate() }
+}
