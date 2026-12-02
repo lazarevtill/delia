@@ -427,7 +427,8 @@
       "ru": "Сохранение · {0}",
       "es": "Guardando · {0}",
       "platforms": [
-        "mac"
+        "mac",
+        "windows"
       ]
     },
     "record.source.microphone": {

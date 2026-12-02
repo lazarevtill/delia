@@ -90,7 +90,11 @@
     return run("notes_start", { into });
   }
 
+  // Recording R36: once a Stop is taken, Stop and Pause do nothing until the recording ends.
   function recordOrStop() {
+    if (status.saving) {
+      return;
+    }
     void (recording ? run("notes_stop") : start());
   }
 
@@ -118,7 +122,7 @@
       type="button"
       class="record"
       onclick={recordOrStop}
-      aria-disabled={pending}
+      aria-disabled={pending || status.saving === true}
       title={WINDOW.record.text}
       aria-keyshortcuts={WINDOW.record.aria}
       data-recording={recording ? "true" : undefined}
@@ -126,7 +130,15 @@
       {recording ? S.recordStop() : S.recordStart()}
     </button>
     {#if pause !== null}
-      <button type="button" onclick={() => run(pause.command)} aria-disabled={pending}>
+      <button
+        type="button"
+        onclick={() => {
+          if (!pause.held) {
+            void run(pause.command);
+          }
+        }}
+        aria-disabled={pending || pause.held}
+      >
         {pause.label}
       </button>
     {/if}
@@ -134,8 +146,12 @@
   {#if recording}
     <!-- The elapsed time is a timer, which nobody announces each second; "Paused" is announced as it comes. -->
     <span class="clock">
-      <span role="timer">{clock(status.elapsedMs)}</span>
-      <span class="paused" role="status">{status.paused ? S.recordPaused() : ""}</span>
+      {#if status.saving}
+        <span class="saving" role="status">{S.recordSavingElapsed(clock(status.elapsedMs))}</span>
+      {:else}
+        <span role="timer">{clock(status.elapsedMs)}</span>
+        <span class="paused" role="status">{status.paused && !status.resuming ? S.recordPaused() : ""}</span>
+      {/if}
     </span>
   {/if}
   {#if status.sources.length > 0}
