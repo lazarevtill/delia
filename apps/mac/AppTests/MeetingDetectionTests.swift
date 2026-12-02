@@ -1236,6 +1236,48 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(rig.recorder.quietStops == ["r1"])
 }
 
+// A Pause and a Resume while the fresh read is pending make the recording the user's; the answer that then finds it paused once
+// stops nothing and still steps, so the stop after a long quiet, which may stop a recording paused once, is armed again.
+// spec: recording R34 detection R5
+@MainActor @Test func anAnswerAfterAPauseAndResumeStepsAgain() async throws {
+    let rig = try await quietRig()
+    rig.detection.quietStopMs = 600_000
+    rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 60000, quietMs: 60000)
+    try await rig.holding([], at: 6000)
+    try await rig.timer(at: 26000) // the call's end, quiet: the read is asked
+    #expect(rig.watch.asked.count == 1)
+    rig.recorder.now = RunningRecording(id: "r1", paused: true, pausedOnce: true); try await rig.settled()
+    rig.recorder.now = RunningRecording(id: "r1", paused: false, pausedOnce: true); try await rig.settled()
+    #expect(rig.detection.wakeAt == nil, "nothing is armed while the read is pending")
+    rig.clock = 27000
+    rig.watch.answer(.holding([])); try await rig.settled()
+    #expect(rig.recorder.stops == 0 && rig.detection.wakeAt == 567_000)
+    rig.heard.quietMs = 600_000
+    try await rig.timer(at: 567_000)
+    #expect(rig.recorder.quietStops == ["r1"])
+}
+
+// Only the read's own answer blocks the stop after a long quiet: another app that took and let go of the microphone while the read
+// was pending vetoes the stop at the call's end, but the watch's empty list since says it is gone, so the quiet stop comes.
+// spec: recording R34 detection R5
+@MainActor @Test func onlyTheReadsOwnAnswerBlocksTheQuietStop() async throws {
+    let rig = try await quietRig()
+    rig.detection.quietStopMs = 600_000
+    rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 60000, quietMs: 60000)
+    try await rig.holding([], at: 6000)
+    try await rig.timer(at: 26000) // the read is asked
+    try await rig.holding(["com.google.Chrome.helper"], at: 26200)
+    try await rig.holding([], at: 26400)
+    rig.clock = 27000
+    rig.watch.answer(.holding([])); try await rig.settled()
+    #expect(rig.vetoes == ["stop-vetoed-held"] && rig.recorder.stops == 0 && rig.detection.wakeAt == 46400)
+    try await rig.timer(at: 46400) // Chrome's short episode ends
+    #expect(rig.detection.wakeAt == 586_400, "the quiet stop is armed")
+    rig.heard.quietMs = 600_000
+    try await rig.timer(at: 586_400)
+    #expect(rig.recorder.quietStops == ["r1"])
+}
+
 // The user's Stop while the fresh read is pending drops the read: its answer, which would find the call's sound heard again, sets no
 // wait again and arms no timer.
 // spec: detection R5

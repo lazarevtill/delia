@@ -92,8 +92,8 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     @ObservationIgnored private var waiting: Wait?
     /// Whether the watch told a list since this start of detection, so the microphone's state is known (recording R34).
     @ObservationIgnored private var listed = false
-    /// Recording R34: a fresh read, or a list the watch told while it was pending, saw a listed app on the microphone, which keeps the
-    /// stop after a long quiet from coming until the watch tells a list with none; it is no episode.
+    /// Recording R34: a fresh read saw a listed app on the microphone, which keeps the stop after a long quiet from coming until the
+    /// watch tells a list with none; it is no episode.
     @ObservationIgnored private var seenHolding = false
     @ObservationIgnored private var timer: Task<Void, Never>?
     /// Each start and each end takes the next number, so what an older watch, timer or observation brings is dropped.
@@ -249,9 +249,11 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         case .holding(let processes):
             var copy = kept() // the call service keeps the app the watch's lists gave it; a read never changes it
             let apps = meetingAppsHolding(rules, processes: processes, running: runningApps(), given: &copy)
-            let others = ask.heldBy.union(apps.filter { $0 != ask.next?.app })
+            let seen = apps.filter { $0 != ask.next?.app }, others = ask.heldBy.union(seen)
             if !others.isEmpty {
-                vetoed("stop-vetoed-held"); seenHolding = true
+                // The stop is vetoed by any app since the ask; only the read's own sight blocks the quiet stop, as the watch's lists
+                // set and clear what they told themselves.
+                vetoed("stop-vetoed-held"); if !seen.isEmpty { seenHolding = true }
                 // Its own call back alone, as the user unmuting while the read was pending: that call's again, as at the wait's end.
                 if let wait = ask.waited, others == [wait.app] { detector.own(wait.app, recording: id, corroborated: wait.both) }
             }
