@@ -8,9 +8,11 @@ use std::io;
 use std::path::Path;
 use std::sync::OnceLock;
 use windows::Win32::Media::MediaFoundation::{
-    IMFMediaBuffer, IMFMediaType, IMFSample, IMFSinkWriter, IMFSourceReader,
-    MF_E_INVALIDSTREAMNUMBER, MF_E_UNSUPPORTED_BYTESTREAM_TYPE, MF_MT_AUDIO_NUM_CHANNELS,
-    MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_PD_DURATION,
+    IMFByteStream, IMFMediaBuffer, IMFMediaType, IMFSample, IMFSinkWriter, IMFSourceReader,
+    MF_ACCESSMODE_READ, MF_ACCESSMODE_READWRITE, MF_E_INVALIDSTREAMNUMBER,
+    MF_E_UNSUPPORTED_BYTESTREAM_TYPE, MF_FILE_ACCESSMODE, MF_FILE_OPENMODE, MF_FILEFLAGS_NONE,
+    MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
+    MF_OPENMODE_FAIL_IF_EXIST, MF_OPENMODE_FAIL_IF_NOT_EXIST, MF_PD_DURATION,
     MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_FIRST_AUDIO_STREAM,
     MF_SOURCE_READER_MEDIASOURCE, MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED,
     MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION, MFAudioFormat_Float, MFMediaType_Audio,
@@ -67,7 +69,9 @@ struct MediaFoundation {
     shutdown: Shutdown,
     create_media_type: CreateMediaType,
     create_reader: CreateReader,
+    create_stream_reader: CreateStreamReader,
     create_writer: CreateWriter,
+    create_file: CreateFile,
     create_sample: CreateSample,
     create_buffer: CreateBuffer,
 }
@@ -77,6 +81,15 @@ type Startup = unsafe extern "system" fn(u32, u32) -> HRESULT;
 type Shutdown = unsafe extern "system" fn() -> HRESULT;
 type CreateMediaType = unsafe extern "system" fn(*mut *mut c_void) -> HRESULT;
 type CreateReader = unsafe extern "system" fn(PCWSTR, *mut c_void, *mut *mut c_void) -> HRESULT;
+type CreateStreamReader =
+    unsafe extern "system" fn(*mut c_void, *mut c_void, *mut *mut c_void) -> HRESULT;
+type CreateFile = unsafe extern "system" fn(
+    MF_FILE_ACCESSMODE,
+    MF_FILE_OPENMODE,
+    i32,
+    PCWSTR,
+    *mut *mut c_void,
+) -> HRESULT;
 type CreateWriter =
     unsafe extern "system" fn(PCWSTR, *mut c_void, *mut c_void, *mut *mut c_void) -> HRESULT;
 type CreateSample = unsafe extern "system" fn(*mut *mut c_void) -> HRESULT;
@@ -93,7 +106,10 @@ fn media_foundation() -> Option<&'static MediaFoundation> {
             let shutdown = GetProcAddress(plat, s!("MFShutdown"))?;
             let create_media_type = GetProcAddress(plat, s!("MFCreateMediaType"))?;
             let create_reader = GetProcAddress(readwrite, s!("MFCreateSourceReaderFromURL"))?;
+            let create_stream_reader =
+                GetProcAddress(readwrite, s!("MFCreateSourceReaderFromByteStream"))?;
             let create_writer = GetProcAddress(readwrite, s!("MFCreateSinkWriterFromURL"))?;
+            let create_file = GetProcAddress(plat, s!("MFCreateFile"))?;
             let create_sample = GetProcAddress(plat, s!("MFCreateSample"))?;
             let create_buffer = GetProcAddress(plat, s!("MFCreateMemoryBuffer"))?;
             // SAFETY: each name is the documented export with exactly the signature it is read as.
@@ -102,7 +118,11 @@ fn media_foundation() -> Option<&'static MediaFoundation> {
                 shutdown: std::mem::transmute::<Proc, Shutdown>(shutdown),
                 create_media_type: std::mem::transmute::<Proc, CreateMediaType>(create_media_type),
                 create_reader: std::mem::transmute::<Proc, CreateReader>(create_reader),
+                create_stream_reader: std::mem::transmute::<Proc, CreateStreamReader>(
+                    create_stream_reader,
+                ),
                 create_writer: std::mem::transmute::<Proc, CreateWriter>(create_writer),
+                create_file: std::mem::transmute::<Proc, CreateFile>(create_file),
                 create_sample: std::mem::transmute::<Proc, CreateSample>(create_sample),
                 create_buffer: std::mem::transmute::<Proc, CreateBuffer>(create_buffer),
             })
@@ -149,15 +169,56 @@ impl Started {
         }
     }
 
-    /// A sink writer to a new file at `file`, its container chosen by the file's extension.
-    pub(crate) fn sink_writer(&self, file: &Path) -> windows::core::Result<IMFSinkWriter> {
-        let url = HSTRING::from(file.as_os_str());
+    /// Media Foundation's byte stream on the file at `file`, opened by the path as given, so one in its extended-length
+    /// form, as a path longer than Windows' short paths, opens (recording R47): Media Foundation opens no such path from
+    /// a URL.
+    fn file(
+        &self,
+        file: &Path,
+        access: MF_FILE_ACCESSMODE,
+        open: MF_FILE_OPENMODE,
+    ) -> windows::core::Result<IMFByteStream> {
+        let path = HSTRING::from(file.as_os_str());
         let mut raw = std::ptr::null_mut();
-        // SAFETY: the URL lives through the call and `raw` takes the writer it makes, owned by the interface after.
+        // SAFETY: the path lives through the call and `raw` takes the stream it makes, owned by the interface after.
+        unsafe {
+            (self.mf.create_file)(
+                access,
+                open,
+                MF_FILEFLAGS_NONE.0,
+                PCWSTR(path.as_ptr()),
+                &mut raw,
+            )
+            .ok()?;
+            Ok(IMFByteStream::from_raw(raw))
+        }
+    }
+
+    /// R47: a source reader of the file at `file`, read through a byte stream on it, so its extended-length path opens.
+    pub(crate) fn file_reader(&self, file: &Path) -> windows::core::Result<IMFSourceReader> {
+        let stream = self.file(file, MF_ACCESSMODE_READ, MF_OPENMODE_FAIL_IF_NOT_EXIST)?;
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: the reader takes its own reference to the stream, and `raw` the reader the call makes, owned by the
+        // interface after.
+        unsafe {
+            (self.mf.create_stream_reader)(stream.as_raw(), std::ptr::null_mut(), &mut raw).ok()?;
+            Ok(IMFSourceReader::from_raw(raw))
+        }
+    }
+
+    /// R47: a sink writer to a new file at `file`, its container chosen by the file's extension, written through a byte
+    /// stream on it, so its extended-length path opens; a file already there is never replaced.
+    pub(crate) fn sink_writer(&self, file: &Path) -> windows::core::Result<IMFSinkWriter> {
+        let stream = self.file(file, MF_ACCESSMODE_READWRITE, MF_OPENMODE_FAIL_IF_EXIST)?;
+        // With a byte stream, the URL only names the container, by its extension.
+        let name = HSTRING::from(file.file_name().unwrap_or_default());
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: the name lives through the call, the writer takes its own reference to the stream, and `raw` the
+        // writer the call makes, owned by the interface after.
         unsafe {
             (self.mf.create_writer)(
-                PCWSTR(url.as_ptr()),
-                std::ptr::null_mut(),
+                PCWSTR(name.as_ptr()),
+                stream.as_raw(),
                 std::ptr::null_mut(),
                 &mut raw,
             )

@@ -6,7 +6,7 @@ use crate::import::Started;
 use crate::mix::Tracks;
 use crate::{Resampler, SAMPLE_RATE};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use windows::Win32::Media::MediaFoundation::{
     IMFMediaType, MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE,
     MF_MT_AUDIO_BLOCK_ALIGNMENT, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
@@ -57,13 +57,25 @@ fn audio_type(
     Ok(kind)
 }
 
+/// R47: `path` in its extended-length form, as Media Foundation opens a path longer than Windows' short paths only so;
+/// its folder must exist.
+fn extended(path: &Path) -> io::Result<PathBuf> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a file's path"))?;
+    let folder = path
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty());
+    Ok(std::fs::canonicalize(folder.unwrap_or(Path::new(".")))?.join(name))
+}
+
 /// R47: writes the whole mix of `tracks` (playback R1), to the end of the longer, as `aac` into a new `.m4a` at
 /// `out`, mixed `part` samples at a time so a long call is never held whole, at `aac`'s rate, and returns how many ms
 /// of the call it holds. The file is the sink writer's own; the caller removes it when this fails.
 pub fn write_m4a(tracks: &Tracks, part: usize, out: &Path, aac: Aac) -> io::Result<u64> {
     let total = tracks.samples()?;
     let started = started()?;
-    let writer = started.sink_writer(out).map_err(failed)?;
+    let writer = started.sink_writer(&extended(out)?).map_err(failed)?;
     let mut resampler =
         (aac.sample_rate != SAMPLE_RATE).then(|| Resampler::between(SAMPLE_RATE, aac.sample_rate));
     // The rate's samples the call holds, which the resampler's last ones are cut to.
@@ -145,7 +157,7 @@ fn to_i16(samples: &[f32]) -> Vec<i16> {
 /// R47: how many ms the `.m4a` at `path` says it holds, as Media Foundation reads it; an error when it cannot read it.
 pub fn m4a_duration_ms(path: &Path) -> io::Result<u64> {
     let started = started()?;
-    let reader = started.reader(path).map_err(failed)?;
+    let reader = started.file_reader(&extended(path)?).map_err(failed)?;
     let value = unsafe {
         reader.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION)
     }
@@ -229,6 +241,30 @@ mod tests {
         }
         drop(tracks);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // spec: recording R47
+    #[test]
+    fn a_call_is_written_and_read_back_where_its_path_is_longer_than_windows_short_paths() {
+        let dir = folder("long").join("a".repeat(120)).join("b".repeat(60));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tracks = Tracks::open(
+            &tone(&dir, "mic.wav", 440.0, 1.0),
+            &tone(&dir, "system.wav", 660.0, 1.0),
+        )
+        .unwrap();
+        let copy = &crate::config().copy;
+        let aac = Aac {
+            sample_rate: copy.sample_rate,
+            bytes_per_second: copy.aac_bytes_per_second,
+        };
+        let out = dir.join(format!("{}.m4a", "c".repeat(80)));
+        assert!(out.as_os_str().len() > 260);
+        assert_eq!(write_m4a(&tracks, 1000, &out, aac).unwrap(), 1000);
+        let said = m4a_duration_ms(&out).unwrap();
+        assert!(said.abs_diff(1000) <= 100, "{said} ms");
+        drop(tracks);
+        let _ = std::fs::remove_dir_all(folder("long"));
     }
 
     // spec: recording R47

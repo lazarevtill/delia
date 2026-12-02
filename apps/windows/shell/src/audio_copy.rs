@@ -145,6 +145,8 @@ enum Outcome {
     Made,
     /// No folder is chosen any more: the list is empty.
     NoFolder,
+    /// It is no longer owed, or a folder was chosen since it was taken, which asked it again if it is still owed.
+    AskedAgain,
     /// Its note is gone, as moved to the Recycle Bin: it leaves the list.
     NoteGone,
     /// Its note's folder is there but its note cannot be read: it stays owed and held, with no line, as it has no page.
@@ -168,7 +170,7 @@ fn work(app: &AppHandle) {
                 copier = WAKE.wait(copier).unwrap();
             }
         };
-        let outcome = copy(app, &id, title);
+        let outcome = copy(app, &id, choice, title);
         settle(app, &id, choice, outcome);
     }
 }
@@ -187,16 +189,37 @@ fn background() {
     }
 }
 
-/// R47: one copy: the note's tracks opened and checked kept, as Save clip checks them (playback R4), each recorded
-/// source read as the recording's own, then the folder found, the unfinished copies left there removed, and the copy
-/// written.
-fn copy(app: &AppHandle, id: &str, title: Option<String>) -> Outcome {
+/// R47: where a copy taken from the queue under the folder choice `choice` goes, with this install's mark, as the
+/// folder choice is `now`: nowhere with no folder chosen, or once it is no longer owed or a folder was chosen since, so a
+/// call Stop saving copies let go never goes to a folder chosen after.
+fn destination(
+    settings: &Settings,
+    now: u64,
+    id: &str,
+    choice: u64,
+) -> Result<(String, String), Outcome> {
+    let (Some(folder), Some(writer)) = (&settings.audio_copy_folder, &settings.audio_copy_writer)
+    else {
+        return Err(Outcome::NoFolder);
+    };
+    if now != choice || !settings.audio_copies_owed.iter().any(|owed| owed == id) {
+        return Err(Outcome::AskedAgain);
+    }
+    Ok((folder.clone(), writer.clone()))
+}
+
+/// R47: one copy: the folder it goes to, then the note's tracks opened and checked kept, as Save clip checks them
+/// (playback R4), each recorded source read as the recording's own, then the folder found, the unfinished copies left
+/// there removed, and the copy written.
+fn copy(app: &AppHandle, id: &str, choice: u64, title: Option<String>) -> Outcome {
     let state = app.state::<NotesState>();
     let (folder, writer) = {
+        // The settings' lock, then the copier's, as a folder choice takes them, so neither changes in between.
         let settings = state.settings.lock().unwrap();
-        match (&settings.audio_copy_folder, &settings.audio_copy_writer) {
-            (Some(folder), Some(writer)) => (folder.clone(), writer.clone()),
-            _ => return Outcome::NoFolder,
+        let now = COPIER.lock().unwrap().choice;
+        match destination(&settings, now, id, choice) {
+            Ok(destination) => destination,
+            Err(outcome) => return outcome,
         }
     };
     let notes = Arc::clone(&state.notes);
@@ -384,7 +407,7 @@ fn settle(app: &AppHandle, id: &str, choice: u64, outcome: Outcome) {
             folder,
             retry: false,
         })),
-        Outcome::NoFolder | Outcome::NoteUnreadable => None,
+        Outcome::NoFolder | Outcome::NoteUnreadable | Outcome::AskedAgain => None,
         Outcome::Failed(folder, e) => {
             log("audio-copy-failed", &[("error", &e)]);
             let mut copier = COPIER.lock().unwrap();
@@ -543,8 +566,15 @@ pub fn audio_copy_retry(app: AppHandle, state: State<NotesState>, id: String) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Failed, UNFINISHED, copy_name, folder_name, offered, publish, remove_leftovers};
-    use std::path::PathBuf;
+    use super::{
+        Failed, Outcome, UNFINISHED, copy_name, destination, folder_name, offered, publish,
+        remove_leftovers, write_copy,
+    };
+    use delia_audio::WavWriter;
+    use delia_audio::m4a::{Aac, m4a_duration_ms};
+    use delia_audio::mix::Tracks;
+    use delia_store::settings::Settings;
+    use std::path::{Path, PathBuf};
     use std::time::{Duration, SystemTime};
 
     fn folder(name: &str) -> PathBuf {
@@ -616,6 +646,81 @@ mod tests {
         assert_eq!(out, dir.join(format!("{base}.m4a")));
         assert_eq!(std::fs::read(&out).unwrap(), b"copy");
         let _ = std::fs::remove_dir_all(folder("long"));
+    }
+
+    /// A second of a 16 kHz track, not silence.
+    fn track(path: &Path) {
+        let mut wav = WavWriter::create(path).unwrap();
+        let samples: Vec<f32> = (0..16_000)
+            .map(|i| ((i % 40) as f32 / 40.0) - 0.5)
+            .collect();
+        wav.write(&samples).unwrap();
+        wav.finish().unwrap();
+    }
+
+    // spec: recording R47
+    #[test]
+    fn a_whole_copy_is_written_read_back_and_published_where_its_path_is_longer_than_windows_short_paths()
+     {
+        let dir = folder("whole-long")
+            .join("a".repeat(120))
+            .join("b".repeat(60));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mic, system) = (dir.join("mic.wav"), dir.join("system.wav"));
+        track(&mic);
+        track(&system);
+        let tracks = Tracks::open(&mic, &system).unwrap();
+        let copy = &delia_audio::config().copy;
+        let aac = Aac {
+            sample_rate: copy.sample_rate,
+            bytes_per_second: copy.aac_bytes_per_second,
+        };
+        let base = "c".repeat(80);
+        let out = write_copy(&tracks, 1000, &dir, &base, "w", aac).unwrap();
+        assert_eq!(out, dir.join(format!("{base}.m4a")));
+        assert!(out.as_os_str().len() > 260);
+        assert!(m4a_duration_ms(&out).unwrap().abs_diff(1000) <= 100);
+        drop(tracks);
+        let leftovers = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with(UNFINISHED))
+            .count();
+        assert_eq!(leftovers, 0);
+        let _ = std::fs::remove_dir_all(folder("whole-long"));
+    }
+
+    // spec: recording R47
+    #[test]
+    fn a_copy_taken_from_the_queue_goes_only_to_the_folder_it_is_owed_to() {
+        let mut settings = Settings {
+            audio_copy_folder: Some("D:\\Calls".into()),
+            audio_copy_writer: Some("w".into()),
+            audio_copies_owed: vec!["n1".into()],
+            ..Settings::default()
+        };
+        assert!(matches!(
+            destination(&settings, 1, "n1", 1),
+            Ok((folder, writer)) if folder == "D:\\Calls" && writer == "w"
+        ));
+        // Stop saving copies and another folder chosen while it waited: no longer owed, it goes nowhere.
+        settings.audio_copies_owed.clear();
+        settings.audio_copy_folder = Some("E:\\Other".into());
+        assert!(matches!(
+            destination(&settings, 3, "n1", 1),
+            Err(Outcome::AskedAgain)
+        ));
+        // Another folder chosen while it waited: that choice asked it again.
+        settings.audio_copies_owed = vec!["n1".into()];
+        assert!(matches!(
+            destination(&settings, 2, "n1", 1),
+            Err(Outcome::AskedAgain)
+        ));
+        settings.audio_copy_folder = None;
+        assert!(matches!(
+            destination(&settings, 2, "n1", 2),
+            Err(Outcome::NoFolder)
+        ));
     }
 
     // spec: recording R47
