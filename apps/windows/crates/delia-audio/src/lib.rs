@@ -33,7 +33,7 @@ pub use resample::Resampler;
 pub use sessions::{SessionWatch, Waker, process_name};
 pub use track::{Track, TrackStatus};
 pub use watch::DeviceWatch;
-pub use wav::{WavWriter, read_wav, read_wav_range, wav_len};
+pub use wav::{WavWriter, own_wav_len, read_wav, read_wav_range, wav_len};
 
 /// The rate of every sample this crate hands out or writes.
 pub const SAMPLE_RATE: u32 = 16_000;

@@ -245,7 +245,7 @@ fn copy(app: &AppHandle, id: &str, choice: u64, title: Option<String>) -> Outcom
     for source in &note.sources {
         let path = store.audio_path(id, source.kind);
         if path.exists()
-            && let Err(e) = delia_audio::wav_len(&path)
+            && let Err(e) = delia_audio::own_wav_len(&path)
         {
             return failed(e);
         }
