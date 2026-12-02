@@ -71,6 +71,33 @@ struct Others {
     quiet: Mutex<Option<(u64, u64)>>,
 }
 
+/// Detection R2, R5: the computer's sound's quiet as the live transcript vouches for it, from `since` to how far it
+/// examined that sound: none without that sound, or while sound of it waits to be decoded, which may be speech.
+fn vouched_quiet(view: &recorder::LiveQuiet, since: u64) -> Option<(u64, u64)> {
+    let examined = view.others_examined?;
+    (!view.others_audible).then_some((since, examined))
+}
+
+/// Detection R2, R5: whether a stop at `left` may take the recording: one that waited for the computer's sound to be
+/// quiet only while that sound is still quiet for `call_end_quiet_ms` after it, as the live transcript vouches for it
+/// now, so speech that came meanwhile, decoded or still waiting, keeps the call going.
+fn still_quiet(live: &Live, left: Instant, rules: &Rules) -> bool {
+    if rules.call_end_quiet_ms == 0 || live.others.lines.load(Ordering::Relaxed) == 0 {
+        return true;
+    }
+    let Some(view) = live.recorder.live_quiet() else {
+        return false;
+    };
+    let Some((since, examined)) = *live.others.quiet.lock().unwrap() else {
+        return false;
+    };
+    let left_ms = left
+        .saturating_duration_since(live.recorder.origin)
+        .as_millis() as u64;
+    vouched_quiet(&view, since).is_some()
+        && examined.saturating_sub(since.max(left_ms)) >= rules.call_end_quiet_ms
+}
+
 /// Detection R5: the computer's sound's quiet of the recording, as instants.
 fn others_quiet(live: &Live) -> Option<(Instant, Instant)> {
     let origin = live.recorder.origin;
@@ -1356,8 +1383,10 @@ impl Notes {
                     if examined.is_none() {
                         others_clock.restart(now);
                     }
-                    *others.quiet.lock().unwrap() =
-                        examined.map(|examined| (others_clock.since(), examined));
+                    *others.quiet.lock().unwrap() = match (examined, &view) {
+                        (Some(_), Some(view)) => vouched_quiet(view, others_clock.since()),
+                        _ => None,
+                    };
                     pauses_seen = pauses;
                     interruptions_seen = view
                         .as_ref()
@@ -1426,7 +1455,8 @@ impl Notes {
                 Some(live)
                     if live.recorder.id != id
                         || live.recorder.paused()
-                        || (inferred && live.recorder.paused_once) =>
+                        || (inferred && live.recorder.paused_once)
+                        || !still_quiet(&live, left, rules) =>
                 {
                     *slot = Some(live);
                     return Ok(false);
@@ -2008,7 +2038,7 @@ mod tests {
     use super::{
         ActionError, Begun, Decoder, Engines, HandOver, Held, Labels, Live, Notes, Open, Opening,
         Power, Recorder, SpeechEngines, StartError, TrashError, add_live_line, opened_sources,
-        pin_stop, runner,
+        pin_stop, recorder, runner, vouched_quiet,
     };
     use delia_audio::{TrackStatus, WavWriter};
     use delia_core::detection::Rules;
@@ -2656,6 +2686,81 @@ mod tests {
         assert!(
             wav >= 750,
             "the WAV runs {wav} ms: the recording is kept whole"
+        );
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: detection R2 R5
+    #[test]
+    fn the_computers_quiet_is_vouched_only_while_none_of_its_sound_waits_to_be_decoded() {
+        let view = |others_examined, others_audible| recorder::LiveQuiet {
+            examined: 90_000,
+            lost: 0,
+            others_pending: 0,
+            audible: others_audible,
+            interruptions: 0,
+            others_examined,
+            others_audible,
+        };
+        // As far as that sound itself was examined, not the microphone.
+        assert_eq!(
+            vouched_quiet(&view(Some(70_000), false), 1_000),
+            Some((1_000, 70_000))
+        );
+        assert_eq!(
+            vouched_quiet(&view(Some(70_000), true), 1_000),
+            None,
+            "speech may wait to be decoded"
+        );
+        assert_eq!(
+            vouched_quiet(&view(None, false), 1_000),
+            None,
+            "no computer's sound"
+        );
+    }
+
+    // spec: detection R2 R5
+    #[test]
+    fn a_stop_that_waited_for_the_computers_quiet_looks_at_it_again_as_it_takes_the_recording() {
+        let (root, notes, _) = counted_notes(
+            "stop-quiet-again",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        let id = recording_in_slot(&notes);
+        {
+            let slot = notes.inner.recorder.lock().unwrap();
+            let live = slot.as_ref().unwrap();
+            live.others.lines.store(2, Ordering::Relaxed);
+            *live.others.quiet.lock().unwrap() = Some((1_000, 70_000));
+        }
+        let rules = Rules {
+            call_end_quiet_ms: 60_000,
+            ..call_end(0, 0)
+        };
+        // The live transcript cannot vouch for the quiet now, as with no device: the call may go on.
+        assert_eq!(
+            notes.stop_running_at(&id, origin(&notes), false, &rules),
+            Ok(false)
+        );
+        assert_eq!(notes.status().recording.as_deref(), Some(id.as_str()));
+        assert_eq!(notes.store().read_stop(&id).unwrap(), None);
+        // A recording with no line of the computer's sound stops at the let-go, as before.
+        notes
+            .inner
+            .recorder
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .others
+            .lines
+            .store(0, Ordering::Relaxed);
+        assert_eq!(
+            notes.stop_running_at(&id, origin(&notes), false, &rules),
+            Ok(true)
         );
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);

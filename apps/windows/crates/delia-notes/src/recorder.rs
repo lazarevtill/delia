@@ -45,6 +45,10 @@ pub(crate) struct LiveQuiet {
     /// A source's audio waiting for the live transcript holds sound, as speech not decoded yet may.
     pub(crate) audible: bool,
     pub(crate) interruptions: u64,
+    /// Detection R2, R5: how far the live transcript examined the computer's sound, none while it is not recorded.
+    pub(crate) others_examined: Option<u64>,
+    /// Detection R2, R5: the computer's sound waiting for the live transcript holds sound.
+    pub(crate) others_audible: bool,
 }
 
 impl Recorder {
@@ -305,6 +309,8 @@ impl Recorder {
             others_pending: system.map_or(0, |system| ms(system.live_pending())),
             audible: tracks().any(Track::live_pending_audible),
             interruptions: tracks().map(Track::breaks).sum(),
+            others_examined: system.map(|system| ms(system.live_examined().0)),
+            others_audible: system.is_some_and(Track::live_pending_audible),
         })
     }
 
