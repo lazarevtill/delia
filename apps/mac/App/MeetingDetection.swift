@@ -205,8 +205,8 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     /// R5: the fresh read's answer decides only the stop it was asked for, while this start of detection lasts and that
     /// recording still runs, not paused and never paused; it is never a report, so it gives no app a let-go and opens no episode. A listed app
     /// on the microphone other than the next call's, in the read or in a list the watch told since the ask, the recording's own
-    /// app included, or a read that failed cancels the stop and the new note, logged by its code; the recording, no longer the
-    /// app's, runs on until the user stops it.
+    /// app included, or a read that failed cancels the stop and the new note, logged by its code; the recording, no one's now,
+    /// runs on.
     private func answered(_ answer: FreshRead, id: String, _ token: Int) {
         guard on, token == generation, let ask = asked, ask.id == id else { return }
         asked = nil
