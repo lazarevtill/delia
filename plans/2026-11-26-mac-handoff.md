@@ -64,16 +64,6 @@ On branches or decided, not on `main` yet. Do not build these on the Mac ahead o
 ### On branches
 
 
-### Decided by the Windows session (2026-11-30), not built yet
-
-The owner's standing rule is that the sessions decide what a rule already decides and ask nothing. These were the open decisions of [the refresh plan](2026-11-26-windows-refresh.md)'s section 5; they are settled as follows, and each lands as its own pull request with its spec rule, config and fixtures.
-
-1. **A muted call is not stopped** (detection R5). Some meeting apps let go of the microphone while the user is muted. On Windows, a let-go ends the call only once the computer's sound has also been quiet for `callEndQuietSeconds` (new in `shared/config/detection.json`, 60):
-   - **The cut** goes to the later of the let-go and the end of the computer's sound's newest live line, plus `stopMarginSeconds`, so speech the call carried after the let-go is never dropped.
-   - **The quiet** counts only audio the live transcript has decoded and found empty after that line, so a live transcript running behind never fakes it.
-   - **Without live lines,** as with no speech engine installed or the call playing on another output, nothing proves quiet, and the stop stays as it is today: at the let-go.
-   - **The Mac:** it stops a detection-started recording uncut and has no live decoding without a visible view, so its R5 stays as it is.
-
 ### The Windows UI refresh
 
 The rest of [A calmer, more automatic Delia on Windows](2026-11-26-windows-refresh.md) lands slice by slice. Each pull request adds a row to section 5 saying what the Mac needs.
@@ -86,6 +76,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
+| #256 | Detection R2, R5, R7 (Windows): a let-go ends an episode that overlapped a recording with live lines of the computer's sound only once that sound has also been quiet for `callEndQuietSeconds` (new in `shared/config/detection.json`, 60), as the live transcript decoded it, and the stop is cut back past that sound's newest speech; without live lines the stop stays at the let-go; a new fixture area `shared/fixtures/call-end/` (`detector.json`), listed for the Mac in `pending.json` | Nothing: the Mac's R5 stays as it is, as it stops a detection-started recording uncut and decodes the computer's sound only while a live view shows; `DetectionConfig` ignores the new key. Leave `call-end` pending for the Mac. |
 | #255 | Calendar R16 for both apps: its common part above a `Windows:` and a `Mac:` line, the Mac's text unchanged but for its opening; Windows' Meetings page reads the connected calendar for the page's days, `pastDays`, `aheadDays`, `pageMaxEvents` and `pageMaxPages` new in `shared/config/calendar.json`, which the Mac does not decode; `page.meetings`, `meetings.none`, `meetings.read-failed` and `meetings.recorded` gain `windows`, and the Windows-only `meetings.not-connected` and `meetings.connect` are added; ask's opening line names the page's Brief for both; on Windows a brief is refused once its meeting has ended, Home's too | Nothing. |
 | #254 | Recording R43, R47 (Windows): Keep up to's No limit (`audioBudgetUnlimited` in Windows' `settings.json`) and each call's audio also saved to a folder the user chooses, as the Mac does; `settings.audio-budget-unlimited`, `settings.audio-copy`, `settings.audio-copy-choose`, `settings.audio-copy-clear` and `note.audio-copy-failed` lose their `-mac` suffix and gain `windows`, `home.try-again` gains `windows`, and the Mac's calls of their accessors are renamed to match (`AudioCopy.swift`, `AudioRetention.swift`, `NotePage.swift`, `AudioCopyTests.swift`); `copy` (`sampleRate`, `aacBytesPerSecond`, `leftoverHours`) added to `shared/config/recording.json`, read only by Windows | Run the Mac's checks once on the renamed accessors; nothing else: the Mac keeps `mac.leftoverCopyHours`. |
 | #253 | Recording R36, R40 (Windows): the recorder reports a Resume opening the devices and a Stop taken; the Record control and the pill hold Pause while resuming, and Stop and Pause or Resume once a Stop is taken, saying “Saving · 1:01” with the time stopped at the Stop, as the Mac does since #246; `record.saving-elapsed` gains `windows`; the Windows-only `shared/fixtures/recording/island.json` gains three cases and a held colour | Nothing. |
@@ -135,7 +126,6 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 **Open from Windows:**
 
-- The decided pieces of section 4 will touch `shared/config/detection.json`, `shared/config/recording.json`, `shared/fixtures/auto-stop/`, `docs/specs/detection.md`, `docs/specs/recording.md` and `docs/specs/note.md`. Pull before editing any of them.
 - This page's section 4 is updated by the Windows session in the pull request that merges each branch, with the rule numbers as merged.
 
 ### Mac → Windows

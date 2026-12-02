@@ -24,4 +24,9 @@ impl QuietClock {
     pub fn quiet_ms(&self, now: u64) -> u64 {
         now.saturating_sub(self.from)
     }
+
+    /// Where the quiet began.
+    pub fn since(&self) -> u64 {
+        self.from
+    }
 }

@@ -677,6 +677,7 @@ mod tests {
                 paused: status["paused"].as_bool().unwrap(),
                 paused_once: false,
                 others_lines: 0,
+                others_quiet: None,
                 resuming: false,
                 saving: false,
                 sources: status["sources"]
@@ -739,6 +740,7 @@ mod tests {
             paused,
             paused_once: false,
             others_lines: 0,
+            others_quiet: None,
             resuming: false,
             saving: false,
             sources: vec![TrackStatus {

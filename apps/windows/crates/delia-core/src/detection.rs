@@ -25,6 +25,9 @@ pub struct Rules {
     pub floor_ms: u64,
     /// R5: how long an app's episode must overlap a recording detection did not start before the recording is its call's.
     pub call_min_ms: u64,
+    /// R2, R5: how long the computer's sound must also have been quiet before a let-go ends an episode that overlapped a
+    /// recording with live lines of it, so a muted call is not ended; 0 ends it at its grace as before.
+    pub call_end_quiet_ms: u64,
     pub apps: Vec<MeetingApp>,
 }
 
@@ -72,11 +75,60 @@ pub struct Running<'a> {
     pub paused_once: bool,
     /// How many live lines the computer's sound gave it so far (recording R34).
     pub others_lines: u64,
+    /// R2, R5: the computer's sound's quiet as the live transcript vouches for it, or `None` while it cannot.
+    pub others_quiet: Option<OthersQuiet>,
+}
+
+/// R2, R5: in the detector's ms, where the computer's sound's quiet began, at the end of its newest speech or of the
+/// latest moment the live transcript could not vouch for it, and how far the live transcript examined the recording.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OthersQuiet {
+    pub since: u64,
+    pub examined: u64,
+}
+
+/// R2, R5: whether the episode of `app`, which let go at `left`, waits past its grace for the computer's sound to be
+/// quiet, while the recording it overlapped has live lines of that sound: always once `app` holds the microphone again,
+/// as the call went on; never while another listed app holds it; else until that sound was quiet for
+/// `call_end_quiet_ms` after the later of the let-go and its newest speech, as the live transcript vouches for it.
+fn waits_for_quiet(
+    rules: &Rules,
+    app: &str,
+    left: u64,
+    holding: &[&str],
+    recording: Option<Running<'_>>,
+) -> bool {
+    let Some(running) = recording else {
+        return false;
+    };
+    if rules.call_end_quiet_ms == 0 || running.others_lines == 0 {
+        return false;
+    }
+    if holding.contains(&app) {
+        return true;
+    }
+    if !holding.is_empty() {
+        return false;
+    }
+    running.others_quiet.is_none_or(|quiet| {
+        quiet.examined.saturating_sub(quiet.since.max(left)) < rules.call_end_quiet_ms
+    })
+}
+
+/// R5: where a stop at a call's end cuts from: the app's let-go, or, once the episode waited for the computer's sound to
+/// be quiet, the later of it and that sound's newest speech.
+fn cut_from(rules: &Rules, left: u64, recording: Running<'_>) -> u64 {
+    match recording.others_quiet {
+        Some(quiet) if rules.call_end_quiet_ms > 0 && recording.others_lines > 0 => {
+            left.max(quiet.since)
+        }
+        _ => left,
+    }
 }
 
 /// An app's episode (R2): when it started, when the app let go of the microphone if it does not hold it now, whether
-/// it was offered (R3), the recording it overlapped (R5), and whether it held the microphone for `sustain_ms`, which
-/// makes it a call (recording R45).
+/// it was offered (R3), the recording it overlapped (R5), whether it held the microphone for `sustain_ms`, which
+/// makes it a call (recording R45), and whether, past its grace, it waits for the computer's sound to be quiet.
 #[derive(Clone, Debug)]
 struct Episode {
     since: u64,
@@ -84,6 +136,7 @@ struct Episode {
     offered: bool,
     call: Option<Call>,
     sustained: bool,
+    waiting: bool,
 }
 
 /// R5: the recording an episode overlapped: its note, the first moment a step saw both, and the computer's sound's
@@ -114,11 +167,14 @@ pub struct Detector {
 }
 
 /// R3, R5: a stop asked for and not yet reported done: its recording's note, and whether it was inferred, as a Pause
-/// refuses an inferred stop once made and an owned one only while it lasts.
+/// refuses an inferred stop once made and an owned one only while it lasts; and the episode it ended and the
+/// recording's owner then, given back when the computer's sound refuses the stop (R2).
 #[derive(Clone, Debug)]
 struct Stopping {
     note: String,
     inferred: bool,
+    ended: Option<(String, Episode)>,
+    owner: Option<Owner>,
 }
 
 impl Detector {
@@ -133,26 +189,38 @@ impl Detector {
         automatic: bool,
     ) -> Option<Action> {
         // R2: let go for `grace_ms`, the episode is over, also when the moment passed unseen and the app holds the
-        // microphone again now, which is then a new episode.
+        // microphone again now, which is then a new episode; but one that overlapped a recording with live lines of
+        // the computer's sound waits, while no listed app holds the microphone, until that sound was quiet too, so
+        // a muted call goes on, and its app holding the microphone again is the same episode.
+        for (app, episode) in &mut self.episodes {
+            episode.waiting = episode.left.is_some_and(|left| {
+                now >= left + rules.grace_ms
+                    && episode.call.as_ref().is_some_and(|call| {
+                        recording.is_some_and(|running| running.note == call.note)
+                    })
+                    && waits_for_quiet(rules, app, left, holding, recording)
+            });
+        }
         let (ended, open): (BTreeMap<String, Episode>, _) = std::mem::take(&mut self.episodes)
             .into_iter()
             .partition(|(_, episode)| {
-                episode
-                    .left
-                    .is_some_and(|left| now >= left + rules.grace_ms)
+                !episode.waiting
+                    && episode
+                        .left
+                        .is_some_and(|left| now >= left + rules.grace_ms)
             });
         self.episodes = open;
         for &app in holding {
-            self.episodes
-                .entry(app.to_string())
-                .or_insert(Episode {
-                    since: now,
-                    left: None,
-                    offered: false,
-                    call: None,
-                    sustained: false,
-                })
-                .left = None;
+            let episode = self.episodes.entry(app.to_string()).or_insert(Episode {
+                since: now,
+                left: None,
+                offered: false,
+                call: None,
+                sustained: false,
+                waiting: false,
+            });
+            episode.left = None;
+            episode.waiting = false;
         }
         // Recording R45: held now, at its sustain moment or after it, as an offer waits for (R3).
         for (app, episode) in &mut self.episodes {
@@ -197,12 +265,6 @@ impl Detector {
             return None;
         }
         let stop = self.stop(rules, now, holding, recording, &ended);
-        if let Some(Action::Stop { note, inferred, .. }) = &stop {
-            self.stopping = Some(Stopping {
-                note: note.clone(),
-                inferred: *inferred,
-            });
-        }
         // R3: an episode that sees a recording counts as offered, but for one that starts while a stop at a call's end
         // is under way, as the next call's after the last one ended.
         if recording.is_some() && stop.is_none() {
@@ -260,9 +322,15 @@ impl Detector {
                             let next =
                                 next_call(rules, &self.episodes, holding, since, &owner.note);
                             if free(&owner.app) || next.is_some() {
+                                self.stopping = Some(Stopping {
+                                    note: owner.note.clone(),
+                                    inferred: false,
+                                    ended: Some((owner.app.clone(), episode.clone())),
+                                    owner: Some(owner.clone()),
+                                });
                                 return Some(Action::Stop {
                                     note: owner.note,
-                                    left,
+                                    left: cut_from(rules, left, running),
                                     inferred: false,
                                     next,
                                 });
@@ -297,9 +365,18 @@ impl Detector {
                 _ => None,
             }
         })?;
-        let left = left?;
+        let left = cut_from(rules, left?, running);
         let next = next_call(rules, &self.episodes, holding, since, running.note);
-        (free(app) || next.is_some()).then(|| Action::Stop {
+        if !free(app) && next.is_none() {
+            return None;
+        }
+        self.stopping = Some(Stopping {
+            note: running.note.to_string(),
+            inferred: true,
+            ended: ended.get(app).map(|episode| (app.clone(), episode.clone())),
+            owner: None,
+        });
+        Some(Action::Stop {
             note: running.note.to_string(),
             left,
             inferred: true,
@@ -328,6 +405,32 @@ impl Detector {
         }
     }
 
+    /// R2, R5: the stop of `note` was refused as the computer's sound was no longer quiet when it took the recording: the
+    /// call goes on, so the episode it ended is back, waiting for that quiet again, with the recording's owner then; its
+    /// app holding the microphone since continues it.
+    pub fn sounding(&mut self, note: &str) {
+        let Some(stopping) = self.stopping.take_if(|stopping| stopping.note == note) else {
+            return;
+        };
+        if let Some((app, episode)) = stopping.ended {
+            let left = self
+                .episodes
+                .get(&app)
+                .map_or(episode.left, |again| again.left);
+            self.episodes.insert(
+                app,
+                Episode {
+                    left,
+                    waiting: left.is_some(),
+                    ..episode
+                },
+            );
+        }
+        if self.owner.is_none() {
+            self.owner = stopping.owner;
+        }
+    }
+
     /// R2, R3, recording R45: whether an app's episode that held the microphone for `sustain_ms` is open at the last
     /// step, which is a call: a shorter grab, as a device probe, is none; a let-go shorter than `grace_ms` keeps it.
     pub fn in_call(&self) -> bool {
@@ -344,12 +447,31 @@ impl Detector {
             .min()
     }
 
+    /// R2, R7: whether an episode past its grace waits for the computer's sound to be quiet, which the recorder's
+    /// reports, not a moment of the detector's, tell.
+    pub fn waiting_for_quiet(&self) -> bool {
+        self.episodes.values().any(|episode| episode.waiting)
+    }
+
+    /// R5, R7: whether a step with `recording` may end an episode that waited for the computer's sound to be quiet, as
+    /// that sound was quiet long enough or the recording ended, so the runner reads the microphone's apps afresh first.
+    pub fn quiet_may_end(&self, rules: &Rules, recording: Option<Running<'_>>) -> bool {
+        self.episodes.iter().any(|(app, episode)| {
+            episode.waiting
+                && episode
+                    .left
+                    .is_some_and(|left| !waits_for_quiet(rules, app, left, &[], recording))
+        })
+    }
+
     /// R7: the next moment at which a step may act with nothing else changed: an episode's offer, or its end. `None`
-    /// while no episode waits for either. While a stop is under way an offer waits for the recorder's report instead.
+    /// while no episode waits for either. While a stop is under way an offer waits for the recorder's report instead,
+    /// and an episode waiting for the computer's sound to be quiet waits for the recorder's reports too.
     pub fn next(&self, rules: &Rules) -> Option<u64> {
         self.episodes
             .values()
             .filter_map(|episode| match episode.left {
+                Some(_) if episode.waiting => None,
                 Some(left) => Some(left + rules.grace_ms),
                 None if !episode.offered && self.stopping.is_none() => {
                     Some(episode.since + rules.sustain_ms)
