@@ -168,8 +168,11 @@ pub struct StatusView {
     recording: Option<String>,
     elapsed_ms: u64,
     paused: bool,
-    /// Recording R36: a Resume opens the devices again, or a Stop was taken and the recording is being saved.
+    /// Recording R36: a Resume opens the devices again, or a Stop was taken and the recording is being saved; each
+    /// left out while false.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     resuming: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     saving: bool,
     sources: Vec<SourceView>,
     progress: Option<ProgressView>,
@@ -974,6 +977,8 @@ mod tests {
             recording: Some(id.into()),
             elapsed_ms: 61000,
             paused: true,
+            resuming: false,
+            saving: false,
             sources: vec![SourceView {
                 kind: "microphone".into(),
                 connected: true,

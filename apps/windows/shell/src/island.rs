@@ -4849,7 +4849,8 @@ mod tests {
                 "{}",
                 case.name
             );
-            let held: Vec<String> = Command::ALL
+            // Of the recording's two buttons, those it holds.
+            let held: Vec<String> = [Command::Stop, toggle(found.paused)]
                 .into_iter()
                 .filter(|&command| held(Some(found), command))
                 .map(command_name)
