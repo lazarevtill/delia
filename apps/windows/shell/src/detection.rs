@@ -244,12 +244,15 @@ fn current(generation: u64) -> Option<std::sync::MutexGuard<'static, ()>> {
 /// The recorder's newest report: its recording, whether it is paused or was ever paused, and its live lines of the
 /// computer's sound (R5).
 static RECORDING: Mutex<RecorderStatus> = Mutex::new(RecorderStatus {
+    seq: 0,
     recording: None,
     elapsed_ms: 0,
     paused: false,
     paused_once: false,
     others_lines: 0,
     others_quiet: None,
+    resuming: false,
+    saving: false,
     sources: Vec::new(),
 });
 

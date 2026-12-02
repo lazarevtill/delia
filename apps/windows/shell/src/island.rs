@@ -71,12 +71,12 @@ use windows::Win32::UI::Accessibility::{
     NotificationProcessing_ImportantMostRecent, ProviderOptions,
     ProviderOptions_ServerSideProvider, ProviderOptions_UseComThreading,
     StructureChangeType_ChildrenInvalidated, UIA_AutomationIdPropertyId, UIA_ButtonControlTypeId,
-    UIA_ControlTypePropertyId, UIA_E_ELEMENTNOTAVAILABLE,
+    UIA_ControlTypePropertyId, UIA_E_ELEMENTNOTAVAILABLE, UIA_E_ELEMENTNOTENABLED,
     UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_ExpandCollapsePatternId,
-    UIA_FullDescriptionPropertyId, UIA_InvokePatternId, UIA_IsKeyboardFocusablePropertyId,
-    UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_PaneControlTypeId, UiaAppendRuntimeId,
-    UiaClientsAreListening, UiaDisconnectProvider, UiaHostProviderFromHwnd,
-    UiaRaiseAutomationPropertyChangedEvent, UiaRaiseNotificationEvent,
+    UIA_FullDescriptionPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId,
+    UIA_IsKeyboardFocusablePropertyId, UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID,
+    UIA_PaneControlTypeId, UiaAppendRuntimeId, UiaClientsAreListening, UiaDisconnectProvider,
+    UiaHostProviderFromHwnd, UiaRaiseAutomationPropertyChangedEvent, UiaRaiseNotificationEvent,
     UiaRaiseStructureChangedEvent, UiaRect, UiaReturnRawElementProvider, UiaRootObjectId,
 };
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
@@ -298,18 +298,46 @@ fn motion_is_on() -> bool {
     read.is_err() || on.as_bool()
 }
 
-/// A recording, paused or not, as the pill shows it.
+/// A recording, paused or not, as the pill shows it: a Resume opening the devices shows as recording, and a Stop taken
+/// as saving.
 #[derive(Clone, Debug, PartialEq)]
 struct Model {
     paused: bool,
     elapsed_ms: u64,
+    resuming: bool,
+    saving: bool,
 }
 
 fn model(status: &RecorderStatus) -> Option<Model> {
     status.recording.as_ref().map(|_| Model {
-        paused: status.paused,
+        paused: status.paused && !status.resuming,
         elapsed_ms: status.elapsed_ms,
+        resuming: status.resuming,
+        saving: status.saving,
     })
+}
+
+/// R36, R40: a button the recording holds, dimmed and doing nothing: Pause while a Resume opens the devices, and Pause
+/// or Resume and Stop once a Stop is taken, until the recording ends.
+fn held(model: Option<&Model>, command: Command) -> bool {
+    model.is_some_and(|model| match command {
+        Command::Stop => model.saving,
+        Command::Pause | Command::Resume => model.saving || model.resuming,
+        _ => false,
+    })
+}
+
+/// R40: of the buttons drawn `now`, each with whether the recording holds it, those drawn `before` too whose hold
+/// changed, with whether each is enabled now: a button that stays keeps its element, so UI Automation is told.
+fn enabled_changes(before: &[(Command, bool)], now: &[(Command, bool)]) -> Vec<(Command, bool)> {
+    now.iter()
+        .filter(|(command, held)| {
+            before
+                .iter()
+                .any(|(was, was_held)| was == command && was_held != held)
+        })
+        .map(|&(command, held)| (command, !held))
+        .collect()
 }
 
 /// The command of the recording's first button: Pause while recording, Resume while paused.
@@ -326,9 +354,11 @@ fn dot(paused: bool) -> &'static str {
     if paused { "muted" } else { "recording" }
 }
 
-/// The clock's text: the elapsed time, after "Paused" while paused.
+/// The clock's text: the elapsed time, after "Saving" once a Stop is taken, else after "Paused" while paused.
 fn label(model: &Model) -> String {
-    if model.paused {
+    if model.saving {
+        s::record_saving_elapsed(&clock(model.elapsed_ms))
+    } else if model.paused {
         s::tray_paused(&clock(model.elapsed_ms))
     } else {
         clock(model.elapsed_ms)
@@ -340,6 +370,7 @@ fn label(model: &Model) -> String {
 fn name(model: Option<&Model>) -> String {
     match model {
         None => s::pill_name(),
+        Some(model) if model.saving => s::record_saving_elapsed(&clock(model.elapsed_ms)),
         Some(model) if model.paused => s::tray_paused(&clock(model.elapsed_ms)),
         Some(model) => s::tray_recording(&clock(model.elapsed_ms)),
     }
@@ -960,7 +991,7 @@ struct Tint {
 }
 
 /// The colours of the capsule, its outline, the icons and the clock, a button under the pointer or pressed, the icon
-/// on such a button, the Stop button's own disc and the dot.
+/// on such a button, the Stop button's own disc, the dot and a held button's icon.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Palette {
     fill: Tint,
@@ -971,6 +1002,7 @@ struct Palette {
     active_ink: Tint,
     stop: Tint,
     dot: Tint,
+    held: Tint,
 }
 
 /// The pill's colours: black and white at `presence.json`'s alphas with the dark tokens, or in a contrast theme its
@@ -994,6 +1026,7 @@ fn palette(contrast: bool, look: Look, paused: bool, size: &Size) -> Palette {
             } else {
                 COLOR_HIGHLIGHT
             }),
+            held: opaque(COLOR_GRAYTEXT),
         };
     }
     let rest = look == Look::Rest;
@@ -1021,6 +1054,7 @@ fn palette(contrast: bool, look: Look, paused: bool, size: &Size) -> Palette {
         active_ink: text,
         stop: tint(Paint::White, size.stop_alpha),
         dot: tint(Paint::Token(dot(paused)), 1.0),
+        held: tint(Paint::Token("muted"), 1.0),
     }
 }
 
@@ -1343,6 +1377,7 @@ fn draw(
         let pressed = brush(palette.pressed)?;
         let stop = brush(palette.stop)?;
         let dot = brush(palette.dot)?;
+        let held_ink = brush(palette.held)?;
         let unit = size.icon_dip * scale / 24.0;
         let triangle = layout
             .parts
@@ -1494,7 +1529,10 @@ fn draw(
                     if command == Command::Stop {
                         target.FillRoundedRectangle(&disc, &stop);
                     }
-                    let active = if scene.pressed == Some(command) {
+                    let held = held(scene.model.as_ref(), command);
+                    let active = if held {
+                        false
+                    } else if scene.pressed == Some(command) {
                         target.FillRoundedRectangle(&disc, &pressed);
                         true
                     } else if scene.hot == Some(command) {
@@ -1503,7 +1541,13 @@ fn draw(
                     } else {
                         false
                     };
-                    let ink = if active { &active_ink } else { &ink };
+                    let ink = if held {
+                        &held_ink
+                    } else if active {
+                        &active_ink
+                    } else {
+                        &ink
+                    };
                     let tall = at.bottom - at.top;
                     let wide = at.right - at.left > 1.5 * tall;
                     let centre = Vector2 {
@@ -2069,12 +2113,15 @@ pub(crate) fn note_changed(app: &AppHandle, id: &str) {
 
 /// The recorder's newest report, which the card reads when it shows.
 static LATEST: Mutex<RecorderStatus> = Mutex::new(RecorderStatus {
+    seq: 0,
     recording: None,
     elapsed_ms: 0,
     paused: false,
     paused_once: false,
     others_lines: 0,
     others_quiet: None,
+    resuming: false,
+    saving: false,
     sources: Vec::new(),
 });
 
@@ -2323,6 +2370,8 @@ struct State {
     description: String,
     /// What UI Automation was last told: the pill shows more than its bar, the card while recording.
     shows_more: bool,
+    /// The buttons drawn last, each with whether the recording held it (R40), as UI Automation was told.
+    held: Vec<(Command, bool)>,
     /// An offer to record, and whether its time is up, so it goes once the pointer leaves.
     prompt: Option<(Offer, bool)>,
 }
@@ -2508,6 +2557,7 @@ impl Window {
             line: None,
             description: String::new(),
             shows_more: false,
+            held: Vec::new(),
             prompt: None,
             seed: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -2997,6 +3047,11 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
         .unwrap_or_default();
     let old_description = std::mem::replace(&mut state.description, description.clone());
     let old_name = std::mem::replace(&mut state.name, new_name.clone());
+    let holds: Vec<(Command, bool)> = buttons(&layout)
+        .into_iter()
+        .map(|command| (command, held(scene.model.as_ref(), command)))
+        .collect();
+    let enabled = enabled_changes(&std::mem::replace(&mut state.held, holds.clone()), &holds);
     state.layout = Some(layout);
     state.check_drawn = scene.look == Look::Ready && scene.ready.1;
     // Kept while the pill draws often, the recording too, card or not.
@@ -3052,6 +3107,19 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
                     UIA_FullDescriptionPropertyId,
                     &VARIANT::from(old_description.as_str()),
                     &VARIANT::from(description.as_str()),
+                );
+            }
+            for (command, now) in enabled {
+                let element: IRawElementProviderSimple = Button {
+                    hwnd: hwnd.0 as isize,
+                    command,
+                }
+                .into();
+                let _ = UiaRaiseAutomationPropertyChangedEvent(
+                    &element,
+                    UIA_IsEnabledPropertyId,
+                    &VARIANT::from(!now),
+                    &VARIANT::from(now),
                 );
             }
             if was_expanded != expanded {
@@ -3133,7 +3201,11 @@ fn moved(hwnd: HWND, x: f32, y: f32) {
     };
     let arm = !std::mem::replace(&mut state.tracking, true);
     let grace = std::mem::take(&mut state.grace);
-    let hot = state.layout.as_ref().and_then(|layout| hit(layout, x, y));
+    let hot = state
+        .layout
+        .as_ref()
+        .and_then(|layout| hit(layout, x, y))
+        .filter(|&command| !held(state.model.as_ref(), command));
     let changed = !state.hovered || hot != state.hot;
     state.hovered = true;
     state.hot = hot;
@@ -3203,7 +3275,12 @@ fn pressed(hwnd: HWND, x: f32, y: f32) {
     let Ok(mut state) = cell.try_borrow_mut() else {
         return;
     };
-    let Some(command) = state.layout.as_ref().and_then(|layout| hit(layout, x, y)) else {
+    let Some(command) = state
+        .layout
+        .as_ref()
+        .and_then(|layout| hit(layout, x, y))
+        .filter(|&command| !held(state.model.as_ref(), command))
+    else {
         return;
     };
     state.pressed = Some(command);
@@ -3522,8 +3599,14 @@ unsafe extern "system" fn window_proc(
             return LRESULT(0);
         }
         RUN => {
+            // R40: a button the recording holds does nothing, also when its click came before the hold.
             let app = state_of(hwnd)
                 .and_then(|cell| cell.try_borrow().ok())
+                .filter(|state| {
+                    Command::ALL
+                        .get(wparam.0)
+                        .is_some_and(|&command| !held(state.model.as_ref(), command))
+                })
                 .map(|state| state.app.clone());
             if let (Some(app), Some(&command)) = (app, Command::ALL.get(wparam.0)) {
                 // The prompt's own buttons: Record records its meeting or event, a heads-up's Open Delia shows its
@@ -3883,6 +3966,8 @@ impl IRawElementProviderSimple_Impl for Button_Impl {
             VARIANT::from(id.as_str().unwrap_or_default())
         } else if property == UIA_IsKeyboardFocusablePropertyId {
             VARIANT::from(false)
+        } else if property == UIA_IsEnabledPropertyId {
+            VARIANT::from(!self.held())
         } else {
             VARIANT::default()
         })
@@ -3890,6 +3975,19 @@ impl IRawElementProviderSimple_Impl for Button_Impl {
 
     fn HostRawElementProvider(&self) -> windows::core::Result<IRawElementProviderSimple> {
         none()
+    }
+}
+
+impl Button_Impl {
+    /// R40: whether the recording holds this button now.
+    fn held(&self) -> bool {
+        state_of(HWND(self.hwnd as _))
+            .and_then(|cell| {
+                cell.try_borrow()
+                    .ok()
+                    .map(|state| held(state.model.as_ref(), self.command))
+            })
+            .unwrap_or(false)
     }
 }
 
@@ -3947,6 +4045,9 @@ impl IInvokeProvider_Impl for Button_Impl {
     /// The same command as a click, run after this call returns.
     fn Invoke(&self) -> windows::core::Result<()> {
         self.at()?;
+        if self.held() {
+            return Err(HRESULT(UIA_E_ELEMENTNOTENABLED as i32).into());
+        }
         run(HWND(self.hwnd as _), self.command);
         Ok(())
     }
@@ -3956,9 +4057,9 @@ impl IInvokeProvider_Impl for Button_Impl {
 mod tests {
     use super::{
         Command, Island, Layout, Look, Model, Paint, Part, Scene, Size, Surface, Tint, blink_wait,
-        clock, colour, contrast, d2d_colour, dot, hit, index, label, layout, look, make_window,
-        model, motion_timers, name, palette, render, size, spring, springing, timings, toggle,
-        wave_step,
+        clock, colour, contrast, d2d_colour, dot, enabled_changes, held, hit, index, label, layout,
+        look, make_window, model, motion_timers, name, palette, render, size, spring, springing,
+        timings, toggle, wave_step,
     };
     use super::{HWND, HWND_TOPMOST, WPARAM, kept_on_top, may_raise, overlaps, relevant};
     use super::{Offer, Pending, keeps, prompt_card, queue, take_stopped};
@@ -4138,6 +4239,10 @@ mod tests {
         elapsed_ms: u64,
         paused: bool,
         sources: Vec<Source>,
+        #[serde(default)]
+        resuming: bool,
+        #[serde(default)]
+        saving: bool,
     }
 
     #[derive(Deserialize)]
@@ -4156,6 +4261,10 @@ mod tests {
         clock: String,
         dot: String,
         toggle: String,
+        #[serde(default)]
+        saving: bool,
+        #[serde(default)]
+        held: Vec<String>,
     }
 
     /// `flags` is `SPI_GETHIGHCONTRAST`'s `dwFlags`, `null` when they cannot be read.
@@ -4184,6 +4293,7 @@ mod tests {
         active_ink: (String, f32),
         stop: (String, f32),
         dot: (String, f32),
+        held: (String, f32),
     }
 
     fn tint_name(tint: Tint) -> (String, f32) {
@@ -4271,12 +4381,15 @@ mod tests {
 
     fn recorder_status(status: &Status) -> RecorderStatus {
         RecorderStatus {
+            seq: 0,
             recording: status.recording.clone(),
             elapsed_ms: status.elapsed_ms,
             paused: status.paused,
             paused_once: false,
             others_lines: 0,
             others_quiet: None,
+            resuming: status.resuming,
+            saving: status.saving,
             sources: status
                 .sources
                 .iter()
@@ -4628,12 +4741,15 @@ mod tests {
         };
         for case in &fixture().card_rows {
             let status = RecorderStatus {
+                seq: 0,
                 recording: Some("n".into()),
                 elapsed_ms: 1000,
                 paused: case.paused,
                 paused_once: false,
                 others_lines: 0,
                 others_quiet: None,
+                resuming: false,
+                saving: false,
                 sources: case
                     .sources
                     .iter()
@@ -4755,6 +4871,24 @@ mod tests {
 
     // spec: recording R40
     #[test]
+    fn a_button_that_stays_tells_ui_automation_when_its_hold_changes() {
+        let held = [(Command::Pause, true), (Command::Stop, true)];
+        let free = [(Command::Pause, false), (Command::Stop, false)];
+        assert_eq!(
+            enabled_changes(&held, &free),
+            vec![(Command::Pause, true), (Command::Stop, true)]
+        );
+        assert_eq!(
+            enabled_changes(&free, &[(Command::Pause, true), (Command::Stop, false)]),
+            vec![(Command::Pause, false)]
+        );
+        assert!(enabled_changes(&free, &free).is_empty());
+        // A button new to the pill is told by the structure's change.
+        assert!(enabled_changes(&[(Command::Resume, true)], &[(Command::Pause, false)]).is_empty());
+    }
+
+    // spec: recording R40
+    #[test]
     fn the_pill_shows_the_recording_paused_or_not() {
         for case in &fixture().models {
             let found = model(&recorder_status(&case.status));
@@ -4768,14 +4902,18 @@ mod tests {
                 continue;
             };
             assert_eq!(
-                *found,
-                Model {
-                    paused: shown.paused,
-                    elapsed_ms: shown.elapsed_ms
-                },
+                (found.paused, found.elapsed_ms, found.saving),
+                (shown.paused, shown.elapsed_ms, shown.saving),
                 "{}",
                 case.name
             );
+            // Of the recording's two buttons, those it holds.
+            let held: Vec<String> = [Command::Stop, toggle(found.paused)]
+                .into_iter()
+                .filter(|&command| held(Some(found), command))
+                .map(command_name)
+                .collect();
+            assert_eq!(held, shown.held, "{}", case.name);
             assert_eq!(clock(found.elapsed_ms), shown.clock, "{}", case.name);
             assert_eq!(dot(found.paused), shown.dot, "{}", case.name);
             assert_eq!(
@@ -4785,7 +4923,10 @@ mod tests {
                 case.name
             );
             // The texts are the app's: the clock, with the catalog's words around it.
-            let (text, window) = if found.paused {
+            let (text, window) = if found.saving {
+                let saving = s::record_saving_elapsed(&shown.clock);
+                (saving.clone(), saving)
+            } else if found.paused {
                 let paused = s::tray_paused(&shown.clock);
                 (paused.clone(), paused)
             } else {
@@ -4819,7 +4960,8 @@ mod tests {
                     found.pressed,
                     found.active_ink,
                     found.stop,
-                    found.dot
+                    found.dot,
+                    found.held
                 ]
                 .map(tint_name),
                 [
@@ -4830,7 +4972,8 @@ mod tests {
                     &case.pressed,
                     &case.active_ink,
                     &case.stop,
-                    &case.dot
+                    &case.dot,
+                    &case.held
                 ]
                 .map(Clone::clone),
                 "{}",
@@ -4875,7 +5018,12 @@ mod tests {
     }
 
     fn at(paused: bool, elapsed_ms: u64) -> Model {
-        Model { paused, elapsed_ms }
+        Model {
+            paused,
+            elapsed_ms,
+            resuming: false,
+            saving: false,
+        }
     }
 
     /// A surface that counts what the pill does with it; dropping it counts as releasing the window.

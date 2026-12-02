@@ -23,7 +23,6 @@ use delia_store::summary_file::Loaded;
 use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -54,6 +53,12 @@ pub fn open(
             crate::island::note_processing(&progress.id);
         }
         NotesEvent::Recorder(status) => {
+            // Recording R36, R40: a report read before one already told, as a watch tick's after a Resume's, is
+            // dropped; the rest reach every consumer in their order.
+            let mut told = TOLD.lock().unwrap();
+            if !newer(&mut told, status.seq) {
+                return;
+            }
             let _ = handle.emit("recorder-status", &status_view(&handle, &status));
             crate::island::recorder(&handle, &status);
             crate::detection::recorder(&status);
@@ -106,8 +111,18 @@ pub(crate) fn labels() -> Labels {
     }
 }
 
-/// Numbers each status the window is sent, by event or by answer, so it keeps the newest whichever arrives last.
-static NEXT_STATUS: AtomicU64 = AtomicU64::new(1);
+/// The newest recorder report told so far, by its place in the notes' order (`RecorderStatus::seq`); held while one is
+/// told, so the reports reach the window, the pill, the tray and detection in that order.
+static TOLD: Mutex<u64> = Mutex::new(0);
+
+/// Whether a report at `seq` is newer than every one told, which it then is.
+fn newer(told: &mut u64, seq: u64) -> bool {
+    if seq <= *told {
+        return false;
+    }
+    *told = seq;
+    true
+}
 
 /// The payload of `notes-changed` and `open-note`. Its shape, and those of the other events, are pinned by
 /// `ui/tests/fixtures/events.json`, which the page's tests read too.
@@ -168,6 +183,12 @@ pub struct StatusView {
     recording: Option<String>,
     elapsed_ms: u64,
     paused: bool,
+    /// Recording R36: a Resume opens the devices again, or a Stop was taken and the recording is being saved; each
+    /// left out while false.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    resuming: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    saving: bool,
     sources: Vec<SourceView>,
     progress: Option<ProgressView>,
 }
@@ -190,10 +211,12 @@ fn progress_view(progress: &Progress) -> ProgressView {
 fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
     let state = app.state::<NotesState>();
     StatusView {
-        seq: NEXT_STATUS.fetch_add(1, Ordering::Relaxed),
+        seq: status.seq,
         recording: status.recording.clone(),
         elapsed_ms: status.elapsed_ms,
         paused: status.paused,
+        resuming: status.resuming,
+        saving: status.saving,
         sources: status
             .sources
             .iter()
@@ -969,6 +992,8 @@ mod tests {
             recording: Some(id.into()),
             elapsed_ms: 61000,
             paused: true,
+            resuming: false,
+            saving: false,
             sources: vec![SourceView {
                 kind: "microphone".into(),
                 connected: true,
@@ -996,6 +1021,17 @@ mod tests {
         let item = |waiting| serde_json::to_value(list_item(&note, waiting)).unwrap();
         assert_eq!(item(true)["waitingFor"], "model-parakeet");
         assert!(item(false)["waitingFor"].is_null());
+    }
+
+    // spec: recording R36 R40
+    #[test]
+    fn a_report_read_before_one_told_is_dropped() {
+        let mut told = 0;
+        assert!(super::newer(&mut told, 5));
+        assert!(!super::newer(&mut told, 4), "read before the one told");
+        assert!(!super::newer(&mut told, 5), "the same report again");
+        assert!(super::newer(&mut told, 6));
+        assert_eq!(told, 6);
     }
 
     #[test]

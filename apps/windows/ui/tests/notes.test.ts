@@ -185,11 +185,26 @@ test("a note waiting for its engine waits while the download comes, and offers R
 });
 
 // spec: recording R36
-test("a recording offers Pause, a paused one Resume, and no recording neither", () => {
+test("a recording offers Pause, a paused one Resume, and no recording neither; a Resume or a Stop under way holds it", () => {
   assert.equal(recorderStatus.paused, true, "the event carries whether the recording is paused");
-  assert.deepEqual(pauseAction({ ...recorderStatus, paused: false }), { command: "notes_pause", label: S.recordPause() });
-  assert.deepEqual(pauseAction(recorderStatus), { command: "notes_resume", label: S.recordResume() });
+  assert.deepEqual(pauseAction({ ...recorderStatus, paused: false }), {
+    command: "notes_pause",
+    label: S.recordPause(),
+    held: false,
+  });
+  assert.deepEqual(pauseAction(recorderStatus), { command: "notes_resume", label: S.recordResume(), held: false });
   assert.equal(pauseAction({ ...recorderStatus, recording: null, paused: false }), null);
+  // A Resume opening the devices shows Pause, held; a Stop taken holds Pause or Resume.
+  assert.deepEqual(pauseAction({ ...recorderStatus, resuming: true }), {
+    command: "notes_pause",
+    label: S.recordPause(),
+    held: true,
+  });
+  assert.deepEqual(pauseAction({ ...recorderStatus, saving: true }), {
+    command: "notes_resume",
+    label: S.recordResume(),
+    held: true,
+  });
   assert.notEqual(S.recordPaused(), S.recordPause(), "the state and the action read differently");
 });
 
