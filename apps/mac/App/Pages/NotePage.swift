@@ -179,7 +179,8 @@ struct NotePage: View {
             CaptureControls(runtime: runtime, library: library, visible: runtime.ui.windowOnScreen)
         } else {
             ForEach(noteWarnings(note.header.sources), id: \.self) { Text($0).font(.caption) }
-            if let stopped = stops.last, stopped.id == note.header.id, let line = stopLine(stopped.read, endMs: note.header.endMs) {
+            if let stopped = stops.last, stopped.id == note.header.id,
+               let line = stopLine(stopped.read, endMs: note.header.endMs, quietMinutes: runtime.recording.config.live.quietStopMinutes) {
                 Text(line).font(.caption).foregroundStyle(.secondary)
             }
             // A copy of the call's audio that could not be saved, with Try again once its audio is known kept (recording R47).

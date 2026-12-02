@@ -54,8 +54,10 @@ func noteWarnings(_ sources: [SourceInfo]) -> [String] {
         + system.filter { !microphone.contains($0) }.map { warningText($0, source: .system) }
 }
 /// Note R25: the line of a recording that stopped by itself at its call's end, the note's end, the stop's own time, in local
-/// `HH:mm`; none for no file, one this version cannot read or a newer one, or a note with no end.
-func stopLine(_ read: StopRead, endMs: Int64?) -> String? {
+/// `HH:mm`, or after a long quiet, its `quietMinutes` (recording R34); none for no file, one this version cannot read or a newer
+/// one, a call's end with no note's end, or a quiet stop with no minutes given.
+func stopLine(_ read: StopRead, endMs: Int64?, quietMinutes: Int? = nil) -> String? {
+    if read == .quiet { return quietMinutes.map { S.notesStoppedQuiet(String($0)) } }
     guard read == .callEnded, let endMs else { return nil }
     let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.dateFormat = "HH:mm"
     return S.notesStoppedCallEnded(formatter.string(from: Date(timeIntervalSince1970: Double(endMs) / 1000)))

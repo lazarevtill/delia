@@ -1,6 +1,6 @@
 // Why a note's recording stopped by itself, `stop.json` beside its note file (docs/specs/note.md R25): read without
 // changing anything, written whole and never over a newer file, and gone when its note is a draft again or takes a new
-// capture, replaying `shared/fixtures/auto-stop/file/`.
+// capture, replaying `shared/fixtures/auto-stop/file/` and the quiet stop's `shared/fixtures/quiet/file/quiet.json`.
 import DeliaCore
 import DeliaStore
 import Foundation
@@ -13,6 +13,7 @@ private func fixtures(_ sub: String) throws -> [URL] {
         .filter { $0.pathExtension == "json" }.sorted { $0.path < $1.path }
 }
 private let newer = shared.appending(path: "fixtures/auto-stop/file/newer.json")
+private let quietFile = shared.appending(path: "fixtures/quiet/file/quiet.json")
 
 /// A store over a fresh folder with one recorded note, its stop file's URL, and the clean-up; `write` and `remove` are the
 /// store's seams.
@@ -46,6 +47,17 @@ private func listing(_ file: URL) throws -> [String] {
         #expect(try Data(contentsOf: file) == bytes, "\(url.lastPathComponent)")
         #expect(store.readStop(id) == .callEnded)
     }
+}
+
+// spec: note R25 recording R34: the quiet stop's file reads as one, and the one the store writes for it is it, byte for byte
+@Test func theQuietFileReadsAndIsWrittenByteForByte() async throws {
+    let (store, id, file, done) = try await recorded(); defer { done() }
+    let bytes = try Data(contentsOf: quietFile)
+    try bytes.write(to: file)
+    #expect(store.readStop(id) == .quiet)
+    try FileManager.default.removeItem(at: file)
+    try await store.saveStop(id, quiet: true)
+    #expect(try Data(contentsOf: file) == bytes && store.readStop(id) == .quiet)
 }
 
 // spec: note R25: each file this version cannot read gives no line and is left as it is, every byte and the folder's listing
@@ -95,17 +107,17 @@ private func listing(_ file: URL) throws -> [String] {
     #expect(!FileManager.default.fileExists(atPath: file.path) && store.readStop(id) == .none)
 }
 
-// spec: note R25: a note made a draft again, by either rollback, or given a new capture loses its version 1 stop file in the
-// same turn as its save, so a later recording into it shows no stale line; a newer file, or one this version cannot read,
-// stays as it is
+// spec: note R25: a note made a draft again, by either rollback, or given a new capture loses its version 1 stop file, of either
+// reason, in the same turn as its save, so a later recording into it shows no stale line; a newer file, or one this version
+// cannot read, stays as it is
 @Test func aDraftAgainOrANewCaptureLosesItsStopFileAndKeepsANewerOne() async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
     let store = try NoteStore(dir: dir, headerLimit: 262144)
-    let valid = try Data(contentsOf: shared.appending(path: "fixtures/auto-stop/file/valid/call-ended.json"))
-    let kept = [try Data(contentsOf: newer), Data(#"{"version": 1, "reason": "quiet"}"#.utf8)]
-    for content in [valid] + kept {
-        let left: Data? = content == valid ? nil : content, name = String(decoding: content, as: UTF8.self)
+    let lost = [try Data(contentsOf: shared.appending(path: "fixtures/auto-stop/file/valid/call-ended.json")), try Data(contentsOf: quietFile)]
+    let kept = [try Data(contentsOf: newer), Data(#"{"version": 1, "reason": "some-later-reason"}"#.utf8)]
+    for content in lost + kept {
+        let left: Data? = lost.contains(content) ? nil : content, name = String(decoding: content, as: UTF8.self)
         // A draft given a new capture.
         let draft = try await store.create(startMs: 1, title: "New note", startLocal: "2026-11-27 09:00", status: .ready)
         let id = draft.header.id, file = try store.folder(id).appending(path: "stop.json")
