@@ -1,8 +1,8 @@
 // Spec: docs/specs/summary.md
-// A note's summary and follow-ups on the Mac (R3, R13 to R15, R18, R23's speakers), on a click: the engine and the count of what was
+// A note's summary and follow-ups on the Mac (R2, R3, R13 to R15, R18, R23's speakers), on a click: the engine and the count of what was
 // typed into My notes taken at the click; My notes and the people changes saved, the note and its people read, R1 to R3's requests in order and, for a long call,
-// the Mac's rounds; Apple's model waited for while it is off or getting ready, with no timer; the answer saved only while
-// nothing was typed and the note did not change. A ready note's automatic summary and title (R24, R27) run the same way with
+// the Mac's rounds, all naming the language the page chose, else the transcript's; Apple's model waited for while it is off or
+// getting ready, with no timer; the answer saved only while nothing was typed and the note did not change. A ready note's automatic summary and title (R24, R27) run the same way with
 // the engine and the gate the queue gives, wait for nothing and end as `AutoEnd`. One run a note; a Cancel taken always wins.
 // The log gets codes and durations only.
 
@@ -78,15 +78,16 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
         send = engines.send
     }
 
-    /// R14: note `id`'s summary with `template`, on a click; `running` when the note has a run already.
-    @discardableResult func write(_ id: String, template: String) -> SummaryProblem? {
-        start(id, .summary(template: template), instructions: templates.instructions(template))
+    /// R14: note `id`'s summary with `template`, on a click, in the language whose code is `language` when the page names one
+    /// (R2); `running` when the note has a run already.
+    @discardableResult func write(_ id: String, template: String, language: String? = nil) -> SummaryProblem? {
+        start(id, .summary(template: template), instructions: templates.instructions(template), language: language)
     }
-    /// R15: note `id`'s follow-up `followUp`, one of `prompt.followUps` or R23's speakers, on a click; `running` when the note
-    /// has a run already.
-    @discardableResult func followUp(_ id: String, _ followUp: String) -> SummaryProblem? {
+    /// R15: note `id`'s follow-up `followUp`, one of `prompt.followUps` or R23's speakers, on a click, in the language whose
+    /// code is `language` when the page names one (R2); `running` when the note has a run already.
+    @discardableResult func followUp(_ id: String, _ followUp: String, language: String? = nil) -> SummaryProblem? {
         let kinds = config.prompt.followUps + [config.prompt.speakers].compactMap { $0 }
-        return start(id, .followUp(followUp), instructions: kinds.first { $0.id == followUp }?.instructions)
+        return start(id, .followUp(followUp), instructions: kinds.first { $0.id == followUp }?.instructions, language: language)
     }
     /// R14: the run stops at once and saves nothing, unless it is saving its answer already; an automatic one stops at once,
     /// also while it saves, and a summary that committed stays.
@@ -192,9 +193,10 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
         }
         let meeting = if case .file(let file)? = try? await store.meeting(id, limits: limits) { file } else { MeetingFile() }
         let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        let request = SummaryNote(title: note.header.title, people: meeting.attendees, agenda: meeting.agenda, myNotes: note.body.myNotes,
+        var request = SummaryNote(title: note.header.title, people: meeting.attendees, agenda: meeting.agenda, myNotes: note.body.myNotes,
                                   lines: note.body.lines.map { SummaryLine(speaker: names[$0.speaker] ?? $0.speaker, startMs: $0.startMs, text: $0.text) },
                                   summary: nil)
+        request.language = languageName(nil, request.lines) // R2: never the page's
         let text: String
         switch await answers(id, token, request, instructions, snapshot, key, auto: (gate, edits)) {
         case .success(let written): text = written
@@ -275,7 +277,7 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
 
     /// Ruling 11: the engine and the edit count are taken here, before any wait, so a change of Settings after the click
     /// changes nothing of the run, and typing after it drops the answer.
-    private func start(_ id: String, _ job: SummaryJob, instructions: String?) -> SummaryProblem? {
+    private func start(_ id: String, _ job: SummaryJob, instructions: String?, language: String?) -> SummaryProblem? {
         guard running[id] == nil else { return .running }
         problems[id] = nil; writers[id] = nil
         let snapshot: EngineSnapshot
@@ -287,7 +289,7 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
         let edits = saver.gate.count(id), token = UUID(), begun = ContinuousClock.now
         running[id] = (job, .writing(part: 1, of: 1)); tokens[id] = token; taken[id] = snapshot
         runs[id] = Task {
-            let problem = await self.run(id, job, snapshot, instructions, edits: edits, token)
+            let problem = await self.run(id, job, snapshot, instructions, language, edits: edits, token)
             guard self.tokens[id] == token else { return } // cancelled: the next run is not this one's
             self.runs[id] = nil; self.tokens[id] = nil; self.running[id] = nil; self.taken[id] = nil
             if let problem { self.failed(id, problem, by: snapshot.writer) } else { self.engines.noted(nil, by: snapshot.writer.engine) }
@@ -302,9 +304,9 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
         appLog.error("summary-failed \(problem.code, privacy: .public)")
     }
 
-    /// R14, R15: My notes and the people changes saved, the note and its people read, its requests answered, and the answer
-    /// saved only while it still holds.
-    private func run(_ id: String, _ job: SummaryJob, _ snapshot: EngineSnapshot, _ instructions: String, edits: Int,
+    /// R14, R15: My notes and the people changes saved, the note and its people read, its requests answered in the language
+    /// `language` names (R2), and the answer saved only while it still holds.
+    private func run(_ id: String, _ job: SummaryJob, _ snapshot: EngineSnapshot, _ instructions: String, _ language: String?, edits: Int,
                      _ token: UUID) async -> SummaryProblem? {
         await saver.flush()
         if saver.failed.contains(id) { return .unsaved }
@@ -326,9 +328,10 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
         // aside, is none, and the run goes on.
         let meeting = if case .file(let file)? = try? await store.meeting(id, limits: people.limits) { file } else { MeetingFile() }
         let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        let request = SummaryNote(title: note.header.title, people: meeting.attendees, agenda: meeting.agenda, myNotes: note.body.myNotes,
+        var request = SummaryNote(title: note.header.title, people: meeting.attendees, agenda: meeting.agenda, myNotes: note.body.myNotes,
                                   lines: note.body.lines.map { SummaryLine(speaker: names[$0.speaker] ?? $0.speaker, startMs: $0.startMs, text: $0.text) },
                                   summary: summary)
+        request.language = languageName(language, request.lines)
         let text: String
         switch await answers(id, token, request, instructions, snapshot, key) {
         case .success(let written): text = written
@@ -387,7 +390,7 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
             }
             guard round < mac.mergeRounds else { break }
             let groups = mergeParts(notes: notes, maxRequestChars: chars, partShare: share, maxNotes: maxNotes)
-            let requests = mergeRequests(title: note.title, parts: groups, prompt: roundPrompt, label: mac.labels.notesPart)
+            let requests = mergeRequests(title: note.title, parts: groups, prompt: roundPrompt, label: mac.labels.notesPart, language: note.language)
             var merged: [String] = []
             for (index, request) in requests.enumerated() {
                 switch await answer(id, token, request, snapshot, key, part: index + 1, of: requests.count,
@@ -400,6 +403,11 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
             notes = merged
         }
         return .failure(tooLong)
+    }
+    /// R2: the English name of the language a run names: the one whose code the page chose, else the transcript's when Delia
+    /// can tell it.
+    private func languageName(_ chosen: String?, _ lines: [SummaryLine]) -> String? {
+        (chosen ?? transcriptLanguage(lines, cyrillicShare: config.cyrillicShare)).flatMap { config.title.languages[$0] }
     }
     private func size(_ notes: [String]) -> Int { notes.reduce(0) { $0 + whiteSpaceTrimmed($1).unicodeScalars.count } }
 

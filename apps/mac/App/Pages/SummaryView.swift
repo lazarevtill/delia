@@ -1,8 +1,8 @@
 // Spec: docs/specs/summary.md
-// Summary under My notes (R1, R14 to R18, R20 to R23): the template, Write summary or Write again, and, before any click, what
-// goes where: nothing for Apple Intelligence, else a service's name, the AI server on this Mac, or another server's host;
-// while the summary has a task ticked, that Write again replaces it. While a run goes on, "Writing…" and Cancel; while it
-// waits for Apple Intelligence, "Waiting for Apple Intelligence…", Cancel and the card of its state. Why the last run wrote
+// Summary under My notes (R1, R2, R14 to R18, R20 to R23): the template, the language, Write summary or Write again, and,
+// before any click, what goes where: nothing for Apple Intelligence, else a service's name, the AI server on this Mac, or
+// another server's host; while the summary has a task ticked, that Write again replaces it. While a run goes on, "Writing…"
+// and Cancel; while it waits for Apple Intelligence, "Waiting for Apple Intelligence…", Cancel and the card of its state. Why the last run wrote
 // nothing is one card with one sentence and at most one button. Then the summary, Write a task list and Write an email after
 // the call, each answer with Copy and its tasks ticked on a click; the email also with Open in Mail; and Suggest speaker
 // names while a speaker has the name Delia gave it, whose answer shows beside the speakers. Nothing is written or sent
@@ -105,6 +105,15 @@ struct SummaryView: View {
             }
             .fixedSize()
             .disabled(run != nil)
+            // R2: the language the summary and the follow-ups are written in, the call's own until the user chooses one.
+            Picker(S.summaryLanguage(), selection: Binding(get: { runtime.ui.pickedLanguages[id] }, set: { runtime.ui.pickedLanguages[id] = $0 })) {
+                Text(S.summaryLanguageCall()).tag(String?.none)
+                Text(S.settingsLanguageEnglish()).tag(String?("en"))
+                Text(S.settingsLanguageRussian()).tag(String?("ru"))
+                Text(S.settingsLanguageSpanish()).tag(String?("es"))
+            }
+            .fixedSize()
+            .disabled(run != nil)
             if let run {
                 ProgressView().controlSize(.small).accessibilityHidden(true)
                 switch run.phase {
@@ -113,7 +122,9 @@ struct SummaryView: View {
                 }
                 Button(S.summaryCancel()) { runtime.summaries.cancel(id) }
             } else {
-                Button(file?.summary == nil ? S.summaryWriteMac() : S.summaryRewrite()) { runtime.summaries.write(id, template: template(file)) }
+                Button(file?.summary == nil ? S.summaryWriteMac() : S.summaryRewrite()) {
+                    runtime.summaries.write(id, template: template(file), language: runtime.ui.pickedLanguages[id])
+                }
                     .buttonStyle(.borderedProminent)
             }
         }
@@ -168,12 +179,13 @@ struct SummaryView: View {
                 Wrap(spacing: 8) {
                     ForEach(kinds, id: \.self) { kind in
                         Button(followUpAction(kind)) {
-                            if runtime.summaries.followUp(id, kind) == nil, let run = runtime.summaries.tokens[id] {
+                            if runtime.summaries.followUp(id, kind, language: runtime.ui.pickedLanguages[id]) == nil, let run = runtime.summaries.tokens[id] {
                                 runtime.noteSummary.revealing[id] = PendingReveal(kind: kind, run: run)
                             }
                         }
                         .disabled(running)
                     }
+                    // R2: the transcript's language alone, as the names are the call's.
                     if let suggest { Button(S.summarySpeakers()) { runtime.summaries.followUp(id, suggest) }.disabled(running) }
                 }
                 .padding(.horizontal, 12).padding(.bottom, 12)

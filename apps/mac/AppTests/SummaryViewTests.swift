@@ -890,6 +890,29 @@ extension FocusedPageTests {
         #expect(copies.sorted() == [S.summaryCopyActionsMac(), S.summaryCopyEmailMac(), S.summaryCopySummaryMac()].sorted(), "each Copy says what it takes")
     }
 
+    // spec: summary R2 R14 R15 R23: the Language beside the template starts at the call's own; the one chosen there names the
+    // language of Write summary and the follow-ups, never of Suggest speaker names, which names only the transcript's
+    @Test(.timeLimit(.minutes(1))) func theLanguageChosenNamesTheSummaryAndFollowUpsButNotSpeakerNames() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let model = speakersWriter(Shared(automaticSpeakerName("p2") + ": Ana Ruiz"))
+        let runtime = try summaryRuntime(dir, model: model), id = try await speakersNote(runtime), prompt = runtime.engines.config.prompt
+        let window = try await page(runtime, id); defer { window.close() }
+        func language() -> String? { accessibilityNodes(window).first { $0.role == "AXPopUpButton" && $0.label == S.summaryLanguage() }?.value }
+        #expect(language() == S.summaryLanguageCall())
+        runtime.ui.pickedLanguages[id] = "ru" // as the pop-up's choice sets it
+        try await waitUntil { language() == S.settingsLanguageRussian() }
+        try await write(runtime, window, id)
+        #expect(model.requests.last?.system == prompt.systemText(try #require(runtime.templates.instructions("general")), language: "Russian"))
+        #expect(pressAccessibilityElement(window, label: S.summaryFollowUpActionsMac()))
+        try await waitUntil { runtime.summaries.saved[id] == 2 && runtime.summaries.running[id] == nil }
+        let actions = try #require(prompt.followUps.first { $0.id == "actions" }), speakers = try #require(prompt.speakers)
+        #expect(model.requests.last?.system == prompt.systemText(actions.instructions, language: "Russian"))
+        #expect(pressAccessibilityElement(window, label: S.summarySpeakers()))
+        try await waitUntil { runtime.summaries.saved[id] == 3 && runtime.summaries.running[id] == nil }
+        #expect(model.requests.last?.system == prompt.systemText(speakers.instructions), "the transcript's, which is none")
+        #expect(language() == S.settingsLanguageRussian(), "the choice stays")
+    }
+
     // spec: summary R23: Suggest speaker names is offered beside the follow-ups while a speaker other than Me still has the
     // name Delia gave it; its answer is saved as `speakers` and never shown as one of the page's answers, and the line under
     // the follow-ups says its names are beside the speakers, or that it suggested none; once every speaker is named, neither

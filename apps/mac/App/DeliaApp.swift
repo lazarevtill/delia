@@ -151,7 +151,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                       calendarMac.pastDays >= 0, calendarMac.aheadDays >= 0 else { throw CocoaError(.fileReadCorruptFile) }
                 aiAppsConfig = try bundled("mcp-mac")
                 summaryConfig = try bundled("summary"); summaryMac = try bundled("summary-mac"); net = try bundled("net")
-                guard summaryMac.apple.contextTokens > 0, summaryConfig.partShare > 0, summaryConfig.partShare <= 1 else { throw CocoaError(.fileReadCorruptFile) }
+                guard summaryMac.apple.contextTokens > 0, summaryConfig.partShare > 0, summaryConfig.partShare <= 1, summaryConfig.cyrillicShare > 0,
+                      summaryConfig.cyrillicShare <= 1 else { throw CocoaError(.fileReadCorruptFile) }
                 askConfig = try bundled("ask")
                 guard askConfig.share > 0, askConfig.share <= 1, askConfig.maxQuestionChars > 0, askConfig.planDelayMs >= 0,
                       askConfig.rankCacheBytes >= 0 else { throw CocoaError(.fileReadCorruptFile) }
@@ -223,9 +224,10 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             // A check launch writes with a stand-in model, keeps keys in memory and sends nothing: the UI check answers its
             // sends itself.
             let checkLaunch = candidate != nil || synthetic
-            // Each follow-up by its whole system text, which ends with the closing line (summary R2).
+            // Each follow-up by its system text up to the line after its instructions: the closing line, or the line naming the
+            // language a run names (summary R2).
             let prompt = summaryConfig.prompt
-            let followUps = (prompt.followUps + [prompt.speakers].compactMap { $0 }).map { ($0.id, prompt.systemText($0.instructions)) }
+            let followUps = (prompt.followUps + [prompt.speakers].compactMap { $0 }).map { ($0.id, prompt.system + "\n\n" + $0.instructions + "\n\n") }
             let checkSystem = summaryConfig.check.system
             let askSystem = askConfig.system, sourcesSystem = askConfig.sourcesSystem
             let titleSystem = summaryConfig.title.system.components(separatedBy: "{0}")[0]
@@ -233,7 +235,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 ? FakeTextModel(reply: { system, _ in
                     .success(checkLaunchAnswer(system == checkSystem ? "check" : system == askSystem ? "ask" : system == sourcesSystem ? "ask-sources"
                                                : system.hasPrefix(titleSystem) ? "title"
-                                               : followUps.first { system.hasSuffix($0.1) }?.0 ?? "summary"))
+                                               : followUps.first { system.hasPrefix($0.1) }?.0 ?? "summary"))
                 })
                 : AppleTextModel(limits: summaryMac.apple)
             let userAgent = net.userAgent

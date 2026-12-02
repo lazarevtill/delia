@@ -31,6 +31,9 @@ import SwiftUI
     func pickedTemplate(_ id: String) -> Binding<PickedTemplate?> {
         Binding(get: { self.pickedTemplates[id] }, set: { self.pickedTemplates[id] = $0 })
     }
+    /// The language the user chose on each note's Summary for its runs to write in, by its code; none is the call's own (summary
+    /// R2). Kept while the window lives, never saved.
+    var pickedLanguages: [String: String] = [:]
     /// Text has the cursor in the key window (`TextFocus`): the menu's Move to Trash is off and leaves ⌘⌫ to the text.
     var textFocused = false
     /// The notes whose transcript takes no change of the user's while Transcribe Again decides and is admitted (note R20).

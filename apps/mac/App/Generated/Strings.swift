@@ -2192,6 +2192,27 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func settingsLanguageEnglish() -> String {
+        let en = "English"
+        let ru = "English"
+        let es = "English"
+        return pick(en, ru, es)
+    }
+
+    static func settingsLanguageRussian() -> String {
+        let en = "Русский"
+        let ru = "Русский"
+        let es = "Русский"
+        return pick(en, ru, es)
+    }
+
+    static func settingsLanguageSpanish() -> String {
+        let en = "Español"
+        let ru = "Español"
+        let es = "Español"
+        return pick(en, ru, es)
+    }
+
     static func settingsTroubleshooting() -> String {
         let en = "Troubleshooting"
         let ru = "Если что-то не работает"
@@ -2553,6 +2574,20 @@ enum S {
         let en = "Template"
         let ru = "Шаблон"
         let es = "Plantilla"
+        return pick(en, ru, es)
+    }
+
+    static func summaryLanguage() -> String {
+        let en = "Language"
+        let ru = "Язык"
+        let es = "Idioma"
+        return pick(en, ru, es)
+    }
+
+    static func summaryLanguageCall() -> String {
+        let en = "The call's language"
+        let ru = "Язык звонка"
+        let es = "Idioma de la llamada"
         return pick(en, ru, es)
     }
 
