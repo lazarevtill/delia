@@ -221,12 +221,12 @@ private final class CallDecoder:SpeechEngine,Sendable {
             SummaryAuto(runner:runtime.summaries,engines:runtime.engines,templates:runtime.templates,collections:runtime.collections,store:store,
                         settings:runtime.appSettings,call:{false},retries:0,keeps:false)
         }
-        let kept=MeetingDetection(rules:rules,watch:{_ in ({},nil)}),keptQueue=queue(),keptSummaries=summaries()
+        let kept=MeetingDetection(rules:rules,snapshotMs:1000,watch:{_ in ({},nil)}),keptQueue=queue(),keptSummaries=summaries()
         weak var detection:MeetingDetection?,coordinator:TranscriptionCoordinator?,auto:SummaryAuto?
         do {
             let told=queue(),asked=summaries()
             connectCall(kept,transcription:runtime.transcription,coordinator:told,auto:asked)
-            let read=MeetingDetection(rules:rules,watch:{_ in ({},nil)})
+            let read=MeetingDetection(rules:rules,snapshotMs:1000,watch:{_ in ({},nil)})
             connectCall(read,transcription:runtime.transcription,coordinator:keptQueue,auto:keptSummaries)
             detection=read;coordinator=told;auto=asked
         }

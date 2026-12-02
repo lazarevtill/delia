@@ -124,6 +124,9 @@ import Synchronization
         login = LaunchAtLogin(settings: appSettings, setupComplete: { false }, register: {}, unregister: {}, readStatus: { .notRegistered })
         permissions = PermissionController(config: config, name: "test")
         recording = RecordingController(store: store, config: config, name: "test")
+        let detectionMac: DetectionMacConfig = try json("config/detection-mac.json")
+        try detectionMac.validate()
+        recording.heardRms = detectionMac.heardRms
         timings = try json("config/mac-capture-checks.json")
         saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
         webhook = WebhookController(keys: webhookKeys, settings: appSettings, config: try json("config/webhook.json"), store: store, saver: saver,
@@ -178,8 +181,10 @@ import Synchronization
         // The shipped apps, over the test's microphone watch: a recording's call is the app it names, or the one detection last saw
         // on the microphone (calendar R2), as the app wires it.
         let watch = HostMicrophoneWatch(), clock = HostClock(), sleeper = TestSleeper()
-        let detection = MeetingDetection(rules: try (json("config/detection.json") as DetectionConfig).macRules(),
+        let detectionConfig: DetectionConfig = try json("config/detection.json")
+        let detection = MeetingDetection(rules: try detectionConfig.macRules(minHeard: detectionMac.callHeardSeconds * 1000), snapshotMs: config.monitorIntervalMs,
                                          watch: { told in watch.start(told) }, now: { clock.ms }, sleep: { try await sleeper.sleep($0) })
+        detection.callEndQuietMs = detectionConfig.callEndQuietMs; detection.quietStopMs = config.live.quietStopMinutes * 60_000
         self.detection = detection; microphoneWatch = watch; detectionClock = clock; detectionSleeper = sleeper
         connectCalendar(calendar, recording: recording, library: library, people: people, ask: ask, linkHosts: { detection.linkHosts(of: $0) },
                         showWindow: {})

@@ -11,6 +11,15 @@ public struct SourceSnapshot: Sendable {
     public var fallback = false
     /// The UID of the device recording this source now.
     public var deviceUID: String?
+    /// Recording R34, detection R5: how long this source was heard, the summed length of its packets at or above the writer's
+    /// `heardRms`, the end of the newest on the timeline, and the newest moment its quiet cannot be vouched for, as its attach, an
+    /// interruption, a dropped packet or a disconnect, and the end of its newest packet, heard or not, in samples; none of them goes
+    /// back.
+    public var heardSamples = 0
+    public var heardMs: Int { heardSamples * 1000 / sampleRate }
+    public var heardAt = 0
+    public var unvouchedAt = 0
+    public var receivedAt = 0
     public var info: SourceInfo
     public var connected: Bool
     public var level: Float
@@ -20,6 +29,8 @@ private final class WriterState {
     struct Input { let handle: HALDevice; let converter: SourceConverter }
     let clock: CaptureClock
     let config: CaptureConfig
+    /// The RMS at or above which a packet is heard (detection-mac.json's `heardLevelDbfs`).
+    let heardRms: Float
     var files: [CaptureSource: TimelineFile] = [:]
     var inputs: [CaptureSource: Input] = [:]
     var status = Dictionary(uniqueKeysWithValues: CaptureSource.allCases.map {
@@ -28,12 +39,25 @@ private final class WriterState {
     var lastPacket: [CaptureSource: UInt64] = [:]
     /// A Pause boundary a source could not be cut back to; Resume and Stop retry it before they go on.
     var cutoffs: [CaptureSource: Int] = [:]
-    init(folder: URL, clock: CaptureClock, config: CaptureConfig,
+    init(folder: URL, clock: CaptureClock, config: CaptureConfig, heardRms: Float,
          makeFile: CaptureFileFactory = { try TimelineFile(url: $0, config: $1) }) throws {
-        self.clock = clock; self.config = config
+        self.clock = clock; self.config = config; self.heardRms = heardRms
         for source in CaptureSource.allCases { files[source] = try makeFile(folder.appending(path: source.file), config) }
     }
-    func warn(_ source: CaptureSource, _ kind: CaptureWarning) { status[source]!.info.warn(kind, limit: config.maxWarningsPerSource) }
+    /// Recording R34: the sources gone since their last attach, detached, disconnected or unavailable, whose failing again is no change.
+    var gone: Set<CaptureSource> = []
+    /// A warning, which but a failed write is also a moment the source's quiet cannot be vouched for (recording R34), only as a
+    /// change: a source already gone that is disconnected or unavailable again keeps the moment it went.
+    func warn(_ source: CaptureSource, _ kind: CaptureWarning) {
+        if kind == .unavailable || kind == .disconnected {
+            if gone.insert(source).inserted { unvouched(source) }
+        } else if kind != .writeFailed { unvouched(source) }
+        status[source]!.info.warn(kind, limit: config.maxWarningsPerSource)
+    }
+    /// Recording R34: now is a moment this source's quiet cannot be vouched for.
+    func unvouched(_ source: CaptureSource) {
+        status[source]!.unvouchedAt = max(status[source]!.unvouchedAt, clock.position(mach_continuous_time()))
+    }
     /// Ends a source at a Pause boundary, or at the one an earlier cut failed to reach, whichever is earlier: the WAV is
     /// cut back or padded and flushed, and the live tail rebuilt. A failure is kept for a retry, warned and thrown.
     func cut(_ source: CaptureSource, at position: Int?) throws {
@@ -52,6 +76,8 @@ private final class WriterState {
             do { try files[source]!.append(samples, at: at) }
             catch { warn(source, .writeFailed) }
             let measured = levels(samples)
+            status[source]!.receivedAt = max(status[source]!.receivedAt, at + samples.count)
+            if measured.rms >= heardRms { status[source]!.heardSamples += samples.count; status[source]!.heardAt = max(status[source]!.heardAt, at + samples.count) }
             status[source]!.level = measured.rms
             status[source]!.info.peakPermille = max(status[source]!.info.peakPermille, Int(min(1, measured.peak) * 1000))
         }
@@ -93,8 +119,10 @@ private final class WriterState {
             }) { remaining -= 1 }
         } catch { warn(source, .interrupted); input.converter.reset() }
     }
+    /// An attached source's quiet is vouched for no longer from here, as when turned off (recording R34).
     func detach(_ source: CaptureSource, matching handle: HALDevice? = nil) {
         if let handle, inputs[source]?.handle !== handle { return }
+        if inputs[source] != nil, gone.insert(source).inserted { unvouched(source) }
         drain(source)
         if let input = inputs.removeValue(forKey: source) {
             do { write(source, try input.converter.finish()) }
@@ -113,9 +141,10 @@ final class CaptureWriter: @unchecked Sendable {
     private let state: WriterState
     private var thread: Thread?
     private var halted: [CheckedContinuation<Void, Never>] = []
-    init(folder: URL, clock: CaptureClock, config: CaptureConfig,
+    /// `heardRms`: by default no packet is heard.
+    init(folder: URL, clock: CaptureClock, config: CaptureConfig, heardRms: Float = .infinity,
          makeFile: CaptureFileFactory = { try TimelineFile(url: $0, config: $1) }) throws {
-        state = try WriterState(folder: folder, clock: clock, config: config, makeFile: makeFile)
+        state = try WriterState(folder: folder, clock: clock, config: config, heardRms: heardRms, makeFile: makeFile)
     }
     func start() {
         let thread = Thread { [self] in run() }
@@ -159,6 +188,7 @@ final class CaptureWriter: @unchecked Sendable {
             state.status[handle.source]!.requiresReopen = false
             state.inputs[handle.source] = WriterState.Input(handle: handle, converter: try SourceConverter(handle.format))
             state.status[handle.source]!.connected = true
+            state.unvouched(handle.source); state.gone.remove(handle.source) // its quiet is vouched for from here
             state.status[handle.source]!.fallback = handle.binding == .fallback
             state.status[handle.source]!.deviceUID = handle.uid
             if !state.status[handle.source]!.info.devices.contains(handle.name) { state.status[handle.source]!.info.devices.append(handle.name) }
@@ -169,9 +199,11 @@ final class CaptureWriter: @unchecked Sendable {
         try await submit { $0.status[source]!.cleanupFailures = failures }
     }
     func warn(_ source: CaptureSource, _ warning: CaptureWarning) async throws { try await submit { $0.warn(source, warning) } }
+    /// Each source's state at `now`; what was captured before it is drained first, so none of it is left waiting (recording R34).
     func snapshot(now: UInt64) async throws -> [SourceSnapshot] {
         try await submit { state in
-            CaptureSource.allCases.map { source in
+            for source in CaptureSource.allCases { state.drain(source) }
+            return CaptureSource.allCases.map { source in
                 if state.inputs[source] == nil {
                     do { try state.files[source]!.advanceSilence(to: max(0, state.clock.position(now))) }
                     catch { state.warn(source, .writeFailed) }

@@ -11,9 +11,11 @@ public struct CaptureSnapshot: Sendable {
     public let sources: [SourceSnapshot]
     /// A lookup of a returning chosen microphone is past `mac.lookupWatchdogMs` without an answer (recording R41).
     public let lookupStalled: Bool
-    public init(recordingID: String, generation: String, sequence: Int, sources: [SourceSnapshot], lookupStalled: Bool = false) {
+    /// The moment it was taken, in samples on the timeline: what the sources heard is vouched for up to it (recording R34).
+    public let at: Int
+    public init(recordingID: String, generation: String, sequence: Int, sources: [SourceSnapshot], lookupStalled: Bool = false, at: Int = 0) {
         self.recordingID = recordingID; self.generation = generation; self.sequence = sequence; self.sources = sources
-        self.lookupStalled = lookupStalled
+        self.lookupStalled = lookupStalled; self.at = at
     }
 }
 public enum CaptureFinalization: Sendable, Equatable {
@@ -114,24 +116,25 @@ public actor CaptureSession {
                               _ opening: @escaping @Sendable (CaptureSource, CaptureConfig, Int, String, String?) throws -> HALDevice) {
         precondition(!started); self.opening = opening; self.present = present; openGate = gate; watchDefaults = false
     }
+    /// `heardRms`: the RMS at or above which a packet is heard (recording R34, detection R5); by default none is.
     public init(folder: URL, clock: CaptureClock, config: CaptureConfig, name: String,
                 recordingID: String = UUID().uuidString, generation: String = UUID().uuidString,
-                permitted: Set<CaptureSource> = Set(CaptureSource.allCases),
+                permitted: Set<CaptureSource> = Set(CaptureSource.allCases), heardRms: Float = .infinity,
                 participating: @escaping @Sendable (CaptureSource) async throws -> Void = { _ in },
                 changed: @escaping @Sendable (CaptureSnapshot) async -> Void) throws {
         try self.init(folder: folder, clock: clock, config: config, name: name, recordingID: recordingID,
-            generation: generation, permitted: permitted, participating: participating,
+            generation: generation, permitted: permitted, heardRms: heardRms, participating: participating,
             makeFile: { try TimelineFile(url: $0, config: $1) }, changed: changed)
     }
     init(folder: URL, clock: CaptureClock, config: CaptureConfig, name: String,
          recordingID: String = UUID().uuidString, generation: String = UUID().uuidString,
-         permitted: Set<CaptureSource> = Set(CaptureSource.allCases),
+         permitted: Set<CaptureSource> = Set(CaptureSource.allCases), heardRms: Float = .infinity,
          participating: @escaping @Sendable (CaptureSource) async throws -> Void = { _ in },
          makeFile: CaptureFileFactory, changed: @escaping @Sendable (CaptureSnapshot) async -> Void) throws {
         try config.validate()
         self.clock = clock; self.config = config; self.name = name; self.changed = changed
         self.recordingID = recordingID; self.generation = generation; self.participating = participating
-        self.permitted = permitted; writer = try CaptureWriter(folder: folder, clock: clock, config: config, makeFile: makeFile)
+        self.permitted = permitted; writer = try CaptureWriter(folder: folder, clock: clock, config: config, heardRms: heardRms, makeFile: makeFile)
     }
     private func installDefaults() throws {
         // Each successful registration stays owned if a subsequent installation fails.
@@ -560,10 +563,11 @@ public actor CaptureSession {
             }
         }
         if listChanged { recheckChoice() }
-        guard let values = try? await writer.snapshot(now: mach_continuous_time()) else { leave(); return }
+        let now = mach_continuous_time()
+        guard let values = try? await writer.snapshot(now: now) else { leave(); return }
         sequence += 1
         let snapshot = CaptureSnapshot(recordingID: recordingID, generation: generation, sequence: sequence, sources: values,
-                                       lookupStalled: lookupStalled)
+                                       lookupStalled: lookupStalled, at: clock.position(now))
         leave() // Never call application code with the transition gate held.
         await changed(snapshot)
     }

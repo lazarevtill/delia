@@ -793,7 +793,8 @@
       "ru": "Запись остановилась сама: никто не говорил {0} мин.",
       "es": "Se detuvo sola: nadie habló durante {0} minutos.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.stopped.call-ended": {

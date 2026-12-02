@@ -93,14 +93,14 @@ private struct AutoStop: Decodable {
     struct Case: Decodable { let name: String; let automatic: Bool; let steps: [Step] }
     let rules: [String]; let config: Config; let cases: [Case]
     var meetingRules: MeetingRules {
-        MeetingRules(sustainMs: config.sustainSeconds * 1000, graceMs: config.graceSeconds * 1000,
+        MeetingRules(sustainMs: config.sustainSeconds * 1000, graceMs: config.graceSeconds * 1000, callMinMs: config.callMinSeconds * 1000,
                      apps: config.apps.map { MeetingApp(name: $0.name, processes: $0.windows, browser: $0.browser) })
     }
 }
 
-/// How the Mac replays each case (docs/specs/detection.md, Fixtures): in full; in full but for one step, where the Mac's value
-/// differs; up to and including its stop; or only that nothing stops, for a case whose stop is an inferred call the Mac never makes.
-private enum Replay { case full, differs(at: Int, action: String?, next: Int?), throughStop, windowsOnly }
+/// How the Mac replays each case (docs/specs/detection.md, Fixtures): in full, or up to and including its stop. A heard moment of
+/// the computer's sound stands for a live line (`othersLines`).
+private enum Replay { case full, throughStop }
 private let replays: [String: Replay] = [
     "a recording detection started stops at its app's episode end, cut back to the let-go plus stopMarginSeconds": .full,
     "letting go and holding again within graceSeconds: the cut follows the last let-go": .full,
@@ -111,20 +111,16 @@ private let replays: [String: Replay] = [
     "lines the computer's sound gave before the app held the microphone or after it let go corroborate nothing": .full,
     "a recording by hand the user paused or resumed is never adopted": .full,
     "another recording starts what an episode overlapped afresh": .full,
-    // Windows stops here through a call it infers; the Mac never infers one, so nothing stops. Chrome took the microphone in the
-    // step Teams' episode ended, so it had not held it for sustainSeconds: no next call goes on (continue/detector.json).
-    "the owner's episode ends while another app holds the microphone: nothing stops, and only a call that corroborates the recording stops it then":
-        .differs(at: 320000, action: nil, next: nil),
+    "the owner's episode ends while another app holds the microphone: nothing stops, and only a call that corroborates the recording stops it then": .full,
+    "a stop a Pause overtook is not under way: the recording runs on and the next call counts as offered": .full,
+    "a recording started by hand that a call corroborates stops at the call's end, cut at its let-go": .full,
+    "Record pressed during a call: the overlap counts from the recording, and a long enough one corroborates": .full,
+    "two apps a call corroborates: the first in the file's order is the recording's call, and the other's end stops nothing": .full,
+    "two apps a call corroborates, the first in the file's order letting go first: nothing stops while the other holds the microphone": .full,
     // The steps after the stop offer and start the next call's episode through Windows' stop under way, which the Mac does not
-    // take (an episode that sees the stopping recording counts as offered); in the app the fresh read would cancel this stop.
+    // keep (R3: an episode that sees the stopping recording counts as offered); in the app the fresh read would cancel this stop.
     "an end whose moment passed unseen, as across a sleep, stops at the let-go before it when the app holds again; that new episode starts in the step that stops, so it is offered afresh": .throughStop,
-    // Each stops through an inferred call, which the Mac never makes: nothing stops at any step.
-    "while a stop is under way, a step that still sees its recording, as at Delia's own microphone closing, neither offers the next call nor counts it offered; once the recorder reports the end, it is offered": .windowsOnly,
-    "a stop a Pause overtook is not under way: the recording runs on and the next call counts as offered": .windowsOnly,
-    "a recording started by hand that a call corroborates stops at the call's end, cut at its let-go": .windowsOnly,
-    "Record pressed during a call: the overlap counts from the recording, and a long enough one corroborates": .windowsOnly,
-    "two apps a call corroborates: the first in the file's order is the recording's call, and the other's end stops nothing": .windowsOnly,
-    "two apps a call corroborates, the first in the file's order letting go first: nothing stops while the other holds the microphone": .windowsOnly,
+    "while a stop is under way, a step that still sees its recording, as at Delia's own microphone closing, neither offers the next call nor counts it offered; once the recorder reports the end, it is offered": .throughStop,
 ]
 
 // spec: detection R3 R5
@@ -155,21 +151,13 @@ private func replay(_ url: URL, keys: Set<String>, _ replays: [String: Replay]) 
             if step.refused != nil { continue } // the Mac keeps no stop under way for a refusal to end
             let found = spelled(detector.step(rules, now: step.at, holding: step.holding ?? [],
                                               recording: step.recording.map { (id: $0.note, paused: $0.paused, pausedOnce: $0.pausedOnce ?? false) },
-                                              automatic: c.automatic))
+                                              heard: step.recording?.othersLines ?? 0, automatic: c.automatic))
             let next = detector.next(rules), at = "\(c.name): step \(index) at \(step.at)"
-            switch replay {
-            case .windowsOnly:
-                #expect(found?.hasPrefix("stop") != true, "\(at): nothing stops")
-                continue
-            case .differs(let differs, let action, let mac) where differs == step.at:
-                #expect(found == action && next == mac, "\(at): the Mac's value")
-                continue
-            default: break
-            }
             #expect(found == step.action, "\(at): action")
             #expect(next == step.next, "\(at): next")
+            // A stop the Mac makes is uncut, so `left` is never read; `inferred` is a call that corroborated the recording.
             if step.action?.hasPrefix("stop") == true {
-                #expect(step.inferred == false, "\(at): a stop the Mac replays is never inferred")
+                #expect(detector.stopCall?.corroborated == step.inferred, "\(at): inferred")
                 if case .throughStop = replay { break }
             }
         }
@@ -183,12 +171,9 @@ private let continuing = detector.deletingLastPathComponent().deletingLastPathCo
 private let continues: [String: Replay] = [
     "a recording detection started stops at its call's end and the call another app began during it goes on in a new note": .full,
     "a paused recording neither stops nor goes on in a new note": .full,
-    // Recordings by hand, which the Mac never stops: nothing stops, as here, whoever holds the microphone. The same apps for a
-    // recording detection started are pinned below.
     "an app that took the microphone with the call is no next call: nothing stops while it holds it": .full,
     "an app that held the microphone before the recording began is no next call, also once it outlasts the recording's call": .full,
-    // Its stop is an inferred call, which the Mac never makes: nothing stops at any step.
-    "a recording a call corroborates stops at that call's end and the call another app began during it goes on in a new note": .windowsOnly,
+    "a recording a call corroborates stops at that call's end and the call another app began during it goes on in a new note": .full,
 ]
 
 // spec: detection R5
@@ -196,7 +181,7 @@ private let continues: [String: Replay] = [
     try replay(continuing, keys: ["rules", "config", "cases"], continues)
 }
 
-private let teams = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
+private let teams = MeetingRules(sustainMs: 5000, graceMs: 20000, callMinMs: 120_000, apps: [
     MeetingApp(name: "Teams", processes: ["teams"], browser: false), MeetingApp(name: "Chrome", processes: ["chrome"], browser: true),
 ])
 /// The detector with Teams' recording `n1` started by detection at 5000, Teams holding the microphone from 0.
@@ -209,13 +194,18 @@ private func owned(_ rules: MeetingRules = teams) -> MeetingDetector {
 }
 private let running = (id: "n1", paused: false, pausedOnce: false)
 
-// The Mac stops only a recording detection started: one started by hand belongs to no app, whatever call ends during it.
+// A recording started by hand is the call's of an app whose episode overlapped it for `callMinMs` while the computer's sound was
+// heard, a heard moment standing for Windows' live line: it stops at that call's end. One in which the call's sound was never
+// heard, as with the computer's sound not recorded, belongs to no app, whatever call ends during it.
 // spec: detection R5
-@Test func aRecordingByHandIsNeverStopped() {
-    var detector = MeetingDetector()
-    let byHand = (id: "m1", paused: false, pausedOnce: false)
-    for (at, holding) in [(0, [String]()), (10000, ["Teams"]), (400_000, []), (420_000, []), (430_000, ["Chrome"]), (440_000, []), (460_000, [])] {
-        #expect(detector.step(teams, now: at, holding: holding, recording: byHand, automatic: true) == nil, "at \(at)")
+@Test func aRecordingByHandStopsAtTheEndOfACallHeardInItAndNeverWithNothingHeard() {
+    for heard in [0, 40] {
+        var detector = MeetingDetector()
+        let byHand = (id: "m1", paused: false, pausedOnce: false)
+        for (at, holding) in [(0, [String]()), (10000, ["Teams"]), (400_000, []), (420_000, []), (430_000, ["Chrome"]), (440_000, []), (460_000, [])] {
+            let found = detector.step(teams, now: at, holding: holding, recording: byHand, heard: at < 400_000 ? 0 : heard, automatic: true)
+            #expect(found == (heard > 0 && at == 420_000 ? .stop("m1") : nil), "heard \(heard) at \(at)")
+        }
     }
 }
 
@@ -316,6 +306,22 @@ private let running = (id: "n1", paused: false, pausedOnce: false)
     #expect(detector.step(teams, now: 6000, holding: ["Teams"], recording: nil, automatic: false) == nil && detector.inCall)
     #expect(detector.step(teams, now: 7000, holding: [], recording: nil, automatic: false) == nil && detector.next(teams) == 27000)
     #expect(detector.step(teams, now: 27000, holding: [], recording: nil, automatic: false) == nil && !detector.inCall)
+}
+
+// A call corroborates a recording by hand only once its sound was heard for `minHeard` during the overlap, before the app let go:
+// on the Mac in ms of heard time, so a chime's packet, or 9 s, corroborates nothing, and 10 s does.
+// spec: detection R5
+@Test func aCallCorroboratesOnlyOnceItsSoundWasHeardForMinHeard() {
+    let rules = MeetingRules(sustainMs: 5000, graceMs: 20000, callMinMs: 120_000, minHeard: 10_000, apps: teams.apps)
+    for (heard, stops) in [(10, false), (9_000, false), (10_000, true)] {
+        var detector = MeetingDetector()
+        let byHand = (id: "m1", paused: false, pausedOnce: false)
+        #expect(detector.step(rules, now: 0, holding: [], recording: byHand, heard: 500, automatic: false) == nil)
+        #expect(detector.step(rules, now: 10000, holding: ["Teams"], recording: byHand, heard: 500, automatic: false) == nil)
+        #expect(detector.step(rules, now: 200_000, holding: [], recording: byHand, heard: 500 + heard, automatic: false) == nil)
+        let found = detector.step(rules, now: 220_000, holding: [], recording: byHand, heard: 500 + heard, automatic: false)
+        #expect(found == (stops ? .stop("m1") : nil), "heard \(heard) ms")
+    }
 }
 
 private let three = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
@@ -421,11 +427,13 @@ private func sharedRules() throws -> MeetingRules {
     return try JSONDecoder().decode(DetectionConfig.self, from: Data(contentsOf: config)).macRules()
 }
 
-// The shared config names every app's Mac processes, browsers and native apps both; an invalid file is refused.
-// spec: detection R1 R4
+// The shared config names every app's Mac processes, browsers and native apps both, and the overlap a call needs to
+// corroborate a recording; an invalid file is refused.
+// spec: detection R1 R4 R5
 @Test func theSharedConfigNamesEachAppsMacProcesses() throws {
     let rules = try sharedRules()
     #expect(rules.apps.contains { $0.browser } && rules.apps.contains { !$0.browser })
+    #expect(rules.callMinMs > rules.graceMs && rules.callMinMs % 1000 == 0, "R5's overlap, from callMinSeconds")
     // A bundle id, never an app's file name as "Zoom.app"; an id may end in ".app" itself, as Element's "im.riot.app".
     #expect(rules.apps.allSatisfy { app in app.processes.allSatisfy { !$0.isEmpty && !($0.hasSuffix(".app") && $0.split(separator: ".").count < 3) } })
     // Each app's first id is its own process: listed under no other app, so no helper several apps share is any app's own.
@@ -433,7 +441,7 @@ private func sharedRules() throws -> MeetingRules {
         let own = app.processes[0].lowercased()
         #expect(rules.apps.filter { $0.processes.contains { $0.lowercased() == own } }.map(\.name) == [app.name], "\(app.name)")
     }
-    let invalid = Data(#"{"sustainSeconds": 20, "graceSeconds": 5, "promptSeconds": 30, "apps": []}"#.utf8)
+    let invalid = Data(#"{"sustainSeconds": 20, "graceSeconds": 5, "callMinSeconds": 120, "callEndQuietSeconds": 60, "promptSeconds": 30, "apps": []}"#.utf8)
     #expect(throws: CaptureRuleError.self) { try JSONDecoder().decode(DetectionConfig.self, from: invalid).macRules() }
 }
 

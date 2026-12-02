@@ -778,11 +778,12 @@ private let stopLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", cate
 // Why a note's recording stopped by itself, `stop.json` beside its note file (docs/specs/note.md R25): written whole on this
 // actor, read off it without changing anything.
 extension NoteStore {
-    /// R25: the stop file of a recording stopped at its call's end, written whole through the store's atomic write; a file
-    /// a newer version wrote is never written over (`StopFileError.newer`), and nothing is written then.
-    public func saveStop(_ id: String) throws {
+    /// R25: the stop file of a recording stopped at its call's end, or with `quiet` after a long quiet (recording R34), written
+    /// whole through the store's atomic write; a file a newer version wrote is never written over (`StopFileError.newer`), and
+    /// nothing is written then.
+    public func saveStop(_ id: String, quiet: Bool = false) throws {
         if readStop(id) == .newer { throw StopFileError.newer }
-        try atomicWrite(StopFile.bytes, folder(id).appending(path: "stop.json"))
+        try atomicWrite(StopFile.bytes(quiet: quiet), folder(id).appending(path: "stop.json"))
     }
     /// R25: the note's stop file, changing nothing: none for no file, unreadable for one this version cannot read or cannot
     /// read now, newer for one a newer version wrote.
@@ -796,7 +797,7 @@ extension NoteStore {
     /// so a later recording into it never shows a stale line. A file this version cannot read stays as it is, and one that
     /// cannot be removed is logged and stays, so the save that called it succeeds as it would without it.
     fileprivate func clearStop(_ id: String) {
-        guard readStop(id) == .callEnded, let url = try? folder(id).appending(path: "stop.json") else { return }
+        guard [.callEnded, .quiet].contains(readStop(id)), let url = try? folder(id).appending(path: "stop.json") else { return }
         do { try removeRetainedFile(url) } catch { stopLog.error("stop-file-remove-failed") }
     }
 }

@@ -135,8 +135,11 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let shortcuts: ShortcutsConfig, retention: RetentionChoices
             do { shortcuts = try bundled("shortcuts"); retention = try bundled("retention") } catch { throw StartupFailure.checkConfiguration }
             let mascot = try MascotResources.load(.main)
-            let meetings: MeetingRules, detectionConfig: DetectionConfig
-            do { detectionConfig = try bundled("detection"); meetings = try detectionConfig.macRules() } catch { throw StartupFailure.checkConfiguration }
+            let meetings: MeetingRules, detectionConfig: DetectionConfig, detectionMac: DetectionMacConfig
+            do {
+                detectionMac = try bundled("detection-mac"); try detectionMac.validate()
+                detectionConfig = try bundled("detection"); meetings = try detectionConfig.macRules(minHeard: detectionMac.callHeardSeconds * 1000)
+            } catch { throw StartupFailure.checkConfiguration }
             let fillers: FillerWords, insightLimits: InsightLimits, playback: PlaybackConfig, markLimits: MarkLimits
             let collectionLimits: CollectionLimits, vocabularyLimits: VocabularyLimits, importConfig: ImportConfig, peopleLimits: MeetingLimits
             let summaryConfig: SummaryConfig, summaryMac: SummaryMacConfig, net: TransferSettings, aiAppsConfig: AiAppsConfig, askConfig: AskConfig
@@ -173,6 +176,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let setup = try SetupController(dir: dir, config: bundled("setup"), modelSteps: modelSteps.steps)
             let login = LaunchAtLogin(settings: appSettings, setupComplete: { setup.isComplete })
             let recording = RecordingController(store: store, config: config, name: app.displayName)
+            recording.heardRms = detectionMac.heardRms // detection R5, recording R34
             recording.allowed = { permissions.allowed }
             recording.willStart = { permissions.recordingWillStart() }
             recording.didFinishStarting = { permissions.recordingStartFinished() }
@@ -275,12 +279,13 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             connectAudioCopies(audioCopies, recording: recording)
             // The UI check's runtime never listens to the audio server: its detection hears only the check's stand-in.
             let checkMicrophone = synthetic ? CheckMicrophone() : nil
-            let detection = MeetingDetection(rules: meetings, watch: { told in
+            let detection = MeetingDetection(rules: meetings, snapshotMs: config.monitorIntervalMs, watch: { told in
                 if let checkMicrophone { return checkMicrophone.start(told) }
                 let watch = MicrophoneWatch(changed: told)
                 return (stop: { watch.stop() }, recheck: { watch.recheck($0) })
             })
             detection.runningApps = { NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier) } // R1's call service
+            detection.callEndQuietMs = detectionConfig.callEndQuietMs; detection.quietStopMs = config.live.quietStopMinutes * 60_000
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)
             connectCall(detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto) // recording R45

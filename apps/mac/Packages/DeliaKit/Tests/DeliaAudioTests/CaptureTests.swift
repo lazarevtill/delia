@@ -4,6 +4,7 @@ import DeliaAudioRT
 import Darwin
 import DeliaCore
 import Foundation
+import Synchronization
 import Testing
 
 // These tests use real file flushes and millisecond deadlines; concurrent flushes must not starve another case.
@@ -1228,6 +1229,188 @@ final class StalledReportsForTest: @unchecked Sendable {
     try await until { reported.last == false }
     #expect(lookups.value == (retry ? 2 : 1))
     stall.release()
+    _ = try await session.stop(at: mach_continuous_time())
+}
+
+// MARK: What a source was heard in (recording R34, detection R5)
+
+/// A writer over a fresh folder with both synthetic sources attached and started, a packet heard at or above an RMS of 0.1.
+static func heardWriter() async throws -> (CaptureWriter, HALDevice, HALDevice, CaptureClock, URL) {
+    let dir = try testFolder(), clock = CaptureClock()
+    let writer = try CaptureWriter(folder: dir, clock: clock, config: captureConfig(), heardRms: 0.1); writer.start()
+    let mic = try syntheticHandle(.microphone), system = try syntheticHandle(.system)
+    for handle in [mic, system] { try await writer.attach(handle, generation: 1); try handle.start() }
+    return (writer, mic, system, clock, dir)
+}
+static func push(_ handle: HALDevice, _ value: Float) {
+    var samples = [Float](repeating: value, count: 16), time = AudioTimeStamp()
+    samples.withUnsafeMutableBytes { bytes in
+        var list = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress))
+        handle.ring.push(&list, &time)
+    }
+}
+static func source(_ writer: CaptureWriter, _ kind: CaptureSource) async throws -> SourceSnapshot {
+    try #require(try await writer.snapshot(now: mach_continuous_time()).first { $0.info.kind == kind })
+}
+
+// A packet at or above the heard level moves its own source's newest heard moment, the end of that packet on the timeline, and
+// adds its length to the time it was heard; one below it, or the other source's, moves neither. Every packet moves its own
+// source's last packet's end, by which a source that sends nothing stops vouching.
+// spec: recording R34 detection R5
+@Test static func aPacketAtOrAboveTheHeardLevelMovesItsOwnSourcesHeardMomentAndCount() async throws {
+    let (writer, mic, system, clock, dir) = try await heardWriter(), config = try captureConfig()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let none = try await source(writer, .microphone)
+    #expect(none.heardSamples == 0 && none.heardAt == 0)
+    push(mic, 0.05)
+    try await until { try await source(writer, .microphone).packets == 1 }
+    let low = try await source(writer, .microphone)
+    #expect(low.heardSamples == 0 && low.heardAt == 0 && low.receivedAt > 0, "below the level, though received")
+    push(mic, 0.5)
+    try await until { try await source(writer, .microphone).packets == 2 }
+    let loud = try await source(writer, .microphone)
+    // The packet's end where the timeline placed it, which alignment can put a little past the clock's own position.
+    #expect(loud.heardSamples == 16 && loud.heardMs == 1 && loud.heardAt > low.heardAt && loud.heardAt <= clock.position(mach_continuous_time()) + config.alignToleranceMs * sampleRate / 1000 + 16)
+    let other = try await source(writer, .system)
+    #expect(other.heardSamples == 0 && other.heardAt == 0, "the other source's own")
+    push(mic, 0.05)
+    try await until { try await source(writer, .microphone).packets == 3 }
+    let after = try await source(writer, .microphone)
+    #expect(after.heardSamples == 16 && after.heardAt == loud.heardAt && loud.receivedAt == loud.heardAt && after.receivedAt > loud.receivedAt)
+    push(system, 0.5)
+    try await until { try await source(writer, .system).packets == 1 }
+    let call = try await source(writer, .system), still = try await source(writer, .microphone)
+    #expect(call.heardSamples == 16 && call.heardAt > 0 && still.heardSamples == 16 && still.heardAt == loud.heardAt)
+    let result = try await writer.finish(at: clock.position(mach_continuous_time())); await writer.halt()
+    #expect(result.sources.first { $0.info.kind == .microphone }?.heardSamples == 16)
+}
+
+// A snapshot tells what was captured before it: nothing captured stays waiting for the writer, so its heard moment is vouched for.
+// spec: recording R34
+@Test static func aSnapshotLeavesNothingCapturedWaitingForTheWriter() async throws {
+    let (writer, mic, _, clock, dir) = try await heardWriter()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    for count in 1...5 {
+        push(mic, 0.5)
+        #expect(try await source(writer, .microphone).heardSamples == 16 * count, "the packet captured before the snapshot is in it")
+    }
+    _ = try await writer.finish(at: clock.position(mach_continuous_time())); await writer.halt()
+}
+
+// A source's packets coming back after a gap, as one that sent nothing for a while, are a moment not vouched for at their return,
+// so the quiet the stop after a long quiet counts starts again there.
+// spec: recording R34
+@Test static func packetsComingBackAfterAGapAreAMomentNotVouchedFor() async throws {
+    let (writer, mic, _, clock, dir) = try await heardWriter()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    push(mic, 0.05)
+    try await until { try await source(writer, .microphone).packets == 1 }
+    let before = try await source(writer, .microphone).unvouchedAt
+    try await Task.sleep(for: .milliseconds(100)) // longer than alignToleranceMs: a gap, nothing sent
+    push(mic, 0.05)
+    try await until { try await source(writer, .microphone).packets == 2 }
+    #expect(try await source(writer, .microphone).unvouchedAt > before)
+    _ = try await writer.finish(at: clock.position(mach_continuous_time())); await writer.halt()
+}
+
+// A source attached, interrupted, disconnected or detached, as when turned off, is a moment its quiet cannot be vouched for, its
+// own only, on the timeline.
+// spec: recording R34
+@Test static func anAttachAnInterruptionOrADisconnectIsAMomentNotVouchedFor() async throws {
+    let (writer, mic, system, clock, dir) = try await heardWriter()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let attached = try await source(writer, .microphone).unvouchedAt, other = try await source(writer, .system).unvouchedAt
+    #expect(attached >= 0 && attached <= clock.position(mach_continuous_time()))
+    try await Task.sleep(for: .milliseconds(5))
+    var address = AudioObjectPropertyAddress()
+    _ = DeliaAudioRTOverload(0, 1, &address, UnsafeMutableRawPointer(DeliaRTRingFlags(mic.ring.raw)))
+    try await until { try await source(writer, .microphone).info.warnings.contains(.interrupted) }
+    let interrupted = try await source(writer, .microphone)
+    #expect(interrupted.unvouchedAt > attached && interrupted.connected)
+    #expect(try await source(writer, .system).unvouchedAt == other)
+    try await Task.sleep(for: .milliseconds(5))
+    _ = DeliaAudioRTChanged(0, 1, &address, UnsafeMutableRawPointer(DeliaRTRingFlags(system.ring.raw)))
+    try await until { try await !source(writer, .system).connected }
+    #expect(try await source(writer, .system).unvouchedAt > other)
+    #expect(try await source(writer, .microphone).unvouchedAt == interrupted.unvouchedAt)
+    // A source turned off, its device closed and detached, is a moment not vouched for too.
+    try await Task.sleep(for: .milliseconds(5))
+    try await writer.detach(mic)
+    let detached = try await source(writer, .microphone)
+    #expect(!detached.connected && detached.unvouchedAt > interrupted.unvouchedAt)
+    _ = try await writer.finish(at: clock.position(mach_continuous_time())); await writer.halt()
+}
+
+// Only a change is a moment not vouched for: a source already gone, detached or unavailable, whose open fails again keeps the moment
+// it went, so a stop's wait ends callEndQuietSeconds after it; the first unavailable of a source never attached counts, a later one
+// does not, and an attach counts again.
+// spec: recording R34 detection R5
+@Test static func aSourceThatStaysGoneKeepsTheMomentItWent() async throws {
+    let (writer, mic, system, clock, dir) = try await heardWriter()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    _ = system
+    try await Task.sleep(for: .milliseconds(5))
+    try await writer.detach(mic)
+    let went = try await source(writer, .microphone).unvouchedAt
+    for _ in 0..<3 {
+        try await Task.sleep(for: .milliseconds(5))
+        try await writer.warn(.microphone, .unavailable)
+        try await writer.warn(.microphone, .disconnected)
+    }
+    #expect(try await source(writer, .microphone).unvouchedAt == went, "its reopens failing again move nothing")
+    try await Task.sleep(for: .milliseconds(5))
+    try await writer.attach(try syntheticHandle(.microphone), generation: 2)
+    let back = try await source(writer, .microphone).unvouchedAt
+    #expect(back > went, "an attach counts")
+    _ = try await writer.finish(at: clock.position(mach_continuous_time())); await writer.halt()
+    // A source that never attached: its first unavailable counts, the next ones do not.
+    let other = try testFolder(); defer { try? FileManager.default.removeItem(at: other) }
+    let fresh = try CaptureWriter(folder: other, clock: CaptureClock(), config: captureConfig(), heardRms: 0.1); fresh.start()
+    try await Task.sleep(for: .milliseconds(5))
+    try await fresh.warn(.system, .unavailable)
+    let first = try await source(fresh, .system).unvouchedAt
+    try await Task.sleep(for: .milliseconds(5))
+    try await fresh.warn(.system, .unavailable)
+    let again = try await source(fresh, .system).unvouchedAt
+    #expect(first > 0 && again == first)
+    _ = try await fresh.finish(at: 0); await fresh.halt()
+}
+
+// A source disconnected whose reopens keep failing, as the session retries it every `reopenAfterMs`, keeps the moment it went.
+// spec: recording R34 detection R5
+@Test static func aSessionsFailedReopensKeepTheMomentTheSourceWent() async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let mic = try syntheticHandle(.microphone), opens = CounterForTest()
+    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: fastConfig(monitorIntervalMs: 10), name: "test",
+                                     permitted: [.microphone], heardRms: 0.1) { _ in }
+    await session.useOpening { _, _, _, _ in opens.increment(); if opens.value == 1 { return mic }; throw CaptureRuleError.invalid }
+    try #require(await session.start())
+    func microphone() async throws -> SourceSnapshot { try #require(try await session.snapshot().first { $0.info.kind == .microphone }) }
+    var address = AudioObjectPropertyAddress()
+    _ = DeliaAudioRTChanged(0, 1, &address, UnsafeMutableRawPointer(DeliaRTRingFlags(mic.ring.raw)))
+    try await until { try await !microphone().connected && opens.value >= 2 }
+    let went = try await microphone().unvouchedAt
+    try await until { opens.value >= 5 }
+    #expect(try await microphone().unvouchedAt == went)
+    _ = try await session.stop(at: mach_continuous_time())
+}
+
+// The session's published snapshot carries the moment it was taken on the timeline, and the heard level it was given reaches
+// the writer.
+// spec: recording R34 detection R5
+@Test static func aPublishedSnapshotCarriesItsMomentAndWhatWasHeard() async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let mic = try syntheticHandle(.microphone), clock = CaptureClock()
+    let published = Mutex<[CaptureSnapshot]>([])
+    let session = try CaptureSession(folder: dir, clock: clock, config: fastConfig(monitorIntervalMs: 10), name: "test", permitted: [.microphone],
+                                     heardRms: 0.1) { value in published.withLock { $0.append(value) } }
+    await session.useOpening { _, _, _, _ in mic }
+    try #require(await session.start())
+    push(mic, 0.5)
+    try await until { published.withLock { $0.contains { $0.sources.contains { $0.info.kind == .microphone && $0.heardSamples == 16 } } } }
+    let snapshot = try #require(published.withLock { $0.first { $0.sources.contains { $0.info.kind == .microphone && $0.heardSamples == 16 } } })
+    let heard = try #require(snapshot.sources.first { $0.info.kind == .microphone })
+    #expect(snapshot.at >= heard.heardAt - 16 && snapshot.at <= clock.position(mach_continuous_time()))
     _ = try await session.stop(at: mach_continuous_time())
 }
 }

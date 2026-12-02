@@ -277,6 +277,38 @@ import DeliaStore
     #expect(await quitting.value && runtime.recording.state == .idle && runtime.recording.lastID == zoom)
     #expect(try await runtime.recording.store.load(zoom).header.status == .processing && runtime.recording.store.readStop(zoom) == .callEnded)
 }
+// Quit while a stop at a call's end waits for the call's sound to go quiet: Quit's own Stop ends the wait, the note stops by the
+// user's hand with no why, and the wait's moment, after it, asks for no read and stops nothing.
+// spec: detection R5
+@Test(.timeLimit(.minutes(1))) @MainActor func quitWhileAStopWaitsForQuietEndsTheWait() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), island = runtime.island, detection = runtime.detection
+    island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -7344, y: 950, width: 200, height: 32), builtin: true)] }
+    island.pointer = { nil }; island.announce = { _ in } // off screen, and nothing is announced
+    defer { island.hide(); detection.follow(false) }
+    soundingRecording(runtime)
+    runtime.microphoneWatch.holds = true
+    detection.quiet = { RecordingQuiet(callSoundMs: 0) } // the call's sound just heard, as the capture would tell
+    detection.automatic = { true }
+    detection.follow(true)
+    runtime.microphoneWatch.tell?(["us.zoom.xos"])
+    try await waitUntil { detection.wakeAt == 5000 && runtime.detectionSleeper.asleep == [5000] }
+    runtime.detectionClock.ms = 5000; runtime.detectionSleeper.wakeAll()
+    try await waitUntil { runtime.recording.state == .recording }
+    let zoom = try #require(runtime.recording.lastID)
+    runtime.microphoneWatch.tell?([])
+    try await waitUntil { detection.wakeAt == 25000 && runtime.detectionSleeper.asleep == [20000] }
+    runtime.detectionClock.ms = 25000; runtime.detectionSleeper.wakeAll()
+    try await waitUntil { detection.wakeAt == 85000 && runtime.detectionSleeper.asleep == [60000] }
+    #expect(runtime.microphoneWatch.asked.isEmpty, "it waits")
+    let allowed = await settleBeforeQuit(runtime: runtime) { Issue.record("asked about My notes"); return .quitAnyway }
+    #expect(allowed && runtime.recording.state == .idle)
+    detection.quiet = { RecordingQuiet(callSoundMs: 600_000) }
+    runtime.detectionClock.ms = 85000; runtime.detectionSleeper.wakeAll()
+    for _ in 0..<20 { await Task.yield() }
+    #expect(runtime.microphoneWatch.asked.isEmpty && runtime.recording.store.readStop(zoom) == .none)
+    #expect(try await runtime.recording.store.load(zoom).header.status == .processing)
+}
 // The next call's note takes only a calendar meeting of its own call, by its app's link hosts, never the one the stopped note took:
 // Zoom's note takes "Weekly sync", a Zoom meeting under way, and Chrome's ad hoc call, whose hosts include Zoom's, is named after
 // Chrome, though "Lunch", with no link, is under way too.
