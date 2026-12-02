@@ -327,6 +327,19 @@ fn held(model: Option<&Model>, command: Command) -> bool {
     })
 }
 
+/// R40: of the buttons drawn `now`, each with whether the recording holds it, those drawn `before` too whose hold
+/// changed, with whether each is enabled now: a button that stays keeps its element, so UI Automation is told.
+fn enabled_changes(before: &[(Command, bool)], now: &[(Command, bool)]) -> Vec<(Command, bool)> {
+    now.iter()
+        .filter(|(command, held)| {
+            before
+                .iter()
+                .any(|(was, was_held)| was == command && was_held != held)
+        })
+        .map(|&(command, held)| (command, !held))
+        .collect()
+}
+
 /// The command of the recording's first button: Pause while recording, Resume while paused.
 fn toggle(paused: bool) -> Command {
     if paused {
@@ -2356,6 +2369,8 @@ struct State {
     description: String,
     /// What UI Automation was last told: the pill shows more than its bar, the card while recording.
     shows_more: bool,
+    /// The buttons drawn last, each with whether the recording held it (R40), as UI Automation was told.
+    held: Vec<(Command, bool)>,
     /// An offer to record, and whether its time is up, so it goes once the pointer leaves.
     prompt: Option<(Offer, bool)>,
 }
@@ -2541,6 +2556,7 @@ impl Window {
             line: None,
             description: String::new(),
             shows_more: false,
+            held: Vec::new(),
             prompt: None,
             seed: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -3030,6 +3046,11 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
         .unwrap_or_default();
     let old_description = std::mem::replace(&mut state.description, description.clone());
     let old_name = std::mem::replace(&mut state.name, new_name.clone());
+    let holds: Vec<(Command, bool)> = buttons(&layout)
+        .into_iter()
+        .map(|command| (command, held(scene.model.as_ref(), command)))
+        .collect();
+    let enabled = enabled_changes(&std::mem::replace(&mut state.held, holds.clone()), &holds);
     state.layout = Some(layout);
     state.check_drawn = scene.look == Look::Ready && scene.ready.1;
     // Kept while the pill draws often, the recording too, card or not.
@@ -3085,6 +3106,19 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
                     UIA_FullDescriptionPropertyId,
                     &VARIANT::from(old_description.as_str()),
                     &VARIANT::from(description.as_str()),
+                );
+            }
+            for (command, now) in enabled {
+                let element: IRawElementProviderSimple = Button {
+                    hwnd: hwnd.0 as isize,
+                    command,
+                }
+                .into();
+                let _ = UiaRaiseAutomationPropertyChangedEvent(
+                    &element,
+                    UIA_IsEnabledPropertyId,
+                    &VARIANT::from(!now),
+                    &VARIANT::from(now),
                 );
             }
             if was_expanded != expanded {
@@ -4022,9 +4056,9 @@ impl IInvokeProvider_Impl for Button_Impl {
 mod tests {
     use super::{
         Command, Island, Layout, Look, Model, Paint, Part, Scene, Size, Surface, Tint, blink_wait,
-        clock, colour, contrast, d2d_colour, dot, held, hit, index, label, layout, look,
-        make_window, model, motion_timers, name, palette, render, size, spring, springing, timings,
-        toggle, wave_step,
+        clock, colour, contrast, d2d_colour, dot, enabled_changes, held, hit, index, label, layout,
+        look, make_window, model, motion_timers, name, palette, render, size, spring, springing,
+        timings, toggle, wave_step,
     };
     use super::{HWND, HWND_TOPMOST, WPARAM, kept_on_top, may_raise, overlaps, relevant};
     use super::{Offer, Pending, keeps, prompt_card, queue, take_stopped};
@@ -4830,6 +4864,24 @@ mod tests {
                 );
             }
         }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn a_button_that_stays_tells_ui_automation_when_its_hold_changes() {
+        let held = [(Command::Pause, true), (Command::Stop, true)];
+        let free = [(Command::Pause, false), (Command::Stop, false)];
+        assert_eq!(
+            enabled_changes(&held, &free),
+            vec![(Command::Pause, true), (Command::Stop, true)]
+        );
+        assert_eq!(
+            enabled_changes(&free, &[(Command::Pause, true), (Command::Stop, false)]),
+            vec![(Command::Pause, false)]
+        );
+        assert!(enabled_changes(&free, &free).is_empty());
+        // A button new to the pill is told by the structure's change.
+        assert!(enabled_changes(&[(Command::Resume, true)], &[(Command::Pause, false)]).is_empty());
     }
 
     // spec: recording R40

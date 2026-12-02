@@ -1607,13 +1607,10 @@ impl Notes {
     fn end(&self, mut live: Live, asked: Instant, end_ms: i64, cut: Option<u64>) {
         let _ = live.wake.send(());
         let _ = live.live_wake.send(());
-        // The watch first, so no report of it comes after the one below.
-        if let Some(monitor) = live.monitor.take() {
-            let _ = monitor.join();
-        }
         // R36, R40: a Stop took it out of the slot, so the controls say so, its time stopped at the Stop, until it is
         // saved; not one a continuation ended, which records in its place (`saving_from`), nor while a recording
-        // started since is in the slot, which the controls show.
+        // started since is in the slot, which the controls show. Said at once, never after the watch: a report the
+        // watch read before the Stop is behind this one (`seq`), and the watch reads none after it.
         let saving = {
             let slot = self.inner.recorder.lock().unwrap();
             let mut saving = self.inner.saving.lock().unwrap();
@@ -1634,6 +1631,9 @@ impl Notes {
             (self.inner.emit)(NotesEvent::Recorder(status));
         }
         let statuses = live.recorder.stop_tracks(asked);
+        if let Some(monitor) = live.monitor.take() {
+            let _ = monitor.join();
+        }
         if let Some(live_thread) = live.live.take() {
             let _ = live_thread.join();
         }
@@ -3056,6 +3056,43 @@ mod tests {
         notes.end(live, Instant::now(), delia_store::now_ms(), None);
         let last = told.lock().unwrap().last().cloned().unwrap();
         assert_eq!((last.recording, last.saving), (None, false));
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: recording R36 R40
+    #[test]
+    fn a_stop_says_saving_without_waiting_for_the_recorders_watch() {
+        let root =
+            std::env::temp_dir().join(format!("delia-notes-saving-first-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (saw, seen) = mpsc::channel();
+        let notes = notes_telling(&root, move |_, status| {
+            if status.saving {
+                let _ = saw.send(());
+            }
+        });
+        recording_in_slot(&notes);
+        // The watch held up, as behind a slow save, until the Stop said Saving.
+        let waited = Arc::new(AtomicBool::new(false));
+        let watch = std::thread::spawn({
+            let waited = Arc::clone(&waited);
+            move || {
+                let told = seen.recv_timeout(Duration::from_secs(10)).is_ok();
+                waited.store(told, Ordering::SeqCst);
+            }
+        });
+        notes
+            .inner
+            .recorder
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .monitor = Some(watch);
+        notes.stop().unwrap();
+        assert!(waited.load(Ordering::SeqCst));
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
         let _ = std::fs::remove_dir_all(root);
