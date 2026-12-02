@@ -2100,6 +2100,7 @@ pub(crate) fn note_changed(app: &AppHandle, id: &str) {
 
 /// The recorder's newest report, which the card reads when it shows.
 static LATEST: Mutex<RecorderStatus> = Mutex::new(RecorderStatus {
+    seq: 0,
     recording: None,
     elapsed_ms: 0,
     paused: false,
@@ -4345,6 +4346,7 @@ mod tests {
 
     fn recorder_status(status: &Status) -> RecorderStatus {
         RecorderStatus {
+            seq: 0,
             recording: status.recording.clone(),
             elapsed_ms: status.elapsed_ms,
             paused: status.paused,
@@ -4703,6 +4705,7 @@ mod tests {
         };
         for case in &fixture().card_rows {
             let status = RecorderStatus {
+                seq: 0,
                 recording: Some("n".into()),
                 elapsed_ms: 1000,
                 paused: case.paused,

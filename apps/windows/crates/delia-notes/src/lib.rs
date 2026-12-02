@@ -50,9 +50,11 @@ pub struct Labels {
 /// What the recorder reports while it runs: the note, the elapsed time on its timeline, which counts a pause (R36),
 /// whether it is paused, whether the user ever paused it, how many live lines the computer's sound gave it (R34), and
 /// each source's state; and whether a Resume is opening the devices again, or a Stop was taken and the recording is
-/// being saved, its time stopped at the Stop (R36, R40).
+/// being saved, its time stopped at the Stop (R36, R40). `seq` orders the reports as they were read under the
+/// recorder's lock, so one read before another is never taken after it.
 #[derive(Clone, Debug, Default)]
 pub struct RecorderStatus {
+    pub seq: u64,
     pub recording: Option<String>,
     pub elapsed_ms: u64,
     pub paused: bool,
@@ -64,8 +66,22 @@ pub struct RecorderStatus {
 }
 
 /// The recorder's report of a recording.
+/// R36, R40: the recording's time at `at`, as a Stop stops it.
+fn elapsed_at(live: &Live, at: Instant) -> u64 {
+    at.saturating_duration_since(live.recorder.origin)
+        .as_millis() as u64
+}
+
+/// R36, R40: the next report's place in the order, taken under the recorder's lock.
+fn next_seq() -> u64 {
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    SEQ.fetch_add(1, Ordering::Relaxed)
+}
+
+/// The recording's report, read under the recorder's lock.
 fn status_of(live: &Live) -> RecorderStatus {
     RecorderStatus {
+        seq: next_seq(),
         recording: Some(live.recorder.id.clone()),
         elapsed_ms: live.recorder.elapsed_ms(),
         paused: live.recorder.paused(),
@@ -256,6 +272,17 @@ struct Inner {
 }
 
 impl Inner {
+    /// R36, R40: a Stop takes `live` out of the slot at `asked`: from then until its note is saved, the controls say it
+    /// is saving. Called under the recorder's lock, in the same step as the take, so a recording a continuation ended
+    /// meanwhile, never taken this way, cannot say it in its place.
+    fn saving_from(&self, live: &Live, asked: Instant) {
+        *self.saving.lock().unwrap() = Some(RecorderStatus {
+            saving: true,
+            elapsed_ms: elapsed_at(live, asked),
+            ..status_of(live)
+        });
+    }
+
     /// The names as they are now; a copy, so no other lock is ever taken under this one.
     fn labels(&self) -> Labels {
         self.labels.lock().unwrap().clone()
@@ -1168,7 +1195,7 @@ impl Notes {
                             Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                             Err(mpsc::RecvTimeoutError::Timeout) => {}
                         }
-                        let (statuses, shown, elapsed_ms, paused, paused_once, others_lines) = {
+                        let (seq, statuses, shown, elapsed_ms, paused, paused_once, others_lines) = {
                             let mut slot = inner.recorder.lock().unwrap();
                             let Some(live) = slot.as_mut() else {
                                 return;
@@ -1179,6 +1206,7 @@ impl Notes {
                             // R36: a paused source is not reopened.
                             live.recorder.refresh();
                             (
+                                next_seq(),
                                 live.recorder.statuses(),
                                 live.recorder.shown_statuses(),
                                 live.recorder.elapsed_ms(),
@@ -1200,6 +1228,7 @@ impl Notes {
                             true
                         });
                         (inner.emit)(NotesEvent::Recorder(RecorderStatus {
+                            seq,
                             recording: Some(id.clone()),
                             elapsed_ms,
                             paused,
@@ -1379,7 +1408,11 @@ impl Notes {
         let (asked, end_ms) = (Instant::now(), delia_store::now_ms());
         let live = {
             let mut slot = self.inner.recorder.lock().unwrap();
-            slot.take()
+            let live = slot.take();
+            if let Some(live) = &live {
+                self.inner.saving_from(live, asked);
+            }
+            live
         };
         let Some(live) = live else {
             return Err(ActionError::NotRecording);
@@ -1414,7 +1447,10 @@ impl Notes {
                     *slot = Some(live);
                     return Ok(false);
                 }
-                Some(live) => live,
+                Some(live) => {
+                    self.inner.saving_from(&live, now);
+                    live
+                }
             }
         };
         let origin = live.recorder.origin;
@@ -1532,7 +1568,10 @@ impl Notes {
                     *slot = Some(live);
                     return Ok(false);
                 }
-                Some(live) => live,
+                Some(live) => {
+                    self.inner.saving_from(&live, Instant::now());
+                    live
+                }
             }
         };
         let (now, now_ms) = (Instant::now(), delia_store::now_ms());
@@ -1557,21 +1596,21 @@ impl Notes {
         if let Some(monitor) = live.monitor.take() {
             let _ = monitor.join();
         }
-        // R36, R40: the Stop is taken, so the controls say so, its time stopped at the Stop, until the recording is
-        // saved, and `status` too; not while a continuation records in its place.
+        // R36, R40: a Stop took it out of the slot, so the controls say so, its time stopped at the Stop, until it is
+        // saved; not one a continuation ended, which records in its place (`saving_from`).
         let saving = {
-            let slot = self.inner.recorder.lock().unwrap();
-            slot.is_none().then(|| {
-                let status = RecorderStatus {
-                    saving: true,
-                    elapsed_ms: asked
-                        .saturating_duration_since(live.recorder.origin)
-                        .as_millis() as u64,
-                    ..status_of(&live)
-                };
-                *self.inner.saving.lock().unwrap() = Some(status.clone());
-                status
-            })
+            let _slot = self.inner.recorder.lock().unwrap();
+            let mut saving = self.inner.saving.lock().unwrap();
+            saving
+                .as_mut()
+                .filter(|status| status.recording.as_ref() == Some(&live.recorder.id))
+                .map(|status| {
+                    status.elapsed_ms = elapsed_at(&live, asked);
+                    RecorderStatus {
+                        seq: next_seq(),
+                        ..status.clone()
+                    }
+                })
         };
         if let Some(status) = saving {
             (self.inner.emit)(NotesEvent::Recorder(status));
@@ -1964,14 +2003,17 @@ impl Notes {
         let slot = self.inner.recorder.lock().unwrap();
         match slot.as_ref() {
             Some(live) => status_of(live),
-            // R36, R40: a recording whose Stop was taken, until it is saved.
-            None => self
-                .inner
-                .saving
-                .lock()
-                .unwrap()
-                .clone()
-                .unwrap_or_default(),
+            // R36, R40: a recording whose Stop was taken, until it is saved, as it is now; else none.
+            None => RecorderStatus {
+                seq: next_seq(),
+                ..self
+                    .inner
+                    .saving
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .unwrap_or_default()
+            },
         }
     }
 
@@ -2928,8 +2970,14 @@ mod tests {
             }
         });
         let id = recording_in_slot(&notes);
-        let live = notes.inner.recorder.lock().unwrap().take().unwrap();
-        let asked = live.recorder.origin + Duration::from_millis(5);
+        // A Stop at 5 ms takes it out of the slot.
+        let (live, asked) = {
+            let mut slot = notes.inner.recorder.lock().unwrap();
+            let live = slot.take().unwrap();
+            let asked = live.recorder.origin + Duration::from_millis(5);
+            notes.inner.saving_from(&live, asked);
+            (live, asked)
+        };
         // The recorder was busy well past the Stop's instant.
         std::thread::sleep(Duration::from_millis(40));
         notes.end(live, asked, delia_store::now_ms(), None);
@@ -2945,6 +2993,76 @@ mod tests {
         assert_eq!(during.elapsed_ms, 5);
         assert_eq!((ended.recording.as_ref(), ended.saving), (None, false));
         assert_eq!((after.recording.as_ref(), after.saving), (None, false));
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: recording R36 R40
+    #[test]
+    fn a_recording_a_continuation_ended_never_says_it_is_saving_in_place_of_one_stopped() {
+        let root =
+            std::env::temp_dir().join(format!("delia-notes-saving-swap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let told = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let notes = notes_telling(&root, {
+            let told = Arc::clone(&told);
+            move |_, status| told.lock().unwrap().push(status)
+        });
+        let ended = recording_in_slot(&notes);
+        // A continuation takes it out of the slot, and its new recording is stopped before the old one's end.
+        let old = notes.inner.recorder.lock().unwrap().take().unwrap();
+        let stopped = recording_in_slot(&notes);
+        let live = {
+            let mut slot = notes.inner.recorder.lock().unwrap();
+            let live = slot.take().unwrap();
+            notes.inner.saving_from(&live, Instant::now());
+            live
+        };
+        notes.end(old, Instant::now(), delia_store::now_ms(), None);
+        let during = notes.status();
+        assert_eq!(during.recording.as_deref(), Some(stopped.as_str()));
+        assert!(during.saving);
+        assert!(
+            told.lock()
+                .unwrap()
+                .iter()
+                .all(|status| !(status.saving
+                    && status.recording.as_deref() == Some(ended.as_str()))),
+            "{told:?}"
+        );
+        notes.end(live, Instant::now(), delia_store::now_ms(), None);
+        let last = told.lock().unwrap().last().cloned().unwrap();
+        assert_eq!((last.recording, last.saving), (None, false));
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: recording R36 R40
+    #[test]
+    fn reports_are_ordered_as_read_under_the_recorders_lock() {
+        let root =
+            std::env::temp_dir().join(format!("delia-notes-report-order-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let told = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let notes = notes_telling(&root, {
+            let told = Arc::clone(&told);
+            move |_, status| told.lock().unwrap().push(status)
+        });
+        recording_in_slot(&notes);
+        notes.pause().unwrap();
+        // A report read before the Resume, as a watch tick's, is behind every report the Resume makes.
+        let before = notes.status();
+        let _ = notes.resume();
+        notes.stop().unwrap();
+        let told = told.lock().unwrap().clone();
+        let resuming = told.iter().find(|status| status.resuming).unwrap();
+        assert!(before.seq < resuming.seq);
+        assert!(
+            told.windows(2).all(|pair| pair[0].seq < pair[1].seq),
+            "{told:?}"
+        );
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
         let _ = std::fs::remove_dir_all(root);
