@@ -9,10 +9,11 @@ import Darwin
 import os
 
 /// What the recording running heard (detection R5, recording R34), from its newest snapshot and measured to that snapshot's moment:
-/// for how long the computer's sound was heard, in ms, which only grows; how long the computer's sound has been quiet, nil while it
-/// is not recorded or not connected; how long neither source was heard, 0 while the Mac cannot vouch for it; and how old that
-/// snapshot is now.
-struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var quietMs = 0; var ageMs = 0 }
+/// for how long the computer's sound was heard, in ms, which only grows; for a stop's wait, how long the computer's sound, and both
+/// sources, have been quiet, each counted from its newest heard moment or moment not vouched for, nil for a computer's sound that
+/// never attached in this recording; for the stop after a long quiet, how long neither source was heard, 0 while the Mac cannot
+/// vouch for it; and how old that snapshot is now.
+struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var bothMs = 0; var quietMs = 0; var ageMs = 0 }
 
 @MainActor @Observable final class RecordingController {
     enum State { case idle, starting, recording, stopping }
@@ -382,10 +383,10 @@ struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var q
             return clock.quietMs(to)
         }
         let callSound = recorded(allowed()).contains(.system)
-        // The computer's sound that sends nothing proves no quiet, as one not connected; one turned off during this recording, once
-        // attached, bounds the wait by its turning off, its detach.
-        if callSound { if vouched(.system) == at { told.callSoundMs = quiet([.system], over: [.system]) } }
-        else if sources[.system]?.info.devices.isEmpty == false { told.callSoundMs = quiet([], over: [.system]) }
+        // A wait counts each source from its newest moment, also one gone, sending nothing or turned off, so it never ends at once
+        // and never holds for ever; only a computer's sound that never attached in this recording gives none.
+        if sources[.system]?.info.devices.isEmpty == false { told.callSoundMs = quiet([], over: [.system]) }
+        told.bothMs = quiet([], over: CaptureSource.allCases) ?? 0
         // A source turned off during the recording is a moment not vouched for, its detach, so it counts in `over` as well.
         told.quietMs = quiet(callSound ? [.microphone, .system] : [.microphone], over: CaptureSource.allCases) ?? 0
         return told

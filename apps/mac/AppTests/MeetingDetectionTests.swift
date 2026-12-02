@@ -1068,15 +1068,15 @@ private func recordingConfig() throws -> CaptureConfig {
     rig.detection.follow(true)
     rig.recorder.now = RunningRecording(id: "by-hand", paused: false); try await rig.settled()
     try await rig.holding(["us.zoom.xos"], at: 0)
-    rig.heard = RecordingQuiet(heardMs: 20000, callSoundMs: 60000, quietMs: 1000) // the call's sound quiet, the room talking
+    rig.heard = RecordingQuiet(heardMs: 20000, callSoundMs: 60000, bothMs: 1000) // the call's sound quiet, the room talking
     try await rig.holding([], at: 200_000)
     try await rig.timer(at: 220_000)
     #expect(rig.watch.asked.isEmpty && rig.detection.wakeAt == 279_000, "the room holds it")
-    rig.heard.quietMs = 60000
+    rig.heard.bothMs = 60000
     try await rig.timer(at: 279_000)
     #expect(rig.watch.asked.count == 1)
     let owned = try await quietRig()
-    owned.heard = RecordingQuiet(heardMs: 5, callSoundMs: 60000, quietMs: 1000)
+    owned.heard = RecordingQuiet(heardMs: 5, callSoundMs: 60000, bothMs: 1000)
     try await owned.holding([], at: 6000)
     try await owned.timer(at: 26000)
     #expect(owned.watch.asked.count == 1, "the computer's sound alone")
@@ -1195,17 +1195,20 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(rig.watch.asked.count == 1 && detection.wakeAt == nil)
 }
 
-// The computer's sound disconnecting while the stop waits proves no quiet any more: at the wait's next look the stop goes on, as at
-// an ask with it not connected.
+// The computer's sound disconnecting while the stop waits, as at an output switch, neither lets it go on at once nor holds it for
+// ever: its quiet counts from its detach, a second before the wait's next look, and the stop goes on callEndQuietSeconds after it.
 // spec: detection R5
-@MainActor @Test func theCallsSoundDisconnectingMidWaitLetsTheStopGoOnAtTheNextLook() async throws {
+@MainActor @Test func theCallsSoundDisconnectingMidWaitHoldsTheStopUntilQuietPastItsDetach() async throws {
     let rig = try await quietRig()
     rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 0)
     try await rig.holding([], at: 6000)
     try await rig.timer(at: 26000)
     #expect(rig.watch.asked.isEmpty && rig.detection.wakeAt == 86000)
-    rig.heard.callSoundMs = nil
+    rig.heard.callSoundMs = 1000 // detached a second ago, as the capture would tell
     try await rig.timer(at: 86000)
+    #expect(rig.watch.asked.isEmpty && rig.detection.wakeAt == 145_000)
+    rig.heard.callSoundMs = 60000 // never back
+    try await rig.timer(at: 145_000)
     #expect(rig.watch.asked.count == 1)
     rig.watch.answer(.holding([])); try await rig.settled()
     #expect(rig.recorder.stopped == ["r1"])
@@ -1238,7 +1241,7 @@ private func recordingConfig() throws -> CaptureConfig {
         rig.detection.follow(true)
         rig.recorder.now = RunningRecording(id: "by-hand", paused: false); try await rig.settled()
         try await rig.holding(["us.zoom.xos"], at: 0)
-        rig.heard = RecordingQuiet(heardMs: heard, callSoundMs: 60000, quietMs: 60000)
+        rig.heard = RecordingQuiet(heardMs: heard, callSoundMs: 60000, bothMs: 60000)
         try await rig.holding([], at: 200_000)
         try await rig.timer(at: 220_000)
         #expect(rig.watch.asked.count == (heard >= 10000 ? 1 : 0), "heard \(heard)")

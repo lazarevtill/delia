@@ -1914,60 +1914,109 @@ private final class Writes: Sendable {
     #expect(controller.quiet() == RecordingQuiet(), "no snapshot yet")
     var sequence = 100
     let second = sampleRate
+    /// A source's info once it attached in this recording.
+    func attached(_ kind: CaptureSource) -> SourceInfo { var info = SourceInfo(kind); info.devices = ["device"]; return info }
     /// A snapshot at `at`, each source's last packet `micLast` and `systemLast` before it.
     func told(at: Int, mic: Bool = true, system: Bool = true, micLast: Int = 0, systemLast: Int = 0) async {
         sequence += 1
-        var microphone = SourceSnapshot(info: SourceInfo(.microphone), connected: mic, level: 0)
+        var microphone = SourceSnapshot(info: attached(.microphone), connected: mic, level: 0)
         microphone.heardAt = at - 10 * second; microphone.unvouchedAt = at - 60 * second; microphone.receivedAt = at - micLast
-        var call = SourceSnapshot(info: SourceInfo(.system), connected: system, level: 0)
+        var call = SourceSnapshot(info: attached(.system), connected: system, level: 0)
         call.heardSamples = 3 * second; call.heardAt = at - 20 * second; call.unvouchedAt = at - 60 * second; call.receivedAt = at - systemLast
         await controller.statusChanged(CaptureSnapshot(recordingID: id, generation: generation, sequence: sequence, sources: [microphone, call], at: at))
     }
     let now = 120 * second // the snapshot's moment, two minutes in; the quiet never counts from before the recording began
     await told(at: now)
-    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: 20000, quietMs: 10000))
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: 20000, bothMs: 10000, quietMs: 10000))
+    // The quiet stop's own quiet needs each source recorded connected; a wait counts each from its newest moment all the same.
     await told(at: now, system: false)
-    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: nil, quietMs: 0), "the computer's sound recorded but not connected")
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: 20000, bothMs: 10000, quietMs: 0), "the computer's sound recorded but not connected")
     callSound = false
-    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: nil, quietMs: 10000), "the microphone alone counts")
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: 20000, bothMs: 10000, quietMs: 10000), "the microphone alone counts")
     await told(at: now, mic: false)
-    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: nil, quietMs: 0), "a source missing")
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: 20000, bothMs: 10000, quietMs: 0), "a source missing")
     callSound = true
     // A connected source that sent nothing for longer than `monitorIntervalMs`, 60 s here, vouches only up to its last packet: the
     // quiet stops growing there, and the computer's sound gone so is as one not connected, which proves no quiet.
     await told(at: now, micLast: 61 * second)
-    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: 20000, quietMs: 0), "the microphone's last packet before its last heard one")
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: 20000, bothMs: 10000, quietMs: 0), "the microphone's last packet before its last heard one")
     await told(at: now, micLast: 5 * second, systemLast: 61 * second)
-    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: nil, quietMs: 0), "the computer's sound: last packet 61 s ago")
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: 20000, bothMs: 10000, quietMs: 0), "the computer's sound: last packet 61 s ago")
     await told(at: now, systemLast: 15 * second)
-    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: 20000, quietMs: 10000), "a packet 15 s ago is in time")
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: 20000, bothMs: 10000, quietMs: 10000), "a packet 15 s ago is in time")
     // The computer's sound turned off during the recording, twenty minutes in: the moment it stopped, its detach, is a moment not
     // vouched for, in the quiet and in a stop's wait, which goes on no sooner than callEndQuietSeconds past it.
     callSound = false
     sequence += 1
     let late = 1200 * second
-    var quietMic = SourceSnapshot(info: SourceInfo(.microphone), connected: true, level: 0)
+    var quietMic = SourceSnapshot(info: attached(.microphone), connected: true, level: 0)
     quietMic.unvouchedAt = late - 900 * second; quietMic.receivedAt = late
     var off = SourceSnapshot(info: { var info = SourceInfo(.system); info.devices = ["call"]; return info }(), connected: false, level: 0)
     off.heardAt = late - 90 * second; off.unvouchedAt = late - 30 * second; off.receivedAt = late - 30 * second
     await controller.statusChanged(CaptureSnapshot(recordingID: id, generation: generation, sequence: sequence, sources: [quietMic, off], at: late))
-    #expect(controller.quiet() == RecordingQuiet(heardMs: 0, callSoundMs: 30000, quietMs: 30000), "turned off 30 s ago")
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 0, callSoundMs: 30000, bothMs: 30000, quietMs: 30000), "turned off 30 s ago")
     callSound = true
     // A snapshot two seconds old is told with its age, which the timer counts from, to the ms the two moments are rounded to.
     await told(at: clock.position(mach_continuous_time()) - 2 * second)
     #expect((1999..<4000).contains(controller.quiet().ageMs))
     let before = clock.position(mach_continuous_time())
     await controller.pauseForCheck()
-    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: nil, quietMs: 0), "paused")
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000), "paused")
     try await controller.resumeForCheck()
     // A snapshot after the Resume whose sources say nothing newer: the quiet counts from the Pause.
     let after = clock.position(mach_continuous_time()) + 5 * second
     await told(at: after)
     let resumed = controller.quiet()
     // Each moment is whole milliseconds, so the two ends' rounding may add one.
-    #expect(resumed.quietMs >= 5000 && resumed.quietMs <= (after - before) * 1000 / second + 1 && resumed.callSoundMs == resumed.quietMs)
+    #expect(resumed.quietMs >= 5000 && resumed.quietMs <= (after - before) * 1000 / second + 1)
+    #expect(resumed.callSoundMs == resumed.quietMs && resumed.bothMs == resumed.quietMs)
     controller.stop(); try await rig.idle()
     #expect(controller.quiet() == RecordingQuiet())
+}
+
+// One rule for a stop's wait: each source it waits on counts as quiet from its newest heard moment or moment not vouched for, its
+// attach, detach, interruption or turning off, to the snapshot, so a source that cannot vouch, gone or sending nothing, neither
+// lets the stop go on at once nor holds it for ever; only a computer's sound that never attached in this recording gives no wait.
+// The quiet stop's own quiet keeps its stricter rule.
+// spec: detection R5 recording R34
+@MainActor @Test(.timeLimit(.minutes(1))) func aWaitCountsASourceThatCannotVouchFromItsNewestMoment() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let rig = try CallEndRig(dir), controller = rig.controller
+    controller.heardRms = 0.1
+    let id = try await rig.record(), generation = controller.generation, second = sampleRate, at = 600 * second
+    var sequence = 100
+    func source(_ kind: CaptureSource, connected: Bool = true, heard: Int, unvouched: Int, received: Int = 0, attached: Bool = true) -> SourceSnapshot {
+        var info = SourceInfo(kind)
+        if attached { info.devices = ["device"] }
+        var source = SourceSnapshot(info: info, connected: connected, level: 0)
+        source.heardAt = at - heard * second; source.unvouchedAt = at - unvouched * second; source.receivedAt = at - received * second
+        return source
+    }
+    func told(_ sources: [SourceSnapshot]) async -> RecordingQuiet {
+        sequence += 1
+        await controller.statusChanged(CaptureSnapshot(recordingID: id, generation: generation, sequence: sequence, sources: sources, at: at))
+        return controller.quiet()
+    }
+    let microphone = source(.microphone, heard: 100, unvouched: 200)
+    // The output switched mid-wait: the computer's sound detached 5 s ago, not back yet; its wait counts from the detach.
+    var quiet = await told([microphone, source(.system, connected: false, heard: 20, unvouched: 5, received: 5)])
+    #expect(quiet.callSoundMs == 5000 && quiet.bothMs == 5000 && quiet.quietMs == 0)
+    // Back, attached a second ago: from its attach.
+    quiet = await told([microphone, source(.system, heard: 20, unvouched: 1)])
+    #expect(quiet.callSoundMs == 1000 && quiet.quietMs == 1000)
+    // Never back: the wait ends callEndQuietSeconds after its detach.
+    quiet = await told([microphone, source(.system, connected: false, heard: 90, unvouched: 61, received: 61)])
+    #expect(quiet.callSoundMs == 61000 && quiet.quietMs == 0)
+    // Sending nothing for 70 s: quiet for the wait from its newest moment; the quiet stop's quiet stops at its last packet.
+    quiet = await told([microphone, source(.system, heard: 90, unvouched: 100, received: 70)])
+    #expect(quiet.callSoundMs == 90000 && quiet.bothMs == 90000 && quiet.quietMs == 20000)
+    // A corroborated stop with the microphone disconnected: both sources' wait counts from the microphone's detach.
+    quiet = await told([source(.microphone, connected: false, heard: 100, unvouched: 61, received: 61), source(.system, heard: 90, unvouched: 100)])
+    #expect(quiet.bothMs == 61000 && quiet.quietMs == 0)
+    // The computer's sound never attached in this recording: no wait, the owned stop goes on at once.
+    quiet = await told([microphone, source(.system, connected: false, heard: 600, unvouched: 600, received: 600, attached: false)])
+    #expect(quiet.callSoundMs == nil)
+    controller.stop(); try await rig.idle()
 }
 
 // The heard level the controller is given reaches its capture: its published snapshots tell how long each source was heard;

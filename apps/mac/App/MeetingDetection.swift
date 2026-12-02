@@ -209,7 +209,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     /// corroborated.
     private func waitDeadline(_ wait: Wait, _ heard: RecordingQuiet, _ at: Int) -> Int? {
         guard let callEndQuietMs else { return nil }
-        return quietDeadline(quietMs: wait.both ? heard.quietMs : heard.callSoundMs, needMs: callEndQuietMs, now: at,
+        return quietDeadline(quietMs: wait.both ? heard.bothMs : heard.callSoundMs, needMs: callEndQuietMs, now: at,
                                        ageMs: heard.ageMs, minWaitMs: snapshotMs)
     }
     private func call(_ on: Bool) { if inCall != on { inCall = on; callChanged(on) } }
