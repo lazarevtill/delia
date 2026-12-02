@@ -233,6 +233,9 @@ struct Inner {
     /// How many note files could not be opened at launch.
     unreadable: usize,
     recorder: Mutex<Option<Live>>,
+    /// R36, R40: the recording whose Stop was taken while it is saved, as the controls show it; taken under the
+    /// recorder's lock, never the other way round.
+    saving: Mutex<Option<RecorderStatus>>,
     starting: AtomicBool,
     jobs: Sender<runner::Job>,
     /// The ids of the jobs queued or running, one per job, with `idle` to wait for none.
@@ -830,6 +833,7 @@ impl Notes {
             notes: Mutex::new(kept),
             unreadable,
             recorder: Mutex::new(None),
+            saving: Mutex::new(None),
             starting: AtomicBool::new(false),
             jobs,
             busy: Mutex::new(Vec::new()),
@@ -1553,13 +1557,24 @@ impl Notes {
         if let Some(monitor) = live.monitor.take() {
             let _ = monitor.join();
         }
-        // R36, R40: the Stop is taken, so the controls say so until the recording is saved; not while a continuation
-        // records in its place.
-        if self.inner.recorder.lock().unwrap().is_none() {
-            (self.inner.emit)(NotesEvent::Recorder(RecorderStatus {
-                saving: true,
-                ..status_of(&live)
-            }));
+        // R36, R40: the Stop is taken, so the controls say so, its time stopped at the Stop, until the recording is
+        // saved, and `status` too; not while a continuation records in its place.
+        let saving = {
+            let slot = self.inner.recorder.lock().unwrap();
+            slot.is_none().then(|| {
+                let status = RecorderStatus {
+                    saving: true,
+                    elapsed_ms: asked
+                        .saturating_duration_since(live.recorder.origin)
+                        .as_millis() as u64,
+                    ..status_of(&live)
+                };
+                *self.inner.saving.lock().unwrap() = Some(status.clone());
+                status
+            })
+        };
+        if let Some(status) = saving {
+            (self.inner.emit)(NotesEvent::Recorder(status));
         }
         let statuses = live.recorder.stop_tracks(asked);
         if let Some(live_thread) = live.live.take() {
@@ -1576,6 +1591,12 @@ impl Notes {
             pin_stop(note, end_ms, sources)
         });
         self.inner.queue(runner::Job::Stop(id));
+        {
+            let mut saving = self.inner.saving.lock().unwrap();
+            if saving.as_ref().and_then(|s| s.recording.as_ref()) == Some(&live.recorder.id) {
+                *saving = None;
+            }
+        }
         // The recorder as it is now: none, or the recording a continuation started before this one ended.
         (self.inner.emit)(NotesEvent::Recorder(self.status()));
     }
@@ -1608,7 +1629,12 @@ impl Notes {
             (self.inner.emit)(NotesEvent::Recorder(status));
         }
         let mut slot = self.inner.recorder.lock().unwrap();
-        let live = slot.as_mut().ok_or(ActionError::NotRecording)?;
+        let Some(live) = slot.as_mut() else {
+            drop(slot);
+            // A Stop taken since: its reports may have gone before the one above, which is not the last word.
+            (self.inner.emit)(NotesEvent::Recorder(self.status()));
+            return Err(ActionError::NotRecording);
+        };
         let mut outcome = Ok(());
         if live.recorder.paused() {
             live.recorder.resume();
@@ -1936,7 +1962,17 @@ impl Notes {
 
     pub fn status(&self) -> RecorderStatus {
         let slot = self.inner.recorder.lock().unwrap();
-        slot.as_ref().map(status_of).unwrap_or_default()
+        match slot.as_ref() {
+            Some(live) => status_of(live),
+            // R36, R40: a recording whose Stop was taken, until it is saved.
+            None => self
+                .inner
+                .saving
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or_default(),
+        }
     }
 
     /// R30: whether a note waits for the engine.
@@ -2835,6 +2871,112 @@ mod tests {
         assert!(saving.saving && !saving.resuming);
         assert_eq!(ended.recording, None);
         assert!(!ended.saving);
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Notes whose reports go to `told`, the app itself reachable from them through `app` once it is set.
+    fn notes_telling(
+        root: &std::path::Path,
+        told: impl Fn(&Notes, super::RecorderStatus) + Send + Sync + 'static,
+    ) -> Notes {
+        let app = Arc::new(std::sync::OnceLock::<std::sync::Weak<super::Inner>>::new());
+        let notes = Notes::open_with(
+            NoteStore::at(root.to_path_buf()).unwrap(),
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            Arc::new(Counted::default()) as Arc<dyn Power>,
+            Labels {
+                me: "Me".into(),
+                person: "Person {0}".into(),
+                others: "Others".into(),
+                call: vec!["Call · {0}".into()],
+            },
+            Opening {
+                retention_bytes: u64::MAX,
+                vocabulary: Vec::new(),
+            },
+            Arc::new({
+                let app = Arc::clone(&app);
+                move |event| {
+                    if let super::NotesEvent::Recorder(status) = event
+                        && let Some(inner) = app.get().and_then(std::sync::Weak::upgrade)
+                    {
+                        told(&Notes { inner }, status);
+                    }
+                }
+            }),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        app.set(Arc::downgrade(&notes.inner)).unwrap();
+        notes
+    }
+
+    // spec: recording R36 R40
+    #[test]
+    fn a_saving_recording_keeps_the_time_of_its_stop_and_says_so_until_it_is_saved() {
+        let root =
+            std::env::temp_dir().join(format!("delia-notes-saving-time-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let notes = notes_telling(&root, {
+            let seen = Arc::clone(&seen);
+            // What the app says of the recorder while each report is told, as the window reads it at a note's change.
+            move |notes, status| {
+                let now = notes.status();
+                seen.lock().unwrap().push((status, now));
+            }
+        });
+        let id = recording_in_slot(&notes);
+        let live = notes.inner.recorder.lock().unwrap().take().unwrap();
+        let asked = live.recorder.origin + Duration::from_millis(5);
+        // The recorder was busy well past the Stop's instant.
+        std::thread::sleep(Duration::from_millis(40));
+        notes.end(live, asked, delia_store::now_ms(), None);
+        let seen = seen.lock().unwrap().clone();
+        let [(saving, during), (ended, after)] = seen.as_slice() else {
+            panic!("two reports, saving then ended: {seen:?}");
+        };
+        assert_eq!(saving.recording.as_deref(), Some(id.as_str()));
+        assert!(saving.saving);
+        assert_eq!(saving.elapsed_ms, 5);
+        assert_eq!(during.recording.as_deref(), Some(id.as_str()));
+        assert!(during.saving);
+        assert_eq!(during.elapsed_ms, 5);
+        assert_eq!((ended.recording.as_ref(), ended.saving), (None, false));
+        assert_eq!((after.recording.as_ref(), after.saving), (None, false));
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: recording R36
+    #[test]
+    fn a_resume_overtaken_by_a_stop_never_leaves_its_report_last() {
+        let root =
+            std::env::temp_dir().join(format!("delia-notes-resume-stop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let told = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let notes = notes_telling(&root, {
+            let told = Arc::clone(&told);
+            // A Stop taken and ended between the Resume's look at the recorder and its report.
+            move |notes, status| {
+                if status.resuming {
+                    notes.stop().unwrap();
+                }
+                told.lock().unwrap().push(status);
+            }
+        });
+        recording_in_slot(&notes);
+        notes.pause().unwrap();
+        assert_eq!(notes.resume(), Err(ActionError::NotRecording));
+        let told = told.lock().unwrap().clone();
+        assert!(told.iter().any(|status| status.resuming), "{told:?}");
+        let last = told.last().unwrap();
+        assert_eq!(
+            (last.recording.as_ref(), last.resuming, last.saving),
+            (None, false, false)
+        );
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
         let _ = std::fs::remove_dir_all(root);
