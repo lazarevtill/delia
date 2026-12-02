@@ -404,10 +404,11 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
         }
         return .failure(tooLong)
     }
-    /// R2: the English name of the language a run names: the one whose code the page chose, else the transcript's when Delia
-    /// can tell it.
+    /// R2: the English name of the language a run names: the one whose code the page chose, while `title.languages` names it,
+    /// else the transcript's when Delia can tell it.
     private func languageName(_ chosen: String?, _ lines: [SummaryLine]) -> String? {
-        (chosen ?? transcriptLanguage(lines, cyrillicShare: config.cyrillicShare)).flatMap { config.title.languages[$0] }
+        let languages = config.title.languages
+        return chosen.flatMap { languages[$0] } ?? transcriptLanguage(lines, cyrillicShare: config.cyrillicShare).flatMap { languages[$0] }
     }
     private func size(_ notes: [String]) -> Int { notes.reduce(0) { $0 + whiteSpaceTrimmed($1).unicodeScalars.count } }
 

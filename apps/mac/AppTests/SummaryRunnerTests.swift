@@ -411,6 +411,17 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     #expect(model.requests.count == 5 && runner.problems[russian] == nil && runner.problems[english] == nil)
 }
 
+// spec: summary R2: a chosen code that `title.languages` does not name falls back to the transcript's language, as no choice
+// would
+@MainActor @Test(.timeLimit(.minutes(1))) func aCodeTheConfigDoesNotNameFallsBackToTheTranscripts() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries, prompt = runtime.engines.config.prompt
+    let id = try await readySummaryNote(runtime, lines: ["Мы выпускаем релиз в пятницу."])
+    #expect(runtime.engines.config.title.languages["ko"] == nil)
+    runner.write(id, template: "general", language: "ko"); await finished(runtime, id)
+    #expect(model.requests.last?.system == prompt.systemText(try #require(runtime.templates.instructions("general")), language: "Russian"))
+}
+
 // spec: summary R2 R3: a long call on Apple's model names the language on every part and every round, after Apple's own
 // instructions, and on the last request in the closing line's place
 @MainActor @Test(.timeLimit(.minutes(1))) func aLongCallNamesTheLanguageOnEveryPartAndRound() async throws {
