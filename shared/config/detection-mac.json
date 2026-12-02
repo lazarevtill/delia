@@ -1,4 +1,5 @@
 {
   "callEndQuietSeconds": 60,
+  "callHeardSeconds": 10,
   "heardLevelDbfs": -50
 }

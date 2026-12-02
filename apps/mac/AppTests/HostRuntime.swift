@@ -181,7 +181,7 @@ import Synchronization
         // The shipped apps, over the test's microphone watch: a recording's call is the app it names, or the one detection last saw
         // on the microphone (calendar R2), as the app wires it.
         let watch = HostMicrophoneWatch(), clock = HostClock(), sleeper = TestSleeper()
-        let detection = MeetingDetection(rules: try (json("config/detection.json") as DetectionConfig).macRules(),
+        let detection = MeetingDetection(rules: try (json("config/detection.json") as DetectionConfig).macRules(minHeard: detectionMac.callHeardSeconds * 1000),
                                          watch: { told in watch.start(told) }, now: { clock.ms }, sleep: { try await sleeper.sleep($0) })
         detection.callEndQuietMs = detectionMac.callEndQuietSeconds * 1000; detection.quietStopMs = config.live.quietStopMinutes * 60_000
         self.detection = detection; microphoneWatch = watch; detectionClock = clock; detectionSleeper = sleeper

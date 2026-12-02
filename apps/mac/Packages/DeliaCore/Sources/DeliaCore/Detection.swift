@@ -19,11 +19,12 @@ public struct DetectionConfig: Decodable, Sendable {
     public let callMinSeconds: Int
     public let promptSeconds: Int
     public let apps: [App]
-    /// The Mac's rules: each app's processes named by their bundle ids. An invalid file is a configuration fault.
-    public func macRules() throws -> MeetingRules {
+    /// The Mac's rules: each app's processes named by their bundle ids, and `minHeard`, the ms of the computer's sound a call must
+    /// have been heard for (detection-mac.json's `callHeardSeconds`). An invalid file is a configuration fault.
+    public func macRules(minHeard: Int = 1) throws -> MeetingRules {
         guard sustainSeconds > 0, graceSeconds > sustainSeconds, callMinSeconds > 0, promptSeconds > 0, !apps.isEmpty,
               apps.allSatisfy({ !$0.name.isEmpty && !$0.mac.isEmpty }) else { throw CaptureRuleError.invalid }
-        return MeetingRules(sustainMs: sustainSeconds * 1000, graceMs: graceSeconds * 1000, callMinMs: callMinSeconds * 1000,
+        return MeetingRules(sustainMs: sustainSeconds * 1000, graceMs: graceSeconds * 1000, callMinMs: callMinSeconds * 1000, minHeard: minHeard,
                             apps: apps.map { MeetingApp(name: $0.name, processes: $0.mac, browser: $0.browser, linkHosts: $0.linkHosts) })
     }
 }
@@ -47,9 +48,12 @@ public struct MeetingRules: Sendable, Equatable {
     /// R5: how long an app's episode must overlap a recording that belongs to no app before a call can corroborate it; by
     /// default none can.
     public let callMinMs: Int
+    /// R5: how much more the recording must have heard of the computer's sound during that overlap, in the unit of the `heard` a
+    /// step is given: Windows' live lines, the Mac's ms of heard time.
+    public let minHeard: Int
     public let apps: [MeetingApp]
-    public init(sustainMs: Int, graceMs: Int, callMinMs: Int = .max, apps: [MeetingApp]) {
-        self.sustainMs = sustainMs; self.graceMs = graceMs; self.callMinMs = callMinMs; self.apps = apps
+    public init(sustainMs: Int, graceMs: Int, callMinMs: Int = .max, minHeard: Int = 1, apps: [MeetingApp]) {
+        self.sustainMs = sustainMs; self.graceMs = graceMs; self.callMinMs = callMinMs; self.minHeard = minHeard; self.apps = apps
     }
 }
 
@@ -148,12 +152,12 @@ public struct MeetingDetector: Sendable {
             return automatic && !first.browser ? .start(first.name) : .prompt(first.name)
         }
         // R5: a recording no one owns, which the user never paused, is the call's of the first app in the file's order whose
-        // episode overlapped it for `callMinMs` while the computer's sound was heard, before the app last let go; it stops when
-        // that episode ends, as an owned one does.
+        // episode overlapped it for `callMinMs` while the computer's sound was heard for `minHeard`, before the app last let go; it
+        // stops when that episode ends, as an owned one does.
         guard owner == nil, !recording.paused, !recording.pausedOnce else { return nil }
         func corroborated(_ episode: Episode?) -> Bool {
             guard let episode, let overlap = episode.overlap, overlap.recording == recording.id else { return false }
-            return (episode.left ?? now) - overlap.from >= rules.callMinMs && overlap.heardHeld > overlap.heardFrom
+            return (episode.left ?? now) - overlap.from >= rules.callMinMs && overlap.heardHeld - overlap.heardFrom >= rules.minHeard
         }
         // The call's app, and its episode when it ended now; one still open stops nothing yet.
         guard let app = rules.apps.first(where: { corroborated(ended[$0.name]) || corroborated(episodes[$0.name]) }),

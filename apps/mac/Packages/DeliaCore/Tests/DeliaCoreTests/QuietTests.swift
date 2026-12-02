@@ -45,17 +45,20 @@ private struct Clock: Decodable {
     #expect(quietDeadline(quietMs: 600_000, needMs: 60000, now: 1000) == nil)
 }
 
-// The Mac's own detection values read and are checked: a wait of whole seconds and a level below full scale, which a packet's
-// RMS is held against; an invalid file is a configuration fault.
+// The Mac's own detection values read and are checked: a wait and a heard time of whole seconds and a level below full scale,
+// which a packet's RMS is held against; an invalid file is a configuration fault.
 // spec: detection R5 recording R34
 @Test func theMacsDetectionConfigReadsAndAnInvalidOneIsRefused() throws {
     let shipped = try JSONDecoder().decode(DetectionMacConfig.self, from: Data(contentsOf: shared.appending(path: "config/detection-mac.json")))
     try shipped.validate()
-    #expect(shipped.callEndQuietSeconds > 0 && shipped.heardRms > 0 && shipped.heardRms < 1)
-    let twenty = try JSONDecoder().decode(DetectionMacConfig.self, from: Data(#"{"callEndQuietSeconds": 60, "heardLevelDbfs": -20}"#.utf8))
+    #expect(shipped.callEndQuietSeconds > 0 && shipped.callHeardSeconds > 0 && shipped.heardRms > 0 && shipped.heardRms < 1)
+    let twenty = try JSONDecoder().decode(DetectionMacConfig.self,
+                                          from: Data(#"{"callEndQuietSeconds": 60, "callHeardSeconds": 10, "heardLevelDbfs": -20}"#.utf8))
     #expect(abs(twenty.heardRms - 0.1) < 1e-6)
-    for invalid in [#"{"callEndQuietSeconds": 0, "heardLevelDbfs": -50}"#, #"{"callEndQuietSeconds": 60, "heardLevelDbfs": 0}"#,
-                    #"{"callEndQuietSeconds": 60, "heardLevelDbfs": 3}"#] {
+    for invalid in [#"{"callEndQuietSeconds": 0, "callHeardSeconds": 10, "heardLevelDbfs": -50}"#,
+                    #"{"callEndQuietSeconds": 60, "callHeardSeconds": 0, "heardLevelDbfs": -50}"#,
+                    #"{"callEndQuietSeconds": 60, "callHeardSeconds": 10, "heardLevelDbfs": 0}"#,
+                    #"{"callEndQuietSeconds": 60, "callHeardSeconds": 10, "heardLevelDbfs": 3}"#] {
         let config = try JSONDecoder().decode(DetectionMacConfig.self, from: Data(invalid.utf8))
         #expect(throws: CaptureRuleError.self, "\(invalid)") { try config.validate() }
     }

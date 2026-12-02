@@ -9,9 +9,9 @@ import Darwin
 import os
 
 /// What the recording running heard (detection R5, recording R34), from its newest snapshot and measured to that snapshot's moment:
-/// how many packets of the computer's sound were heard, a count that only grows; how long the computer's sound has been quiet, nil
-/// while it is not recorded or not connected; and how long neither source was heard, 0 while the Mac cannot vouch for it.
-struct RecordingQuiet: Equatable { var heard = 0; var callSoundMs: Int?; var quietMs = 0 }
+/// for how long the computer's sound was heard, in ms, which only grows; how long the computer's sound has been quiet, nil while it
+/// is not recorded or not connected; and how long neither source was heard, 0 while the Mac cannot vouch for it.
+struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var quietMs = 0 }
 
 @MainActor @Observable final class RecordingController {
     enum State { case idle, starting, recording, stopping }
@@ -360,7 +360,7 @@ struct RecordingQuiet: Equatable { var heard = 0; var callSoundMs: Int?; var qui
     func quiet() -> RecordingQuiet {
         guard heardRms != nil, let last = heard else { return RecordingQuiet() }
         let sources = Dictionary(last.sources.map { ($0.info.kind, $0) }, uniquingKeysWith: { first, _ in first })
-        var told = RecordingQuiet(heard: sources[.system]?.heard ?? 0)
+        var told = RecordingQuiet(heardMs: sources[.system]?.heardMs ?? 0)
         guard state == .recording, !paused else { return told }
         func ms(_ samples: Int) -> Int { samples * 1000 / sampleRate }
         // A source recorded but not connected, or missing, vouches for nothing.

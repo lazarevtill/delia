@@ -148,7 +148,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         guard on else { return }
         let at = now(), current = running(), heard = quiet()
         let action = detector.step(rules, now: at, holding: holding, recording: current.map { ($0.id, $0.paused, $0.pausedOnce) },
-                                   heard: heard.heard, automatic: automatic())
+                                   heard: heard.heardMs, automatic: automatic())
         if current != nil { offer = nil } // R4: the prompt goes when a recording starts
         switch action {
         case .prompt(let app)?: offers += 1; offer = MeetingOffer(app: app, id: offers)

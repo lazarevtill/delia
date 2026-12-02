@@ -7,7 +7,7 @@ import Observation
 import SwiftUI
 import Testing
 
-private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, callMinMs: 120_000, apps: [
+private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, callMinMs: 120_000, minHeard: 10_000, apps: [
     MeetingApp(name: "Zoom", processes: ["us.zoom.xos"], browser: false, linkHosts: ["zoom.us"]),
     MeetingApp(name: "Chrome", processes: ["com.google.Chrome.helper"], browser: true, linkHosts: ["meet.google.com", "zoom.us"]),
     MeetingApp(name: "Teams", processes: ["com.microsoft.teams2"], browser: false, linkHosts: ["teams.microsoft.com"]),
@@ -998,7 +998,7 @@ private func recordingConfig() throws -> CaptureConfig {
 // spec: detection R5 R7
 @MainActor @Test func aStopAtACallsEndWaitsWhileTheCallsSoundIsHeardThenStops() async throws {
     let rig = try await quietRig(), detection = rig.detection
-    rig.heard = RecordingQuiet(heard: 5, callSoundMs: 2000)
+    rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 2000)
     try await rig.holding([], at: 6000)
     try await rig.timer(at: 26000)
     #expect(rig.watch.asked.isEmpty && rig.recorder.stops == 0 && rig.recorder.now?.id == "r1", "it waits, recording")
@@ -1021,7 +1021,7 @@ private func recordingConfig() throws -> CaptureConfig {
 // spec: detection R5
 @MainActor @Test func withTheCallsSoundNotRecordedOrConnectedTheStopGoesOnAtOnce() async throws {
     let rig = try await quietRig()
-    rig.heard = RecordingQuiet(heard: 5, callSoundMs: nil)
+    rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: nil)
     try await rig.holding([], at: 6000)
     try await rig.timer(at: 26000)
     #expect(rig.watch.asked.count == 1 && rig.detection.wakeAt == nil)
@@ -1034,7 +1034,7 @@ private func recordingConfig() throws -> CaptureConfig {
     var rigs: [Rig] = []
     for _ in 0..<5 {
         let rig = try await quietRig()
-        rig.heard = RecordingQuiet(heard: 5, callSoundMs: 0)
+        rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 0)
         try await rig.holding([], at: 6000)
         try await rig.timer(at: 26000)
         #expect(rig.detection.wakeAt == 86000)
@@ -1062,7 +1062,7 @@ private func recordingConfig() throws -> CaptureConfig {
 // spec: detection R5
 @MainActor @Test func aCallThatGoesOnDoesNotWaitForQuiet() async throws {
     let rig = try await quietRig()
-    rig.heard = RecordingQuiet(heard: 5, callSoundMs: 0)
+    rig.heard = RecordingQuiet(heardMs: 5, callSoundMs: 0)
     try await rig.holding(["us.zoom.xos", "com.google.Chrome.helper"], at: 6000)
     try await rig.timer(at: 11000)
     try await rig.holding(["com.google.Chrome.helper"], at: 20000)
@@ -1072,23 +1072,24 @@ private func recordingConfig() throws -> CaptureConfig {
     #expect(rig.recorder.stopped == ["r1"] && rig.recorder.starts == ["Zoom", "Chrome"])
 }
 
-// A recording started by hand that a call was heard in, for callMinMs of its app's episode, stops at that call's end as a recording
-// detection started does, through the quiet wait and the fresh read; one in which nothing was heard never stops.
+// A recording started by hand that a call was heard in for 10 s, during callMinMs of its app's episode, stops at that call's end as
+// a recording detection started does, through the quiet wait and the fresh read; one in which it was heard for less, as a chime's
+// packet or 9 s, or not at all, never stops.
 // spec: detection R5
 @MainActor @Test func aRecordingByHandACallWasHeardInStopsAtItsEndAndOneNeverHeardDoesNot() async throws {
-    for heard in [0, 12] {
+    for heard in [0, 10, 9000, 10000] {
         let rig = Rig()
         rig.watch.reads = true
         rig.detection.callEndQuietMs = 60000
         rig.detection.follow(true)
         rig.recorder.now = RunningRecording(id: "by-hand", paused: false); try await rig.settled()
         try await rig.holding(["us.zoom.xos"], at: 0)
-        rig.heard = RecordingQuiet(heard: heard, callSoundMs: 60000)
+        rig.heard = RecordingQuiet(heardMs: heard, callSoundMs: 60000, quietMs: 60000)
         try await rig.holding([], at: 200_000)
         try await rig.timer(at: 220_000)
-        #expect(rig.watch.asked.count == (heard > 0 ? 1 : 0), "heard \(heard)")
+        #expect(rig.watch.asked.count == (heard >= 10000 ? 1 : 0), "heard \(heard)")
         rig.watch.answer(.holding([])); try await rig.settled()
-        #expect(rig.recorder.stopped == (heard > 0 ? ["by-hand"] : []) && rig.recorder.starts.isEmpty, "heard \(heard)")
+        #expect(rig.recorder.stopped == (heard >= 10000 ? ["by-hand"] : []) && rig.recorder.starts.isEmpty, "heard \(heard)")
     }
 }
 

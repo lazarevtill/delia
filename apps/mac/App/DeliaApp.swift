@@ -137,8 +137,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let mascot = try MascotResources.load(.main)
             let meetings: MeetingRules, detectionConfig: DetectionConfig, detectionMac: DetectionMacConfig
             do {
-                detectionConfig = try bundled("detection"); meetings = try detectionConfig.macRules()
                 detectionMac = try bundled("detection-mac"); try detectionMac.validate()
+                detectionConfig = try bundled("detection"); meetings = try detectionConfig.macRules(minHeard: detectionMac.callHeardSeconds * 1000)
             } catch { throw StartupFailure.checkConfiguration }
             let fillers: FillerWords, insightLimits: InsightLimits, playback: PlaybackConfig, markLimits: MarkLimits
             let collectionLimits: CollectionLimits, vocabularyLimits: VocabularyLimits, importConfig: ImportConfig, peopleLimits: MeetingLimits

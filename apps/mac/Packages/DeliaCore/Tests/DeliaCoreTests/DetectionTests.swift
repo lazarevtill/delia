@@ -305,6 +305,22 @@ private let running = (id: "n1", paused: false, pausedOnce: false)
     #expect(detector.step(teams, now: 27000, holding: [], recording: nil, automatic: false) == nil && !detector.inCall)
 }
 
+// A call corroborates a recording by hand only once its sound was heard for `minHeard` during the overlap, before the app let go:
+// on the Mac in ms of heard time, so a chime's packet, or 9 s, corroborates nothing, and 10 s does.
+// spec: detection R5
+@Test func aCallCorroboratesOnlyOnceItsSoundWasHeardForMinHeard() {
+    let rules = MeetingRules(sustainMs: 5000, graceMs: 20000, callMinMs: 120_000, minHeard: 10_000, apps: teams.apps)
+    for (heard, stops) in [(10, false), (9_000, false), (10_000, true)] {
+        var detector = MeetingDetector()
+        let byHand = (id: "m1", paused: false, pausedOnce: false)
+        #expect(detector.step(rules, now: 0, holding: [], recording: byHand, heard: 500, automatic: false) == nil)
+        #expect(detector.step(rules, now: 10000, holding: ["Teams"], recording: byHand, heard: 500, automatic: false) == nil)
+        #expect(detector.step(rules, now: 200_000, holding: [], recording: byHand, heard: 500 + heard, automatic: false) == nil)
+        let found = detector.step(rules, now: 220_000, holding: [], recording: byHand, heard: 500 + heard, automatic: false)
+        #expect(found == (stops ? .stop("m1") : nil), "heard \(heard) ms")
+    }
+}
+
 private let three = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     MeetingApp(name: "Teams", processes: ["teams"], browser: false), MeetingApp(name: "Chrome", processes: ["chrome"], browser: true),
     MeetingApp(name: "Zoom", processes: ["zoom"], browser: false),

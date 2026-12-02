@@ -1254,34 +1254,34 @@ static func source(_ writer: CaptureWriter, _ kind: CaptureSource) async throws 
 }
 
 // A packet at or above the heard level moves its own source's newest heard moment, the end of that packet on the timeline, and
-// its count of heard packets; one below it, or the other source's, moves neither.
+// adds its length to the time it was heard; one below it, or the other source's, moves neither.
 // spec: recording R34 detection R5
 @Test static func aPacketAtOrAboveTheHeardLevelMovesItsOwnSourcesHeardMomentAndCount() async throws {
     let (writer, mic, system, clock, dir) = try await heardWriter(), config = try captureConfig()
     defer { try? FileManager.default.removeItem(at: dir) }
     let none = try await source(writer, .microphone)
-    #expect(none.heard == 0 && none.heardAt == 0)
+    #expect(none.heardSamples == 0 && none.heardAt == 0)
     push(mic, 0.05)
     try await until { try await source(writer, .microphone).packets == 1 }
     let low = try await source(writer, .microphone)
-    #expect(low.heard == 0 && low.heardAt == 0, "below the level")
+    #expect(low.heardSamples == 0 && low.heardAt == 0, "below the level")
     push(mic, 0.5)
     try await until { try await source(writer, .microphone).packets == 2 }
     let loud = try await source(writer, .microphone)
     // The packet's end where the timeline placed it, which alignment can put a little past the clock's own position.
-    #expect(loud.heard == 1 && loud.heardAt > low.heardAt && loud.heardAt <= clock.position(mach_continuous_time()) + config.alignToleranceMs * sampleRate / 1000 + 16)
+    #expect(loud.heardSamples == 16 && loud.heardMs == 1 && loud.heardAt > low.heardAt && loud.heardAt <= clock.position(mach_continuous_time()) + config.alignToleranceMs * sampleRate / 1000 + 16)
     let other = try await source(writer, .system)
-    #expect(other.heard == 0 && other.heardAt == 0, "the other source's own")
+    #expect(other.heardSamples == 0 && other.heardAt == 0, "the other source's own")
     push(mic, 0.05)
     try await until { try await source(writer, .microphone).packets == 3 }
     let after = try await source(writer, .microphone)
-    #expect(after.heard == 1 && after.heardAt == loud.heardAt)
+    #expect(after.heardSamples == 16 && after.heardAt == loud.heardAt)
     push(system, 0.5)
     try await until { try await source(writer, .system).packets == 1 }
     let call = try await source(writer, .system), still = try await source(writer, .microphone)
-    #expect(call.heard == 1 && call.heardAt > 0 && still.heard == 1 && still.heardAt == loud.heardAt)
+    #expect(call.heardSamples == 16 && call.heardAt > 0 && still.heardSamples == 16 && still.heardAt == loud.heardAt)
     let result = try await writer.finish(at: clock.position(mach_continuous_time())); await writer.halt()
-    #expect(result.sources.first { $0.info.kind == .microphone }?.heard == 1)
+    #expect(result.sources.first { $0.info.kind == .microphone }?.heardSamples == 16)
 }
 
 // A snapshot tells what was captured before it: nothing captured stays waiting for the writer, so its heard moment is vouched for.
@@ -1291,7 +1291,7 @@ static func source(_ writer: CaptureWriter, _ kind: CaptureSource) async throws 
     defer { try? FileManager.default.removeItem(at: dir) }
     for count in 1...5 {
         push(mic, 0.5)
-        #expect(try await source(writer, .microphone).heard == count, "the packet captured before the snapshot is in it")
+        #expect(try await source(writer, .microphone).heardSamples == 16 * count, "the packet captured before the snapshot is in it")
     }
     _ = try await writer.finish(at: clock.position(mach_continuous_time())); await writer.halt()
 }
@@ -1330,8 +1330,8 @@ static func source(_ writer: CaptureWriter, _ kind: CaptureSource) async throws 
     await session.useOpening { _, _, _, _ in mic }
     try #require(await session.start())
     push(mic, 0.5)
-    try await until { published.withLock { $0.contains { $0.sources.contains { $0.info.kind == .microphone && $0.heard == 1 } } } }
-    let snapshot = try #require(published.withLock { $0.first { $0.sources.contains { $0.info.kind == .microphone && $0.heard == 1 } } })
+    try await until { published.withLock { $0.contains { $0.sources.contains { $0.info.kind == .microphone && $0.heardSamples == 16 } } } }
+    let snapshot = try #require(published.withLock { $0.first { $0.sources.contains { $0.info.kind == .microphone && $0.heardSamples == 16 } } })
     let heard = try #require(snapshot.sources.first { $0.info.kind == .microphone })
     #expect(snapshot.at >= heard.heardAt - 16 && snapshot.at <= clock.position(mach_continuous_time()))
     _ = try await session.stop(at: mach_continuous_time())

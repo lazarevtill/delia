@@ -1902,7 +1902,7 @@ private final class Writes: Sendable {
 
 // The recording's quiet comes from its newest snapshot, measured to that snapshot's moment: the computer's sound's own while it is
 // recorded and connected, and both sources' while each recorded one is connected, the microphone's alone with the computer's
-// sound not recorded; a source not connected, a Pause and the time paused restart it; the heard count is the computer's sound's.
+// sound not recorded; a source not connected, a Pause and the time paused restart it; the heard time is the computer's sound's.
 // spec: recording R34 detection R5
 @MainActor @Test(.timeLimit(.minutes(1))) func theRecordingsQuietComesFromItsNewestSnapshot() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -1919,22 +1919,22 @@ private final class Writes: Sendable {
         var microphone = SourceSnapshot(info: SourceInfo(.microphone), connected: mic, level: 0)
         microphone.heardAt = at - 10 * second; microphone.unvouchedAt = at - 60 * second
         var call = SourceSnapshot(info: SourceInfo(.system), connected: system, level: 0)
-        call.heard = 3; call.heardAt = at - 20 * second; call.unvouchedAt = at - 60 * second
+        call.heardSamples = 3 * second; call.heardAt = at - 20 * second; call.unvouchedAt = at - 60 * second
         await controller.statusChanged(CaptureSnapshot(recordingID: id, generation: generation, sequence: sequence, sources: [microphone, call], at: at))
     }
     let now = 120 * second // the snapshot's moment, two minutes in; the quiet never counts from before the recording began
     await told(at: now)
-    #expect(controller.quiet() == RecordingQuiet(heard: 3, callSoundMs: 20000, quietMs: 10000))
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: 20000, quietMs: 10000))
     await told(at: now, system: false)
-    #expect(controller.quiet() == RecordingQuiet(heard: 3, callSoundMs: nil, quietMs: 0), "the computer's sound recorded but not connected")
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: nil, quietMs: 0), "the computer's sound recorded but not connected")
     callSound = false
-    #expect(controller.quiet() == RecordingQuiet(heard: 3, callSoundMs: nil, quietMs: 10000), "the microphone alone counts")
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: nil, quietMs: 10000), "the microphone alone counts")
     await told(at: now, mic: false)
-    #expect(controller.quiet() == RecordingQuiet(heard: 3, callSoundMs: nil, quietMs: 0), "a source missing")
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: nil, quietMs: 0), "a source missing")
     callSound = true
     let before = clock.position(mach_continuous_time())
     await controller.pauseForCheck()
-    #expect(controller.quiet() == RecordingQuiet(heard: 3, callSoundMs: nil, quietMs: 0), "paused")
+    #expect(controller.quiet() == RecordingQuiet(heardMs: 3000, callSoundMs: nil, quietMs: 0), "paused")
     try await controller.resumeForCheck()
     // A snapshot after the Resume whose sources say nothing newer: the quiet counts from the Pause.
     let after = clock.position(mach_continuous_time()) + 5 * second
@@ -1946,7 +1946,7 @@ private final class Writes: Sendable {
     #expect(controller.quiet() == RecordingQuiet())
 }
 
-// The heard level the controller is given reaches its capture: its published snapshots count the packets each source was heard in;
+// The heard level the controller is given reaches its capture: its published snapshots tell how long each source was heard;
 // without one, none is heard and nothing of the quiet is told.
 // spec: recording R34 detection R5
 @MainActor @Test(.timeLimit(.minutes(1))) func theHeardLevelReachesTheCapture() async throws {
@@ -1955,13 +1955,13 @@ private final class Writes: Sendable {
     controller.heardRms = 0.1
     _ = try await rig.record()
     try await rig.feed(0.5)
-    try await waitFor { controller.quiet().heard >= 1 && controller.snapshots.contains { $0.info.kind == .microphone && $0.heard >= 1 } }
+    try await waitFor { controller.quiet().heardMs >= 1 && controller.snapshots.contains { $0.info.kind == .microphone && $0.heardSamples >= 16 } }
     controller.stop(); try await rig.idle()
     controller.heardRms = nil
     _ = try await rig.record()
     try await rig.feed(0.5)
     try await waitFor { controller.snapshots.contains { $0.info.kind == .microphone && $0.packets >= 2 } }
-    #expect(controller.snapshots.allSatisfy { $0.heard == 0 } && controller.quiet() == RecordingQuiet())
+    #expect(controller.snapshots.allSatisfy { $0.heardSamples == 0 } && controller.quiet() == RecordingQuiet())
     controller.stop(); try await rig.idle()
 }
 
