@@ -818,6 +818,28 @@ mod tests {
         assert!(app.browser);
     }
 
+    // spec: detection R1
+    #[test]
+    fn each_added_app_is_named_by_its_processes() {
+        let rules = rules();
+        for (process, app) in [
+            ("CiscoJabber", "Cisco Jabber"),
+            ("DiscordPTB", "Discord"),
+            ("browser", "Yandex Browser"),
+            ("vkws-call-service", "VK WorkSpace"),
+            // MTS Link's executable is `МТС Линк.exe`, a name in Cyrillic.
+            ("МТС Линк", "MTS Link"),
+        ] {
+            assert_eq!(holding(&rules, &[process.into()]), [app], "{process}");
+        }
+        let yandex = config()
+            .apps
+            .iter()
+            .find(|app| app.name == "Yandex Browser")
+            .unwrap();
+        assert!(yandex.browser);
+    }
+
     // spec: calendar R2
     #[test]
     fn no_call_is_known_for_an_app_not_listed() {

@@ -32,16 +32,18 @@ pub struct Rules {
 }
 
 /// R1: the apps holding the microphone, each once and in the rules' order, from the executable names, without
-/// `.exe`, of the processes with an active capture session; a name is compared without regard to case.
+/// `.exe`, of the processes with an active capture session; a name is compared without regard to case, in any script.
 pub fn holding<'a>(rules: &'a Rules, processes: &[String]) -> Vec<&'a str> {
     rules
         .apps
         .iter()
         .filter(|app| {
             processes.iter().any(|process| {
-                app.windows
-                    .iter()
-                    .any(|name| name.eq_ignore_ascii_case(process))
+                app.windows.iter().any(|name| {
+                    name.chars()
+                        .flat_map(char::to_lowercase)
+                        .eq(process.chars().flat_map(char::to_lowercase))
+                })
             })
         })
         .map(|app| app.name.as_str())
@@ -515,4 +517,29 @@ fn next_call(
 pub fn cut_at(left: i64, now: u64, rules: &Rules) -> Option<u64> {
     let at = u64::try_from(left).ok()? + rules.margin_ms;
     (at >= rules.floor_ms && at < now).then_some(at)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MeetingApp, Rules, holding};
+
+    // spec: detection R1
+    #[test]
+    fn a_name_in_another_script_matches_without_regard_to_case() {
+        let rules = Rules {
+            sustain_ms: 5_000,
+            grace_ms: 20_000,
+            margin_ms: 5_000,
+            floor_ms: 30_000,
+            call_min_ms: 120_000,
+            call_end_quiet_ms: 60_000,
+            apps: vec![MeetingApp {
+                name: "MTS Link".into(),
+                windows: vec!["мтс линк".into()],
+                browser: false,
+            }],
+        };
+        assert_eq!(holding(&rules, &["МТС Линк".into()]), ["MTS Link"]);
+        assert!(holding(&rules, &["мтс".into()]).is_empty());
+    }
 }
