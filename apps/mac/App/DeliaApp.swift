@@ -129,6 +129,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let synthetic = false
             #endif
             let app: AppConfig = try bundled("app")
+            do { let window: WindowMacConfig = try bundled("window-mac"); try window.validate(); _ = windowSizes } catch { throw StartupFailure.checkConfiguration }
             let config: CaptureConfig
             do { config = try bundled("recording"); try config.validate() }
             catch { throw StartupFailure.checkConfiguration }

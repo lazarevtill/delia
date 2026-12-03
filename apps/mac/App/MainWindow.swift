@@ -102,20 +102,39 @@ func trashNoticeText(_ count: Int) -> String { count == 1 ? S.notesNoticeTrashed
     windows.contains { $0 !== closing && !($0 is NSPanel) && $0.styleMask.contains(.titled) && ($0.isVisible || $0.isMiniaturized) }
 }
 
-/// The sidebar's narrowest, first and widest width, the narrowest in which every label of it is whole in Russian and Spanish,
-/// and the page's narrowest beside it (docs/platforms/mac.md, The main window).
-let sidebarWidth: (min: CGFloat, ideal: CGFloat, max: CGFloat) = (197, 200, 260)
-let pageSmallestWidth: CGFloat = 538
-/// The smallest size of the main window's content under its title bar and toolbar: the sidebar's narrowest beside the page's,
-/// so the window is at least 735 by 560 points on the pages, with the toolbar, half a 13-inch MacBook Air's screen, and 735 by
-/// 540 on the welcome screen.
-let mainWindowSmallest = NSSize(width: sidebarWidth.min + pageSmallestWidth, height: 508)
+/// `shared/config/window-mac.json`, the Mac's alone: the main window's first size, the sidebar's narrowest, first and widest width
+/// (the narrowest in which every label of it is whole in Russian and Spanish), the page's narrowest width and height under the
+/// bars, and the Meetings column's widest (docs/platforms/mac.md, The main window). An invalid file is a configuration fault.
+struct WindowMacConfig: Decodable, Equatable {
+    var firstPageWidth: CGFloat, firstHeight: CGFloat, sidebarMin: CGFloat, sidebarIdeal: CGFloat, sidebarMax: CGFloat
+    var pageMinWidth: CGFloat, pageMinHeight: CGFloat, meetingsMaxWidth: CGFloat
+    func validate() throws {
+        guard firstPageWidth > 0, firstHeight > 0, sidebarMin > 0, sidebarMin <= sidebarIdeal, sidebarIdeal <= sidebarMax, pageMinWidth > 0,
+              pageMinHeight > 0, meetingsMaxWidth > 0 else { throw CocoaError(.fileReadCorruptFile) }
+    }
+    /// The smallest size of the main window's content under its title bar and toolbar: the sidebar's narrowest beside the page's.
+    var smallest: NSSize { NSSize(width: sidebarMin + pageMinWidth, height: pageMinHeight) }
+}
+/// The bundled file, checked at launch (`AppRuntime.make`) before any window is made; a test host without the app's bundle gives its own (`windowSizesGiven`).
+nonisolated(unsafe) var windowSizesGiven: WindowMacConfig?
+var windowSizes: WindowMacConfig { windowSizesGiven ?? windowSizesBundled }
+private let windowSizesBundled: WindowMacConfig = {
+    do {
+        guard let url = Bundle.main.url(forResource: "window-mac", withExtension: "json") else { throw CocoaError(.fileNoSuchFile) }
+        let config = try JSONDecoder().decode(WindowMacConfig.self, from: Data(contentsOf: url)); try config.validate(); return config
+    } catch { fatalError("window-mac.json: \(error)") }
+}()
+var sidebarWidth: (min: CGFloat, ideal: CGFloat, max: CGFloat) { (windowSizes.sidebarMin, windowSizes.sidebarIdeal, windowSizes.sidebarMax) }
+var pageSmallestWidth: CGFloat { windowSizes.pageMinWidth }
+/// The smallest size of the main window's content under its title bar and toolbar, 735 by 560 points on the pages with the
+/// toolbar, half a 13-inch MacBook Air's screen, and 735 by 540 on the welcome screen.
+var mainWindowSmallest: NSSize { windowSizes.smallest }
 
-/// The main window as Delia makes it (Mac design 6): 1156 by 700 points, the sidebar's first width beside 956 for the page,
+/// The main window as Delia makes it (Mac design 6): `firstPageWidth` beside the sidebar's first width by `firstHeight`, 1156 by 700 points,
 /// wide enough for the transcript inspector beside a note; full-size content under a clear title bar, so every page starts right
 /// under the toolbar the split view owns.
 @MainActor func makeMainWindow(_ content: NSView) -> NSWindow {
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: sidebarWidth.ideal + 956, height: 700),
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: windowSizes.sidebarIdeal + windowSizes.firstPageWidth, height: windowSizes.firstHeight),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     window.title = S.appName(); window.titlebarAppearsTransparent = true; window.isReleasedWhenClosed = false
     window.contentView = content

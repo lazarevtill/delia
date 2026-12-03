@@ -795,6 +795,8 @@ private func todaysMeetings() -> [RawEvent] {
         let runtime = try AppRuntime(dir: dir, reconcileModels: false)
         let window = window(runtime, NSSize(width: 1100, height: 700)); defer { window.close() }
         #expect(mainWindowSmallest.width == sidebarWidth.min + pageSmallestWidth && mainWindowSmallest.width <= 735)
+        var wider = windowSizes; wider.pageMinWidth += 10; wider.sidebarMin -= 5 // a changed value of the file moves the window's smallest
+        #expect(wider.smallest.width == mainWindowSmallest.width + 5 && (try? wider.validate()) != nil)
         for welcomed in [false, true] {
             runtime.appSettings.keep { $0.welcomed = welcomed }
             if !welcomed { resize(window, NSSize(width: 330, height: 330)) } // the welcome window at its smallest, then Get started
@@ -893,7 +895,7 @@ private func todaysMeetings() -> [RawEvent] {
         try await waitUntil { row().map { $0.width > 520 } ?? false }
         let column = try #require(row()), page = window.convertToScreen(window.contentLayoutRect)
         let sidebar = try #require(frame(window) { $0.role == "AXOutline" && $0.label == S.navLabel() })
-        #expect(column.width <= 800)
+        #expect(column.width <= windowSizes.meetingsMaxWidth)
         #expect(abs(column.midX - (sidebar.maxX + page.maxX) / 2) < 16, "centred in the page beside the sidebar")
     }
 }
