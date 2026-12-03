@@ -1,5 +1,5 @@
-// Voice prints and the merging of voices (docs/specs/voice-prints.md R1 to R6): pure math over whatever vectors the
-// caller's embedding model gives. Vectors of different sizes are never compared.
+// Voice prints, the merging of voices and remembered voices (docs/specs/voice-prints.md R1 to R7): pure math over
+// whatever vectors the caller's embedding model gives. Vectors of different sizes are never compared.
 import Foundation
 
 /// A stretch of audio where one voice speaks, in seconds on the recording's timeline, with its print when it has one.
@@ -101,4 +101,39 @@ public func quantizeQ15(_ values: [Float]) -> [Int] { values.map { Int(max(-3276
 public func storedPrint(_ turns: [VoiceTurn], speaker: String, fingerprint: String, isMe: Bool) -> StoredVoicePrint? {
     guard !isMe, let p = voiceCentroid(turns,speaker:speaker), p.allSatisfy(\.isFinite) else { return nil }
     return StoredVoicePrint(model:fingerprint,q15:quantizeQ15(p))
+}
+
+// Remembered voices (R7): the math alone, with the app's print fingerprint passed in.
+
+/// R7: a print a remembered voice keeps, a speaker's stored print (R4) with the note it came from, the speaker's id there and
+/// the call's start.
+public struct RememberedPrint: Codable, Sendable, Equatable {
+    public var note: String
+    public var speaker: String
+    public var startMs: Int64
+    public var model: String
+    public var q15: [Int]
+    public init(note: String, speaker: String, startMs: Int64, model: String, q15: [Int]) {
+        self.note = note; self.speaker = speaker; self.startMs = startMs; self.model = model; self.q15 = q15
+    }
+}
+/// R7: a voice Delia remembers, under a name the user gave.
+public struct StoredVoice: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    public var prints: [RememberedPrint]
+    public init(id: String, name: String, prints: [RememberedPrint]) { self.id = id; self.name = name; self.prints = prints }
+}
+/// R7: the unit mean of the prints of `model`, each read as q15 / 32767 with equal weight; nil with none, prints of
+/// different sizes or a zero mean.
+public func voiceCentroid(prints: [RememberedPrint], model: String) -> [Float]? {
+    var sum: [Double]?
+    for p in prints where p.model == model {
+        if sum == nil { sum = Array(repeating: 0, count: p.q15.count) }
+        guard sum!.count == p.q15.count else { return nil }
+        for i in p.q15.indices { sum![i] += Double(p.q15[i])/32767 }
+    }
+    guard let sum else { return nil }
+    let norm = sqrt(sum.reduce(0) { $0 + $1*$1 })
+    return norm > 0 ? sum.map { Float($0/norm) } : nil
 }
