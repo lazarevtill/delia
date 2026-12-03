@@ -63,6 +63,7 @@ On branches or decided, not on `main` yet. Do not build these on the Mac ahead o
 
 ### On branches
 
+- **Samsung Browser** (`windows/samsung-browser`): `shared/config/detection.json` gains Samsung Browser, a browser only Windows has (Samsung Internet before its version 30), after Vivaldi, with its process `samsunginternet` and an empty `mac`; a meeting in it got no offer on the owner's PC on 2026-12-03. `DetectionConfig.macRules()` refuses the whole file when an app's `mac` is empty, so the branch waits for the Mac to leave such an app out of its rules, as Windows leaves out one whose `windows` is empty (FaceTime, Phone, Telegram Lite, Safari). Say so under Mac → Windows once that is on `main`.
 
 ### Decided
 
