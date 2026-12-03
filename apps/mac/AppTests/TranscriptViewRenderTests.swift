@@ -143,11 +143,13 @@ import Testing
     }
     let toggle = try #require(fold())
     let row = try #require(accessibilityFrames(window, { $0.role == "AXDisclosureTriangle" && $0.label == S.insightsHeading() }).first)
-    #expect(row.width > 100, "the row spans the bar, not a chevron")
-    #expect(accessibilityNodes(window).filter { $0.label == S.insightsHeading() }.map(\.value).contains("0"))
+    #expect(row.width > 100 && row.height < 40, "the element is the title row, not a chevron")
+    #expect(accessibilityNodes(window).filter { $0.label == S.insightsHeading() }.map(\.value) == ["0"], "one element, announced once")
     _ = toggle.perform(NSSelectorFromString("accessibilityPerformPress"))
     try await until { texts().contains(S.insightsTimeline("Anna")) }
-    #expect(accessibilityNodes(window).filter { $0.label == S.insightsHeading() }.map(\.value).contains("1"))
+    #expect(accessibilityNodes(window).filter { $0.label == S.insightsHeading() }.map(\.value) == ["1"])
+    let openRow = try #require(accessibilityFrames(window, { $0.role == "AXDisclosureTriangle" && $0.label == S.insightsHeading() }).first)
+    #expect(openRow.height < 40, "opened, the element is still the title row, not the group")
     let shown = texts()
     let anna = try #require(shown.firstIndex(of: S.insightsTimeline("Anna"))), me = try #require(shown.firstIndex(of: S.insightsTimeline("Me")))
     #expect(anna < me, "most talk first")

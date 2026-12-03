@@ -160,7 +160,8 @@ import Testing
     }
     try await wait { comment() }
     let frame = accessibilityFrames(window) { $0.role == "AXDisclosureTriangle" && $0.label == S.notesHighlights() }.first
-    #expect((frame?.width ?? 0) > 400, "the row spans the bar, not a chevron")
+    #expect((frame?.width ?? 0) > 400 && (frame?.height ?? 999) < 40, "the element is the title row, not the open group")
+    #expect(nodes().filter { $0.label == S.notesHighlights() }.count == 1, "one element, announced once")
     #expect(comment() && title()?.value == "1", "starts open")
     press(); try await wait { !comment() }
     #expect(!comment() && title()?.value == "0", "a press on the title folds it")
