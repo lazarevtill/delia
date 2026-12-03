@@ -54,6 +54,9 @@ for name in pins:
             assert library.startswith(('/usr/lib/', '/System/Library/')), f'{name} loads {library}'
 run('codesign', '--verify', '--deep', '--strict', str(app))
 assert (app / 'Contents/Resources/NOTICE.md').read_bytes() == (root / 'NOTICE.md').read_bytes(), 'the app does not ship NOTICE.md'
-version = run(str(folder / 'llama-server'), '--version').stderr.strip().splitlines()[0]
-assert f'(build {config["version"].lstrip("b")},' in version, version
-print(f'check-llama-server: {configuration} holds the {len(pins)} pinned files, arm64, signed as the app is, and llama-server says {version}')
+output = run(str(folder / 'llama-server'), '--version').stderr  # a warning may come before the version line
+build = f'(build {config["version"].lstrip("b")},'
+version = next((line for line in output.splitlines() if build in line), None)
+assert version, f'llama-server --version names no {build}:\n{output}'
+print(f'check-llama-server: {configuration} holds the {len(pins)} pinned files, arm64, signed as the app is, and NOTICE.md, '
+      f'and llama-server says {version.strip()}')
