@@ -129,6 +129,7 @@ import Synchronization
         login = LaunchAtLogin(settings: appSettings, setupComplete: { false }, register: {}, unregister: {}, readStatus: { .notRegistered })
         permissions = PermissionController(config: config, name: "test")
         recording = RecordingController(store: store, config: config, name: "test")
+        try useWindowSizes(shared)
         let detectionMac: DetectionMacConfig = try json("config/detection-mac.json")
         try detectionMac.validate()
         recording.heardRms = detectionMac.heardRms
@@ -243,4 +244,10 @@ import Synchronization
     }
     /// The oldest fresh read still owed answers.
     func answer(_ read: FreshRead) { if !asked.isEmpty { asked.removeFirst()(read) } }
+}
+
+/// The window's sizes from the checkout's `shared/` (`shared` is its URL), as the package host, which has no app bundle, needs them.
+func useWindowSizes(_ shared: URL = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")) throws {
+    let config = try JSONDecoder().decode(WindowMacConfig.self, from: Data(contentsOf: shared.appending(path: "config/window-mac.json")))
+    try config.validate(); windowSizesGiven = config
 }
