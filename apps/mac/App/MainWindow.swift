@@ -17,6 +17,7 @@ struct MainWindow: View {
             if welcomed {
                 NavigationSplitView(columnVisibility: Binding(get: { runtime.ui.sidebarColumns }, set: { runtime.ui.sidebarColumns = $0 })) {
                     Sidebar(library: library, transcription: runtime.transcription, search: runtime.search, collections: runtime.collections, ui: runtime.ui)
+                        .navigationSplitViewColumnWidth(min: sidebarWidth.min, ideal: sidebarWidth.ideal, max: sidebarWidth.max)
                 } detail: {
                     Group {
                         switch library.selection ?? .page(.home) {
@@ -29,6 +30,7 @@ struct MainWindow: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .navigationSplitViewColumnWidth(min: pageSmallestWidth, ideal: pageSmallestWidth) // whole whatever the sidebar's width
                     .scrollContentBackground(.hidden) // the pages' lists sit on the brand background too
                     .background(hexColor(mode.bg))
                     .safeAreaInset(edge: .bottom, spacing: 0) { TrashNotice(library: library, ui: runtime.ui) }
@@ -100,9 +102,14 @@ func trashNoticeText(_ count: Int) -> String { count == 1 ? S.notesNoticeTrashed
     windows.contains { $0 !== closing && !($0 is NSPanel) && $0.styleMask.contains(.titled) && ($0.isVisible || $0.isMiniaturized) }
 }
 
-/// The smallest size of the main window's content under its title bar and toolbar (docs/platforms/mac.md, The main window),
-/// so the window is at least 800 by 560 points on the pages, with the toolbar, and 800 by 540 on the welcome screen.
-let mainWindowSmallest = NSSize(width: 800, height: 508)
+/// The sidebar's narrowest, first and widest width, the narrowest in which every label of it is whole in Russian and Spanish,
+/// and the page's narrowest beside it (docs/platforms/mac.md, The main window).
+let sidebarWidth: (min: CGFloat, ideal: CGFloat, max: CGFloat) = (197, 200, 260)
+let pageSmallestWidth: CGFloat = 538
+/// The smallest size of the main window's content under its title bar and toolbar: the sidebar's narrowest beside the page's,
+/// so the window is at least 735 by 560 points on the pages, with the toolbar, half a 13-inch MacBook Air's screen, and 735 by
+/// 540 on the welcome screen.
+let mainWindowSmallest = NSSize(width: sidebarWidth.min + pageSmallestWidth, height: 508)
 
 /// The main window as Delia makes it (Mac design 6): 1100 by 700 points, wide enough for the transcript inspector beside
 /// a note; full-size content under a clear title bar, so every page starts right under the toolbar the split view owns.
