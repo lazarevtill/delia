@@ -752,10 +752,11 @@ private func todaysMeetings() -> [RawEvent] {
         runtime.library.selection = .page(.home)
         return runtime
     }
-    /// The window as the app makes it, at `size`, off screen; the calendar's watch hears it on screen.
-    private func window(_ runtime: AppRuntime, _ size: NSSize) -> NSWindow {
+    /// The window as the app makes it, at `size`, off screen, with the meeting rows' `words` when given; the calendar's watch hears
+    /// it on screen.
+    private func window(_ runtime: AppRuntime, _ size: NSSize, words: MeetingRowWords? = nil) -> NSWindow {
         _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
-        let window = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: runtime, library: runtime.library)))
+        let window = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: runtime, library: runtime.library).environment(\.meetingRowWords, words)))
         resize(window, size)
         window.orderFrontRegardless() // off screen; no input
         NSApp.finishLaunching(); askOwnAccessibility()
@@ -842,6 +843,42 @@ private func todaysMeetings() -> [RawEvent] {
             }
             runtime.library.selection = .page(.notes)
             try await waitUntil { whole(frame(window) { ($0.label + $0.value).contains("Quarterly planning with the product team 6") }) }
+        }
+    }
+
+    // spec: calendar R16: at the page's narrowest width the Meetings page's fullest row, a meeting under way with a link and a note,
+    // in the longest of each of its words in English, Russian and Spanish, keeps its time on one line and each of Open note, Brief
+    // and Record whole, as wide as on a wide window; no language is switched, the catalog's words are given to the row
+    @Test(.timeLimit(.minutes(1))) func theFullestMeetingRowStaysWholeInItsLongestWords() async throws {
+        let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
+        let catalog = try JSONSerialization.jsonObject(with: Data(contentsOf: shared.appending(path: "strings/catalog.json"))) as? [String: Any]
+        let strings = try #require(catalog?["strings"] as? [String: [String: Any]])
+        func width(_ text: String) -> CGFloat { (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width }
+        /// The widest of a word's three languages, as the system's font draws it.
+        func longest(_ key: String) throws -> String {
+            let words = try #require(strings[key]).compactMap { ["en", "ru", "es"].contains($0.key) ? $0.value as? String : nil }
+            return try #require(words.max { width($0) < width($1) })
+        }
+        let words = MeetingRowWords(now: try longest("calendar.meeting-now"), call: try longest("calendar.meeting-call"), open: try longest("island.open"),
+                                    brief: try longest("brief.button"), record: try longest("record.start"))
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try await runtime(dir), title = "Weekly sync with the design team"
+        runtime.library.selection = .page(.meetings)
+        let sync = try #require(runtime.calendar.today.first { $0.title == title })
+        let time = S.calendarMeetingTime(meetingTime(sync.startMs), meetingTime(sync.endMs))
+        let labels = [words.open, S.briefLabel(title), S.calendarMeetingRecord(title)]
+        // Each button as wide as it asks to be, on a wide window.
+        let window = window(runtime, NSSize(width: 1600, height: 900), words: words); defer { window.close() }
+        try await waitUntil { labels.allSatisfy { button(window, $0) != nil } }
+        let asked = labels.map { button(window, $0)?.width ?? 0 }
+        resize(window, NSSize(width: 330, height: 330)) // the smallest window: the sidebar at its narrowest, the page at its
+        try await waitUntil { window.contentView?.frame.size == NSSize(width: 735, height: 560) && sidebar(window) == sidebarWidth.min }
+        #expect(window.frame.width - (sidebar(window) ?? 0) == pageSmallestWidth)
+        let content = window.convertToScreen(window.contentLayoutRect)
+        try await waitUntil {
+            let shown = labels.map { button(window, $0) }
+            return zip(shown, asked).allSatisfy { rect, width in rect.map { content.contains($0) && abs($0.width - width) < 0.5 } ?? false }
+                && frame(window, { $0.role == "AXStaticText" && $0.value == time }).map { $0.height < 2 * 15 } ?? false
         }
     }
 

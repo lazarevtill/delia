@@ -39,6 +39,12 @@ struct MeetingsView: View {
     }
 }
 
+/// A meeting row's own words, the catalog's in the Mac's language unless a test gives each the longest of its languages'.
+struct MeetingRowWords {
+    var now = S.calendarMeetingNow(), call = S.calendarMeetingCall(), open = S.islandOpen(), brief = S.briefButton(), record = S.recordStart()
+}
+extension EnvironmentValues { @Entry var meetingRowWords: MeetingRowWords? = nil }
+
 /// One meeting: its time, Now once it has started, Video call with a link, its title and people, the listed meetings it overlaps,
 /// the notes it recorded, Brief and Record.
 private struct MeetingRow: View {
@@ -55,16 +61,36 @@ private struct MeetingRow: View {
     var briefs = true, records = true
     let record: () -> Void
     let brief: () -> Void
+    @Environment(\.meetingRowWords) private var given
+    private var words: MeetingRowWords { given ?? MeetingRowWords() }
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Text(S.calendarMeetingTime(meetingTime(meeting.startMs), meetingTime(meeting.endMs))).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                    if started { Text(S.calendarMeetingNow()).font(.callout.weight(.semibold)) }
-                    if meeting.conference {
-                        Label(S.calendarMeetingCall(), systemImage: "video").font(.callout).foregroundStyle(.secondary)
-                    }
+        // The buttons beside the meeting's lines while its time line fits beside them, else under them, as in a narrow window in a
+        // longer language: the time line never breaks and each button stays whole.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 12) {
+                lines
+                Spacer(minLength: 12)
+                buttons
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                lines
+                HStack(spacing: 12) { buttons }
+            }
+        }
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+    }
+    private var lines: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Text(S.calendarMeetingTime(meetingTime(meeting.startMs), meetingTime(meeting.endMs))).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                if started { Text(words.now).font(.callout.weight(.semibold)) }
+                if meeting.conference {
+                    Label(words.call, systemImage: "video").font(.callout).foregroundStyle(.secondary)
                 }
+            }
+            .fixedSize()
+            VStack(alignment: .leading, spacing: 3) {
                 Text(meeting.title).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("external.meeting-title")
                 if !meeting.attendees.isEmpty {
                     Text(meeting.attendees.joined(separator: ", ")).font(.callout).foregroundStyle(.secondary).lineLimit(1)
@@ -75,21 +101,21 @@ private struct MeetingRow: View {
                         .accessibilityIdentifier("external.meeting-overlaps")
                 }
             }
-            Spacer(minLength: 12)
-            // Several notes of one meeting each have their own, told apart by their starts.
-            ForEach(notes) { note in Button(S.islandOpen()) { open(note.id) }.help(startShown(note.header.startLocal)) }
-            if briefs {
-                Button(S.briefButton(), action: brief)
-                    .accessibilityLabel(S.briefLabel(meeting.title)).accessibilityIdentifier("external.meeting-brief")
-            }
-            if records {
-                Button(S.recordStart(), action: record)
-                    .disabled(held)
-                    .accessibilityLabel(S.calendarMeetingRecord(meeting.title)).accessibilityIdentifier("external.meeting-record")
-            }
+            .frame(idealWidth: 0, alignment: .leading) // these wrap or cut with an ellipsis, so only the time line asks for room
         }
-        .padding(.vertical, 8)
-        .accessibilityElement(children: .contain)
+    }
+    @ViewBuilder private var buttons: some View {
+        // Several notes of one meeting each have their own, told apart by their starts.
+        ForEach(notes) { note in Button(words.open) { open(note.id) }.help(startShown(note.header.startLocal)) }
+        if briefs {
+            Button(words.brief, action: brief)
+                .accessibilityLabel(S.briefLabel(meeting.title)).accessibilityIdentifier("external.meeting-brief")
+        }
+        if records {
+            Button(words.record, action: record)
+                .disabled(held)
+                .accessibilityLabel(S.calendarMeetingRecord(meeting.title)).accessibilityIdentifier("external.meeting-record")
+        }
     }
 }
 /// The local time of `ms`, as the Mac shows a time.
