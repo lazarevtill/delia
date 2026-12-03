@@ -1,7 +1,7 @@
 """apps/mac/scripts/fetch-llama-server.py over a tiny synthetic tarball in a temporary checkout, already in the cache so
 nothing is downloaded: it stages exactly the pinned files under their published names with a receipt, reuses a folder
-only while it and its receipt match the pins, and refuses a tarball or a file of another hash and a member outside the
-extraction folder, staging nothing then (docs/operations/build.md#mac)."""
+only while it and its receipt match the pins, and refuses a tarball from other than https, a tarball or a file of another
+hash and a member or a link leaving the extraction folder, staging nothing then (docs/operations/build.md#mac)."""
 import hashlib
 import io
 import json
@@ -37,6 +37,7 @@ def pin(source, data):
 
 
 @unittest.skipIf(os.name == "nt", "apps/mac/scripts/fetch-llama-server.py is a Mac script")
+@unittest.skipUnless(hasattr(tarfile, "data_filter"), "this python3's tarfile has no extraction filters, which the script needs")
 class FetchLlamaServer(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -122,10 +123,21 @@ class FetchLlamaServer(unittest.TestCase):
         self.write([("llama-test/llama-server", PROGRAM), ("llama-test/libx.1.0.0.dylib", b"other library bytes")])
         self.assert_refused(self.fetch(), "file-mismatch")
 
-    def test_a_member_outside_the_folder_is_refused(self):
-        self.write([("llama-test/llama-server", PROGRAM), ("../escape", b"outside"), ("llama-test/libx.1.0.0.dylib", LIBRARY)])
-        self.assert_refused(self.fetch(), "OutsideDestinationError")
-        self.assertFalse(any(p.name == "escape" for p in self.tmp.rglob("*")), "nothing is written outside the extraction folder")
+    def test_nothing_lands_outside_the_extraction_folder(self):
+        # A member or a link leaving the folder is refused; an absolute name loses its slash and stays inside.
+        for member, refused in ((("../escape", b"outside"), True), (("llama-test/out", None, "../../escape"), True),
+                                (("/escape", b"absolute"), False)):
+            with self.subTest(member=member[0]):
+                shutil.rmtree(self.out.parent, ignore_errors=True)
+                self.write([("llama-test/llama-server", PROGRAM), member, ("llama-test/libx.1.0.0.dylib", LIBRARY)])
+                run = self.fetch()
+                if refused:
+                    self.assert_refused(run, "OutsideDestinationError")
+                else:
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual(sorted(p.name for p in self.out.iterdir()), ["libx.1.dylib", "llama-server"])
+                self.assertFalse(any(p.name == "escape" for p in self.tmp.rglob("*")),
+                                 "nothing is left outside the extraction folder")
 
 
 if __name__ == "__main__":
