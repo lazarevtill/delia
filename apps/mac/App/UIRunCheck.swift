@@ -115,6 +115,7 @@ struct UICheckConfig: Decodable {
         try await brief()
         try await meetings(count: count)
         try await notification()
+        try await onThisMac()
         try menu()
         try await auto() // last, so no step before it sees an automatic run
         if !unplain.isEmpty {
@@ -1103,6 +1104,91 @@ struct UICheckConfig: Decodable {
         _ = try await asked(w, .call(id), S.askCallPlaceholder(), "ask-call")
         try require(pressAccessibilityElement(w, label: S.askCallHeading()), "ask-call-close")
         try await until("ask-call-closed") { runtime.library.askOpen == nil && ask.answers[.call(id)] == nil }
+    }
+
+    // MARK: On this Mac
+
+    /// On this Mac (summary R28 to R30) over the check launch's stand-in, which downloads nothing and starts no program: the Mac
+    /// made one that lists it, Settings › Summaries lists it first and, chosen, says nothing is sent and how far its file's
+    /// download is, at the stand-in's fixed share, with its bar; a note's Write summary waits with how far and Cancel; Ask on
+    /// Home shows that sentence in place of its field; a call says the download waits and a clicked run waits for its end; the
+    /// file landed says it can write, with Remove, and Ask names this Mac; Remove chooses Apple Intelligence again.
+    private func onThisMac() async throws {
+        step = "on-this-mac"
+        let engines = runtime.engines, local = runtime.onThisMac, work = runtime.settingsWork, runner = runtime.summaries
+        guard let held = runtime.heldOnThisMac, let model = engines.onDevice(SummaryEngines.delia) as? FakeTextModel else {
+            throw UICheckFailure.step("on-this-mac-stand-in")
+        }
+        try require(!engines.list.contains { $0.id == SummaryEngines.delia }, "on-this-mac-unlisted")
+        local.listed = true
+        try require(engines.list.first?.id == SummaryEngines.delia, "on-this-mac-first")
+        showSettings(try await settingsAction())
+        let settings = try await settingsOpened()
+        func shows(_ w: NSWindow, _ texts: String...) -> Bool { let all = read(accessibilityNodes(w)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        work.run { await engines.choose(SummaryEngines.delia) }
+        let size = local.size, done = Int64(Double(size) * held.share)
+        let downloading = S.summaryLocalDownloadingMac(SetupController.gigabytesText(done), SetupController.gigabytesText(size))
+        try await until("on-this-mac-chosen") {
+            held.downloading && shows(settings, S.summaryEngineDeliaMac(), S.summaryOnThisMacMac(), downloading)
+                && read(accessibilityNodes(settings)).contains { $0.role == "AXProgressIndicator" }
+        }
+        try require(!shows(settings, S.summaryCheckNamedMac(S.summaryEngineDeliaMac())), "on-this-mac-no-test-yet")
+        await frame(settings)
+        try windowImage(settings).write(to: report.appending(path: "settings-on-this-mac.png"))
+        // A note's Write summary waits while the file downloads, saying how far, with Cancel.
+        let id = String(config.uiNotes * 1000)
+        show()
+        await runtime.library.select(id)
+        guard let w = window() else { throw UICheckFailure.step("on-this-mac-window") }
+        try await until("on-this-mac-note") { UIRunCheckRules.shows(nodes(), S.summaryWriteMac()) }
+        try require(pressAccessibilityElement(w, label: S.summaryWriteMac()), "on-this-mac-write")
+        let preparing = S.summaryLocalPreparingMac(String(done * 100 / size))
+        try await until("on-this-mac-preparing") { UIRunCheckRules.shows(nodes(), preparing) && UIRunCheckRules.shows(nodes(), S.summaryCancel()) }
+        try await images(w, "note-on-this-mac")
+        // Ask on Home shows Settings' sentence in place of its field and Ask.
+        runtime.library.selection = .page(.home)
+        try await until("on-this-mac-ask-waits") {
+            let all = nodes()
+            return UIRunCheckRules.shows(all, downloading) && !all.contains { $0.role == "AXTextField" && $0.label == S.askPlaceholder() }
+        }
+        try windowImage(w).write(to: report.appending(path: "home-ask-on-this-mac-waits.png"))
+        // A call: the download waits for its end, and the clicked run for the call's.
+        let detection = runtime.detection
+        detection.follow(true)
+        runtime.checkMicrophone?.tell?([detection.rules.apps[0].processes[0]])
+        try await until("on-this-mac-call") {
+            runtime.transcription.callOn && local.call && !held.downloading && shows(settings, S.summaryLocalCallMac(SetupController.gigabytesText(size)))
+        }
+        await runtime.library.select(id)
+        try await until("on-this-mac-call-wait") {
+            runner.running[id]?.phase == .waiting(.call) && UIRunCheckRules.shows(nodes(), S.summaryLocalCallWaitMac())
+        }
+        try await images(w, "note-on-this-mac-call")
+        detection.follow(false)
+        try await until("on-this-mac-call-ended") { !runtime.transcription.callOn && runtime.island.prompt == nil && held.downloading }
+        // The file lands: the clicked run writes, Settings says it can write, with Remove, and Ask names this Mac.
+        held.land()
+        try await until("on-this-mac-written") { runner.running[id] == nil && model.requests.count == 1 && UIRunCheckRules.shows(nodes(), S.summaryRewrite()) }
+        try await until("on-this-mac-ready") {
+            shows(settings, S.summaryLocalReadyMac(SetupController.gigabytesText(size)), S.summaryLocalRemove(), S.summaryCheckNamedMac(S.summaryEngineDeliaMac()))
+        }
+        await frame(settings)
+        try windowImage(settings).write(to: report.appending(path: "settings-on-this-mac-ready.png"))
+        runtime.library.selection = .page(.home)
+        try await until("on-this-mac-ask") {
+            guard let plan = runtime.ask.plans[.calls], plan.blocked == nil, plan.target == .local else { return false }
+            return UIRunCheckRules.shows(nodes(), S.askOnThisMacMac(String(plan.ids.count)))
+        }
+        try windowImage(w).write(to: report.appending(path: "home-ask-on-this-mac.png"))
+        // Remove, through its own press: the file goes, the program ends, and Apple Intelligence is chosen.
+        await frame(settings)
+        try require(pressAccessibilityElement(settings, label: S.summaryLocalRemove(), after: S.summarySettingsHeadingMac()), "on-this-mac-remove")
+        try await until("on-this-mac-removed") {
+            engines.chosen.id == SummaryEngines.apple && !local.inPlace && held.steps.suffix(2) == ["stop", "remove"] && shows(settings, S.summaryAppleStays())
+        }
+        settings.performClose(nil)
+        try await until("on-this-mac-close") { settingsWindow() == nil }
+        local.listed = false
     }
 
     // MARK: Search
