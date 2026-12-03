@@ -193,14 +193,10 @@ enum S {
     }
 """
 
-RUST_PRELUDE = """#[rustfmt::skip] // the generator owns the layout
+RUST_PRELUDE = """mod locale;
+
+#[rustfmt::skip] // the generator owns the layout
 pub mod s {
-    use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
-
-    /// The primary language ids of Russian and Spanish; the low 10 bits of a language id.
-    const RUSSIAN: u16 = 0x19;
-    const SPANISH: u16 = 0x0a;
-
     /// The catalog's languages, English first.
     pub const LANGUAGES: [&str; 3] = ["en", "ru", "es"];
 
@@ -209,11 +205,11 @@ pub mod s {
         static EACH: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
     }
 
-    /// The language `choose` set, as its place in `LANGUAGES` plus one; 0 for Windows' own.
+    /// The language `choose` set, as its place in `LANGUAGES` plus one; 0 for the OS language.
     static CHOSEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     /// What `text`, a call of accessors, gives in each language of the catalog, English, Russian and Spanish, whatever
-    /// Windows' own: for a rule that must know a text in every language, as Delia's own titles.
+    /// the OS language: for a rule that must know a text in every language, as Delia's own titles.
     pub fn each<T>(text: impl Fn() -> T) -> [T; 3] {
         LANGUAGES.map(|lang| {
             EACH.with(|each| each.set(Some(lang)));
@@ -224,7 +220,7 @@ pub mod s {
     }
 
     /// The language the user chose in Settings: from now on every accessor, on every thread, speaks `language` when it
-    /// is one of `LANGUAGES`, and Windows' own for none or any other.
+    /// is one of `LANGUAGES`, and the OS language for none or any other.
     pub fn choose(language: Option<&str>) {
         let place = LANGUAGES.iter().position(|lang| Some(*lang) == language);
         CHOSEN.store(place.map_or(0, |i| i + 1), std::sync::atomic::Ordering::Relaxed);
@@ -237,13 +233,7 @@ pub mod s {
         if let Some(chosen) = CHOSEN.load(std::sync::atomic::Ordering::Relaxed).checked_sub(1) {
             return LANGUAGES[chosen];
         }
-        // SAFETY: the call takes no arguments and cannot fail.
-        let id = unsafe { GetUserDefaultUILanguage() };
-        match id & 0x3ff {
-            RUSSIAN => "ru",
-            SPANISH => "es",
-            _ => "en",
-        }
+        super::locale::language()
     }
 
     fn pick(en: &'static str, ru: &'static str, es: &'static str) -> &'static str {

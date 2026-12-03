@@ -31,19 +31,20 @@ Every doc in this repository, one line each: its title and what it covers.
 
 - [Shared configuration](architecture/configuration.md) — Find where a setting is defined, validated, and loaded on each platform. Start in `shared/config/`.
 - [Dependencies](architecture/dependencies.md) — Find the pinned dependencies, toolchains, and system libraries behind each app. Start in `apps/windows/Cargo.toml`.
-- [Architecture overview](architecture/overview.md) — Understand how each app turns captured audio into a note, and where to make a change. Start in `apps/windows/` and `apps/mac/`.
+- [Architecture overview](architecture/overview.md) — Understand how each app turns captured audio into a note, and where to make a change. Start in `apps/windows/`, `apps/mac/` and `apps/linux/`.
 - [Privacy and network](architecture/privacy.md) — Understand what stays local, what leaves the computer, and what triggers a request. Start in `apps/windows/crates/delia-net/` and `apps/mac/Packages/DeliaKit/Sources/DeliaNet/`.
 - [Repository areas](architecture/repository.md) — Find the owner of a behavior, a shared contract, or a build and test tool. Start in `apps/windows`.
 - [Storage](architecture/storage.md) — Find where notes, media, and settings live, and how each app writes them. Start in `apps/windows/crates/delia-store`.
 
 ## platforms
 
+- [Linux](platforms/linux.md) — Build and test the reusable Rust backend on Linux with `apps/linux/scripts/check-backend.sh` and `apps/windows/crates/`.
 - [Mac](platforms/mac.md) — Run, troubleshoot, and verify Delia on Apple Silicon, including native capture and local speech. Start in `apps/mac/`.
 - [Windows](platforms/windows.md) — Run, troubleshoot, and verify the Windows shell, Notes UI, tray, and capture. Start in `apps/windows/`.
 
 ## operations
 
-- [Build](operations/build.md) — Build and package the Windows or Mac app on its supported host. Start in `apps/windows/`.
+- [Build](operations/build.md) — Build and package the Windows or Mac app, or check the Linux backend. Start in `apps/windows/`, `apps/mac/` or `apps/linux/`.
 - [CI](operations/ci.md) — Understand which checks GitHub runs, which are local, and how to read a result. Start in `.github/workflows/shared.yml`.
 - [Calendar access](operations/google-calendar-access.md) — Connect a calendar on Windows, by Google sign-in or by private link, and identify access that needs an administrator. Start in `apps/windows/shell/src/calendar.rs`.
 - [Troubleshooting](operations/troubleshooting.md) — Find the first failing stage in setup, recording, transcription, note storage, or integrations in `apps/windows/` and `apps/mac/`.

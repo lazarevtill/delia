@@ -6,6 +6,8 @@ Separate three things when investigating a missing note: where the app stores it
 
 ## Data folder
 
+The Rust store also builds on Linux. Its data base is an absolute XDG_DATA_HOME, otherwise an absolute HOME with `.local/share`, followed by the shared app identifier. New data folders are private to the user. Its disk query uses `statvfs`; its error handling does not treat Linux errno values as Windows sharing violations. This is a backend port; no Linux shell opens the store yet. See [Linux](../platforms/linux.md#data-and-language).
+
 On Windows the data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\` ([Windows](../platforms/windows.md)). It holds:
 
 - `setup-state.json`: the saved setup state ([Guided setup](../specs/setup.md)), written by `apps/windows/crates/delia-store/src/setup_state.rs`. An invalid file triggers a rename to `setup-state.json.bad`, replacing an earlier one; a failed rename is ignored; one that another program holds is left where it is.

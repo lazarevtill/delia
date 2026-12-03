@@ -21,6 +21,8 @@ Start with the [architecture](overview.md) for flow, then use this map to naviga
 | `apps/windows/shell/tauri.conf.json`, `apps/windows/shell/capabilities/default.json` | Window and build settings, CSP, and the main window's permissions to listen and unlisten to events and to destroy itself after a close. App commands are registered in the shell. |
 | `apps/windows/Cargo.toml`, `apps/windows/.cargo/config.toml`, `apps/windows/package.json` | Workspace version and members, Windows x64 linker flags, npm scripts and pins. [Build](../operations/build.md). |
 | `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/Cargo.lock`, `apps/windows/package-lock.json` | Toolchain pins and resolved dependencies. [Dependencies](dependencies.md). |
+| `apps/linux/scripts/check-backend.sh` | Linux formatting, lint, tests and release-library build of the five reusable Rust crates in the existing workspace. No Linux desktop binary or package is built. [Linux](../platforms/linux.md). |
+| `apps/linux/scripts/check-glib.py`, `apps/linux/tests/variant_str_iter.rs`, `apps/windows/vendor/glib` | Optimized regression against the workspace's actual GLib and the verified official source with the upstream security backport. [Provenance](../../apps/windows/vendor/glib/PATCH.md), [Linux](../platforms/linux.md#glib-security-regression). |
 
 ## Mac
 
