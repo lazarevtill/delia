@@ -464,6 +464,7 @@ pub fn script_grammar(request: &str, scripts: &[Vec<(char, char)>]) -> Option<St
     let used = |ranges: &Vec<(char, char)>| {
         request
             .chars()
+            .filter(|c| c.is_alphabetic())
             .any(|c| ranges.iter().any(|&(from, to)| (from..=to).contains(&c)))
     };
     let point = |c: char| match u32::from(c) {
@@ -514,5 +515,10 @@ mod tests {
         );
         assert_eq!(script_grammar("चर्चा 会議", &scripts), None);
         assert_eq!(script_grammar("anything", &[]), None);
+        // A punctuation mark of a script's block, as a danda or a middle dot, is no letter of it.
+        assert_eq!(
+            script_grammar("Обсудили релиз । ・", &scripts),
+            script_grammar("Обсудили релиз", &scripts)
+        );
     }
 }
