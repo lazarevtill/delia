@@ -6,7 +6,7 @@ shared/config/llama-server-mac.json pins, each a regular arm64 file that Xcode s
 linker's ad-hoc signature it came with, and passing `codesign --verify --strict`; every `@rpath/` library they load is one
 of those files, and every other is macOS's own; the app passes `codesign --verify --deep --strict`; and
 `llama-server --version` exits 0 naming the pinned build, which loads every library and needs no model and no network.
-Nothing else is run."""
+Nothing else is run. The app's Contents/Resources/NOTICE.md, with llama.cpp's licence, is the checkout's."""
 import json
 import re
 from pathlib import Path
@@ -50,6 +50,7 @@ for name in pins:
         else:
             assert library.startswith(('/usr/lib/', '/System/Library/')), f'{name} loads {library}'
 run('codesign', '--verify', '--deep', '--strict', str(app))
+assert (app / 'Contents/Resources/NOTICE.md').read_bytes() == (root / 'NOTICE.md').read_bytes(), 'the app does not ship NOTICE.md'
 version = run(str(folder / 'llama-server'), '--version').stderr.strip().splitlines()[0]
 assert f'(build {config["version"].lstrip("b")},' in version, version
 print(f'check-llama-server: {configuration} holds the {len(pins)} pinned files, arm64, signed as the app is, and llama-server says {version}')

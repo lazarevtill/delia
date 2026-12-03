@@ -55,6 +55,10 @@ targets:
       - path: ../../shared/brand/wordmarks/delia-horizontal-light.png
         group: Shared
         buildPhase: resources
+      # The notices of the code the app ships, llama.cpp's among them, beside it in Contents/Resources.
+      - path: ../../NOTICE.md
+        group: Shared
+        buildPhase: resources
       # llama.cpp's server and its libraries, which scripts/fetch-llama-server.py stages from the pinned release, in
       # Contents/Helpers/llama, each signed as the app is (docs/operations/build.md#mac).
       - path: Vendor/llama
