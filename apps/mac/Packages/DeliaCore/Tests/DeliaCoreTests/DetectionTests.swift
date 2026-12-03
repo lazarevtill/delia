@@ -445,6 +445,22 @@ private func sharedRules() throws -> MeetingRules {
     #expect(throws: CaptureRuleError.self) { try JSONDecoder().decode(DetectionConfig.self, from: invalid).macRules() }
 }
 
+// An app with no Mac process, as one only Windows has, is left out of the Mac's rules, the others kept in the file's order; a file
+// with no app left for the Mac, or an app with no name, is invalid.
+// spec: detection R1
+@Test func anAppWithNoMacProcessIsLeftOut() throws {
+    func config(_ apps: String) -> DetectionConfig {
+        let json = #"{"sustainSeconds": 5, "graceSeconds": 20, "callMinSeconds": 120, "callEndQuietSeconds": 60, "promptSeconds": 30, "apps": ["#
+            + apps + "]}"
+        return try! JSONDecoder().decode(DetectionConfig.self, from: Data(json.utf8))
+    }
+    func app(_ name: String, _ mac: String) -> String { #"{"name": "\#(name)", "mac": [\#(mac)], "browser": false, "linkHosts": ["\#(name).test"]}"# }
+    let rules = try config([app("A", #""a""#), app("Only Windows", ""), app("B", #""b""#)].joined(separator: ",")).macRules()
+    #expect(rules.apps.map(\.name) == ["A", "B"] && rules.apps.map(\.linkHosts) == [["A.test"], ["B.test"]])
+    #expect(throws: CaptureRuleError.self) { try config(app("Only Windows", "")).macRules() }
+    #expect(throws: CaptureRuleError.self) { try config(app("", #""a""#)).macRules() }
+}
+
 // A helper counts only for the app it belongs to alone: its id extends that app's own. A helper several apps share, as
 // WebKit's process or Gecko's content process, names no app, since Delia can't tell which app it serves, whatever runs; the
 // one exception is the call service, which serves only Apple's calls and is listed under FaceTime and Phone alone.
