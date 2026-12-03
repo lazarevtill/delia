@@ -64,6 +64,11 @@ On branches or decided, not on `main` yet. Do not build these on the Mac ahead o
 ### On branches
 
 
+### Decided
+
+- **On this PC during a call** (owner, 2026-12-03, for both apps): Windows takes the Mac's rule. A call that starts ends the program whoever's run holds it; a clicked summary, follow-up, question or brief waits until the call ends, with Cancel. R30's start is unchanged: it already starts once setup completes, after the speech sets. Item 8 of the refresh plan's Next.
+- **Where Windows puts the note's commands:** one Share button gathers Copy, Send to webhook (named first, with Send and Cancel, as on the Mac) and Export; Rewrite summary, with Template and Language in its menu, sits at the top of the Summary tab, so a long summary never hides it. The Mac's redesign keeps Export and More in the toolbar and Rewrite under the summary; nothing shared changes with either choice.
+
 ### The Windows UI refresh
 
 The rest of [A calmer, more automatic Delia on Windows](2026-11-26-windows-refresh.md) lands slice by slice. Each pull request adds a row to section 5 saying what the Mac needs.
@@ -173,4 +178,15 @@ The Mac session fills this in: each merged pull request that touched a shared fi
 
 **Open from the Mac:**
 
-- (none yet)
+- **Owner, 2026-12-03, for both apps:** "all should be autoinstalled and configured best possible way for each hw and without anything while call running to avoid troubles and noises", and "on setup make that download automatically without request". The Mac ports On this PC as On this Mac ([plan](2026-12-03-mac-on-this-mac.md)):
+  - the Gemma file's download starts during setup, right after setup's speech downloads, with no click, and never holds setup's completion; it starts again at each launch while the file is missing;
+  - the program's run values are picked by Delia from the computer's installed memory, from a table in shared config, with no setting shown;
+  - while a call is on: no download traffic (paused, its bytes kept), no program alive (ended at once), no run start, a click's run included (it waits, with Cancel); all of it resumes when the call ends.
+
+  What Windows does: compare with R30 (today the download starts once setup completes) and R45 (today a click's run may use On this PC during a call), and say in section 4 what Windows will change.
+- **Owner, 2026-12-03:** "ux really bad and if user want to open [the minutes] of meeting - that really hard to understand", then "refactor ui and ux if needed - from scratch". The Mac's redesign ([plan](2026-12-03-mac-ui-redesign.md)) found these, which read as true of Windows' pages too. Each is a suggestion for Windows, not a shared rule:
+  - a call's row in a list shows its title, start, length and status only: add its people and its summary's first sentence, or what Delia is doing ("Writing the summary…", "Transcript ready");
+  - a recorded meeting on Meetings opens only through a small Open note (`island.open`), which reads as "open my notes": let the whole row open the call on Summary;
+  - the note's header holds Collection, Re-transcribe and the language as controls above the tabs: move them into More, and the people into one button with a popover;
+  - search finds no call by an invited person whose name is on no speaker: list a person's calls too.
+- **Coming from the Mac:** the Mac adopts note R23's tabs (Summary, My notes, Transcript), so the "Not gaps" line in section 3 about the tabs is removed in that pull request.
