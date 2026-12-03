@@ -151,18 +151,18 @@ public struct VoiceNaming: Sendable, Equatable {
         self.note = note; self.startMs = startMs; self.speaker = speaker; self.name = name; self.newVoice = newVoice
     }
 }
-/// R7: the unit mean of the prints of `model`, each read as q15 / 32767 with equal weight; nil with none, prints of
-/// different sizes or a zero mean.
+/// R7: the sum of the prints of `model` as whole numbers, scaled to unit length; nil with none, prints of different sizes
+/// or a sum of zeros. Summed as integers, prints that cancel give none whatever their order.
 public func voiceCentroid(prints: [RememberedPrint], model: String) -> [Float]? {
-    var sum: [Double]?
+    var sum: [Int]?
     for p in prints where p.model == model {
         if sum == nil { sum = Array(repeating: 0, count: p.q15.count) }
         guard sum!.count == p.q15.count else { return nil }
-        for i in p.q15.indices { sum![i] += Double(p.q15[i])/32767 }
+        for i in p.q15.indices { sum![i] += p.q15[i] }
     }
-    guard let sum else { return nil }
-    let norm = sqrt(sum.reduce(0) { $0 + $1*$1 })
-    return norm > 0 ? sum.map { Float($0/norm) } : nil
+    guard let sum, sum.contains(where: { $0 != 0 }) else { return nil }
+    let norm = sqrt(sum.reduce(0) { $0 + Double($1)*Double($1) })
+    return sum.map { Float(Double($0)/norm) }
 }
 /// R8, R9: the speaker's print when it can be remembered or matched: not Me, a print of `model` and enough speech.
 private func matchablePrint(_ s: VoiceSpeaker, model: String, minSpeechSeconds: Double) -> StoredVoicePrint? {
