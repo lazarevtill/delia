@@ -248,7 +248,7 @@ func anHourLongCallOnThisMacsProgram() async throws {
         runs.append(row)
         await local.stop(final: false) // the next start is warm: the file is in macOS's cache and Metal's shaders are compiled
     }
-    // A call that starts while it writes: how long from the call to the program's exit, SIGTERM then SIGKILL after `stopSeconds`.
+    // A call that starts while it writes: how long from the call to the program's exit, SIGKILL at once.
     var callEnd: [String: Any] = [:]
     if runs.count == 2, microphoneBusy() == nil, let (_, request) = try requests(english) {
         let sent = Mutex(false)
@@ -270,6 +270,7 @@ func anHourLongCallOnThisMacsProgram() async throws {
         callEnd["request"] = await { do { try await cut.value; return "answered" } catch { return "\(error)" } }()
         await local.callEnded()
         print("local-program call's end: \(callEnd)")
+        #expect((callEnd["seconds"] as? Double).map { $0 < 1 } == true, "a call ends the program at once: \(callEnd)")
     }
     await local.stop()
     let memory = ProcessInfo.processInfo.physicalMemory, processor = await local.processorOnly
