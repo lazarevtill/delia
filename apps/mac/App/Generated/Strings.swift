@@ -883,6 +883,41 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryErrorLocalCutMac() -> String {
+        let en = "Delia stopped before it finished writing on this Mac, so try again."
+        let ru = "Delia остановилась, не дописав итоги на этом Mac, попробуйте ещё раз."
+        let es = "Delia se detuvo antes de terminar de escribir en este Mac, así que vuelve a intentarlo."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorLocalEmptyMac() -> String {
+        let en = "Delia wrote nothing on this Mac, so try again."
+        let ru = "Delia ничего не написала на этом Mac, попробуйте ещё раз."
+        let es = "Delia no escribió nada en este Mac, así que vuelve a intentarlo."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorLocalRefusedMac() -> String {
+        let en = "Delia declined to write this on this Mac."
+        let ru = "Delia отказалась писать это на этом Mac."
+        let es = "Delia se negó a escribir esto en este Mac."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorLocalFailedMac() -> String {
+        let en = "Delia had a problem writing on this Mac, so try again."
+        let ru = "У Delia не получилось написать это на этом Mac, попробуйте ещё раз."
+        let es = "Delia tuvo un problema al escribir en este Mac, así que vuelve a intentarlo."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorLocalFileMac() -> String {
+        let en = "What Delia needs to write on this Mac is gone, so download it again in Settings."
+        let ru = "На этом Mac больше нет того, что нужно Delia для итогов, скачайте это снова в настройках."
+        let es = "Ya no está en este Mac lo que Delia necesita para escribir, así que descárgalo de nuevo en Configuración."
+        return pick(en, ru, es)
+    }
+
     static func summaryOnThisMacMac() -> String {
         let en = "Delia writes summaries on this Mac itself, and nothing is sent."
         let ru = "Delia пишет итоги прямо на этом Mac, и ничего не отправляется."
@@ -964,6 +999,34 @@ enum S {
         let en = "Delia writes this on this Mac once the call ends."
         let ru = "Delia напишет это на этом Mac, когда звонок закончится."
         let es = "Delia escribe esto en este Mac cuando termine la llamada."
+        return pick(en, ru, es)
+    }
+
+    static func summaryLocalSpaceUnknownMac(_ a0: String) -> String {
+        let en = "Delia needs {0} of free space on this Mac to download what it needs, and can't tell how much is free."
+        let ru = "Чтобы скачать всё нужное, Delia нужно {0} свободного места на этом Mac, а сколько свободно, она узнать не может."
+        let es = "Delia necesita {0} de espacio libre en este Mac para descargar lo que necesita, y no puede saber cuánto hay libre."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryLocalInterruptedMac() -> String {
+        let en = "The download stopped when the connection did, and Delia goes on once it is back."
+        let ru = "Скачивание прервалось вместе с подключением, и Delia продолжит, когда оно вернётся."
+        let es = "La descarga se detuvo al cortarse la conexión, y Delia sigue cuando vuelva."
+        return pick(en, ru, es)
+    }
+
+    static func summaryLocalFailedMac() -> String {
+        let en = "Delia couldn't download what it needs to write summaries on this Mac, so click Download to try again."
+        let ru = "Delia не смогла скачать всё нужное для итогов на этом Mac, поэтому нажмите «Скачать», чтобы попробовать ещё раз."
+        let es = "Delia no pudo descargar lo que necesita para escribir resúmenes en este Mac, así que haz clic en Descargar para intentarlo de nuevo."
+        return pick(en, ru, es)
+    }
+
+    static func summaryLocalUnsavedMac() -> String {
+        let en = "Delia couldn't save what it needs to write summaries on this Mac, so click Download to try again."
+        let ru = "Delia не смогла сохранить всё нужное для итогов на этом Mac, поэтому нажмите «Скачать», чтобы попробовать ещё раз."
+        let es = "Delia no pudo guardar lo que necesita para escribir resúmenes en este Mac, así que haz clic en Descargar para intentarlo de nuevo."
         return pick(en, ru, es)
     }
 
@@ -2575,6 +2638,20 @@ enum S {
         let ru = "{0} работает."
         let es = "{0} funciona."
         return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryCheckOkLocalMac() -> String {
+        let en = "Delia writes on this Mac."
+        let ru = "Delia пишет на этом Mac."
+        let es = "Delia escribe en este Mac."
+        return pick(en, ru, es)
+    }
+
+    static func summaryCheckNamedLocalMac() -> String {
+        let en = "Test writing on this Mac"
+        let ru = "Проверить, как Delia пишет на этом Mac"
+        let es = "Probar la escritura en este Mac"
+        return pick(en, ru, es)
     }
 
     static func summaryCheckSendsMac() -> String {

@@ -287,7 +287,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                                          maxAnswerBytes: summaryConfig.maxAnswerBytes),
                     serve: { request in
                         await MainActor.run { local.used = true }
-                        return try await program.send(request)
+                        do { return try await program.send(request) }
+                        catch LocalProgramError.file { await local.load(); throw LocalProgramError.file } // gone: it waits for its download again
                     }, send: send)
                 heldOnThisMac = nil
                 Task { await program.endOrphans() } // R28: a program a Delia that ended without ending it left

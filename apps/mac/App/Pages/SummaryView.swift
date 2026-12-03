@@ -137,7 +137,7 @@ struct SummaryView: View {
             card(state == .off ? S.summaryAppleOff() : S.summaryAppleDownloading(), icon: "hourglass", button: state == .off ? appleButton : nil)
         } else if run == nil, let problem = runtime.summaries.problems[id] {
             let writer = runtime.summaries.writers[id] ?? RunWriter(engine: engine.id, onThisMac: engine.onThisMac)
-            let words = problemCard(problem, writer: engineName(writer.engine), onThisMac: writer.onThisMac)
+            let words = problemCard(problem, engine: writer.engine, onThisMac: writer.onThisMac)
             card(words.text, icon: "exclamationmark.circle", button: words.button.map { button in
                 (button.label, { if button.fix == .appleSettings { appleButton.action() } else { openSettings() } })
             })
@@ -247,7 +247,7 @@ struct SummaryView: View {
                 // Quit waits for a tick as for any other change asked for (recording R28).
                 work.run {
                     if let problem = await summaries.tick(id, slot: slot, createdMs: saved.createdMs, task: task, checked: checked) {
-                        refusals[key] = problem.words(engineName(runtime.engines.chosen.id)).text
+                        refusals[key] = problem.words(runtime.engines.chosen.id).text
                     }
                 }
             }, time: time)
@@ -394,11 +394,11 @@ func shownTemplate(picked: PickedTemplate?, saved: Int64?, listed: [String], sta
     return picked.id
 }
 
-/// A problem's card: its one sentence, naming `writer`, who was asked, and its one button when it has a fix: Apple
+/// A problem's card: its one sentence, naming `engine`, the id of who was asked, and its one button when it has a fix: Apple
 /// Intelligence's settings, another engine chosen in Settings when Apple Intelligence can't write it or the call is too long
 /// for the engine, else Settings.
-func problemCard(_ problem: SummaryProblem, writer: String, onThisMac: Bool = false) -> (text: String, button: (label: String, fix: SummaryFix)?) {
-    let words = problem.words(writer, onThisMac: onThisMac)
+func problemCard(_ problem: SummaryProblem, engine: String, onThisMac: Bool = false) -> (text: String, button: (label: String, fix: SummaryFix)?) {
+    let words = problem.words(engine, onThisMac: onThisMac)
     guard let fix = words.fix else { return (words.text, nil) }
     switch (fix, problem) {
     case (.appleSettings, _): return (words.text, (S.summaryAppleOpenSettings(), fix))

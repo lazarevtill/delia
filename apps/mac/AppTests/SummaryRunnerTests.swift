@@ -693,7 +693,7 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     runner.write(id, template: "general")
     await finished(runtime, id)
     #expect(runner.problems[id] == .unsavedPeople && model.requests.isEmpty && runner.saved[id] == nil)
-    #expect(runner.problems[id]?.words("Apple Intelligence").text == S.peopleUnsavedMac())
+    #expect(runner.problems[id]?.words("apple").text == S.peopleUnsavedMac())
     await runtime.engines.choose("ollama")
     runner.followUp(id, "actions")
     await finished(runtime, id)
@@ -716,8 +716,8 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     runner.write(id, template: "general")
     await finished(runtime, id)
     #expect(runner.problems[id] == .model(.cut) && writes.value == 1)
-    #expect(problemCard(.model(.cut), writer: S.summaryEngineApple()).text == S.summaryErrorCutMac(S.summaryEngineApple()))
-    #expect(problemCard(.model(.cut), writer: S.summaryEngineApple()).text != S.askAppleTooMuchMac())
+    #expect(problemCard(.model(.cut), engine: "apple").text == S.summaryErrorCutMac(S.summaryEngineApple()))
+    #expect(problemCard(.model(.cut), engine: "apple").text != S.askAppleTooMuchMac())
 }
 
 // MARK: The automatic summary and title (R24, R27)

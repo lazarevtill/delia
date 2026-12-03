@@ -1516,6 +1516,46 @@
         "mac"
       ]
     },
+    "summary.error.local-cut-mac": {
+      "en": "Delia stopped before it finished writing on this Mac, so try again.",
+      "ru": "Delia остановилась, не дописав итоги на этом Mac, попробуйте ещё раз.",
+      "es": "Delia se detuvo antes de terminar de escribir en este Mac, así que vuelve a intentarlo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.local-empty-mac": {
+      "en": "Delia wrote nothing on this Mac, so try again.",
+      "ru": "Delia ничего не написала на этом Mac, попробуйте ещё раз.",
+      "es": "Delia no escribió nada en este Mac, así que vuelve a intentarlo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.local-refused-mac": {
+      "en": "Delia declined to write this on this Mac.",
+      "ru": "Delia отказалась писать это на этом Mac.",
+      "es": "Delia se negó a escribir esto en este Mac.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.local-failed-mac": {
+      "en": "Delia had a problem writing on this Mac, so try again.",
+      "ru": "У Delia не получилось написать это на этом Mac, попробуйте ещё раз.",
+      "es": "Delia tuvo un problema al escribir en este Mac, así que vuelve a intentarlo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.local-file-mac": {
+      "en": "What Delia needs to write on this Mac is gone, so download it again in Settings.",
+      "ru": "На этом Mac больше нет того, что нужно Delia для итогов, скачайте это снова в настройках.",
+      "es": "Ya no está en este Mac lo que Delia necesita para escribir, así que descárgalo de nuevo en Configuración.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.error.on-this-pc": {
       "en": "Summaries on this PC have no address, AI or key to change.",
       "ru": "У резюме на этом компьютере нет адреса, ИИ или ключа, которые можно изменить.",
@@ -1739,6 +1779,38 @@
       "en": "Delia writes this on this Mac once the call ends.",
       "ru": "Delia напишет это на этом Mac, когда звонок закончится.",
       "es": "Delia escribe esto en este Mac cuando termine la llamada.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.local.space-unknown-mac": {
+      "en": "Delia needs {0} of free space on this Mac to download what it needs, and can't tell how much is free.",
+      "ru": "Чтобы скачать всё нужное, Delia нужно {0} свободного места на этом Mac, а сколько свободно, она узнать не может.",
+      "es": "Delia necesita {0} de espacio libre en este Mac para descargar lo que necesita, y no puede saber cuánto hay libre.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.local.interrupted-mac": {
+      "en": "The download stopped when the connection did, and Delia goes on once it is back.",
+      "ru": "Скачивание прервалось вместе с подключением, и Delia продолжит, когда оно вернётся.",
+      "es": "La descarga se detuvo al cortarse la conexión, y Delia sigue cuando vuelva.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.local.failed-mac": {
+      "en": "Delia couldn't download what it needs to write summaries on this Mac, so click Download to try again.",
+      "ru": "Delia не смогла скачать всё нужное для итогов на этом Mac, поэтому нажмите «Скачать», чтобы попробовать ещё раз.",
+      "es": "Delia no pudo descargar lo que necesita para escribir resúmenes en este Mac, así que haz clic en Descargar para intentarlo de nuevo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.local.unsaved-mac": {
+      "en": "Delia couldn't save what it needs to write summaries on this Mac, so click Download to try again.",
+      "ru": "Delia не смогла сохранить всё нужное для итогов на этом Mac, поэтому нажмите «Скачать», чтобы попробовать ещё раз.",
+      "es": "Delia no pudo guardar lo que necesita para escribir resúmenes en este Mac, así que haz clic en Descargar para intentarlo de nuevo.",
       "platforms": [
         "mac"
       ]
@@ -4166,6 +4238,22 @@
       "en": "{0} is working.",
       "ru": "{0} работает.",
       "es": "{0} funciona.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.check.ok-local-mac": {
+      "en": "Delia writes on this Mac.",
+      "ru": "Delia пишет на этом Mac.",
+      "es": "Delia escribe en este Mac.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.check.named-local-mac": {
+      "en": "Test writing on this Mac",
+      "ru": "Проверить, как Delia пишет на этом Mac",
+      "es": "Probar la escritura en este Mac",
       "platforms": [
         "mac"
       ]

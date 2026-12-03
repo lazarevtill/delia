@@ -80,7 +80,8 @@ struct SummariesSection: View {
                         Task { await test.value; testing = false }
                     }
                     .disabled(engines.busy)
-                    .accessibilityLabel(S.summaryCheckNamedMac(engineName(chosen.id))) // Webhook has a Test of its own
+                    // Webhook has a Test of its own; On this Mac is a place, not who writes.
+                    .accessibilityLabel(chosen.id == SummaryEngines.delia ? S.summaryCheckNamedLocalMac() : S.summaryCheckNamedMac(engineName(chosen.id)))
                     if testing {
                         ProgressView().controlSize(.small).accessibilityHidden(true)
                         Text(S.summaryCheckingMac())
@@ -88,7 +89,9 @@ struct SummariesSection: View {
                 }
                 if !chosen.onDevice { Text(S.summaryCheckSendsMac()).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
-            if engines.answer != nil { Text(S.summaryCheckOkMac(engineName(chosen.id))) } // never the AI's own word
+            if engines.answer != nil { // never the AI's own word
+                Text(chosen.id == SummaryEngines.delia ? S.summaryCheckOkLocalMac() : S.summaryCheckOkMac(engineName(chosen.id)))
+            }
             if !engines.message.isEmpty { Text(engines.message).fixedSize(horizontal: false, vertical: true) }
             if let detail = engines.detail {
                 Unfold(title: S.summaryCheckDetailMac(), open: saidOpen) { saidOpen.toggle() }
@@ -106,7 +109,7 @@ struct SummariesSection: View {
             .accessibilityLabel(S.summaryAutoMac())
             // R26: why automatic runs are paused, and that they go on once it is fixed.
             if let paused = runtime.auto.paused {
-                Text(paused.problem.words(engineName(paused.writer.engine), onThisMac: paused.writer.onThisMac).text)
+                Text(paused.problem.words(paused.writer.engine, onThisMac: paused.writer.onThisMac).text)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(S.summaryAutoPausedMac()).fixedSize(horizontal: false, vertical: true)
             }
@@ -114,6 +117,7 @@ struct SummariesSection: View {
         .task(id: chosen.id) {
             // The model's state, followed only while Settings shows Apple Intelligence or On this Mac.
             guard let model = engines.onDevice(chosen.id) else { return }
+            local = model.state // never the last engine's state, so no Test shows for a moment
             for await state in model.states { local = state }
         }
         .task { await engines.load() }
@@ -231,7 +235,7 @@ struct OnThisMacLine: View {
             case .ready:
                 if settings { Button(S.summaryLocalRemove()) { runtime.settingsWork.run { await local.remove() } } }
             case .metered: Button(S.summaryLocalAnyway(anywaySize(local.size))) { local.download(anyway: true) }
-            case .idle, .space: Button(S.summaryLocalDownload()) { local.download() }
+            case .idle, .space, .interrupted, .failed, .unsaved: Button(S.summaryLocalDownload()) { local.download() }
             case .running, .call: EmptyView()
             }
         }

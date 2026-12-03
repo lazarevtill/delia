@@ -96,7 +96,17 @@ private func answer(_ text: String, finish: String = "stop") -> [String: Any] { 
     }
     #expect(SummaryProblem.model(.program).words("x").text == S.summaryErrorLocalProgramMac())
     #expect(SummaryProblem.model(.start).words("x").text == S.summaryErrorLocalStartMac())
-    #expect(SummaryProblem.model(.cut).words(S.summaryEngineDeliaMac()).text == S.summaryErrorCutMac(S.summaryEngineDeliaMac()))
+    // Delia writes, and this Mac is the place: never On this Mac as who writes, by the engine's id.
+    let delia = SummaryEngines.delia
+    #expect(SummaryProblem.model(.cut).words(delia).text == S.summaryErrorLocalCutMac())
+    #expect(SummaryProblem.engine(.cut, detail: nil).words(delia).text == S.summaryErrorLocalCutMac())
+    #expect(SummaryProblem.model(.empty).words(delia).text == S.summaryErrorLocalEmptyMac())
+    #expect(SummaryProblem.model(.refused).words(delia).text == S.summaryErrorLocalRefusedMac())
+    #expect(SummaryProblem.model(.failed).words(delia).text == S.summaryErrorLocalFailedMac())
+    #expect(SummaryProblem.model(.downloading).words(delia).text == S.summaryErrorLocalFileMac())
+    #expect(SummaryProblem.model(.failed).words(SummaryEngines.apple).text == S.summaryAppleFailed())
+    #expect(SummaryProblem.model(.cut).words(SummaryEngines.apple).text == S.summaryErrorCutMac(S.summaryEngineApple()))
+    #expect(problemCard(.model(.cut), engine: delia).text == S.summaryErrorLocalCutMac() && problemCard(.model(.cut), engine: delia).button == nil)
 }
 
 // MARK: R30: the download
@@ -168,19 +178,74 @@ private func answer(_ text: String, finish: String = "stop") -> [String: Any] { 
     #expect(!held.steps.contains("download") && !local.asked)
     held.free = nil
     local.download()
-    try await waitUntil { local.line == .space(need: 5_000_000_000, free: 0) }
+    try await waitUntil { local.line == .space(need: 5_000_000_000, free: nil) }
+    #expect(onThisMacSentence(local) == S.summaryLocalSpaceUnknownMac(SetupController.gigabytesText(5_000_000_000)), "never a number macOS did not give")
     held.free = 6_000_000_000
     local.download()
     try await waitUntil { held.downloading }
-    held.fail()
-    try await waitUntil { local.line == .idle && !local.asked }
-    #expect(!local.inPlace)
+    held.fail(.checksum)
+    try await waitUntil { local.line == .failed && !local.asked }
+    #expect(!local.inPlace && onThisMacSentence(local) == S.summaryLocalFailedMac())
 
     let inPlace = HeldOnThisMac(), ready = OnThisMac(listed: true, size: 5, reserve: 0, operations: inPlace.operations(size: 5), callOn: { false })
     inPlace.inPlace = true; ready.chosen = { true }
     await ready.load()
     ready.chose(SummaryEngines.delia)
     #expect(ready.state == .ready && ready.line == .ready && inPlace.steps.isEmpty)
+}
+
+// spec: summary R30: a stop that comes while the download stopped before it still unwinds is that next download's stop too, so
+// three changes of the connection in one turn start nothing
+@MainActor @Test(.timeLimit(.minutes(1))) func aStopWhileTheLastDownloadUnwindsStartsNothing() async throws {
+    let held = HeldOnThisMac(), local = local(held)
+    local.chose(SummaryEngines.delia)
+    try await waitUntil { held.downloading }
+    held.allow(false); held.allow(true); held.allow(false)
+    try await waitUntil { held.steps.filter { $0 == "cancel" }.count == 2 && !held.downloading }
+    try await Task.sleep(for: .milliseconds(200)) // the queued start's turn
+    #expect(held.steps.filter { $0 == "download" }.count == 1 && !held.downloading && local.line == .metered)
+}
+
+// spec: summary R30: a transfer the connection cut keeps the click and the monitor, says so, and goes on from its `.part` at the
+// connection's next change; any other failure takes the click back and says the download failed or could not be saved
+@MainActor @Test(.timeLimit(.minutes(1))) func aTransferTheConnectionCutGoesOnAtItsNextChange() async throws {
+    let held = HeldOnThisMac(), local = local(held)
+    local.chose(SummaryEngines.delia)
+    try await waitUntil { held.downloading }
+    held.fail(.download)
+    try await waitUntil { local.line == .interrupted }
+    #expect(local.asked && !held.steps.contains("unwatch") && onThisMacSentence(local) == S.summaryLocalInterruptedMac())
+    held.allow(false)
+    try await waitUntil { local.line == .metered }
+    held.allow(true)
+    try await waitUntil { held.downloading }
+    #expect(held.steps.filter { $0 == "download" }.count == 2)
+    held.fail(.path)
+    try await waitUntil { local.line == .unsaved && !local.asked }
+    #expect(held.steps.last == "unwatch" && onThisMacSentence(local) == S.summaryLocalUnsavedMac())
+}
+
+// spec: summary R30: at launch, a chosen On this Mac whose file is not in place goes on downloading by itself, as choosing it asked
+// for it; another engine chosen, or the file in place, asks for nothing
+@MainActor @Test(.timeLimit(.minutes(1))) func aLaunchGoesOnWithAChosenOnThisMacsDownload() async throws {
+    let held = HeldOnThisMac(), local = local(held)
+    await local.load()
+    try await waitUntil { held.downloading }
+    #expect(held.steps == ["watch", "download"] && local.asked)
+    let other = HeldOnThisMac(), unchosen = OnThisMac(listed: true, size: 5, reserve: 0, operations: other.operations(size: 5), callOn: { false })
+    await unchosen.load()
+    #expect(other.steps.isEmpty && !unchosen.asked && unchosen.line == .idle)
+}
+
+// spec: summary R30: Remove stops the download and waits for its stop before it deletes the file
+@MainActor @Test(.timeLimit(.minutes(1))) func removeWaitsForTheDownloadsStopBeforeItDeletes() async throws {
+    let held = HeldOnThisMac(), local = local(held)
+    local.chose(SummaryEngines.delia)
+    try await waitUntil { held.downloading }
+    await local.remove()
+    let steps = held.steps
+    let cancel = try #require(steps.firstIndex(of: "cancel")), stop = try #require(steps.firstIndex(of: "stop")), remove = try #require(steps.firstIndex(of: "remove"))
+    #expect(cancel < stop && stop < remove && !held.downloading && local.line == .idle)
 }
 
 // spec: summary R30 R12 R25: Remove stops the download and every run on it as Cancel does, ends the program, deletes the file and

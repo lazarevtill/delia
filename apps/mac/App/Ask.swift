@@ -394,7 +394,6 @@ private func appleWords(_ failure: TextModelFailure, brief: Bool) -> (text: Stri
     case .downloading: (brief ? S.briefAppleDownloadingMac() : S.askAppleDownloadingMac(), nil)
     case .unsupportedMac: (S.askAppleUnsupportedMac(), .settings)
     case .unsupportedLanguage: (S.askAppleLanguageMac(), .settings)
-    case .call: (brief ? S.briefLocalCallMac() : S.askLocalCallMac(), nil) // On this Mac during a call (R3, R5, R6)
     default: nil
     }
 }
@@ -413,8 +412,9 @@ func askWords(_ problem: AskProblem, writer: RunWriter, brief: Bool = false) -> 
     case .callTooLong(let title): (S.askTooLongMac(title, engineName(writer.engine)), .settings)
     case .briefTooLong: (S.briefTooLongMac(engineName(writer.engine)), .settings)
     case .failed(let problem):
-        if case .model(let failure) = problem, let words = appleWords(failure, brief: brief) { words }
-        else { problem.words(engineName(writer.engine), onThisMac: writer.onThisMac) }
+        if case .model(.call) = problem { (brief ? S.briefLocalCallMac() : S.askLocalCallMac(), nil) } // On this Mac during a call
+        else if writer.engine == SummaryEngines.apple, case .model(let failure) = problem, let words = appleWords(failure, brief: brief) { words }
+        else { problem.words(writer.engine, onThisMac: writer.onThisMac) }
     }
 }
 
@@ -433,7 +433,7 @@ func askBlockWords(_ block: AskBlock, scope: AskScope, engine: EngineView) -> (t
     case .model(.downloading): return (brief ? S.briefAppleDownloadingMac() : S.askAppleDownloadingMac(), nil)
     case .model(.call): return (brief ? S.briefLocalCallMac() : S.askLocalCallMac(), nil)
     case .model: return (S.askAppleUnsupportedMac(), .settings)
-    case .engine(let problem): return problem.words(name, onThisMac: engine.onThisMac)
+    case .engine(let problem): return problem.words(engine.id, onThisMac: engine.onThisMac)
     case .gone: return (S.briefErrorGone(), nil)
     case .briefTooLong: return (S.briefTooLongMac(name), .settings)
     }

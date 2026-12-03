@@ -82,8 +82,12 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
 }
 
 @MainActor @Observable final class OnThisMac {
-    /// What Settings says under On this Mac, and what a waiting note and Ask say in its place.
-    enum Line: Equatable { case ready, running(done: Int64, total: Int64), metered, call, space(need: Int64, free: Int64), idle }
+    /// What Settings says under On this Mac, and what a waiting note and Ask say in its place: `space`'s `free` is nil when
+    /// macOS does not say; `interrupted`, a transfer the connection cut, goes on by itself at the connection's next change;
+    /// `failed` and `unsaved` wait for Download.
+    enum Line: Equatable {
+        case ready, running(done: Int64, total: Int64), metered, call, space(need: Int64, free: Int64?), interrupted, failed, unsaved, idle
+    }
     /// R29: this Mac lists On this Mac: it has at least `download.minMemoryBytes` installed. A check launch's stand-in says no
     /// until the UI check's own step says yes.
     var listed: Bool
@@ -97,8 +101,10 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
     private(set) var progress: (done: Int64, total: Int64)?
     /// Whether the connection allows the download, as last read while the download wants to run; nil before its first read.
     private(set) var connection: Bool?
-    /// The space the last try needed and had, when it had too little.
-    private(set) var short: (need: Int64, free: Int64)?
+    /// The space the last try needed and had, when it had too little or macOS did not say.
+    private(set) var short: (need: Int64, free: Int64?)?
+    /// Why the last download ended without its file, until the next one starts or a click asks again.
+    private(set) var failure: ModelDownloadError?
     /// A click asked for the download in this launch: the choice of On this Mac, Download or Download anyway; a failure, the
     /// space or Remove takes it back.
     private(set) var asked = false
@@ -144,13 +150,22 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
         if call && asked { return .call }
         if asked && connection == false && !anyway { return .metered }
         if let short, !asked { return .space(need: short.need, free: short.free) }
-        return .idle
+        switch failure {
+        case .download?: return asked ? .interrupted : .failed
+        case .path?, .rename?, .manifest?: return .unsaved
+        case .some: return .failed
+        case nil: return .idle
+        }
     }
 
-    /// At launch, once: whether the file is in place, by its size alone, so a launch hashes nothing (models R6).
+    /// At launch, once: whether the file is in place, by its size alone, so a launch hashes nothing (models R6); when On this
+    /// Mac is the engine chosen and its file is not in place, its download goes on by itself, as choosing it asked for it
+    /// (R30). Also when a request finds the file gone, so the engine waits for it again.
     func load() async {
         inPlace = await operations.installed()
         stateChanged(state)
+        if !inPlace && chosen() { asked = true }
+        pump()
     }
     /// R12, R30: the engine chosen changed; choosing On this Mac asks for its download, and choosing another stops it,
     /// keeping its bytes.
@@ -160,7 +175,7 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
     }
     /// Download, or Download anyway, which no connection's cost stops until it ends or Delia quits.
     func download(anyway: Bool = false) {
-        asked = true; short = nil
+        asked = true; short = nil; failure = nil
         if anyway { self.anyway = true }
         pump()
     }
@@ -186,8 +201,12 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
     /// R30's Remove, in its order: the download stops, every run on it stops as Cancel does, the program ends, the set's folder
     /// goes with its `.part`, and Apple Intelligence is chosen.
     func remove() async {
-        asked = false; anyway = false; short = nil
+        asked = false; anyway = false; short = nil; failure = nil
+        let running = job != nil
         pump()
+        // The download is stopped, and its folder closed, before it is deleted.
+        if running { await operations.cancel() }
+        await last?.value
         stopRuns()
         let stop = operations.stop
         await step { await stop(false) }.value
@@ -218,37 +237,43 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
         guard let connection else { return } // its first read is on its way
         guard connection || anyway else { stopDownload(); return }
         guard job == nil else { return }
-        let need = operations.missing() + reserve, free = operations.free() ?? 0
-        guard free >= need else { short = (need, free); asked = false; stopWatching(); return }
+        let need = operations.missing() + reserve, free = operations.free()
+        guard let free, free >= need else { short = (need, free); asked = false; stopWatching(); return }
         begin()
     }
     private func begin() {
         let id = UUID(), operations = operations, before = last, total = size
-        job = id; progress = (0, total)
+        job = id; progress = (0, total); failure = nil
         last = Task {
             await before?.value
-            let failure: (any Error)?
+            // A stop that came while the last download unwound is this one's too: it never starts.
+            guard self.job == id else { return }
+            let ended: (any Error)?
             do {
                 try await operations.download { done, total in await MainActor.run { [weak self] in self?.moved(id, done, total) } }
-                failure = nil
-            } catch { failure = error }
-            self.ended(id, failure)
+                ended = nil
+            } catch { ended = error }
+            self.ended(id, ended)
         }
     }
     private func moved(_ id: UUID, _ done: Int, _ total: Int) {
         guard job == id else { return }
         progress = (Int64(done), Int64(total))
     }
-    /// The download's end: in place, or failed, which asks for a click again (`summary.local.idle-mac` with Download).
-    private func ended(_ id: UUID, _ failure: (any Error)?) {
+    /// The download's end: in place; or a transfer the connection cut, which keeps the click and the monitor, so the
+    /// connection's next change goes on from the `.part` (no timer); or any other failure, which asks for a click again.
+    private func ended(_ id: UUID, _ error: (any Error)?) {
         guard job == id else { return } // stopped meanwhile
-        job = nil; progress = nil; asked = false; anyway = false
-        stopWatching()
-        if let failure {
-            log("on-this-mac-download-failed " + ((failure as? ModelDownloadError)?.rawValue ?? "stopped"))
-        } else {
+        job = nil; progress = nil
+        guard let error else {
+            asked = false; anyway = false; stopWatching()
             inPlace = true; stateChanged(state)
+            return
         }
+        let code = error as? ModelDownloadError ?? .download
+        log("on-this-mac-download-failed " + code.rawValue)
+        failure = code
+        if code != .download { asked = false; anyway = false; stopWatching() }
     }
     private func stopDownload() {
         guard job != nil else { return }
@@ -276,7 +301,11 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
     case .running(let done, let total): S.summaryLocalDownloadingMac(SetupController.gigabytesText(done), SetupController.gigabytesText(total))
     case .metered: S.summaryLocalMeteredMac(size)
     case .call: S.summaryLocalCallMac(size)
-    case .space(let need, let free): S.summaryLocalSpaceMac(SetupController.gigabytesText(need), SetupController.gigabytesText(free))
+    case .space(let need, let free?): S.summaryLocalSpaceMac(SetupController.gigabytesText(need), SetupController.gigabytesText(free))
+    case .space(let need, nil): S.summaryLocalSpaceUnknownMac(SetupController.gigabytesText(need))
+    case .interrupted: S.summaryLocalInterruptedMac()
+    case .failed: S.summaryLocalFailedMac()
+    case .unsaved: S.summaryLocalUnsavedMac()
     case .idle: S.summaryLocalIdleMac(size)
     }
 }
@@ -312,7 +341,7 @@ func anywaySize(_ bytes: Int64) -> String {
     var downloading: Bool { waiting != nil }
 
     func land() { inPlace = true; waiting?.resume(); waiting = nil }
-    func fail() { waiting?.resume(throwing: ModelDownloadError.download); waiting = nil }
+    func fail(_ error: ModelDownloadError = .download) { waiting?.resume(throwing: error); waiting = nil }
     /// The connection changes, as macOS tells a monitor.
     func allow(_ allows: Bool) { connection = allows; for told in watchers.values { told(allows) } }
 

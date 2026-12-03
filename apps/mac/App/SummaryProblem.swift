@@ -40,10 +40,13 @@ enum SummaryProblem: Error, Equatable {
         }
     }
 
-    /// One sentence, and the one way to fix it when there is one; `writer` is the name of who was asked, as the user chose it,
-    /// `onThisMac` whether it is a server the user runs on this Mac, which no internet connection reaches.
-    func words(_ writer: String, onThisMac: Bool = false) -> (text: String, fix: SummaryFix?) {
-        switch self {
+    /// One sentence, and the one way to fix it when there is one; `engine` is the id of who was asked, named as the user
+    /// chose it, `onThisMac` whether it is a server the user runs on this Mac, which no internet connection reaches. On this Mac
+    /// has words of its own, with Delia as who writes and this Mac as the place (R28).
+    func words(_ engine: String, onThisMac: Bool = false) -> (text: String, fix: SummaryFix?) {
+        if engine == SummaryEngines.delia, let local = localWords { return (local, nil) }
+        let writer = engineName(engine)
+        return switch self {
         case .engine(.network, _), .send(.network): (onThisMac ? S.summaryErrorNetworkThisMacMac() : S.summaryErrorNetworkMac(writer), .settings)
         case .engine(let failure, _): (engineText(failure, writer), .settings)
         case .send(.timeout): (S.summaryErrorTimeoutMac(writer), nil)
@@ -58,8 +61,7 @@ enum SummaryProblem: Error, Equatable {
         case .model(.cut): (S.summaryErrorCutMac(writer), nil)
         case .model(.empty): (S.summaryErrorEmptyMac(writer), nil)
         case .model(.busy): (S.summaryAppleBusy(), nil)
-        // On this Mac's request that failed, in the words of a server's; Apple's model's own otherwise.
-        case .model(.failed): (writer == S.summaryEngineDeliaMac() ? S.summaryErrorServerMac(writer) : S.summaryAppleFailed(), nil)
+        case .model(.failed): (S.summaryAppleFailed(), nil)
         case .model(.call): (S.summaryLocalCallWaitMac(), nil)
         case .model(.program): (S.summaryErrorLocalProgramMac(), nil)
         case .model(.start): (S.summaryErrorLocalStartMac(), nil)
@@ -83,6 +85,18 @@ enum SummaryProblem: Error, Equatable {
         case .unsavedPeople: (S.peopleUnsavedMac(), nil)
         case .notSaved: (S.noteChangeFailed(), nil)
         case .keyInAnswer: (S.summaryErrorKeyInAnswerMac(), nil)
+        }
+    }
+
+    /// On this Mac's own sentences, where a sentence of another engine would name it as who writes.
+    private var localWords: String? {
+        switch self {
+        case .model(.cut), .engine(.cut, _): S.summaryErrorLocalCutMac()
+        case .model(.empty), .engine(.empty, _): S.summaryErrorLocalEmptyMac()
+        case .model(.refused), .engine(.refused, _): S.summaryErrorLocalRefusedMac()
+        case .model(.failed): S.summaryErrorLocalFailedMac()
+        case .model(.downloading): S.summaryErrorLocalFileMac()
+        default: nil
         }
     }
 

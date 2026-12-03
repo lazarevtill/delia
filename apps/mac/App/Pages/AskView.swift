@@ -86,8 +86,10 @@ struct AskView: View {
         let ask = runtime.ask, plan = ask.plans[scope], asking = ask.asking == scope, calls = scope == .calls, brief = scope.isBrief
         let placeholder = calls ? S.askPlaceholder() : S.askCallPlaceholder()
         let problem = asking ? nil : ask.problems[scope].map { askWords($0, writer: ask.writers[scope] ?? chosenWriter, brief: brief) }
-        // R3, R5, R6: On this Mac not ready asks nothing: its sentence shows in place of the field and Send.
-        let waits = runtime.engines.chosen.id == SummaryEngines.delia && (plan?.blocked == .model(.downloading) || plan?.blocked == .model(.call))
+        // R3, R5, R6: On this Mac not ready asks nothing: its sentence shows in place of the field and Send, unless a question asked
+        // before still runs, whose progress and Cancel stay.
+        let waits = !asking && runtime.engines.chosen.id == SummaryEngines.delia
+            && (plan?.blocked == .model(.downloading) || plan?.blocked == .model(.call))
         VStack(alignment: .leading, spacing: 8) {
             if calls { Text(S.askHeading()).font(.headline).accessibilityAddTraits(.isHeader) }
             if !waits { HStack(spacing: 10) {

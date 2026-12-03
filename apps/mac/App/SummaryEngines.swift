@@ -354,7 +354,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         message = switch problem {
         case .engine(.unauthorized, _): S.summaryErrorUnauthorizedMac(name)
         case .noKey: S.summaryErrorNoKeySettingsMac(name)
-        default: problem.words(name, onThisMac: view(id).onThisMac).text
+        default: problem.words(id, onThisMac: view(id).onThisMac).text
         }
         self.problem = problem; noted(problem, by: id)
         if case .engine(_, let said) = problem { detail = said }

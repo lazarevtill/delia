@@ -1132,7 +1132,7 @@ struct UICheckConfig: Decodable {
             held.downloading && shows(settings, S.summaryEngineDeliaMac(), S.summaryOnThisMacMac(), downloading)
                 && read(accessibilityNodes(settings)).contains { $0.role == "AXProgressIndicator" }
         }
-        try require(!shows(settings, S.summaryCheckNamedMac(S.summaryEngineDeliaMac())), "on-this-mac-no-test-yet")
+        try require(!shows(settings, S.summaryCheckNamedLocalMac()), "on-this-mac-no-test-yet")
         try require(scrollToAccessibilityElement(settings, label: S.summaryEngineMac()), "on-this-mac-scroll")
         await frame(settings)
         try windowImage(settings).write(to: report.appending(path: "settings-on-this-mac.png"))
@@ -1171,9 +1171,12 @@ struct UICheckConfig: Decodable {
         held.land()
         try await until("on-this-mac-written") { runner.running[id] == nil && model.requests.count == 1 && UIRunCheckRules.shows(nodes(), S.summaryRewrite()) }
         try await until("on-this-mac-ready") {
-            shows(settings, S.summaryLocalReadyMac(SetupController.gigabytesText(size)), S.summaryLocalRemove(), S.summaryCheckNamedMac(S.summaryEngineDeliaMac()))
+            shows(settings, S.summaryLocalReadyMac(SetupController.gigabytesText(size)), S.summaryLocalRemove(), S.summaryCheckNamedLocalMac())
         }
         _ = scrollToAccessibilityElement(settings, label: S.summaryEngineMac())
+        // Test, through its own press, names this Mac as the place Delia writes.
+        try require(pressAccessibilityElement(settings, label: S.summaryCheckNamedLocalMac(), after: S.summarySettingsHeadingMac()), "on-this-mac-test")
+        try await until("on-this-mac-tested") { shows(settings, S.summaryCheckOkLocalMac()) }
         await frame(settings)
         try windowImage(settings).write(to: report.appending(path: "settings-on-this-mac-ready.png"))
         runtime.library.selection = .page(.home)
