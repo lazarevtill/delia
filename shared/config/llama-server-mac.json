@@ -31,5 +31,6 @@
     "pollMs": 250,
     "idleSeconds": 30,
     "stopSeconds": 5
-  }
+  },
+  "download": {"minMemoryBytes": 16000000000}
 }
