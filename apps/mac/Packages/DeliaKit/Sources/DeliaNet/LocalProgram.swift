@@ -18,9 +18,10 @@ public struct LocalProgramRun: Sendable, Decodable {
     public var startSeconds: Double, pollMs: Int, idleSeconds: Double, stopSeconds: Double
 }
 
-/// Why the program serves no request: it is missing or cannot be run (`program`), it did not start on the processor
-/// either (`start`), a call is on (`call`), or it was ended while it started (`stopped`).
-public enum LocalProgramError: String, Error, Sendable { case program, start, call, stopped }
+/// Why the program serves no request: it is missing or cannot be run (`program`), the file it writes with is not in place
+/// (`file`), it did not start on the processor either (`start`), a call is on or cut the request (`call`), or a stop cut
+/// it or came before it (`stopped`).
+public enum LocalProgramError: String, Error, Sendable { case program, file, start, call, stopped }
 
 /// The time the program's waits read: now, and a wait that a cancel ends at once. Tests hold it still.
 struct LocalProgramClock: Sendable {
@@ -132,7 +133,8 @@ public actor LocalProgram {
         let process: Process, port: Int, key: String, start: Int, exited: AsyncStream<Never>
     }
     private let program: URL, model: URL, run: LocalProgramRun, threads: Int, clock: LocalProgramClock
-    private let health: @Sendable (Int) async -> Bool, listens: @Sendable (pid_t, Int) -> Bool
+    /// `GET /health` on a port within the seconds given, and whether a process holds the listener on a port.
+    private let health: @Sendable (Int, Double) async -> Bool, listens: @Sendable (pid_t, Int) -> Bool
     private let processes: @Sendable () -> [ProcessEntry], signal: @Sendable (pid_t, Int32) -> Void
     private var running: Running?
     /// The last end, which a start waits for, so two never run.
@@ -141,6 +143,11 @@ public actor LocalProgram {
     /// A start on the graphics chip failed in this launch: every later one is on the processor.
     private(set) var processorOnly = false
     private var call = false
+    /// Quit's stop: no start ever again.
+    private var final = false
+    /// How many calls and stops came, and what the last one makes a request it cut fail with.
+    private(set) var cuts = 0
+    private var cutBy = LocalProgramError.stopped
     /// The one slot (`-np 1`): whether a request holds it, and the requests waiting for it, in turn.
     private var busy = false, waiting: [(id: Int, turn: CheckedContinuation<Bool, Never>)] = [], tickets = 0
     /// The one wait armed after a request, and which arming it is.
@@ -153,11 +160,10 @@ public actor LocalProgram {
     }
 
     init(program: URL, model: URL, run: LocalProgramRun, threads: Int, clock: LocalProgramClock = .continuous,
-         health: (@Sendable (Int) async -> Bool)? = nil, listens: @escaping @Sendable (pid_t, Int) -> Bool = { holdsListener(pid: $0, port: $1) },
+         health: @escaping @Sendable (Int, Double) async -> Bool = { await answersHealth(port: $0, seconds: $1) }, listens: @escaping @Sendable (pid_t, Int) -> Bool = { holdsListener(pid: $0, port: $1) },
          processes: @escaping @Sendable () -> [ProcessEntry] = systemProcesses, signal: @escaping @Sendable (pid_t, Int32) -> Void = { kill($0, $1) }) {
         self.program = program; self.model = model; self.run = run; self.threads = threads; self.clock = clock
-        self.health = health ?? { [seconds = run.startSeconds] in await answersHealth(port: $0, seconds: seconds) }
-        self.listens = listens; self.processes = processes; self.signal = signal
+        self.health = health; self.listens = listens; self.processes = processes; self.signal = signal
     }
 
     /// The running child's process id, if one runs.
@@ -167,14 +173,17 @@ public actor LocalProgram {
 
     /// R28: `request` sent to the program once it holds the one slot and the program runs and answers, with its port and
     /// this start's key; its own time limit, which runs in `request`, starts there. A request waits here for the slot, in
-    /// turn, and one cancelled while it waits sends nothing. A `request` that throws ends the start it went to.
+    /// turn, and one cancelled while it waits sends nothing. A `request` that throws ends the start it went to; one a call
+    /// cut throws `call`, and one a stop cut `stopped`, whatever it threw itself.
     public func send<T: Sendable>(_ request: @Sendable (_ port: Int, _ key: String) async throws -> T) async throws -> T {
         try await take()
         defer { release() }
         try Task.checkCancellation() // a cancel as the slot came to it sends nothing either
-        let running = try await ready()
+        let generation = cuts
+        let running = try await ready(since: generation)
         do { return try await request(running.port, running.key) } catch {
             await end(running.start)?.value
+            try cut(since: generation)
             throw error
         }
     }
@@ -183,13 +192,20 @@ public actor LocalProgram {
     /// `callEnded`. Returns once it exited.
     public func callStarts() async {
         call = true
+        cuts += 1; cutBy = .call
         await end()?.value
     }
 
     public func callEnded() { call = false }
 
-    /// Remove and Quit: the program ends; returns once it exited. The next request starts it again.
-    public func stop() async { await end()?.value }
+    /// Quit (`final`): the program ends and no request starts it again, each failing with `stopped`. Remove (not `final`):
+    /// it ends, and the next request starts it again. Either way a request it cuts fails with `stopped`, and a start under
+    /// way starts nothing more; returns once the program exited.
+    public func stop(final: Bool = true) async {
+        if final { self.final = true }
+        cuts += 1; cutBy = .stopped
+        await end()?.value
+    }
 
     /// R28, at launch: a program of this folder whose parent is gone, left by a Delia that ended without ending it, is
     /// ended: SIGTERM, then SIGKILL after `stopSeconds` to one still there.
@@ -242,24 +258,31 @@ public actor LocalProgram {
 
     /// The program for one request: the start that runs, or a new one once the last has exited; a start that fails on the
     /// graphics chip is made once more on the processor, for the rest of the launch.
-    private func ready() async throws -> Running {
+    private func ready(since generation: Int) async throws -> Running {
         if let running {
             if running.process.isRunning { return running }
             end(running.start) // it ended by itself since its last request
         }
         await ending?.value
-        do { return try await start(processor: processorOnly) } catch LocalProgramError.start where !processorOnly {
+        do { return try await start(processor: processorOnly, since: generation) } catch LocalProgramError.start where !processorOnly {
             processorOnly = true
             log.notice("the program on this Mac starts on the processor from now on")
-            return try await start(processor: true)
+            return try await start(processor: true, since: generation)
         }
     }
 
+    /// A call or a stop since `generation` throws what it makes a request fail with.
+    private func cut(since generation: Int) throws { if cuts != generation { throw cutBy } }
+
     /// One start: ready once `/health` answers 200 within `startSeconds`, looked at every `pollMs`, and its own sockets
-    /// hold the listener on its port. One that ends, does not answer in time or answers from another listener fails.
-    private func start(processor: Bool) async throws -> Running {
+    /// hold the listener on its port. One that ends, does not answer in time or answers from another listener fails; one a
+    /// call, a stop or a cancel interrupts throws that instead, so it moves nothing to the processor.
+    private func start(processor: Bool, since generation: Int) async throws -> Running {
+        guard !final else { throw LocalProgramError.stopped }
         guard !call else { throw LocalProgramError.call }
+        try cut(since: generation)
         try Task.checkCancellation()
+        guard FileManager.default.isReadableFile(atPath: model.path) else { throw LocalProgramError.file }
         guard let port = freePort() else { throw LocalProgramError.start }
         let key = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: .min ... .max)) }.joined() // the system's secure generator
         let process = Process()
@@ -276,7 +299,16 @@ public actor LocalProgram {
         let running = Running(process: process, port: port, key: key, start: starts, exited: exited)
         self.running = running
         let deadline = clock.now() + .seconds(run.startSeconds)
-        func ours() throws { if self.running?.start != running.start { throw call ? LocalProgramError.call : .stopped } }
+        func ours() throws {
+            try cut(since: generation)
+            if self.running?.start != running.start { throw LocalProgramError.stopped }
+        }
+        func failed(_ why: String) async throws -> Never {
+            log.error("the program on this Mac \(why, privacy: .public)")
+            await end(running.start)?.value
+            try cut(since: generation) // a call or a stop while it ended makes it theirs, not a failed start
+            throw LocalProgramError.start
+        }
         while true {
             try ours()
             if !process.isRunning {
@@ -285,18 +317,14 @@ public actor LocalProgram {
                 self.running = nil
                 throw LocalProgramError.start
             }
-            let answers = await health(port)
-            try ours() // a call or a stop while it was asked ends no start as failed
+            let left = deadline - clock.now()
+            if left <= .zero { try await failed("did not answer in time") }
+            let answers = await health(port, left / .seconds(1)) // each look gets only the time left
+            try ours()
+            if clock.now() >= deadline { try await failed("did not answer in time") } // an answer after it is none
             if answers {
                 if listens(process.processIdentifier, port) { return running }
-                log.error("the program on this Mac has no listener of its own on its port")
-                await end(running.start)?.value
-                throw LocalProgramError.start
-            }
-            if clock.now() >= deadline {
-                log.error("the program on this Mac did not answer in time")
-                await end(running.start)?.value
-                throw LocalProgramError.start
+                try await failed("has no listener of its own on its port")
             }
             do { try await clock.sleep(.milliseconds(run.pollMs)) } catch {
                 await end(running.start)?.value

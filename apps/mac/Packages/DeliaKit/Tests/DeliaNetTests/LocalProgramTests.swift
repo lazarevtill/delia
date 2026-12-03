@@ -9,7 +9,9 @@ import Testing
 
 private let checkout = (0..<7).reduce(URL(filePath: #filePath)) { p, _ in p.deletingLastPathComponent() }
 private let sleeper = URL(filePath: "/bin/sleep")
-private let always: @Sendable (Int) async -> Bool = { _ in true }
+/// Any readable file stands in for the file the program writes with.
+private let model = URL(filePath: #filePath)
+private let always: @Sendable (Int, Double) async -> Bool = { _, _ in true }
 private let own: @Sendable (pid_t, Int) -> Bool = { _, _ in true }
 private struct Refused: Error {}
 
@@ -99,12 +101,17 @@ private func shippedRun() throws -> LocalProgramRun {
 
 /// A health probe that answers once the stand-in beside `program` made its file `ready`, which it takes away, so each start
 /// answers only once it ran its script.
-private func ready(beside program: URL) -> @Sendable (Int) async -> Bool {
+private func ready(beside program: URL) -> @Sendable (Int, Double) async -> Bool {
     let file = program.deletingLastPathComponent().appending(path: "ready")
-    return { _ in await eventually { (try? FileManager.default.removeItem(at: file)) != nil } }
+    return { _, _ in await eventually { (try? FileManager.default.removeItem(at: file)) != nil } }
 }
 
 private func alive(_ pid: pid_t) -> Bool { kill(pid, 0) == 0 }
+
+/// What `task` failed with, or "none".
+private func failure(_ task: Task<Void, any Error>) async -> String {
+    do { try await task.value; return "none" } catch { return "\(error)" }
+}
 
 /// Whether `condition` holds within 5 s, looked at every 10 ms.
 private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
@@ -129,12 +136,12 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
     // `/bin/sh` adds PWD, SHLVL and `_` to what it was given; PWD is the folder it runs in.
     let program = try standIn(#"printf '%s\n' "$@" > arguments; env > environment; : > ready; exec /bin/sleep 600"#)
     let folder = program.deletingLastPathComponent(); defer { try? FileManager.default.removeItem(at: folder) }
-    let started: @Sendable (Int) async -> Bool = { _ in FileManager.default.fileExists(atPath: folder.appending(path: "ready").path) }
-    let local = LocalProgram(program: program, model: URL(filePath: "/m/g.gguf"),
+    let started: @Sendable (Int, Double) async -> Bool = { _, _ in FileManager.default.fileExists(atPath: folder.appending(path: "ready").path) }
+    let local = LocalProgram(program: program, model: model,
                              run: try run(["--port", "{port}", "-m", "{model}", "-ngl", "{gpuLayers}", "-t", "{threads}"]), threads: 3,
                              health: started, listens: own)
     let (port, key) = try await local.send { port, key in (port, key) }
-    #expect(lines("arguments", beside: program) == ["--port", "\(port)", "-m", "/m/g.gguf", "-ngl", "99", "-t", "3"])
+    #expect(lines("arguments", beside: program) == ["--port", "\(port)", "-m", model.path, "-ngl", "99", "-t", "3"])
     let environment = lines("environment", beside: program)
     let real = try #require(realpath(folder.path, nil)); defer { free(real) }
     #expect(environment.contains("PWD=" + String(cString: real)), "it runs in its own folder")
@@ -143,7 +150,7 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
     #expect(key.count == 64 && key.allSatisfy(\.isHexDigit))
     #expect((1024...65535).contains(port))
 
-    await local.stop()
+    await local.stop(final: false)
     try FileManager.default.removeItem(at: folder.appending(path: "ready"))
     let again = try await local.send { _, key in key }
     #expect(again != key, "each start has a key of its own")
@@ -154,7 +161,7 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
 // runs in its request, starts once it holds the slot; a request cancelled while it waits sends nothing
 @Test func requestsTakeTheOneSlotInTurnAndTheLimitStartsAtTheSlot() async throws {
     let clock = TestClock(), seen = Seen(), gate = Gate()
-    let local = LocalProgram(program: sleeper, model: URL(filePath: "/m/g.gguf"), run: try run(), threads: 1, clock: clock.clock,
+    let local = LocalProgram(program: sleeper, model: model, run: try run(), threads: 1, clock: clock.clock,
                              health: always, listens: own)
     let first = Task { try await local.send { _, _ in seen.add("first at \(clock.elapsed)"); await gate.wait() } }
     #expect(await eventually { seen.all.count == 1 })
@@ -180,7 +187,7 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
 // the next request within it takes the same start; once it ended, no wait is left
 @Test func theProgramEndsIdleSecondsAfterTheLastRequest() async throws {
     let clock = TestClock()
-    let local = LocalProgram(program: sleeper, model: URL(filePath: "/m/g.gguf"), run: try run(), threads: 1, clock: clock.clock,
+    let local = LocalProgram(program: sleeper, model: model, run: try run(), threads: 1, clock: clock.clock,
                              health: always, listens: own)
     try await local.send { _, _ in }
     let pid = try #require(await local.pid)
@@ -197,11 +204,11 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
     #expect(await eventually { clock.sleepers == 0 }, "nothing waits while it is idle")
 }
 
-// spec: summary R28: a call ends it at once, whoever's request it serves, and no start comes until the call ends; a call
-// while it waits idle ends it and its wait
+// spec: summary R28: a call ends it at once, whoever's request it serves, the request failing with `call`, and no start
+// comes until the call ends; a call while it waits idle ends it and its wait
 @Test func aCallEndsItAtOnceAndNoStartUntilTheCallEnds() async throws {
     let clock = TestClock(), gate = Gate(), seen = Seen()
-    let local = LocalProgram(program: sleeper, model: URL(filePath: "/m/g.gguf"), run: try run(), threads: 1, clock: clock.clock,
+    let local = LocalProgram(program: sleeper, model: model, run: try run(), threads: 1, clock: clock.clock,
                              health: always, listens: own)
     // The request a call cuts fails, as its connection to the program ends.
     let cut = Task { try await local.send { _, _ in seen.add("sent"); await gate.wait(); throw Refused() } }
@@ -211,7 +218,7 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
     #expect(await local.pid == nil)
     #expect(await eventually { !alive(pid) })
     gate.open()
-    await #expect(throws: Refused.self) { try await cut.value }
+    await #expect(throws: LocalProgramError.call) { try await cut.value }
     await #expect(throws: LocalProgramError.call) { try await local.send { _, _ in } }
     #expect(await local.starts == 1, "no start during the call")
 
@@ -232,8 +239,8 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
     // Ends on the graphics chip: the stand-in exits unless its layers are 0.
     let program = try standIn(#"[ "$1" = 0 ] || exit 3; printf '%s\n' "$@" > arguments; : > ready; exec /bin/sleep 600"#)
     let folder = program.deletingLastPathComponent(); defer { try? FileManager.default.removeItem(at: folder) }
-    let started: @Sendable (Int) async -> Bool = { _ in FileManager.default.fileExists(atPath: folder.appending(path: "ready").path) }
-    let local = LocalProgram(program: program, model: URL(filePath: "/m/g.gguf"), run: try run(["{gpuLayers}", "{port}"], processor: ["--device", "none"]),
+    let started: @Sendable (Int, Double) async -> Bool = { _, _ in FileManager.default.fileExists(atPath: folder.appending(path: "ready").path) }
+    let local = LocalProgram(program: program, model: model, run: try run(["{gpuLayers}", "{port}"], processor: ["--device", "none"]),
                              threads: 1, health: started, listens: own)
     let port = try await local.send { port, _ in port }
     #expect(await local.processorOnly)
@@ -250,8 +257,8 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
     // Each start names its pid in a file of its port, whose whole line the probe waits for before it says no.
     let silent = try standIn(#"echo $$ > "pid.$1"; exec /bin/sleep 600"#), dir = silent.deletingLastPathComponent()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let late = LocalProgram(program: silent, model: URL(filePath: "/m/g.gguf"), run: try run(["{port}"], startSeconds: 0.2), threads: 1,
-                            health: { port in
+    let late = LocalProgram(program: silent, model: model, run: try run(["{port}"], startSeconds: 0.2), threads: 1,
+                            health: { port, _ in
                                 _ = await eventually { (try? String(contentsOf: dir.appending(path: "pid.\(port)"), encoding: .utf8))?.hasSuffix("\n") == true }
                                 return false
                             }, listens: own)
@@ -266,7 +273,7 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
 
     // Answers, but the listener on its port is not its own: no wait for the deadline, as the clock never moves.
     let asked = Mutex<[pid_t]>([])
-    let shared = LocalProgram(program: sleeper, model: URL(filePath: "/m/g.gguf"), run: try run(), threads: 1, clock: TestClock().clock,
+    let shared = LocalProgram(program: sleeper, model: model, run: try run(), threads: 1, clock: TestClock().clock,
                               health: always, listens: { pid, _ in asked.withLock { $0.append(pid) }; return false })
     await #expect(throws: LocalProgramError.start) { try await shared.send { _, _ in } }
     #expect(await shared.processorOnly)
@@ -279,7 +286,7 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
 // spec: summary R28: a request that fails ends the start it was sent to, its error passing through, and the next request
 // starts it again on a new key; one that succeeds keeps it
 @Test func aFailedRequestEndsOnlyItsOwnStart() async throws {
-    let local = LocalProgram(program: sleeper, model: URL(filePath: "/m/g.gguf"), run: try run(), threads: 1, clock: TestClock().clock,
+    let local = LocalProgram(program: sleeper, model: model, run: try run(), threads: 1, clock: TestClock().clock,
                              health: always, listens: own)
     let key = try await local.send { _, key in key }
     let first = try #require(await local.pid)
@@ -302,14 +309,14 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
     let program = try standIn("trap '' TERM; : > ready; exec /bin/sleep 600") // ignores SIGTERM, as a program that hangs would
     defer { try? FileManager.default.removeItem(at: program.deletingLastPathComponent()) }
     let clock = TestClock()
-    let local = LocalProgram(program: program, model: URL(filePath: "/m/g.gguf"), run: try run(), threads: 1, clock: clock.clock,
+    let local = LocalProgram(program: program, model: model, run: try run(), threads: 1, clock: clock.clock,
                              health: ready(beside: program), listens: own)
     try await local.send { _, _ in }
     let first = try #require(await local.pid)
     let failing = Task { try await local.send { _, _ in throw Refused() } }
     #expect(await eventually { await local.pid == nil && clock.sleepers == 1 }, "the idle wait went, the wait for SIGKILL came")
     let next = Task { try await local.send { _, _ in await local.pid } }
-    try await Task.sleep(for: .milliseconds(100))
+    #expect(await eventually { await local.waitingCount == 1 }, "the next request waits for the slot")
     #expect(alive(first), "the next request waits while the first start lives")
     #expect(await local.starts == 1)
     clock.advance(.seconds(5))
@@ -337,7 +344,7 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
                         ProcessEntry(pid: 504, parent: 1, path: program.path)])
     #expect(orphans(of: program.path, in: listed.withLock { $0 }) == [501, 504])
     let signals = Mutex<[String]>([]), clock = TestClock()
-    let local = LocalProgram(program: program, model: URL(filePath: "/m/g.gguf"), run: try run(), threads: 1, clock: clock.clock,
+    let local = LocalProgram(program: program, model: model, run: try run(), threads: 1, clock: clock.clock,
                              health: always, listens: own, processes: { listed.withLock { $0 } },
                              signal: { pid, signal in
                                  signals.withLock { $0.append("\(pid) \(signal == SIGTERM ? "TERM" : signal == SIGKILL ? "KILL" : "\(signal)")") }
@@ -394,4 +401,108 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
     #expect(meetsMemoryFloor(installed: 17_179_869_184, floor: floor), "a 16 GB Mac")
     #expect(!meetsMemoryFloor(installed: 8_589_934_592, floor: floor), "an 8 GB Mac")
     #expect(performanceCores().map { $0 > 0 } ?? true)
+}
+
+// spec: summary R28: Quit's stop is final: the request it cuts and the one waiting fail with `stopped`, as every later one
+// does, and nothing starts again; Remove's stop is not: the request it cuts fails with `stopped`, and the next one starts it
+@Test func quitIsFinalAndRemoveIsNot() async throws {
+    for final in [true, false] {
+        let gate = Gate(), seen = Seen()
+        let local = LocalProgram(program: sleeper, model: model, run: try run(), threads: 1, clock: TestClock().clock, health: always, listens: own)
+        let cut = Task { try await local.send { _, _ in seen.add("sent"); await gate.wait(); throw Refused() } }
+        #expect(await eventually { seen.all == ["sent"] })
+        let waiting = Task { try await local.send { _, _ in seen.add("waited") } }
+        #expect(await eventually { await local.waitingCount == 1 })
+        let pid = try #require(await local.pid)
+        await local.stop(final: final)
+        #expect(await eventually { !alive(pid) })
+        gate.open()
+        #expect(await failure(cut) == "stopped")
+        if final {
+            #expect(await failure(waiting) == "stopped")
+            await #expect(throws: LocalProgramError.stopped) { try await local.send { _, _ in } }
+            #expect(await local.starts == 1)
+            #expect(await local.pid == nil)
+            #expect(seen.all == ["sent"])
+        } else {
+            #expect(await failure(waiting) == "none")
+            #expect(await local.starts == 2)
+            #expect(seen.all == ["sent", "waited"])
+            await local.stop()
+        }
+    }
+}
+
+// spec: summary R28: with the file it writes with not in place, a request fails with `file`, starts nothing and leaves the
+// launch on the graphics chip
+@Test func aMissingFileStartsNothingAndLeavesTheChip() async throws {
+    let local = LocalProgram(program: sleeper, model: URL(filePath: "/nowhere/gemma.gguf"), run: try run(), threads: 1,
+                             clock: TestClock().clock, health: always, listens: own)
+    await #expect(throws: LocalProgramError.file) { try await local.send { _, _ in } }
+    #expect(await local.starts == 0)
+    #expect(await !local.processorOnly)
+}
+
+// spec: summary R28: a call, a stop or a cancel while it starts ends the start and is no failed start: the request fails
+// with `call`, `stopped` or the cancel, and the launch stays on the graphics chip
+@Test func aCallAStopOrACancelWhileItStartsIsNoFailedStart() async throws {
+    for way in ["call", "stop", "cancel"] {
+        let gate = Gate(), asked = Seen()
+        let local = LocalProgram(program: sleeper, model: model, run: try run(), threads: 1,
+                                 health: { _, _ in asked.add("asked"); await gate.wait(); return false }, listens: own)
+        let request = Task { try await local.send { _, _ in } }
+        #expect(await eventually { asked.all.count == 1 })
+        let pid = try #require(await local.pid)
+        switch way {
+        case "call": await local.callStarts()
+        case "stop": await local.stop(final: false)
+        default: request.cancel()
+        }
+        gate.open()
+        #expect(await failure(request) == ["call": "call", "stop": "stopped", "cancel": "CancellationError()"][way], "\(way)")
+        #expect(await eventually { !alive(pid) }, "\(way)")
+        #expect(await local.starts == 1, "\(way)")
+        #expect(await !local.processorOnly, "\(way)")
+    }
+}
+
+// spec: summary R28: a stop while a failed start is being ended starts nothing more: no start on the processor follows, and
+// the request fails with `stopped`
+@Test func aStopWhileAFailedStartEndsStartsNothingMore() async throws {
+    let program = try standIn("trap '' TERM; : > ready; exec /bin/sleep 600") // ignores SIGTERM, so its end waits for SIGKILL
+    defer { try? FileManager.default.removeItem(at: program.deletingLastPathComponent()) }
+    let clock = TestClock(), asked = Mutex<[pid_t]>([])
+    let local = LocalProgram(program: program, model: model, run: try run(), threads: 1, clock: clock.clock, health: ready(beside: program),
+                             listens: { pid, _ in asked.withLock { $0.append(pid) }; return false })
+    let request = Task { try await local.send { _, _ in } }
+    #expect(await eventually { clock.sleepers == 1 }, "the failed start waits for its SIGKILL")
+    let stopping = Task { await local.stop(final: false) }
+    #expect(await eventually { await local.cuts == 1 })
+    clock.advance(.seconds(5))
+    await stopping.value
+    #expect(await failure(request) == "stopped")
+    #expect(await local.starts == 1)
+    #expect(await !local.processorOnly)
+    let pids = asked.withLock { $0 }
+    #expect(pids.count == 1 && !alive(pids[0]))
+}
+
+// spec: summary R28: each look at `/health` gets only the time left of `startSeconds`, and an answer that comes after it is
+// none, so the start fails as one that did not answer in time
+@Test func aHealthAnswerAfterTheDeadlineIsNone() async throws {
+    let clock = TestClock(), given = Mutex<[Double]>([])
+    let local = LocalProgram(program: sleeper, model: model, run: try run(startSeconds: 10), threads: 1, clock: clock.clock,
+                             health: { _, seconds in
+                                 let look = given.withLock { $0.append(seconds); return $0.count }
+                                 clock.advance(.seconds(look == 1 ? 4 : 11)) // the first look takes 4 s, the others pass the deadline
+                                 return look > 1
+                             }, listens: own)
+    let request = Task { try await local.send { _, _ in } }
+    #expect(await eventually { clock.sleepers == 1 }, "the first look said no; the next waits `pollMs`")
+    clock.advance(.milliseconds(10))
+    #expect(await failure(request) == "start")
+    let looks = given.withLock { $0 }
+    #expect(looks.count == 3 && looks[0] == 10 && abs(looks[1] - 5.99) < 1e-9 && looks[2] == 10, "\(looks)")
+    #expect(await local.processorOnly)
+    #expect(await local.pid == nil)
 }
