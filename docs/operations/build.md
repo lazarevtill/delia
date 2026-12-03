@@ -1,10 +1,10 @@
 # Build
 
-Build and package the Windows or Mac app on its supported host. Start in `apps/windows/`.
+Build and package the Windows or Mac app, or check the Linux backend. Start in `apps/windows/`, `apps/mac/` or `apps/linux/`.
 
 Pick the host first. Windows needs its pinned Node and Rust toolchains, the checked sherpa-onnx archive, the llama.cpp zip and Microsoft's VC++ redistributable; Mac needs Apple Silicon, the supported macOS and Xcode setup, and its diarizer build and llama.cpp's server staged before the app build. A debug launch and a signed or bundled release exercise different paths.
 
-CI runs the Linux checks on every pull request and the Windows checks by hand; the Mac checks run only on the owner's Mac: [CI](ci.md).
+CI runs the shared repository checks and GLib security regression on Linux on every pull request and the Windows checks by hand; the Mac checks run only on the owner's Mac: [CI](ci.md).
 
 ## Both apps
 
@@ -16,6 +16,16 @@ python -m unittest discover -s tools/tests
 ```
 
 After a change to `shared/strings/catalog.json`, run `python tools/delia.py strings` first. On Mac, then run `python3 apps/mac/scripts/privacy-strings.py` before XcodeGen; it updates localized InfoPlist.strings and project.yml. [Strings](../development/strings.md) explains the generated accessors.
+
+## Linux backend
+
+On Linux, install Python 3.9 or later, a C compiler and linker, and the exact Rust toolchain in `apps/windows/rust-toolchain.toml`, including rustfmt and Clippy. From the repository root:
+
+```sh
+apps/linux/scripts/check-backend.sh
+```
+
+This checks and builds five reusable Rust libraries from the existing workspace and lockfile. Outputs default to `_prive/linux/target`. It does not produce a desktop binary or installer. With pkg-config and GLib development libraries installed, also run `python3 apps/linux/scripts/check-glib.py` to test the workspace's patched GLib with optimizations. [Linux](../platforms/linux.md) gives the supported checks, data and locale behavior; [the port plan](../../plans/2026-12-03-linux.md) covers the remaining desktop work and Arch/Manjaro, Ubuntu, RPM, AppImage, ARM64 and Flatpak packaging.
 
 ## Windows
 
@@ -172,4 +182,4 @@ The two measurement benches are executable products of `apps/mac/Packages/DeliaK
 
 ## Source reference
 
-How to build and test each app on its own host. Code: `apps/windows/`, `apps/windows/shell/build.rs`, `apps/windows/shell/build/llama_server.rs`, `shared/config/llama-server.json`, `apps/mac/`, `apps/mac/scripts/build-sherpa-diarizer.py`, `apps/mac/scripts/fetch-llama-server.py`, `apps/mac/scripts/check-llama-server.py`, `shared/config/llama-server-mac.json`, `tools/delia.py`.
+How to build and test each app on its own host. Code: `apps/linux/scripts/`, `apps/windows/`, `apps/windows/shell/build.rs`, `apps/windows/shell/build/llama_server.rs`, `shared/config/llama-server.json`, `apps/mac/`, `apps/mac/scripts/build-sherpa-diarizer.py`, `apps/mac/scripts/fetch-llama-server.py`, `apps/mac/scripts/check-llama-server.py`, `shared/config/llama-server-mac.json`, `tools/delia.py`.

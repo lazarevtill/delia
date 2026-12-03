@@ -10,7 +10,7 @@ import SwiftUI
 import Testing
 
 // The screens for a person to look at, opt-in: `DELIA_SCREENS=<folder>` renders the real views in windows of the test
-// process, placed off screen, at 1100×700 in light and dark, as PNGs (docs/platforms/mac.md, The screens). No input is
+// process, placed off screen, at 1156×700 in light and dark, as PNGs (docs/platforms/mac.md, The screens). No input is
 // sent; without the variable nothing renders.
 
 /// The window server's image of the test's own window, frame and toolbar included; the views' own drawing when it has

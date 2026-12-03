@@ -1127,6 +1127,7 @@ struct UICheckConfig: Decodable {
         if let w = window() { try windowImage(w).write(to: report.appending(path: "search.png")) }
         runtime.search.clear()
         try await until("search-clear") { runtime.search.matches == nil && UIRunCheckRules.shows(nodes(), other) }
+        if let w = window() { try await sized(w, "notes") }
         // The person filter (search R2): the renamed note's person, in the list read as the filter opens and picked as the
         // picker's selection sets it, with no menu opened, narrows the list to that note.
         guard let id = runtime.library.rows.first(where: { $0.header.title == found })?.id else { throw UICheckFailure.step("search-person-note") }
@@ -1289,6 +1290,7 @@ struct UICheckConfig: Decodable {
         try await until("calendar-record-free") { records.allSatisfy { enabled($0) == true } }
         try accessibilityTree(w).write(to: report.appending(path: "home-meetings-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "home-meetings.png"))
+        try await sized(w, "home")
         // The meeting a recording took, brought to a note of the check folder: its People show the meeting's people.
         let id = String(count * 1000), taken = try runtime.calendar.events.first { $0.title == sync } ?? { throw UICheckFailure.step("calendar-event") }()
         await runtime.people.take(id, event: taken).value
@@ -1474,6 +1476,7 @@ struct UICheckConfig: Decodable {
         let reads = pageReads()
         calendar.windowOnScreen = false; calendar.windowOnScreen = true // the window comes back
         try await until("meetings-reread") { pageReads() == reads + 1 }
+        try await sized(w, "meetings", wide: true)
         try require(pressAccessibilityElement(w, label: S.islandOpen()), "meetings-open-note")
         try await until("meetings-note") { runtime.library.selection == .note(note) && !calendar.pageShown }
         // Not asked, then refused: one sentence with its one button, which only a click presses.
@@ -1653,6 +1656,25 @@ struct UICheckConfig: Decodable {
     private func sprung(_ panel: NSWindow) async throws {
         try await Task.sleep(for: .milliseconds(2 * runtime.island.presence.island.springResponseMs))
         await frame(panel)
+    }
+    /// The check launch's own window drawn at its smallest size as `<name>-small.png` and, with `wide`, as wide as its screen
+    /// shows as `<name>-wide.png`, each once the window has that size, then set back to the frame it had.
+    private func sized(_ w: NSWindow, _ name: String, wide: Bool = false) async throws {
+        let before = w.frame
+        func draw(_ size: NSSize, _ suffix: String) async throws {
+            try await until("\(name)-\(suffix)") { w.contentView?.frame.size == size }
+            await frame(w); await frame(w)
+            try windowImage(w).write(to: report.appending(path: "\(name)-\(suffix).png"))
+        }
+        let smallest = w.contentMinSize // as the hosting view wrote it from the pages' smallest size
+        w.setContentSize(smallest)
+        try await draw(smallest, "small")
+        if wide, let screen = w.screen?.visibleFrame {
+            w.setFrame(NSRect(x: screen.minX, y: before.minY, width: screen.width, height: before.height), display: true)
+            try await draw(w.frame.size, "wide")
+        }
+        w.setFrame(before, display: true)
+        try await until("\(name)-size-back") { w.frame == before }
     }
     /// A rendered-frame barrier: the window draws what it has, then one main-queue turn passes.
     private func frame(_ target: NSWindow? = nil) async {

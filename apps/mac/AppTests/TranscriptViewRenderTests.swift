@@ -410,12 +410,14 @@ private func noon(_ day: Int) -> Date {
 }
 
 // Mac design 6: the main window's content is full size under a clear title bar, so the split view's toolbar is the only
-// band above a page and every page starts right under it, never under an empty band
-@MainActor @Test func theMainWindowStartsItsPagesRightUnderTheToolbar() {
+// band above a page and every page starts right under it, never under an empty band; it opens with the sidebar's first width
+// beside the page's 956 points (docs/platforms/mac.md, The main window)
+@MainActor @Test func theMainWindowStartsItsPagesRightUnderTheToolbar() throws {
+    try useWindowSizes()
     let window = makeMainWindow(NSView())
     #expect(window.styleMask.contains(.fullSizeContentView) && window.titlebarAppearsTransparent)
     #expect(window.contentView?.frame.height == window.frame.height) // the content reaches the window's top edge
-    #expect(window.frame.size == NSSize(width: 1100, height: 700) && window.title == S.appName())
+    #expect(window.frame.size == NSSize(width: windowSizes.sidebarIdeal + windowSizes.firstPageWidth, height: windowSizes.firstHeight) && window.title == S.appName())
 }
 
 /// The tests that put the cursor in a field of a note page, one at a time: the test process has no key window, and SwiftUI

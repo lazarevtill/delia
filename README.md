@@ -21,5 +21,6 @@ Recording audio and transcription processing stay local, and so do the default A
 
 - **Understand the app:** [A tour of Delia](docs/development/project-tour.md) follows a call from recording to a saved note and shows where each piece lives.
 - **Build or contribute:** [Getting started](docs/development/getting-started.md), then [Build](docs/operations/build.md) and the [repository rules](AGENTS.md).
+- **Develop Linux support:** [Linux](docs/platforms/linux.md) runs the reusable Rust backend checks. The desktop app and packages for Arch/Manjaro, Ubuntu, other distributions and ARM64, including Flatpak, remain in [the Linux port plan](plans/2026-12-03-linux.md).
 - **Fix a problem:** [Troubleshooting](docs/operations/troubleshooting.md), then the [Windows](docs/platforms/windows.md) or [Mac](docs/platforms/mac.md) guide.
 - **Verify exact behavior:** the [documentation index](docs/README.md) links to each feature contract, component, and test guide. [Plans](plans/README.md) describe future work and open checks, not shipped behavior.
