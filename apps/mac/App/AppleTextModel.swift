@@ -6,7 +6,7 @@ import Observation
 
 /// Apple's on-device model, `SystemLanguageModel`: nothing it reads leaves this Mac (docs/platforms/mac.md, Apple's
 /// on-device model). The only app file that imports FoundationModels.
-struct AppleTextModel: TextModel {
+struct AppleTextModel: GuidedNotes {
     /// What the adapter asks of the model: Apple's own (`apple`), or a test's stand-ins.
     struct Operations: Sendable {
         var availability: @Sendable () -> SystemLanguageModel.Availability
@@ -157,6 +157,7 @@ struct AppleTextModel: TextModel {
         self.operations = operations ?? Self.apple()
     }
 
+    var engine: String { SummaryEngines.apple }
     var state: TextModelState { Self.state(operations.availability()) }
 
     var states: AsyncStream<TextModelState> {
@@ -208,6 +209,7 @@ struct AppleTextModel: TextModel {
         case .off: return .failure(.off)
         case .downloading: return .failure(.downloading)
         case .unsupportedMac: return .failure(.unsupportedMac)
+        case .call: return .failure(.call) // never Apple's own state
         }
         let recognizer = NLLanguageRecognizer()
         recognizer.processString(user)

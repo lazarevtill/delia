@@ -537,8 +537,11 @@ private func savedAuto(_ dir: DataDir) throws -> NSDictionary? {
     let settings = AppSettings(dir: dir)
     #expect(settings.value.summaryAuto.isEmpty && settings.value.autoChoice("apple") == nil)
     try await settings.update { $0.setAuto("apple", AutoChoice(host: nil, on: false)); $0.setAuto("openai", AutoChoice(host: "api.openai.com", on: true)) }
-    let again = AppSettings(dir: dir).value
-    #expect(again == settings.value)
+    var again = AppSettings(dir: dir).value
+    #expect(auto(again, "delia") == AutoChoice(host: nil, on: false), "Apple's switch off with nothing chosen turns On this Mac's off")
+    again.setAuto("delia", AutoChoice(host: nil, on: false))
+    var saved = settings.value; saved.setAuto("delia", AutoChoice(host: nil, on: false))
+    #expect(again == saved)
     #expect(auto(again, "apple") == AutoChoice(host: nil, on: false) && auto(again, "openai") == AutoChoice(host: "api.openai.com", on: true))
     #expect(try savedAuto(dir) == ["apple": ["host": NSNull(), "on": false], "openai": ["host": "api.openai.com", "on": true]] as NSDictionary)
 }
@@ -556,7 +559,8 @@ private func savedAuto(_ dir: DataDir) throws -> NSDictionary? {
     let relaunched = AppSettings(dir: dir)
     #expect(relaunched.value == settings.value && !relaunched.value.hideFillers)
     try await relaunched.update { $0.welcomed = true }
-    let expected = try JSONSerialization.jsonObject(with: Data(entries.utf8)) as? NSDictionary
+    let expected = try (JSONSerialization.jsonObject(with: Data(entries.utf8)) as? NSDictionary)?.mutableCopy() as? NSMutableDictionary
+    expected?["delia"] = ["host": NSNull(), "on": false] // Apple's switch off with nothing chosen turns On this Mac's off
     #expect(try savedAuto(dir) == expected && auto(relaunched.value, "apple") == AutoChoice(host: nil, on: false))
     #expect(!FileManager.default.fileExists(atPath: file.path + ".bad"))
 }
@@ -584,6 +588,30 @@ private func savedAuto(_ dir: DataDir) throws -> NSDictionary? {
         #expect(auto(settings, "apple") == AutoChoice(host: nil, on: false), "\(odd)")
         #expect(!autoOn(onThisMac: true, host: nil, chosen: settings.autoChoice("apple")), "\(odd)")
     }
+}
+
+// spec: summary R25: a settings file with nothing chosen and Apple's automatic summaries off gets On this Mac's switch off in the
+// first save after the update, before anything runs by itself, so a switch the user turned off stays off; a file with an engine
+// chosen, with Apple's on or with none, or with On this Mac's own entry, gets nothing
+@MainActor @Test func aTurnedOffSwitchStaysOffForOnThisMac() async throws {
+    let base = #""version": 1, "launchAtLoginRegistered": false, "mcpServer": true"#
+    let off = #"{"apple": {"host": null, "on": false}}"#
+    func read(_ fields: String) throws -> (AppSettings, DataDir) {
+        let dir = try tempDir()
+        try Data("{\(base)\(fields)}".utf8).write(to: dir.root.appending(path: "settings.json"))
+        return (AppSettings(dir: dir), dir)
+    }
+    let (settings, dir) = try read(#", "summaryAuto": \#(off)"#); defer { try? FileManager.default.removeItem(at: dir.root) }
+    #expect(auto(settings.value, "delia") == AutoChoice(host: nil, on: false))
+    try await settings.update { $0.welcomed = true }
+    #expect(try savedAuto(dir) == ["apple": ["host": NSNull(), "on": false], "delia": ["host": NSNull(), "on": false]] as NSDictionary)
+    for fields in [#", "summaryEngine": "openai", "summaryAuto": \#(off)"#, #", "summaryAuto": {"apple": {"host": null, "on": true}}"#, ""] {
+        let (other, dir) = try read(fields); defer { try? FileManager.default.removeItem(at: dir.root) }
+        #expect(other.value.autoChoice("delia") == nil, "\(fields)")
+    }
+    let (own, ownDir) = try read(#", "summaryAuto": {"apple": {"host": null, "on": false}, "delia": {"host": null, "on": true}}"#)
+    defer { try? FileManager.default.removeItem(at: ownDir.root) }
+    #expect(auto(own.value, "delia") == AutoChoice(host: nil, on: true))
 }
 
 /// `settings.json` in `dir`, parsed.

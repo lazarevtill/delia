@@ -869,6 +869,104 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryErrorLocalProgramMac() -> String {
+        let en = "Part of Delia is missing on this Mac, so install Delia again."
+        let ru = "На этом Mac не хватает части Delia, поэтому установите Delia заново."
+        let es = "Falta una parte de Delia en este Mac, así que instala Delia de nuevo."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorLocalStartMac() -> String {
+        let en = "Delia couldn't start writing on this Mac, so close some apps and try again."
+        let ru = "Delia не смогла начать писать на этом Mac, поэтому закройте несколько приложений и попробуйте ещё раз."
+        let es = "Delia no pudo empezar a escribir en este Mac, así que cierra algunas apps y vuelve a intentarlo."
+        return pick(en, ru, es)
+    }
+
+    static func summaryOnThisMacMac() -> String {
+        let en = "Delia writes summaries on this Mac itself, and nothing is sent."
+        let ru = "Delia пишет итоги прямо на этом Mac, и ничего не отправляется."
+        let es = "Delia escribe los resúmenes en este Mac, y no se envía nada."
+        return pick(en, ru, es)
+    }
+
+    static func summaryLocalRemove() -> String {
+        let en = "Remove"
+        let ru = "Удалить"
+        let es = "Eliminar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryLocalDownload() -> String {
+        let en = "Download"
+        let ru = "Скачать"
+        let es = "Descargar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryLocalAnyway(_ a0: String) -> String {
+        let en = "Download anyway ({0})"
+        let ru = "Всё равно скачать ({0})"
+        let es = "Descargar de todos modos ({0})"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryLocalReadyMac(_ a0: String) -> String {
+        let en = "Delia can write summaries on this Mac, and what it needs takes {0}."
+        let ru = "Delia может писать итоги на этом Mac, и всё нужное для этого занимает {0}."
+        let es = "Delia puede escribir resúmenes en este Mac, y lo que necesita ocupa {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryLocalDownloadingMac(_ a0: String, _ a1: String) -> String {
+        let en = "Delia is downloading what it needs to write summaries on this Mac: {0} of {1}."
+        let ru = "Delia скачивает всё нужное, чтобы писать итоги на этом Mac: {0} из {1}."
+        let es = "Delia está descargando lo que necesita para escribir resúmenes en este Mac: {0} de {1}."
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
+    static func summaryLocalIdleMac(_ a0: String) -> String {
+        let en = "Delia can download what it needs to write summaries on this Mac, {0}."
+        let ru = "Delia может скачать всё нужное, чтобы писать итоги на этом Mac, {0}."
+        let es = "Delia puede descargar lo que necesita para escribir resúmenes en este Mac, {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryLocalMeteredMac(_ a0: String) -> String {
+        let en = "Delia waits for a connection without data limits to download what it needs to write summaries on this Mac, {0}."
+        let ru = "Delia ждёт подключения без ограничений трафика, чтобы скачать всё нужное для итогов на этом Mac, {0}."
+        let es = "Delia espera una conexión sin límite de datos para descargar lo que necesita para escribir resúmenes en este Mac, {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryLocalCallMac(_ a0: String) -> String {
+        let en = "Delia downloads what it needs to write summaries on this Mac, {0}, once the call ends."
+        let ru = "Delia скачает всё нужное, чтобы писать итоги на этом Mac, {0}, когда звонок закончится."
+        let es = "Delia descarga lo que necesita para escribir resúmenes en este Mac, {0}, cuando termine la llamada."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryLocalSpaceMac(_ a0: String, _ a1: String) -> String {
+        let en = "Delia needs {0} of free space on this Mac to download what it needs, and {1} is free."
+        let ru = "Чтобы скачать всё нужное, Delia нужно {0} свободного места на этом Mac, а свободно {1}."
+        let es = "Delia necesita {0} de espacio libre en este Mac para descargar lo que necesita, y hay {1} libres."
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
+    static func summaryLocalPreparingMac(_ a0: String) -> String {
+        let en = "Delia is getting ready to write summaries on this Mac: {0} %."
+        let ru = "Delia готовится писать итоги на этом Mac: {0} %."
+        let es = "Delia se está preparando para escribir resúmenes en este Mac: {0} %."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryLocalCallWaitMac() -> String {
+        let en = "Delia writes this on this Mac once the call ends."
+        let ru = "Delia напишет это на этом Mac, когда звонок закончится."
+        let es = "Delia escribe esto en este Mac cuando termine la llamada."
+        return pick(en, ru, es)
+    }
+
     static func summaryErrorRunningMac() -> String {
         let en = "This note's summary is being written already, so wait for it or click Cancel."
         let ru = "Итоги этой заметки уже пишутся, поэтому подождите или нажмите «Отменить»."
@@ -2339,6 +2437,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryEngineDeliaMac() -> String {
+        let en = "On this Mac"
+        let ru = "На этом Mac"
+        let es = "En este Mac"
+        return pick(en, ru, es)
+    }
+
     static func summaryEngineOllama() -> String {
         let en = "Ollama"
         let ru = "Ollama"
@@ -2862,6 +2967,20 @@ enum S {
         let ru = "Apple Intelligence напишет это на этом Mac по этой встрече и вашим прошлым звонкам с её участниками: {0}."
         let es = "Apple Intelligence lo escribe en este Mac a partir de esta reunión y tus llamadas anteriores con sus asistentes: {0}."
         return fill(pick(en, ru, es), [a0])
+    }
+
+    static func briefOnThisMacMac(_ a0: String) -> String {
+        let en = "Delia writes this on this Mac from this meeting and your earlier calls with its people: {0}."
+        let ru = "Delia напишет это на этом Mac по этой встрече и вашим прошлым звонкам с её участниками: {0}."
+        let es = "Delia lo escribe en este Mac a partir de esta reunión y tus llamadas anteriores con sus asistentes: {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func briefLocalCallMac() -> String {
+        let en = "Delia writes this on this Mac once the call ends, so click Send then."
+        let ru = "Delia напишет это на этом Mac, когда звонок закончится, поэтому нажмите «Отправить» тогда."
+        let es = "Delia lo escribe en este Mac cuando termine la llamada, así que haz clic en Enviar entonces."
+        return pick(en, ru, es)
     }
 
     static func briefSendsThisMacMac(_ a0: String) -> String {
@@ -4072,6 +4191,34 @@ enum S {
         let en = "Apple Intelligence answers on this Mac from this call, without its transcript."
         let ru = "Apple Intelligence ответит на этом Mac по этому звонку, без расшифровки."
         let es = "Apple Intelligence responde en este Mac a partir de esta llamada, sin la transcripción."
+        return pick(en, ru, es)
+    }
+
+    static func askOnThisMacMac(_ a0: String) -> String {
+        let en = "Delia answers on this Mac from these calls ({0}):"
+        let ru = "Delia ответит на этом Mac по этим звонкам ({0}):"
+        let es = "Delia responde en este Mac a partir de estas llamadas ({0}):"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func askCallOnThisMacMac() -> String {
+        let en = "Delia answers on this Mac from this call."
+        let ru = "Delia ответит на этом Mac по этому звонку."
+        let es = "Delia responde en este Mac a partir de esta llamada."
+        return pick(en, ru, es)
+    }
+
+    static func askCallOnThisMacNoTranscriptMac() -> String {
+        let en = "Delia answers on this Mac from this call, without its transcript."
+        let ru = "Delia ответит на этом Mac по этому звонку, без расшифровки."
+        let es = "Delia responde en este Mac a partir de esta llamada, sin la transcripción."
+        return pick(en, ru, es)
+    }
+
+    static func askLocalCallMac() -> String {
+        let en = "Delia answers on this Mac once the call ends, so ask again then."
+        let ru = "Delia ответит на этом Mac, когда звонок закончится, поэтому спросите ещё раз тогда."
+        let es = "Delia responde en este Mac cuando termine la llamada, así que vuelve a preguntar entonces."
         return pick(en, ru, es)
     }
 

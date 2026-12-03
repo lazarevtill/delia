@@ -203,7 +203,7 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
         case .failure(let problem):
             guard gate.isOpen, !Task.isCancelled else { return .stopped }
             switch problem {
-            case .model(.off), .model(.downloading), .model(.busy), .changed: return .again(problem)
+            case .model(.off), .model(.downloading), .model(.busy), .model(.call), .changed: return .again(problem)
             default: return .failed(problem)
             }
         }
@@ -237,7 +237,7 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
         let begun = ContinuousClock.now, seconds = config.title.requestSeconds
         let answer: Result<String, SummaryProblem>
         switch snapshot {
-        case .apple(let model):
+        case .onDevice(let model):
             let bound = titleBound
             answer = await withTaskGroup(of: Result<String, SummaryProblem>?.self) { group in
                 group.addTask { await model.answer(system: request.system, user: request.user).mapError { .model($0) } }
@@ -265,10 +265,11 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
         willWrite(id, true)
         return await naming.value
     }
-    /// Whether two snapshots are the same engine: Apple's model, or the same server at the same address with the same AI.
+    /// Whether two snapshots are the same engine: the same model on this Mac, or the same server at the same address with the
+    /// same AI.
     private func sameEngine(_ a: EngineSnapshot, _ b: EngineSnapshot) -> Bool {
         switch (a, b) {
-        case (.apple, .apple): true
+        case (.onDevice(let one), .onDevice(let other)): one.engine == other.engine
         case (.server(let id, _, let base, let model, _, _, _), .server(let other, _, let otherBase, let otherModel, _, _, _)):
             id == other && base.unicodeScalars.elementsEqual(otherBase.unicodeScalars) && model.unicodeScalars.elementsEqual(otherModel.unicodeScalars)
         default: false
@@ -366,9 +367,9 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
     private func answers(_ id: String, _ token: UUID, _ note: SummaryNote, _ instructions: String, _ snapshot: EngineSnapshot,
                          _ key: String?, auto: (gate: RunGate, edits: Int)? = nil) async -> Result<String, SummaryProblem> {
         var prompt = config.prompt, roundPrompt = config.prompt, maxNotes = Int.max
-        let chars = snapshot.maxRequestChars, share = config.partShare, apple = if case .apple = snapshot { true } else { false }
-        if apple { prompt.partSystem = mac.apple.partSystem; roundPrompt.partSystem = mac.apple.roundSystem; maxNotes = mac.apple.roundPoints }
-        let tooLong: SummaryProblem = if case .apple = snapshot { .model(.tooLong) } else { .request(.tooLong) }
+        let chars = snapshot.maxRequestChars, share = config.partShare, guided = Self.guided(snapshot) != nil
+        if guided { prompt.partSystem = mac.apple.partSystem; roundPrompt.partSystem = mac.apple.roundSystem; maxNotes = mac.apple.roundPoints }
+        let tooLong: SummaryProblem = guided ? .model(.tooLong) : .request(.tooLong)
         let plan: SummaryPlan
         do { plan = try summaryPlan(note, instructions: instructions, prompt: prompt, maxRequestChars: chars, partShare: share) }
         catch { return .failure(error == .tooLong ? tooLong : .request(error)) }
@@ -424,31 +425,40 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
             if let auto {
                 guard auto.gate.isOpen, !Task.isCancelled else { return .failure(.model(.failed)) } // the run reads it as stopped
                 guard saver.gate.count(id) == auto.edits else { return .failure(.changed) }
-                if case .apple(let model) = snapshot {
+                if case .onDevice(let model) = snapshot {
                     switch model.state {
                     case .ready: break
                     case .off: return .failure(.model(.off))
                     case .downloading: return .failure(.model(.downloading))
                     case .unsupportedMac: return .failure(.model(.unsupportedMac))
+                    case .call: return .failure(.model(.call))
                     }
                 }
-            } else if case .apple(let model) = snapshot, let problem = await ready(id, token, model) { return .failure(problem) }
+            } else if case .onDevice(let model) = snapshot, let problem = await ready(id, token, model) { return .failure(problem) }
             guard !Task.isCancelled else { return .failure(.model(.failed)) } // dropped: a cancelled run saves nothing
             phase(id, token, .writing(part: part, of: count))
             let result: Result<String, SummaryProblem>
-            if let points, case .apple(let model) = snapshot {
+            if let points, let model = Self.guided(snapshot) {
                 result = await model.notes(system: request.system, user: request.user, maxPoints: points.most, notes: points.notes)
                     .map(noteText).mapError { .model($0) }
             } else {
                 result = await ask(request, snapshot, key: key, config: config, limits: engines.limits, send: send)
             }
-            if auto == nil, case .failure(.model(let failure)) = result, failure == .off || failure == .downloading, case .apple(let model) = snapshot,
+            if auto == nil, case .failure(.model(let failure)) = result, failure == .off || failure == .downloading, case .onDevice(let model) = snapshot,
                model.state != .ready, !Task.isCancelled { continue }
+            // R28: a request a call cut is asked again once the call ends, its wait above.
+            if auto == nil, case .failure(.model(.call)) = result, !Task.isCancelled { continue }
             return result
         }
     }
-    /// Ruling 9: while Apple's model is off or getting ready the run waits, reading its states and its state again when
-    /// Delia becomes active, with no timer; nil once it is ready or the run is cancelled, and `unsupportedMac` at once.
+    /// R3: Apple's model, which writes a long call's parts and rounds as its guided notes; nil for any other engine.
+    private static func guided(_ snapshot: EngineSnapshot) -> (any GuidedNotes)? {
+        guard case .onDevice(let model) = snapshot, model.engine == SummaryEngines.apple else { return nil }
+        return model as? any GuidedNotes
+    }
+    /// Ruling 9: while Apple's model is off or getting ready, or On this Mac is getting ready or waits for a call's end (R28,
+    /// R30), the run waits, reading its states and its state again when Delia becomes active, with no timer; nil once it is
+    /// ready or the run is cancelled, and `unsupportedMac` at once.
     private func ready(_ id: String, _ token: UUID, _ model: any TextModel) async -> SummaryProblem? {
         let (states, sink) = AsyncStream.makeStream(of: TextModelState.self)
         let feed = Task { for await state in model.states { sink.yield(state) } }
@@ -460,7 +470,7 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
             switch state {
             case .ready: return nil
             case .unsupportedMac: return .model(.unsupportedMac)
-            case .off, .downloading: phase(id, token, .waiting(state))
+            case .off, .downloading, .call: phase(id, token, .waiting(state))
             }
         }
         return nil
@@ -468,5 +478,12 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
     private func phase(_ id: String, _ token: UUID, _ phase: RunPhase) {
         guard tokens[id] == token, let run = running[id], run.phase != phase else { return }
         running[id] = (run.job, phase)
+    }
+}
+
+extension SummaryRunner {
+    /// R30's Remove: every run on engine `engine` stops as Cancel stops it, an automatic one included.
+    func cancelAll(engine: String) {
+        for (id, snapshot) in taken where snapshot.saved.preset == engine { cancel(id) }
     }
 }

@@ -25,36 +25,36 @@ struct EngineView: Equatable {
     var onThisMac: Bool { !onDevice && host.map { writesOnThisMac(host: $0) } == true }
 }
 
-/// The engine a run takes at the click (ruling 11): Apple's model, or a server with its base taken again by R7.
+/// The engine a run takes at the click (ruling 11): a model on this Mac, Apple's, or a server with its base taken again by R7.
 enum EngineSnapshot: Sendable {
-    case apple(any TextModel)
+    case onDevice(any TextModel)
     case server(id: String, protocol: EngineProtocol, base: String, model: String, host: String, needsKey: Bool, maxRequestChars: Int)
 
-    /// The engine's id and the AI's name a saved answer keeps (R10): `apple` and none for Apple's model.
+    /// The engine's id and the AI's name a saved answer keeps (R10): the model's engine, `apple`, and none for a model on this Mac.
     var saved: (preset: String, model: String) {
         switch self {
-        case .apple: (SummaryEngines.apple, "")
+        case .onDevice(let model): (model.engine, "")
         case .server(let id, _, _, let model, _, _, _): (id, model)
         }
     }
     var maxRequestChars: Int {
         switch self {
-        case .apple(let model): model.maxRequestChars
+        case .onDevice(let model): model.maxRequestChars
         case .server(_, _, _, _, _, _, let chars): chars
         }
     }
-    /// R25 on the Mac: whether it writes on this Mac itself, Apple's model or a server reached directly at `localhost` or a
+    /// R25 on the Mac: whether it writes on this Mac itself, a model on this Mac or a server reached directly at `localhost` or a
     /// loopback address (`writesOnThisMac`).
     var onThisMac: Bool {
         switch self {
-        case .apple: true
+        case .onDevice: true
         case .server(_, _, _, _, let host, _, _): writesOnThisMac(host: host)
         }
     }
     /// Who a run with it asks, as its problem names them.
     var writer: RunWriter {
         switch self {
-        case .apple: RunWriter(engine: SummaryEngines.apple, onThisMac: false)
+        case .onDevice(let model): RunWriter(engine: model.engine, onThisMac: false)
         case .server(let id, _, _, _, let host, _, _): RunWriter(engine: id, onThisMac: writesOnThisMac(host: host))
         }
     }
@@ -65,6 +65,8 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
 
 @MainActor @Observable final class SummaryEngines {
     nonisolated static let apple = "apple"
+    /// On this Mac, `onThisPc` of `shared/config/summary.json` (R29).
+    nonisolated static let delia = "delia"
     /// What Save, Save key, Remove key or Check last ran into, in Delia's own words; empty otherwise.
     private(set) var message = ""
     /// What Save, Save key, Remove key or Check last ran into; nil otherwise.
@@ -92,7 +94,12 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     /// The host each engine's key was saved for, as last read; the key itself is never kept here.
     private var keyHosts: [String: String] = [:]
     @ObservationIgnored var send: EngineSend
+    /// Apple's model.
     let model: any TextModel
+    /// R29: On this Mac, and whether this Mac lists it, by its memory; none in a launch that has it not.
+    let local: (model: any TextModel, listed: @MainActor () -> Bool)?
+    /// Told each engine a choice took, after its save (R30: choosing On this Mac asks for its download).
+    @ObservationIgnored var chose: (String) -> Void = { _ in }
     let config: SummaryConfig
     let limits: EngineLimits
     /// Apple Intelligence's pane in System Settings, and the page where a person gets a key, by engine (`summary-mac.json`).
@@ -104,18 +111,27 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     @ObservationIgnored private var keychains: [String: WebhookKeys] = [:]
 
     /// `keys` opens an engine's Keychain service by its id, once.
-    init(settings: AppSettings, config: SummaryConfig, model: any TextModel, limits: EngineLimits, appleSettingsURL: String,
-         keyPages: [String: String], work: SettingsWork, keys: @escaping (String) -> WebhookKeys, send: @escaping EngineSend) {
-        self.settings = settings; self.config = config; self.model = model; self.limits = limits; self.appleSettingsURL = appleSettingsURL
+    init(settings: AppSettings, config: SummaryConfig, model: any TextModel, local: (model: any TextModel, listed: @MainActor () -> Bool)? = nil,
+         limits: EngineLimits, appleSettingsURL: String, keyPages: [String: String], work: SettingsWork, keys: @escaping (String) -> WebhookKeys,
+         send: @escaping EngineSend) {
+        self.settings = settings; self.config = config; self.model = model; self.local = local; self.limits = limits; self.appleSettingsURL = appleSettingsURL
         self.keyPages = keyPages
         self.work = work; makeKeys = keys; self.send = send
     }
 
-    /// R12: the one chosen; nothing chosen, or an id no config names, is Apple's model.
+    /// R12: the one chosen; nothing chosen, an id no config names, and On this Mac on a Mac that does not list it, are Apple's
+    /// model.
     var chosen: EngineView { view(chosenID) }
-    /// Apple's model first, then the config's engines in its order.
-    var list: [EngineView] { ([Self.apple] + config.presets.map(\.id)).map(view) }
-    private var chosenID: String { settings.value.summaryEngine.flatMap { preset($0) == nil ? nil : $0 } ?? Self.apple }
+    /// R29: On this Mac first on a Mac that lists it, then Apple's model, then the config's engines in its order.
+    var list: [EngineView] { ((listsLocal ? [Self.delia] : []) + [Self.apple] + config.presets.map(\.id)).map(view) }
+    private var chosenID: String {
+        settings.value.summaryEngine.flatMap { preset($0) != nil || $0 == Self.delia && listsLocal ? $0 : nil } ?? Self.apple
+    }
+    private var listsLocal: Bool { local?.listed() == true }
+    /// The model on this Mac engine `id` writes with: Apple's, On this Mac's, or none for a server.
+    func onDevice(_ id: String) -> (any TextModel)? {
+        id == Self.delia && listsLocal ? local?.model : preset(id) == nil ? model : nil
+    }
     private func preset(_ id: String) -> SummaryConfig.Preset? { config.presets.first { $0.id == id } }
     private func view(_ id: String) -> EngineView {
         let set = settings.value.summaryEngines[id], preset = preset(id)
@@ -125,7 +141,8 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     /// saved: where its requests would go, and whether a key is saved for that address's host.
     func view(_ id: String, base: String, model: String) -> EngineView {
         guard let preset = preset(id) else {
-            return EngineView(id: Self.apple, base: "", model: "", endpoint: "", host: nil, needsKey: false, keySaved: false, onDevice: true)
+            return EngineView(id: id == Self.delia && listsLocal ? id : Self.apple, base: "", model: "", endpoint: "", host: nil, needsKey: false,
+                              keySaved: false, onDevice: true)
         }
         let host = engineHost(base)
         let endpoint = (try? engineBase(base).get()).map {
@@ -189,7 +206,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
 
     /// R12: the engine, saved before it is taken; one that cannot be saved changes nothing and says so. True once taken.
     @discardableResult func choose(_ id: String) async -> Bool {
-        guard id == Self.apple || preset(id) != nil else { return false }
+        guard id == Self.apple || preset(id) != nil || id == Self.delia && listsLocal else { return false }
         switches += 1
         await turn(); defer { done() }
         clear()
@@ -205,6 +222,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         }
         catch { appLog.error("settings-save-failed"); message = S.captureChoiceNotSaved(); return false }
         if changed { changes(stops: true, consent: true) }
+        chose(id)
         await readKeyHost(id)
         return true
     }
@@ -247,7 +265,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         return Task {
             await turn(); defer { done() }
             clear()
-            let edited = id == Self.apple ? true : await edit(id, base: base, model: model)
+            let edited = preset(id) == nil ? true : await edit(id, base: base, model: model)
             saving.finish()
             guard edited else { return }
             await sendCheck(id)
@@ -269,7 +287,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     /// edited by hand.
     func snapshot() -> Result<EngineSnapshot, SummaryProblem> { snapshot(chosenID) }
     private func snapshot(_ id: String) -> Result<EngineSnapshot, SummaryProblem> {
-        guard let preset = preset(id) else { return .success(.apple(model)) }
+        guard let preset = preset(id) else { return .success(.onDevice(onDevice(id) ?? model)) }
         let shown = view(id)
         switch engineBase(shown.base) {
         case .failure(let error): return .failure(.url(error))
@@ -370,7 +388,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
 func ask(_ request: EngineRequest, _ snapshot: EngineSnapshot, key: String?, config: SummaryConfig, limits: EngineLimits,
          send: EngineSend) async -> Result<String, SummaryProblem> {
     switch snapshot {
-    case .apple(let model):
+    case .onDevice(let model):
         return await model.answer(system: request.system, user: request.user).mapError { .model($0) }
     case .server(_, let engine, let base, let model, let host, _, _):
         let wire = wireRequest(request, engine: engine, base: base, model: model, key: key, config: config)
@@ -391,6 +409,7 @@ func ask(_ request: EngineRequest, _ snapshot: EngineSnapshot, key: String?, con
 func engineName(_ id: String) -> String {
     switch id {
     case SummaryEngines.apple: S.summaryEngineApple()
+    case SummaryEngines.delia: S.summaryEngineDeliaMac()
     case "anthropic": S.summaryEngineAnthropic()
     case "openai": S.summaryEngineOpenai()
     case "litellm": S.summaryEngineLitellm()

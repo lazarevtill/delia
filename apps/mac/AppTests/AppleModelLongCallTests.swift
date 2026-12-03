@@ -10,8 +10,9 @@ import Testing
 /// Apple's model, with each request it was asked counted and printed: its kind, its characters, the tokens of its
 /// instructions and prompt (a schema included), and its answer's characters and tokens with the sum of the three, or its
 /// failure with what was written before it, then that text, which is synthetic.
-private final class Counted: TextModel {
-    let model: any TextModel
+private final class Counted: GuidedNotes {
+    let model: any GuidedNotes
+    var engine: String { model.engine }
     let operations: AppleTextModel.Operations
     /// The answer or the notes so far of the request being written, and the notes as the model wrote them, raw.
     let text: Shared<String>, points: Shared<AppleTextModel.Notes>, raw: Shared<String>
@@ -21,7 +22,7 @@ private final class Counted: TextModel {
     /// The most tokens a request held: its instructions, its prompt and its answer.
     let worst = Mutex(0)
     let partSystem: String, timeChoices: Int
-    init(_ model: any TextModel, operations: AppleTextModel.Operations, text: Shared<String>, points: Shared<AppleTextModel.Notes>, raw: Shared<String>,
+    init(_ model: any GuidedNotes, operations: AppleTextModel.Operations, text: Shared<String>, points: Shared<AppleTextModel.Notes>, raw: Shared<String>,
          failure: Shared<String>, partSystem: String, timeChoices: Int) {
         self.model = model; self.operations = operations; self.text = text; self.points = points; self.raw = raw; self.failure = failure
         self.partSystem = partSystem
@@ -110,8 +111,9 @@ private struct Recorded<Element: Sendable>: AsyncSequence {
 }
 
 /// A model whose notes write `raw`, as a round's model might before the cap, for the counted payload's regression.
-private struct Writes: TextModel {
+private struct Writes: GuidedNotes {
     let raw: String, recorded: Shared<String>, notes: Shared<AppleTextModel.Notes>
+    var engine: String { SummaryEngines.apple }
     var state: TextModelState { .ready }
     var states: AsyncStream<TextModelState> { AsyncStream { $0.finish() } }
     var maxRequestChars: Int { 5000 }

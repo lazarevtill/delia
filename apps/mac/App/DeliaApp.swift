@@ -86,6 +86,11 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     /// macOS Calendar: today's meetings and the event a recording takes; every check launch reads the stand-in
     /// (docs/specs/calendar.md R9).
     let calendar: CalendarWatch
+    /// On this Mac's file and program (docs/specs/summary.md R28 to R30).
+    let onThisMac: OnThisMac
+    /// A check launch's stand-in for On this Mac's file, connection and program, which the UI check's step drives; nil in any
+    /// other launch.
+    let heldOnThisMac: HeldOnThisMac?
     /// The note page's summary file; a check launch of any kind opens no link and leaves the pasteboard alone.
     private(set) lazy var noteSummary = NoteSummary(store: recording.store, launch: ProcessInfo.processInfo.arguments)
     /// The UI check's runtime (`-DeliaUICheck`, docs/platforms/mac.md): no setup steps until the check fails one, and no
@@ -100,7 +105,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                  detection: MeetingDetection, checkMicrophone: CheckMicrophone?, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, audioCopies: AudioCopies,
                  markLimits: MarkLimits, settingsWork: SettingsWork, collections: NoteCollections, vocabulary: VocabularySettings, importer: Importer,
                  engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, auto: SummaryAuto, launchReads: [Task<Bool, Never>],
-                 ask: AskRunner, aiApps: AiApps, people: NotePeople, calendar: CalendarWatch, synthetic: Bool) {
+                 ask: AskRunner, aiApps: AiApps, people: NotePeople, calendar: CalendarWatch, onThisMac: OnThisMac, heldOnThisMac: HeldOnThisMac?,
+                 synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.search = search; self.webhook = webhook; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island; self.ready = ready
@@ -111,7 +117,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         self.vocabulary = vocabulary; self.importer = importer; self.synthetic = synthetic
         self.engines = engines; self.templates = templates; self.summaries = summaries; self.ask = ask; self.aiApps = aiApps; self.people = people
         self.auto = auto; self.launchReads = launchReads
-        self.calendar = calendar
+        self.calendar = calendar; self.onThisMac = onThisMac; self.heldOnThisMac = heldOnThisMac
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -238,7 +244,56 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let send: EngineSend
             if checkLaunch { send = { _, _, _, _, _ in .failure(.network) } }
             else { send = { await postEngine($0, headers: $1, body: $2, userAgent: userAgent, limits: $3, direct: $4) } }
+            // R28 to R30: On this Mac, listed on a Mac with the memory it needs; a check launch holds stand-ins, so it lists nothing
+            // until the UI check's step says so, downloads nothing and starts no program (docs/platforms/mac.md, The UI check).
+            let llama: LlamaServerMac, scripts: [[ClosedRange<Unicode.Scalar>]], modelFile: LlamaModelFile, gemma: [DownloadRow]
+            do {
+                llama = try bundled("llama-server-mac"); modelFile = try bundled("llama-server")
+                guard let ranges = (try bundled("llama-server") as LlamaScripts).ranges, llama.download.reserveBytes >= 0 else { throw CocoaError(.fileReadCorruptFile) }
+                scripts = ranges
+                gemma = (try bundled("models") as [DownloadRow]).filter { $0.name.hasPrefix(modelFile.set + "/") }
+                guard !gemma.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            } catch { throw StartupFailure.checkConfiguration }
+            let models = dir.root.appending(path: "models", directoryHint: .isDirectory), localSize = gemma.reduce(Int64(0)) { $0 + Int64($1.size) }
+            let onThisMac: OnThisMac, localModel: any TextModel, heldOnThisMac: HeldOnThisMac?
+            if checkLaunch {
+                let held = HeldOnThisMac(), fake = FakeTextModel(engine: SummaryEngines.delia, state: .downloading,
+                                                                  maxRequestChars: summaryConfig.onThisPc.maxRequestChars, reply: { system, _ in
+                    .success(checkLaunchAnswer(system == checkSystem ? "check" : system == askSystem ? "ask" : system == sourcesSystem ? "ask-sources"
+                                               : system.hasPrefix(titleSystem) ? "title" : followUpKind(system, prompt: prompt) ?? "summary"))
+                })
+                onThisMac = OnThisMac(listed: false, size: localSize, reserve: llama.download.reserveBytes, operations: held.operations(size: localSize),
+                                      callOn: { transcription.callOn })
+                onThisMac.stateChanged = { fake.set($0) }
+                localModel = fake; heldOnThisMac = held
+            } else {
+                let program = LocalProgram(program: Bundle.main.bundleURL.appending(path: "Contents/Helpers/llama/llama-server"),
+                                           model: models.appending(path: modelFile.run.model), run: llama.run)
+                let catalog = try ModelCatalog(json: JSONEncoder().encode(gemma), root: models,
+                                               downloader: ModelDownloader(root: models, config: net.config(storage: bundled("storage"))), installed: { _ in })
+                let files = onThisMacFiles(catalog, rows: gemma, set: modelFile.set, models: models), set = modelFile.set
+                onThisMac = OnThisMac(listed: meetsMemoryFloor(installed: ProcessInfo.processInfo.physicalMemory, floor: llama.download.minMemoryBytes),
+                    size: localSize, reserve: llama.download.reserveBytes,
+                    operations: OnThisMacOperations(installed: files.installed, missing: files.missing,
+                        download: { try await catalog.verifyAndInstall(set: set, progress: $0) }, cancel: { await catalog.cancel(set: set) },
+                        remove: files.remove, free: { try? freeBytes(models) }, watch: watchConnection,
+                        callStarts: { await program.callStarts() }, callEnded: { await program.callEnded() }, stop: { await program.stop(final: $0) }),
+                    callOn: { transcription.callOn })
+                let feed = ModelStates(.downloading), local = onThisMac
+                onThisMac.stateChanged = { feed.set($0) }
+                localModel = LlamaTextModel(feed: feed, config: summaryConfig, scripts: scripts,
+                    limits: EngineLimits(connectSeconds: net.connectTimeoutSeconds, requestSeconds: summaryConfig.onThisPc.requestSeconds,
+                                         maxAnswerBytes: summaryConfig.maxAnswerBytes),
+                    serve: { request in
+                        await MainActor.run { local.used = true }
+                        return try await program.send(request)
+                    }, send: send)
+                heldOnThisMac = nil
+                Task { await program.endOrphans() } // R28: a program a Delia that ended without ending it left
+            }
+            Task { await onThisMac.load() }
             let engines = SummaryEngines(settings: appSettings, config: summaryConfig, model: textModel,
+                local: (localModel, { onThisMac.listed }),
                 limits: EngineLimits(connectSeconds: net.connectTimeoutSeconds, requestSeconds: summaryConfig.requestSeconds, maxAnswerBytes: summaryConfig.maxAnswerBytes),
                 appleSettingsURL: summaryMac.apple.settingsUrl, keyPages: summaryMac.keyPages, work: settingsWork, keys: { summaryKeys(engine: $0, identifier: app.identifier, synthetic: checkLaunch) }, send: send)
             let templates = NoteTemplates(store: TemplatesStore(dir: dir, limits: summaryConfig.customTemplates), limits: summaryConfig.customTemplates,
@@ -254,6 +309,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             transcription.beforeReady = { [weak auto] in auto?.ticket($0) }
             let ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, collections: collections,
                                 summaries: summaries, config: askConfig, limits: peopleLimits)
+            connectOnThisMac(onThisMac, engines: engines, summaries: summaries, ask: ask)
             let root = dir.root
             let aiApps = AiApps(settings: appSettings, config: aiAppsConfig, work: settingsWork, launch: ProcessInfo.processInfo.arguments,
                                 helperReads: { mcpServerOn(root: root) })
@@ -266,7 +322,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                                           settingsURL: URL(string: config.mac.notificationSettings + app.identifier))
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                          island: island, collections: collections, summaries: summaries, people: people, auto: auto, ready: ready,
-                         workspace: NSWorkspace.shared.notificationCenter)
+                         workspace: NSWorkspace.shared.notificationCenter, onThisMac: onThisMac)
             // A check launch opens no real audio device unless it opts in (docs/development/hardware-tests.md).
             let realAudio = launchUsesRealAudio(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment,
                                                 hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
@@ -286,7 +342,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             detection.callEndQuietMs = detectionConfig.callEndQuietMs; detection.quietStopMs = config.live.quietStopMinutes * 60_000
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)
-            connectCall(detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto) // recording R45
+            connectCall(detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto, onThisMac: onThisMac) // recording R45
             // Only a launch that is no check launch makes the real calendar; every check launch reads the stand-in.
             let calendar = CalendarWatch(source: calendarSource(launch: ProcessInfo.processInfo.arguments) { EventKitSource() }, config: calendarConfig,
                                          mac: calendarMac, notifications: .system(), now: { nowMs() },
@@ -302,7 +358,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                               importer: Importer(store: store, library: library, coordinator: transcription.coordinator,
                                                  publish: { transcription.noteSaved($0) }, config: importConfig),
                               engines: engines, templates: templates, summaries: summaries, auto: auto, launchReads: [templatesRead, collectionsRead],
-                              ask: ask, aiApps: aiApps, people: people, calendar: calendar, synthetic: synthetic)
+                              ask: ask, aiApps: aiApps, people: people, calendar: calendar, onThisMac: onThisMac, heldOnThisMac: heldOnThisMac,
+                              synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)

@@ -110,22 +110,29 @@ struct SummaryView: View {
         // While a run goes on, where it was sent at the click: a change of Settings since changes nothing of it (ruling 11).
         Group {
             switch runtime.summaries.taken[id] {
-            case .apple?: Text(S.summaryStaysMac())
+            case .onDevice?: Text(S.summaryStaysMac())
             case .server(let taken, _, _, _, let host, let needsKey, _)?:
                 Text(!needsKey && isLoopbackHost(host) ? S.summarySendsThisMacMac() : S.summarySendsMac(needsKey ? engineName(taken) : host))
             case nil: Text(engine.onDevice ? S.summaryStaysMac() : engine.onThisMac ? S.summarySendsThisMacMac() : S.summarySendsMac(engineTarget(engine)))
             }
         }
         .font(.caption).foregroundStyle(.secondary)
-        // R24: a ready note with no summary whose automatic run waits says what for.
+        // R24: a ready note with no summary whose automatic run waits says what for; for On this Mac while its file is not in place,
+        // how far its download is, or Settings' sentence with its button (R30).
         if run == nil, file?.summary == nil, let wait = runtime.auto.wait(id) {
             Text(wait == .call ? S.summaryWaitingCall() : S.summaryWaitingQueue()).font(.caption).foregroundStyle(.secondary)
+        } else if run == nil, file?.summary == nil, runtime.auto.waiting.contains(id), engine.id == SummaryEngines.delia,
+                  runtime.onThisMac.state == .downloading {
+            OnThisMacLine(runtime: runtime).font(.caption).foregroundStyle(.secondary)
         }
         // Ruling 3: Write again replaces the summary shown, and so its ticks.
         if run == nil, let summary = file?.summary, runtime.noteSummary.ticked(summary.text) {
             Text(S.summaryRewriteTicksMac()).font(.caption).foregroundStyle(.secondary)
         }
-        if case .waiting(let state)? = run?.phase {
+        if case .waiting(let state)? = run?.phase, local(id) {
+            // R30: On this Mac's file not in place and no download running: its Download or Download anyway.
+            if state == .downloading { OnThisMacLine(runtime: runtime, sentence: false) }
+        } else if case .waiting(let state)? = run?.phase {
             // Ruling 9: the run waits for Apple Intelligence, with the card of its state now; Cancel is beside "Writing…".
             card(state == .off ? S.summaryAppleOff() : S.summaryAppleDownloading(), icon: "hourglass", button: state == .off ? appleButton : nil)
         } else if run == nil, let problem = runtime.summaries.problems[id] {
@@ -159,6 +166,7 @@ struct SummaryView: View {
             ProgressView().controlSize(.small).accessibilityHidden(true)
             switch run.phase {
             case .writing(let part, let count): Text(count > 1 ? S.summaryWritingPart(String(part), String(count)) : S.summaryWriting())
+            case .waiting(let state) where local(id): Text(localWaiting(state)) // R28, R30: the call, or how far its file is
             case .waiting: Text(S.summaryWaitingMac()) // what Cancel stops, with the card of why under it
             }
             Button(S.summaryCancel()) { runtime.summaries.cancel(id) }
@@ -168,6 +176,14 @@ struct SummaryView: View {
             }
                 .buttonStyle(.borderedProminent)
         }
+    }
+    /// Whether note `id`'s run writes on this Mac with On this Mac.
+    private func local(_ id: String) -> Bool { runtime.summaries.taken[id]?.saved.preset == SummaryEngines.delia }
+    /// R28, R30: what a run On this Mac waits for says: the call's end, how far its file's download is, or Settings' sentence.
+    private func localWaiting(_ state: TextModelState) -> String {
+        if state == .call { return S.summaryLocalCallWaitMac() }
+        guard case .running(let done, let total) = runtime.onThisMac.line, total > 0 else { return onThisMacSentence(runtime.onThisMac) }
+        return S.summaryLocalPreparingMac(String(done * 100 / total))
     }
     private var appleButton: (label: String, action: () -> Void) {
         (S.summaryAppleOpenSettings(), { if let url = URL(string: runtime.engines.appleSettingsURL) { runtime.noteSummary.openLink(url) } })
@@ -283,7 +299,7 @@ struct SummaryView: View {
     /// offers it, else none, the call's own.
     private var languages: (offered: [String], chosen: String?) {
         let engines = runtime.engines
-        let offered = offeredLanguages(named: engines.config.title.languages, writes: engines.chosen.onDevice ? engines.model.languages : nil)
+        let offered = offeredLanguages(named: engines.config.title.languages, writes: engines.onDevice(engines.chosen.id)?.languages)
         return (offered, shownLanguage(picked: runtime.ui.pickedLanguages[note.header.id], offered: offered))
     }
     /// The template picker's selection: what it shows, and the user's choice, kept with the saved summary's time.

@@ -113,6 +113,11 @@ struct MacSettings: Codable, Equatable, Sendable {
         }
         // A value of another shape is none, never a file set aside.
         summaryAutoWaiting = (try? c.decodeIfPresent([String].self, forKey: .summaryAutoWaiting)) ?? []
+        // R25: Apple's switch turned off with nothing chosen turns On this Mac's off too, saved with the next save, so a switch the
+        // user turned off stays off whichever engine nothing chosen reads as.
+        if summaryEngine == nil, autoChoice(SummaryEngines.apple)?.on == false, autoChoice(SummaryEngines.delia) == nil {
+            setAuto(SummaryEngines.delia, AutoChoice(host: nil, on: false))
+        }
     }
     // Automatic is written as `"microphone": null`.
     func encode(to encoder: any Encoder) throws {

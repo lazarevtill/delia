@@ -23,7 +23,7 @@ import Testing
     let ended = runtime.recording.didBecomeIdle, starting = runtime.recording.willStart
     runtime.recording.willStart = { [weak auto] in starting?(); auto?.callStarts() }
     runtime.recording.didBecomeIdle = { [weak auto] in ended?(); auto?.callEnded() }
-    connectCall(runtime.detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto)
+    connectCall(runtime.detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto, onThisMac: runtime.onThisMac)
     if open { auto.open() }
     return auto
 }
@@ -82,8 +82,9 @@ private func savedOwed(_ dir: DataDir) -> [String]? {
 }
 /// Apple's model whose `states` give only the state read first, as a model that changed while Delia was not in front, and
 /// count how far a reader got: `consumed` once it took that first state, `waits` once it asked for the next.
-private final class QuietModel: TextModel {
+private final class QuietModel: GuidedNotes {
     let inner = FakeTextModel(), consumed = Shared(0), waits = Shared(0)
+    var engine: String { inner.engine }
     var state: TextModelState { inner.state }
     var states: AsyncStream<TextModelState> {
         let first = Shared(true), inner = inner, consumed = consumed, waits = waits

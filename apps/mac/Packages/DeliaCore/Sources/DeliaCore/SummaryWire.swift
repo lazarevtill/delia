@@ -26,7 +26,13 @@ public struct SummaryConfig: Sendable, Decodable {
     public struct Title: Sendable, Decodable {
         public var system: String, languages: [String: String], labels: [String], maxChars: Int, requestSeconds: Double
     }
-    public var presets: [Preset], anthropic: Anthropic, openai: OpenAI, partShare: Double, detailChars: Int
+    /// R29: the engine that writes on this computer, the program of R28, which is no preset: its id, its address before a
+    /// start's port goes after its host, its AI, the longest request's user text and a request's own limit, from the moment it
+    /// holds the program.
+    public struct OnThisComputer: Sendable, Decodable {
+        public var id: String, baseUrl: String, model: String, maxRequestChars: Int, requestSeconds: Double
+    }
+    public var presets: [Preset], onThisPc: OnThisComputer, anthropic: Anthropic, openai: OpenAI, partShare: Double, detailChars: Int
     /// R2: the share of a transcript's letters that must be Cyrillic for a run to name Russian as its language.
     public var cyrillicShare: Double
     public var requestSeconds: Double, maxAnswerBytes: Int, mailto: Mailto, customTemplates: TemplateLimits, check: Check

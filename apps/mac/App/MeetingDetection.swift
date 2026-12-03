@@ -365,11 +365,11 @@ func continuousMilliseconds() -> @Sendable () -> Int {
 /// and its start and end hold and free the final queue, `coordinator`'s (the app's is `transcription.coordinator`), and the
 /// automatic summaries on this Mac, in the turn that changes it. Each side holds the other weakly, so none keeps another alive.
 @MainActor func connectCall(_ detection: MeetingDetection, transcription: TranscriptionApp, coordinator: TranscriptionCoordinator,
-                            auto: SummaryAuto) {
+                            auto: SummaryAuto, onThisMac: OnThisMac? = nil) {
     transcription.detectedCall = { [weak detection] in detection?.inCall ?? false }
-    detection.callChanged = { [weak coordinator, weak auto] on in
+    detection.callChanged = { [weak coordinator, weak auto, weak onThisMac] on in
         coordinator?.callDetected(on)
-        if on { auto?.callStarts() } else { auto?.callEnded() }
+        if on { auto?.callStarts(); onThisMac?.callStarts() } else { auto?.callEnded(); onThisMac?.callEnded() }
     }
 }
 

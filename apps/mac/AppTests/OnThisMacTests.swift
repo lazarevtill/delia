@@ -1,0 +1,315 @@
+// On this Mac (docs/specs/summary.md R12, R24 to R30's Mac lines; ask.md R3, R5, R6; recording.md R45): the engine `delia`,
+// listed by memory, its file's download over a held stand-in that downloads nothing, its program's request over a stand-in that
+// serves on no port, and the waits a call and the download make. No socket opens and no program starts.
+import DeliaCore
+import DeliaNet
+import DeliaStore
+import Foundation
+import Synchronization
+import Testing
+
+/// On this Mac over a held stand-in, chosen while `chosen` says so, a call on while `callOn` says so.
+@MainActor private func local(_ held: HeldOnThisMac, listed: Bool = true, chosen: Shared<Bool> = Shared(true), callOn: Shared<Bool> = Shared(false)) -> OnThisMac {
+    let local = OnThisMac(listed: listed, size: 5_000_000_000, reserve: 2_000_000_000, operations: held.operations(size: 5_000_000_000),
+                          callOn: { callOn.value })
+    local.chosen = { chosen.value }
+    return local
+}
+/// A runtime whose Mac lists On this Mac, chosen.
+@MainActor private func chosenRuntime(_ dir: DataDir, local: FakeTextModel? = nil) async throws -> AppRuntime {
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false, local: local)
+    runtime.onThisMac.listed = true
+    #expect(await runtime.engines.choose(SummaryEngines.delia))
+    return runtime
+}
+
+// MARK: R12, R29: the engine
+
+// spec: summary R12 R29: On this Mac is listed first only on a Mac that lists it, needs no address, AI or key, and `delia` on a
+// Mac that does not list it reads as Apple's model
+@MainActor @Test(.timeLimit(.minutes(1))) func onThisMacIsListedFirstOnlyOnAMacThatListsIt() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), engines = runtime.engines
+    #expect(engines.list.first?.id == SummaryEngines.apple && !engines.list.contains { $0.id == SummaryEngines.delia })
+    #expect(await !engines.choose(SummaryEngines.delia), "not offered below the floor")
+    try await runtime.appSettings.update { $0.summaryEngine = SummaryEngines.delia }
+    #expect(engines.chosen.id == SummaryEngines.apple, "a hand-written delia reads as Apple's model")
+    guard case .success(.onDevice(let apple)) = engines.snapshot(), apple.engine == SummaryEngines.apple else { Issue.record("not Apple's model"); return }
+    runtime.onThisMac.listed = true
+    #expect(engines.list.map(\.id).prefix(2) == [SummaryEngines.delia, SummaryEngines.apple])
+    let shown = engines.chosen
+    #expect(shown.id == SummaryEngines.delia && shown.onDevice && shown.base.isEmpty && shown.model.isEmpty && !shown.needsKey && shown.host == nil)
+    guard case .success(.onDevice(let model)) = engines.snapshot(), model.engine == SummaryEngines.delia else { Issue.record("not On this Mac"); return }
+    #expect(model.maxRequestChars == 60_000 && model.languages == nil)
+    #expect(engines.auto(shown), "R25: it writes by itself with no choice made, as Apple's model does")
+    #expect(engineName(SummaryEngines.delia) == S.summaryEngineDeliaMac())
+}
+
+// MARK: R28, R29: the request
+
+/// One request On this Mac's model sent: where, its headers and its body.
+private final class Sent: Sendable {
+    let requests = Mutex<[(url: URL, headers: [String: String], body: Data)]>([])
+    let answer: Data
+    init(_ answer: [String: Any]) { self.answer = try! JSONSerialization.data(withJSONObject: answer) }
+    var send: EngineSend {
+        { url, headers, body, _, direct in
+            #expect(direct, "to 127.0.0.1 directly, around any proxy")
+            self.requests.withLock { $0.append((url, headers, body)) }
+            return .success((200, self.answer))
+        }
+    }
+}
+private func llama(_ sent: Sent, serve: LlamaTextModel.Serve? = nil) throws -> LlamaTextModel {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let config = try JSONDecoder().decode(SummaryConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary.json")))
+    let scripts = try #require(try JSONDecoder().decode(LlamaScripts.self, from: Data(contentsOf: root.appending(path: "shared/config/llama-server.json"))).ranges)
+    return LlamaTextModel(feed: ModelStates(.ready), config: config, scripts: scripts,
+                          limits: EngineLimits(connectSeconds: 5, requestSeconds: config.onThisPc.requestSeconds, maxAnswerBytes: config.maxAnswerBytes),
+                          serve: serve ?? { try await $0(4321, "start-key") }, send: sent.send)
+}
+private func answer(_ text: String, finish: String = "stop") -> [String: Any] { ["choices": [["message": ["content": text], "finish_reason": finish]]] }
+
+// spec: summary R5 R28 R29: a request is R5's wire to the start's port on 127.0.0.1 with the start's key as its bearer key and
+// llama.cpp's grammar, which keeps out the letters of a script the request never used
+@Test func aRequestIsR5sWireWithTheStartsKeyAndTheGrammar() async throws {
+    let sent = Sent(answer("Итоги.")), model = try llama(sent)
+    #expect(await model.answer(system: "Write notes.", user: "Обсудили релиз.") == .success("Итоги."))
+    let request = try #require(sent.requests.withLock { $0.first })
+    #expect(request.url.absoluteString == "http://127.0.0.1:4321/v1/chat/completions")
+    #expect(request.headers["authorization"] == "Bearer start-key")
+    let body = try #require(JSONSerialization.jsonObject(with: request.body) as? [String: Any])
+    let grammar = try #require(body["grammar"] as? String)
+    #expect(grammar.hasPrefix("root ::= [^") && grammar.contains("AC00") && !grammar.contains("0400"), "Hangul out, Cyrillic in")
+    #expect((body["messages"] as? [[String: String]])?.last?["content"] == "Обсудили релиз.")
+}
+
+// spec: summary R14 R28: an answer that ends by its length is cut, as on Windows, and keeps no summary; a program's failures are
+// the problems they pause or wait for
+@Test func aCutAnswerIsCutAndTheProgramsFailuresAreTheirOwn() async throws {
+    #expect(try await llama(Sent(answer("Half of it", finish: "length"))).answer(system: "S", user: "U") == .failure(.cut))
+    #expect(try await llama(Sent(["error": ["message": "boom"]])).answer(system: "S", user: "U") == .failure(.failed))
+    let cases: [(LocalProgramError, TextModelFailure)] = [(.call, .call), (.file, .downloading), (.program, .program), (.start, .start), (.stopped, .failed)]
+    for (error, failure) in cases {
+        let model = try llama(Sent(answer("x")), serve: { _ in throw error })
+        #expect(await model.answer(system: "S", user: "U") == .failure(failure), "\(error)")
+    }
+    #expect(SummaryProblem.model(.program).words("x").text == S.summaryErrorLocalProgramMac())
+    #expect(SummaryProblem.model(.start).words("x").text == S.summaryErrorLocalStartMac())
+    #expect(SummaryProblem.model(.cut).words(S.summaryEngineDeliaMac()).text == S.summaryErrorCutMac(S.summaryEngineDeliaMac()))
+}
+
+// MARK: R30: the download
+
+// spec: summary R30: the download runs only while On this Mac is the engine chosen and a click asked for it, and choosing another
+// stops it, keeping its bytes; the connection's monitor runs only while it wants to run
+@MainActor @Test(.timeLimit(.minutes(1))) func theDownloadRunsOnlyWhileOnThisMacIsChosen() async throws {
+    let held = HeldOnThisMac(), chosen = Shared(false), local = local(held, chosen: chosen)
+    local.download()
+    #expect(held.steps.isEmpty && local.line == .idle, "another engine is chosen")
+    chosen.value = true
+    local.chose(SummaryEngines.delia)
+    try await waitUntil { held.downloading }
+    #expect(held.steps == ["watch", "download"] && local.line == .running(done: 2_000_000_000, total: 5_000_000_000))
+    #expect(local.state == .downloading)
+    chosen.value = false
+    local.chose(SummaryEngines.apple)
+    try await waitUntil { held.steps.count == 4 }
+    #expect(held.steps == ["watch", "download", "unwatch", "cancel"] && local.line == .idle, "stopped, nothing deleted")
+}
+
+// spec: summary R30: an expensive, constrained or missing connection waits, a change starts the download again, and Download
+// anyway ignores the cost until the download ends
+@MainActor @Test(.timeLimit(.minutes(1))) func aCostlyConnectionWaitsAndDownloadAnywayIgnoresIt() async throws {
+    let held = HeldOnThisMac(), local = local(held)
+    held.allow(false)
+    local.chose(SummaryEngines.delia)
+    try await waitUntil { local.line == .metered }
+    #expect(held.steps == ["watch"] && local.connection == false)
+    held.allow(true)
+    try await waitUntil { held.downloading }
+    held.allow(false)
+    try await waitUntil { held.steps.last == "cancel" }
+    #expect(local.line == .metered)
+    local.download(anyway: true)
+    try await waitUntil { held.downloading }
+    held.allow(false)
+    #expect(held.steps.filter { $0 == "cancel" }.count == 1 && local.anyway, "no cost stops it")
+    held.land()
+    try await waitUntil { local.inPlace }
+    #expect(!local.anyway && local.line == .ready && local.state == .ready && held.steps.last == "unwatch")
+}
+
+// spec: summary R30 recording R45: a call stops the download, keeping its bytes, and ends the program at once; its end, once no
+// other call holds it, lets the program start and the download go on
+@MainActor @Test(.timeLimit(.minutes(1))) func aCallStopsTheDownloadAndTheProgramAndItsEndStartsThemAgain() async throws {
+    let held = HeldOnThisMac(), callOn = Shared(false), local = local(held, callOn: callOn)
+    local.chose(SummaryEngines.delia)
+    try await waitUntil { held.downloading }
+    callOn.value = true
+    local.callStarts()
+    try await waitUntil { held.steps.contains("call-starts") && held.steps.contains("cancel") }
+    #expect(Set(held.steps.dropFirst(2)) == ["unwatch", "cancel", "call-starts"] && local.line == .call && local.state == .call)
+    local.callEnded()
+    #expect(local.call, "the recording ended while detection still holds the call")
+    callOn.value = false
+    local.callEnded()
+    try await waitUntil { held.downloading }
+    #expect(held.steps.suffix(3) == ["call-ended", "watch", "download"] && local.state == .downloading)
+}
+
+// spec: summary R30: too little free space for the bytes still missing and the reserve refuses the download and says so, until a
+// click on Download; nothing happens while the file is in place; a failure asks for a click again
+@MainActor @Test(.timeLimit(.minutes(1))) func spaceIsRefusedAndAFileInPlaceAsksForNothing() async throws {
+    let held = HeldOnThisMac(), local = local(held)
+    held.missing = 3_000_000_000; held.free = 4_000_000_000
+    local.chose(SummaryEngines.delia)
+    try await waitUntil { local.line == .space(need: 5_000_000_000, free: 4_000_000_000) }
+    #expect(!held.steps.contains("download") && !local.asked)
+    held.free = nil
+    local.download()
+    try await waitUntil { local.line == .space(need: 5_000_000_000, free: 0) }
+    held.free = 6_000_000_000
+    local.download()
+    try await waitUntil { held.downloading }
+    held.fail()
+    try await waitUntil { local.line == .idle && !local.asked }
+    #expect(!local.inPlace)
+
+    let inPlace = HeldOnThisMac(), ready = OnThisMac(listed: true, size: 5, reserve: 0, operations: inPlace.operations(size: 5), callOn: { false })
+    inPlace.inPlace = true; ready.chosen = { true }
+    await ready.load()
+    ready.chose(SummaryEngines.delia)
+    #expect(ready.state == .ready && ready.line == .ready && inPlace.steps.isEmpty)
+}
+
+// spec: summary R30 R12 R25: Remove stops the download and every run on it as Cancel does, ends the program, deletes the file and
+// chooses Apple Intelligence with its consent in one save
+@MainActor @Test(.timeLimit(.minutes(1))) func removeFollowsItsOrderAndChoosesApple() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(engine: SummaryEngines.delia, state: .downloading, maxRequestChars: 60_000)
+    let runtime = try await chosenRuntime(dir, local: model), held = runtime.heldOnThisMac, local = runtime.onThisMac
+    try await waitUntil { held.downloading }
+    held.land()
+    try await waitUntil { local.inPlace && model.state == .ready }
+    let id = try await readySummaryNote(runtime)
+    model.hold()
+    runtime.summaries.write(id, template: "general")
+    try await waitUntil { model.requests.count == 1 }
+    let saves = Shared(0)
+    runtime.appSettings.saved = { _ in saves.value += 1 }
+    await local.remove()
+    #expect(runtime.summaries.running[id] == nil && runtime.summaries.problems[id] == nil, "stopped as Cancel stops it")
+    #expect(held.steps.suffix(2) == ["stop", "remove"] && !local.inPlace && local.line == .idle)
+    #expect(runtime.engines.chosen.id == SummaryEngines.apple && runtime.appSettings.value.summaryEngine == nil && saves.value == 1)
+    #expect(runtime.appSettings.value.autoChoice(SummaryEngines.apple)?.on == true)
+}
+
+// MARK: R3, R28: a click's run
+
+// spec: summary R28 R30: a click's run waits while the file downloads and through a call, saying so with Cancel, a request a call
+// cut is asked again once the call ends, and Cancel ends the wait
+@MainActor @Test(.timeLimit(.minutes(1))) func aClickedRunWaitsForTheFileAndTheCallAndAskesAgainAfterIt() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let cut = Shared(true)
+    let model = FakeTextModel(engine: SummaryEngines.delia, state: .downloading, maxRequestChars: 60_000, reply: { _, _ in
+        cut.value ? .failure(.call) : .success("Summary.")
+    })
+    let runtime = try await chosenRuntime(dir, local: model), runner = runtime.summaries, local = runtime.onThisMac
+    let id = try await readySummaryNote(runtime)
+    runner.write(id, template: "general")
+    try await waitUntil { runner.running[id]?.phase == .waiting(.downloading) }
+    #expect(model.requests.isEmpty)
+    model.hold()
+    runtime.heldOnThisMac.land()
+    try await waitUntil { model.requests.count == 1 }
+    // A call cuts the request the program serves: the run waits for the call's end, then asks again.
+    local.callStarts()
+    model.release()
+    try await waitUntil { runner.running[id]?.phase == .waiting(.call) }
+    #expect(SummaryProblem.model(.call).words("x").text == S.summaryLocalCallWaitMac())
+    cut.value = false
+    local.callEnded()
+    await runner.runs[id]?.value
+    #expect(model.requests.count == 2 && runner.problems[id] == nil)
+    guard case .file(let file) = try await runtime.recording.store.summary(id) else { Issue.record("no file"); return }
+    #expect(file.summary?.text == "Summary." && file.summary?.preset == SummaryEngines.delia)
+    // A call that holds a click's run: Cancel ends the wait, and nothing is asked.
+    local.callStarts()
+    let again = try await readySummaryNote(runtime)
+    runner.write(again, template: "general")
+    try await waitUntil { runner.running[again]?.phase == .waiting(.call) }
+    runner.cancel(again)
+    #expect(runner.running[again] == nil && model.requests.count == 2)
+}
+
+// spec: summary R3: a long call's parts on On this Mac take `partSystem`, never Apple's guided points
+@MainActor @Test(.timeLimit(.minutes(1))) func onThisMacsPartsTakePartSystem() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(engine: SummaryEngines.delia, state: .ready, maxRequestChars: 60_000)
+    let runtime = try await chosenRuntime(dir, local: model)
+    runtime.heldOnThisMac.inPlace = true; await runtime.onThisMac.load()
+    let line = String(repeating: "We ship on Friday and test on Thursday. ", count: 20)
+    let id = try await readySummaryNote(runtime, lines: Array(repeating: line, count: 120))
+    runtime.summaries.write(id, template: "general"); await runtime.summaries.runs[id]?.value
+    let systems = model.requests.map(\.system)
+    #expect(systems.count > 2 && systems.dropLast().allSatisfy { $0.hasPrefix(runtime.engines.config.prompt.partSystem) })
+    #expect(!systems.contains { $0.hasPrefix(runtime.summaries.mac.apple.partSystem) })
+}
+
+// MARK: R24 to R26: by itself
+
+// spec: summary R24 R25: a chosen On this Mac writes a ready note by itself once its file lands, and its notes are kept across a
+// quit as Apple's model's are; a call stops its run, and its end runs it again
+@MainActor @Test(.timeLimit(.minutes(1))) func onThisMacsNotesWaitForItsFileAndAreKeptAcrossAQuit() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(engine: SummaryEngines.delia, state: .downloading, maxRequestChars: 60_000)
+    let runtime = try await chosenRuntime(dir, local: model), auto = autoQueue(runtime)
+    let id = try await readySummaryNote(runtime)
+    madeReady(auto, try await runtime.recording.store.load(id))
+    try await waitUntil { runtime.appSettings.value.summaryAutoWaiting == [id] }
+    #expect(auto.current == nil && model.requests.isEmpty, "it waits while the file downloads")
+    model.hold()
+    runtime.heldOnThisMac.land()
+    try await waitUntil { model.requests.count == 1 }
+    try await startCall(runtime)
+    try await waitUntil { runtime.onThisMac.call && runtime.heldOnThisMac.steps.contains("call-starts") }
+    try await waitUntil { auto.current == nil && auto.waiting == [id] }
+    model.release()
+    try await endCall(runtime)
+    try await waitUntil { runtime.appSettings.value.summaryAutoWaiting.isEmpty && !runtime.onThisMac.call }
+    guard case .file(let file) = try await runtime.recording.store.summary(id) else { Issue.record("no file"); return }
+    #expect(file.summary?.preset == SummaryEngines.delia)
+}
+
+// spec: summary R26: On this Mac's program missing or damaged, or failing to start on the processor too, pauses; its file not in
+// place, its download and a call do not
+@MainActor @Test func theProgramsFailuresPauseAndTheDownloadAndACallDoNot() {
+    #expect(SummaryAuto.pauses(.model(.program)) && SummaryAuto.pauses(.model(.start)))
+    #expect(!SummaryAuto.pauses(.model(.downloading)) && !SummaryAuto.pauses(.model(.call)) && !SummaryAuto.pauses(.model(.cut)))
+}
+
+// MARK: Ask
+
+// spec: ask R3 R5 R6: a question or a brief names On this Mac as answering on this Mac; while its file is not in place or a call is
+// on, it asks nothing and says why
+@MainActor @Test(.timeLimit(.minutes(1))) func askNamesOnThisMacAndWaitsForItsFileAndTheCall() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try await chosenRuntime(dir), ask = runtime.ask
+    let id = try await readySummaryNote(runtime) // a call, not a draft: recorded, with its end
+    runtime.library.noteChanged(try await runtime.recording.store.update(id) { $0.header.recorded = [.microphone]; $0.header.endMs = $0.header.startMs + 60_000 })
+    #expect(await ask.plan(.calls, question: "When?").blocked == .model(.downloading))
+    runtime.heldOnThisMac.inPlace = true; await runtime.onThisMac.load()
+    let plan = await ask.plan(.calls, question: "When?")
+    #expect(plan.blocked == nil && plan.target == .local)
+    #expect(askLine(plan, scope: .calls).first == S.askOnThisMacMac("1"))
+    #expect(askLine(AskPlan(ids: ["a"], titles: ["A"], left: 0, user: "", target: .local, blocked: nil, engine: nil), scope: .call("a")).first
+            == S.askCallOnThisMacMac())
+    #expect(askLine(AskPlan(ids: ["a"], titles: ["A"], left: 0, user: "", target: .local, blocked: nil, engine: nil), scope: .brief("e")).first
+            == S.briefOnThisMacMac("1"))
+    runtime.onThisMac.callStarts()
+    #expect(await ask.plan(.calls, question: "When?").blocked == .model(.call))
+    #expect(askBlockWords(.model(.call), scope: .calls, engine: runtime.engines.chosen).text == S.askLocalCallMac())
+    #expect(askBlockWords(.model(.call), scope: .brief("e"), engine: runtime.engines.chosen).text == S.briefLocalCallMac())
+    #expect(askWords(.failed(.model(.call)), writer: RunWriter(engine: SummaryEngines.delia, onThisMac: false)).text == S.askLocalCallMac())
+}

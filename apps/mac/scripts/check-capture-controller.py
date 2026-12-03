@@ -59,6 +59,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'apps/mac/App/UIRunCheckRules.swift', 'apps/mac/App/WindowSnapshot.swift', 'apps/mac/AppTests/UIRunCheckTests.swift',
                      # Apple's on-device model behind the protocol a summary run reads.
                      'apps/mac/App/TextModel.swift', 'apps/mac/App/AppleTextModel.swift', 'apps/mac/AppTests/TextModelTests.swift',
+                     'apps/mac/App/LlamaTextModel.swift', 'apps/mac/App/OnThisMac.swift', 'apps/mac/AppTests/OnThisMacTests.swift',
                      # The summary runs, who writes them, the user's templates and their Settings.
                      'apps/mac/App/SummaryEngines.swift', 'apps/mac/App/SummaryProblem.swift', 'apps/mac/App/SummaryRunner.swift',
                      'apps/mac/App/SummaryAuto.swift', 'apps/mac/AppTests/SummaryAutoTests.swift',
@@ -86,6 +87,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'shared/config/mac-capture-checks.json', 'shared/config/shortcuts.json', 'shared/config/retention.json', 'shared/config/notes.json', 'shared/config/webhook.json', 'shared/config/plain-language.json',
                      'shared/config/fillers.json', 'shared/config/insights.json', 'shared/config/playback.json', 'shared/config/vocabulary.json',
                      'shared/config/import.json', 'shared/config/marks.json', 'shared/config/collections.json', 'shared/config/summary-mac.json', 'shared/config/summary.json',
+                     'shared/config/llama-server.json', 'shared/config/llama-server-mac.json', 'shared/config/models.json',
                      'shared/config/mcp-mac.json', 'shared/config/people.json', 'shared/config/ask.json', 'shared/config/calendar.json',
                      'shared/config/calendar-mac.json', 'shared/config/detection.json', 'shared/config/detection-mac.json',
                      'shared/strings/catalog.json',

@@ -15,18 +15,21 @@ enum QuitChoice { case retry, quitAnyway }
 }
 
 /// Whether Quit has anything to wait for: a recording, settings changes still being saved and applied, Delia's own settings
-/// saves (`AppSettings.keep`), My notes, or a title, speaker or line change being saved. A title, a line's words or a speaker's name still being typed ends first,
+/// saves (`AppSettings.keep`), My notes, a title, speaker or line change being saved, or On this Mac's program ending
+/// (summary R28). A title, a line's words or a speaker's name still being typed ends first,
 /// as Return would end it, so its save is queued and counted (note R12, R18 to R20).
 @MainActor func quitMustWait(_ runtime: AppRuntime) -> Bool {
     runtime.ui.finishEdits()
     return runtime.recording.state != .idle || !runtime.settingsWork.isEmpty || runtime.appSettings.keeping || runtime.saver.hasPending
+        || runtime.onThisMac.ending != nil
 }
 
 /// Quit's first step (summary R24): admission of automatic summaries closes at once and the run going on stops, also on the
-/// path that terminates at once, and the notes waiting under the Trash notice stay, moved by nothing (note R17); then whether
-/// Quit has anything to wait for.
+/// path that terminates at once, then On this Mac's download stops and its program ends (R28), and the notes waiting under the
+/// Trash notice stay, moved by nothing (note R17); then whether Quit has anything to wait for.
 @MainActor func closeThenMustWait(_ runtime: AppRuntime) -> Bool {
     runtime.auto.close()
+    runtime.onThisMac.quit()
     runtime.library.dropTrash()
     return quitMustWait(runtime)
 }
@@ -41,6 +44,7 @@ enum QuitChoice { case retry, quitAnyway }
     await runtime.settingsWork.settle()
     let allowed = await flushBeforeQuit(saver: runtime.saver, ask: ask)
     await runtime.appSettings.settle()
+    await runtime.onThisMac.ending?.value
     return allowed
 }
 

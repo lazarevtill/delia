@@ -58,7 +58,11 @@ enum SummaryProblem: Error, Equatable {
         case .model(.cut): (S.summaryErrorCutMac(writer), nil)
         case .model(.empty): (S.summaryErrorEmptyMac(writer), nil)
         case .model(.busy): (S.summaryAppleBusy(), nil)
-        case .model(.failed): (S.summaryAppleFailed(), nil)
+        // On this Mac's request that failed, in the words of a server's; Apple's model's own otherwise.
+        case .model(.failed): (writer == S.summaryEngineDeliaMac() ? S.summaryErrorServerMac(writer) : S.summaryAppleFailed(), nil)
+        case .model(.call): (S.summaryLocalCallWaitMac(), nil)
+        case .model(.program): (S.summaryErrorLocalProgramMac(), nil)
+        case .model(.start): (S.summaryErrorLocalStartMac(), nil)
         case .request(.nothing): (S.summaryErrorNothingMac(), nil)
         case .request(.tooLong): (S.summaryErrorTooLongMac(writer), .settings)
         case .url(.invalid): (S.summaryUrlInvalidMac(), .settings)
