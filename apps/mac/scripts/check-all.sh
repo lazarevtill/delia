@@ -1,8 +1,8 @@
 #!/bin/bash
 # Every Mac check, before every pull request (docs/operations/build.md): the shared checks, the diarizer's framework,
-# the tests of both Swift packages, the real-time object allowlist/self-tests, controller checks, privacy resources,
-# then the Xcode project, Debug/Release startup tests and both app builds, each with its helper for AI apps. It stops at the
-# first failure.
+# llama.cpp's server, the tests of both Swift packages, the real-time object allowlist/self-tests, controller checks,
+# privacy resources, then the Xcode project, Debug/Release startup tests and both app builds, each with its helper for AI
+# apps and its llama.cpp server. It stops at the first failure.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
@@ -17,6 +17,8 @@ python3 -m unittest discover -s tools/tests
 python3 tools/delia.py check
 # The diarizer's sherpa-onnx framework, before SwiftPM resolves it: built once from the pinned release, then verified.
 python3 apps/mac/scripts/build-sherpa-diarizer.py "$PWD" "$PWD/_prive/sherpa-diarizer-build"
+# llama.cpp's server, before XcodeGen names its files: staged once from the pinned release, then verified.
+python3 -I apps/mac/scripts/fetch-llama-server.py "$PWD" "$PWD/_prive/llama-server-build"
 swift_test apps/mac/Packages/DeliaCore
 swift_test apps/mac/Packages/DeliaKit
 python3 apps/mac/scripts/check-audio-rt.py --self-test
@@ -36,6 +38,7 @@ xcodegen --spec apps/mac/project.yml
 xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build
 # The helper for AI apps inside each build, run only over a check folder (docs/specs/mcp.md R2).
 python3 apps/mac/scripts/check-mcp-helper.py Debug
+python3 apps/mac/scripts/check-llama-server.py Debug
 # Startup isolation and error reporting compile and run in both configurations, without launching the app.
 for configuration in Debug Release; do
     xcodebuild -project apps/mac/Delia.xcodeproj -scheme StartupTests -configuration "$configuration" -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build-for-testing
@@ -43,3 +46,4 @@ for configuration in Debug Release; do
 done
 xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build
 python3 apps/mac/scripts/check-mcp-helper.py Release
+python3 apps/mac/scripts/check-llama-server.py Release

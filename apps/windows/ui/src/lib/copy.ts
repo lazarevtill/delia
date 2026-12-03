@@ -68,10 +68,26 @@ export function copyTranscript(note: Pick<NoteFile, "speakers" | "lines">, hideF
   };
 }
 
-/** What Copy copies: the shown tab's text when it has any, else the first of summary, My notes and transcript that has;
- * null when none has. */
-export function copyTarget(shown: NoteTab, has: Record<NoteTab, boolean>): NoteTab | null {
-  return has[shown] ? shown : (NOTE_TABS.find((tab) => has[tab]) ?? null);
+/** One item of Share's menu: a part to copy, Send to webhook, or the export. */
+export type ShareItem = { kind: "copy"; part: NoteTab } | { kind: "send" } | { kind: "export" };
+
+/** Share's menu (R27, webhook R4): Copy summary, Copy My notes and Copy transcript, each while its part has text; then
+ * Send to webhook while it can send; then Export as Markdown while the note can be exported; each group set apart from
+ * the one above it. */
+export function shareMenu(
+  has: Record<NoteTab, boolean>,
+  send: boolean,
+  exportable: boolean,
+): { item: ShareItem; apart: boolean }[] {
+  const items: ShareItem[] = NOTE_TABS.filter((part) => has[part]).map((part) => ({ kind: "copy", part }));
+  if (send) {
+    items.push({ kind: "send" });
+  }
+  if (exportable) {
+    items.push({ kind: "export" });
+  }
+  // The copies come first, so each item after them starts a group.
+  return items.map((item, i) => ({ item, apart: i > 0 && item.kind !== "copy" }));
 }
 
 let turns = 0;

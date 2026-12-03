@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { clipboardTurn, copyNotes, copySummary, copyTranscript, copyTarget } from "../src/lib/copy.ts";
+import { clipboardTurn, copyNotes, copySummary, copyTranscript, shareMenu } from "../src/lib/copy.ts";
 import type { NoteFile } from "../src/lib/note-file.ts";
 
 const shared = (path: string) => readFileSync(new URL(`../../../../shared/fixtures/note/${path}`, import.meta.url), "utf-8");
@@ -62,15 +62,25 @@ test("the summary copies its Markdown and its formatted text", () => {
   });
 });
 
-// spec: note R27. Copy copies what the tab shown holds, else the first of summary, My notes and transcript that has
-// any; null when none has.
-test("Copy takes the shown tab's text, else the first there is", () => {
-  const has = { summary: true, notes: true, transcript: true };
-  assert.equal(copyTarget("notes", has), "notes");
-  assert.equal(copyTarget("transcript", has), "transcript");
-  assert.equal(copyTarget("summary", { ...has, summary: false }), "notes");
-  assert.equal(copyTarget("notes", { summary: false, notes: false, transcript: true }), "transcript");
-  assert.equal(copyTarget("summary", { summary: false, notes: false, transcript: false }), null);
+// spec: note R27, webhook R4. Share's menu: each part to copy while it has text, then Send to webhook, then the export,
+// each group set apart from the one above it; nothing when none can run.
+test("Share lists the copies, then Send to webhook, then the export", () => {
+  const all = { summary: true, notes: true, transcript: true };
+  assert.deepEqual(shareMenu(all, true, true), [
+    { item: { kind: "copy", part: "summary" }, apart: false },
+    { item: { kind: "copy", part: "notes" }, apart: false },
+    { item: { kind: "copy", part: "transcript" }, apart: false },
+    { item: { kind: "send" }, apart: true },
+    { item: { kind: "export" }, apart: true },
+  ]);
+  const none = { summary: false, notes: false, transcript: false };
+  assert.deepEqual(shareMenu({ ...none, transcript: true }, false, true), [
+    { item: { kind: "copy", part: "transcript" }, apart: false },
+    { item: { kind: "export" }, apart: true },
+  ]);
+  assert.deepEqual(shareMenu(none, true, false), [{ item: { kind: "send" }, apart: false }]);
+  assert.deepEqual(shareMenu(none, false, true), [{ item: { kind: "export" }, apart: false }]);
+  assert.deepEqual(shareMenu(none, false, false), []);
 });
 
 // spec: note R27. Only the newest copy writes the clipboard: one that waited for a save loses its turn to a later one.
