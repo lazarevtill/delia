@@ -1,7 +1,7 @@
 // Replays shared/fixtures/voices/ (docs/specs/voice-prints.md R7 to R9, section Fixtures) strictly: each file's shape is
 // checked first (FixtureShape.swift), so a key misspelt or missing, a wrong type or an omitted null fails instead of reading
-// as absent; an empty case or step list, a rule outside R7 to R9 and a missing or extra file fail too. Also reads
-// shared/config/voices.json, whose keys are a case's params.
+// as absent; an empty case, step or speaker list, rules other than the file's own and a missing or extra file fail too.
+// Also reads shared/config/voices.json, whose keys are a case's params.
 import Foundation
 import Testing
 @testable import DeliaCore
@@ -34,8 +34,6 @@ enum VoicesShapes {
 private func load<T: Decodable>(_ type: T.Type, _ name: String, _ shape: Shape) throws -> T {
     try JSONDecoder().decode(type, from: shaped(Data(contentsOf: folder.appending(path: name)), shape, name))
 }
-/// A file's `rules`: some of R7 to R9 and no other.
-private func ruled(_ rules: [String]) -> Bool { !rules.isEmpty && Set(rules).isSubset(of: ["R7", "R8", "R9"]) }
 
 private struct Centroids: Decodable {
     struct Case: Decodable { let name, model: String; let prints: [RememberedPrint]; let expected: [Double]? }
@@ -67,7 +65,7 @@ private struct Recognises: Decodable {
 // spec: voice-prints R7
 @Test func everyVoiceCentroidCase() throws {
     let f = try load(Centroids.self, "centroid.json", VoicesShapes.centroid)
-    try #require(ruled(f.rules) && !f.cases.isEmpty)
+    try #require(f.rules == ["R7"] && !f.cases.isEmpty)
     for c in f.cases {
         let actual = voiceCentroid(prints: c.prints, model: c.model)
         if let expected = c.expected {
@@ -82,7 +80,7 @@ private struct Recognises: Decodable {
 // spec: voice-prints R7 R8
 @Test func everyRememberCase() throws {
     let f = try load(Remembers.self, "remember.json", VoicesShapes.remember)
-    try #require(ruled(f.rules) && !f.cases.isEmpty)
+    try #require(f.rules == ["R8"] && !f.cases.isEmpty)
     for c in f.cases {
         try #require(!c.steps.isEmpty, "\(c.name)")
         let after = c.steps.reduce(c.voices) { voices, s in
@@ -98,7 +96,7 @@ private struct Recognises: Decodable {
 // spec: voice-prints R7 R9
 @Test func everyRecogniseCase() throws {
     let f = try load(Recognises.self, "recognise.json", VoicesShapes.recognise)
-    try #require(ruled(f.rules) && !f.cases.isEmpty)
+    try #require(f.rules == ["R9"] && !f.cases.isEmpty)
     for c in f.cases {
         try #require(!c.speakers.isEmpty, "\(c.name)")
         let speakers = c.speakers.map { VoiceSpeaker(id: $0.id, isMe: $0.isMe, speechSeconds: $0.speechS, print: $0.print) }

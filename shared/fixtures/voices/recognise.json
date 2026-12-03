@@ -293,6 +293,110 @@
       "expected": {}
     },
     {
+      "name": "the lead is over the other voices' scores with their bonus",
+      "params": {
+        "similarity": 0.7,
+        "margin": 0.2,
+        "inviteeBonus": 0.1,
+        "minSpeechSeconds": 20,
+        "maxPrints": 8,
+        "maxVoices": 300
+      },
+      "voices": [
+        {
+          "id": "v-anna",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n0",
+              "speaker": "p2",
+              "startMs": 500,
+              "model": "m1",
+              "q15": [
+                32767,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v-boris",
+          "name": "Boris",
+          "prints": [
+            {
+              "note": "n0",
+              "speaker": "p3",
+              "startMs": 500,
+              "model": "m1",
+              "q15": [
+                21062,
+                25101
+              ]
+            }
+          ]
+        }
+      ],
+      "people": [
+        "Boris"
+      ],
+      "speakers": [
+        {
+          "id": "p2",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32448,
+              4560
+            ]
+          }
+        }
+      ],
+      "expected": {}
+    },
+    {
+      "name": "a name in another script invited in lower case",
+      "voices": [
+        {
+          "id": "v-anna",
+          "name": "Анна",
+          "prints": [
+            {
+              "note": "n0",
+              "speaker": "p2",
+              "startMs": 500,
+              "model": "m1",
+              "q15": [
+                32767,
+                0
+              ]
+            }
+          ]
+        }
+      ],
+      "people": [
+        "анна"
+      ],
+      "speakers": [
+        {
+          "id": "p2",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              21062,
+              25101
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "p2": "v-anna"
+      }
+    },
+    {
       "name": "an invitee's lower bar",
       "voices": [
         {
@@ -385,7 +489,7 @@
       }
     },
     {
-      "name": "equal scores go to the lower speaker id",
+      "name": "equal scores go to the speaker id first as text",
       "voices": [
         {
           "id": "v-anna",
@@ -407,7 +511,7 @@
       "people": [],
       "speakers": [
         {
-          "id": "p3",
+          "id": "p2",
           "isMe": false,
           "speechS": 60,
           "print": {
@@ -419,7 +523,7 @@
           }
         },
         {
-          "id": "p2",
+          "id": "p10",
           "isMe": false,
           "speechS": 60,
           "print": {
@@ -432,7 +536,7 @@
         }
       ],
       "expected": {
-        "p2": "v-anna"
+        "p10": "v-anna"
       }
     },
     {
@@ -606,6 +710,76 @@
       ],
       "expected": {
         "p2": "v-anna"
+      }
+    },
+    {
+      "name": "prints of another size are never compared",
+      "voices": [
+        {
+          "id": "v-anna",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n0",
+              "speaker": "p2",
+              "startMs": 500,
+              "model": "m1",
+              "q15": [
+                32767,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v-boris",
+          "name": "Boris",
+          "prints": [
+            {
+              "note": "n0",
+              "speaker": "p3",
+              "startMs": 500,
+              "model": "m1",
+              "q15": [
+                32767,
+                0,
+                0
+              ]
+            }
+          ]
+        }
+      ],
+      "people": [],
+      "speakers": [
+        {
+          "id": "p2",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32269,
+              5690
+            ]
+          }
+        },
+        {
+          "id": "p3",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "p2": "v-anna",
+        "p3": "v-boris"
       }
     },
     {
