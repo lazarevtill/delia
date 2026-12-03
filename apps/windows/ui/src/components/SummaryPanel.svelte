@@ -1,6 +1,7 @@
 <script lang="ts">
   // A ready note's summary and follow-ups (docs/specs/summary.md R14 to R16): written on a click by the engine chosen in
-  // Settings, with the host they go to named under the button, shown from a safe Markdown subset, each with Copy.
+  // Settings, with the host they go to named under the button, shown from a safe Markdown subset; each follow-up's
+  // answer has Copy, and the note's Share copies the summary (note R27).
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
@@ -252,9 +253,6 @@
       {@const { text, createdMs } = view.summary}
       <div class="answer">
         <Markdown {text} {ontime} under={2} ontick={(index, checked) => tickTask("summary", createdMs, index, checked)} />
-        <button type="button" onclick={() => copy("summary", text)}>
-          {copied === "summary" ? S.summaryCopied() : S.summaryCopy()}
-        </button>
       </div>
     {/if}
     {#if view.newer}

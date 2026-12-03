@@ -56,7 +56,7 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 
 - URL: https://github.com/ggml-org/llama.cpp
 - License: MIT
-- Shipped as files of their own in the Windows installer's `llama` folder: `llama-server.exe` and its libraries
+- Shipped as files of their own: `llama-server.exe` and its libraries in the Windows installer's `llama` folder, and `llama-server` and its libraries in the Mac app's `Contents/Helpers/llama`
 
 ### LLVM OpenMP runtime 20.1
 

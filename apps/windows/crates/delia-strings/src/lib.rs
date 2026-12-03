@@ -2053,10 +2053,10 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
-    pub fn note_copy_more() -> String {
-        let en = "More ways to copy";
-        let ru = "Другие способы копирования";
-        let es = "Más formas de copiar";
+    pub fn note_share() -> String {
+        let en = "Share";
+        let ru = "Поделиться";
+        let es = "Compartir";
         pick(en, ru, es).to_string()
     }
 
@@ -3766,6 +3766,13 @@ pub mod s {
         let ru = "Отправит заголовок, начало, длительность и резюме на {0}.";
         let es = "Envía el título, el inicio, la duración y el resumen a {0}.";
         fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn notes_webhook_sending() -> String {
+        let en = "Sending…";
+        let ru = "Отправка…";
+        let es = "Enviando…";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_webhook_sent() -> String {

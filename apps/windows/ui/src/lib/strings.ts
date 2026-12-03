@@ -1725,10 +1725,10 @@ export const S = {
     const es = "Copiar transcripción";
     return pick(en, ru, es);
   },
-  noteCopyMore(): string {
-    const en = "More ways to copy";
-    const ru = "Другие способы копирования";
-    const es = "Más formas de copiar";
+  noteShare(): string {
+    const en = "Share";
+    const ru = "Поделиться";
+    const es = "Compartir";
     return pick(en, ru, es);
   },
   noteMore(): string {
@@ -3194,6 +3194,12 @@ export const S = {
     const ru = "Отправит заголовок, начало, длительность и резюме на {0}.";
     const es = "Envía el título, el inicio, la duración y el resumen a {0}.";
     return fill(pick(en, ru, es), [a0]);
+  },
+  notesWebhookSending(): string {
+    const en = "Sending…";
+    const ru = "Отправка…";
+    const es = "Enviando…";
+    return pick(en, ru, es);
   },
   notesWebhookSent(): string {
     const en = "Sent.";

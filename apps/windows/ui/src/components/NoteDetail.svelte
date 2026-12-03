@@ -61,7 +61,6 @@
   import People from "./People.svelte";
   import CollectionPick from "./CollectionPick.svelte";
   import SummaryPanel from "./SummaryPanel.svelte";
-  import WebhookSend from "./WebhookSend.svelte";
   import SpeakerInsights from "./SpeakerInsights.svelte";
   import Player, { audioDeleting, audioDeletion, deleteAudio } from "./Player.svelte";
   import { lineAt, player } from "../lib/player.ts";
@@ -76,14 +75,16 @@
   import { askRetranscribe, editsSaved, noteShown } from "../lib/edits.ts";
   import MenuButton, { type MenuItem } from "./MenuButton.svelte";
   import { myNotes } from "./MyNotes.svelte";
+  import { peopleQueue } from "./People.svelte";
   import {
     clipboardTurn,
     copyNotes,
     copySummary,
-    copyTarget,
     copyTranscript,
+    shareMenu,
     toClipboard,
     type Copied,
+    type ShareItem,
   } from "../lib/copy.ts";
   import type { SummaryView } from "../lib/summary.ts";
 
@@ -350,7 +351,7 @@
     }).catch((e: unknown) => (error = String(e)));
   }
 
-  // Note R27: Copy and its menu. Whether the ready note shown has a summary, read again when it changes; the rest is
+  // Note R27: Share and its menu. Whether the ready note shown has a summary, read again when it changes; the rest is
   // read off the note and what My notes holds as typed.
   let summaryOf = $state<{ note: string; has: boolean }>({ note: "", has: false });
   let summaryRead = 0;
@@ -391,8 +392,14 @@
       transcript: transcriptShows,
     };
   }
-  // The note whose text Copy put on the clipboard last, until another tab shows.
-  let copied = $state<string | null>(null);
+  // Note R27, webhook R4: what Share did last, a line under the bar for its note until another Share or export.
+  let shared = $state<{ note: string; text: string; failed: boolean } | null>(null);
+  // An export saved since takes the line.
+  $effect(() => {
+    if (exported !== null) {
+      shared = null;
+    }
+  });
   /** Copies one part as saved: the changes still saving go first, as for the export (R4). */
   async function copy(what: NoteTab) {
     if (detail === null) {
@@ -400,7 +407,7 @@
     }
     const id = detail.id;
     const current = clipboardTurn();
-    error = null;
+    shared = null;
     try {
       let text: Copied;
       if (what === "summary") {
@@ -419,47 +426,101 @@
       }
       if (text.plain !== "" && current()) {
         await toClipboard(text, current);
-        copied = id;
+        shared = { note: id, text: S.summaryCopied(), failed: false };
       }
     } catch (e) {
-      error = String(e);
+      shared = { note: id, text: String(e), failed: true };
     }
   }
-  function copyShown() {
-    const what = detail === null ? null : copyTarget(tabs?.current() ?? "summary", copyable(detail));
-    if (what !== null) {
-      void copy(what);
+
+  // Webhook R4: the webhook as read for the note shown, so Share names its host before the click; the question Send to
+  // webhook asks under the bar, which keeps what it named; and whether a send is under way.
+  type WebhookView = { host: string | null; format: "json" | "slack"; revision: number };
+  let webhook = $state<WebhookView | null>(null);
+  let sending = $state<{ note: string; view: WebhookView & { host: string } } | null>(null);
+  let sendBusy = $state(false);
+  let sendButton = $state<HTMLButtonElement | null>(null);
+  let share = $state<MenuButton | null>(null);
+  function loadWebhook() {
+    invoke<WebhookView>("webhook_get").then(
+      (view) => (webhook = view),
+      () => {},
+    );
+  }
+  // Read again for each note shown, as a webhook saved or removed in Settings meanwhile changes what Share offers.
+  $effect(() => {
+    if (detail !== null) {
+      loadWebhook();
+    }
+  });
+  /** Whether Share can send the note shown to the webhook: a ready note while an address is saved. */
+  const sendable = (note: NoteFile) => note.status === "ready" && webhook !== null && webhook.host !== null;
+
+  /** R4: sends the note the question was asked for, to the address and in the format it named, once its changes are
+   * saved; what goes is what is saved, the note's own changes as they are at the click. */
+  async function send(asked: { note: string; view: WebhookView }) {
+    if (sendBusy) {
+      return;
+    }
+    const { note, view } = asked;
+    sending = null;
+    sendBusy = true;
+    // Said while it goes, as Share offers no second Send meanwhile.
+    shared = { note, text: S.notesWebhookSending(), failed: false };
+    share?.focus();
+    try {
+      const edits = editsSaved(note);
+      if (!(await myNotes.saved(note))) {
+        throw S.notesMyNotesUnsaved();
+      }
+      if (!(await peopleQueue.saved(note))) {
+        throw S.peopleUnsaved();
+      }
+      if (!(await edits)) {
+        throw S.noteChangeFailed();
+      }
+      await invoke("notes_webhook", { id: note, revision: view.revision });
+      shared = { note, text: S.notesWebhookSent(), failed: false };
+    } catch (e) {
+      shared = { note, text: String(e), failed: true };
+      loadWebhook();
+    } finally {
+      sendBusy = false;
     }
   }
-  function copyMenu(): MenuItem[] {
+
+  /** Share's menu, read as it opens (R27, webhook R4). */
+  function shareItems(): MenuItem[] {
     if (detail === null) {
       return [];
     }
     const id = detail.id;
-    const has = copyable(detail);
-    const items: MenuItem[] = [];
-    if (has.summary) {
-      items.push({ label: S.noteCopySummary(), onselect: () => void copy("summary") });
-    }
-    if (has.notes) {
-      items.push({ label: S.noteCopyNotes(), onselect: () => void copy("notes") });
-    }
-    if (has.transcript) {
-      items.push({ label: S.noteCopyTranscript(), onselect: () => void copy("transcript") });
-    }
-    if (canExport(detail)) {
-      items.push({
-        label: S.notesActionExport(),
-        shortcut: WINDOW.export,
-        apart: items.length > 0,
-        onselect: () => {
-          if (!pending) {
-            onexport(id);
-          }
-        },
-      });
-    }
-    return items;
+    const view = webhook;
+    const run = (item: ShareItem) => {
+      if (item.kind === "copy") {
+        void copy(item.part);
+      } else if (item.kind === "send") {
+        if (view !== null && view.host !== null && !sendBusy) {
+          shared = null;
+          sending = { note: id, view: { ...view, host: view.host } };
+          void tick().then(() => sendButton?.focus());
+        }
+      } else if (!pending) {
+        shared = null;
+        onexport(id);
+      }
+    };
+    const labels: Record<NoteTab, () => string> = {
+      summary: S.noteCopySummary,
+      notes: S.noteCopyNotes,
+      transcript: S.noteCopyTranscript,
+    };
+    return shareMenu(copyable(detail), sendable(detail) && !sendBusy, canExport(detail)).map(({ item, apart }) => ({
+      label: item.kind === "copy" ? labels[item.part]() : item.kind === "send" ? S.notesWebhook() : S.notesActionExport(),
+      shortcut: item.kind === "export" ? WINDOW.export : undefined,
+      apart,
+      onselect: () => run(item),
+    }));
   }
   /** More: Re-transcribe while it can run, and Delete, which moves to the Recycle Bin after its Undo notice. */
   function moreMenu(): MenuItem[] {
@@ -501,7 +562,6 @@
   // that panel scrolls: shown again, it follows the live lines if it did, else comes back where it was.
   let transcriptPlace: { note: string; follow: boolean; top: number } | null = null;
   function tabShown(tab: NoteTab) {
-    copied = null;
     if (detail?.status !== "recording") {
       transcriptPlace = null;
       return;
@@ -612,22 +672,19 @@
         ></progress>
       </div>
     {/if}
-    <!-- The command bar, one row (R27): Copy, which copies the tab shown, and its menu of each part and Export, then
-         More with Re-transcribe and Delete, set apart at its end. Re-transcribe's question opens under it, and its
-         Cancel gives the focus back to More. -->
+    <!-- The command bar, one row (R27): Share, whose menu copies each part, sends to the webhook and exports, then More
+         with Re-transcribe and Delete, set apart at its end. A question of either opens under it, and its Cancel gives
+         the focus back to its button. -->
     {@const copies = copyable(detail)}
-    {@const canCopy = copies.summary || copies.notes || copies.transcript}
     <div class="commands">
-      {#if canCopy || canExport(detail)}
-        <span class="pair">
-          <button type="button" class="joined" onclick={copyShown} aria-disabled={!canCopy}>
-            <span class="icon" aria-hidden="true">{"\uE8C8"}</span>
-            {copied === detail.id ? S.summaryCopied() : S.summaryCopy()}
-          </button>
-          <MenuButton split label={S.noteCopyMore()} title={S.noteCopyMore()} menu={copyMenu}>
+      {#if shareMenu(copies, sendable(detail), canExport(detail)).length > 0}
+        <MenuButton bind:this={share} label={S.noteShare()} menu={shareItems}>
+          <span class="labelled">
+            <span class="icon" aria-hidden="true">{"\uE72D"}</span>
+            {S.noteShare()}
             <span class="icon chevron" aria-hidden="true">{"\uE70D"}</span>
-          </MenuButton>
-        </span>
+          </span>
+        </MenuButton>
       {/if}
       {#if retranscribable || canTrash(detail)}
         <span class="end">
@@ -636,7 +693,6 @@
           </MenuButton>
         </span>
       {/if}
-      <span class="copied" role="status">{copied === detail.id ? S.summaryCopied() : ""}</span>
     </div>
     {#if retranscribable && asking !== null && asking.id === detail.id}
       {@const { answer } = asking}
@@ -656,12 +712,40 @@
         </button>
       </div>
     {/if}
-    {#if exported !== null && exported.id === detail.id}
-      <p class="exported" role="status">{exported.text}</p>
+    {#if sending !== null && sending.note === detail.id}
+      {@const asked = sending}
+      <!-- Webhook R4: what goes and to which host, named before the click; only Send sends. -->
+      <div class="ask" role="group" aria-labelledby="webhook-ask">
+        <p id="webhook-ask">
+          {asked.view.format === "slack"
+            ? S.notesWebhookSendsSlack(asked.view.host)
+            : S.notesWebhookSends(asked.view.host)}
+        </p>
+        <button type="button" bind:this={sendButton} onkeydown={ignoreHeld} onclick={() => void send(asked)}>
+          {S.briefSend()}
+        </button>
+        <button
+          type="button"
+          onclick={() => {
+            sending = null;
+            share?.focus();
+          }}
+        >
+          {S.noteCancel()}
+        </button>
+      </div>
+    {/if}
+    <!-- What Share or the export did last for this note: Copied, Sent or Saved to, said as it changes; why not, as an
+         alert. -->
+    {@const said = shared?.note === detail.id ? shared : null}
+    {@const saved = said === null && exported?.id === detail.id ? exported.text : ""}
+    <p class="shared" role="status">{said !== null && !said.failed ? said.text : saved}</p>
+    {#if said !== null && said.failed}
+      <p class="error" role="alert">{said.text}</p>
     {/if}
     <NoteTabs bind:this={tabs} id={detail.id} status={detail.status} transcriptControl={playable} onselect={tabShown}>
       {#snippet summary()}
-        <!-- A ready note's summary first, what it is opened for, then Ask about this call and Send to webhook. -->
+        <!-- A ready note's summary first, what it is opened for, then Ask about this call. -->
         <SummaryPanel
           id={detail.id}
           ontime={showTime}
@@ -669,7 +753,6 @@
           onsuggest={(names) => (suggestions = { note: detail?.id ?? "", names })}
         />
         <Ask only={detail.id} ontime={showTime} />
-        <WebhookSend id={detail.id} />
       {/snippet}
       {#snippet notes()}
         <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
@@ -777,27 +860,14 @@
   .commands .end {
     margin-left: auto;
   }
-  /* Copy and its arrow, one split button. */
-  .pair {
-    display: inline-flex;
-  }
-  .joined {
+  /* Share's icon, its name and its arrow. */
+  .labelled {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
   }
   .chevron {
     font-size: 12px;
-  }
-  /* Said to screen readers only; the button already shows it. */
-  .copied {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
   }
   .ask {
     display: flex;
@@ -810,8 +880,12 @@
     flex-basis: 100%;
     margin: 0;
   }
-  .exported {
+  .shared {
     margin: 8px 0 0;
     color: var(--delia-muted);
+  }
+  /* Kept in the accessibility tree while empty, so what it says next is announced. */
+  .shared:empty {
+    margin: 0;
   }
 </style>
