@@ -16,7 +16,7 @@ import Testing
     return local
 }
 /// A runtime whose Mac lists On this Mac, chosen.
-@MainActor private func chosenRuntime(_ dir: DataDir, local: FakeTextModel? = nil) async throws -> AppRuntime {
+@MainActor private func chosenRuntime(_ dir: DataDir, local: (any TextModel)? = nil) async throws -> AppRuntime {
     let runtime = try AppRuntime(dir: dir, reconcileModels: false, local: local)
     runtime.onThisMac.listed = true
     #expect(await runtime.engines.choose(SummaryEngines.delia))
@@ -265,9 +265,90 @@ private func answer(_ text: String, finish: String = "stop") -> [String: Any] { 
     runtime.appSettings.saved = { _ in saves.value += 1 }
     await local.remove()
     #expect(runtime.summaries.running[id] == nil && runtime.summaries.problems[id] == nil, "stopped as Cancel stops it")
-    #expect(held.steps.suffix(2) == ["stop", "remove"] && !local.inPlace && local.line == .idle)
+    #expect(held.steps.suffix(3) == ["stop", "remove", "open"] && !local.inPlace && local.line == .idle)
     #expect(runtime.engines.chosen.id == SummaryEngines.apple && runtime.appSettings.value.summaryEngine == nil && saves.value == 1)
     #expect(runtime.appSettings.value.autoChoice(SummaryEngines.apple)?.on == true)
+}
+
+// spec: summary R30 R12: from Remove's start to its end no request is let in: the model reads as not ready and the program's
+// admission is closed, through the program's end, the saved choice of Apple Intelligence and the deletion, which comes only
+// after that choice saved
+@MainActor @Test(.timeLimit(.minutes(1))) func removeLetsNoRequestInAndDeletesOnlyOnceTheChoiceSaved() async throws {
+    let held = HeldOnThisMac(), local = local(held)
+    held.inPlace = true; await local.load()
+    #expect(local.state == .ready)
+    var atChoice: (state: TextModelState, steps: [String])?
+    local.chooseApple = { atChoice = (local.state, held.steps); return true }
+    await local.remove()
+    let seen = try #require(atChoice)
+    #expect(seen.state == .downloading && seen.steps.first == "close" && seen.steps.contains("stop") && !seen.steps.contains("remove"))
+    #expect(held.steps.suffix(2) == ["remove", "open"] && !local.inPlace && local.state == .downloading)
+}
+
+// spec: summary R30: a Remove whose choice of Apple Intelligence could not be saved deletes nothing, so On this Mac stays chosen
+// with its file, and no launch downloads it again
+@MainActor @Test(.timeLimit(.minutes(1))) func aRemoveWhoseChoiceDidNotSaveKeepsTheFile() async throws {
+    let held = HeldOnThisMac(), local = local(held)
+    held.inPlace = true; await local.load()
+    local.chooseApple = { false }
+    await local.remove()
+    #expect(!held.steps.contains("remove") && held.steps.last == "open" && local.inPlace && local.state == .ready)
+}
+
+// spec: summary R28: Quit's first step closes the program's admission, also before it served anything in this launch, so a
+// clicked summary waiting for a call's end, which Quit's wait lets end, starts no program during shutdown
+@MainActor @Test(.timeLimit(.minutes(1))) func quitClosesTheProgramBeforeAWaitingSummaryCanStartIt() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(engine: SummaryEngines.delia, state: .downloading, maxRequestChars: 60_000)
+    let runtime = try await chosenRuntime(dir, local: model), runner = runtime.summaries, local = runtime.onThisMac
+    runtime.heldOnThisMac.inPlace = true; await local.load()
+    local.callStarts()
+    let id = try await readySummaryNote(runtime)
+    runner.write(id, template: "general")
+    try await waitUntil { runner.running[id]?.phase == .waiting(.call) }
+    #expect(!local.used)
+    _ = closeThenMustWait(runtime)
+    #expect(runtime.heldOnThisMac.steps.contains("close") && !runtime.heldOnThisMac.steps.contains("call-ended"), "closed at once, before the call ends")
+    #expect(local.ending == nil, "nothing to end: it never started")
+    runner.cancel(id)
+}
+
+// spec: summary R27 R28: on On this Mac the title's limit starts once its request holds the program, so a title that waits for
+// the slot another request holds is not cut by its deadline, and is sent with the title's own limit
+@MainActor @Test(.timeLimit(.minutes(1))) func theTitleOnThisMacWaitsForTheSlotBeforeItsLimit() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let gate = AsyncGate(), served = Shared(0), limits = Mutex<[Double]>([])
+    let send: EngineSend = { _, _, body, sent, _ in
+        limits.withLock { $0.append(sent.requestSeconds) }
+        let system = ((try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["messages"] as? [[String: String]])?.first?["content"] ?? ""
+        let text = system.hasPrefix("You name meetings") ? "Friday release" : "Summary."
+        return .success((200, try! JSONSerialization.data(withJSONObject: ["choices": [["message": ["content": text], "finish_reason": "stop"]]])))
+    }
+    // The second request, the title's, waits for the slot until the gate opens, as behind another request.
+    let serve: LlamaTextModel.Serve = { request in
+        if served.value > 0 { await gate.wait() }
+        served.value += 1
+        return try await request(4321, "start-key")
+    }
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let config = try JSONDecoder().decode(SummaryConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary.json")))
+    let llama = LlamaTextModel(feed: ModelStates(.downloading), config: config, scripts: [],
+                               limits: EngineLimits(connectSeconds: 5, requestSeconds: config.onThisPc.requestSeconds, maxAnswerBytes: config.maxAnswerBytes),
+                               serve: serve, send: send)
+    let runtime = try await chosenRuntime(dir, local: llama), auto = autoQueue(runtime), store = runtime.recording.store
+    runtime.heldOnThisMac.inPlace = true; await runtime.onThisMac.load()
+    runtime.summaries.titleBound = { _ in } // a deadline that has passed at once: only a request's own limit may bound it
+    var note = try await store.create(startMs: 7, title: "Call · 11-25 10:01", startLocal: "2026-11-25 10:01", status: .ready, ownTitle: true)
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    note.body.lines = [NoteLine(id: "l0", speaker: "me", startMs: 0, endMs: 900, text: "We ship on Friday.")]
+    note = try await store.save(note)
+    madeReady(auto, note)
+    try await waitUntil { runtime.summaries.saved[note.header.id] == 1 && served.value == 1 }
+    try await Task.sleep(for: .milliseconds(100)) // the title waits for the slot
+    await gate.open()
+    try await waitUntil { auto.current == nil }
+    #expect(try await store.load(note.header.id).header.title == "Friday release")
+    #expect(limits.withLock { $0 } == [config.onThisPc.requestSeconds, config.title.requestSeconds])
 }
 
 // MARK: R3, R28: a click's run

@@ -59,7 +59,7 @@ import Synchronization
     /// (summary R28 to R30).
     let onThisMac: OnThisMac
     let heldOnThisMac = HeldOnThisMac()
-    let localModel: FakeTextModel
+    let localModel: any TextModel
     let calendarNotices = FakeNotices()
     /// Detection with the shipped apps, off until a test turns it on, over a microphone's watch the test tells (detection R1), on
     /// the test's clock and a timer's sleep the test wakes; wired to the recording and the island as the app wires it.
@@ -95,7 +95,7 @@ import Synchronization
          noteWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) },
          removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) },
          settingsWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) },
-         webhookKeys: WebhookKeys = .memory(), textModel: any TextModel = FakeTextModel(), local: FakeTextModel? = nil,
+         webhookKeys: WebhookKeys = .memory(), textModel: any TextModel = FakeTextModel(), local: (any TextModel)? = nil,
          summaryKeys: @escaping (String) -> WebhookKeys = { _ in .memory() }) throws {
         let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
         func data(_ path: String) throws -> Data { try Data(contentsOf: shared.appending(path: path)) }
@@ -160,10 +160,12 @@ import Synchronization
         let summaryConfig: SummaryConfig = try json("config/summary.json"), summaryMac: SummaryMacConfig = try json("config/summary-mac.json")
         let net: TransferSettings = try json("config/net.json")
         let llama: LlamaServerMac = try json("config/llama-server-mac.json")
-        let localModel = local ?? FakeTextModel(engine: SummaryEngines.delia, state: .downloading, maxRequestChars: summaryConfig.onThisPc.maxRequestChars)
+        let localModel: any TextModel = local ?? FakeTextModel(engine: SummaryEngines.delia, state: .downloading, maxRequestChars: summaryConfig.onThisPc.maxRequestChars)
         let onThisMac = OnThisMac(listed: false, size: 5_154_941_280, reserve: llama.download.reserveBytes,
                                   operations: heldOnThisMac.operations(size: 5_154_941_280), callOn: { transcription.callOn })
-        onThisMac.stateChanged = { localModel.set($0) }; localModel.set(onThisMac.state)
+        // The stand-in's state, or On this Mac's own model's feed.
+        let tell: (TextModelState) -> Void = { (localModel as? FakeTextModel)?.set($0); (localModel as? LlamaTextModel)?.feed.set($0) }
+        onThisMac.stateChanged = tell; tell(onThisMac.state)
         self.localModel = localModel; self.onThisMac = onThisMac
         engines = SummaryEngines(settings: appSettings, config: summaryConfig, model: textModel, local: (localModel, { onThisMac.listed }),
             limits: EngineLimits(connectSeconds: net.connectTimeoutSeconds, requestSeconds: summaryConfig.requestSeconds, maxAnswerBytes: summaryConfig.maxAnswerBytes),

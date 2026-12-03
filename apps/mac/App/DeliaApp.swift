@@ -277,7 +277,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                     size: localSize, reserve: llama.download.reserveBytes,
                     operations: OnThisMacOperations(installed: files.installed, missing: files.missing,
                         download: { try await catalog.verifyAndInstall(set: set, progress: $0) }, cancel: { await catalog.cancel(set: set) },
-                        remove: files.remove, free: { try? freeBytes(models) }, watch: watchConnection,
+                        remove: files.remove, free: { try? freeBytes(models) }, watch: watchConnection, admit: { program.admit($0) },
                         callStarts: { await program.callStarts() }, callEnded: { await program.callEnded() }, stop: { await program.stop(final: $0) }),
                     callOn: { transcription.callOn })
                 let feed = ModelStates(.downloading), local = onThisMac

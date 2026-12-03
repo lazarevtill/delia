@@ -43,7 +43,9 @@ struct OnThisMacOperations {
     /// Starts reading whether the connection allows the download, neither expensive nor constrained nor missing, telling its
     /// first read and each change; returns what stops it.
     var watch: @MainActor (_ told: @escaping @MainActor (Bool) -> Void) -> () -> Void
-    /// The program (`LocalProgram`): a call starts, a call ended, and its end, final at Quit.
+    /// The program (`LocalProgram`): its admission closed or opened at once, a call starts, a call ended, and its end, final at
+    /// Quit.
+    var admit: @MainActor (_ open: Bool) -> Void
     var callStarts: @Sendable () async -> Void
     var callEnded: @Sendable () async -> Void
     var stop: @Sendable (_ final: Bool) async -> Void
@@ -120,8 +122,9 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
     @ObservationIgnored var chosen: () -> Bool = { false }
     /// Remove's second step: every run on it stops as Cancel stops it.
     @ObservationIgnored var stopRuns: () -> Void = {}
-    /// Remove's last step: Apple Intelligence chosen, in one save with its consent (R12, R25).
-    @ObservationIgnored var chooseApple: () async -> Void = {}
+    /// Remove's step before the deletion: Apple Intelligence chosen, in one save with its consent (R12, R25); false when it was
+    /// not saved.
+    @ObservationIgnored var chooseApple: () async -> Bool = { true }
     /// Where a failure's code goes: the app's log, or a test's record.
     @ObservationIgnored var log: (String) -> Void = { appLog.error("\($0, privacy: .public)") }
     @ObservationIgnored private let operations: OnThisMacOperations
@@ -141,8 +144,12 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
         self.listed = listed; self.size = size; self.reserve = reserve; self.operations = operations; self.callOn = callOn
     }
 
-    /// The model's state: waiting during a call, ready once the file is in place, else getting ready.
-    var state: TextModelState { call ? .call : inPlace ? .ready : .downloading }
+    /// Remove is under way: no request is let in until it ends.
+    private(set) var removing = false
+    /// Quit began: the program lets no request in again, also once a Remove under way ends.
+    @ObservationIgnored private var quitting = false
+    /// The model's state: waiting during a call, ready once the file is in place and no Remove is under way, else getting ready.
+    var state: TextModelState { call ? .call : inPlace && !removing ? .ready : .downloading }
     /// What the pages say now.
     var line: Line {
         if inPlace { return .ready }
@@ -198,24 +205,29 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
             stateChanged(state); pump()
         }
     }
-    /// R30's Remove, in its order: the download stops, every run on it stops as Cancel does, the program ends, the set's folder
-    /// goes with its `.part`, and Apple Intelligence is chosen.
+    /// R30's Remove, in its order, with no request let in from its start to its end: the download stops, every run on it stops
+    /// as Cancel does, the program ends, Apple Intelligence is chosen, and only once that is saved the set's folder goes with its
+    /// `.part`, so a choice that could not be saved keeps the file and On this Mac, and no launch downloads it again.
     func remove() async {
+        removing = true; operations.admit(false); stateChanged(state) // before anything awaits
+        defer { removing = false; if !quitting { operations.admit(true) }; stateChanged(state) }
         asked = false; anyway = false; short = nil; failure = nil
         let running = job != nil
         pump()
+        stopRuns()
         // The download is stopped, and its folder closed, before it is deleted.
         if running { await operations.cancel() }
         await last?.value
-        stopRuns()
         let stop = operations.stop
         await step { await stop(false) }.value
+        guard await chooseApple() else { log("on-this-mac-remove-unsaved"); return }
         do { try await operations.remove() } catch { log("on-this-mac-remove-failed") }
-        inPlace = await operations.installed(); stateChanged(state)
-        await chooseApple()
+        inPlace = await operations.installed()
     }
-    /// Quit: the download stops, and the program, once it served in this launch, ends for good.
+    /// Quit's first step: the program lets no request in from now on, whether it served one in this launch or not, the download
+    /// stops, and the program, once it served, ends for good.
     func quit() {
+        quitting = true; operations.admit(false)
         asked = false
         pump()
         let stop = operations.stop
@@ -324,7 +336,7 @@ func anywaySize(_ bytes: Int64) -> String {
         summaries?.cancelAll(engine: SummaryEngines.delia)
         if let ask, let scope = ask.asking, ask.writers[scope]?.engine == SummaryEngines.delia { ask.cancel() }
     }
-    local.chooseApple = { [weak engines] in _ = await engines?.choose(SummaryEngines.apple) }
+    local.chooseApple = { [weak engines] in await engines?.choose(SummaryEngines.apple) ?? false }
 }
 
 /// A check launch's and a test's stand-in for On this Mac's file, connection and program: nothing downloads, nothing is
@@ -359,6 +371,7 @@ func anywaySize(_ bytes: Int64) -> String {
                 Task { @MainActor in self.watchers[id]?(self.connection) } // the first read arrives after the start, as macOS's does
                 return { self.steps.append("unwatch"); self.watchers[id] = nil }
             },
+            admit: { open in self.steps.append(open ? "open" : "close") },
             callStarts: { await MainActor.run { self.steps.append("call-starts") } },
             callEnded: { await MainActor.run { self.steps.append("call-ended") } },
             stop: { final in await MainActor.run { self.steps.append(final ? "stop-final" : "stop") } })

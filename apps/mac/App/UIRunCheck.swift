@@ -1189,7 +1189,7 @@ struct UICheckConfig: Decodable {
         await frame(settings)
         try require(pressAccessibilityElement(settings, label: S.summaryLocalRemove(), after: S.summarySettingsHeadingMac()), "on-this-mac-remove")
         try await until("on-this-mac-removed") {
-            engines.chosen.id == SummaryEngines.apple && !local.inPlace && held.steps.suffix(2) == ["stop", "remove"] && shows(settings, S.summaryAppleStays())
+            engines.chosen.id == SummaryEngines.apple && !local.inPlace && held.steps.suffix(3) == ["stop", "remove", "open"] && shows(settings, S.summaryAppleStays())
         }
         settings.performClose(nil)
         try await until("on-this-mac-close") { settingsWindow() == nil }

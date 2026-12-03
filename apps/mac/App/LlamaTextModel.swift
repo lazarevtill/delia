@@ -26,7 +26,13 @@ struct LlamaTextModel: TextModel {
     var maxRequestChars: Int { config.onThisPc.maxRequestChars }
 
     func answer(system: String, user: String) async -> Result<String, TextModelFailure> {
-        let config = config, scripts = scripts, limits = limits, send = send
+        await answer(system: system, user: user, requestSeconds: limits.requestSeconds)
+    }
+    /// One request whose own limit, `requestSeconds`, starts once it holds the program, as the title's does (R27, R28), never
+    /// while it waits for the slot another request holds.
+    func answer(system: String, user: String, requestSeconds: Double) async -> Result<String, TextModelFailure> {
+        let limits = EngineLimits(connectSeconds: self.limits.connectSeconds, requestSeconds: requestSeconds, maxAnswerBytes: self.limits.maxAnswerBytes)
+        let config = config, scripts = scripts, send = send
         do {
             return .success(try await serve { port, key in
                 guard var base = URLComponents(string: config.onThisPc.baseUrl) else { throw TextModelFailure.failed }

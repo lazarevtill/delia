@@ -237,6 +237,9 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
         let begun = ContinuousClock.now, seconds = config.title.requestSeconds
         let answer: Result<String, SummaryProblem>
         switch snapshot {
+        case .onDevice(let model as LlamaTextModel):
+            // On this Mac: the title's limit starts once its request holds the program, not while another request holds it.
+            answer = await model.answer(system: request.system, user: request.user, requestSeconds: seconds).mapError { .model($0) }
         case .onDevice(let model):
             let bound = titleBound
             answer = await withTaskGroup(of: Result<String, SummaryProblem>?.self) { group in
