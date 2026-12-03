@@ -66,7 +66,7 @@ On branches or decided, not on `main` yet. Do not build these on the Mac ahead o
 
 ### Decided
 
-- **On this PC during a call** (owner, 2026-12-03, for both apps): Windows takes the Mac's rule. A call that starts ends the program whoever's run holds it; a clicked summary, follow-up, question or brief waits until the call ends, with Cancel. R30's start is unchanged: it already starts once setup completes, after the speech sets. Item 7 of the refresh plan's Next.
+- **On this PC during a call** (owner, 2026-12-03, for both apps): Windows takes the Mac's rule. A call that starts ends the program whoever's run holds it; a clicked summary, follow-up, question or brief waits until the call ends, with Cancel. R30's start is unchanged: it already starts once setup completes, after the speech sets. Item 8 of the refresh plan's Next.
 - **Where Windows puts the note's commands:** one Share button gathers Copy, Send to webhook (named first, with Send and Cancel, as on the Mac) and Export; Rewrite summary, with Template and Language in its menu, sits at the top of the Summary tab, so a long summary never hides it. The Mac's redesign keeps Export and More in the toolbar and Rewrite under the summary; nothing shared changes with either choice.
 
 ### The Windows UI refresh
