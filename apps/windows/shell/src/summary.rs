@@ -566,7 +566,7 @@ pub(crate) fn ask_within(
     if engine.preset.key == "required" && key.is_none() {
         return Err(("noKey", s::summary_error_no_key()));
     }
-    exchange(engine, &base, key, system, user, request_seconds)
+    exchange(engine, &base, key, system, user, request_seconds, None)
 }
 
 /// R28: the request to the program on this PC: its preset's base URL on the port of the lease's start, with that
@@ -592,6 +592,7 @@ fn on_this_pc(
         system,
         user,
         request_seconds,
+        crate::local_engine::grammar(system, user),
     );
     // A failed request ends its own start, and no other; the next request starts the program again.
     if answer.is_err() {
@@ -607,7 +608,8 @@ fn with_port(base: &str, port: u16) -> String {
     format!("{}:{port}{}", &base[..path], &base[path..])
 }
 
-/// R4 to R6, R8: the request sent to `base` with `key`, and the answer's text.
+/// R4 to R6, R8: the request sent to `base` with `key`, and the answer's text; `grammar`, llama.cpp's, goes with the
+/// request to the program on this PC alone (R28).
 fn exchange(
     engine: &Engine,
     base: &str,
@@ -615,6 +617,7 @@ fn exchange(
     system: &str,
     user: &str,
     request_seconds: u64,
+    grammar: Option<String>,
 ) -> Result<String, (&'static str, String)> {
     let request: WireRequest = match engine.preset.protocol() {
         Protocol::Anthropic => {
@@ -637,7 +640,12 @@ fn exchange(
             )
         }
         Protocol::OpenAi => {
-            openai_request(base, &CONFIG.openai.path, &engine.model, key, system, user)
+            let mut request =
+                openai_request(base, &CONFIG.openai.path, &engine.model, key, system, user);
+            if let Some(grammar) = grammar {
+                request.body["grammar"] = grammar.into();
+            }
+            request
         }
     };
     let limits = SendLimits {
@@ -1255,6 +1263,41 @@ mod tests {
             !sent.to_lowercase().contains("authorization"),
             "no key: {sent}"
         );
+        assert!(
+            !sent.contains("\"grammar\""),
+            "a grammar only for the program on this PC: {sent}"
+        );
+    }
+
+    // spec: summary R28
+    #[test]
+    fn a_request_with_a_grammar_carries_it_in_its_body() {
+        let (url, sent) = engine_once(
+            r#"{"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}"#,
+        );
+        let (settings, _) = edited(
+            &Settings::default(),
+            "custom",
+            &format!("{url}/v1"),
+            "local",
+        )
+        .unwrap();
+        let custom = engine(&settings, "custom").unwrap();
+        let grammar = crate::local_engine::grammar("s", "Обсудили релиз.").unwrap();
+        let reply = super::exchange(
+            &custom,
+            &format!("{url}/v1"),
+            None,
+            "s",
+            "u",
+            30,
+            Some(grammar.clone()),
+        );
+        assert_eq!(reply, Ok("OK".to_string()));
+        let sent = sent.join().unwrap();
+        let body: serde_json::Value =
+            serde_json::from_str(&sent[sent.find("\r\n\r\n").unwrap() + 4..]).unwrap();
+        assert_eq!(body["grammar"], grammar);
     }
 
     // spec: summary R12 R13
