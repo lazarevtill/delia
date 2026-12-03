@@ -1725,10 +1725,10 @@ export const S = {
     const es = "Copiar transcripción";
     return pick(en, ru, es);
   },
-  noteCopyMore(): string {
-    const en = "More ways to copy";
-    const ru = "Другие способы копирования";
-    const es = "Más formas de copiar";
+  noteShare(): string {
+    const en = "Share";
+    const ru = "Поделиться";
+    const es = "Compartir";
     return pick(en, ru, es);
   },
   noteMore(): string {

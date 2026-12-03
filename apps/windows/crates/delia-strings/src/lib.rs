@@ -2053,10 +2053,10 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
-    pub fn note_copy_more() -> String {
-        let en = "More ways to copy";
-        let ru = "Другие способы копирования";
-        let es = "Más formas de copiar";
+    pub fn note_share() -> String {
+        let en = "Share";
+        let ru = "Поделиться";
+        let es = "Compartir";
         pick(en, ru, es).to_string()
     }
 

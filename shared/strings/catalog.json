@@ -2979,10 +2979,10 @@
         "mac"
       ]
     },
-    "note.copy.more": {
-      "en": "More ways to copy",
-      "ru": "Другие способы копирования",
-      "es": "Más formas de copiar",
+    "note.share": {
+      "en": "Share",
+      "ru": "Поделиться",
+      "es": "Compartir",
       "platforms": [
         "windows"
       ]
