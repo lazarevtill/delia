@@ -77,7 +77,12 @@
 
 {#each shown as block, i (i)}
   {#if block.kind === "heading"}
-    <svelte:element this={`h${headingLevel(shown, block.level, under)}`} class="heading">{@render line(block.runs)}</svelte:element>
+    {@const level = headingLevel(shown, block.level, under)}
+    <!-- R16: the answer's own levels, each smaller than the one above it, so a part of a summary reads apart from
+         its sections. -->
+    <svelte:element this={`h${level}`} class="heading depth-{Math.min(level - under - 1, 2)}"
+      >{@render line(block.runs)}</svelte:element
+    >
   {:else if block.kind === "paragraph"}
     <p>{@render line(block.runs)}</p>
   {:else}
@@ -104,10 +109,22 @@
 {/each}
 
 <style>
-  .heading {
-    margin: 8px 0 4px;
-    font-size: 14px;
-    font-weight: 600;
+  /* The type ramp's Body Large, then Body Strong, then Body Strong in the muted colour, each with less space before. */
+  .depth-0 {
+    margin: 20px 0 8px;
+    font: 600 18px/24px var(--font-display);
+  }
+  .depth-1 {
+    margin: 16px 0 4px;
+    font: 600 14px/20px var(--font-text);
+  }
+  .depth-2 {
+    margin: 12px 0 4px;
+    font: 600 14px/20px var(--font-text);
+    color: var(--delia-muted);
+  }
+  .heading:first-child {
+    margin-top: 0;
   }
   .tasks {
     list-style: none;

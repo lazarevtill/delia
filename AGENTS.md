@@ -33,7 +33,7 @@ On the Mac, run the shared Python commands below as `python3`.
   - UI run check, against a test launch with the WebView2 DevTools port: `node scripts/ui-check.mjs` ([Windows](docs/platforms/windows.md#the-ui-run-check))
   - hardware tests (play audio, load models): `$env:DELIA_HW_TESTS=1; cargo test -p <crate> --locked -- --ignored --nocapture <name>` ([Hardware tests](docs/development/hardware-tests.md))
 - Mac, from the repository root ([Mac](docs/platforms/mac.md)):
-  - once on a fresh checkout, before any DeliaKit or Xcode build (`check-all.sh` runs it too): `python3 apps/mac/scripts/build-sherpa-diarizer.py "$PWD" "$PWD/_prive/sherpa-diarizer-build"` ([Build](docs/operations/build.md#mac))
+  - once on a fresh checkout, before any DeliaKit or Xcode build (`check-all.sh` runs them too): `python3 apps/mac/scripts/build-sherpa-diarizer.py "$PWD" "$PWD/_prive/sherpa-diarizer-build"` and `python3 -I apps/mac/scripts/fetch-llama-server.py "$PWD" "$PWD/_prive/llama-server-build"` ([Build](docs/operations/build.md#mac))
   - every check, before every pull request (there is no macOS CI): `apps/mac/scripts/check-all.sh`
   - package tests: `swift test --package-path apps/mac/Packages/DeliaCore` and `swift test --package-path apps/mac/Packages/DeliaKit`
   - the Xcode project, on a fresh checkout and after a change to `apps/mac/project.yml` or a source file added or removed: `xcodegen --spec apps/mac/project.yml`
