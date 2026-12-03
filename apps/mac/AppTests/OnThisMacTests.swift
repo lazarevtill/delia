@@ -282,6 +282,19 @@ private func answer(_ text: String, finish: String = "stop") -> [String: Any] { 
     #expect(file.summary?.preset == SummaryEngines.delia)
 }
 
+// spec: summary R24: the notes On this Mac still owes at a quit wait again at the next launch while it is still the engine
+@MainActor @Test(.timeLimit(.minutes(1))) func onThisMacsOwedNotesWaitAgainAtTheNextLaunch() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try await chosenRuntime(dir), auto = autoQueue(runtime)
+    let id = try await readySummaryNote(runtime)
+    madeReady(auto, try await runtime.recording.store.load(id))
+    try await waitUntil { runtime.appSettings.value.summaryAutoWaiting == [id] }
+    auto.close(); await runtime.appSettings.settle()
+    let again = try AppRuntime(dir: dir, reconcileModels: false)
+    again.onThisMac.listed = true
+    #expect(autoQueue(again, open: false).waiting == [id])
+}
+
 // spec: summary R26: On this Mac's program missing or damaged, or failing to start on the processor too, pauses; its file not in
 // place, its download and a call do not
 @MainActor @Test func theProgramsFailuresPauseAndTheDownloadAndACallDoNot() {
