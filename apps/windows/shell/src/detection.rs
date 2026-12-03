@@ -8,7 +8,9 @@
 use crate::notes::{self, NotesState};
 use crate::strings::s;
 use delia_audio::{SessionWatch, Waker};
-use delia_core::detection::{Action, Detector, MeetingApp, OthersQuiet, Rules, Running, holding};
+use delia_core::detection::{
+    Action, Detector, MeetingApp, OthersQuiet, Rules, Running, holding, same_name,
+};
 use delia_core::log::log;
 use delia_notes::{ActionError, CallEndStop, RecorderStatus};
 use delia_store::settings::save_settings;
@@ -170,12 +172,8 @@ fn window_titles(executables: &[String]) -> Vec<String> {
         // SAFETY: as above; another process's caption is read without a message, at most the buffer's length.
         let text = whole(|buffer| unsafe { GetWindowTextW(hwnd, buffer) });
         let ours = !text.is_empty()
-            && delia_audio::process_name(pid).is_some_and(|name| {
-                found
-                    .executables
-                    .iter()
-                    .any(|e| e.eq_ignore_ascii_case(&name))
-            });
+            && delia_audio::process_name(pid)
+                .is_some_and(|name| found.executables.iter().any(|e| same_name(e, &name)));
         if ours {
             found.titles.push(String::from_utf16_lossy(&text));
         }
@@ -824,7 +822,7 @@ mod tests {
         let rules = rules();
         for (process, app) in [
             ("CiscoJabber", "Cisco Jabber"),
-            ("DiscordPTB", "Discord"),
+            ("DiscordPTB", "Discord PTB"),
             ("browser", "Yandex Browser"),
             ("vkws-call-service", "VK WorkSpace"),
             // MTS Link's executable is `МТС Линк.exe`, a name in Cyrillic.
@@ -838,6 +836,26 @@ mod tests {
             .find(|app| app.name == "Yandex Browser")
             .unwrap();
         assert!(yandex.browser);
+        // A name another program that takes the microphone also runs as is not listed, as a native app's
+        // automatic start would record it: Express Dictate's, Max's, and LINE's main window, which records voice messages.
+        for other in ["express", "max", "line"] {
+            assert!(holding(&rules, &[other.into()]).is_empty(), "{other}");
+        }
+    }
+
+    // spec: detection R1
+    #[test]
+    fn a_macs_listed_helper_extends_its_apps_bundle_id() {
+        // As the Mac checks it: another build of an app, with an id of its own, is an app of its own.
+        for app in &config().apps {
+            for id in app._mac.iter().skip(1) {
+                assert!(
+                    id == "com.apple.avconferenced" || id.starts_with(&format!("{}.", app._mac[0])),
+                    "{}: {id}",
+                    app.name
+                );
+            }
+        }
     }
 
     // spec: calendar R2

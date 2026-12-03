@@ -31,6 +31,14 @@ pub struct Rules {
     pub apps: Vec<MeetingApp>,
 }
 
+/// R1: whether a listed executable name is a process's, without regard to case, in any script.
+pub fn same_name(listed: &str, process: &str) -> bool {
+    listed
+        .chars()
+        .flat_map(char::to_lowercase)
+        .eq(process.chars().flat_map(char::to_lowercase))
+}
+
 /// R1: the apps holding the microphone, each once and in the rules' order, from the executable names, without
 /// `.exe`, of the processes with an active capture session; a name is compared without regard to case, in any script.
 pub fn holding<'a>(rules: &'a Rules, processes: &[String]) -> Vec<&'a str> {
@@ -38,13 +46,9 @@ pub fn holding<'a>(rules: &'a Rules, processes: &[String]) -> Vec<&'a str> {
         .apps
         .iter()
         .filter(|app| {
-            processes.iter().any(|process| {
-                app.windows.iter().any(|name| {
-                    name.chars()
-                        .flat_map(char::to_lowercase)
-                        .eq(process.chars().flat_map(char::to_lowercase))
-                })
-            })
+            processes
+                .iter()
+                .any(|process| app.windows.iter().any(|name| same_name(name, process)))
         })
         .map(|app| app.name.as_str())
         .collect()
@@ -521,7 +525,7 @@ pub fn cut_at(left: i64, now: u64, rules: &Rules) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MeetingApp, Rules, holding};
+    use super::{MeetingApp, Rules, holding, same_name};
 
     // spec: detection R1
     #[test]
@@ -541,5 +545,8 @@ mod tests {
         };
         assert_eq!(holding(&rules, &["МТС Линк".into()]), ["MTS Link"]);
         assert!(holding(&rules, &["мтс".into()]).is_empty());
+        // Calendar R2 finds the app's windows by the same comparison.
+        assert!(same_name("мтс линк", "МТС Линк") && same_name("ms-teams", "MS-Teams"));
+        assert!(!same_name("мтс линк", "мтс"));
     }
 }
