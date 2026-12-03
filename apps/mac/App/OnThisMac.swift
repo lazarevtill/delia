@@ -137,8 +137,12 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
     /// What stops the connection's monitor, and which monitor is the one running.
     @ObservationIgnored private var unwatch: (() -> Void)?
     @ObservationIgnored private var watching: UUID?
-    /// The program's steps, one after another, so a call's end never reaches it before its start.
+    /// The program's stops, one after another, and its call steps, one after another, so a call's end never reaches it before
+    /// its start, and a call's start never waits behind a graceful stop's grace.
     @ObservationIgnored private var program: Task<Void, Never>?
+    @ObservationIgnored private var calls: Task<Void, Never>?
+    /// The last stopped download's cancel, which the next download waits for, so a cancel that lands late never stops it.
+    @ObservationIgnored private var cancelling: Task<Void, Never>?
 
     init(listed: Bool, size: Int64, reserve: Int64, operations: OnThisMacOperations, callOn: @escaping () -> Bool) {
         self.listed = listed; self.size = size; self.reserve = reserve; self.operations = operations; self.callOn = callOn
@@ -191,14 +195,14 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
     func callStarts() {
         call = true; stateChanged(state)
         pump()
-        step(operations.callStarts)
+        callStep(operations.callStarts)
     }
     /// The call ended, unless another holds it still, as a recording that ends while detection holds its call: once the program
     /// may start again, a run may ask it and the download goes on.
     func callEnded() {
         guard call, !callOn() else { return }
         call = false
-        let program = step(operations.callEnded)
+        let program = callStep(operations.callEnded)
         Task {
             await program.value
             guard !call else { return } // another call started meanwhile
@@ -216,7 +220,7 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
         pump()
         stopRuns()
         // The download is stopped, and its folder closed, before it is deleted.
-        if running { await operations.cancel() }
+        if running { await cancelling?.value }
         await last?.value
         let stop = operations.stop
         await step { await stop(false) }.value
@@ -254,10 +258,11 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
         begin()
     }
     private func begin() {
-        let id = UUID(), operations = operations, before = last, total = size
+        let id = UUID(), operations = operations, before = last, stopped = cancelling, total = size
         job = id; progress = (0, total); failure = nil
         last = Task {
             await before?.value
+            await stopped?.value
             // A stop that came while the last download unwound is this one's too: it never starts.
             guard self.job == id else { return }
             let ended: (any Error)?
@@ -290,17 +295,25 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
     private func stopDownload() {
         guard job != nil else { return }
         job = nil; progress = nil
-        let cancel = operations.cancel
-        Task { await cancel() }
+        let cancel = operations.cancel, before = cancelling
+        cancelling = Task { await before?.value; await cancel() }
     }
     private func stopWatching() {
         unwatch?(); unwatch = nil; watching = nil; connection = nil
     }
-    /// One step of the program, after the one before it.
+    /// One stop of the program, after the one before it.
     @discardableResult private func step(_ work: @escaping @Sendable () async -> Void) -> Task<Void, Never> {
         let before = program
         let next = Task { await before?.value; await work() }
         program = next
+        return next
+    }
+    /// One call step of the program, after the call step before it alone: `LocalProgram` ends the program at once on a call,
+    /// also while a graceful stop waits out its grace.
+    @discardableResult private func callStep(_ work: @escaping @Sendable () async -> Void) -> Task<Void, Never> {
+        let before = calls
+        let next = Task { await before?.value; await work() }
+        calls = next
         return next
     }
 }
@@ -349,10 +362,24 @@ func anywaySize(_ bytes: Int64) -> String {
     private(set) var steps: [String] = []
     private var watchers: [UUID: (Bool) -> Void] = [:]
     private var waiting: CheckedContinuation<Void, any Error>?
+    /// A cancel, or the program's graceful stop, held until released, as one that arrives late or takes its grace.
+    var holdCancel = false, holdStop = false
+    private var heldCancels: [CheckedContinuation<Void, Never>] = [], heldStops: [CheckedContinuation<Void, Never>] = []
+    func releaseCancel() { holdCancel = false; heldCancels.forEach { $0.resume() }; heldCancels = [] }
+    func releaseStop() { holdStop = false; heldStops.forEach { $0.resume() }; heldStops = [] }
     /// Whether the download waits for `land()` or `fail()`.
     var downloading: Bool { waiting != nil }
 
     func land() { inPlace = true; waiting?.resume(); waiting = nil }
+    /// The download waiting when the cancel arrives stops, keeping its bytes.
+    private func cancelled() async {
+        if holdCancel { await withCheckedContinuation { heldCancels.append($0) } }
+        steps.append("cancel"); waiting?.resume(throwing: CancellationError()); waiting = nil
+    }
+    private func stopped(_ final: Bool) async {
+        steps.append(final ? "stop-final" : "stop")
+        if holdStop { await withCheckedContinuation { heldStops.append($0) } }
+    }
     func fail(_ error: ModelDownloadError = .download) { waiting?.resume(throwing: error); waiting = nil }
     /// The connection changes, as macOS tells a monitor.
     func allow(_ allows: Bool) { connection = allows; for told in watchers.values { told(allows) } }
@@ -362,7 +389,7 @@ func anywaySize(_ bytes: Int64) -> String {
             installed: { await MainActor.run { self.inPlace } },
             missing: { self.missing },
             download: { progress in try await self.download(size: size, progress) },
-            cancel: { await MainActor.run { self.steps.append("cancel"); self.waiting?.resume(throwing: CancellationError()); self.waiting = nil } },
+            cancel: { await self.cancelled() },
             remove: { await MainActor.run { self.steps.append("remove"); self.inPlace = false } },
             free: { self.free },
             watch: { told in
@@ -374,7 +401,7 @@ func anywaySize(_ bytes: Int64) -> String {
             admit: { open in self.steps.append(open ? "open" : "close") },
             callStarts: { await MainActor.run { self.steps.append("call-starts") } },
             callEnded: { await MainActor.run { self.steps.append("call-ended") } },
-            stop: { final in await MainActor.run { self.steps.append(final ? "stop-final" : "stop") } })
+            stop: { final in await self.stopped(final) })
     }
     private func download(size: Int64, _ progress: @escaping @Sendable (Int, Int) async -> Void) async throws {
         steps.append("download")

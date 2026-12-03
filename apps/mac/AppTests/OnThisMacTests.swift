@@ -206,6 +206,36 @@ private func answer(_ text: String, finish: String = "stop") -> [String: Any] { 
     #expect(held.steps.filter { $0 == "download" }.count == 1 && !held.downloading && local.line == .metered)
 }
 
+// spec: summary R30: a download stopped by a connection change and started again at the next waits for that stop's cancel, so a
+// cancel that arrives late never cancels the download that replaced it
+@MainActor @Test(.timeLimit(.minutes(1))) func aLateCancelNeverStopsTheDownloadThatReplacedIt() async throws {
+    let held = HeldOnThisMac(), local = local(held)
+    local.chose(SummaryEngines.delia)
+    try await waitUntil { held.downloading }
+    held.holdCancel = true
+    held.fail(.download); held.allow(false); held.allow(true) // the transfer ends as the connection blinks
+    try await Task.sleep(for: .milliseconds(100))
+    held.releaseCancel()
+    try await waitUntil { held.steps.filter { $0 == "download" }.count == 2 && held.downloading }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(held.downloading && local.line == .running(done: 2_000_000_000, total: 5_000_000_000), "the late cancel stopped the old one only")
+}
+
+// spec: summary R28 R30 recording R45: a call that starts while Remove waits for the program's graceful stop ends the program at
+// once, not after that stop's grace
+@MainActor @Test(.timeLimit(.minutes(1))) func aCallDuringRemoveEndsTheProgramAtOnce() async throws {
+    let held = HeldOnThisMac(), local = local(held)
+    held.inPlace = true; await local.load()
+    held.holdStop = true
+    let removing = Task { await local.remove() }
+    try await waitUntil { held.steps.contains("stop") }
+    local.callStarts()
+    try await waitUntil { held.steps.contains("call-starts") }
+    #expect(!held.steps.contains("remove"), "while the graceful stop still waits")
+    held.releaseStop()
+    await removing.value
+}
+
 // spec: summary R30: a transfer the connection cut keeps the click and the monitor, says so, and goes on from its `.part` at the
 // connection's next change; any other failure takes the click back and says the download failed or could not be saved
 @MainActor @Test(.timeLimit(.minutes(1))) func aTransferTheConnectionCutGoesOnAtItsNextChange() async throws {
