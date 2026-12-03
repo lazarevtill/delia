@@ -1,31 +1,38 @@
 // On this Mac's program on this Mac (docs/development/hardware-tests.md, Mac On this Mac): opt-in with DELIA_HW_TESTS=1,
 // as it runs the staged llama.cpp server with Gemma 4 E4B on the graphics chip for minutes. It plays and records nothing,
-// sends no input and reaches no other host, and refuses to run while an app uses the default microphone, so never in a call.
+// sends no input and reaches no other host, and runs only while no app uses a microphone, so never in a call.
 import CoreAudio
 import Darwin
 import DeliaCore
 import Foundation
+import Synchronization
 import Testing
 @testable import DeliaNet
 
 private let checkout = (0..<7).reduce(URL(filePath: #filePath)) { p, _ in p.deletingLastPathComponent() }
 
-/// Why the test must not run now: an app is using the default microphone, as in a call, or macOS does not say; nil when it
-/// may. It reads the device's state and opens nothing.
+/// Why the program must not run now: an app is using a microphone, any of them, as in a call, or macOS does not say; nil
+/// when it may. It reads each audio process's input state, as meeting detection does, and opens nothing.
 private func microphoneBusy() -> String? {
-    var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+    let system = AudioObjectID(kAudioObjectSystemObject)
+    var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList, mScope: kAudioObjectPropertyScopeGlobal,
                                              mElement: kAudioObjectPropertyElementMain)
-    var device = AudioObjectID(kAudioObjectUnknown), size = UInt32(MemoryLayout<AudioObjectID>.size)
-    guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr else {
-        return "macOS did not say which microphone is the default"
+    var size: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr else { return "macOS did not list the apps that use audio" }
+    var processes = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+    guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &processes) == noErr else { return "macOS did not list the apps that use audio" }
+    for process in processes.prefix(Int(size) / MemoryLayout<AudioObjectID>.size) {
+        var running: UInt32 = 0, pid: pid_t = -1, valueSize = UInt32(MemoryLayout<UInt32>.size)
+        address.mSelector = kAudioProcessPropertyIsRunningInput
+        let status = AudioObjectGetPropertyData(process, &address, 0, nil, &valueSize, &running)
+        if status == kAudioHardwareBadObjectError { continue } // it went away meanwhile
+        guard status == noErr else { return "macOS did not say whether an app uses a microphone" }
+        guard running != 0 else { continue }
+        address.mSelector = kAudioProcessPropertyPID; valueSize = UInt32(MemoryLayout<pid_t>.size)
+        _ = AudioObjectGetPropertyData(process, &address, 0, nil, &valueSize, &pid)
+        return "process \(pid) is using a microphone, as in a call; run it again once the call has ended"
     }
-    guard device != kAudioObjectUnknown else { return nil } // no microphone, no call
-    var running: UInt32 = 0
-    size = UInt32(MemoryLayout<UInt32>.size); address.mSelector = kAudioDevicePropertyDeviceIsRunningSomewhere
-    guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &running) == noErr else {
-        return "macOS did not say whether the default microphone is in use"
-    }
-    return running != 0 ? "an app is using the default microphone, as in a call; run it again once the call has ended" : nil
+    return nil
 }
 
 /// The lifetime peak of `pid`'s memory footprint, as Activity Monitor counts it.
@@ -133,7 +140,8 @@ private let russian = CallWords(
 
 // spec: summary R28: the staged program on this Mac's chip summarizes an hour-long English call and an hour-long Russian one,
 // each in one request: the start's seconds, cold then warm, the tokens per second of the prompt and of the answer, the
-// child's peak footprint and whether the start fell back to the processor, written as JSON to DELIA_HW_OUT
+// child's peak footprint and whether the start fell back to the processor; then how long a call's end takes while it
+// writes; all written as JSON to DELIA_HW_OUT. A microphone in use, before or during a request, ends the program as a call does.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["DELIA_HW_TESTS"] == "1", "runs llama.cpp's server with Gemma; DELIA_HW_TESTS=1"),
       .timeLimit(.minutes(90)))
 func anHourLongCallOnThisMacsProgram() async throws {
@@ -161,23 +169,35 @@ func anHourLongCallOnThisMacsProgram() async throws {
     let general = try #require(config.prompt.templates.first { $0.id == "general" }).instructions
     let limits = EngineLimits(connectSeconds: net.connectTimeoutSeconds, requestSeconds: onThisPc.requestSeconds, maxAnswerBytes: config.maxAnswerBytes)
     let local = LocalProgram(program: program, model: model, run: shipped.run)
-    var runs: [[String: Any]] = []
-    for (index, (language, words)) in [("en", english), ("ru", russian)].enumerated() {
-        if let busy = microphoneBusy() {
-            print("local-program refused: \(busy)")
-            Issue.record("refused: \(busy)")
-            break
+    await local.endOrphans() // a run of this test that was interrupted left its program
+    func refused(_ why: String) { print("local-program refused: \(why)"); Issue.record("refused: \(why)") }
+    /// `request` to the program, with its port and key, ended as a call ends it should a microphone come into use meanwhile.
+    func watched<T: Sendable>(_ request: @escaping @Sendable (Int, String) async throws -> T) async throws -> T {
+        let watcher = Task {
+            while (try? await Task.sleep(for: .seconds(2))) != nil {
+                if let busy = microphoneBusy() { refused(busy); await local.callStarts(); return }
+            }
         }
+        defer { watcher.cancel() }
+        return try await local.send(request)
+    }
+    func requests(_ words: CallWords) throws -> (SummaryNote, EngineRequest)? {
         let note = SummaryNote(title: words.title, people: words.people, myNotes: "", lines: words.call(maxChars: onThisPc.maxRequestChars - 2000))
         guard case .single(let request) = try summaryPlan(note, instructions: general, prompt: config.prompt, maxRequestChars: onThisPc.maxRequestChars,
-                                                         partShare: config.partShare) else {
+                                                         partShare: config.partShare) else { return nil }
+        return (note, request)
+    }
+    var runs: [[String: Any]] = []
+    for (index, (language, words)) in [("en", english), ("ru", russian)].enumerated() {
+        if let busy = microphoneBusy() { refused(busy); break }
+        guard let (note, request) = try requests(words) else {
             Issue.record("the \(language) call does not fit one request")
             continue
         }
         let asked = ContinuousClock.now
         let measured: (Duration, Result<(status: Int, body: Data), EngineSendError>, UInt64?)
         do {
-            measured = try await local.send { port, key in
+            measured = try await watched { port, key in
                 let started = ContinuousClock.now - asked
                 let wire = wireRequest(request, engine: .openai, base: "http://127.0.0.1:\(port)/v1", model: "", key: key, config: config)
                 let answer = await postEngine(URL(string: wire.url)!, headers: wire.headers, body: wire.body, userAgent: net.userAgent, limits: limits, direct: true)
@@ -185,8 +205,9 @@ func anHourLongCallOnThisMacsProgram() async throws {
                 return (started, answer, pid.flatMap(peakFootprint))
             }
         } catch {
-            print("local-program \(language): no start: \(error)")
+            print("local-program \(language): no answer: \(error)")
             runs.append(["language": language, "failure": "\(error)"])
+            if error as? LocalProgramError == .call { break }
             continue
         }
         let (started, answer, peak) = measured
@@ -206,8 +227,32 @@ func anHourLongCallOnThisMacsProgram() async throws {
         }
         print("local-program \(language): \(row)")
         runs.append(row)
-        await local.stop() // the next start is warm: the file is in macOS's cache and Metal's shaders are compiled
+        await local.stop(final: false) // the next start is warm: the file is in macOS's cache and Metal's shaders are compiled
     }
+    // A call that starts while it writes: how long from the call to the program's exit, SIGTERM then SIGKILL after `stopSeconds`.
+    var callEnd: [String: Any] = [:]
+    if runs.count == 2, microphoneBusy() == nil, let (_, request) = try requests(english) {
+        let sent = Mutex(false)
+        let cut = Task {
+            try await watched { port, key in
+                let wire = wireRequest(request, engine: .openai, base: "http://127.0.0.1:\(port)/v1", model: "", key: key, config: config)
+                sent.withLock { $0 = true }
+                _ = await postEngine(URL(string: wire.url)!, headers: wire.headers, body: wire.body, userAgent: net.userAgent, limits: limits, direct: true)
+            }
+        }
+        // Up to both starts' time for the request to be sent.
+        for _ in 0..<Int(shipped.run.startSeconds * 10) where !sent.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(200)) }
+        if sent.withLock({ $0 }) {
+            try await Task.sleep(for: .seconds(10)) // well into the prompt
+            let called = ContinuousClock.now
+            await local.callStarts()
+            callEnd["seconds"] = seconds(ContinuousClock.now - called)
+        }
+        callEnd["request"] = await { do { try await cut.value; return "answered" } catch { return "\(error)" } }()
+        await local.callEnded()
+        print("local-program call's end: \(callEnd)")
+    }
+    await local.stop()
     let memory = ProcessInfo.processInfo.physicalMemory, processor = await local.processorOnly
     #expect(await local.pid == nil, "the program ended")
     let result: [String: Any] = [
@@ -215,7 +260,7 @@ func anHourLongCallOnThisMacsProgram() async throws {
         "meetsMemoryFloor": meetsMemoryFloor(installed: memory, floor: shipped.download.minMemoryBytes),
         "performanceCores": performanceCores() ?? -1,
         "threads": programThreads(performanceCores: performanceCores(), processors: ProcessInfo.processInfo.activeProcessorCount),
-        "processorFallback": processor, "runs": runs,
+        "processorFallback": processor, "runs": runs, "callEnd": callEnd,
     ]
     try FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
     try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]).write(to: out)
