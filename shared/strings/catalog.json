@@ -2979,10 +2979,10 @@
         "mac"
       ]
     },
-    "note.copy.more": {
-      "en": "More ways to copy",
-      "ru": "Другие способы копирования",
-      "es": "Más formas de copiar",
+    "note.share": {
+      "en": "Share",
+      "ru": "Поделиться",
+      "es": "Compartir",
       "platforms": [
         "windows"
       ]
@@ -6033,6 +6033,14 @@
       "en": "Sends the title, start, length and summary to {0}.",
       "ru": "Отправит заголовок, начало, длительность и резюме на {0}.",
       "es": "Envía el título, el inicio, la duración y el resumen a {0}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.webhook.sending": {
+      "en": "Sending…",
+      "ru": "Отправка…",
+      "es": "Enviando…",
       "platforms": [
         "windows"
       ]
