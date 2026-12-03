@@ -17,6 +17,7 @@ struct FoldStyle: DisclosureGroupStyle {
                     configuration.label
                     Spacer(minLength: 0)
                 }
+                .frame(minHeight: 28)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
