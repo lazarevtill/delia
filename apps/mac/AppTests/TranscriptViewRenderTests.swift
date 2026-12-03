@@ -263,7 +263,7 @@ import Testing
     #expect(retries().count == 1)
     var button: NSObject?
     _ = accessibilityNodes(window, stop: { node, object in
-        guard node.role == "AXDisclosureTriangle", node.label == S.notesActionRetry() else { return false }
+        guard node.role == "AXButton", node.label == S.notesActionRetry() else { return false }
         button = object; return true
     })
     _ = try #require(button).perform(NSSelectorFromString("accessibilityPerformPress"))
