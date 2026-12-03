@@ -959,6 +959,10 @@ struct UICheckConfig: Decodable {
         guard let w = window() else { throw UICheckFailure.step("summary-window") }
         try require(pressAccessibilityElement(w, label: S.summaryWriteMac()), "summary-write")
         try await until("summary-written") { UIRunCheckRules.shows(nodes(), S.summaryRewrite()) && UIRunCheckRules.shows(nodes(), "We ship on Friday. Anna books the venue.") }
+        // Each answer's Copy, read while that answer is in view: a follow-up scrolled to the top can take an earlier one's out.
+        var copies = Set<String>()
+        func readCopies() { copies.formUnion(nodes().filter { $0.role == "AXButton" && $0.label.hasPrefix(S.summaryCopy()) }.map(\.label)) }
+        readCopies()
         func file() async -> SummaryFile? { if case .file(let file)? = try? await store.summary(id) { file } else { nil } }
         try require(await file()?.summary?.text.contains("- [ ] Book the venue") == true, "summary-saved")
         let task = "Book the venue (0:01)" // the box's label: the task's whole text, its time too
@@ -977,12 +981,13 @@ struct UICheckConfig: Decodable {
         }
         try require(pressAccessibilityElement(w, label: S.summaryFollowUpActionsMac()), "summary-actions")
         try await until("summary-actions-written") { UIRunCheckRules.shows(nodes(), "Two tasks came up. Both are due this week.") }
+        readCopies()
         let prompt = runtime.engines.config.prompt, actions = prompt.followUps.first { $0.id == "actions" }
         try require(model.requests.last?.system == actions.map { prompt.systemText($0.instructions, language: "Spanish") }, "summary-actions-language")
         try require(pressAccessibilityElement(w, label: S.summaryFollowUpEmailMac()), "summary-email")
         try await until("summary-email-written") { UIRunCheckRules.shows(nodes(), S.summaryOpenMailMac()) }
-        let copies = nodes().filter { $0.role == "AXButton" && $0.label.hasPrefix(S.summaryCopy()) }.map(\.label)
-        try require(Set(copies) == [S.summaryCopySummaryMac(), S.summaryCopyActionsMac(), S.summaryCopyEmailMac()], "summary-copy-labels")
+        readCopies()
+        try require(copies == [S.summaryCopySummaryMac(), S.summaryCopyActionsMac(), S.summaryCopyEmailMac()], "summary-copy-labels")
         // Suggest speaker names: its answer saved, and its name beside Person 2's first line, there as the line's VoiceOver
         // action, which gives it. The line under the follow-ups is scrolled out of the answers' lazy card by the email's reveal,
         // so the App tests pin it.
