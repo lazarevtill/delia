@@ -1,4 +1,4 @@
-// Voice prints, the merging of voices and remembered voices (docs/specs/voice-prints.md R1 to R7): pure math over
+// Voice prints, the merging of voices and remembered voices (docs/specs/voice-prints.md R1 to R9): pure math over
 // whatever vectors the caller's embedding model gives. Vectors of different sizes are never compared.
 import Foundation
 
@@ -103,7 +103,7 @@ public func storedPrint(_ turns: [VoiceTurn], speaker: String, fingerprint: Stri
     return StoredVoicePrint(model:fingerprint,q15:quantizeQ15(p))
 }
 
-// Remembered voices (R7): the math alone, with the app's print fingerprint passed in.
+// Remembered voices (R7 to R9): the math alone, with the app's print fingerprint and `shared/config/voices.json` passed in.
 
 /// R7: a print a remembered voice keeps, a speaker's stored print (R4) with the note it came from, the speaker's id there and
 /// the call's start.
@@ -124,6 +124,33 @@ public struct StoredVoice: Codable, Sendable, Equatable {
     public var prints: [RememberedPrint]
     public init(id: String, name: String, prints: [RememberedPrint]) { self.id = id; self.name = name; self.prints = prints }
 }
+/// `shared/config/voices.json`: the values of R8 and R9.
+public struct VoicesConfig: Decodable, Sendable {
+    public let similarity, margin, inviteeBonus, minSpeechSeconds: Double
+    public let maxPrints, maxVoices: Int
+}
+/// A speaker of a note as R8 and R9 read it: whether it is Me, what its lines add up to in seconds, and its stored print.
+public struct VoiceSpeaker: Sendable, Equatable {
+    public var id: String
+    public var isMe: Bool
+    public var speechSeconds: Double
+    public var print: StoredVoicePrint?
+    public init(id: String, isMe: Bool, speechSeconds: Double, print: StoredVoicePrint?) {
+        self.id = id; self.isMe = isMe; self.speechSeconds = speechSeconds; self.print = print
+    }
+}
+/// R8: the name the user gave `speaker` of the note `note`, which started at `startMs`; nil for a name Delia gives. A new
+/// voice of that name takes the id `newVoice`.
+public struct VoiceNaming: Sendable, Equatable {
+    public var note: String
+    public var startMs: Int64
+    public var speaker: VoiceSpeaker
+    public var name: String?
+    public var newVoice: String
+    public init(note: String, startMs: Int64, speaker: VoiceSpeaker, name: String?, newVoice: String) {
+        self.note = note; self.startMs = startMs; self.speaker = speaker; self.name = name; self.newVoice = newVoice
+    }
+}
 /// R7: the unit mean of the prints of `model`, each read as q15 / 32767 with equal weight; nil with none, prints of
 /// different sizes or a zero mean.
 public func voiceCentroid(prints: [RememberedPrint], model: String) -> [Float]? {
@@ -136,4 +163,63 @@ public func voiceCentroid(prints: [RememberedPrint], model: String) -> [Float]? 
     guard let sum else { return nil }
     let norm = sqrt(sum.reduce(0) { $0 + $1*$1 })
     return norm > 0 ? sum.map { Float($0/norm) } : nil
+}
+/// R8, R9: the speaker's print when it can be remembered or matched: not Me, a print of `model` and enough speech.
+private func matchablePrint(_ s: VoiceSpeaker, model: String, minSpeechSeconds: Double) -> StoredVoicePrint? {
+    guard !s.isMe, s.speechSeconds >= minSpeechSeconds, let print = s.print, print.model == model else { return nil }
+    return print
+}
+/// R7: two names of voices the same, as people R1 compares names: trimmed, then ignoring case.
+private func sameVoiceName(_ a: String, _ b: String) -> Bool { sameName(whiteSpaceTrimmed(a), whiteSpaceTrimmed(b)) }
+/// R8: the voices once the user gave a speaker a name. Its print from that note leaves its voice; then, for a name that is
+/// not blank and not Delia's, from a speaker that can be remembered, it joins the voice of that name, or a new one added
+/// last. A voice left with no print is forgotten, and past `maxVoices` the one whose newest print is oldest.
+public func remembering(_ voices: [StoredVoice], naming: VoiceNaming, model: String, parameters p: VoicesConfig) -> [StoredVoice] {
+    var voices = voices.map { v in
+        var v = v; v.prints.removeAll { $0.note == naming.note && $0.speaker == naming.speaker.id }; return v
+    }
+    if let name = naming.name.map(whiteSpaceTrimmed), !name.isEmpty,
+       let print = matchablePrint(naming.speaker, model: model, minSpeechSeconds: p.minSpeechSeconds) {
+        let i: Int
+        if let found = voices.firstIndex(where: { sameVoiceName($0.name, name) }) { i = found } else {
+            voices.append(StoredVoice(id: naming.newVoice, name: name, prints: [])); i = voices.count-1
+        }
+        var prints = voices[i].prints.filter { $0.model == model && $0.note != naming.note }
+        prints.append(RememberedPrint(note: naming.note, speaker: naming.speaker.id, startMs: naming.startMs, model: model, q15: print.q15))
+        prints.sort { ($0.startMs, $0.note) < ($1.startMs, $1.note) }
+        voices[i].prints = Array(prints.suffix(max(0, p.maxPrints)))
+    }
+    // Forgotten only now, so a speaker named again under its voice's name keeps that voice and its id.
+    voices.removeAll { $0.prints.isEmpty }
+    func heard(_ v: StoredVoice) -> (Int64, String, String) {
+        let newest = v.prints.map { ($0.startMs, $0.note) }.max { $0 < $1 }!
+        return (newest.0, newest.1, v.id)
+    }
+    while voices.count > max(0, p.maxVoices), let oldest = voices.indices.min(by: { heard(voices[$0]) < heard(voices[$1]) }) {
+        voices.remove(at: oldest)
+    }
+    return voices
+}
+/// R9: each matched speaker's guess, the id of a remembered voice; a speaker with none is left out.
+public func recognising(speakers: [VoiceSpeaker], voices: [StoredVoice], people: [String], model: String,
+                        parameters p: VoicesConfig) -> [String: String] {
+    let centroids = voices.compactMap { v in voiceCentroid(prints: v.prints, model: model).map { (voice: v, centroid: $0) } }
+    var pairs: [(score: Double, speaker: String, voice: String)] = []
+    for speaker in speakers {
+        guard let print = matchablePrint(speaker, model: model, minSpeechSeconds: p.minSpeechSeconds) else { continue }
+        let scores = centroids.map { c in
+            (voiceCosine(print.q15.map(Float.init), c.centroid) ?? -.infinity)
+                + (people.contains { sameVoiceName($0, c.voice.name) } ? p.inviteeBonus : 0)
+        }
+        for (i, score) in scores.enumerated()
+        where score >= p.similarity && scores.indices.allSatisfy({ $0 == i || score >= scores[$0]+p.margin }) {
+            pairs.append((score, speaker.id, centroids[i].voice.id))
+        }
+    }
+    pairs.sort { a, b in a.score == b.score ? (a.speaker, a.voice) < (b.speaker, b.voice) : a.score > b.score }
+    var guesses: [String: String] = [:], taken: Set<String> = []
+    for pair in pairs where guesses[pair.speaker] == nil && !taken.contains(pair.voice) {
+        guesses[pair.speaker] = pair.voice; taken.insert(pair.voice)
+    }
+    return guesses
 }

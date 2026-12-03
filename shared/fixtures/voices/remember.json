@@ -1,0 +1,1045 @@
+{
+  "rules": [
+    "R8"
+  ],
+  "model": "m1",
+  "params": {
+    "similarity": 0.7,
+    "margin": 0.1,
+    "inviteeBonus": 0.1,
+    "minSpeechSeconds": 20,
+    "maxPrints": 8,
+    "maxVoices": 300
+  },
+  "cases": [
+    {
+      "name": "a name keeps the voice",
+      "voices": [],
+      "steps": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-p2"
+        }
+      ],
+      "expected": [
+        {
+          "id": "v-n1-p2",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n1",
+              "speaker": "p2",
+              "startMs": 1000,
+              "model": "m1",
+              "q15": [
+                32767,
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a later call adds its print",
+      "voices": [],
+      "steps": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-p2"
+        },
+        {
+          "note": "n2",
+          "speaker": "p3",
+          "startMs": 2000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32269,
+              5690
+            ]
+          },
+          "voice": "v-n2-p3"
+        }
+      ],
+      "expected": [
+        {
+          "id": "v-n1-p2",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n1",
+              "speaker": "p2",
+              "startMs": 1000,
+              "model": "m1",
+              "q15": [
+                32767,
+                0
+              ]
+            },
+            {
+              "note": "n2",
+              "speaker": "p3",
+              "startMs": 2000,
+              "model": "m1",
+              "q15": [
+                32269,
+                5690
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "past maxPrints the oldest call goes",
+      "params": {
+        "similarity": 0.7,
+        "margin": 0.1,
+        "inviteeBonus": 0.1,
+        "minSpeechSeconds": 20,
+        "maxPrints": 2,
+        "maxVoices": 300
+      },
+      "voices": [],
+      "steps": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-p2"
+        },
+        {
+          "note": "n2",
+          "speaker": "p2",
+          "startMs": 2000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32269,
+              5690
+            ]
+          },
+          "voice": "v-n2-p2"
+        },
+        {
+          "note": "n3",
+          "speaker": "p2",
+          "startMs": 3000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              31650,
+              8481
+            ]
+          },
+          "voice": "v-n3-p2"
+        }
+      ],
+      "expected": [
+        {
+          "id": "v-n1-p2",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n2",
+              "speaker": "p2",
+              "startMs": 2000,
+              "model": "m1",
+              "q15": [
+                32269,
+                5690
+              ]
+            },
+            {
+              "note": "n3",
+              "speaker": "p2",
+              "startMs": 3000,
+              "model": "m1",
+              "q15": [
+                31650,
+                8481
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an older call named last is the one that goes",
+      "params": {
+        "similarity": 0.7,
+        "margin": 0.1,
+        "inviteeBonus": 0.1,
+        "minSpeechSeconds": 20,
+        "maxPrints": 2,
+        "maxVoices": 300
+      },
+      "voices": [],
+      "steps": [
+        {
+          "note": "n2",
+          "speaker": "p2",
+          "startMs": 2000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32269,
+              5690
+            ]
+          },
+          "voice": "v-n2-p2"
+        },
+        {
+          "note": "n3",
+          "speaker": "p2",
+          "startMs": 3000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              31650,
+              8481
+            ]
+          },
+          "voice": "v-n3-p2"
+        },
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-p2"
+        }
+      ],
+      "expected": [
+        {
+          "id": "v-n2-p2",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n2",
+              "speaker": "p2",
+              "startMs": 2000,
+              "model": "m1",
+              "q15": [
+                32269,
+                5690
+              ]
+            },
+            {
+              "note": "n3",
+              "speaker": "p2",
+              "startMs": 3000,
+              "model": "m1",
+              "q15": [
+                31650,
+                8481
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "calls that start together keep the higher note id",
+      "params": {
+        "similarity": 0.7,
+        "margin": 0.1,
+        "inviteeBonus": 0.1,
+        "minSpeechSeconds": 20,
+        "maxPrints": 1,
+        "maxVoices": 300
+      },
+      "voices": [],
+      "steps": [
+        {
+          "note": "n2",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32269,
+              5690
+            ]
+          },
+          "voice": "v-n2-p2"
+        },
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-p2"
+        }
+      ],
+      "expected": [
+        {
+          "id": "v-n2-p2",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n2",
+              "speaker": "p2",
+              "startMs": 1000,
+              "model": "m1",
+              "q15": [
+                32269,
+                5690
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a rename moves the print and the empty voice goes",
+      "voices": [],
+      "steps": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-p2"
+        },
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": "Boris",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-boris"
+        }
+      ],
+      "expected": [
+        {
+          "id": "v-boris",
+          "name": "Boris",
+          "prints": [
+            {
+              "note": "n1",
+              "speaker": "p2",
+              "startMs": 1000,
+              "model": "m1",
+              "q15": [
+                32767,
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the name Delia gives takes the print back",
+      "voices": [],
+      "steps": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-p2"
+        },
+        {
+          "note": "n2",
+          "speaker": "p3",
+          "startMs": 2000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32269,
+              5690
+            ]
+          },
+          "voice": "v-n2-p3"
+        },
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": null,
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-p2"
+        }
+      ],
+      "expected": [
+        {
+          "id": "v-n1-p2",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n2",
+              "speaker": "p3",
+              "startMs": 2000,
+              "model": "m1",
+              "q15": [
+                32269,
+                5690
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "names the same ignoring case and spaces join one voice, keeping the first spelling",
+      "voices": [],
+      "steps": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": " Anna ",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-p2"
+        },
+        {
+          "note": "n2",
+          "speaker": "p3",
+          "startMs": 2000,
+          "name": "anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32269,
+              5690
+            ]
+          },
+          "voice": "v-n2-p3"
+        }
+      ],
+      "expected": [
+        {
+          "id": "v-n1-p2",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n1",
+              "speaker": "p2",
+              "startMs": 1000,
+              "model": "m1",
+              "q15": [
+                32767,
+                0
+              ]
+            },
+            {
+              "note": "n2",
+              "speaker": "p3",
+              "startMs": 2000,
+              "model": "m1",
+              "q15": [
+                32269,
+                5690
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "naming a speaker again under its voice's name keeps that voice",
+      "voices": [],
+      "steps": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-p2"
+        },
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": "ANNA",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-new"
+        }
+      ],
+      "expected": [
+        {
+          "id": "v-n1-p2",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n1",
+              "speaker": "p2",
+              "startMs": 1000,
+              "model": "m1",
+              "q15": [
+                32767,
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "another speaker of the same call replaces its print",
+      "voices": [],
+      "steps": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-p2"
+        },
+        {
+          "note": "n1",
+          "speaker": "p3",
+          "startMs": 1000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32269,
+              5690
+            ]
+          },
+          "voice": "v-n1-p3"
+        }
+      ],
+      "expected": [
+        {
+          "id": "v-n1-p2",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n1",
+              "speaker": "p3",
+              "startMs": 1000,
+              "model": "m1",
+              "q15": [
+                32269,
+                5690
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Me, no print, too little speech, another model and a blank name store nothing",
+      "voices": [],
+      "steps": [
+        {
+          "note": "n1",
+          "speaker": "me",
+          "startMs": 1000,
+          "name": "Anna",
+          "isMe": true,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-me"
+        },
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": "Boris",
+          "isMe": false,
+          "speechS": 60,
+          "print": null,
+          "voice": "v-n1-p2"
+        },
+        {
+          "note": "n1",
+          "speaker": "p3",
+          "startMs": 1000,
+          "name": "Carl",
+          "isMe": false,
+          "speechS": 10,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-p3"
+        },
+        {
+          "note": "n1",
+          "speaker": "p4",
+          "startMs": 1000,
+          "name": "Dana",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m0",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-p4"
+        },
+        {
+          "note": "n1",
+          "speaker": "p5",
+          "startMs": 1000,
+          "name": "  ",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-p5"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "just enough speech stores",
+      "voices": [],
+      "steps": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 20,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-p2"
+        }
+      ],
+      "expected": [
+        {
+          "id": "v-n1-p2",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n1",
+              "speaker": "p2",
+              "startMs": 1000,
+              "model": "m1",
+              "q15": [
+                32767,
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "past maxVoices the voice heard longest ago goes",
+      "params": {
+        "similarity": 0.7,
+        "margin": 0.1,
+        "inviteeBonus": 0.1,
+        "minSpeechSeconds": 20,
+        "maxPrints": 8,
+        "maxVoices": 2
+      },
+      "voices": [],
+      "steps": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32767,
+              0
+            ]
+          },
+          "voice": "v-n1-p2"
+        },
+        {
+          "note": "n2",
+          "speaker": "p2",
+          "startMs": 2000,
+          "name": "Boris",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              0,
+              32767
+            ]
+          },
+          "voice": "v-n2-p2"
+        },
+        {
+          "note": "n3",
+          "speaker": "p3",
+          "startMs": 3000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32269,
+              5690
+            ]
+          },
+          "voice": "v-n3-p3"
+        },
+        {
+          "note": "n4",
+          "speaker": "p2",
+          "startMs": 4000,
+          "name": "Carl",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              21062,
+              25101
+            ]
+          },
+          "voice": "v-n4-p2"
+        }
+      ],
+      "expected": [
+        {
+          "id": "v-n1-p2",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n1",
+              "speaker": "p2",
+              "startMs": 1000,
+              "model": "m1",
+              "q15": [
+                32767,
+                0
+              ]
+            },
+            {
+              "note": "n3",
+              "speaker": "p3",
+              "startMs": 3000,
+              "model": "m1",
+              "q15": [
+                32269,
+                5690
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v-n4-p2",
+          "name": "Carl",
+          "prints": [
+            {
+              "note": "n4",
+              "speaker": "p2",
+              "startMs": 4000,
+              "model": "m1",
+              "q15": [
+                21062,
+                25101
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a voice written drops its prints of another model",
+      "voices": [
+        {
+          "id": "v-anna",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n0",
+              "speaker": "p2",
+              "startMs": 500,
+              "model": "m0",
+              "q15": [
+                32767,
+                0
+              ]
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "note": "n1",
+          "speaker": "p3",
+          "startMs": 1000,
+          "name": "Anna",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              32269,
+              5690
+            ]
+          },
+          "voice": "v-n1-p3"
+        }
+      ],
+      "expected": [
+        {
+          "id": "v-anna",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n1",
+              "speaker": "p3",
+              "startMs": 1000,
+              "model": "m1",
+              "q15": [
+                32269,
+                5690
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a voice not written keeps its prints of another model",
+      "voices": [
+        {
+          "id": "v-anna",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n0",
+              "speaker": "p2",
+              "startMs": 500,
+              "model": "m0",
+              "q15": [
+                32767,
+                0
+              ]
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "name": "Boris",
+          "isMe": false,
+          "speechS": 60,
+          "print": {
+            "model": "m1",
+            "q15": [
+              0,
+              32767
+            ]
+          },
+          "voice": "v-n1-p2"
+        }
+      ],
+      "expected": [
+        {
+          "id": "v-anna",
+          "name": "Anna",
+          "prints": [
+            {
+              "note": "n0",
+              "speaker": "p2",
+              "startMs": 500,
+              "model": "m0",
+              "q15": [
+                32767,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v-n1-p2",
+          "name": "Boris",
+          "prints": [
+            {
+              "note": "n1",
+              "speaker": "p2",
+              "startMs": 1000,
+              "model": "m1",
+              "q15": [
+                0,
+                32767
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

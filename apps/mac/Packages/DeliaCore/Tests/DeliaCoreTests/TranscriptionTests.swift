@@ -32,8 +32,8 @@ private func read(_ file: URL, rules last: Int) throws -> J {
           rules.allSatisfy({(1...last).map{"R\($0)"}.contains($0)}) else {throw BadFixture.shape}
     return J(raw)
 }
-// The rules of docs/specs/recording.md, and those of docs/specs/voice-prints.md its voice-prints fixtures pin (R7 is the
-// voices fixtures', VoicesTests.swift).
+// The rules of docs/specs/recording.md, and those of docs/specs/voice-prints.md its voice-prints fixtures pin (R7 to R9 are
+// the voices fixtures', VoicesTests.swift).
 private let recordingRules=40, voicePrintRules=6
 private func status(_ j:J) throws -> NoteStatus {guard let s=NoteStatus(rawValue:try j.string()) else {throw BadFixture.shape};return s}
 private func stage(_ j:J) throws -> PipelineStage {
