@@ -98,12 +98,12 @@ class Generated(StringsTree):
         rust = self.read(RUST).decode("utf-8")
         self.assertIn("pub fn choose(language: Option<&str>) {", rust)
         self.assertIn("static CHOSEN: std::sync::atomic::AtomicUsize", rust)
-        each, chosen, windows = (rust.index(text) for text in (
+        each, chosen, system = (rust.index(text) for text in (
             "if let Some(each) = EACH.with(std::cell::Cell::get) {",
             "if let Some(chosen) = CHOSEN.load(std::sync::atomic::Ordering::Relaxed).checked_sub(1) {",
-            "GetUserDefaultUILanguage() };"))
+            "super::locale::language()"))
         self.assertLess(each, chosen)
-        self.assertLess(chosen, windows)
+        self.assertLess(chosen, system)
         self.assertIn(
             "    // spec: setup R24\n    #[cfg(test)]\n    #[test]\n"
             "    fn a_chosen_language_speaks_on_every_thread_until_windows_own_is_chosen_again() {",

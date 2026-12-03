@@ -8,7 +8,12 @@ publish = false
 delia-core = { path = "../delia-core" }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
+
+[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = ["Win32_Storage_FileSystem"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "=0.2.191"
 
 [lints]
 workspace = true

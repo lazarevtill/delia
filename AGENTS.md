@@ -1,6 +1,6 @@
 # Delia
 
-Repository rules for `apps/windows`, `apps/mac`, `shared/` and `tools/`.
+Repository rules for `apps/windows`, `apps/mac`, `apps/linux`, `shared/` and `tools/`.
 
 Delia records and transcribes calls locally, on Windows and on the Mac. Windows writes a note's summary and follow-ups with the AI engine the user chose on a click, by default on the PC itself, with llama.cpp's server and a file it downloads by itself once setup is done, and a ready note's summary and title by itself, with an engine on this computer (`localhost` or a loopback address) by default and with any other, one on the user's own network included, once the user chose it or saved its address, Settings naming the host its calls go to, unless the user turned that off; it answers a question about the saved calls, naming the calls each answer came from, or about one call, and writes a brief before a calendar meeting, on a click, with the same engine; it reads the calendar the user connects, a Google Calendar or any calendar by its private link. The Mac writes a note's summary and follow-ups on a click too, and a ready note's summary and title by itself, with Apple's model on the Mac by default, which sends nothing, and with any other engine once the user chose it or saved its address, unless the user turned that off, and answers a question about the saved calls or writes a brief before a calendar meeting on a click, each on the Mac itself unless the user chose another engine, and reads the calendars of macOS Calendar on the Mac once the user allows it, saying on its island when a meeting is about to start. No bot joins the meeting, and audio never leaves the computer.
 
@@ -12,6 +12,7 @@ A new maintainer reads [Getting started](docs/development/getting-started.md) ne
 
 - **Windows:** the owner's Windows 11 PC builds, runs and tests `apps/windows`.
 - **Mac:** a Claude Code session on the owner's Mac builds, runs and tests `apps/mac`.
+- **Linux:** a Linux session checks the reusable Rust backend with `apps/linux/scripts/check-backend.sh`. The desktop and capture port is open in [the Linux plan](plans/2026-12-03-linux.md); a backend build is not a Linux app build.
 
 ## Commands
 
@@ -19,6 +20,8 @@ On the Mac, run the shared Python commands below as `python3`.
 
 - Shared repository checks: `python tools/delia.py check`
 - Tool tests: `python -m unittest discover -s tools/tests`
+- Linux backend checks and release libraries: `apps/linux/scripts/check-backend.sh`
+- Linux GLib security regression, with pkg-config and GLib development libraries: `python3 apps/linux/scripts/check-glib.py`
 - Regenerate the string accessors after editing `shared/strings/catalog.json`: `python tools/delia.py strings`
 - Regenerate `docs/README.md` after adding, renaming or retitling a doc or changing its scope line: `python tools/delia.py docs --write`
 - Regenerate `NOTICE.md` after editing `shared/config/ported.json`, `shared/config/libraries.json`, `shared/config/models.json` or `shared/config/models-mac.json`: `python tools/delia.py notice`
@@ -45,8 +48,8 @@ On the Mac, run the shared Python commands below as `python3`.
 
 - **Identity:** `cloud.lazarev.delia`, display name `Delia`. These are the only lazarev.cloud strings allowed in the repo; nothing else about the owner's infrastructure goes in.
 - **Platforms:** Windows 11 (build 22000 or later); macOS 26.0 or later, Apple Silicon only.
-- **Data folder:** Windows `%LOCALAPPDATA%\cloud.lazarev.delia\`, never `%APPDATA%`; Mac `~/Library/Application Support/cloud.lazarev.delia/`.
-- **Versions:** every dependency, toolchain and GitHub Action is the latest stable release that is at least 14 days old, checked against upstream and pinned exactly: Cargo `=x.y.z`, npm without `^` or `~`, Actions by full commit SHA with the version in a comment. Never adopt a replacement package from an unknown single maintainer to fix an advisory. Each one is listed in `docs/architecture/dependencies.md` with why it is needed and when it was checked.
+- **Data folder:** Windows `%LOCALAPPDATA%\cloud.lazarev.delia\`, never `%APPDATA%`; Mac `~/Library/Application Support/cloud.lazarev.delia/`; Linux backend `$XDG_DATA_HOME/cloud.lazarev.delia/`, falling back to `~/.local/share/cloud.lazarev.delia/` when XDG_DATA_HOME is absent, empty or relative.
+- **Versions:** every dependency, toolchain and GitHub Action is the latest stable release that is at least 14 days old, checked against upstream and pinned exactly: Cargo `=x.y.z`, npm without `^` or `~`, Actions by full commit SHA with the version in a comment. High and critical security fixes are exempt from the 14-day wait; use a stable upstream release, keep exact pins, and record the advisory and validation. Never adopt a replacement package from an unknown single maintainer to fix an advisory. Each one is listed in `docs/architecture/dependencies.md` with why it is needed and when it was checked.
 - **Nothing hardcoded:** identity, repo coordinates, URLs, limits and timings live in `shared/config/`. Apps read shared data at build time or from their own bundle, never from a path on the user's machine.
 - **Strings:** only through `shared/strings/catalog.json` (English, Russian and Spanish), with literal keys and the generated typed accessors.
 - **Local outputs:** `_prive/` is a git-ignored folder for local outputs and evidence; nothing in it is committed or copied into tracked files ([Repository areas](docs/architecture/repository.md#tools-and-automation)).

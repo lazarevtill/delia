@@ -2,7 +2,7 @@
 
 Understand which checks GitHub runs, which are local, and how to read a result. Start in `.github/workflows/shared.yml`.
 
-Start from the commit you are reviewing, not the most recent workflow with a similar title. Shared jobs run Python and the repository checker on Linux; the Windows workflow is manual and Mac checks run on the host. A failed job with no steps does not establish which test failed.
+Start from the commit you are reviewing, not the most recent workflow with a similar title. Shared jobs run Python, the repository checker and an optimized GLib security regression on Linux; the Windows workflow is manual and Mac checks run on the host. A failed job with no steps does not establish which test failed.
 
 ## Workflows
 
@@ -17,6 +17,8 @@ One matrix job has two entries: Python 3.9.25 on `ubuntu-24.04`, and Python 3.15
 
 1. `python -m unittest discover -s tools/tests`
 2. `python tools/delia.py check`
+
+A separate `glib-regression` job on `ubuntu-24.04` installs the system GLib development libraries and the repository's pinned Rust toolchain, then runs `python3 apps/linux/scripts/check-glib.py`. It builds the actual workspace-selected GLib in release mode and tests every affected string-iterator operation for RUSTSEC-2024-0429. It opens no window or device. The Python suite also verifies the vendored source's provenance and the Cargo override. This is a targeted regression, not a complete advisory audit or a Linux app build.
 
 ### Windows
 

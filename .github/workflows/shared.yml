@@ -1,6 +1,6 @@
 name: Shared
 
-# The cheap Linux checks run on every pull request; everything else runs locally (docs/operations/ci.md).
+# Shared checks and the Linux GLib regression run on pull requests (docs/operations/ci.md).
 on:
   pull_request:
   workflow_dispatch:
@@ -35,3 +35,19 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python -m unittest discover -s tools/tests
       - run: python tools/delia.py check
+
+  glib-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install GLib development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y build-essential pkg-config libglib2.0-dev
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"/\1/p' apps/windows/rust-toolchain.toml)" --profile minimal
+      - name: Test the workspace GLib with optimization enabled
+        run: python3 apps/linux/scripts/check-glib.py
