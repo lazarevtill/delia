@@ -64,6 +64,11 @@ On branches or decided, not on `main` yet. Do not build these on the Mac ahead o
 ### On branches
 
 
+### Decided
+
+- **On this PC during a call** (owner, 2026-12-03, for both apps): Windows takes the Mac's rule. A call that starts ends the program whoever's run holds it; a clicked summary, follow-up, question or brief waits until the call ends, with Cancel. R30's start is unchanged: it already starts once setup completes, after the speech sets. Item 8 of the refresh plan's Next.
+- **Where Windows puts the note's commands:** one Share button gathers Copy, Send to webhook (named first, with Send and Cancel, as on the Mac) and Export; Rewrite summary, with Template and Language in its menu, sits at the top of the Summary tab, so a long summary never hides it. The Mac's redesign keeps Export and More in the toolbar and Rewrite under the summary; nothing shared changes with either choice.
+
 ### The Windows UI refresh
 
 The rest of [A calmer, more automatic Delia on Windows](2026-11-26-windows-refresh.md) lands slice by slice. Each pull request adds a row to section 5 saying what the Mac needs.
@@ -76,6 +81,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
+| #263 | Note R23, R27 and webhook's Windows line: Share (`note.share`, new, Windows only) replaces Copy's split button, the Copy under the summary and Send to webhook at the Summary tab's foot; Send to webhook now asks first, under the bar, as on the Mac; `note.copy.more` is removed (Windows only); summary R16 says the Mac's summary keeps its own Copy | Nothing: the Mac keeps its toolbar's Export and More. |
 | #258 | Summary R2 (Windows): a run names the language to write in, the one chosen in the summary row's new Language (`summary.language`, `summary.language.call`), else Russian when the transcript is Russian by its letters (`cyrillicShare`, 0.6, new in `shared/config/summary.json`); `prompt.named`, new there, takes the closing line's place and ends a part's system text; a new fixture area `shared/fixtures/summary-language/` (`request.json`, `language.json`), listed for the Mac in `pending.json` | Done in #260: the Mac names the same language, on every part and merge round too, and Apple's model's own part texts; with Apple's model the picker offers only the languages it writes. |
 | #256 | Detection R2, R5, R7 (Windows): a let-go ends an episode that overlapped a recording with live lines of the computer's sound only once that sound has also been quiet for `callEndQuietSeconds` (new in `shared/config/detection.json`, 60), as the live transcript decoded it, and the stop is cut back past that sound's newest speech; without live lines the stop stays at the let-go; a new fixture area `shared/fixtures/call-end/` (`detector.json`), listed for the Mac in `pending.json` | Done in #257: the Mac's own wait, in its runner, until the computer's sound, heard by its level, was quiet for `callEndQuietSeconds`, read from `detection.json`, never cut; `call-end` stays pending for the Mac, as its wait is not in the detector the fixture drives. |
 | #255 | Calendar R16 for both apps: its common part above a `Windows:` and a `Mac:` line, the Mac's text unchanged but for its opening; Windows' Meetings page reads the connected calendar for the page's days, `pastDays`, `aheadDays`, `pageMaxEvents` and `pageMaxPages` new in `shared/config/calendar.json`, which the Mac does not decode; `page.meetings`, `meetings.none`, `meetings.read-failed` and `meetings.recorded` gain `windows`, and the Windows-only `meetings.not-connected` and `meetings.connect` are added; ask's opening line names the page's Brief for both; on Windows a brief is refused once its meeting has ended, Home's too | Nothing. |
