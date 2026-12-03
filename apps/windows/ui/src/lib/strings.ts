@@ -3195,6 +3195,12 @@ export const S = {
     const es = "Envía el título, el inicio, la duración y el resumen a {0}.";
     return fill(pick(en, ru, es), [a0]);
   },
+  notesWebhookSending(): string {
+    const en = "Sending…";
+    const ru = "Отправка…";
+    const es = "Enviando…";
+    return pick(en, ru, es);
+  },
   notesWebhookSent(): string {
     const en = "Sent.";
     const ru = "Отправлено.";

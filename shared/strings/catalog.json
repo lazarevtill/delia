@@ -6037,6 +6037,14 @@
         "windows"
       ]
     },
+    "notes.webhook.sending": {
+      "en": "Sending…",
+      "ru": "Отправка…",
+      "es": "Enviando…",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.webhook.sent": {
       "en": "Sent.",
       "ru": "Отправлено.",

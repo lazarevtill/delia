@@ -3768,6 +3768,13 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn notes_webhook_sending() -> String {
+        let en = "Sending…";
+        let ru = "Отправка…";
+        let es = "Enviando…";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn notes_webhook_sent() -> String {
         let en = "Sent.";
         let ru = "Отправлено.";
