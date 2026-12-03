@@ -649,8 +649,8 @@ fn save(
 #[cfg(test)]
 mod tests {
     use super::{
-        GENERATION, HOLDING, RUNNER, Wake, call, config, current, in_call, on_clock, prompt_ms,
-        publish, refused, rereads, rules, whole, window_titles,
+        GENERATION, HOLDING, RUNNER, Wake, call, config, current, holding, in_call, on_clock,
+        prompt_ms, publish, refused, rereads, rules, whole, window_titles,
     };
     use std::sync::atomic::Ordering;
     use std::sync::mpsc::{RecvTimeoutError, channel};
@@ -799,6 +799,23 @@ mod tests {
             }
             assert!(browser.link_hosts.iter().any(|h| h == "meet.google.com"));
         }
+    }
+
+    // spec: detection R1 R4
+    #[test]
+    fn a_meeting_in_samsung_browser_is_a_browsers_offer() {
+        // Samsung Browser for Windows holds the microphone in its own `samsunginternet.exe` during a web meeting.
+        let rules = rules();
+        assert_eq!(
+            holding(&rules, &["SamsungInternet".into()]),
+            ["Samsung Browser"]
+        );
+        let app = config()
+            .apps
+            .iter()
+            .find(|app| app.name == "Samsung Browser")
+            .unwrap();
+        assert!(app.browser);
     }
 
     // spec: calendar R2

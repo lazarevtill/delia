@@ -32,6 +32,7 @@
     {"name": "Opera", "windows": ["opera"], "mac": ["com.operasoftware.Opera"], "browser": true, "linkHosts": ["meet.google.com", "teams.microsoft.com", "teams.live.com", "zoom.us", "webex.com"]},
     {"name": "Opera GX", "windows": [], "mac": ["com.operasoftware.OperaGX"], "browser": true, "linkHosts": ["meet.google.com", "teams.microsoft.com", "teams.live.com", "zoom.us", "webex.com"]},
     {"name": "Vivaldi", "windows": ["vivaldi"], "mac": ["com.vivaldi.Vivaldi"], "browser": true, "linkHosts": ["meet.google.com", "teams.microsoft.com", "teams.live.com", "zoom.us", "webex.com"]},
+    {"name": "Samsung Browser", "windows": ["samsunginternet"], "mac": [], "browser": true, "linkHosts": ["meet.google.com", "teams.microsoft.com", "teams.live.com", "zoom.us", "webex.com"]},
     {"name": "Safari", "windows": [], "mac": ["com.apple.Safari"], "browser": true, "linkHosts": ["meet.google.com", "teams.microsoft.com", "teams.live.com", "zoom.us", "webex.com"]}
   ]
 }
