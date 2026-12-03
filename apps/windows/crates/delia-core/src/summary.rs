@@ -458,8 +458,9 @@ pub fn script_range(text: &str) -> Option<(char, char)> {
 }
 
 /// R28: the grammar, in llama.cpp's GBNF, under which the program on this PC writes its answer: any text without a
-/// letter of a script of `scripts` that `request` has no letter of, as a small model otherwise slips a word of a script
-/// the call never used into its answer; none when the request has a letter of each.
+/// character of a script of `scripts` that `request` has no letter of, but those `request` has, as a digit or a sign
+/// of its block, as a small model otherwise slips a word of a script the call never used into its answer; none when the
+/// request has a letter of each.
 pub fn script_grammar(request: &str, scripts: &[Vec<(char, char)>]) -> Option<String> {
     let used = |ranges: &Vec<(char, char)>| {
         request
@@ -471,13 +472,30 @@ pub fn script_grammar(request: &str, scripts: &[Vec<(char, char)>]) -> Option<St
         n @ 0..=0xFFFF => format!(r"\u{n:04X}"),
         n => format!(r"\U{n:08X}"),
     };
-    let class: String = scripts
+    let left_out: Vec<(char, char)> = scripts
         .iter()
         .filter(|ranges| !used(ranges))
         .flatten()
+        .copied()
+        .collect();
+    if left_out.is_empty() {
+        return None;
+    }
+    let class: String = left_out
+        .iter()
         .map(|&(from, to)| format!("{}-{}", point(from), point(to)))
         .collect();
-    (!class.is_empty()).then(|| format!("root ::= [^{class}]*"))
+    // What the request itself writes from those blocks, a digit or a sign, it may write back.
+    let kept: std::collections::BTreeSet<char> = request
+        .chars()
+        .filter(|c| left_out.iter().any(|&(from, to)| (from..=to).contains(c)))
+        .collect();
+    Some(if kept.is_empty() {
+        format!("root ::= [^{class}]*")
+    } else {
+        let kept: String = kept.into_iter().map(point).collect();
+        format!("root ::= ([^{class}] | [{kept}])*")
+    })
 }
 
 #[cfg(test)]
@@ -515,10 +533,13 @@ mod tests {
         );
         assert_eq!(script_grammar("चर्चा 会議", &scripts), None);
         assert_eq!(script_grammar("anything", &[]), None);
-        // A punctuation mark of a script's block, as a danda or a middle dot, is no letter of it.
+        // A danda or a middle dot is no letter of its script, which stays left out but for them.
         assert_eq!(
-            script_grammar("Обсудили релиз । ・", &scripts),
-            script_grammar("Обсудили релиз", &scripts)
+            script_grammar("Обсудили релиз । ・ ।", &scripts).as_deref(),
+            Some(concat!(
+                r"root ::= ([^\u0900-\u097F\u3040-\u30FF\u4E00-\u9FFF\U00020000-\U0002FA1F]",
+                r" | [\u0964\u30FB])*"
+            ))
         );
     }
 }
