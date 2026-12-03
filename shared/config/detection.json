@@ -18,6 +18,7 @@
     {"name": "WhatsApp", "windows": ["whatsapp.root", "whatsapp"], "mac": ["net.whatsapp.WhatsApp"], "browser": false, "linkHosts": []},
     {"name": "FaceTime", "windows": [], "mac": ["com.apple.FaceTime", "com.apple.avconferenced"], "browser": false, "linkHosts": []},
     {"name": "Phone", "windows": [], "mac": ["com.apple.mobilephone", "com.apple.avconferenced"], "browser": false, "linkHosts": []},
+    {"name": "Phone Link", "windows": ["phoneexperiencehost", "callingshellapp"], "mac": [], "browser": false, "linkHosts": []},
     {"name": "GoTo", "windows": ["goto", "g2mcomm", "g2mvideoconference"], "mac": ["com.logmein.goto"], "browser": false, "linkHosts": []},
     {"name": "RingCentral", "windows": ["ringcentral"], "mac": ["com.ringcentral.glip"], "browser": false, "linkHosts": []},
     {"name": "Lark", "windows": ["lark"], "mac": ["com.larksuite.larkApp"], "browser": false, "linkHosts": []},

@@ -822,6 +822,7 @@ mod tests {
         let rules = rules();
         for (process, app) in [
             ("CiscoJabber", "Cisco Jabber"),
+            ("CallingShellApp", "Phone Link"),
             ("DiscordPTB", "Discord PTB"),
             ("browser", "Yandex Browser"),
             ("vkws-call-service", "VK WorkSpace"),
