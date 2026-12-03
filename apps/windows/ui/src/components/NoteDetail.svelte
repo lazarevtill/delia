@@ -353,14 +353,18 @@
 
   // Note R27: Share and its menu. Whether the ready note shown has a summary, read again when it changes; the rest is
   // read off the note and what My notes holds as typed.
-  let summaryOf = $state<{ note: string; has: boolean }>({ note: "", has: false });
+  let summaryOf = $state<{ note: string; has: boolean; running: string | null }>({
+    note: "",
+    has: false,
+    running: null,
+  });
   let summaryRead = 0;
   async function loadSummary(id: string) {
     // Only the newest read counts, so one that answers late never takes back a summary saved since.
     const mine = ++summaryRead;
     const view = await invoke<SummaryView>("notes_summary", { id }).catch(() => null);
     if (view !== null && mine === summaryRead && detail?.id === id) {
-      summaryOf = { note: id, has: view.summary !== null };
+      summaryOf = { note: id, has: view.summary !== null, running: view.running };
     }
   }
   // The listener is up before the first read, so a summary saved meanwhile is never missed.
@@ -485,6 +489,20 @@
       loadWebhook();
     } finally {
       sendBusy = false;
+    }
+  }
+
+  /** Summary R27: Name the call, which writes the title from the saved summary; why it could not start shows on the
+   * line under the bar, and a run's failure in Summary, as a run's does. */
+  async function nameCall(id: string) {
+    if (summaryOf.running !== null) {
+      return;
+    }
+    shared = null;
+    try {
+      await invoke("notes_title", { id });
+    } catch (e) {
+      shared = { note: id, text: String(e), failed: true };
     }
   }
 
@@ -671,7 +689,8 @@
         ></progress>
       </div>
     {/if}
-    <!-- The command bar, one row (R27): Share, whose menu copies each part, sends to the webhook and exports, then More
+    <!-- The command bar, one row (R27): Share, whose menu copies each part, sends to the webhook and exports, Name the
+         call while the note has a summary (summary R27), then More
          with Re-transcribe and Delete, set apart at its end. A question of either opens under it, and its Cancel gives
          the focus back to its button. -->
     {@const copies = copyable(detail)}
@@ -684,6 +703,21 @@
             <span class="icon chevron" aria-hidden="true">{"\uE70D"}</span>
           </span>
         </MenuButton>
+      {/if}
+      {#if detail.status === "ready" && summaryOf.note === detail.id && summaryOf.has}
+        {@const id = detail.id}
+        <!-- Summary R27: held while a run of the note goes, this one's included. -->
+        <button
+          type="button"
+          title={S.noteTitleWriteTip()}
+          aria-disabled={summaryOf.running !== null}
+          onclick={() => void nameCall(id)}
+        >
+          <span class="labelled">
+            <span class="icon" aria-hidden="true">{"\uE8AC"}</span>
+            {S.noteTitleWrite()}
+          </span>
+        </button>
       {/if}
       {#if retranscribable || canTrash(detail)}
         <span class="end">

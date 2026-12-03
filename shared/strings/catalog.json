@@ -1692,6 +1692,14 @@
         "mac"
       ]
     },
+    "summary.error.no-title": {
+      "en": "The engine wrote no title, so the call keeps its name.",
+      "ru": "Движок не написал название, поэтому у звонка осталось прежнее.",
+      "es": "El motor no escribió un título, así que la llamada conserva su nombre.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.error.nothing": {
       "en": "This note has no transcript or notes to summarize.",
       "ru": "В этой заметке нет ни расшифровки, ни заметок для резюме.",
@@ -2977,6 +2985,22 @@
       "es": "Delia no pudo guardar Mis notas, así que no se copió nada; inténtalo de nuevo en un momento.",
       "platforms": [
         "mac"
+      ]
+    },
+    "note.title.write": {
+      "en": "Name the call",
+      "ru": "Назвать звонок",
+      "es": "Nombrar la llamada",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.title.write.tip": {
+      "en": "Writes the call's name from its summary",
+      "ru": "Пишет название звонка по его резюме",
+      "es": "Escribe el nombre de la llamada a partir de su resumen",
+      "platforms": [
+        "windows"
       ]
     },
     "note.share": {

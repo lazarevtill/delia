@@ -5,6 +5,7 @@
 //! tick of an answer's task (R18).
 
 use crate::credentials;
+use crate::summary_auto::Naming;
 use crate::notes::NotesState;
 use crate::strings::s;
 use crate::summary::{self, Engine};
@@ -400,6 +401,112 @@ pub fn notes_summary_cancel(app: AppHandle, id: String) {
     }
 }
 
+/// R27: Name the call: the note's title written from its saved summary, whatever it is.
+#[tauri::command(async)]
+pub fn notes_title(app: AppHandle, id: String) -> Result<(), String> {
+    start_title(&app, id)
+}
+
+/// R27: checks what Name the call needs, a ready note with a saved summary and an engine, takes the note's slot as a
+/// run of R14 does, so Cancel stops it, and asks for the title; the page hears `summary-changed` when it ends, and a
+/// failure says why as a run's does.
+pub(crate) fn start_title<H: Host>(host: &H, id: String) -> Result<(), String> {
+    let state = host.notes_state();
+    let settings = state.settings.lock().unwrap().clone();
+    let Some(engine_id) = settings.summary_engine.clone() else {
+        return Err(s::summary_error_no_engine());
+    };
+    let engine = summary::engine(&settings, &engine_id)?;
+    let note = state.notes.get(&id).ok_or_else(s::notes_error_gone)?;
+    if note.status != NoteStatus::Ready {
+        return Err(s::notes_error_changed());
+    }
+    let saved = match state
+        .notes
+        .store()
+        .load_summary(&id)
+        .map_err(|e| s::error_unexpected(&e.to_string()))?
+    {
+        Loaded::Newer => return Err(s::summary_error_newer()),
+        Loaded::File(SummaryFile {
+            summary: Some(saved),
+            ..
+        }) => saved.text,
+        _ => return Err(s::notes_error_changed()),
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    let ticket = TICKETS.fetch_add(1, Ordering::SeqCst);
+    let mark = crate::local_engine::RunMark {
+        ticket,
+        cancel: Arc::clone(&cancel),
+        auto: false,
+    };
+    {
+        let mut runs = RUNS.lock().unwrap();
+        if runs.contains_key(&id) {
+            return Err(s::summary_error_running());
+        }
+        runs.insert(
+            id.clone(),
+            Run {
+                kind: "title".into(),
+                cancel: Arc::clone(&cancel),
+                committing: false,
+                auto: false,
+                stopped: None,
+                on_this_pc: engine.on_this_pc().then_some(ticket),
+            },
+        );
+    }
+    // Note R17: a note moved away meanwhile sends nothing.
+    if state.notes.note_status(&id).is_none() {
+        RUNS.lock().unwrap().remove(&id);
+        return Err(s::notes_error_gone());
+    }
+    FAILED.lock().unwrap().remove(&id);
+    let worker = host.clone();
+    let started = std::thread::Builder::new()
+        .name("delia-title".into())
+        .spawn({
+            let id = id.clone();
+            move || {
+                crate::local_engine::as_run(mark, move || {
+                    // R28: the program on this PC runs for the request.
+                    let _held = engine.on_this_pc().then(crate::local_engine::lease);
+                    let named = worker
+                        .key(engine.preset_id())
+                        .map_err(|e| ("keyRead", s::summary_error_key(&e.to_string())))
+                        .and_then(|key| {
+                            crate::summary_auto::name_note(
+                                &worker,
+                                &id,
+                                &engine,
+                                key.as_ref(),
+                                &saved,
+                                &cancel,
+                                Naming::Click,
+                            )
+                        });
+                    match named {
+                        Ok(()) | Err(("cancelled", _)) => {}
+                        Err((code, words)) => {
+                            log("a title was not written", &[("code", &code)]);
+                            FAILED.lock().unwrap().insert(id.clone(), words);
+                        }
+                    }
+                    RUNS.lock().unwrap().remove(&id);
+                    worker.changed(&id);
+                })
+            }
+        });
+    if started.is_err() {
+        RUNS.lock().unwrap().remove(&id);
+        return Err(s::error_unexpected("the title could not start"));
+    }
+    host.changed(&id);
+    Ok(())
+}
+
 /// R14: `notes_summary_cancel`'s stop of the note's run; whether it stopped an automatic one.
 pub(crate) fn cancel_run(id: &str) -> bool {
     let (on_this_pc, auto) = match RUNS.lock().unwrap().get_mut(id) {
@@ -572,7 +679,26 @@ fn start<H: Host>(
                     };
                     let asked = Asked { note, meeting };
                     let ended = finish(&worker, &id, &kind, &engine, &asked, outcome, began, auto);
-                    // R27: the note's slot is held through its title, so a click meanwhile is refused as running.
+                    // R27: the note's slot is held through its title, so a click meanwhile is refused as running; a
+                    // summary written on a click names the call again while its title is Delia's.
+                    if let (false, Kind::Summary(_), Ended::Saved(summary)) = (auto, &kind, &ended) {
+                        reopen(&id);
+                        let key = key.as_ref().ok().and_then(Option::as_ref);
+                        let named = crate::summary_auto::name_note(
+                            &worker,
+                            &id,
+                            &engine,
+                            key,
+                            summary,
+                            &cancel,
+                            Naming::Summary,
+                        );
+                        if let Err((code, _)) = named
+                            && code != "cancelled"
+                        {
+                            log("a title was not written", &[("code", &code)]);
+                        }
+                    }
                     if auto {
                         let key = key.ok().flatten();
                         crate::summary_auto::ended(
@@ -1366,6 +1492,128 @@ mod tests {
             !RUNS.lock().unwrap().contains_key(&ids[0]),
             "the slot is free"
         );
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Waits until the note's run, a click's included, has ended.
+    fn run_ended(id: &str) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while RUNS.lock().unwrap().contains_key(id) {
+            assert!(std::time::Instant::now() < deadline, "the run never ended");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    // spec: summary R27
+    #[test]
+    fn a_summary_written_on_a_click_names_the_call_again_while_its_title_is_delias() {
+        use super::Host;
+        use crate::summary_auto::testing::{SUMMARY, app, fake, serial, title};
+        use delia_store::title_file::TitleFile;
+        let _serial = serial();
+        let engine = fake("Release planning");
+        // Delia's own title; one Delia wrote from an earlier summary; one the user typed; and one Delia wrote that
+        // the user typed over since.
+        let (host, ids, root) = app(
+            "rewrite-title",
+            &engine.url,
+            &[
+                ("Call · 11-25 10:01", "2026-11-25 10:01", 1),
+                ("주간 회의", "2026-11-25 11:00", 1),
+                ("Budget review", "2026-11-25 12:00", 1),
+                ("Budget, again", "2026-11-25 13:00", 1),
+            ],
+        );
+        let store = host.notes_state().notes.store();
+        let delias = |title: &str| TitleFile {
+            title: title.into(),
+        };
+        store.save_title(&ids[1], &delias("주간 회의")).unwrap();
+        store.save_title(&ids[3], &delias("Weekly sync")).unwrap();
+        for (i, id) in ids.iter().enumerate() {
+            let language = (i == 1).then(|| "en".to_string());
+            super::start(
+                &host,
+                id.clone(),
+                Kind::Summary("general".into()),
+                language,
+                false,
+                false,
+            )
+            .unwrap();
+            run_ended(id);
+        }
+        assert_eq!(title(&host, &ids[0]), "Release planning", "Delia's own title");
+        assert_eq!(title(&host, &ids[1]), "Release planning", "the one Delia wrote");
+        assert_eq!(title(&host, &ids[2]), "Budget review", "a typed title stays");
+        assert_eq!(title(&host, &ids[3]), "Budget, again", "a title typed over Delia's stays");
+        assert_eq!(
+            store.read_title(&ids[1]).unwrap(),
+            Some(delias("Release planning")),
+            "the title Delia wrote is kept as hers"
+        );
+        assert_eq!(store.read_title(&ids[0]).unwrap(), Some(delias("Release planning")));
+        assert_eq!(store.read_title(&ids[2]).unwrap(), None);
+        let requests: Vec<(String, String)> = engine.sent.try_iter().collect();
+        let titles: Vec<&(String, String)> =
+            requests.iter().filter(|(system, _)| system.starts_with("You name meetings")).collect();
+        assert_eq!(titles.len(), 2, "{requests:?}");
+        assert!(
+            titles.iter().all(|(_, user)| user == SUMMARY),
+            "the title request carries the saved summary only"
+        );
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R27
+    #[test]
+    fn name_the_call_writes_a_title_on_a_click_whatever_the_title_and_keeps_it_as_delias() {
+        use super::Host;
+        use crate::summary_auto::testing::{SUMMARY, app, fake, serial, title};
+        use delia_store::summary_file::{Summary, SummaryFile};
+        use delia_store::title_file::TitleFile;
+        let _serial = serial();
+        let engine = fake("Release planning");
+        let (host, ids, root) = app(
+            "name-the-call",
+            &engine.url,
+            &[
+                ("Budget review", "2026-11-25 10:01", 1),
+                ("Call · 11-25 11:00", "2026-11-25 11:00", 1),
+            ],
+        );
+        let store = host.notes_state().notes.store();
+        let written = SummaryFile {
+            summary: Some(Summary {
+                text: SUMMARY.into(),
+                template: "general".into(),
+                preset: "custom".into(),
+                model: "local".into(),
+                created_ms: 1,
+            }),
+            ..SummaryFile::default()
+        };
+        store.save_summary(&ids[0], &written).unwrap();
+        super::start_title(&host, ids[0].clone()).unwrap();
+        run_ended(&ids[0]);
+        assert_eq!(title(&host, &ids[0]), "Release planning", "a click names a typed title too");
+        assert_eq!(
+            store.read_title(&ids[0]).unwrap(),
+            Some(TitleFile {
+                title: "Release planning".into()
+            })
+        );
+        let (system, user) = engine.next();
+        assert!(system.starts_with("You name meetings"), "{system}");
+        assert_eq!(user, SUMMARY, "the saved summary only");
+        assert_eq!(
+            super::start_title(&host, ids[1].clone()),
+            Err(crate::strings::s::notes_error_changed()),
+            "a note with no summary has nothing to name it from"
+        );
+        assert!(engine.sent.try_recv().is_err(), "and sends nothing");
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }

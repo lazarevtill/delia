@@ -147,6 +147,7 @@ pub fn run() {
             summary_run::notes_summarize,
             summary_run::notes_follow_up,
             summary_run::notes_summary_cancel,
+            summary_run::notes_title,
             summary_run::notes_summary_tick,
             ask::ask_plan,
             calendar::calendar_get,
