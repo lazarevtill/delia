@@ -469,7 +469,8 @@
     const { note, view } = asked;
     sending = null;
     sendBusy = true;
-    shared = null;
+    // Said while it goes, as Share offers no second Send meanwhile.
+    shared = { note, text: S.notesWebhookSending(), failed: false };
     share?.focus();
     try {
       const edits = editsSaved(note);
@@ -532,7 +533,7 @@
       notes: S.noteCopyNotes,
       transcript: S.noteCopyTranscript,
     };
-    return shareMenu(copyable(detail), sendable(detail), canExport(detail)).map(({ item, apart }) => ({
+    return shareMenu(copyable(detail), sendable(detail) && !sendBusy, canExport(detail)).map(({ item, apart }) => ({
       label: item.kind === "copy" ? labels[item.part]() : item.kind === "send" ? S.notesWebhook() : S.notesActionExport(),
       shortcut: item.kind === "export" ? WINDOW.export : undefined,
       apart,
@@ -917,7 +918,8 @@
     margin: 8px 0 0;
     color: var(--delia-muted);
   }
+  /* Kept in the accessibility tree while empty, so what it says next is announced. */
   .shared:empty {
-    display: none;
+    margin: 0;
   }
 </style>
