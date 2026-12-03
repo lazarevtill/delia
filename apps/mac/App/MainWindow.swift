@@ -40,6 +40,8 @@ struct MainWindow: View {
                 WelcomePage(runtime: runtime).background(hexColor(mode.bg)).ignoresSafeArea()
             }
         }
+        // The window's smallest content size: the hosting view writes it from this at each layout, adding the bars' height.
+        .frame(minWidth: mainWindowSmallest.width, minHeight: mainWindowSmallest.height)
         .tint(hexColor(mode.accent))
         // ⌘N works on every page, so a New note that could not be saved says so whichever screen started it.
         .alert(S.appName(), isPresented: $library.newNoteFailed) {} message: { Text(S.noteNewFailed()) }
@@ -97,6 +99,10 @@ func trashNoticeText(_ count: Int) -> String { count == 1 ? S.notesNoticeTrashed
 @MainActor func windowKeepsDock(_ windows: [NSWindow], closing: NSWindow?) -> Bool {
     windows.contains { $0 !== closing && !($0 is NSPanel) && $0.styleMask.contains(.titled) && ($0.isVisible || $0.isMiniaturized) }
 }
+
+/// The smallest size of the main window's content under its title bar and toolbar (docs/platforms/mac.md, The main window),
+/// so the window is at least 800 by 560 points on the pages, with the toolbar, and 800 by 540 on the welcome screen.
+let mainWindowSmallest = NSSize(width: 800, height: 508)
 
 /// The main window as Delia makes it (Mac design 6): 1100 by 700 points, wide enough for the transcript inspector beside
 /// a note; full-size content under a clear title bar, so every page starts right under the toolbar the split view owns.

@@ -730,8 +730,8 @@ private func todaysMeetings() -> [RawEvent] {
     try await waitUntil { runtime.recording.state == .idle }
 }
 
-/// The main window at a wide size (docs/platforms/mac.md, The main window), off screen, one window at a time: six ready notes,
-/// a meeting under way with five people that the newest note recorded, and one later today.
+/// The main window at its smallest size and at a wide one (docs/platforms/mac.md, The main window), off screen, one window at a
+/// time: six ready notes, a meeting under way with five people that the newest note recorded, and one later today.
 @MainActor @Suite(.serialized) struct WindowSizeTests {
     private func runtime(_ dir: DataDir) async throws -> AppRuntime {
         let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, now = nowMs()
@@ -775,6 +775,59 @@ private func todaysMeetings() -> [RawEvent] {
         return rect
     }
     private func button(_ window: NSWindow, _ label: String) -> CGRect? { frame(window) { $0.role == "AXButton" && $0.label == label } }
+
+    // docs/platforms/mac.md, The main window: the window's smallest content size is the pages' smallest size under its bars, 800
+    // by 560 points with the toolbar, on the welcome screen and on the pages; a size set below it, as small as the owner made it,
+    // comes back to it
+    @Test(.timeLimit(.minutes(1))) func theWindowKeepsItsSmallestSize() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false)
+        let window = window(runtime, NSSize(width: 1100, height: 700)); defer { window.close() }
+        for welcomed in [false, true] {
+            runtime.appSettings.keep { $0.welcomed = welcomed }
+            resize(window, NSSize(width: 330, height: 330))
+            try await waitUntil {
+                let bars = window.contentView?.safeAreaInsets.top ?? 0
+                let smallest = NSSize(width: mainWindowSmallest.width, height: mainWindowSmallest.height + bars)
+                let shown = !welcomed || frame(window) { $0.role == "AXOutline" && $0.label == S.navLabel() } != nil // the pages, their toolbar
+                return shown && bars > 0 && window.contentMinSize == smallest && window.contentView?.frame.size == smallest
+            }
+        }
+        #expect(window.contentMinSize == NSSize(width: 800, height: 560), "with the toolbar")
+    }
+
+    // spec: calendar R11 R16 note R7: at the smallest size, with the sidebar shown and hidden, Home's Record and its meeting's Brief
+    // and Record, the Meetings page's Open note, Brief and Record of the meeting under way and the Notes list's newest row lie
+    // whole in the window, beside the sidebar, with sizes, and each meeting's time stays on one line
+    @Test(.timeLimit(.minutes(1))) func everyPageShowsWholeAtTheSmallestSize() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try await runtime(dir), title = "Weekly sync with the design team"
+        let window = window(runtime, mainWindowSmallest); defer { window.close() }
+        let sync = try #require(runtime.calendar.today.first { $0.title == title })
+        let time = S.calendarMeetingTime(meetingTime(sync.startMs), meetingTime(sync.endMs))
+        for columns in [NavigationSplitViewVisibility.all, .detailOnly] {
+            runtime.ui.sidebarColumns = columns
+            resize(window, mainWindowSmallest)
+            /// Whole in the window's content under the toolbar, with a size, and right of the sidebar while it shows.
+            func whole(_ rect: CGRect?) -> Bool {
+                guard let rect, rect.width > 0, rect.height > 0, window.convertToScreen(window.contentLayoutRect).contains(rect) else { return false }
+                guard columns == .all else { return true }
+                return frame(window, { $0.role == "AXOutline" && $0.label == S.navLabel() }).map { rect.minX >= $0.maxX - 2 } ?? false
+            }
+            /// The meeting's time on one line: no taller than twice its line's own height would be.
+            func oneLine() -> Bool { frame(window, { $0.role == "AXStaticText" && $0.value == time }).map { $0.height < 2 * 15 } ?? false }
+            runtime.library.selection = .page(.home)
+            try await waitUntil {
+                [S.recordStart(), S.briefLabel(title), S.calendarMeetingRecord(title)].allSatisfy { whole(button(window, $0)) } && oneLine()
+            }
+            runtime.library.selection = .page(.meetings)
+            try await waitUntil {
+                [S.islandOpen(), S.briefLabel(title), S.calendarMeetingRecord(title)].allSatisfy { whole(button(window, $0)) } && oneLine()
+            }
+            runtime.library.selection = .page(.notes)
+            try await waitUntil { whole(frame(window) { ($0.label + $0.value).contains("Quarterly planning with the product team 6") }) }
+        }
+    }
 
     // spec: calendar R16: on a wide window the Meetings page's column grows past 520 points up to its readable width, and stays
     // centred in the page past it
