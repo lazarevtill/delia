@@ -459,6 +459,8 @@ private func sharedRules() throws -> MeetingRules {
     #expect(rules.apps.map(\.name) == ["A", "B"] && rules.apps.map(\.linkHosts) == [["A.test"], ["B.test"]])
     #expect(throws: CaptureRuleError.self) { try config(app("Only Windows", "")).macRules() }
     #expect(throws: CaptureRuleError.self) { try config(app("", #""a""#)).macRules() }
+    // A left-out app still needs its name: the file is checked whole.
+    #expect(throws: CaptureRuleError.self) { try config([app("A", #""a""#), app("", "")].joined(separator: ",")).macRules() }
 }
 
 // A helper counts only for the app it belongs to alone: its id extends that app's own. A helper several apps share, as
