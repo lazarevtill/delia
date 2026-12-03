@@ -57,7 +57,8 @@ let package = Package(
         .testTarget(name: "DeliaTranscriptionBenchTests", dependencies: ["DeliaTranscriptionBench", "DeliaNotes", "DeliaNet", "DeliaSpeech", "DeliaStore", "DeliaAudio", "DeliaCore"]),
         // The queue tests write real WAVs with capture's writer, as a recording leaves them.
         .testTarget(name: "DeliaNotesTests", dependencies: ["DeliaNotes", "DeliaSpeech", "DeliaStore", "DeliaCore", "DeliaAudio"]),
-        // loopback.py is the tests' local HTTP server, started with python3; it is not compiled.
-        .testTarget(name: "DeliaNetTests", dependencies: ["DeliaNet"], exclude: ["loopback.py"]),
+        // loopback.py is the tests' local HTTP server, started with python3; it is not compiled. The opt-in hardware test
+        // of On this Mac's program builds a real summary request with DeliaCore.
+        .testTarget(name: "DeliaNetTests", dependencies: ["DeliaNet", "DeliaCore"], exclude: ["loopback.py"]),
     ]
 )
