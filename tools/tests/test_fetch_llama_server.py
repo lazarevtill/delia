@@ -111,6 +111,13 @@ class FetchLlamaServer(unittest.TestCase):
         archive.write_bytes(bytes(data))
         self.assert_refused(self.fetch(), "archive-mismatch")
 
+    def test_a_tarball_from_other_than_https_is_refused(self):
+        path = self.root / "shared/config/llama-server-mac.json"
+        config = json.loads(path.read_text())
+        config["archive"]["url"] = "http://example.invalid/llama-test.tar.gz"
+        path.write_text(json.dumps(config))
+        self.assert_refused(self.fetch(), "archive-url")
+
     def test_a_file_of_another_hash_is_refused(self):
         self.write([("llama-test/llama-server", PROGRAM), ("llama-test/libx.1.0.0.dylib", b"other library bytes")])
         self.assert_refused(self.fetch(), "file-mismatch")

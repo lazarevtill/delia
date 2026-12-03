@@ -1,9 +1,10 @@
 """Stage llama.cpp's server for the Mac app from the checked upstream release bytes; no privileged operations.
 
 Usage: python3 -I fetch-llama-server.py <checkout> <cache>. It downloads the tarball shared/config/llama-server-mac.json
-names into the cache, checks its size and sha256, extracts it with tarfile's data filter and copies exactly the pinned
-files, each checked by size and sha256, into apps/mac/Vendor/llama under their published names, with the receipt
-llama-server-build.json beside the folder. A staged folder is never staged again: it is reused only when it and its
+names over https into the cache, reading at most one byte past its pinned size, and keeps it only once its size and
+sha256 match. It extracts it with tarfile's data filter and copies exactly the pinned files, each checked by size and
+sha256, into apps/mac/Vendor/llama under their published names, with the receipt llama-server-build.json beside the
+folder. A staged folder is never staged again: it is reused only when it and its
 receipt match the pins, else the script fails until both are removed by hand."""
 from pathlib import Path
 import hashlib, json, shutil, sys, tarfile, tempfile, urllib.request
@@ -19,6 +20,11 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def matches(path):
+    """True when `path` is the pinned tarball, by size and sha256."""
+    return path.stat().st_size == config['archive']['size'] and sha256(path) == config['archive']['sha256']
+
+
 def staged():
     """The folder's regular files by name and sha256; anything else in it, such as a link or a folder, is a mismatch."""
     entries = list(out.iterdir())
@@ -32,11 +38,18 @@ if out.exists() or receipt.exists():
 cache = Path(sys.argv[2]).resolve()
 cache.mkdir(parents=True, exist_ok=True)
 row = config['archive']
+if not row['url'].startswith('https://'):
+    raise SystemExit('archive-url: the tarball comes over https only')
 archive = cache / row['name']
 if not archive.exists():
-    with urllib.request.urlopen(row['url'], timeout=60) as response, archive.open('xb') as dest:
-        shutil.copyfileobj(response, dest)
-if archive.stat().st_size != row['size'] or sha256(archive) != row['sha256']:
+    part = archive.with_name(archive.name + '.part')  # takes the tarball's name only once it matches
+    with urllib.request.urlopen(row['url'], timeout=60) as response:
+        part.write_bytes(response.read(row['size'] + 1))  # a byte past the pinned size shows a longer file
+    if not matches(part):
+        part.unlink()
+        raise SystemExit(f'archive-mismatch: {row["url"]} is not the pinned tarball')
+    part.rename(archive)
+elif not matches(archive):
     raise SystemExit(f'archive-mismatch: remove {archive}')
 out.parent.mkdir(parents=True, exist_ok=True)
 stage = Path(tempfile.mkdtemp(dir=out.parent))  # renamed to `out` only once every file matches
