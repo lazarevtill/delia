@@ -506,3 +506,50 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
     #expect(await local.processorOnly)
     #expect(await local.pid == nil)
 }
+
+// spec: summary R28: a request a call or a stop cuts fails with `call` or `stopped` also when its own work returns, as a POST
+// that hands back its failure does
+@Test func aCutRequestFailsEvenWhenItsWorkReturns() async throws {
+    for way in ["call", "stop"] {
+        let gate = Gate(), seen = Seen()
+        let local = LocalProgram(program: sleeper, model: model, run: try run(), threads: 1, clock: TestClock().clock, health: always, listens: own)
+        let request = Task { try await local.send { _, _ in seen.add("sent"); await gate.wait() } }
+        #expect(await eventually { seen.all == ["sent"] })
+        if way == "call" { await local.callStarts() } else { await local.stop(final: false) }
+        gate.open()
+        #expect(await failure(request) == ["call": "call", "stop": "stopped"][way], "\(way)")
+        await local.stop()
+    }
+}
+
+// spec: summary R28: a cancel during a start's look at `/health`, even one that answers 200, or while a failed start is
+// being ended, ends the start with the cancel: the request is not sent and the launch stays on the chip
+@Test func aCancelLateInAStartIsNoStartAndNoFailure() async throws {
+    // During the look: the probe answers 200 once the cancel came.
+    let gate = Gate(), seen = Seen()
+    let healthy = LocalProgram(program: sleeper, model: model, run: try run(), threads: 1, clock: TestClock().clock,
+                               health: { _, _ in seen.add("asked"); await gate.wait(); return true }, listens: own)
+    let request = Task { try await healthy.send { _, _ in seen.add("sent") } }
+    #expect(await eventually { seen.all == ["asked"] })
+    let pid = try #require(await healthy.pid)
+    request.cancel()
+    #expect(await failure(request) == "CancellationError()")
+    #expect(seen.all == ["asked"], "nothing was sent")
+    #expect(await eventually { !alive(pid) })
+    #expect(await healthy.pid == nil)
+    #expect(await !healthy.processorOnly)
+
+    // While a failed start is ended: the stand-in ignores SIGTERM, so the end waits for SIGKILL, and the cancel comes then.
+    let program = try standIn("trap '' TERM; : > ready; exec /bin/sleep 600")
+    defer { try? FileManager.default.removeItem(at: program.deletingLastPathComponent()) }
+    let clock = TestClock()
+    let failing = LocalProgram(program: program, model: model, run: try run(), threads: 1, clock: clock.clock, health: ready(beside: program),
+                               listens: { _, _ in false })
+    let started = Task { try await failing.send { _, _ in } }
+    #expect(await eventually { clock.sleepers == 1 }, "the failed start waits for its SIGKILL")
+    started.cancel()
+    clock.advance(.seconds(5))
+    #expect(await failure(started) == "CancellationError()")
+    #expect(await failing.starts == 1)
+    #expect(await !failing.processorOnly)
+}

@@ -181,11 +181,14 @@ public actor LocalProgram {
         try Task.checkCancellation() // a cancel as the slot came to it sends nothing either
         let generation = cuts
         let running = try await ready(since: generation)
-        do { return try await request(running.port, running.key) } catch {
+        let answer: T
+        do { answer = try await request(running.port, running.key) } catch {
             await end(running.start)?.value
             try cut(since: generation)
             throw error
         }
+        try cut(since: generation) // also a request that returned once a call or a stop cut it
+        return answer
     }
 
     /// R28, recording R45: a call starts: the program ends at once, whoever's request it serves, and none starts until
@@ -306,7 +309,8 @@ public actor LocalProgram {
         func failed(_ why: String) async throws -> Never {
             log.error("the program on this Mac \(why, privacy: .public)")
             await end(running.start)?.value
-            try cut(since: generation) // a call or a stop while it ended makes it theirs, not a failed start
+            try cut(since: generation) // a call, a stop or a cancel while it ended makes it theirs, not a failed start
+            try Task.checkCancellation()
             throw LocalProgramError.start
         }
         while true {
@@ -321,6 +325,10 @@ public actor LocalProgram {
             if left <= .zero { try await failed("did not answer in time") }
             let answers = await health(port, left / .seconds(1)) // each look gets only the time left
             try ours()
+            if Task.isCancelled { // a cancel during the look ends this start, whatever it answered
+                await end(running.start)?.value
+                throw CancellationError()
+            }
             if clock.now() >= deadline { try await failed("did not answer in time") } // an answer after it is none
             if answers {
                 if listens(process.processIdentifier, port) { return running }
