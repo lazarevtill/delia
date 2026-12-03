@@ -51,6 +51,7 @@ Each ruling gives the cost if it is wrong. The standing rule throughout: as auto
 - On a Mac below that, On this Mac is not listed and nothing chosen stays Apple's model.
 - Choosing Apple Intelligence from now on saves `apple` in `summaryEngine`, so it stays chosen. Today `choose` writes nil for Apple.
 - An explicit choice of any engine wins.
+- **A switch turned off stays off across the change.** A settings file with nothing chosen and Apple's automatic summaries turned off (`summaryAuto.apple.on` false) gets On this Mac's entry turned off too, `summaryAuto.delia` `{"on": false}`, in the first save after the update, before anything can run by itself; an upgrade test pins it (AGENTS.md: a switch turned off stays off).
 
 This is simpler than Windows' `summaryDefaultPending` and `summaryUsePending`. Nothing switches the engine when the file lands: the default *is* On this Mac, and only its state changes.
 
@@ -158,7 +159,7 @@ This departs from R45's "a click during a call still runs" and from Windows. The
 ### 4. The download
 
 **Ruling:**
-- **What:** the set `gemma-4-e4b-it` of `shared/config/models.json`, the one pin both apps use. It goes into the data folder's `models` (`~/Library/Application Support/cloud.lazarev.delia/models/gemma-4-e4b-it/gemma-4-E4B_q4_0-it.gguf`). It uses a second `ModelCatalog` over just that set's rows, with its own `ModelDownloader` on the same root and the same `net.json` config. That gives resume from `.part` with Range, the redirect allowlist, the size and sha256 check and an atomic rename, with no new download code.
+- **What:** the set `gemma-4-e4b-it` of `shared/config/models.json`, the one pin both apps use. It goes into the data folder's `models` (`~/Library/Application Support/cloud.lazarev.delia/models/gemma-4-e4b-it/gemma-4-E4B_q4_0-it.gguf`). It uses a second `ModelCatalog` over just that set's rows, with its own `ModelDownloader` on the same root and the same `net.json` config. That gives resume from `.part` with Range, the redirect allowlist, the size and sha256 check and an atomic rename. One change to the downloader: its sha256 check of a finished file is made cancellable, hashing in chunks off the downloader's actor and checking for cancellation between them, so a call that starts while the 5.15 GB file is being checked stops the hashing at once, as it stops the transfer; the check runs again from the start after the call.
 - **When:**
   - It downloads by itself, with no click, only while On this Mac is the engine, chosen or by default (ruling 1).
   - Triggers: once setup is complete (`SetupController.isComplete`, followed as `LaunchAtLogin.followSetup` does), at each launch once the notes are open, and on a choice of On this Mac.
@@ -456,6 +457,7 @@ The owner's numbers from this PR settle the 16 GB values before any UI is built.
   - `spec: summary R28`: a click's run waits through a call and through the download, Cancel ends the wait, and an interrupted request is asked again after the call.
 - `OnThisMacTests` (`spec: summary R30`):
   - The download runs only while On this Mac is chosen.
+  - A call that starts while the finished file's sha256 is being checked stops the hashing at once (`ModelDownloaderTests`, `spec: models R5`), and the check runs again after the call.
   - An expensive, constrained or missing connection waits, and a path change starts it again.
   - Download anyway ignores cost.
   - A call stops it, keeping its bytes, and its end starts it again.
@@ -503,6 +505,7 @@ The owner's numbers from this PR settle the 16 GB values before any UI is built.
 
 **Tests:**
 - `SummaryEnginesTests` (`spec: summary R12`): nothing chosen reads by memory; `apple` is saved and stays.
+- `SummaryEnginesTests` (`spec: summary R25`): a settings file from before, with nothing chosen and Apple's switch off, reads On this Mac's switch off after the update, and nothing runs by itself.
 - `OnThisMacTests` (`spec: summary R30`): it starts when setup completes and at launch once the notes are open; not before setup; not while another engine or Apple is chosen.
 - `SummaryAutoTests` (`spec: summary R24`): on a fresh install, a note saved ready waits for the file and is written and named once it lands. Notes Apple's model owed at the last quit run on On this Mac when it is now the engine.
 
