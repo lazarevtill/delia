@@ -22,6 +22,7 @@
     "libggml-rpc.1.dylib": {"from": "libggml-rpc.1.0.0.dylib", "size": 243488, "sha256": "565efd05cd9960542218c74b6249db43d18d30c81331ee6ce151e692f0096146"},
     "libggml-base.1.dylib": {"from": "libggml-base.1.0.0.dylib", "size": 770760, "sha256": "27921afe159a36c5fdfd293da51beee0ae83587db99a8434241cd92fd4478e6a"}
   },
+  "license": {"from": "LICENSE", "size": 1078, "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"},
   "run": {
     "arguments": ["--host", "127.0.0.1", "--port", "{port}", "--offline", "--no-slots", "--no-ui", "--cache-ram", "0", "-m", "{model}", "-c", "32768", "-np", "1", "-n", "4096", "--reasoning", "off", "-ngl", "{gpuLayers}", "-t", "{threads}"],
     "gpuLayers": 99,
