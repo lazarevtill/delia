@@ -44,8 +44,8 @@
     "requestSeconds": 120
   },
   "prompt": {
-    "system": "You write meeting notes for the person who recorded this call, from its transcript and their own notes. Write in the language most of the transcript is in. Use Markdown headings and lists. Never add a fact that is not in the transcript, the notes or the summary you are given. When a point comes from a moment of the transcript, end it with that line's time as the transcript writes it, in parentheses, such as (12:05).",
-    "partSystem": "You read one part of a long meeting transcript and write dense notes on it: every topic, decision, number, name, date and task, in the order they come up, in the language of the transcript, each ending with the time of the transcript line it comes from as the transcript writes it, in parentheses, such as (12:05). Write only the notes.",
+    "system": "You write meeting notes for the person who recorded this call, from its transcript and their own notes. Write in the language most of the transcript is in, headings included, with no word of another language but a name or a term as the transcript says it. Use Markdown headings and lists, and leave out a heading or a list with nothing to put under it: never write a line that only says there is nothing, such as None, and never an empty task. Never add a fact that is not in the transcript, the notes or the summary you are given. When a point comes from a moment of the transcript, end it with that line's time as the transcript writes it, in parentheses, such as (12:05).",
+    "partSystem": "You read one part of a long meeting transcript and write dense notes on it: every topic, decision, number, name, date and task, in the order they come up, in the language of the transcript, with no word of another language but a name or a term as the transcript says it, each ending with the time of the transcript line it comes from as the transcript writes it, in parentheses, such as (12:05). Write only the notes.",
     "closing": "Write in the language most of the transcript is in.",
     "named": "Write in {0}, whatever language the transcript is in.",
     "labels": {
@@ -62,7 +62,7 @@
     "templates": [
       {"id": "general", "instructions": "Write the notes of this meeting: a two-sentence summary, then Key points, Decisions and Action items. Build Key points on the user's own notes: keep every point they wrote, in their order, and fill each in from the transcript. Write Action items as a task list (\"- [ ] \"), each with who and when if the transcript says."},
       {"id": "one-on-one", "instructions": "This was a one-on-one. Write: How things are going, Topics discussed, Feedback given and received, and Action items as a task list (\"- [ ] \"), each with who and when if the transcript says. Build the topics on the user's own notes."},
-      {"id": "standup", "instructions": "This was a standup. For each person write Done, Next and Blockers, then Action items as a task list (\"- [ ] \"). Keep it short."}
+      {"id": "standup", "instructions": "This was a standup. For each person who gave an update, write a heading with their name and under it one short list, a point a line: what they did, what they will do next, and a blocker only when they named one. When someone took on a task, end with the action items as a task list (\"- [ ] \"), each with who, under a heading in the language you write in; otherwise write nothing after the last person. Keep it short."}
     ],
     "followUps": [
       {"id": "actions", "instructions": "List every action item from this meeting as a task list (\"- [ ] \"): what, who and by when, as the transcript says. Write only the list."},
