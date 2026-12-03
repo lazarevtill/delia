@@ -14,7 +14,7 @@ No UI-check picture exists in any checkout or worktree yet (the UI check's repor
 so every judgement here is from the code. Section 7 lists what needs eyes.
 
 **Foundations, kept as they are:** note-tabs (Summary, My notes, Transcript; the opening rule; panels fill; no inspector),
-window-size (a smallest window, about 800 by 560; Meetings grows; Home stays a narrow launcher), disclosure-label (whole-title
+window-size (a smallest window, 735 by 560, half a 13-inch laptop's screen, with the sidebar 197 to 260 points and the page at least 538; Meetings grows; Home stays a narrow launcher), disclosure-label (whole-title
 folds), and On this Mac (summaries and titles written by themselves; its download during setup; its lines wherever this
 design says "waiting"). The island keeps its design: it is already the right shape.
 
@@ -93,7 +93,7 @@ menu and its separate Import button; Settings' single long scroll.
 
 Labels are English. **(exists)** is a catalog key already on the Mac, **(add mac)** a key that exists for Windows only and
 gets `mac`, **(new)** a new key with platforms `["mac"]` and the `-mac` suffix, English, Russian and Spanish together, each
-one plain sentence (`tools/tests/test_mac_plain_language.py`). Wireframes are at the first window size, 1100 by 700.
+one plain sentence (`tools/tests/test_mac_plain_language.py`). Wireframes are at the first window size, 1156 by 700.
 
 ### The call row (one view, used everywhere a call is listed)
 
@@ -129,7 +129,7 @@ will send the numbers by Thursday.                                    or what th
 ```
 
 Unchanged. Get started's two macOS dialogs, each after its line (`welcome.microphone`, `welcome.call-sound`, exist), then
-Home. Smallest window: the column is 560 at most and centred; nothing is cut at 800 by 560.
+Home. Smallest window: the column is 560 at most and centred; nothing is cut at 735 by 560.
 
 ### Home: idle, getting ready, recording
 

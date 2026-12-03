@@ -57,9 +57,9 @@ private struct ProblemCard: View {
             HStack(spacing: 12) {
                 Image(systemName: "exclamationmark.circle").font(.title3).foregroundStyle(hexColor(mode.recording)).accessibilityHidden(true)
                 Text(problem.text).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                switch problem.action {
-                case .openSettings(let source)?: Button(S.captureOpenSettings()) { permissions.openSettings(source) }
-                case .retry(let ids)?: Button(S.homeTryAgain()) { ids.forEach(runtime.setup.retry) }
+                switch problem.action { // the button whole, the sentence wrapping beside it
+                case .openSettings(let source)?: Button(S.captureOpenSettings()) { permissions.openSettings(source) }.fixedSize()
+                case .retry(let ids)?: Button(S.homeTryAgain()) { ids.forEach(runtime.setup.retry) }.fixedSize()
                 case nil: EmptyView()
                 }
             }
