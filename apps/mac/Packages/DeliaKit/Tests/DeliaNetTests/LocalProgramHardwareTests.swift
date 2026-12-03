@@ -44,6 +44,15 @@ private func peakFootprint(_ pid: pid_t) -> UInt64? {
     return read == 0 ? info.ri_lifetime_max_phys_footprint : nil
 }
 
+/// How much `text` repeats itself: the share of its lines, blank ones aside, that are distinct, and the longest run of one
+/// line said again and again.
+private func repetition(_ text: String) -> (distinctShare: Double, longestRun: Int) {
+    let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    var longest = 0, run = 0, last: String?
+    for line in lines { run = line == last ? run + 1 : 1; last = line; longest = max(longest, run) }
+    return (lines.isEmpty ? 0 : Double(Set(lines).count) / Double(lines.count), longest)
+}
+
 private func seconds(_ duration: Duration) -> Double {
     Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
 }
@@ -148,6 +157,7 @@ func anHourLongCallOnThisMacsProgram() async throws {
     let environment = ProcessInfo.processInfo.environment
     let model = URL(filePath: try #require(environment["DELIA_GEMMA_PATH"], "DELIA_GEMMA_PATH names the Gemma 4 E4B file"))
     let out = URL(filePath: try #require(environment["DELIA_HW_OUT"], "DELIA_HW_OUT names the JSON file to write"))
+    try FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
     let program = checkout.appending(path: "apps/mac/Vendor/llama/llama-server")
     try #require(FileManager.default.isExecutableFile(atPath: program.path), "apps/mac/scripts/fetch-llama-server.py stages the program")
     struct Shipped: Decodable {
@@ -217,7 +227,16 @@ func anHourLongCallOnThisMacsProgram() async throws {
         switch answer {
         case .failure(let failure): row["failure"] = failure.rawValue
         case .success(let (status, body)):
-            let timings = ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["timings"] as? [String: Any]
+            let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any], timings = json?["timings"] as? [String: Any]
+            let choice = (json?["choices"] as? [Any])?.first as? [String: Any]
+            row["finishReason"] = choice?["finish_reason"]; row["stopType"] = json?["stop_type"]; row["truncated"] = json?["truncated"]
+            // The whole answer, cut or not, beside the JSON, so a reader can see whether it loops or rambles.
+            if let text = (choice?["message"] as? [String: Any])?["content"] as? String {
+                let file = URL(filePath: out.deletingPathExtension().path + ".\(language).txt")
+                try text.write(to: file, atomically: true, encoding: .utf8)
+                let (distinct, run) = repetition(text)
+                row["answerFile"] = file.path; row["distinctLineShare"] = distinct; row["longestRepeatRun"] = run
+            }
             row["promptTokens"] = timings?["prompt_n"]; row["promptTokensPerSecond"] = timings?["prompt_per_second"]
             row["answerTokens"] = timings?["predicted_n"]; row["answerTokensPerSecond"] = timings?["predicted_per_second"]
             switch engineAnswer(status: status, body: body, engine: .openai, key: nil, detailChars: config.detailChars) {
@@ -262,7 +281,6 @@ func anHourLongCallOnThisMacsProgram() async throws {
         "threads": programThreads(performanceCores: performanceCores(), processors: ProcessInfo.processInfo.activeProcessorCount),
         "processorFallback": processor, "runs": runs, "callEnd": callEnd,
     ]
-    try FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
     try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]).write(to: out)
     print("local-program wrote \(out.path): processorFallback \(processor)")
     #expect(runs.count == 2 && runs.allSatisfy { $0["summary"] != nil })
