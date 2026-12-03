@@ -111,10 +111,11 @@ let pageSmallestWidth: CGFloat = 538
 /// 540 on the welcome screen.
 let mainWindowSmallest = NSSize(width: sidebarWidth.min + pageSmallestWidth, height: 508)
 
-/// The main window as Delia makes it (Mac design 6): 1100 by 700 points, wide enough for the transcript inspector beside
-/// a note; full-size content under a clear title bar, so every page starts right under the toolbar the split view owns.
+/// The main window as Delia makes it (Mac design 6): 1156 by 700 points, the sidebar's first width beside 956 for the page,
+/// wide enough for the transcript inspector beside a note; full-size content under a clear title bar, so every page starts right
+/// under the toolbar the split view owns.
 @MainActor func makeMainWindow(_ content: NSView) -> NSWindow {
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: sidebarWidth.ideal + 956, height: 700),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     window.title = S.appName(); window.titlebarAppearsTransparent = true; window.isReleasedWhenClosed = false
     window.contentView = content
