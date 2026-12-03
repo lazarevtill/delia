@@ -32,6 +32,7 @@ struct HighlightsView: View {
                 .padding(.top, 8)
                 if let notice { Text(notice).font(.caption).fixedSize(horizontal: false, vertical: true).padding(.top, 4) }
             }
+            .disclosureGroupStyle(FoldStyle())
             .padding(.horizontal).padding(.vertical, 8)
         }
     }

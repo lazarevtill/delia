@@ -113,7 +113,7 @@ import Testing
     #expect(viewport.frames["l0"] != nil && viewport.contentHeight > 240)
 }
 
-// spec: insights R2: a ready note with lines has Speaker insights over its transcript, folded until opened; opened, each speaker
+// spec: insights R2: a click on the whole title opens and folds it; a ready note with lines has Speaker insights over its transcript, folded until opened; opened, each speaker
 // shows by the note's name for them, most talk first, with their share and a timeline named for screen readers. Opened
 // through its own accessibility press in a window of the test process; no input is sent.
 @MainActor @Test(.timeLimit(.minutes(1))) func speakerInsightsOpenOverTheTranscriptOfAReadyNote() async throws {
@@ -132,17 +132,29 @@ import Testing
     func texts() -> [String] { accessibilityNodes(window).flatMap { [$0.label, $0.value] } }
     try await until { texts().contains(S.insightsHeading()) }
     #expect(texts().contains(S.insightsHeading()) && !texts().contains(S.insightsTimeline("Anna")), "folded until opened")
-    var toggle: NSObject?
-    _ = accessibilityNodes(window, stop: { node, object in
-        guard node.role == "AXDisclosureTriangle" else { return false }
-        toggle = object; return true
-    })
-    _ = try #require(toggle).perform(NSSelectorFromString("accessibilityPerformPress"))
+    // The one element named by the title, whose frame is the whole row, not a chevron's.
+    func fold() -> NSObject? {
+        var found: NSObject?
+        _ = accessibilityNodes(window, stop: { node, object in
+            guard node.role == "AXDisclosureTriangle", node.label == S.insightsHeading() else { return false }
+            found = object; return true
+        })
+        return found
+    }
+    let toggle = try #require(fold())
+    let row = try #require(accessibilityFrames(window, { $0.role == "AXDisclosureTriangle" && $0.label == S.insightsHeading() }).first)
+    #expect(row.width > 100, "the row spans the bar, not a chevron")
+    #expect(accessibilityNodes(window).filter { $0.label == S.insightsHeading() }.map(\.value).contains("0"))
+    _ = toggle.perform(NSSelectorFromString("accessibilityPerformPress"))
     try await until { texts().contains(S.insightsTimeline("Anna")) }
+    #expect(accessibilityNodes(window).filter { $0.label == S.insightsHeading() }.map(\.value).contains("1"))
     let shown = texts()
     let anna = try #require(shown.firstIndex(of: S.insightsTimeline("Anna"))), me = try #require(shown.firstIndex(of: S.insightsTimeline("Me")))
     #expect(anna < me, "most talk first")
     #expect(shown.contains(S.insightsShare("80")) && shown.contains(S.insightsShare("20")))
+    _ = try #require(fold()).perform(NSSelectorFromString("accessibilityPerformPress"))
+    try await until { !texts().contains(S.insightsTimeline("Anna")) }
+    #expect(!texts().contains(S.insightsTimeline("Anna")), "pressed again, it folds")
 }
 
 // spec: playback R2 R3 R4: a ready note whose audio is kept has its player and Save clip…, Play from on each line, Select for clip,
@@ -251,7 +263,7 @@ import Testing
     #expect(retries().count == 1)
     var button: NSObject?
     _ = accessibilityNodes(window, stop: { node, object in
-        guard node.role == "AXButton", node.label == S.notesActionRetry() else { return false }
+        guard node.role == "AXDisclosureTriangle", node.label == S.notesActionRetry() else { return false }
         button = object; return true
     })
     _ = try #require(button).perform(NSSelectorFromString("accessibilityPerformPress"))

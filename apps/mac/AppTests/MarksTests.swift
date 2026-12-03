@@ -1,9 +1,11 @@
 // The note page's highlights (docs/specs/marks.md R2, R3): the stars, a comment's Save and Remove, saved in turn, and
 // Highlights in the transcript's order, as the page and the export take them.
+import AppKit
 import DeliaCore
 import DeliaNotes
 import DeliaStore
 import Foundation
+import SwiftUI
 import Testing
 
 /// A runtime with one ready note of three lines, l1, l2 (filler words alone) and l3, shown in the transcript.
@@ -119,4 +121,49 @@ import Testing
     #expect(!text.contains("## \(S.exportHighlights())"))
     marks.toggle(id, note.body.lines[0]); await runtime.settingsWork.settle()
     #expect(marks.notice(id) == S.noteChangeFailed())
+}
+
+// spec: marks R2: Highlights starts open and a click on the whole title folds it and opens it again, through the one button the
+// title row is, in a window of the test process; no input is sent.
+@MainActor @Test(.timeLimit(.minutes(1))) func aClickOnTheWholeHighlightsTitleFoldsAndOpensIt() async throws {
+    let (runtime, note, done) = try await shownNote(); defer { done() }
+    runtime.marks.toggle(note.header.id, note.body.lines[0]); await runtime.settingsWork.settle()
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = NSHostingView(rootView: HighlightsView(runtime: runtime, header: note.header))
+    window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless()
+    defer { window.close() }
+    NSApp.finishLaunching(); askOwnAccessibility()
+    func accessibilityFrames(_ window: NSWindow, _ match: (AccessibilityNode) -> Bool) -> [CGRect] {
+        var frames: [CGRect] = []
+        _ = accessibilityNodes(window, stop: { node, object in
+            if match(node), let frame = object.value(forKey: "accessibilityFrame") as? NSValue { frames.append(frame.rectValue) }
+            return false
+        })
+        return frames
+    }
+    func nodes() -> [AccessibilityNode] { accessibilityNodes(window) }
+    func comment() -> Bool { nodes().contains { $0.label == S.notesHighlightShow("0:01") } }
+    func title() -> AccessibilityNode? { nodes().first { $0.role == "AXDisclosureTriangle" && $0.label == S.notesHighlights() } }
+    func press() {
+        var found: NSObject?
+        _ = accessibilityNodes(window, stop: { node, object in
+            guard node.role == "AXDisclosureTriangle", node.label == S.notesHighlights() else { return false }
+            found = object; return true
+        })
+        _ = found?.perform(NSSelectorFromString("accessibilityPerformPress"))
+    }
+    func wait(_ done: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while !done(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+    }
+    try await wait { comment() }
+    let frame = accessibilityFrames(window) { $0.role == "AXDisclosureTriangle" && $0.label == S.notesHighlights() }.first
+    #expect((frame?.width ?? 0) > 400, "the row spans the bar, not a chevron")
+    #expect(comment() && title()?.value == "1", "starts open")
+    press(); try await wait { !comment() }
+    #expect(!comment() && title()?.value == "0", "a press on the title folds it")
+    press(); try await wait { comment() }
+    #expect(comment(), "and again opens it")
 }
