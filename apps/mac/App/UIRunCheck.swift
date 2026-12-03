@@ -1666,8 +1666,9 @@ struct UICheckConfig: Decodable {
             await frame(w); await frame(w)
             try windowImage(w).write(to: report.appending(path: "\(name)-\(suffix).png"))
         }
-        w.setContentSize(w.contentMinSize) // as the hosting view wrote it from the pages' smallest size
-        try await draw(w.contentMinSize, "small")
+        let smallest = w.contentMinSize // as the hosting view wrote it from the pages' smallest size
+        w.setContentSize(smallest)
+        try await draw(smallest, "small")
         if wide, let screen = w.screen?.visibleFrame {
             w.setFrame(NSRect(x: screen.minX, y: before.minY, width: screen.width, height: before.height), display: true)
             try await draw(w.frame.size, "wide")
