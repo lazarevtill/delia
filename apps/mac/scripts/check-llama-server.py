@@ -42,7 +42,10 @@ for name in pins:
     assert path.is_file() and not path.is_symlink(), f'{name} is not a regular file'
     assert run('lipo', '-archs', str(path)).stdout.split() == ['arm64'], f'{name} is not arm64 alone'
     run('codesign', '--verify', '--strict', str(path))
-    assert signer(path) == app_signer, f'{name} is signed {signer(path)}, the app {app_signer}'
+    # Xcode signs a copied file keeping the option flags it came with, none from the tarball, so not the app's runtime flag.
+    assert signer(path) == app_signer, (f'{name} is signed {signer(path)}, the app {app_signer}: a file never signed again keeps '
+                                        "the linker's signature, and a copied one the tarball's flags, so the app's runtime flag "
+                                        'must be set on it too (docs/platforms/mac.md#signing)')
     for line in run('otool', '-L', str(path)).stdout.splitlines()[1:]:
         library = line.strip().split(' (')[0]
         if library.startswith('@rpath/'):

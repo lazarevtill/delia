@@ -273,7 +273,7 @@ The installed/signed app's denial and fresh-authorization behavior requires the 
 
 ## Signing
 
-`apps/mac/Base.xcconfig` signs the app to run on the Mac that built it. To sign it with your own Apple Development certificate, copy `apps/mac/Signing.example.xcconfig` to `Signing.xcconfig` next to it and put your team id in it; git ignores the copy, and `Base.xcconfig` includes it when it exists. The build signs the code inside the app with the same identity: `Contents/MacOS/delia-mcp` and each file of `Contents/Helpers/llama`. Developer ID signing and notarization are not set up.
+`apps/mac/Base.xcconfig` signs the app to run on the Mac that built it. To sign it with your own Apple Development certificate, copy `apps/mac/Signing.example.xcconfig` to `Signing.xcconfig` next to it and put your team id in it; git ignores the copy, and `Base.xcconfig` includes it when it exists. The build signs the code inside the app with the same identity: `Contents/MacOS/delia-mcp` and each file of `Contents/Helpers/llama`. Developer ID signing and notarization are not set up. Xcode signs the files of `Contents/Helpers/llama` keeping the identifier and flags they came with in the release tarball, so turning on Hardened Runtime for the app also needs the runtime flag on them, `llama-server` above all, for example signed again with `--options runtime` in a script phase; until then `apps/mac/scripts/check-llama-server.py` fails, because their flags differ from the app's.
 
 ## Speech baseline
 
