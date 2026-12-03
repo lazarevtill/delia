@@ -224,6 +224,28 @@ private func eventually(_ condition:() throws -> Bool) async throws -> Bool {
     #expect(openPaths(containing:server.root.lastPathComponent).isEmpty)
 }
 
+// spec: models R5
+@Test func aStopEndsTheCheckOfAFinishedFileAtOnceKeepingIt() async throws {
+    let root=FileManager.default.temporaryDirectory.appending(path:UUID().uuidString)
+    try FileManager.default.createDirectory(at:root.appending(path:"set"),withIntermediateDirectories:true)
+    defer{try? FileManager.default.removeItem(at:root)}
+    // A finished file of 4 GB, sparse, so its holes read as zeros and nothing is written; its hash takes seconds.
+    let size=4_000_000_000,file=root.appending(path:"set/large")
+    #expect(FileManager.default.createFile(atPath:file.path,contents:nil))
+    let handle=try FileHandle(forWritingTo:file);try handle.truncate(atOffset:UInt64(size));try handle.close()
+    let large=DownloadRow(name:"set/large",url:URL(string:"https://huggingface.co/a/resolve/0123456789012345678901234567890123456789/large")!,
+        sha256:String(repeating:"0",count:64),size:size,license:"MIT",origin:"fixture",allowedRedirectHosts:["huggingface.co"])
+    // A port nobody listens on: no request leaves this Mac.
+    let downloader=ModelDownloader(root:root,config:config,testOrigin:URL(string:"http://127.0.0.1:9")!)
+    let task=Task {try await downloader.install(large)}
+    try await Task.sleep(for:.milliseconds(200))
+    let clock=ContinuousClock(),asked=clock.now
+    await downloader.cancel(large.name)
+    do {try await task.value;Issue.record("a stopped check should fail")}catch is CancellationError{}
+    #expect(clock.now-asked < .seconds(2),"the stop waits for no more than one block of the hash")
+    #expect(try FileManager.default.attributesOfItem(atPath:file.path)[.size] as? Int==size,"the file stays")
+}
+
 // spec: models R3
 @Test func checksumMismatchRemovesPart() async throws {
     let server=try await Loopback();defer{server.close()}
