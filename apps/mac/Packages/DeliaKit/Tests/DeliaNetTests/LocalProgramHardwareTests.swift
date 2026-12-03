@@ -284,5 +284,9 @@ func anHourLongCallOnThisMacsProgram() async throws {
     ]
     try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]).write(to: out)
     print("local-program wrote \(out.path): processorFallback \(processor)")
-    #expect(runs.count == 2 && runs.allSatisfy { $0["summary"] != nil })
+    // The synthetic call repeats each fact many times and the prompt asks for times, so an answer may reach `-n` and be cut;
+    // that is a measurement of the program, not a failure of it. Anything else is.
+    #expect(runs.count == 2 && runs.allSatisfy {
+        $0["summary"] != nil || ($0["failure"] as? String == "cut" && $0["finishReason"] as? String == "length")
+    })
 }
