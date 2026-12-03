@@ -4,7 +4,7 @@
 // Also reads shared/config/voices.json, whose keys are a case's params and `sameVoiceSimilarity`.
 import Foundation
 import Testing
-@testable import DeliaCore
+import DeliaCore // not @testable: the App and its tests see only what is public
 
 private let shared = (0..<7).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }.appending(path: "shared")
 private let folder = shared.appending(path: "fixtures/voices")
@@ -131,4 +131,13 @@ private struct Recognises: Decodable {
     let config = try JSONDecoder().decode(VoicesConfig.self, from: data)
     #expect(config.similarity > 0 && config.margin >= 0 && config.inviteeBonus >= 0 && config.minSpeechSeconds >= 0)
     #expect(config.maxPrints > 0 && config.maxVoices > 0)
+}
+
+// An App test passes parameters of its own, so they are made without decoding JSON.
+// spec: voice-prints R9
+@Test func voicesParametersAreMadeOutsideThePackage() {
+    let strict = VoicesConfig(similarity: 0.7, margin: 0.1, inviteeBonus: 0.1, minSpeechSeconds: 20, maxPrints: 8, maxVoices: 300)
+    let p2 = VoiceSpeaker(id: "p2", isMe: false, speechSeconds: 60, print: StoredVoicePrint(model: "m", q15: [32269, 5690]))
+    let anna = StoredVoice(id: "v", name: "Anna", prints: [RememberedPrint(note: "n", speaker: "p2", startMs: 0, model: "m", q15: [32767, 0])])
+    #expect(recognising(speakers: [p2], voices: [anna], people: [], model: "m", parameters: strict) == ["p2": "v"])
 }

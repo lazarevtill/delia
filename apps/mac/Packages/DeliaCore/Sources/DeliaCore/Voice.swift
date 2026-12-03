@@ -128,6 +128,10 @@ public struct StoredVoice: Codable, Sendable, Equatable {
 public struct VoicesConfig: Decodable, Sendable {
     public let similarity, margin, inviteeBonus, minSpeechSeconds: Double
     public let maxPrints, maxVoices: Int
+    public init(similarity: Double, margin: Double, inviteeBonus: Double, minSpeechSeconds: Double, maxPrints: Int, maxVoices: Int) {
+        self.similarity = similarity; self.margin = margin; self.inviteeBonus = inviteeBonus
+        self.minSpeechSeconds = minSpeechSeconds; self.maxPrints = maxPrints; self.maxVoices = maxVoices
+    }
 }
 /// A speaker of a note as R8 and R9 read it: whether it is Me, what its lines add up to in seconds, and its stored print.
 public struct VoiceSpeaker: Sendable, Equatable {
