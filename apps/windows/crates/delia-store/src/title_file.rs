@@ -29,9 +29,11 @@ impl Side for TitleFile {
     /// R27: the file as this version reads it; `None` when it is not valid, as with a blank title.
     fn parse(bytes: &[u8]) -> Option<TitleFile> {
         let on_disk: OnDisk = serde_json::from_slice(bytes).ok()?;
-        (on_disk.version == TITLE_VERSION && !on_disk.title.trim().is_empty()).then_some(TitleFile {
-            title: on_disk.title,
-        })
+        (on_disk.version == TITLE_VERSION && !on_disk.title.trim().is_empty()).then_some(
+            TitleFile {
+                title: on_disk.title,
+            },
+        )
     }
 
     /// R27: indented JSON with a final newline.

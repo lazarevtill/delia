@@ -5,10 +5,10 @@
 //! tick of an answer's task (R18).
 
 use crate::credentials;
-use crate::summary_auto::Naming;
 use crate::notes::NotesState;
 use crate::strings::s;
 use crate::summary::{self, Engine};
+use crate::summary_auto::Naming;
 use crate::templates;
 use delia_core::log::log;
 use delia_core::note::{Note, NoteStatus};
@@ -681,7 +681,8 @@ fn start<H: Host>(
                     let ended = finish(&worker, &id, &kind, &engine, &asked, outcome, began, auto);
                     // R27: the note's slot is held through its title, so a click meanwhile is refused as running; a
                     // summary written on a click names the call again while its title is Delia's.
-                    if let (false, Kind::Summary(_), Ended::Saved(summary)) = (auto, &kind, &ended) {
+                    if let (false, Kind::Summary(_), Ended::Saved(summary)) = (auto, &kind, &ended)
+                    {
                         reopen(&id);
                         let key = key.as_ref().ok().and_then(Option::as_ref);
                         let named = crate::summary_auto::name_note(
@@ -1544,20 +1545,41 @@ mod tests {
             .unwrap();
             run_ended(id);
         }
-        assert_eq!(title(&host, &ids[0]), "Release planning", "Delia's own title");
-        assert_eq!(title(&host, &ids[1]), "Release planning", "the one Delia wrote");
-        assert_eq!(title(&host, &ids[2]), "Budget review", "a typed title stays");
-        assert_eq!(title(&host, &ids[3]), "Budget, again", "a title typed over Delia's stays");
+        assert_eq!(
+            title(&host, &ids[0]),
+            "Release planning",
+            "Delia's own title"
+        );
+        assert_eq!(
+            title(&host, &ids[1]),
+            "Release planning",
+            "the one Delia wrote"
+        );
+        assert_eq!(
+            title(&host, &ids[2]),
+            "Budget review",
+            "a typed title stays"
+        );
+        assert_eq!(
+            title(&host, &ids[3]),
+            "Budget, again",
+            "a title typed over Delia's stays"
+        );
         assert_eq!(
             store.read_title(&ids[1]).unwrap(),
             Some(delias("Release planning")),
             "the title Delia wrote is kept as hers"
         );
-        assert_eq!(store.read_title(&ids[0]).unwrap(), Some(delias("Release planning")));
+        assert_eq!(
+            store.read_title(&ids[0]).unwrap(),
+            Some(delias("Release planning"))
+        );
         assert_eq!(store.read_title(&ids[2]).unwrap(), None);
         let requests: Vec<(String, String)> = engine.sent.try_iter().collect();
-        let titles: Vec<&(String, String)> =
-            requests.iter().filter(|(system, _)| system.starts_with("You name meetings")).collect();
+        let titles: Vec<&(String, String)> = requests
+            .iter()
+            .filter(|(system, _)| system.starts_with("You name meetings"))
+            .collect();
         assert_eq!(titles.len(), 2, "{requests:?}");
         assert!(
             titles.iter().all(|(_, user)| user == SUMMARY),
@@ -1598,7 +1620,11 @@ mod tests {
         store.save_summary(&ids[0], &written).unwrap();
         super::start_title(&host, ids[0].clone()).unwrap();
         run_ended(&ids[0]);
-        assert_eq!(title(&host, &ids[0]), "Release planning", "a click names a typed title too");
+        assert_eq!(
+            title(&host, &ids[0]),
+            "Release planning",
+            "a click names a typed title too"
+        );
         assert_eq!(
             store.read_title(&ids[0]).unwrap(),
             Some(TitleFile {
