@@ -1,0 +1,35 @@
+{
+  "version": "b12359",
+  "published": "2026-11-13",
+  "eligible": "2026-11-27",
+  "folder": "llama-b12359",
+  "archive": {
+    "name": "llama-b12359-bin-macos-arm64.tar.gz",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12359/llama-b12359-bin-macos-arm64.tar.gz",
+    "size": 16907811,
+    "sha256": "82b00abc740160e1b9980e6cc79c117345fa34af058c80e6c0a69aa8ddccde75"
+  },
+  "files": {
+    "llama-server": {"from": "llama-server", "size": 49984, "sha256": "685941b8df982e4e205fd20492f9aaa9418f2d1224ba3d311a686abd0edb0439"},
+    "libllama-server-impl.dylib": {"from": "libllama-server-impl.dylib", "size": 10016120, "sha256": "1f027d62af4fb070413fe20b6e07e7c95520196592e58fceb2a2d84c6a992449"},
+    "libllama-common.1.dylib": {"from": "libllama-common.1.0.0.dylib", "size": 8175368, "sha256": "2a944a59202b6577e694b8d0feb7ecb00d0e48d66ebeb38d6df5d793b0e18aa0"},
+    "libmtmd.1.dylib": {"from": "libmtmd.1.0.0.dylib", "size": 1728064, "sha256": "6707bc4f3e7c403b9416a1a1f18a694de4bfab0fbdd81156c91e776aac883c29"},
+    "libllama.1.dylib": {"from": "libllama.1.0.0.dylib", "size": 3806816, "sha256": "dfc60f3c5001e4cd75fd09dca393c4f825dcce3856709ff0faed57344aab6215"},
+    "libggml.1.dylib": {"from": "libggml.1.0.0.dylib", "size": 60016, "sha256": "7d3702e5e30ba6a7b342bee26496a018bc289d44c90c6c5627b75dd9862b2cde"},
+    "libggml-cpu.1.dylib": {"from": "libggml-cpu.1.0.0.dylib", "size": 959168, "sha256": "d33d9aba808ea37e279cfc696fcaf4ba63a4133f6e7559748148c5b961d2a319"},
+    "libggml-blas.1.dylib": {"from": "libggml-blas.1.0.0.dylib", "size": 58776, "sha256": "8bfc2b86400db027c4d85571e838c149bd09e66093d707405f9be37fd51bdccc"},
+    "libggml-metal.1.dylib": {"from": "libggml-metal.1.0.0.dylib", "size": 5688296, "sha256": "e6cca52435be9682e2473ffa43123549590710c0e8d586e3e12360de80097e7f"},
+    "libggml-rpc.1.dylib": {"from": "libggml-rpc.1.0.0.dylib", "size": 243488, "sha256": "565efd05cd9960542218c74b6249db43d18d30c81331ee6ce151e692f0096146"},
+    "libggml-base.1.dylib": {"from": "libggml-base.1.0.0.dylib", "size": 770760, "sha256": "27921afe159a36c5fdfd293da51beee0ae83587db99a8434241cd92fd4478e6a"}
+  },
+  "license": {"from": "LICENSE", "size": 1078, "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"},
+  "run": {
+    "arguments": ["--host", "127.0.0.1", "--port", "{port}", "--offline", "--no-slots", "--no-ui", "--cache-ram", "0", "-m", "{model}", "-c", "32768", "-np", "1", "-n", "4096", "--reasoning", "off", "-ngl", "{gpuLayers}", "-t", "{threads}"],
+    "gpuLayers": 99,
+    "processorArguments": ["--device", "none"],
+    "startSeconds": 180,
+    "pollMs": 250,
+    "idleSeconds": 30,
+    "stopSeconds": 5
+  }
+}
