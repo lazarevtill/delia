@@ -433,6 +433,22 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
     }
 }
 
+// spec: summary R28 R30: admission closed, as at Quit's first step and through Remove, fails every request with `stopped`, starts
+// nothing and reuses no running start, until it is opened again
+@Test func aClosedAdmissionStartsNothingUntilItOpens() async throws {
+    let local = LocalProgram(program: sleeper, model: model, run: try run(), threads: 1, clock: TestClock().clock, health: always, listens: own)
+    local.admit(false)
+    await #expect(throws: LocalProgramError.stopped) { try await local.send { _, _ in } }
+    #expect(await local.starts == 0)
+    local.admit(true)
+    try await local.send { _, _ in }
+    #expect(await local.starts == 1)
+    local.admit(false)
+    await #expect(throws: LocalProgramError.stopped) { try await local.send { _, _ in } }
+    #expect(await local.starts == 1, "no new start, and the running one serves nothing")
+    await local.stop()
+}
+
 // spec: summary R28: with the file it writes with not in place, a request fails with `file`, starts nothing and leaves the
 // launch on the graphics chip
 @Test func aMissingFileStartsNothingAndLeavesTheChip() async throws {
