@@ -729,3 +729,65 @@ private func todaysMeetings() -> [RawEvent] {
     hold.release()
     try await waitUntil { runtime.recording.state == .idle }
 }
+
+/// The main window at a wide size (docs/platforms/mac.md, The main window), off screen, one window at a time: six ready notes,
+/// a meeting under way with five people that the newest note recorded, and one later today.
+@MainActor @Suite(.serialized) struct WindowSizeTests {
+    private func runtime(_ dir: DataDir) async throws -> AppRuntime {
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, now = nowMs()
+        for index in 1...6 {
+            var note = try await store.create(startMs: Int64(index) * 1000, title: "Quarterly planning with the product team \(index)",
+                                              startLocal: "2026-11-1\(index) 09:00", status: .ready)
+            note.header.recorded = [.microphone]; note.header.endMs = Int64(index) * 1000 + calendarHour
+            runtime.library.noteChanged(try await store.save(note))
+        }
+        try await allowCalendar(runtime, [
+            calendarMeeting("sync", "Weekly sync with the design team", start: now - 10 * calendarMinute, end: now + 20 * calendarMinute, link: true,
+                            people: ["Ana Ruiz", "Bob Lee", "Cleo Diaz", "Dmitri Ivanov", "Esther Okafor"]),
+            calendarMeeting("plan", "Planning", start: now + 30 * calendarMinute, end: now + 31 * calendarMinute, people: ["Bob Lee"])])
+        let sync = try #require(runtime.calendar.today.first { $0.id.hasPrefix("sync") })
+        _ = try await store.takeEvent("6000", event: EventPeople(id: sync.id, startMs: sync.startMs, endMs: sync.endMs, attendees: sync.attendees,
+                                                                  agenda: ""), limits: runtime.people.limits)
+        runtime.appSettings.keep { $0.welcomed = true }
+        runtime.library.selection = .page(.home)
+        return runtime
+    }
+    /// The window as the app makes it, at `size`, off screen; the calendar's watch hears it on screen.
+    private func window(_ runtime: AppRuntime, _ size: NSSize) -> NSWindow {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let window = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: runtime, library: runtime.library)))
+        resize(window, size)
+        window.orderFrontRegardless() // off screen; no input
+        NSApp.finishLaunching(); askOwnAccessibility()
+        runtime.calendar.windowOnScreen = true
+        return window
+    }
+    private func resize(_ window: NSWindow, _ size: NSSize) {
+        window.setContentSize(size); window.setFrameOrigin(NSPoint(x: -4000, y: 0))
+    }
+    /// The screen frame of the first node `found` takes.
+    private func frame(_ window: NSWindow, _ found: (AccessibilityNode) -> Bool) -> CGRect? {
+        var rect: CGRect?
+        _ = accessibilityNodes(window, stop: { node, object in
+            guard found(node), let value = object.value(forKey: "accessibilityFrame") as? NSValue else { return false }
+            rect = value.rectValue; return true
+        })
+        return rect
+    }
+    private func button(_ window: NSWindow, _ label: String) -> CGRect? { frame(window) { $0.role == "AXButton" && $0.label == label } }
+
+    // spec: calendar R16: on a wide window the Meetings page's column grows past 520 points up to its readable width, and stays
+    // centred in the page past it
+    @Test(.timeLimit(.minutes(1))) func theMeetingsColumnGrowsWithAWideWindow() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try await runtime(dir)
+        runtime.library.selection = .page(.meetings)
+        let window = window(runtime, NSSize(width: 1600, height: 900)); defer { window.close() }
+        func row() -> CGRect? { frame(window) { $0.identifier == "external.meeting-row" && $0.label.contains("Weekly sync") } }
+        try await waitUntil { row().map { $0.width > 520 } ?? false }
+        let column = try #require(row()), page = window.convertToScreen(window.contentLayoutRect)
+        let sidebar = try #require(frame(window) { $0.role == "AXOutline" && $0.label == S.navLabel() })
+        #expect(column.width <= 800)
+        #expect(abs(column.midX - (sidebar.maxX + page.maxX) / 2) < 16, "centred in the page beside the sidebar")
+    }
+}

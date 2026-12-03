@@ -127,7 +127,7 @@ struct MeetingsPage: View {
                         CalendarButton(runtime: runtime)
                     }
                 }
-                .frame(maxWidth: 520, alignment: .leading)
+                .frame(maxWidth: 800, alignment: .leading) // grows with the window to a readable width, centred past it
                 .padding(.horizontal, 32).padding(.top, 16).padding(.bottom, 32)
                 .frame(maxWidth: .infinity)
             }
