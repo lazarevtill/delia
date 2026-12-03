@@ -55,6 +55,14 @@ targets:
       - path: ../../shared/brand/wordmarks/delia-horizontal-light.png
         group: Shared
         buildPhase: resources
+      # llama.cpp's server and its libraries, which scripts/fetch-llama-server.py stages from the pinned release, in
+      # Contents/Helpers/llama, each signed as the app is (docs/operations/build.md#mac).
+      - path: Vendor/llama
+        buildPhase:
+          copyFiles:
+            destination: wrapper
+            subpath: Contents/Helpers/llama
+        attributes: [CodeSignOnCopy]
     dependencies:
       # The helper AI apps start (docs/specs/mcp.md R2), in Contents/MacOS beside the app's executable, signed as the app is.
       - target: delia-mcp
