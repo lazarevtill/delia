@@ -267,3 +267,39 @@ private func replay(_ f: RequestFixture) throws {
     let last = try summaryFinal(note, instructions: "I", prompt: prompt, answers: ["\u{200B}"], maxRequestChars: 4000)
     #expect(last.user.hasSuffix("Part 1 of 1:\n\u{200B}"))
 }
+
+// spec: summary R28: a request to the program on this Mac carries llama.cpp's grammar, which keeps out the letters of a script the
+// request never used, as Windows' does; the cases are Windows' own (`script_grammar`'s test)
+@Test func theProgramOnThisMacWritesNoLetterOfAScriptItsRequestNeverUsed() throws {
+    #expect(scriptRange("0900-097F") == "\u{900}"..."\u{97f}")
+    #expect(scriptRange("20000-2FA1F") == "\u{20000}"..."\u{2fa1f}")
+    for bad in ["097F-0900", "0900", "0900-", "x-097F", "D800-DBFF", ""] { #expect(scriptRange(bad) == nil, "\(bad)") }
+    let scripts: [[ClosedRange<Unicode.Scalar>]] = [["\u{900}"..."\u{97f}"], ["\u{3040}"..."\u{30ff}", "\u{4e00}"..."\u{9fff}", "\u{20000}"..."\u{2fa1f}"]]
+    // A Russian call: both scripts are left out of the answer, whichever range of one the request touches.
+    #expect(scriptGrammar("Write in Russian.\n\nОбсудили релиз.", scripts: scripts)
+            == #"root ::= [^\u0900-\u097F\u3040-\u30FF\u4E00-\u9FFF\U00020000-\U0002FA1F]*"#)
+    // A call with a word in Hindi may answer with it; one with a kanji keeps the whole script.
+    #expect(scriptGrammar("Обсудили चर्चा.", scripts: scripts) == #"root ::= [^\u3040-\u30FF\u4E00-\u9FFF\U00020000-\U0002FA1F]*"#)
+    #expect(scriptGrammar("चर्चा 会議", scripts: scripts) == nil)
+    #expect(scriptGrammar("anything", scripts: []) == nil)
+    // A danda or a middle dot is no letter of its script, which stays left out but for them.
+    #expect(scriptGrammar("Обсудили релиз । ・ ।", scripts: scripts)
+            == #"root ::= ([^\u0900-\u097F\u3040-\u30FF\u4E00-\u9FFF\U00020000-\U0002FA1F] | [\u0964\u30FB])*"#)
+    // The shipped table: every range reads, in the order of the scripts' names, as Windows reads it.
+    let shipped = try JSONDecoder().decode(LlamaScripts.self, from: Data(contentsOf: shared.appending(path: "config/llama-server.json")))
+    let ranges = try #require(shipped.ranges)
+    #expect(ranges.count == shipped.run.scripts.count && ranges.count > 20)
+    #expect(scriptGrammar("Обсудили релиз.", scripts: ranges)?.hasPrefix(#"root ::= [^\u0600-\u06FF"#) == true, "Arabic first")
+}
+
+// spec: summary R5 R28: the grammar goes in the body of an `openai` request alone
+@Test func aRequestWithAGrammarCarriesItInItsBody() throws {
+    let config = try shippedConfig(), request = EngineRequest(system: "s", user: "Обсудили релиз.")
+    let grammar = #"root ::= [^\u0900-\u097F]*"#
+    let wire = wireRequest(request, engine: .openai, base: "http://127.0.0.1:5000/v1", model: "", key: "k", config: config, grammar: grammar)
+    let body = try #require(JSONSerialization.jsonObject(with: wire.body) as? [String: Any])
+    #expect(body["grammar"] as? String == grammar)
+    let plain = try #require(JSONSerialization.jsonObject(with: wireRequest(request, engine: .openai, base: "http://127.0.0.1:5000/v1", model: "",
+                                                                           key: "k", config: config).body) as? [String: Any])
+    #expect(plain["grammar"] == nil)
+}
