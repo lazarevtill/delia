@@ -1,7 +1,7 @@
 // Replays shared/fixtures/voices/ (docs/specs/voice-prints.md R7 to R9, section Fixtures) strictly: each file's shape is
 // checked first (FixtureShape.swift), so a key misspelt or missing, a wrong type or an omitted null fails instead of reading
 // as absent; an empty case, step or speaker list, rules other than the file's own and a missing or extra file fail too.
-// Also reads shared/config/voices.json, whose keys are a case's params.
+// Also reads shared/config/voices.json, whose keys are a case's params and `sameVoiceSimilarity`.
 import Foundation
 import Testing
 @testable import DeliaCore
@@ -11,24 +11,27 @@ private let folder = shared.appending(path: "fixtures/voices")
 
 enum VoicesShapes {
     private static let rules = Shape.list(.string)
-    static let config = Shape.object(["similarity": .number, "margin": .number, "inviteeBonus": .number, "minSpeechSeconds": .number,
-                                      "maxPrints": .number, "maxVoices": .number])
+    private static let values: [String: Shape] = ["similarity": .number, "margin": .number, "inviteeBonus": .number,
+                                                  "minSpeechSeconds": .number, "maxPrints": .number, "maxVoices": .number]
+    private static let params = Shape.object(values)
+    /// The shipped file: a case's params and `sameVoiceSimilarity`, which no code reads yet.
+    static let config = Shape.object(values.merging(["sameVoiceSimilarity": .number]) { $1 })
     private static let kept = Shape.object(["note": .string, "speaker": .string, "startMs": .number, "model": .string, "q15": .list(.number)])
     private static let voices = Shape.list(.object(["id": .string, "name": .string, "prints": .list(kept)]))
     private static let print = Shape.null(.object(["model": .string, "q15": .list(.number)]))
     static let centroid = Shape.object(["rules": rules, "cases": .list(.object([
         "name": .string, "model": .string, "prints": .list(kept), "expected": .null(.list(.number)),
     ]))])
-    static let remember = Shape.object(["rules": rules, "model": .string, "params": config, "cases": .list(.object([
+    static let remember = Shape.object(["rules": rules, "model": .string, "params": params, "cases": .list(.object([
         "name": .string, "voices": voices, "expected": voices, "steps": .list(.object([
             "note": .string, "speaker": .string, "startMs": .number, "name": .null(.string), "isMe": .bool, "speechS": .number,
             "print": print, "voice": .string,
         ])),
-    ], optional: ["params": config]))])
-    static let recognise = Shape.object(["rules": rules, "model": .string, "params": config, "cases": .list(.object([
+    ], optional: ["params": params]))])
+    static let recognise = Shape.object(["rules": rules, "model": .string, "params": params, "cases": .list(.object([
         "name": .string, "voices": voices, "people": .list(.string), "expected": .any,
         "speakers": .list(.object(["id": .string, "isMe": .bool, "speechS": .number, "print": print])),
-    ], optional: ["params": config]))])
+    ], optional: ["params": params]))])
 }
 
 private func load<T: Decodable>(_ type: T.Type, _ name: String, _ shape: Shape) throws -> T {

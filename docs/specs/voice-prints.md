@@ -55,6 +55,7 @@ The diarizer's own settings are in [Speech to text](speech.md); when a call is d
 | `minSpeechSeconds` | 20 | What a speaker's lines must add up to, in seconds, for it to be remembered or matched (R8, R9). |
 | `maxPrints` | 8 | The most prints a voice keeps, its newest (R8). |
 | `maxVoices` | 300 | The most voices kept; past it, the voice heard longest ago is forgotten (R8). |
+| `sameVoiceSimilarity` | 0.85 | How alike, as a cosine, two remembered voices' centroids must be to count as alike. No code reads it yet; it is measured with the others. |
 
 ## Failure and privacy
 
