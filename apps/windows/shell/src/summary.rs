@@ -1263,7 +1263,10 @@ mod tests {
             !sent.to_lowercase().contains("authorization"),
             "no key: {sent}"
         );
-        assert!(!sent.contains("\"grammar\""), "a grammar only for the program on this PC: {sent}");
+        assert!(
+            !sent.contains("\"grammar\""),
+            "a grammar only for the program on this PC: {sent}"
+        );
     }
 
     // spec: summary R28
@@ -1272,13 +1275,28 @@ mod tests {
         let (url, sent) = engine_once(
             r#"{"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}"#,
         );
-        let (settings, _) = edited(&Settings::default(), "custom", &format!("{url}/v1"), "local").unwrap();
+        let (settings, _) = edited(
+            &Settings::default(),
+            "custom",
+            &format!("{url}/v1"),
+            "local",
+        )
+        .unwrap();
         let custom = engine(&settings, "custom").unwrap();
         let grammar = crate::local_engine::grammar("s", "Обсудили релиз.").unwrap();
-        let reply = super::exchange(&custom, &format!("{url}/v1"), None, "s", "u", 30, Some(grammar.clone()));
+        let reply = super::exchange(
+            &custom,
+            &format!("{url}/v1"),
+            None,
+            "s",
+            "u",
+            30,
+            Some(grammar.clone()),
+        );
         assert_eq!(reply, Ok("OK".to_string()));
         let sent = sent.join().unwrap();
-        let body: serde_json::Value = serde_json::from_str(&sent[sent.find("\r\n\r\n").unwrap() + 4..]).unwrap();
+        let body: serde_json::Value =
+            serde_json::from_str(&sent[sent.find("\r\n\r\n").unwrap() + 4..]).unwrap();
         assert_eq!(body["grammar"], grammar);
     }
 

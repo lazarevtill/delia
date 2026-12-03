@@ -80,7 +80,9 @@ static SCRIPTS: LazyLock<Vec<Vec<(char, char)>>> = LazyLock::new(|| {
         .map(|ranges| {
             ranges
                 .iter()
-                .map(|range| script_range(range).expect("run.scripts holds ranges; a test reads them"))
+                .map(|range| {
+                    script_range(range).expect("run.scripts holds ranges; a test reads them")
+                })
                 .collect()
         })
         .collect()
@@ -89,8 +91,7 @@ static SCRIPTS: LazyLock<Vec<Vec<(char, char)>>> = LazyLock::new(|| {
 /// Summary R28: the grammar a request to the program carries, so its answer has no letter of a script the request has
 /// none of.
 pub(crate) fn grammar(system: &str, user: &str) -> Option<String> {
-    script_grammar(&format!("{system}
-{user}"), &SCRIPTS)
+    script_grammar(&format!("{system}\n{user}"), &SCRIPTS)
 }
 
 /// What starts the program: its file, the file it writes with, its arguments with `{port}`, `{model}`, `{threads}`
@@ -906,16 +907,29 @@ pub(crate) mod tests {
         assert!(SCRIPTS.len() > 10 && SCRIPTS.iter().all(|ranges| !ranges.is_empty()));
         // Latin and Cyrillic are never left out: a language picked for the summary is written in one of them
         // whatever the call was in.
-        let banned = |c: char| SCRIPTS.iter().flatten().any(|&(from, to)| (from..=to).contains(&c));
-        for c in "AzÁéñüÑ¿¡ЁёЯяІїЄґ0123456789.,:;!?()[]-–—«»\"'…☐☑\n".chars() {
+        let banned = |c: char| {
+            SCRIPTS
+                .iter()
+                .flatten()
+                .any(|&(from, to)| (from..=to).contains(&c))
+        };
+        for c in "AzÁéñüÑ¿¡ЁёЯяІїЄґ0123456789.,:;!?()[]-–—«»\"'…☐☑\n".chars()
+        {
             assert!(!banned(c), "{c:?}");
         }
         for c in "चর会한ひアاשไ".chars() {
             assert!(banned(c), "{c:?}");
         }
         let grammar = super::grammar("You write meeting notes.", "Обсудили релиз.").unwrap();
-        assert!(grammar.starts_with("root ::= [^") && grammar.contains("\\u0900-\\u097F"), "{grammar}");
-        assert!(!super::grammar("", "चर्चा").unwrap().contains("\\u0900-\\u097F"));
+        assert!(
+            grammar.starts_with("root ::= [^") && grammar.contains("\\u0900-\\u097F"),
+            "{grammar}"
+        );
+        assert!(
+            !super::grammar("", "चर्चा")
+                .unwrap()
+                .contains("\\u0900-\\u097F")
+        );
     }
 
     // spec: summary R28

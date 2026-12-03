@@ -467,8 +467,8 @@ pub fn script_grammar(request: &str, scripts: &[Vec<(char, char)>]) -> Option<St
             .any(|c| ranges.iter().any(|&(from, to)| (from..=to).contains(&c)))
     };
     let point = |c: char| match u32::from(c) {
-        n @ 0..=0xFFFF => format!("\u{n:04X}"),
-        n => format!("\U{n:08X}"),
+        n @ 0..=0xFFFF => format!(r"\u{n:04X}"),
+        n => format!(r"\U{n:08X}"),
     };
     let class: String = scripts
         .iter()
@@ -487,23 +487,30 @@ mod tests {
     #[test]
     fn the_program_on_this_pc_writes_no_letter_of_a_script_its_request_never_used() {
         assert_eq!(script_range("0900-097F"), Some(('\u{900}', '\u{97f}')));
-        assert_eq!(script_range("20000-2FA1F"), Some(('\u{20000}', '\u{2fa1f}')));
+        assert_eq!(
+            script_range("20000-2FA1F"),
+            Some(('\u{20000}', '\u{2fa1f}'))
+        );
         for bad in ["097F-0900", "0900", "0900-", "x-097F", "D800-DBFF", ""] {
             assert_eq!(script_range(bad), None, "{bad}");
         }
         let scripts = vec![
             vec![('\u{900}', '\u{97f}')],
-            vec![('\u{3040}', '\u{30ff}'), ('\u{4e00}', '\u{9fff}'), ('\u{20000}', '\u{2fa1f}')],
+            vec![
+                ('\u{3040}', '\u{30ff}'),
+                ('\u{4e00}', '\u{9fff}'),
+                ('\u{20000}', '\u{2fa1f}'),
+            ],
         ];
         // A Russian call: both scripts are left out of the answer, whichever range of one the request touches.
         assert_eq!(
             script_grammar("Write in Russian.\n\nОбсудили релиз.", &scripts).as_deref(),
-            Some("root ::= [^\u0900-\u097F\u3040-\u30FF\u4E00-\u9FFF\U00020000-\U0002FA1F]*")
+            Some(r"root ::= [^\u0900-\u097F\u3040-\u30FF\u4E00-\u9FFF\U00020000-\U0002FA1F]*")
         );
         // A call with a word in Hindi may answer with it; one with a kanji keeps the whole script.
         assert_eq!(
             script_grammar("Обсудили चर्चा.", &scripts).as_deref(),
-            Some("root ::= [^\u3040-\u30FF\u4E00-\u9FFF\U00020000-\U0002FA1F]*")
+            Some(r"root ::= [^\u3040-\u30FF\u4E00-\u9FFF\U00020000-\U0002FA1F]*")
         );
         assert_eq!(script_grammar("चर्चा 会議", &scripts), None);
         assert_eq!(script_grammar("anything", &[]), None);
