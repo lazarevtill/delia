@@ -144,6 +144,7 @@ struct AskView: View {
     @ViewBuilder private func line(_ plan: AskPlan, shown: String?) -> some View {
         if plan.blocked == .model(.downloading), runtime.engines.chosen.id == SummaryEngines.delia {
             OnThisMacLine(runtime: runtime).font(.caption).foregroundStyle(.secondary) // R30: Settings' sentence with its button
+                .frame(maxWidth: .infinity, alignment: .leading) // the field's width, which it takes the place of
         } else if let block = plan.blocked {
             let words = askBlockWords(block, scope: scope, engine: runtime.engines.chosen)
             if words.text != shown {

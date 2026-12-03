@@ -1116,7 +1116,7 @@ struct UICheckConfig: Decodable {
     private func onThisMac() async throws {
         step = "on-this-mac"
         let engines = runtime.engines, local = runtime.onThisMac, work = runtime.settingsWork, runner = runtime.summaries
-        guard let held = runtime.heldOnThisMac, let model = engines.onDevice(SummaryEngines.delia) as? FakeTextModel else {
+        guard let held = runtime.heldOnThisMac, let model = engines.local?.model as? FakeTextModel, model.engine == SummaryEngines.delia else {
             throw UICheckFailure.step("on-this-mac-stand-in")
         }
         try require(!engines.list.contains { $0.id == SummaryEngines.delia }, "on-this-mac-unlisted")
@@ -1133,6 +1133,7 @@ struct UICheckConfig: Decodable {
                 && read(accessibilityNodes(settings)).contains { $0.role == "AXProgressIndicator" }
         }
         try require(!shows(settings, S.summaryCheckNamedMac(S.summaryEngineDeliaMac())), "on-this-mac-no-test-yet")
+        try require(scrollToAccessibilityElement(settings, label: S.summaryAutoMac()), "on-this-mac-scroll")
         await frame(settings)
         try windowImage(settings).write(to: report.appending(path: "settings-on-this-mac.png"))
         // A note's Write summary waits while the file downloads, saying how far, with Cancel.
@@ -1172,6 +1173,7 @@ struct UICheckConfig: Decodable {
         try await until("on-this-mac-ready") {
             shows(settings, S.summaryLocalReadyMac(SetupController.gigabytesText(size)), S.summaryLocalRemove(), S.summaryCheckNamedMac(S.summaryEngineDeliaMac()))
         }
+        _ = scrollToAccessibilityElement(settings, label: S.summaryAutoMac())
         await frame(settings)
         try windowImage(settings).write(to: report.appending(path: "settings-on-this-mac-ready.png"))
         runtime.library.selection = .page(.home)
