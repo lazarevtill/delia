@@ -138,7 +138,7 @@ public actor LocalProgram {
     private let processes: @Sendable () -> [ProcessEntry], signal: @Sendable (pid_t, Int32) -> Void
     private var running: Running?
     /// The last end, which a start waits for, so two never run.
-    private var ending: Task<Void, Never>?
+    private var ending: Task<Void, Never>?, exiting: Running?
     private(set) var starts = 0
     /// A start on the graphics chip failed in this launch: every later one is on the processor.
     private(set) var processorOnly = false
@@ -191,12 +191,14 @@ public actor LocalProgram {
         return answer
     }
 
-    /// R28, recording R45: a call starts: the program ends at once, whoever's request it serves, and none starts until
-    /// `callEnded`. Returns once it exited.
+    /// R28, recording R45: a call starts: the program ends at once with SIGKILL, whoever's request it serves, as it has
+    /// nothing to save and its own exit would wait for that request; an end already under way is cut short too. None
+    /// starts until `callEnded`. Returns once it exited.
     public func callStarts() async {
         call = true
         cuts += 1; cutBy = .call
-        await end()?.value
+        if let exiting, exiting.process.isRunning { kill(exiting.process.processIdentifier, SIGKILL) }
+        await end(now: true)?.value
     }
 
     public func callEnded() { call = false }
@@ -341,14 +343,17 @@ public actor LocalProgram {
         }
     }
 
-    /// Ends the start `start`, or whichever runs: SIGTERM, then SIGKILL after `stopSeconds`. The task ends once it exited.
-    @discardableResult private func end(_ start: Int? = nil) -> Task<Void, Never>? {
+    /// Ends the start `start`, or whichever runs: SIGTERM, then SIGKILL after `stopSeconds`, or SIGKILL at once (`now`).
+    /// The task ends once it exited.
+    @discardableResult private func end(_ start: Int? = nil, now: Bool = false) -> Task<Void, Never>? {
         guard let running, start == nil || running.start == start else { return ending }
-        self.running = nil
+        self.running = nil; exiting = running
         idle?.cancel(); idle = nil
         let clock = clock, seconds = run.stopSeconds
         ending = Task {
-            if running.process.isRunning { running.process.terminate() }
+            if running.process.isRunning {
+                if now { Darwin.kill(running.process.processIdentifier, SIGKILL) } else { running.process.terminate() }
+            }
             let kill = Task {
                 guard (try? await clock.sleep(.seconds(seconds))) != nil, running.process.isRunning else { return }
                 Darwin.kill(running.process.processIdentifier, SIGKILL)

@@ -553,3 +553,31 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
     #expect(await failing.starts == 1)
     #expect(await !failing.processorOnly)
 }
+
+// spec: summary R28: a call ends the program at once with SIGKILL, never waiting `stopSeconds` for its own exit, also when
+// an end that gives it that grace is already under way; the clock never moves here
+@Test func aCallsEndWaitsForNoGrace() async throws {
+    let program = try standIn("trap '' TERM; : > ready; exec /bin/sleep 600") // ignores SIGTERM, as a program that writes on would
+    defer { try? FileManager.default.removeItem(at: program.deletingLastPathComponent()) }
+    let clock = TestClock()
+    let local = LocalProgram(program: program, model: model, run: try run(), threads: 1, clock: clock.clock, health: ready(beside: program),
+                             listens: own)
+    try await local.send { _, _ in }
+    let first = try #require(await local.pid)
+    let call = Task { await local.callStarts() }
+    #expect(await eventually { !alive(first) }, "SIGKILL at once")
+    clock.advance(.seconds(5)) // lets an end that waited for the grace finish, so a failure above ends too
+    await call.value
+    await local.callEnded()
+
+    // Remove's end gives it `stopSeconds`; a call meanwhile ends it at once.
+    try await local.send { _, _ in }
+    let second = try #require(await local.pid)
+    let removing = Task { await local.stop(final: false) }
+    #expect(await eventually { await local.pid == nil && clock.sleepers == 1 }, "the graceful end waits for its SIGKILL")
+    #expect(alive(second))
+    let again = Task { await local.callStarts() }
+    #expect(await eventually { !alive(second) }, "the call did not wait")
+    clock.advance(.seconds(5)) // lets an end that waited for the grace finish, so a failure above ends too
+    await again.value; await removing.value
+}
