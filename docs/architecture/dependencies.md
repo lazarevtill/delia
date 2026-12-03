@@ -4,7 +4,7 @@ Find the pinned dependencies, toolchains, and system libraries behind each app. 
 
 For build failures, first check the toolchain and lockfiles, then the OS libraries and the separately pinned benchmark environments. Dependency inventory is not a runtime dependency graph; use [Architecture overview](overview.md) to understand which layer calls which.
 
-Never adopt a package version published less than 14 days ago, or a replacement package from an unknown single maintainer to fix an advisory; the repository rule is to choose the latest stable release at least 14 days old and pin it exactly. The table describes the versions actually selected. FluidAudio 0.18.2 is an owner-authorized exception to the 14-day minimum: it is pinned to its exact upstream version and commit; the accuracy and energy evidence is in [Mac](../platforms/mac.md).
+High and critical security fixes may use a stable upstream release without the 14-day wait, with the advisory and validation recorded. For other changes, never adopt a package version published less than 14 days ago, or a replacement package from an unknown single maintainer to fix an advisory; the repository rule is to choose the latest stable release at least 14 days old and pin it exactly. The table describes the versions actually selected. FluidAudio 0.18.2 is an owner-authorized exception to the 14-day minimum: it is pinned to its exact upstream version and commit; the accuracy and energy evidence is in [Mac](../platforms/mac.md).
 
 The direct Cargo and npm versions below agree with their manifests and lockfiles. The date column records the upstream checks already attached to these pins; lockfiles do not establish release dates or prove that a pin is still the newest eligible release. A local inventory comparison is not a fresh upstream release check.
 
@@ -85,7 +85,7 @@ Apple's on-device model and macOS Calendar in `apps/mac/App` use only the instal
 
 ## GigaAM reference environment
 
-The isolated Python environment uses [sherpa-onnx 1.13.8](https://pypi.org/project/sherpa-onnx/1.13.8/) and its only declared dependency, [sherpa-onnx-core 1.13.8](https://pypi.org/project/sherpa-onnx-core/1.13.8/). Their macOS arm64 wheels were uploaded on 2026-09-10 at 15:19:02 UTC (CPython 3.14) and 14:20:49 UTC (core). PyPI release metadata and downloaded hashes were checked on 2026-11-05: these are the newest stable wheels at least 14 days old. The 2.0.0 and 2.0.1 arm64 wheels were uploaded on October 23 and 27; they are eligible since 2026-11-09 but are not adopted here: the environment only produces the Russian reference hypotheses, which 1.13.8 reproduced exactly, and nothing ties it to the Mac diarizer's library. FluidAudio 0.18.2 is the only owner-authorized age exception.
+The isolated Python environment uses [sherpa-onnx 1.13.8](https://pypi.org/project/sherpa-onnx/1.13.8/) and its only declared dependency, [sherpa-onnx-core 1.13.8](https://pypi.org/project/sherpa-onnx-core/1.13.8/). Their macOS arm64 wheels were uploaded on 2026-09-10 at 15:19:02 UTC (CPython 3.14) and 14:20:49 UTC (core). PyPI release metadata and downloaded hashes were checked on 2026-11-05: these are the newest stable wheels at least 14 days old. The 2.0.0 and 2.0.1 arm64 wheels were uploaded on October 23 and 27; they are eligible since 2026-11-09 but are not adopted here: the environment only produces the Russian reference hypotheses, which 1.13.8 reproduced exactly, and nothing ties it to the Mac diarizer's library. FluidAudio 0.18.2 has a separate owner-authorized age exception; the standing high/critical security exception is described above.
 
 | Name | Pinned version | Why | Checked |
 |---|---|---|---|
@@ -109,7 +109,7 @@ The Rust toolchain and Node version live in `apps/windows/rust-toolchain.toml` a
 
 ## Locked advisory dependencies
 
-The following versions are present in `apps/windows/Cargo.lock`. The GLib advisory affects versions before 0.20.0 in the reported range, including the locked 0.18.5. The other rows are unmaintained-crate notices. These source-linked entries do not claim that a fresh complete advisory audit has passed.
+The following versions are present in `apps/windows/Cargo.lock`. The upstream GLib 0.18.5 release is affected by RUSTSEC-2024-0429, but this workspace selects its verified local source with the upstream fix through `[patch.crates-io]`; no registry GLib remains. The other rows are unmaintained-crate notices. These source-linked entries do not claim that a fresh complete advisory audit has passed.
 
 | Name | Locked version | Why it is present / advisory |
 |---|---|---|
@@ -117,14 +117,14 @@ The following versions are present in `apps/windows/Cargo.lock`. The GLib adviso
 | tao | 0.37.2 | Tauri window/event loop; the lockfile selects GTK 0.18.2. |
 | gtk | 0.18.2 | Linux UI dependency in the cross-platform Tauri lockfile; selects GLib 0.18.5. |
 | webkit2gtk | 2.0.2 | Linux webview bindings; selects GTK 0.18.2 and GLib 0.18.5. |
-| glib | 0.18.5 | Linux UI bindings. [RUSTSEC-2024-0429](https://rustsec.org/advisories/RUSTSEC-2024-0429.html) lists the affected range and fix at 0.20.0. |
+| glib | Vendored 0.18.5 with upstream PR 1343 | Linux UI bindings. The official crate plus the two-line mutable-out-pointer fix for [RUSTSEC-2024-0429](https://rustsec.org/advisories/RUSTSEC-2024-0429.html). Source and resolution hashes are checked by the Python suite, and six optimized iterator tests run in Linux CI. [Provenance](../../apps/windows/vendor/glib/PATCH.md). Checked 2026-12-03. |
 | proc-macro-error | 1.0.4 | Macro diagnostics used by glib-macros and gtk3-macros. [RUSTSEC-2024-0370](https://rustsec.org/advisories/RUSTSEC-2024-0370.html) reports it unmaintained, with no patched release. |
 | zbus | 5.19.0 | D-Bus dependency selected for the single-instance plugin. |
 | zbus_names | 4.3.5 | D-Bus names. [RUSTSEC-2026-0371](https://rustsec.org/advisories/RUSTSEC-2026-0371.html) reports that the standalone crate is unmaintained and its code is in zbus 6. |
 | zvariant | 5.15.1 | D-Bus serialization. [RUSTSEC-2026-0370](https://rustsec.org/advisories/RUSTSEC-2026-0370.html) reports the same move into zbus 6. |
 | zvariant_derive | 5.15.1 | D-Bus derives. [RUSTSEC-2026-0372](https://rustsec.org/advisories/RUSTSEC-2026-0372.html) reports the same move into zbus 6. |
 
-A lockfile includes packages for other targets; their presence alone does not establish exposure in the Windows binary. The workflows do not run `cargo audit` or `npm audit` ([CI](../operations/ci.md)). The vendored deepmerge patch and its tests are described in its [provenance file](../../apps/windows/vendor/deepmerge/PATCH.md).
+A lockfile includes packages for other targets; their presence alone does not establish exposure in the Windows binary. The workflows do not run `cargo audit` or `npm audit`; Shared CI runs the targeted optimized GLib regression ([CI](../operations/ci.md)). The vendored deepmerge patch and its tests are described in its [provenance file](../../apps/windows/vendor/deepmerge/PATCH.md).
 
 ## Source reference
 
