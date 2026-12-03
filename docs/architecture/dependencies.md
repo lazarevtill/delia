@@ -65,7 +65,7 @@ The buffer/converter/WAV consumers in `apps/mac/Packages/DeliaKit/Sources/DeliaA
 
 ## Mac network system dependencies
 
-`apps/mac/Packages/DeliaKit/Sources/DeliaNet` uses only the installed Apple SDK and has no package dependency. Its tests start `apps/mac/Packages/DeliaKit/Tests/DeliaNetTests/loopback.py` with the local `python3` and its standard library only.
+`apps/mac/Packages/DeliaKit/Sources/DeliaNet` uses only the installed Apple SDK and has no package dependency. Its tests start `apps/mac/Packages/DeliaKit/Tests/DeliaNetTests/loopback.py` with the local `python3` and its standard library only, and macOS's `/bin/sleep` and `/bin/sh` as stand-ins of llama.cpp's server.
 
 | System dependency | Current consumer |
 |---|---|
