@@ -69,7 +69,7 @@ These are the current direct Delia dependencies, including test-only edges where
 | Mac DeliaSpeech | DeliaCore; tests also use DeliaFluidDiarizer, DeliaAudio and DeliaStore. FluidAudio and the sherpa-onnx static libraries of `SherpaDiarizationC` are its third-party dependencies. |
 | Mac DeliaNotes | DeliaCore, DeliaStore, DeliaSpeech, DeliaAudio; tests also use DeliaAudio's writer; only the app depends on it. |
 | Mac DeliaFluidDiarizer (nonshipping) | DeliaSpeech, DeliaCore and FluidAudio; only the speech tests depend on it. |
-| Mac DeliaNet | None |
+| Mac DeliaNet | None; tests also use DeliaCore, for the summary request of the opt-in hardware test of On this Mac's program. |
 | Mac DeliaSpeechBench | DeliaSpeech, DeliaAudio, DeliaCore |
 | Mac DeliaTranscriptionBench | DeliaNotes, DeliaNet, DeliaSpeech, DeliaStore, DeliaAudio (its measurement-only `CaptureReplay`), DeliaCore |
 | Mac DeliaCaptureHardwareTests (nonshipping) | DeliaAudio, DeliaStore, DeliaSpeech, DeliaCore; test-only edges |
