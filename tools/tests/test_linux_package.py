@@ -3,6 +3,8 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
+import subprocess
 from pathlib import Path
 import struct
 import tarfile
@@ -19,6 +21,7 @@ def load(name):
     return module
 
 
+@unittest.skipUnless(os.name == 'posix', 'Linux staging requires POSIX file modes and rename semantics')
 class LinuxResources(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -50,7 +53,8 @@ class LinuxResources(unittest.TestCase):
         target = self.output / 'llama-server'
         self.assertFalse(target.is_symlink())
         self.assertEqual(target.read_bytes(), self.data)
-        self.assertEqual(target.stat().st_mode & 0o777, 0o755)
+        if os.name == 'posix':
+            self.assertEqual(target.stat().st_mode & 0o777, 0o755)
 
     def test_existing_symlinks_and_wrong_modes_are_not_trusted(self):
         # spec: summary R28. Rebuilding cannot preserve an external file or lose execution permission.
@@ -65,7 +69,8 @@ class LinuxResources(unittest.TestCase):
         self.assertFalse(target.is_symlink())
         target.chmod(0o600)
         self.stage(self.config, 'x86_64', self.cache, self.output)
-        self.assertEqual(target.stat().st_mode & 0o777, 0o755)
+        if os.name == 'posix':
+            self.assertEqual(target.stat().st_mode & 0o777, 0o755)
         self.assertEqual(outside.read_bytes(), self.data)
 
     def test_member_tampering_fails_before_publishing_it(self):
@@ -82,18 +87,38 @@ class LinuxResources(unittest.TestCase):
         self.stage(self.config, 'x86_64', self.cache, self.output)
         self.assertEqual([p.name for p in self.output.iterdir()], ['llama-server'])
 
-    def test_packaging_reads_elf_architecture_instead_of_filename(self):
-        package = load('package')
-        for machine, expected in ((62, 'x86_64'), (183, 'aarch64')):
-            binary = self.root / 'pretend-arm64'
-            binary.write_bytes(b'\x7fELF\x02\x01' + bytes(12) + struct.pack('<H', machine))
-            self.assertEqual(package.elf_arch(binary), expected)
-        binary.write_bytes(b'not an executable')
-        with self.assertRaises(ValueError):
-            package.elf_arch(binary)
 
 
 class PortableRuntime(unittest.TestCase):
+    def test_packaging_reads_elf_architecture_instead_of_filename(self):
+        with tempfile.TemporaryDirectory() as folder:
+            package = load('package')
+            for machine, expected in ((62, 'x86_64'), (183, 'aarch64')):
+                binary = Path(folder) / 'pretend-arm64'
+                binary.write_bytes(b'\x7fELF\x02\x01' + bytes(12) + struct.pack('<H', machine))
+                self.assertEqual(package.elf_arch(binary), expected)
+            binary.write_bytes(b'not an executable')
+            with self.assertRaises(ValueError):
+                package.elf_arch(binary)
+
+    @unittest.skipUnless(os.name == 'posix', 'the AppImage launcher requires a POSIX shell')
+    def test_stdio_helper_launch_needs_no_desktop_and_preserves_arguments(self):
+        # spec: mcp R1. The installed image is usable after its desktop mount has closed.
+        with tempfile.TemporaryDirectory() as folder:
+            appdir = Path(folder) / "Image with spaces"
+            binaries = appdir / 'usr/bin'
+            binaries.mkdir(parents=True)
+            for name in ('delia', 'delia-mcp'):
+                executable = binaries / name
+                executable.write_text('#!/bin/sh\nprintf \"%s\\n\" \"' + name + '\" \"$@\"\n')
+                executable.chmod(0o755)
+            load('appimage').write_launcher(appdir)
+            for args, expected in ((['--mcp', 'space $value'], ['delia-mcp', 'space $value']),
+                                   (['--login'], ['delia', '--login'])):
+                result = subprocess.run([str(appdir / 'AppRun'), *args],
+                    env={'PATH': os.defpath}, capture_output=True, text=True, check=True)
+                self.assertEqual(result.stdout.splitlines(), expected)
+
     def test_webkit_helper_relocation_preserves_elf_offsets_and_refuses_unknown_layouts(self):
         appimage = load('appimage')
         old = b'/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1'
@@ -111,7 +136,7 @@ class LinuxIcons(unittest.TestCase):
     def test_every_icon_has_an_offline_glyph_and_upstream_bytes(self):
         # spec: setup R23. The Linux UI cannot rely on a Windows-installed font or a CDN.
         import re
-        config = json.loads((ROOT / 'shared/config/fluent-icons.json').read_text())
+        config = json.loads((ROOT / 'shared/config/fluent-icons.json').read_text(encoding='utf-8'))
         folder = ROOT / 'apps/windows/ui/src/assets/icons'
         points = set()
         for name, metadata in config['files'].items():
@@ -121,7 +146,7 @@ class LinuxIcons(unittest.TestCase):
         used = set()
         for source in (ROOT / 'apps/windows/ui/src').rglob('*'):
             if source.suffix in ('.ts', '.svelte'):
-                used.update(int(code, 16) for code in re.findall(r'(?:\\u|&#x)([EeFf][0-9a-fA-F]{3})', source.read_text()))
+                used.update(int(code, 16) for code in re.findall(r'(?:\\u|&#x)([EeFf][0-9a-fA-F]{3})', source.read_text(encoding='utf-8')))
         self.assertTrue(used)
         self.assertFalse(used - points, 'every icon used by the UI needs a bundled glyph')
 

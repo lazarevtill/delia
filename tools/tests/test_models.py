@@ -187,10 +187,10 @@ class Models(unittest.TestCase):
     def test_linux_models_follow_absolute_xdg_and_ignore_relative_paths(self):
         (self.root / "shared/config").mkdir(parents=True)
         (self.root / models.APP).write_text('{"identifier":"x.example.app"}')
-        with mock.patch("sys.platform", "linux"), mock.patch.dict("os.environ", {"XDG_DATA_HOME": "/tmp/delia-data"}, clear=True):
-            self.assertEqual(models.default_dir(self.root), Path("/tmp/delia-data/x.example.app/models"))
-        with mock.patch("sys.platform", "linux"), mock.patch.dict("os.environ", {"XDG_DATA_HOME": "relative"}, clear=True), mock.patch("pathlib.Path.home", return_value=Path("/tmp/user")):
-            self.assertEqual(models.default_dir(self.root), Path("/tmp/user/.local/share/x.example.app/models"))
+        with mock.patch("sys.platform", "linux"), mock.patch.dict("os.environ", {"XDG_DATA_HOME": str(self.root / "xdg")}, clear=True):
+            self.assertEqual(models.default_dir(self.root), self.root / "xdg/x.example.app/models")
+        with mock.patch("sys.platform", "linux"), mock.patch.dict("os.environ", {"XDG_DATA_HOME": "relative"}, clear=True), mock.patch("pathlib.Path.home", return_value=self.root / "home"):
+            self.assertEqual(models.default_dir(self.root), self.root / "home/.local/share/x.example.app/models")
 
     def test_the_default_manifest_is_the_one_of_the_app_this_platform_runs(self):
         (self.root / "shared/config").mkdir(parents=True)

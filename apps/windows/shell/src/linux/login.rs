@@ -78,9 +78,7 @@ fn native(on: bool) -> io::Result<&'static str> {
     if was == "windowsOff" {
         return Ok(was);
     }
-    let exe = std::env::var_os("APPIMAGE")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
+    let exe = crate::system::appimage()
         .map(Ok)
         .unwrap_or_else(std::env::current_exe)?;
     let text = format!(

@@ -56,6 +56,8 @@ Use `aarch64` and its binary directory for ARM64; cross staging needs `--strip a
 
 Flatpak is a separate step. Set `FLATPAK_USER_DIR` to an isolated build installation, install the runtime and SDK for the target architecture, and select their exact configured commits with `flatpak update --commit=…` before building. `package.py flatpak` refuses any different commit. `flatpak-libs.py` supplies only optional AppIndicator libraries absent from that runtime; pass its output using `--extra-libs`. The bundle uses GNOME's FFmpeg and WebKitGTK. When validating an already pinned installation, install the app bundle with `--no-deps` so Flatpak does not update the test runtime. Normal user installations follow Flatpak's runtime updates.
 
+AppImage AI-client setup invokes the persistent image with its configured `--mcp` entry point. AppRun starts the bundled stdio helper directly, without GTK or a display, so its setup remains usable after the desktop's temporary mount disappears. Copied command paths are shell-quoted; JSON and install links retain their argument arrays. A kept extracted AppDir uses its AppRun for AI clients and autostart.
+
 ## Desktop and audio behavior
 
 PipeWire's PulseAudio compatibility service, or PulseAudio itself, provides separate streams for the physical microphone and the default output sink's monitor. A monitor is never offered as a microphone. Native source/sink/server events refresh device state; capture-session events identify microphone holders by their actual process IDs and executable paths. They add no repeating idle device poll. The private integration check creates its own synthetic sinks and microphone and never connects to the owner's audio server:

@@ -96,6 +96,8 @@ static SETUP: LazyLock<Setup> = LazyLock::new(|| {
         setup.extensions = vec![String::new()];
         if crate::system::flatpak() {
             flatpak_setup(&mut setup);
+        } else if crate::system::appimage().is_some() {
+            appimage_setup(&mut setup);
         }
         setup
     };
@@ -115,6 +117,18 @@ fn flatpak_setup(setup: &mut Setup) {
         format!("--command={}", config["mcpExecutable"].as_str().unwrap()),
         identity["identifier"].as_str().unwrap().to_owned(),
     ];
+    launcher_setup(setup, &args);
+}
+
+#[cfg(target_os = "linux")]
+fn appimage_setup(setup: &mut Setup) {
+    let config: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../shared/config/linux.json")).unwrap();
+    launcher_setup(setup, &[config["mcpArgument"].as_str().unwrap().to_owned()]);
+}
+
+#[cfg(target_os = "linux")]
+fn launcher_setup(setup: &mut Setup, args: &[String]) {
     let json = serde_json::to_string(&args).unwrap();
     let text = args
         .iter()
@@ -284,6 +298,10 @@ fn helper() -> Result<PathBuf, String> {
     if crate::system::flatpak() {
         return Ok(PathBuf::from("flatpak"));
     }
+    #[cfg(target_os = "linux")]
+    if let Some(launcher) = crate::system::appimage() {
+        return Ok(launcher);
+    }
     let exe = std::env::current_exe().map_err(|e| s::error_unexpected(&e.to_string()))?;
     #[cfg(windows)]
     let name = SETUP.exe.clone();
@@ -350,6 +368,16 @@ fn json_path(helper: &Path) -> String {
 /// R1: `copy` with `{0}` the helper's path: as written, inside the command's own quotes, for a command; as a JSON
 /// string in an entry for an app's settings.
 fn copy_text(client: &Client, helper: &Path) -> String {
+    // A portable launcher's path can contain shell metacharacters. Copied command rows
+    // retain `program`, unlike JSON rows; quote those paths for the POSIX shell, not JSON.
+    #[cfg(target_os = "linux")]
+    if client.kind == Kind::Copy && client.program.is_some() {
+        let quoted = format!(
+            "'{}'",
+            helper.display().to_string().replace('\'', "'\"'\"'")
+        );
+        return client.copy.replace("{0}", &quoted);
+    }
     let path = match client.kind {
         Kind::Command => helper.display().to_string(),
         Kind::Link | Kind::Copy => json_path(helper),
@@ -662,6 +690,35 @@ mod tests {
     use serde::Deserialize;
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
+
+    // spec: mcp R1. AppImage mounts disappear; setup must invoke its persistent launcher.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn appimage_clients_use_the_stdio_entry_point_and_quote_the_persistent_path() {
+        let mut setup = serde_json::from_str::<super::Config>(include_str!(
+            "../../../../shared/config/mcp.json"
+        ))
+        .unwrap()
+        .setup;
+        super::appimage_setup(&mut setup);
+        let helper = Path::new("/home/Test $user's/Delia.AppImage");
+        for client in &setup.clients {
+            let text = copy_text(client, helper);
+            assert!(text.contains("--mcp"));
+            assert_ne!(client.kind, Kind::Command);
+            if client.program.is_some() {
+                assert!(text.contains("'/home/Test $user'\"'\"'s/Delia.AppImage'"));
+            } else {
+                let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+                let server = value["mcpServers"]["delia"]
+                    .as_object()
+                    .or_else(|| value["servers"]["delia"].as_object())
+                    .unwrap();
+                assert_eq!(server["command"], helper.display().to_string());
+                assert_eq!(server["args"][0], "--mcp");
+            }
+        }
+    }
 
     // spec: mcp R1. A host AI app must enter the sandbox to read this installation's data.
     #[cfg(target_os = "linux")]

@@ -21,6 +21,20 @@ pub(crate) fn flatpak() -> bool {
     std::path::Path::new("/.flatpak-info").is_file()
 }
 
+/// The persistent image file, or AppRun when the user keeps an extracted AppDir.
+/// Never advertise the executable inside a temporary mount to another application.
+pub(crate) fn appimage() -> Option<PathBuf> {
+    std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| {
+            std::env::var_os("APPDIR")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .map(|p| p.join("AppRun"))
+        })
+}
+
 pub(crate) fn background() {
     let config: serde_json::Value =
         serde_json::from_str(include_str!("../../../../../shared/config/linux.json")).unwrap();

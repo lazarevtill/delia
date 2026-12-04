@@ -91,7 +91,7 @@ A spec with no `## Rules` section has no rules to check.
 
 ## The fixtures check
 
-Linux is a separate fixture consumer in `pending.json`, sharing Rust/Svelte tests with Windows. Windows-only test crates and native modules replaced by Linux siblings do not count as Linux reads. The scan checks references; the full Linux test run establishes that the selected tests execute.
+Linux is a separate fixture consumer in `pending.json`, sharing Rust/Svelte tests with Windows. Windows-only test crates and native modules replaced by Linux siblings do not count as Linux reads. The scan checks references; the full Linux test run establishes that the selected tests execute. Linux packaging tests for file modes and atomic publication require POSIX; portable ELF, font and configuration checks still run on Windows.
 
 Each folder directly inside `shared/fixtures` is a fixture area. For each area not marked pending, at least one Rust test file or front-end test file (in `apps/windows/ui/tests`, the path in double quotes) under `apps/windows` and at least one Swift test file under `apps/mac` must hold `fixtures/<area>` inside a string literal, such as `"../../../../shared/fixtures/note"` or a Rust raw string `r#"…"#`. A mention in a comment does not count. A matching literal does not prove that every fixture is executed. A test file is one the rules check reads, with the suffix `.rs` or `.ts` under `apps/windows` and `.swift` under `apps/mac`. The area name must end there: `fixtures/note-v2` does not read `note`.
 

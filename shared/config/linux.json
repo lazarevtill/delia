@@ -10,6 +10,7 @@
   "workerNice": 5,
   "executable": "delia",
   "mcpExecutable": "delia-mcp",
+  "mcpArgument": "--mcp",
   "llamaExecutable": "llama-server",
   "packaging": {
     "baseline": "Ubuntu 24.04",

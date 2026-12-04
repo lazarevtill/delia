@@ -128,6 +128,34 @@ def runtime(appdir, arch):
         ['dpkg-query', '-W', '-f=${binary:Package}\t${Version}\n'], text=True))
 
 
+def write_launcher(appdir):
+    # Loader modules and WebKit helper locations are relative to this mounted/extracted AppDir.
+    launcher = appdir / 'AppRun'
+    launcher.write_text('''#!/bin/sh
+set -eu
+APPDIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+export APPDIR
+export PATH="$APPDIR/usr/bin:$PATH"
+export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export WEBKIT_INJECTED_BUNDLE_PATH="$APPDIR/usr/lib/webkit2gtk-4.1/injected-bundle"
+export GSETTINGS_SCHEMA_DIR="$APPDIR/usr/share/glib-2.0/schemas"
+export GIO_MODULE_DIR="$APPDIR/usr/lib/gio/modules"
+export GIO_EXTRA_MODULES="$APPDIR/usr/lib/gio/modules"
+export GST_PLUGIN_SCANNER_1_0="$APPDIR/usr/lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner"
+export GST_PLUGIN_SYSTEM_PATH_1_0="$APPDIR/usr/lib/gstreamer-1.0"
+export XDG_DATA_DIRS="$APPDIR/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+cd "$APPDIR/usr"
+if [ "${1:-}" = "@MCP_ARGUMENT@" ]; then
+    shift
+    exec "$APPDIR/usr/bin/@MCP_EXECUTABLE@" "$@"
+fi
+exec "$APPDIR/usr/bin/@EXECUTABLE@" "$@"
+'''.replace('@EXECUTABLE@', package.config('linux')['executable'])
+   .replace('@MCP_EXECUTABLE@', package.config('linux')['mcpExecutable'])
+   .replace('@MCP_ARGUMENT@', package.config('linux')['mcpArgument']))
+    launcher.chmod(0o755)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--stage', required=True, type=Path)
@@ -147,25 +175,7 @@ def main():
     package.copy(appdir / 'usr/share/applications' / desktop, appdir / desktop)
     package.copy(appdir / 'usr/share/icons/hicolor/256x256/apps' / icon, appdir / icon)
     package.copy(appdir / icon, appdir / '.DirIcon')
-    # Loader modules and WebKit helper locations are relative to this mounted/extracted AppDir.
-    launcher = appdir / 'AppRun'
-    launcher.write_text('''#!/bin/sh
-set -eu
-APPDIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-export APPDIR
-export PATH="$APPDIR/usr/bin:$PATH"
-export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-export WEBKIT_INJECTED_BUNDLE_PATH="$APPDIR/usr/lib/webkit2gtk-4.1/injected-bundle"
-export GSETTINGS_SCHEMA_DIR="$APPDIR/usr/share/glib-2.0/schemas"
-export GIO_MODULE_DIR="$APPDIR/usr/lib/gio/modules"
-export GIO_EXTRA_MODULES="$APPDIR/usr/lib/gio/modules"
-export GST_PLUGIN_SCANNER_1_0="$APPDIR/usr/lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner"
-export GST_PLUGIN_SYSTEM_PATH_1_0="$APPDIR/usr/lib/gstreamer-1.0"
-export XDG_DATA_DIRS="$APPDIR/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-cd "$APPDIR/usr"
-exec "$APPDIR/usr/bin/@EXECUTABLE@" "$@"
-'''.replace('@EXECUTABLE@', package.config('linux')['executable']))
-    launcher.chmod(0o755)
+    write_launcher(appdir)
     host = platform.machine()
     tool = download(config['appimagetool']['architectures'][host], args.cache)
     tool.chmod(0o755)
