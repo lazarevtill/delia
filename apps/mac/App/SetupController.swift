@@ -208,7 +208,7 @@ final class SetupController {
     }
 
     /// A size as the UI language writes gigabytes, from DeliaCore's rounded-down digits.
-    private nonisolated static func gigabytesText(_ bytes: Int64) -> String {
+    nonisolated static func gigabytesText(_ bytes: Int64) -> String {
         let g = gigabytes(bytes)
         return S.unitGigabytes(String(g.whole), String(g.tenth))
     }

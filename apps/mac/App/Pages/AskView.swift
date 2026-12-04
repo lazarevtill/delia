@@ -51,12 +51,15 @@ func askLine(_ plan: AskPlan, scope: AskScope) -> [String] {
     let count = String(plan.ids.count)
     let sends = switch (scope, plan.target) {
     case (.calls, .onThisMac): S.askStaysMac(count)
+    case (.calls, .local): S.askOnThisMacMac(count)
     case (.calls, .thisMacServer): S.askSendsThisMacMac(count)
     case (.calls, .named(let name)): S.askSendsChosen(count, name)
     case (.call, .onThisMac): plan.withoutTranscript ? S.askCallStaysNoTranscriptMac() : S.askCallStaysMac()
+    case (.call, .local): plan.withoutTranscript ? S.askCallOnThisMacNoTranscriptMac() : S.askCallOnThisMacMac()
     case (.call, .thisMacServer): plan.withoutTranscript ? S.askCallSendsThisMacNoTranscriptMac() : S.askCallSendsThisMacMac()
     case (.call, .named(let name)): plan.withoutTranscript ? S.askCallSendsNoTranscriptMac(name) : S.askCallSendsMac(name)
     case (.brief, .onThisMac): S.briefStaysMac(count)
+    case (.brief, .local): S.briefOnThisMacMac(count)
     case (.brief, .thisMacServer): S.briefSendsThisMacMac(count)
     case (.brief, .named(let name)): S.briefSendsMac(count, name)
     }
@@ -71,7 +74,7 @@ struct AskView: View {
     /// R5: a brief's Close; nil for a question.
     var close: (() -> Void)? = nil
     @State private var question = ""
-    /// Apple's model's state, followed only while the view shows.
+    /// The state of the model on this Mac chosen, Apple's or On this Mac's, followed only while the view shows.
     @State private var model: TextModelState?
     /// The answer Copy put on the pasteboard last.
     @State private var copied: String?
@@ -83,9 +86,13 @@ struct AskView: View {
         let ask = runtime.ask, plan = ask.plans[scope], asking = ask.asking == scope, calls = scope == .calls, brief = scope.isBrief
         let placeholder = calls ? S.askPlaceholder() : S.askCallPlaceholder()
         let problem = asking ? nil : ask.problems[scope].map { askWords($0, writer: ask.writers[scope] ?? chosenWriter, brief: brief) }
+        // R3, R5, R6: On this Mac not ready asks nothing: its sentence shows in place of the field and Send, unless a question asked
+        // before still runs, whose progress and Cancel stay.
+        let waits = !asking && runtime.engines.chosen.id == SummaryEngines.delia
+            && (plan?.blocked == .model(.downloading) || plan?.blocked == .model(.call))
         VStack(alignment: .leading, spacing: 8) {
             if calls { Text(S.askHeading()).font(.headline).accessibilityAddTraits(.isHeader) }
-            HStack(spacing: 10) {
+            if !waits { HStack(spacing: 10) {
                 if !brief {
                     TextField(placeholder, text: $question).textFieldStyle(.roundedBorder).accessibilityLabel(placeholder)
                         .onSubmit { _ = askClick(runtime, scope, question: question, shown: plan) }.disabled(asking)
@@ -102,7 +109,7 @@ struct AskView: View {
                         .disabled(plan?.blocked != nil || brief && plan == nil)
                 }
                 if let close { Button(S.briefClose(), action: close) }
-            }
+            } } else if let close { Button(S.briefClose(), action: close) }
             if let plan, !asking { line(plan, shown: problem?.text) }
             if let problem { noteCard(runtime, scheme: scheme, strong: contrast == .increased, problem.text, icon: "exclamationmark.circle", button: button(problem.fix),
                                    identifier: ask.problems[scope]?.title == nil ? "" : "external.ask-title") }
@@ -125,9 +132,9 @@ struct AskView: View {
             }
         }
         .task(id: askPlanKey(runtime, scope, question: question, model: model)) { await read() }
-        .task(id: runtime.ui.windowOpen) {
-            guard runtime.ui.windowOpen else { return }
-            for await state in runtime.engines.model.states { model = state }
+        .task(id: [String(runtime.ui.windowOpen), runtime.engines.chosen.id]) {
+            guard runtime.ui.windowOpen, let local = runtime.engines.onDevice(runtime.engines.chosen.id) else { model = nil; return }
+            for await state in local.states { model = state }
         }
         .onDisappear { runtime.ask.leave(scope) }
         // Search R3: Ask about this in the sidebar fills Home's question; nothing is sent until Ask is clicked.
@@ -137,7 +144,10 @@ struct AskView: View {
     /// Before any click, where the question goes and how many calls go with it, and how many stay out; or why nothing can go,
     /// with its one button, unless the card under it says the same.
     @ViewBuilder private func line(_ plan: AskPlan, shown: String?) -> some View {
-        if let block = plan.blocked {
+        if plan.blocked == .model(.downloading), runtime.engines.chosen.id == SummaryEngines.delia {
+            OnThisMacLine(runtime: runtime).font(.caption).foregroundStyle(.secondary) // R30: Settings' sentence with its button
+                .frame(maxWidth: .infinity, alignment: .leading) // the field's width, which it takes the place of
+        } else if let block = plan.blocked {
             let words = askBlockWords(block, scope: scope, engine: runtime.engines.chosen)
             if words.text != shown {
                 HStack(spacing: 10) {

@@ -55,6 +55,11 @@ import Synchronization
     let aiApps: AiApps
     /// The calendar over the stand-in source and notifications the test posts, on the real clock; a test starts it.
     let calendar: CalendarWatch
+    /// On this Mac over the stand-in a test drives (`heldOnThisMac`), its model `localModel`, not listed until a test lists it
+    /// (summary R28 to R30).
+    let onThisMac: OnThisMac
+    let heldOnThisMac = HeldOnThisMac()
+    let localModel: any TextModel
     let calendarNotices = FakeNotices()
     /// Detection with the shipped apps, off until a test turns it on, over a microphone's watch the test tells (detection R1), on
     /// the test's clock and a timer's sleep the test wakes; wired to the recording and the island as the app wires it.
@@ -90,7 +95,7 @@ import Synchronization
          noteWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) },
          removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) },
          settingsWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) },
-         webhookKeys: WebhookKeys = .memory(), textModel: any TextModel = FakeTextModel(),
+         webhookKeys: WebhookKeys = .memory(), textModel: any TextModel = FakeTextModel(), local: (any TextModel)? = nil,
          summaryKeys: @escaping (String) -> WebhookKeys = { _ in .memory() }) throws {
         let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
         func data(_ path: String) throws -> Data { try Data(contentsOf: shared.appending(path: path)) }
@@ -154,7 +159,15 @@ import Synchronization
                             config: try json("config/import.json"))
         let summaryConfig: SummaryConfig = try json("config/summary.json"), summaryMac: SummaryMacConfig = try json("config/summary-mac.json")
         let net: TransferSettings = try json("config/net.json")
-        engines = SummaryEngines(settings: appSettings, config: summaryConfig, model: textModel,
+        let llama: LlamaServerMac = try json("config/llama-server-mac.json")
+        let localModel: any TextModel = local ?? FakeTextModel(engine: SummaryEngines.delia, state: .downloading, maxRequestChars: summaryConfig.onThisPc.maxRequestChars)
+        let onThisMac = OnThisMac(listed: false, size: 5_154_941_280, reserve: llama.download.reserveBytes,
+                                  operations: heldOnThisMac.operations(size: 5_154_941_280), callOn: { transcription.callOn })
+        // The stand-in's state, or On this Mac's own model's feed.
+        let tell: (TextModelState) -> Void = { (localModel as? FakeTextModel)?.set($0); (localModel as? LlamaTextModel)?.feed.set($0) }
+        onThisMac.stateChanged = tell; tell(onThisMac.state)
+        self.localModel = localModel; self.onThisMac = onThisMac
+        engines = SummaryEngines(settings: appSettings, config: summaryConfig, model: textModel, local: (localModel, { onThisMac.listed }),
             limits: EngineLimits(connectSeconds: net.connectTimeoutSeconds, requestSeconds: summaryConfig.requestSeconds, maxAnswerBytes: summaryConfig.maxAnswerBytes),
             appleSettingsURL: summaryMac.apple.settingsUrl, keyPages: summaryMac.keyPages, work: work, keys: summaryKeys, send: { _, _, _, _, _ in .failure(.network) })
         templates = NoteTemplates(store: TemplatesStore(dir: dir, limits: summaryConfig.customTemplates), limits: summaryConfig.customTemplates,
@@ -169,6 +182,7 @@ import Synchronization
         transcription.beforeReady = { [weak auto] in auto?.ticket($0) }
         ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, collections: collections,
                         summaries: summaries, config: try json("config/ask.json"), limits: people.limits)
+        connectOnThisMac(onThisMac, engines: engines, summaries: summaries, ask: ask)
         search.follow { [summaries] in summaries.saved }
         search.followPeople { [people] in people.saved }
         search.followCollections { [collections] in collections.membership }
@@ -199,11 +213,11 @@ import Synchronization
                                   settingsURL: URL(string: config.mac.notificationSettings + "test"))
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                      island: island, collections: collections, summaries: summaries, people: people, auto: auto, ready: ready,
-                     workspace: workspace)
+                     workspace: workspace, onThisMac: onThisMac)
         connectHeadsUp(island, calendar: calendar, recording: recording)
         connectDetection(detection, recording: recording, library: library, failed: {})
         connectStopByItself(detection, recording: recording, island: island, feed: feed)
-        connectCall(detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto)
+        connectCall(detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto, onThisMac: onThisMac)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)
         connectAudioCopies(audioCopies, recording: recording)

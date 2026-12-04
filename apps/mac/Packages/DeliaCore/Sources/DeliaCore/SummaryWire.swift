@@ -26,7 +26,13 @@ public struct SummaryConfig: Sendable, Decodable {
     public struct Title: Sendable, Decodable {
         public var system: String, languages: [String: String], labels: [String], maxChars: Int, requestSeconds: Double
     }
-    public var presets: [Preset], anthropic: Anthropic, openai: OpenAI, partShare: Double, detailChars: Int
+    /// R29: the engine that writes on this computer, the program of R28, which is no preset: its id, its address before a
+    /// start's port goes after its host, its AI, the longest request's user text and a request's own limit, from the moment it
+    /// holds the program.
+    public struct OnThisComputer: Sendable, Decodable {
+        public var id: String, baseUrl: String, model: String, maxRequestChars: Int, requestSeconds: Double
+    }
+    public var presets: [Preset], onThisPc: OnThisComputer, anthropic: Anthropic, openai: OpenAI, partShare: Double, detailChars: Int
     /// R2: the share of a transcript's letters that must be Cyrillic for a run to name Russian as its language.
     public var cyrillicShare: Double
     public var requestSeconds: Double, maxAnswerBytes: Int, mailto: Mailto, customTemplates: TemplateLimits, check: Check
@@ -98,9 +104,10 @@ public struct WireRequest: Sendable {
     public var url: String, headers: [String: String], body: Data
 }
 
-/// R4, R5: `request` for an engine of `engine` at `base` with `model`, its key when it has one.
+/// R4, R5: `request` for an engine of `engine` at `base` with `model`, its key when it has one; R28: llama.cpp's `grammar`
+/// goes with an `openai` request to the program on this Mac alone.
 public func wireRequest(_ request: EngineRequest, engine: EngineProtocol, base: String, model: String, key: String?,
-                        config: SummaryConfig) -> WireRequest {
+                        config: SummaryConfig, grammar: String? = nil) -> WireRequest {
     var headers = ["content-type": "application/json"], body: [String: Any] = ["model": model], path: String
     switch engine {
     case .anthropic:
@@ -115,6 +122,7 @@ public func wireRequest(_ request: EngineRequest, engine: EngineProtocol, base: 
         path = config.openai.path
         if let key { headers["authorization"] = "Bearer " + key }
         body["messages"] = [["role": "system", "content": request.system], ["role": "user", "content": request.user]]
+        if let grammar { body["grammar"] = grammar }
     }
     // Strings, numbers, arrays and objects only: it always serializes.
     return WireRequest(url: base + path, headers: headers,
@@ -178,4 +186,42 @@ public func engineAnswer(status: Int, body: Data, engine: EngineProtocol, key: S
     }
     let trimmed = whiteSpaceTrimmed(text)
     return trimmed.isEmpty ? fail(.empty) : .success(trimmed)
+}
+
+/// R28: `run.scripts` of `shared/config/llama-server.json`, the letters of each script by its name.
+public struct LlamaScripts: Decodable, Sendable {
+    public struct Run: Decodable, Sendable { public var scripts: [String: [String]] }
+    public var run: Run
+    /// Each script's ranges, in the order of the scripts' names, as Windows reads the table; nil when a range does not read.
+    public var ranges: [[ClosedRange<Unicode.Scalar>]]? {
+        let read = run.scripts.keys.sorted().map { run.scripts[$0, default: []].map(scriptRange) }
+        return read.allSatisfy { $0.allSatisfy { $0 != nil } } ? read.map { $0.compactMap { $0 } } : nil
+    }
+}
+
+/// R28: one range of a script's letters as `run.scripts` writes it, `0900-097F`; nil when it is not two code points in
+/// hexadecimal, the first not after the second.
+public func scriptRange(_ text: String) -> ClosedRange<Unicode.Scalar>? {
+    let parts = text.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+    guard parts.count == 2, let from = UInt32(parts[0], radix: 16).flatMap(Unicode.Scalar.init),
+          let to = UInt32(parts[1], radix: 16).flatMap(Unicode.Scalar.init), from <= to else { return nil }
+    return from...to
+}
+
+/// R28: the grammar, in llama.cpp's GBNF, under which the program on this Mac writes its answer: any text without a character
+/// of a script of `scripts` that `request` has no letter of, but those `request` has, as a digit or a sign of its block, as a
+/// small model otherwise slips a word of a script the call never used into its answer; nil when the request has a letter of
+/// each.
+public func scriptGrammar(_ request: String, scripts: [[ClosedRange<Unicode.Scalar>]]) -> String? {
+    func within(_ c: Unicode.Scalar, _ ranges: [ClosedRange<Unicode.Scalar>]) -> Bool { ranges.contains { $0.contains(c) } }
+    func point(_ c: Unicode.Scalar) -> String {
+        c.value <= 0xFFFF ? "\\u" + String(format: "%04X", c.value) : "\\U" + String(format: "%08X", c.value)
+    }
+    let letters = request.unicodeScalars.filter(\.properties.isAlphabetic)
+    let leftOut = scripts.filter { ranges in !letters.contains { within($0, ranges) } }.flatMap { $0 }
+    guard !leftOut.isEmpty else { return nil }
+    let notThese = leftOut.map { point($0.lowerBound) + "-" + point($0.upperBound) }.joined()
+    // What the request itself writes from those blocks, a digit or a sign, it may write back.
+    let kept = Set(request.unicodeScalars.filter { within($0, leftOut) }).sorted().map(point).joined()
+    return kept.isEmpty ? "root ::= [^\(notThese)]*" : "root ::= ([^\(notThese)] | [\(kept)])*"
 }

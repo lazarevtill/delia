@@ -32,5 +32,5 @@
     "idleSeconds": 30,
     "stopSeconds": 5
   },
-  "download": {"minMemoryBytes": 16000000000}
+  "download": {"minMemoryBytes": 16000000000, "reserveBytes": 2000000000}
 }

@@ -108,7 +108,7 @@ import Testing
 // and the ready notification's step right before it
 @Test func theAutomaticSummaryStepIsRegisteredAndLast() {
     #expect(UIRunCheckRules.steps.last == "auto" && UIRunCheckRules.steps.filter { $0 == "auto" }.count == 1)
-    #expect(Set(UIRunCheckRules.steps).count == UIRunCheckRules.steps.count && UIRunCheckRules.steps.dropLast().last == "notification")
+    #expect(Set(UIRunCheckRules.steps).count == UIRunCheckRules.steps.count && UIRunCheckRules.steps.dropLast().last == "on-this-mac")
 }
 
 // spec: note R25: the UI check's stop steps: the file it gives its second note, `newer.json`'s content, which the store's tests

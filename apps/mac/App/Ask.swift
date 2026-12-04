@@ -17,8 +17,9 @@ enum AskScope: Hashable {
     var isBrief: Bool { if case .brief = self { true } else { false } }
 }
 
-/// Where a question goes: Apple's model on this Mac, an AI server on this Mac, or a service or server by its name or host.
-enum AskTarget: Equatable { case onThisMac, thisMacServer, named(String) }
+/// Where a question goes: Apple's model on this Mac, On this Mac (`local`), an AI server on this Mac, or a service or server by
+/// its name or host.
+enum AskTarget: Equatable { case onThisMac, local, thisMacServer, named(String) }
 
 /// Why the plan carries nothing (Rulings 7, 8): the question is too long, no call has anything to say, the call cannot be read
 /// now or its summary file cannot, the newest call would fit once summarised, every call offered is too long alone, Apple's
@@ -35,7 +36,7 @@ struct AskEngine: Equatable {
     let preset: String, engine: EngineProtocol?, base: String, model: String
     init(_ snapshot: EngineSnapshot) {
         switch snapshot {
-        case .apple: (preset, engine, base, model) = (SummaryEngines.apple, nil, "", "")
+        case .onDevice(let writer): (preset, engine, base, model) = (writer.engine, nil, "", "")
         case .server(let id, let engine, let base, let model, _, _, _): (preset, self.engine, self.base, self.model) = (id, engine, base, model)
         }
     }
@@ -225,8 +226,9 @@ extension AskProblem {
     /// partial answer; anything else is said in the summary's words, Apple's states in Ask's own.
     private func failed(_ scope: AskScope, _ problem: SummaryProblem, _ snapshot: EngineSnapshot, titles: [String]) {
         log("ask-failed " + problem.code)
-        switch (problem, snapshot) {
-        case (.model(.tooLong), .apple), (.model(.cut), .apple):
+        let apple = if case .onDevice(let model) = snapshot { model.engine == SummaryEngines.apple } else { false }
+        switch problem {
+        case .model(.tooLong) where apple, .model(.cut) where apple:
             problems[scope] = switch scope {
             case .call: .callTooLong(title: titles.first ?? "")
             case .brief: .briefTooLong
@@ -245,14 +247,15 @@ extension AskProblem {
         case .success(let taken): snapshot = taken
         case .failure(let problem):
             let chosen = engines.chosen
-            let target: AskTarget = chosen.onDevice ? .onThisMac : chosen.onThisMac ? .thisMacServer : .named(engineTarget(chosen))
+            let target: AskTarget = chosen.id == SummaryEngines.delia ? .local : chosen.onDevice ? .onThisMac
+                : chosen.onThisMac ? .thisMacServer : .named(engineTarget(chosen))
             return (AskPlan(ids: [], titles: [], left: 0, user: "", target: target, blocked: .engine(problem), engine: nil), nil)
         }
         let target = Self.target(snapshot), engine = AskEngine(snapshot)
         func blocked(_ block: AskBlock, left: Int = 0) -> (AskPlan, EngineSnapshot?) {
             (AskPlan(ids: [], titles: [], left: left, user: "", target: target, blocked: block, engine: engine), snapshot)
         }
-        if case .apple(let model) = snapshot, model.state != .ready { return blocked(.model(model.state)) }
+        if case .onDevice(let model) = snapshot, model.state != .ready { return blocked(.model(model.state)) }
         let maxChars = Int(Double(snapshot.maxRequestChars) * config.share)
         var building: AskBuilding, typed = ""
         /// R5: whether a call's meeting file shares a person with the brief's meeting; nil for a question.
@@ -371,7 +374,7 @@ extension AskProblem {
     /// Where a request to `snapshot` goes, as the page names it.
     static func target(_ snapshot: EngineSnapshot) -> AskTarget {
         switch snapshot {
-        case .apple: .onThisMac
+        case .onDevice(let model): model.engine == SummaryEngines.delia ? .local : .onThisMac
         case .server(let id, _, _, _, let host, let needsKey, _): !needsKey && isLoopbackHost(host) ? .thisMacServer : .named(needsKey ? engineName(id) : host)
         }
     }
@@ -409,8 +412,9 @@ func askWords(_ problem: AskProblem, writer: RunWriter, brief: Bool = false) -> 
     case .callTooLong(let title): (S.askTooLongMac(title, engineName(writer.engine)), .settings)
     case .briefTooLong: (S.briefTooLongMac(engineName(writer.engine)), .settings)
     case .failed(let problem):
-        if case .model(let failure) = problem, let words = appleWords(failure, brief: brief) { words }
-        else { problem.words(engineName(writer.engine), onThisMac: writer.onThisMac) }
+        if case .model(.call) = problem { (brief ? S.briefLocalCallMac() : S.askLocalCallMac(), nil) } // On this Mac during a call
+        else if writer.engine == SummaryEngines.apple, case .model(let failure) = problem, let words = appleWords(failure, brief: brief) { words }
+        else { problem.words(writer.engine, onThisMac: writer.onThisMac) }
     }
 }
 
@@ -427,8 +431,9 @@ func askBlockWords(_ block: AskBlock, scope: AskScope, engine: EngineView) -> (t
     case .callTooLong(let title): return (S.askTooLongMac(title, name), .settings)
     case .model(.off): return (brief ? S.briefAppleOffMac() : S.askAppleOffMac(), .appleSettings)
     case .model(.downloading): return (brief ? S.briefAppleDownloadingMac() : S.askAppleDownloadingMac(), nil)
+    case .model(.call): return (brief ? S.briefLocalCallMac() : S.askLocalCallMac(), nil)
     case .model: return (S.askAppleUnsupportedMac(), .settings)
-    case .engine(let problem): return problem.words(name, onThisMac: engine.onThisMac)
+    case .engine(let problem): return problem.words(engine.id, onThisMac: engine.onThisMac)
     case .gone: return (S.briefErrorGone(), nil)
     case .briefTooLong: return (S.briefTooLongMac(name), .settings)
     }

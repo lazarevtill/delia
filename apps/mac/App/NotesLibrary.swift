@@ -374,7 +374,7 @@ func trashFailedText(_ titles: [String], othersWent: Bool, named most: Int) -> S
 @MainActor func connectNotes(recording: RecordingController, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
                              saver: NoteSaver, live: LiveVisibility, island: IslandController, collections: NoteCollections,
                              summaries: SummaryRunner, people: NotePeople, auto: SummaryAuto?, ready: ReadyNotification,
-                             workspace: NotificationCenter) {
+                             workspace: NotificationCenter, onThisMac: OnThisMac? = nil) {
     var statuses: [String: NoteStatus] = [:]
     // `fromRecording`: the recording controller's own publication, the only one that may start the recording feed.
     let publish: (StoredNote, Bool) -> Void = { note, fromRecording in
@@ -416,6 +416,6 @@ func trashFailedText(_ titles: [String], othersWent: Bool, named most: Int) -> S
     let warned = transcription.coordinator.liveWarning
     transcription.coordinator.liveWarning = { warned($0); feed.liveWarning($0) }
     let ended = recording.didBecomeIdle, starting = recording.willStart
-    recording.didBecomeIdle = { ended?(); feed.ended(); live.recordingNoteID = nil; auto?.callEnded() }
-    recording.willStart = { starting?(); auto?.callStarts() }
+    recording.didBecomeIdle = { ended?(); feed.ended(); live.recordingNoteID = nil; auto?.callEnded(); onThisMac?.callEnded() }
+    recording.willStart = { starting?(); auto?.callStarts(); onThisMac?.callStarts() }
 }

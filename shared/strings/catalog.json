@@ -1500,6 +1500,62 @@
         "windows"
       ]
     },
+    "summary.error.local-program-mac": {
+      "en": "Part of Delia is missing on this Mac, so install Delia again.",
+      "ru": "На этом Mac не хватает части Delia, поэтому установите Delia заново.",
+      "es": "Falta una parte de Delia en este Mac, así que instala Delia de nuevo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.local-start-mac": {
+      "en": "Delia couldn't start writing on this Mac, so close some apps and try again.",
+      "ru": "Delia не смогла начать писать на этом Mac, поэтому закройте несколько приложений и попробуйте ещё раз.",
+      "es": "Delia no pudo empezar a escribir en este Mac, así que cierra algunas apps y vuelve a intentarlo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.local-cut-mac": {
+      "en": "Delia stopped before it finished writing on this Mac, so try again.",
+      "ru": "Delia остановилась, не дописав итоги на этом Mac, попробуйте ещё раз.",
+      "es": "Delia se detuvo antes de terminar de escribir en este Mac, así que vuelve a intentarlo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.local-empty-mac": {
+      "en": "Delia wrote nothing on this Mac, so try again.",
+      "ru": "Delia ничего не написала на этом Mac, попробуйте ещё раз.",
+      "es": "Delia no escribió nada en este Mac, así que vuelve a intentarlo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.local-refused-mac": {
+      "en": "Delia declined to write this on this Mac.",
+      "ru": "Delia отказалась писать это на этом Mac.",
+      "es": "Delia se negó a escribir esto en este Mac.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.local-failed-mac": {
+      "en": "Delia had a problem writing on this Mac, so try again.",
+      "ru": "У Delia не получилось написать это на этом Mac, попробуйте ещё раз.",
+      "es": "Delia tuvo un problema al escribir en este Mac, así que vuelve a intentarlo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.error.local-file-mac": {
+      "en": "What Delia needs to write on this Mac is gone, so download it again in Settings.",
+      "ru": "На этом Mac больше нет того, что нужно Delia для итогов, скачайте это снова в настройках.",
+      "es": "Ya no está en este Mac lo que Delia necesita para escribir, así que descárgalo de nuevo en Configuración.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.error.on-this-pc": {
       "en": "Summaries on this PC have no address, AI or key to change.",
       "ru": "У резюме на этом компьютере нет адреса, ИИ или ключа, которые можно изменить.",
@@ -1514,6 +1570,14 @@
       "es": "Delia escribe los resúmenes en este mismo PC y no se envía nada de tus llamadas a ningún sitio.",
       "platforms": [
         "windows"
+      ]
+    },
+    "summary.on-this-mac-mac": {
+      "en": "Delia writes summaries on this Mac itself, and nothing is sent.",
+      "ru": "Delia пишет итоги прямо на этом Mac, и ничего не отправляется.",
+      "es": "Delia escribe los resúmenes en este Mac, y no se envía nada.",
+      "platforms": [
+        "mac"
       ]
     },
     "summary.local.title": {
@@ -1609,7 +1673,8 @@
       "ru": "Удалить",
       "es": "Eliminar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.local.download": {
@@ -1617,7 +1682,8 @@
       "ru": "Скачать",
       "es": "Descargar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.local.anyway": {
@@ -1625,7 +1691,8 @@
       "ru": "Всё равно скачать ({0})",
       "es": "Descargar de todos modos ({0})",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.local.use": {
@@ -1650,6 +1717,102 @@
       "es": "Delia se está preparando para escribir resúmenes en este PC: {0} %.",
       "platforms": [
         "windows"
+      ]
+    },
+    "summary.local.ready-mac": {
+      "en": "Delia can write summaries on this Mac, and what it needs takes {0}.",
+      "ru": "Delia может писать итоги на этом Mac, и всё нужное для этого занимает {0}.",
+      "es": "Delia puede escribir resúmenes en este Mac, y lo que necesita ocupa {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.local.downloading-mac": {
+      "en": "Delia is downloading what it needs to write summaries on this Mac: {0} of {1}.",
+      "ru": "Delia скачивает всё нужное, чтобы писать итоги на этом Mac: {0} из {1}.",
+      "es": "Delia está descargando lo que necesita para escribir resúmenes en este Mac: {0} de {1}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.local.idle-mac": {
+      "en": "Delia can download what it needs to write summaries on this Mac, {0}.",
+      "ru": "Delia может скачать всё нужное, чтобы писать итоги на этом Mac, {0}.",
+      "es": "Delia puede descargar lo que necesita para escribir resúmenes en este Mac, {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.local.metered-mac": {
+      "en": "Delia waits for a connection without data limits to download what it needs to write summaries on this Mac, {0}.",
+      "ru": "Delia ждёт подключения без ограничений трафика, чтобы скачать всё нужное для итогов на этом Mac, {0}.",
+      "es": "Delia espera una conexión sin límite de datos para descargar lo que necesita para escribir resúmenes en este Mac, {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.local.call-mac": {
+      "en": "Delia downloads what it needs to write summaries on this Mac, {0}, once the call ends.",
+      "ru": "Delia скачает всё нужное, чтобы писать итоги на этом Mac, {0}, когда звонок закончится.",
+      "es": "Delia descarga lo que necesita para escribir resúmenes en este Mac, {0}, cuando termine la llamada.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.local.space-mac": {
+      "en": "Delia needs {0} of free space on this Mac to download what it needs, and {1} is free.",
+      "ru": "Чтобы скачать всё нужное, Delia нужно {0} свободного места на этом Mac, а свободно {1}.",
+      "es": "Delia necesita {0} de espacio libre en este Mac para descargar lo que necesita, y hay {1} libres.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.local.preparing-mac": {
+      "en": "Delia is getting ready to write summaries on this Mac: {0} %.",
+      "ru": "Delia готовится писать итоги на этом Mac: {0} %.",
+      "es": "Delia se está preparando para escribir resúmenes en este Mac: {0} %.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.local.call-wait-mac": {
+      "en": "Delia writes this on this Mac once the call ends.",
+      "ru": "Delia напишет это на этом Mac, когда звонок закончится.",
+      "es": "Delia escribe esto en este Mac cuando termine la llamada.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.local.space-unknown-mac": {
+      "en": "Delia needs {0} of free space on this Mac to download what it needs, and can't tell how much is free.",
+      "ru": "Чтобы скачать всё нужное, Delia нужно {0} свободного места на этом Mac, а сколько свободно, она узнать не может.",
+      "es": "Delia necesita {0} de espacio libre en este Mac para descargar lo que necesita, y no puede saber cuánto hay libre.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.local.interrupted-mac": {
+      "en": "The download stopped when the connection did, and Delia goes on once it is back.",
+      "ru": "Скачивание прервалось вместе с подключением, и Delia продолжит, когда оно вернётся.",
+      "es": "La descarga se detuvo al cortarse la conexión, y Delia sigue cuando vuelva.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.local.failed-mac": {
+      "en": "Delia couldn't download what it needs to write summaries on this Mac, so click Download to try again.",
+      "ru": "Delia не смогла скачать всё нужное для итогов на этом Mac, поэтому нажмите «Скачать», чтобы попробовать ещё раз.",
+      "es": "Delia no pudo descargar lo que necesita para escribir resúmenes en este Mac, así que haz clic en Descargar para intentarlo de nuevo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.local.unsaved-mac": {
+      "en": "Delia couldn't save what it needs to write summaries on this Mac, so click Download to try again.",
+      "ru": "Delia не смогла сохранить всё нужное для итогов на этом Mac, поэтому нажмите «Скачать», чтобы попробовать ещё раз.",
+      "es": "Delia no pudo guardar lo que necesita para escribir resúmenes en este Mac, así que haz clic en Descargar para intentarlo de nuevo.",
+      "platforms": [
+        "mac"
       ]
     },
     "summary.error.no-engine": {
@@ -3849,6 +4012,14 @@
         "windows"
       ]
     },
+    "summary.engine.delia-mac": {
+      "en": "On this Mac",
+      "ru": "На этом Mac",
+      "es": "En este Mac",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.engine.ollama": {
       "en": "Ollama",
       "ru": "Ollama",
@@ -4067,6 +4238,22 @@
       "en": "{0} is working.",
       "ru": "{0} работает.",
       "es": "{0} funciona.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.check.ok-local-mac": {
+      "en": "Delia writes on this Mac.",
+      "ru": "Delia пишет на этом Mac.",
+      "es": "Delia escribe en este Mac.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "summary.check.named-local-mac": {
+      "en": "Test writing on this Mac",
+      "ru": "Проверить, как Delia пишет на этом Mac",
+      "es": "Probar la escritura en este Mac",
       "platforms": [
         "mac"
       ]
@@ -5021,6 +5208,22 @@
       "en": "Apple Intelligence writes this on this Mac from this meeting and your earlier calls with its people: {0}.",
       "ru": "Apple Intelligence напишет это на этом Mac по этой встрече и вашим прошлым звонкам с её участниками: {0}.",
       "es": "Apple Intelligence lo escribe en este Mac a partir de esta reunión y tus llamadas anteriores con sus asistentes: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.on-this-mac-mac": {
+      "en": "Delia writes this on this Mac from this meeting and your earlier calls with its people: {0}.",
+      "ru": "Delia напишет это на этом Mac по этой встрече и вашим прошлым звонкам с её участниками: {0}.",
+      "es": "Delia lo escribe en este Mac a partir de esta reunión y tus llamadas anteriores con sus asistentes: {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "brief.local.call-mac": {
+      "en": "Delia writes this on this Mac once the call ends, so click Send then.",
+      "ru": "Delia напишет это на этом Mac, когда звонок закончится, поэтому нажмите «Отправить» тогда.",
+      "es": "Delia lo escribe en este Mac cuando termine la llamada, así que haz clic en Enviar entonces.",
       "platforms": [
         "mac"
       ]
@@ -6877,6 +7080,38 @@
       "en": "Apple Intelligence answers on this Mac from this call, without its transcript.",
       "ru": "Apple Intelligence ответит на этом Mac по этому звонку, без расшифровки.",
       "es": "Apple Intelligence responde en este Mac a partir de esta llamada, sin la transcripción.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.on-this-mac-mac": {
+      "en": "Delia answers on this Mac from these calls ({0}):",
+      "ru": "Delia ответит на этом Mac по этим звонкам ({0}):",
+      "es": "Delia responde en este Mac a partir de estas llamadas ({0}):",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-on-this-mac-mac": {
+      "en": "Delia answers on this Mac from this call.",
+      "ru": "Delia ответит на этом Mac по этому звонку.",
+      "es": "Delia responde en este Mac a partir de esta llamada.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.call-on-this-mac-no-transcript-mac": {
+      "en": "Delia answers on this Mac from this call, without its transcript.",
+      "ru": "Delia ответит на этом Mac по этому звонку, без расшифровки.",
+      "es": "Delia responde en este Mac a partir de esta llamada, sin la transcripción.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "ask.local.call-mac": {
+      "en": "Delia answers on this Mac once the call ends, so ask again then.",
+      "ru": "Delia ответит на этом Mac, когда звонок закончится, поэтому спросите ещё раз тогда.",
+      "es": "Delia responde en este Mac cuando termine la llamada, así que vuelve a preguntar entonces.",
       "platforms": [
         "mac"
       ]

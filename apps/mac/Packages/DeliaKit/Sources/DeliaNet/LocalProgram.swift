@@ -6,6 +6,7 @@
 import Darwin
 import Foundation
 import os
+import Synchronization
 
 private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "local-program")
 
@@ -152,6 +153,9 @@ public actor LocalProgram {
     private var busy = false, waiting: [(id: Int, turn: CheckedContinuation<Bool, Never>)] = [], tickets = 0
     /// The one wait armed after a request, and which arming it is.
     private var idle: Task<Void, Never>?, idleTurn = 0
+    /// Whether a request may reach the program: closed at Quit's first step and through Remove, and read at once from any
+    /// thread, so a request that comes while their stop is still on its way starts nothing.
+    private let admission = Mutex(true)
 
     /// `program` started with the file `model` as `run` says, its threads the chip's performance cores.
     public init(program: URL, model: URL, run: LocalProgramRun) {
@@ -202,6 +206,10 @@ public actor LocalProgram {
     }
 
     public func callEnded() { call = false }
+
+    /// R28, R30: admission closed fails every request with `stopped`, with no start and no reuse of one running, until it is
+    /// opened again; the program running, and a start under way, are `stop`'s to end.
+    public nonisolated func admit(_ open: Bool) { admission.withLock { $0 = open } }
 
     /// Quit (`final`): the program ends and no request starts it again, each failing with `stopped`. Remove (not `final`):
     /// it ends, and the next request starts it again. Either way a request it cuts fails with `stopped`, and a start under
@@ -264,6 +272,7 @@ public actor LocalProgram {
     /// The program for one request: the start that runs, or a new one once the last has exited; a start that fails on the
     /// graphics chip is made once more on the processor, for the rest of the launch.
     private func ready(since generation: Int) async throws -> Running {
+        guard admission.withLock({ $0 }) else { throw LocalProgramError.stopped }
         if let running {
             if running.process.isRunning { return running }
             end(running.start) // it ended by itself since its last request
